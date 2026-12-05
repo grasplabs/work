@@ -594,6 +594,8 @@ export class AgentConversation {
           await Promise.resolve(this.#openRun(turnId, opening)),
         openRunOfCall: async (_personId, toolCallId) =>
           await Promise.resolve(this.runs.openOf(toolCallId)),
+        heldOfTurn: async (_personId, turnId) =>
+          await Promise.resolve(this.runs.heldOfTurn(turnId)),
         endTurnRun: async (_personId, runId, status) =>
           await this.#endRun(runId, status),
         turnGuard: async (personId) => await this.#guardOf(personId),
@@ -930,6 +932,18 @@ export class AgentConversation {
   ): Promise<string | undefined> {
     await this.ownedBy(personId);
     return this.runs.openOf(toolCallId);
+  }
+
+  /**
+   * The change the code of the chat's turn `turnId` had held for its
+   * person, if any (`ChatCodeRuns.heldOfTurn`): what the turn waits on.
+   */
+  async heldOfTurn(
+    personId: string,
+    turnId: string
+  ): Promise<ReturnType<ChatCodeRuns["heldOfTurn"]>> {
+    await this.ownedBy(personId);
+    return this.runs.heldOfTurn(turnId);
   }
 
   /**

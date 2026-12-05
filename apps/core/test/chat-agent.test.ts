@@ -65,6 +65,58 @@ const notes: AgentApi = {
   ],
 };
 
+/**
+ * The notes API with one more capability, `notesHold`, whose call holds
+ * the script that made it until the test lets it go: `holding` once a
+ * call holds, `letGo` to end every call that holds; a stop ends it too.
+ * Plain flags, as the call runs in a request of its own, whose promises
+ * the test's can't settle.
+ */
+const heldNotes = () => {
+  const state = { holding: false, letGo: false };
+  const api: AgentApi = {
+    ...notes,
+    capabilities: [
+      ...notes.capabilities,
+      defineCapability({
+        name: "notesHold",
+        description: "Holds until the test lets it go.",
+        callers: ["code"],
+        parameters: obj({}),
+        returns: arr(str()),
+        run: async (_call, _input, { guard }) => {
+          state.holding = true;
+          // Until let go, or its turn stops, as a call under way ends then.
+          while (!state.letGo) {
+            guard();
+            // oxlint-disable-next-line no-await-in-loop -- until let go
+            await scheduler.wait(5);
+          }
+          return [];
+        },
+      }),
+    ],
+  };
+  return {
+    api,
+    holding: async () => {
+      await vi.waitFor(
+        () => {
+          expect(state.holding).toBeTruthy();
+        },
+        { timeout: 10_000, interval: 10 }
+      );
+    },
+    letGo: () => {
+      state.letGo = true;
+    },
+  };
+};
+
+/** A script held on `notesHold`, after logging `logged`, as `heldNotes` holds it. */
+const heldScript = (logged = "") =>
+  `${logged === "" ? "" : `console.log(${JSON.stringify(logged)}); `}await tools.notesHold({}); return 1;`;
+
 /** A skill the chat may use, named `name`. */
 const skill = (name: string): TurnSkill => ({
   scope: "company",
@@ -477,7 +529,6 @@ describe("the chat agent's tools", () => {
     const settled = await chat.ask("Add", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: "console.log('adding'); return 1 + 1;",
         })
       ),
@@ -495,7 +546,6 @@ describe("the chat agent's tools", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecret,
         })
       ),
@@ -504,16 +554,6 @@ describe("the chat agent's tools", () => {
     const [result] = resultsIn(chat.requests[1] ?? []);
     expect(result).not.toContain("secret");
     expect(result).toContain(agentErrors.create("agent.run_revoked").message);
-  });
-
-  it("refuses a script without a description, never running it", async () => {
-    const chat = await openChat();
-    await chat.ask("Run", [
-      chat.reply(call("codemode", { code: returnsTwo })),
-      chat.reply(says("Refused")),
-    ]);
-    expect(chat.runs.opened).toStrictEqual([]);
-    expect(JSON.stringify(chat.requests[1]?.at(-1))).toContain("description");
   });
 
   it("ends the run when it asks the person, without another request", async () => {
@@ -536,7 +576,6 @@ describe("the chat agent's tools", () => {
       ...Array.from({ length: steps }, () =>
         chat.reply(
           call("codemode", {
-            description: "Looking it up",
             code: returnsTwo,
           })
         )
@@ -555,7 +594,6 @@ describe("what a chat can no longer read", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecret,
         })
       ),
@@ -576,7 +614,6 @@ describe("what a chat can no longer read", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecret,
         })
       ),
@@ -610,7 +647,6 @@ describe("what a chat can no longer read", () => {
         chat.requests.push(structuredClone(request.messages));
         await chat.steer("Build job 1 ended.");
         return call("codemode", {
-          description: "Looking it up",
           code: readsSecret,
         });
       },
@@ -652,7 +688,6 @@ describe("what a chat can no longer read", () => {
       [
         chat.reply(
           call("codemode", {
-            description: "Looking it up",
             code: returnsTwo,
           })
         ),
@@ -660,7 +695,6 @@ describe("what a chat can no longer read", () => {
           chat.revoked.add("recall-1");
           chat.requests.push(structuredClone(request.messages));
           return call("codemode", {
-            description: "Looking it up",
             code: returnsTwo,
           });
         },
@@ -681,7 +715,6 @@ describe("what a chat can no longer read", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecret,
         })
       ),
@@ -689,7 +722,6 @@ describe("what a chat can no longer read", () => {
         chat.revoked.add("run-1");
         chat.requests.push(structuredClone(request.messages));
         return call("codemode", {
-          description: "Looking it up",
           code: returnsTwo,
         });
       },
@@ -715,7 +747,6 @@ describe("what a chat can no longer read", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecret,
         })
       ),
@@ -752,7 +783,6 @@ describe("compaction", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -773,7 +803,6 @@ describe("compaction", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -796,7 +825,6 @@ describe("compaction", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -845,7 +873,6 @@ describe("compaction", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -871,7 +898,6 @@ describe("compaction", () => {
 
 describe("withholding around pi's compaction and queue", () => {
   /** Code whose step waits a minute: a run that goes on while the test acts. */
-  const waitsLong = "await scheduler.wait(60_000); return 1;";
 
   it("withholds what the model wrote after a result in the rest of a turn a summary cut", async () => {
     const chat = await openChat({}, { settings: compacting });
@@ -880,7 +906,6 @@ describe("withholding around pi's compaction and queue", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -916,13 +941,11 @@ describe("withholding around pi's compaction and queue", () => {
           context
         );
         return call("codemode", {
-          description: "Looking it up",
           code: returnsTwo,
         });
       },
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -941,7 +964,6 @@ describe("withholding around pi's compaction and queue", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -966,11 +988,14 @@ describe("withholding around pi's compaction and queue", () => {
   });
 
   it("places a summary that waited in pi's queue through a stop before it withholds, so none made from what is withheld heads the context", async () => {
-    const chat = await openChat({}, { settings: compacting });
+    const holds = heldNotes();
+    const chat = await openChat(
+      { apis: [holds.api] },
+      { settings: compacting }
+    );
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -978,24 +1003,15 @@ describe("withholding around pi's compaction and queue", () => {
     ]);
     await chat.ask(longQuestion(1), [chat.reply(says("x".repeat(1500)))]);
     const going = chat.submit("Wait", [
-      chat.reply(
-        call("codemode", {
-          description: "Looking it up",
-          code: waitsLong,
-        })
-      ),
+      chat.reply(call("codemode", { code: heldScript() })),
     ]);
-    await vi.waitFor(
-      () => {
-        expect(chat.runs.opened).toHaveLength(2);
-      },
-      { timeout: 10_000, interval: 10 }
-    );
+    await holds.holding();
     const { harness, root } = chat.pi();
     // Summarized while the run goes: its summary waits for a boundary.
     await harness.waitForTask(await root.compact(undefined, context), context);
     const queued = await harness.snapshot(InboxDoc, root.id, context);
     await root.abort(context);
+    holds.letGo();
     await going;
     chat.revoked.add("run-1");
     await chat.withheld();
@@ -1009,30 +1025,20 @@ describe("withholding around pi's compaction and queue", () => {
   });
 
   it("refuses to withhold while a run goes, and withholds nothing meanwhile", async () => {
-    const chat = await openChat();
+    const holds = heldNotes();
+    const chat = await openChat({ apis: [holds.api] });
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
       chat.reply(says("Read")),
     ]);
     const going = chat.submit("Wait", [
-      chat.reply(
-        call("codemode", {
-          description: "Looking it up",
-          code: waitsLong,
-        })
-      ),
+      chat.reply(call("codemode", { code: heldScript() })),
     ]);
-    await vi.waitFor(
-      () => {
-        expect(chat.runs.opened).toHaveLength(2);
-      },
-      { timeout: 10_000, interval: 10 }
-    );
+    await holds.holding();
     chat.revoked.add("run-1");
     const refused = await chat.withheld().then(
       () => "withheld",
@@ -1040,6 +1046,7 @@ describe("withholding around pi's compaction and queue", () => {
     );
     const still = await chat.mustWithholdMore();
     await chat.pi().root.abort(context);
+    holds.letGo();
     await going;
     expect({ refused, still }).toStrictEqual({
       refused: "refused",
@@ -1052,7 +1059,6 @@ describe("withholding around pi's compaction and queue", () => {
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
           code: readsSecretWord,
         })
       ),
@@ -1111,18 +1117,16 @@ describe("withholding around pi's compaction and queue", () => {
 
 describe("a restart", () => {
   it("sends nothing a code step it cut short logged once that run is revoked", async () => {
-    const opened = Promise.withResolvers<boolean>();
+    const holds = heldNotes();
     const revoked = new Set<string>();
     const chat = await openChat({
+      apis: [holds.api],
       withheld: async () => await Promise.resolve(revoked),
       asking: () => {
         // pi's retry isn't what these tests are about.
       },
       runs: {
-        open: async () => {
-          opened.resolve(true);
-          return await Promise.resolve("run-1");
-        },
+        open: async () => await Promise.resolve("run-1"),
         of: async () => await Promise.resolve("run-1"),
         close: async (_runId, status) =>
           await Promise.resolve({ status, readFrom: [], held: [] }),
@@ -1131,17 +1135,15 @@ describe("a restart", () => {
     const submitted = chat.submit("Read", [
       chat.reply(
         call("codemode", {
-          description: "Looking it up",
-          code: 'console.log(["mari", "gold"].join("")); await scheduler.wait(60_000);',
+          code: `console.log(["mari", "gold"].join("")); ${heldScript()}`,
         })
       ),
     ]);
-    await opened.promise;
-    // Time for the code to log, and past pi's progress commits, which
-    // would store what the step logged.
-    await scheduler.wait(1000);
+    // Held on its call: what it logged before is in pi's progress.
+    await holds.holding();
     revoked.add("run-1");
     await chat.restart([chat.reply(says("Cut short"))]);
+    holds.letGo();
     await submitted;
     expect(chat.requests).toHaveLength(2);
     expect(JSON.stringify(chat.requests.at(-1))).not.toContain(secretWord);

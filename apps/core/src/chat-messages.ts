@@ -11,6 +11,7 @@ import {
   chatAskSchema,
   chatPlanSchema,
   chatToolPreviewChars,
+  scriptDescription,
 } from "@grasp-os/shared/chat";
 import type {
   ChatAsked,
@@ -90,21 +91,22 @@ const textOf = (
         .join("");
 
 /**
- * The scripts a response asked to run: each code tool call's code and its
- * description, as far as they have streamed in (pi parses the call's
- * arguments as they come).
+ * The scripts a response asked to run: each code tool call's code and
+ * what it says it does, as far as they have streamed in (pi parses the
+ * call's arguments as they come).
  */
 const codeOf = (message: AssistantMessage): ChatCode[] =>
   message.content.flatMap((part) => {
     if (part.type !== "toolCall" || part.name !== CODEMODE_TOOL_NAME) {
       return [];
     }
-    const { code, description } = part.arguments;
+    const { code } = part.arguments;
+    const script = typeof code === "string" ? code : "";
     return [
       {
         callId: part.id,
-        code: typeof code === "string" ? code : "",
-        description: typeof description === "string" ? description : "",
+        code: script,
+        description: scriptDescription(script),
       },
     ];
   });

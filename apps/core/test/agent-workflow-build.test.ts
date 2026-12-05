@@ -41,14 +41,14 @@ import { checkerDown, publishOverRpc } from "./workflow-publishing.ts";
 const idp = mockIdp();
 
 /**
- * An action a call form of the declaration names, as it lists each: its
- * name (a dotted path, `skills.select`), then (past a line break, as the
- * JSON body escapes it) its request.
+ * An action a call form of the API's instructions names, as it lists
+ * each: its name (a dotted path, `skills.select`), then (past a line
+ * break, maybe) its request.
  */
-const declaredAction = /`(?<action>[a-z]+(?:\.[a-z]+)*)`(?:\\n +\*)? +\(/gu;
+const declaredAction = /`(?<action>[a-z]+(?:\.[a-z]+)*)`\s+\(/gu;
 
-/** A call form of the declaration, `{ <kind>, action, args }`, at a line's start. */
-const callForm = /\\n +\* +`\{ [a-z]+, (?:action|function),/gu;
+/** A call form of the instructions, `{ <kind>, action, args }`, at a line's start. */
+const callForm = /\n +`\{ [a-z]+, (?:action|function),/gu;
 
 /**
  * The actions the declaration's call form `{ <kind>, action, args }`
@@ -63,16 +63,15 @@ const declaredActionsOf = (declared: string, kind: string): string[] => {
   );
 };
 
-/** An example `{ "$expr": "…" }` in a request's body, as JSON escapes it. */
-const exampleExpression = /\\"\$expr\\": \\"(?<source>[^"\\]*)\\"/gu;
+/** An example `{ "$expr": "…" }` in the API's instructions. */
+const exampleExpression = /"\$expr": "(?<source>[^"\\]*)"/gu;
 
 const returned = (text: string | undefined): unknown =>
   z.unknown().parse(returnedOf(text));
 
 /** Code that makes each call in turn: what it returned, or its message. */
 const tryEach = (calls: Record<string, string>, before = ""): string =>
-  `export default async (self, env) => {
-    ${before}
+  `${before}
     const tried = async (call) => { try { return await call(); } catch (error) { return error.message; } };
     const results = {};
     ${Object.entries(calls)
@@ -81,8 +80,7 @@ const tryEach = (calls: Record<string, string>, before = ""): string =>
           `results[${JSON.stringify(name)}] = await tried(async () => ${call});`
       )
       .join("\n    ")}
-    return results;
-  };`;
+    return results;`;
 
 const objectSchema = (fields: Record<string, unknown>) => ({
   kind: "object",
@@ -140,8 +138,9 @@ describe("the agent building an independent workflow", () => {
     const subject = { kind: "workflow", id: made.id } as const;
     const before = await allEvents(subject);
     const earlier = new Set(before.map(({ id }) => id));
-    const build = `export default async (self, env) => {
-      const created = { id: ${JSON.stringify(made.id)} };
+    // A script can't wait: it starts the test run, and a later one reads
+    // how it ended.
+    const start = `const created = { id: ${JSON.stringify(made.id)} };
       const started = await tools.workflowBuildDraft({ workflow: created.id });
       const saved = await tools.editWorkflow({ workflow: created.id, source: ${JSON.stringify(definitionOf())}, revision: started.revision });
       const { runId } = await tools.workflowBuildStartTest({ workflow: created.id, ...{
@@ -149,28 +148,39 @@ describe("the agent building an independent workflow", () => {
         args: { who: "Ada" },
         fixtures: {},
       } });
-      let run = await tools.workflowBuildTestRun({ workflow: created.id, run: runId });
-      while (run.status === "starting" || run.status === "running") {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        run = await tools.workflowBuildTestRun({ workflow: created.id, run: runId });
-      }
-      return {
-        id: created.id,
-        problems: saved.problems,
-        test: { status: run.status, result: run.result },
-      };
-    };`;
-    await fakeProvider(codeStep(build), says("Built."));
-
+      return { id: created.id, problems: saved.problems, runId };`;
+    await fakeProvider(codeStep(start), says("Started."));
     await chat.ask("Build me a summary workflow for Ledger");
+    const [started] = await codeResults(chat.stub, chat.chat.id);
+    const { runId } = z
+      .object({ runId: z.string() })
+      .parse(returned(started?.text));
+    await vi.waitFor(
+      async () => {
+        const run = await person.api.workflowResources.candidateRun(
+          made.id,
+          runId
+        );
+        expect(["starting", "running"]).not.toContain(run.status);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await fakeProvider(
+      codeStep(
+        `const run = await tools.workflowBuildTestRun({ workflow: ${JSON.stringify(made.id)}, run: ${JSON.stringify(runId)} }); return { status: run.status, result: run.result };`
+      ),
+      says("Built.")
+    );
+    await chat.ask("How did its test go?");
 
-    const [result] = await codeResults(chat.stub, chat.chat.id);
+    const [result, tested] = await codeResults(chat.stub, chat.chat.id);
     const built = z
       .looseObject({ id: z.string() })
       .parse(returned(result?.text));
-    expect(built).toStrictEqual({
+    expect({ ...built, test: returned(tested?.text) }).toStrictEqual({
       id: built.id,
       problems: [],
+      runId,
       test: { status: "completed", result: { status: "done" } },
     });
     // Its edit is the chat's, whose page carries on in it, waiting in the
@@ -367,13 +377,20 @@ describe("the agent building an independent workflow", () => {
         steps: JSON.parse(paused.source).steps.map(({ id, title }) => [id, title ?? null]),
         revision: paused.revision,
       };`;
-    const provider = await fakeProvider(codeStep(build), says("Drafted."));
+    await fakeProvider(
+      codeStep('return await describeNamespace("workflowBuild");'),
+      codeStep(build),
+      says("Drafted.")
+    );
 
     await chat.ask("Build me a workflow that summarises expense claims");
 
-    // The declaration it read gives each of the format's step types, so
+    // What it read of the API gives each of the format's step types, so
     // a judgement needn't be written as code.
-    const declared = JSON.stringify(provider.requests[1]?.body);
+    const [read, result] = await codeResults(chat.stub, chat.chat.id);
+    const { instructions: declared } = z
+      .looseObject({ instructions: z.string() })
+      .parse(returned(read?.text));
     expect(
       Object.keys(stepListPaths).filter(
         (type) => !declared.includes(`\`${type}\`: `)
@@ -400,7 +417,6 @@ describe("the agent building an independent workflow", () => {
           }).ok
       )
     ).toStrictEqual([]);
-    const [result] = await codeResults(chat.stub, chat.chat.id);
     const drafted = z
       .looseObject({ revision: z.int() })
       .parse(returned(result?.text));

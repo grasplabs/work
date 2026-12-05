@@ -607,7 +607,7 @@ describe("a connector made from a URL", slow, () => {
     const reading = `const listed = (await tools.connectionsList()).filter((each) => each.name === "Linear" || each.name === ${JSON.stringify(connectionId)});
       const [found] = await tools.connectionsSearch({ queries: ["linear issues"] });
       const offered = (await tools.connectionsAvailable()).filter((each) => each.connectionId === ${JSON.stringify(connectionId)}).map(({ account, closed }) => ({ account, closed }));
-      return JSON.stringify({ listed, closed: found.closed ?? [], offered });`;
+      return { listed, closed: found.closed ?? [], offered };`;
     const chats = await personalChatsOf(
       person.userId,
       codeStep(reading),
@@ -622,8 +622,8 @@ describe("a connector made from a URL", slow, () => {
     await chat.ask("And now?");
 
     const results = await codeResults(chats.stub, chat.chat.id);
-    const [before, after] = results.map(({ text }): unknown =>
-      JSON.parse(String(readResult(text).returned))
+    const [before, after] = results.map(
+      ({ text }): unknown => readResult(text).returned
     );
     // A connection to a connector names no account (connect's
     // connector-providers.ts `ownAccount`): none, open to them or not.
@@ -683,7 +683,7 @@ describe("a connector made from a URL", slow, () => {
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `const all = await tools.connectionsAvailable(); return JSON.stringify(all.filter((each) => [${JSON.stringify(connectionId)}, ${JSON.stringify(mail.id)}].includes(each.connectionId)).map(({ connectionId, actions }) => ({ connectionId, actions })).toSorted((a, b) => a.actions.length - b.actions.length));`
+        `const all = await tools.connectionsAvailable(); return all.filter((each) => [${JSON.stringify(connectionId)}, ${JSON.stringify(mail.id)}].includes(each.connectionId)).map(({ connectionId, actions }) => ({ connectionId, actions })).toSorted((a, b) => a.actions.length - b.actions.length);`
       ),
       codeStep(
         `return await tools.requestConnection({ connectionId: ${JSON.stringify(connectionId)}, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." }).then(() => "asked", (error) => error.message);`
@@ -695,12 +695,10 @@ describe("a connector made from a URL", slow, () => {
 
     const steps = await codeResults(chats.stub, chat.chat.id);
     const [offered, asked] = steps.map(({ text }) => text);
-    expect(returnedOf(offered)).toBe(
-      JSON.stringify([
-        { connectionId, actions: [] },
-        { connectionId: mail.id, actions: ["mail.send", "mail.search"] },
-      ])
-    );
+    expect(returnedOf(offered)).toStrictEqual([
+      { connectionId, actions: [] },
+      { connectionId: mail.id, actions: ["mail.send", "mail.search"] },
+    ]);
     expect(asked).toBe(
       returnedText(
         "This connection stopped working and needs to be connected again."
@@ -726,7 +724,7 @@ describe("a connector made from a URL", slow, () => {
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `const all = await tools.connectionsAvailable(); return String(all.find((each) => each.connectionId === ${JSON.stringify(connectionId)})?.actions.includes("list_issues"));`
+        `const all = await tools.connectionsAvailable(); return all.find((each) => each.connectionId === ${JSON.stringify(connectionId)})?.actions.includes("list_issues") ?? null;`
       ),
       codeStep(
         `return await tools.requestConnection({ connectionId: ${JSON.stringify(connectionId)}, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." }).then(() => "asked", (error) => error.message);`
@@ -747,7 +745,7 @@ describe("a connector made from a URL", slow, () => {
       ),
       asked,
     }).toStrictEqual({
-      offered: "true",
+      offered: true,
       markedAsItsTools: true,
       asked: returnedText(
         "This connection stopped working and needs to be connected again."
@@ -867,7 +865,7 @@ const failedListing = async (
     says("It waits for you."),
     codeStep(
       caught
-        ? `try { await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: ${JSON.stringify(input)} }); return "answered"; } catch (error) { return \`output=\${error.details?.output?.length}\`; }`
+        ? `try { await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: ${JSON.stringify(input)} }); return "answered"; } catch (error) { return error.message; }`
         : `const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: ${JSON.stringify(input)} }); return output;`
     ),
     says("Linear couldn't do that.")
@@ -963,9 +961,10 @@ describe("a vendor's own error", slow, () => {
     const listing = await failedListing({ team: "x".repeat(5000) }, true);
     const { modelRead } = await listing.look();
     const said = `Team not found: ${"x".repeat(5000)}`;
-    expect(/output=(?<length>\d+)/u.exec(modelRead)?.groups?.length).toBe(
-      String(JSON.stringify(`${said.slice(0, 800)}…`).length)
-    );
+    expect(serverSaid(modelRead)).toStrictEqual({
+      marked: true,
+      quoted: `${said.slice(0, 800)}…`,
+    });
   });
 
   it("hands code that catches it nothing of words that are only blanks", async () => {
@@ -982,7 +981,7 @@ describe("a vendor's own error", slow, () => {
       }),
     });
     const { modelRead } = await listing.look();
-    expect(modelRead).toContain("output=undefined");
+    expect(serverSaid(modelRead).quoted).toBeUndefined();
   });
 
   it("reaches them cut short before a character that would run on past the limit", async () => {

@@ -41,7 +41,6 @@ import type {
   SubmissionRecord,
   Wake,
 } from "@earendil-works/pi-durable";
-import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import type {
@@ -66,7 +65,7 @@ import { lastWordsOf, rememberTool } from "./agent-remember.ts";
 import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
-import { resultRunId, textOf } from "./agent.ts";
+import { textOf } from "./agent.ts";
 import type {
   CodeRunEnd,
   CodeTurn,
@@ -107,7 +106,6 @@ import {
   declinedBy,
   declineWaiting,
   heldCallSchema,
-  heldViewIn,
 } from "./held-steps.ts";
 import type {
   HeldAnswer,
@@ -230,7 +228,7 @@ export interface ChatHost {
    */
   own: Pick<
     ChatSession,
-    "openCodeRun" | "openRunOfCall" | "endTurnRun" | "turnGuard"
+    "openCodeRun" | "openRunOfCall" | "heldOfTurn" | "endTurnRun" | "turnGuard"
   >;
 }
 
@@ -1901,32 +1899,31 @@ export class ChatHarness {
   }
 
   /**
-   * Keeps the code step turn `turnId` ended with, should its script have
-   * made changes that wait for its person (`newest`, the result pi ended
-   * the turn on: code-runs.ts `described`): the turn waits on them.
+   * Keeps the code step of turn `request` whose script made a change that
+   * waits for its person, should one have (the chat's own record of it,
+   * `ChatCodeRuns.heldOfTurn`, whichever round it came in): the turn waits
+   * on it. A turn its person stopped waits on nothing: what it held is
+   * declined.
    */
-  async #keepWaiting(
-    turnId: string,
-    newest: EntryRecord | undefined
-  ): Promise<void> {
-    const [result] =
-      newest?.kind === "pi.tool-result" ? (newest.model ?? []) : [];
-    if (
-      result?.role !== "toolResult" ||
-      result.toolName !== CODEMODE_TOOL_NAME
-    ) {
+  async #keepWaiting(request: TurnRequest, end: TurnEnd): Promise<void> {
+    const { personId } = request.scope;
+    const held = await this.#host.own.heldOfTurn(personId, request.turnId);
+    if (held === undefined) {
       return;
     }
-    const held = heldViewIn(result.details);
-    const runId = resultRunId(result);
-    if (held === undefined || held.length === 0 || runId === undefined) {
+    if (end.outcome === "cancelled") {
+      await declineWaiting(
+        this.#env,
+        personId,
+        held.ids.map((id) => ({ id, key: id, reason: null, answer: null }))
+      );
       return;
     }
     await this.#keepStep({
-      turnId,
-      step: result.toolCallId,
-      runId,
-      calls: held.map(({ id }) => ({
+      turnId: request.turnId,
+      step: held.callId,
+      runId: held.runId,
+      calls: held.ids.map((id) => ({
         id,
         key: id,
         reason: null,
@@ -2004,8 +2001,8 @@ export class ChatHarness {
       ({ settled, newest } = await this.#ended(request.turnId, submission));
     }
     this.#close(request.turnId);
-    await this.#keepWaiting(request.turnId, newest);
     const end = await this.#endOf(settled);
+    await this.#keepWaiting(request, end);
     if (end.stopped === "history_revoked") {
       try {
         await this.#withholdNow(this.#withheldSeen);

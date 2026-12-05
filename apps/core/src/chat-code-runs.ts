@@ -132,10 +132,10 @@ const mailedKey = "mailed";
 const mailedSchema = z.array(z.string());
 
 /**
- * Where the chat keeps the calls its latest code run had held for its
- * person, by the run: kept as each is held (`keepHeld`), for the run's
- * step to wait on once its code ends (`held`). A chat runs one step at a
- * time, so its latest run's alone.
+ * Where the chat keeps the call its turn's code had held for its person,
+ * by the run that held it: kept as it is held (`keepHeld`), for the turn
+ * to wait on once it ends (`heldOfTurn`). One change of a turn waits at
+ * most, so the latest run's alone.
  */
 const heldRunKey = "held-run";
 
@@ -315,8 +315,31 @@ export class ChatCodeRuns {
 
   /** The calls run `runId` had held for its person, as held (`keepHeld`). */
   held(runId: string): string[] {
+    const kept = this.#heldRun();
+    return kept?.runId === runId ? kept.ids : [];
+  }
+
+  /**
+   * The change turn `turnId`'s code had held for its person, if it had
+   * one: the run that held it, that run's tool call, and the call held.
+   */
+  heldOfTurn(
+    turnId: string
+  ): { runId: string; callId: string; ids: string[] } | undefined {
+    const kept = this.#heldRun();
+    if (kept === undefined || kept.ids.length === 0) {
+      return undefined;
+    }
+    const run = this.codeRunOf(kept.runId);
+    return run.turnId === turnId && run.callId !== null
+      ? { ...kept, callId: run.callId }
+      : undefined;
+  }
+
+  /** The run whose calls were held last, and those calls (`keepHeld`). */
+  #heldRun(): z.infer<typeof heldRunSchema> | undefined {
     const kept = heldRunSchema.safeParse(this.#storage.kv.get(heldRunKey));
-    return kept.success && kept.data.runId === runId ? kept.data.ids : [];
+    return kept.success ? kept.data : undefined;
   }
 
   /**
@@ -332,6 +355,17 @@ export class ChatCodeRuns {
     const { call } = this.admit(runId);
     if (call !== "open") {
       return call;
+    }
+    // And one of a turn: a script run beside the one whose change waits
+    // makes none that waits too.
+    const { turnId } = this.codeRunOf(runId);
+    const other = this.#heldRun();
+    if (
+      other !== undefined &&
+      other.runId !== runId &&
+      this.codeRunOf(other.runId).turnId === turnId
+    ) {
+      return "waits";
     }
     const ids = this.held(runId);
     if (!ids.includes(id)) {

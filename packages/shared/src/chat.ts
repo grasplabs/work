@@ -4,6 +4,7 @@ import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
+import { lazy } from "./lazy.ts";
 import type {
   ModelEffort,
   ModelErrorCode,
@@ -544,9 +545,34 @@ export interface PreviewProblem {
   stack?: string;
 }
 
-/** Code the agent ran, or is writing, in a code step. */
-/** Most characters of a code step's description (core's agent.ts `codeParameters`). */
+/** Most characters of a code step's description (`scriptDescription`). */
 export const chatCodeDescriptionMax = 100;
+
+// On first use: making the first segmenter of a kind loads its break rules.
+const characters = lazy(
+  () => new Intl.Segmenter(undefined, { granularity: "grapheme" })
+);
+
+/** pi's line of options a script may start with (pi-codemode's source.ts). */
+const scriptOptionsLine = /^\s*\/\/ @options:/u;
+
+/**
+ * What a script says it does: its first comment line (`// Counting this
+ * month's invoices`, as core's agent.ts `codeSection` asks), after pi's
+ * line of options if it starts with one; cut to
+ * {@link chatCodeDescriptionMax} characters. Empty for a script that
+ * starts with none, or as far as it has streamed in.
+ */
+export const scriptDescription = (code: string): string => {
+  const [first = "", second = ""] = code.trimStart().split("\n");
+  const line = scriptOptionsLine.test(first) ? second : first;
+  const said = /^\s*\/\/(?<said>.*)$/u.exec(line)?.groups?.said?.trim() ?? "";
+  // Cut between characters, never inside one.
+  const kept = [...characters().segment(said)].slice(0, chatCodeDescriptionMax);
+  return kept.map(({ segment }) => segment).join("");
+};
+
+/** Code the agent ran, or is writing, in a code step. */
 
 export interface ChatCode {
   /** Pairs the code with its result. */
@@ -554,7 +580,8 @@ export interface ChatCode {
   code: string;
   /**
    * What the step does, in the model's words for the person: the step's
-   * label. Empty while it hasn't arrived yet, or for a step without one.
+   * label (`scriptDescription`). Empty while it hasn't arrived yet, or for
+   * a step without one.
    */
   description: string;
 }

@@ -82,16 +82,19 @@ export const callTool = async <P extends Schema, D extends JsonValue>(
   );
 };
 
-/** The script a code step says it runs, as the chat shows it. */
+/** What a code step's script says it does, as the chat shows it. */
 export const stepDescription = "Looking it up";
 
-/** The model runs the script `code` (pi's code mode), `times` times at once. */
+/**
+ * The model runs the script `code` (pi's code mode), `times` times at
+ * once, each starting with the line that says what it does.
+ */
 export const codeStep = (code: string, times = 1): Answer => ({
   text: "",
   toolCalls: Array.from({ length: times }, () => ({
     id: `call_${crypto.randomUUID()}`,
     name: "codemode",
-    arguments: { code, description: stepDescription },
+    arguments: { code: `// ${stepDescription}\n${code}` },
   })),
   inputTokens: 200,
   outputTokens: 40,

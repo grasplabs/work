@@ -111,20 +111,7 @@ const described = (
         ),
       },
     ],
-    details: {
-      ...piDetails,
-      ...details,
-      ...(waits(end)
-        ? {
-            held: end.held.map((id) => ({
-              id,
-              key: id,
-              state: "waiting",
-              reason: null,
-            })),
-          }
-        : {}),
-    },
+    details: { ...piDetails, ...details },
     isError: end.status !== "completed",
     ...(waits(end) ? { control: { terminate: true } } : {}),
   };

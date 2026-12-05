@@ -21,9 +21,10 @@ import { memberOf } from "./connections.ts";
 import { confirmHeld } from "./pending-actions.ts";
 import { ungrantedRead } from "./ungranted-reads.ts";
 
-// A script that made changes needing its person's OK ends with them, and
-// so does its turn (code-runs.ts): each such call answered `pending` at
-// once, and nothing after it in the script ran. The chat's object keeps
+// A script that made a change needing its person's OK ends with it, and
+// so does its turn (code-runs.ts): the call answered `pending` at once,
+// and nothing after it in the script ran; one such change waits per turn
+// (chat-code-runs.ts `keepHeld`). The chat's object keeps
 // the step that waits (chat-harness.ts `WaitingDoc`) and each decision as
 // it comes (`decide`, `heldDecided`), holding no process meanwhile, through
 // any number of restarts and any wait. Once every call of the step is
@@ -113,27 +114,6 @@ export const heldCallSchema = z.object({
   reason: z.string().nullable(),
   answer: heldAnswerSchema.nullable(),
 });
-
-/** A held call of a waiting step, as its chat shows it (the step's details). */
-export interface HeldStepView {
-  id: string;
-  key: string;
-  state: "waiting" | "decided";
-  reason: string | null;
-}
-
-const heldViewSchema = z.object({
-  id: z.string(),
-  key: z.string(),
-  state: z.enum(["waiting", "decided"]),
-  reason: z.string().nullable(),
-});
-
-/** The held calls a step's details show, if it waits on any. */
-export const heldViewIn = (details: unknown): HeldStepView[] | undefined => {
-  const parsed = z.object({ held: z.array(heldViewSchema) }).safeParse(details);
-  return parsed.success ? parsed.data.held : undefined;
-};
 
 /** Who decides a step's calls, as core and connect know them. */
 interface Decider {

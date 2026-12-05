@@ -10,7 +10,6 @@ import { obj, str, unsafe } from "@earendil-works/pi-schema";
 import {
   chatAskLimits,
   chatAskSchema,
-  chatCodeDescriptionMax,
   chatMakeLimits,
   chatPlanSchema,
   isChatPictureType,
@@ -85,7 +84,7 @@ const making = `Making something new (an App, a workflow, or both), in any chat:
  * themselves (`searchTools`, `describeTool`, `describeNamespace`).
  */
 const codeSection = `<code>
-Your code calls the chat's capabilities as \`await tools.<name>(input)\`, each with one object argument. Read an API's instructions with \`describeNamespace\` before you use it, and a capability's declaration with \`describeTool\` before you call one the list above doesn't declare; don't guess at calls nothing declares. Give each script a \`description\`: what it does in a few plain words of the person's language, which the chat shows them.
+Your code calls the chat's capabilities as \`await tools.<name>(input)\`, each with one object argument. Read an API's instructions with \`describeNamespace\` before you use it, and a capability's declaration with \`describeTool\` before you call one the list above doesn't declare; don't guess at calls nothing declares. Start each script with one comment line that says what it does, in a few plain words of the person's language, which the chat shows them: \`// Counting this month's invoices\`.
 A change that needs the person's OK answers \`{ status: "waiting" }\` at once, and nothing else in that script runs after it: return then, and say what waits. You hear their decision, and how the change went, in the chat's next message.
 </code>`;
 
@@ -609,21 +608,17 @@ export const sectionsOf = (
   promptSections.map(({ name, text }) => ({ name, text: text(turn) }));
 
 /**
- * The code tool's input as the model reads it: pi's own (`code`, which
- * its tool runs, and whatever else its schema leaves open), and what the
- * chat shows the person of a script (`description`).
+ * The code tool's input as the model reads it: pi's own, its one string
+ * `code` no longer than a script may be. One required string, so a model
+ * that writes the script as raw text (pi-ai's grammar-constrained
+ * sampling) still can; what the chat shows of a script is its first
+ * comment line (shared chat.ts `scriptDescription`).
  */
 const codeParameters = obj(
   {
     code: str({
       maxLength: codeLimits.sourceChars,
       description: "Raw JavaScript source.",
-    }),
-    description: str({
-      minLength: 1,
-      maxLength: chatCodeDescriptionMax,
-      description:
-        "What the script does, in a few plain words of the person's language, which the chat shows them: \"Counting this month's invoices\".",
     }),
   },
   { open: true }
@@ -632,7 +627,7 @@ const codeParameters = obj(
 /**
  * pi's code mode (`createCodemodeExtension`, `models: false`: model calls
  * go through the gateway alone), with scripts run in `sandbox`: its tool,
- * which also takes a `description`, and its prompt section.
+ * and its prompt section.
  */
 export const codeParts = (
   sandbox: CodemodeSandboxBase
@@ -732,15 +727,6 @@ export const withheldResponse =
 /** The code a call after a withheld result reads as, in place of its own. */
 const withheldCode = `// ${withheldResponse}`;
 
-/**
- * What a call after a withheld result reads as, in place of its own
- * arguments: its code, and a script's description too.
- */
-const withheldArguments = (name: string): Record<string, string> =>
-  name === CODEMODE_TOOL_NAME
-    ? { code: withheldCode, description: withheldResponse }
-    : { code: withheldCode };
-
 /** The run a code step's result is of, as its details name it. */
 export const resultRunId = (message: Message): string | undefined => {
   if (message.role !== "toolResult") {
@@ -777,7 +763,7 @@ export const withheldAssistant = (
                 type: "toolCall" as const,
                 id: block.id,
                 name: block.name,
-                arguments: withheldArguments(block.name),
+                arguments: { code: withheldCode },
               },
             ]
           : []
