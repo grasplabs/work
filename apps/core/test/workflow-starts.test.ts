@@ -1163,19 +1163,24 @@ describe("a trigger starting a workflow", () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
-    // More triggers that start it than one audit event names.
+    // More triggers that start it than one audit event names. Granted one
+    // at a time, as an admin does: grants landing at once each walk the
+    // graph again, a few times, then are refused (`grantPermission`).
     const many = 36;
     const triggers = await Promise.all(
       Array.from({ length: many }, async () => {
         const trigger = await webhookTrigger(ada, workflow.id);
-        await granted(
-          ada,
-          admin,
-          startsOn({ type: "trigger", triggerId: trigger.id }, workflow.id)
-        );
         return trigger.id;
       })
     );
+    for (const trigger of triggers) {
+      // oxlint-disable-next-line no-await-in-loop -- one grant at a time
+      await granted(
+        ada,
+        admin,
+        startsOn({ type: "trigger", triggerId: trigger }, workflow.id)
+      );
+    }
     const bound = await refusal(deleteWorkflowResource(env, ada, workflow.id));
     const events = await allEvents();
     const refused = events.find(

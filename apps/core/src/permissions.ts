@@ -1331,7 +1331,7 @@ export const grantPermission = async (
   // under the graph's `links`), only while the graph gained no link since
   // they were read: so the Apps it classifies are those it reaches as it
   // lands, never fewer.
-  const landed = async (links: number, widened: readonly AppId[]) =>
+  const landed = async (links: number | undefined, widened: readonly AppId[]) =>
     await auditedBatch(env, db, [
       db
         .update(permissions)
@@ -1343,7 +1343,7 @@ export const grantPermission = async (
             stillAdminSql(env, by),
             stillReviewed,
             noBindingClash,
-            sql`${graphLinksSql} = ${links}`
+            links === undefined ? undefined : sql`${graphLinksSql} = ${links}`
           )
         )
         .returning(),
@@ -1385,7 +1385,9 @@ export const grantPermission = async (
     granted: Row;
     reached: Awaited<ReturnType<typeof landed>>[2];
   }> => {
-    const links = await graphLinksOf(env);
+    // An agent's grant reaches no App: nothing of the graph to hold to.
+    const links =
+      found.subjectType === "agent" ? undefined : await graphLinksOf(env);
     const [[granted], , reached] = await landed(
       links,
       await appsHolding(env, found)
@@ -1400,7 +1402,11 @@ export const grantPermission = async (
     if (now?.status !== "requested") {
       throw permissionErrors.create("permission.not_requested");
     }
-    if (left > 0 && (await graphLinksOf(env)) !== links) {
+    if (
+      links !== undefined &&
+      left > 0 &&
+      (await graphLinksOf(env)) !== links
+    ) {
       return await grantWithin(left - 1);
     }
     throw appErrors.create("app.conflict");
