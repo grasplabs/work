@@ -2273,8 +2273,15 @@
     {
       "idx": 324,
       "version": "6",
-      "when": 1796477009438,
-      "tag": "0324_app_addresses",
+      "when": 1796462721222,
+      "tag": "0324_channel_links_bound_to_address",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "6",
+      "when": 1796484550348,
+      "tag": "0325_app_addresses",
       "breakpoints": true
     }
   ]
