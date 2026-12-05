@@ -656,6 +656,27 @@ describe("a connector's definition", () => {
     ).not.toThrow();
   });
 
+  it("makes a write to a collection of what is sent to people reach others, a comment too, but not one that resolves a comment", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    for (const route of [
+      "POST /repos/{o}/{r}/issues/{n}/comments",
+      "POST /v1/accounts/{a}/sms",
+      "POST /v1/posts",
+      "POST /v2/ugcPosts",
+      "POST /v1/docs/{d}/comments:batchCreate",
+    ] as const) {
+      expect(
+        named("notes.save", declared({ ...write, routes: [route] }))
+      ).toThrow("notes.save: a route's path delivers to people");
+    }
+    expect(
+      named(
+        "comments.resolve",
+        declared({ ...write, routes: ["POST /v1/comments/{id}/resolve"] })
+      )
+    ).not.toThrow();
+  });
+
   it("lets a read export a file, as Drive answers one in another format", () => {
     expect(
       named(

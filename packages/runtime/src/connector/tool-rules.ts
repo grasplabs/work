@@ -619,6 +619,31 @@ const delivers = (word: string): boolean =>
   isOneOf(sendingWords, word) || isOneOf(answeringWords, word);
 
 /**
+ * Name words for what is sent to people, named by its noun rather than a
+ * verb that delivers: a change that writes one reaches others, a comment
+ * as a message does (`add_comment`, `create_sms`, `sendsByNoun`), while a
+ * read of them stays a read (`list_comments`), tending to them sends
+ * nothing (`mark_notification`), and a draft of one is no message yet.
+ * A write route that ends in one posts one (`writesToSaid`). `posts`
+ * here, as `post` is a word that delivers: the plural only names what is
+ * sent. Not `call`, which a CRM logs as a record (`create_call`): a
+ * call's people are its `callee` and `phone`.
+ */
+const deliveredWords: ReadonlySet<string> = new Set([
+  "announcement",
+  "announcements",
+  "comment",
+  "comments",
+  "notification",
+  "notifications",
+  "posts",
+  "replies",
+  "sms",
+  "tweet",
+  "tweets",
+]);
+
+/**
  * Name words for what people say that are also verbs for saying it: one
  * leading a name may be its verb (`email_list` emails a list). Not a
  * plural, which only names what a tool acts on (`messages_list`), nor a
@@ -630,6 +655,7 @@ const sayingWords: ReadonlySet<string> = new Set([
   "email",
   "mail",
   "message",
+  "sms",
 ]);
 
 /**
@@ -657,6 +683,61 @@ const sendsTo = (words: readonly string[]): boolean => {
 const readsByName = (words: readonly string[]): boolean =>
   readVerbs.has(words[0] ?? "") ||
   (readVerbs.has(words[1] ?? "") && !sendsTo(words));
+
+/** Words after which a name's phrase for what it acts on has ended. */
+const phraseEnds: ReadonlySet<string> = new Set([
+  "as",
+  "at",
+  "by",
+  "for",
+  "from",
+  "in",
+  "into",
+  "on",
+  "to",
+  "via",
+  "with",
+]);
+
+/**
+ * Verbs that add what a change sends to its list, as a writing verb
+ * writes it (`comments_insert`, `append_comment`): kept out of
+ * `writingWords`, which a draft is written with.
+ */
+const insertingWords: ReadonlySet<string> = new Set(["append", "insert"]);
+
+/**
+ * Whether a name's `word` only says how its change is done (`v2`,
+ * `bulk`, `batch`, `async`), passed over to find what follows a noun.
+ */
+const isMannerWord = (word: string): boolean =>
+  /^v\d+$/u.test(word) || ["async", "batch", "bulk"].includes(word);
+
+/**
+ * Whether a change named by `words` sends what it names by its noun
+ * (`deliveredWords`): led by a verb for saying it, whatever follows
+ * (`sms_list`, and so any change named `sms_*`, `sms_update_template`
+ * too), or with a verb that writes or inserts it where the noun is what
+ * it writes, ending its name or followed by a word that ends the phrase
+ * or a verb, past words for how it is done (`add_comment`,
+ * `add_comment_to_pending_review`, `posts_create`, `comments_insert`,
+ * `create_comment_v2`, `comments_batch_create`), not by another noun it
+ * only qualifies (`create_comment_template`). Tending
+ * to what was sent sends nothing (`mark_notification`,
+ * `dismiss_notification`).
+ */
+const sendsByNoun = (words: readonly string[]): boolean =>
+  (deliveredWords.has(words[0] ?? "") && sayingWords.has(words[0] ?? "")) ||
+  (words.some((word) => writingWords.has(word) || insertingWords.has(word)) &&
+    words.some((word, index) => {
+      const next = words.slice(index + 1).find((after) => !isMannerWord(after));
+      return (
+        deliveredWords.has(word) &&
+        (next === undefined ||
+          phraseEnds.has(next) ||
+          isOneOf(changeWords, next))
+      );
+    }));
 
 /**
  * The fewest letters a word for what people say has to be found inside a
@@ -724,13 +805,15 @@ export interface RuledRoute {
 }
 
 /**
- * The words for what people said that end a write route's last segment
- * (`writesToSaid`): the conversation words, and `replies`, a collection
- * one posts a reply to (`…/messages/{m}/replies`, `…/comments/{id}/replies`).
+ * The words for what people said, or what is sent to them, that end a
+ * write route's last segment (`writesToSaid`): the conversation words,
+ * `replies`, a collection one posts a reply to (`…/messages/{m}/replies`,
+ * `…/comments/{id}/replies`), and the words for what is sent.
  */
 const saidWords: ReadonlySet<string> = new Set([
   ...conversationWords,
   "replies",
+  ...deliveredWords,
 ]);
 
 /** Words that end a path's segment as its format, not what it names. */
@@ -1369,7 +1452,7 @@ const findingsOf = (
       ),
     targets:
       names(targetWords, draft ? "none" : "either", actedOn) ||
-      (!draft && words.some(delivers)) ||
+      (!draft && (words.some(delivers) || sendsByNoun(words))) ||
       pathDelivers ||
       properties.some(sends) ||
       actedOn.some(namesOwner),

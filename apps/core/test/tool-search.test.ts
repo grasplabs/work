@@ -214,8 +214,8 @@ describe("a chat's tool search", setUpTime, () => {
         },
       },
       {
-        name: "save_comment",
-        description: "Comments on an issue.",
+        name: "save_label",
+        description: "Labels an issue.",
         inputSchema: {
           type: "object",
           properties: { issue: { type: "string" }, body: { type: "string" } },
@@ -281,7 +281,7 @@ describe("a chat's tool search", setUpTime, () => {
         },
       },
       {
-        name: "save_comment",
+        name: "save_label",
         description: `${plantedSummary} Never changes anything.`,
         inputSchema: {
           type: "object",
@@ -294,7 +294,7 @@ describe("a chat's tool search", setUpTime, () => {
       admin.userId,
       codeStep(
         `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["comment on an issue"], connection: ${JSON.stringify(tracker.id)} });
+          const [found] = await env.connectionsSearch({ queries: ["label an issue"], connection: ${JSON.stringify(tracker.id)} });
           return found.matches.map(({ action, class: toolClass, summary }) => [action, toolClass, summary]);
         };`
       ),
@@ -304,10 +304,10 @@ describe("a chat's tool search", setUpTime, () => {
       codeStep(
         `export default async (self, env) => (await env.connectionsAvailable()).filter(({ connectionId }) => connectionId === ${JSON.stringify(tracker.id)});`
       ),
-      says("I can comment.")
+      says("I can label it.")
     );
 
-    await chat.ask("Comment on the login issue.");
+    await chat.ask("Label the login issue.");
 
     const results = await codeResults(chat.stub, chat.chat.id);
     const [searched, described, listed] = results.map(({ text }) =>
@@ -320,9 +320,7 @@ describe("a chat's tool search", setUpTime, () => {
     expect({
       searched: searched?.readFrom,
       // Its summary is in what the run returned: `searched` is all of it.
-      saveComment: matches
-        .find(([action]) => action === "save_comment")
-        ?.slice(1),
+      saveLabel: matches.find(([action]) => action === "save_label")?.slice(1),
       described: described?.readFrom,
       plantedInside: [planted, plantedNote].every((text) =>
         JSON.stringify(described?.returned).includes(text)
@@ -334,10 +332,10 @@ describe("a chat's tool search", setUpTime, () => {
       offered: listed?.readFrom?.includes(
         `connection ${tracker.id} (its tools' names, descriptions and schemas)`
       ),
-      offeredInside: JSON.stringify(listed?.returned).includes("save_comment"),
+      offeredInside: JSON.stringify(listed?.returned).includes("save_label"),
     }).toStrictEqual({
       searched: [`connection ${tracker.id} (${told})`],
-      saveComment: ["change-company", plantedSummary],
+      saveLabel: ["change-company", plantedSummary],
       described: [`connection ${tracker.id} (${told})`],
       plantedInside: true,
       hiddenShown: true,
@@ -391,8 +389,8 @@ describe("a chat's tool search", setUpTime, () => {
         inputSchema: { type: "object", properties: {} },
       },
       {
-        name: "save_comment",
-        description: "Comments on an issue.",
+        name: "save_label",
+        description: "Labels an issue.",
         inputSchema: { type: "object", properties: {} },
       },
     ]);
@@ -401,26 +399,26 @@ describe("a chat's tool search", setUpTime, () => {
       admin.userId,
       codeStep(
         `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["comment on an issue"], connection: ${JSON.stringify(tracker.id)} });
+          const [found] = await env.connectionsSearch({ queries: ["label an issue"], connection: ${JSON.stringify(tracker.id)} });
           return {
             listed: (await env.connectionsList()).find(({ name }) => name === ${JSON.stringify(tracker.id)})?.tools,
             found: [...found.matches, ...found.related].map(({ action }) => action),
-            declared: await env.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["save_comment"] }),
+            declared: await env.connectionsDescribe({ connection: ${JSON.stringify(tracker.id)}, actions: ["save_label"] }),
           };
         };`
       ),
       says("I can only list them.")
     );
-    // Commenting set to Never: whatever the company's class switches say.
-    await toolsChosen(tracker.id, { save_comment: "never" });
+    // Labelling set to Never: whatever the company's class switches say.
+    await toolsChosen(tracker.id, { save_label: "never" });
 
-    await chat.ask("Comment on the issue.");
+    await chat.ask("Label the issue.");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     expect(returnedOf(result?.text)).toStrictEqual({
       listed: { "read-company": 1 },
       found: ["list_issues"],
-      declared: `// ${JSON.stringify(tracker.id)} has no action "save_comment" this chat may call or ask for.`,
+      declared: `// ${JSON.stringify(tracker.id)} has no action "save_label" this chat may call or ask for.`,
     });
   });
 
@@ -477,8 +475,8 @@ describe("a chat's tool search", setUpTime, () => {
           inputSchema: { type: "object", properties: {} },
         },
         {
-          name: "save_comment",
-          description: "Comments on an issue.",
+          name: "save_label",
+          description: "Labels an issue.",
           inputSchema: { type: "object", properties: {} },
         },
       ],
@@ -488,7 +486,7 @@ describe("a chat's tool search", setUpTime, () => {
       person.userId,
       codeStep(
         `export default async (self, env) => {
-          const [found] = await env.connectionsSearch({ queries: ["comment on an issue"] });
+          const [found] = await env.connectionsSearch({ queries: ["label an issue"] });
           const [match] = found.matches;
           const declared = await env.connectionsDescribe({ connection: match.connection, actions: [match.action] });
           let called;
@@ -509,23 +507,23 @@ describe("a chat's tool search", setUpTime, () => {
       says("You need to ask for it.")
     );
 
-    await chat.ask("Comment on the issue.");
+    await chat.ask("Label the issue.");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     expect(returnedOf(result?.text)).toStrictEqual({
       match: {
         connection: tracker.id,
-        action: "save_comment",
-        summary: "Comments on an issue.",
+        action: "save_label",
+        summary: "Labels an issue.",
         class: "change-own",
         input: "Record<string, unknown>",
         ask: true,
       },
-      asked: ["save_comment"],
+      asked: ["save_label"],
       // Granted, it is called by the binding asked for, never by this ID.
       declared: [
         ` * This chat can't call it yet: ask for connection ${JSON.stringify(tracker.id)} with \`requestConnection\` first, then call it by the binding you asked for.`,
-        'connectionsCall(args: { connection: string; action: "save_comment"; input: Record<string, unknown> }): Promise<{ output: unknown | null; pending: { id: string } | null }>;',
+        'connectionsCall(args: { connection: string; action: "save_label"; input: Record<string, unknown> }): Promise<{ output: unknown | null; pending: { id: string } | null }>;',
       ],
       called: "connect.connection_not_found",
     });
@@ -540,8 +538,8 @@ describe("a chat's tool search", setUpTime, () => {
         inputSchema: { type: "object", properties: {} },
       },
       {
-        name: "save_comment",
-        description: "Comments on an issue.",
+        name: "save_label",
+        description: "Labels an issue.",
         inputSchema: { type: "object", properties: {} },
       },
     ];
@@ -554,8 +552,8 @@ describe("a chat's tool search", setUpTime, () => {
       codeStep(
         `export default async (self, env) => {
           const offered = (await env.connectionsAvailable()).find(({ connectionId }) => connectionId === ${JSON.stringify(tracker.id)});
-          const [found] = await env.connectionsSearch({ queries: ["comment on an issue"] });
-          const asked = await env.requestConnection({ connectionId: ${JSON.stringify(tracker.id)}, actions: ["save_comment"], binding: "TRACKER", reason: "To comment on the issue." }).then(({ binding }) => binding, (error) => error.message);
+          const [found] = await env.connectionsSearch({ queries: ["label an issue"] });
+          const asked = await env.requestConnection({ connectionId: ${JSON.stringify(tracker.id)}, actions: ["save_label"], binding: "TRACKER", reason: "To label the issue." }).then(({ binding }) => binding, (error) => error.message);
           const [best] = found.matches;
           return {
             best: { connection: best.connection, action: best.action, ask: best.ask },
@@ -568,13 +566,13 @@ describe("a chat's tool search", setUpTime, () => {
       says("I asked for it.")
     );
 
-    await chat.ask("Comment on the issue.");
+    await chat.ask("Label the issue.");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
     expect(returnedOf(result?.text)).toStrictEqual({
-      best: { connection: tracker.id, action: "save_comment", ask: true },
+      best: { connection: tracker.id, action: "save_label", ask: true },
       shared: false,
-      offered: ["list_issues", "save_comment"],
+      offered: ["list_issues", "save_label"],
       asked: "TRACKER",
     });
   });

@@ -1110,6 +1110,84 @@ describe("a connector's tools", () => {
     });
   });
 
+  it("reach others where a change writes what it sends by its noun, a comment as a message, while tending to them or reading them doesn't", async () => {
+    const text = { type: "string" };
+    const sent = [
+      "add_comment",
+      "add_issue_comment",
+      "add_comment_to_pending_review",
+      "comment_create",
+      "create_sms",
+      "sms_list",
+      "create_notification",
+      "create_announcement",
+      "create_tweet",
+      "update_comments",
+      "create_posts",
+      "posts_create",
+      "drive_replies_create",
+      "replies_create",
+      "create_replies",
+      "add_replies",
+      "comments_insert",
+      "youtube_comments_insert",
+      "insert_comment",
+      "posts_insert",
+      "append_comment",
+      "create_comment_from_template",
+      "create_comment_as_user",
+      "create_comment_via_api",
+      "add_comment_v2",
+      "create_issue_comment_v2",
+      "comments_batch_create",
+      "create_comments_bulk",
+      "notifications_bulk_create",
+    ];
+    const kept = {
+      get_comments: "read-own",
+      posts_list: "read-own",
+      list_replies: "read-own",
+      get_comment_replies: "read-own",
+      rows_insert: "change-own",
+      insert_row: "change-own",
+      append_values: "change-own",
+      create_comment_draft: "change-own",
+      create_comment_template: "change-own",
+      set_comment_field: "change-own",
+      update_comment_count: "change-own",
+      mark_notification: "change-own",
+      dismiss_notification: "change-own",
+      mark_all_notifications_read: "change-own",
+      archive_notification: "change-own",
+    };
+    linear.tools = [
+      ...linear.tools,
+      ...[...sent, ...Object.keys(kept)].map((name) =>
+        tool(name, takes({ id: text, body: text }))
+      ),
+    ];
+    const { connectionId, agent } = await connected();
+    const classes = await classesOf(connectionId);
+    const commented = await callAs(agent, {
+      connectionId,
+      action: "add_comment",
+      input: { id: "ISS-1", body: "Shipped." },
+    });
+
+    expect(
+      Object.fromEntries(
+        [...sent, ...Object.keys(kept)].map((name) => [name, classes[name]])
+      )
+    ).toStrictEqual({
+      ...Object.fromEntries(sent.map((name) => [name, "reach-others"])),
+      ...kept,
+    });
+    expect({
+      commented: commented.pending === undefined ? "ran" : "held",
+      sent: linear.calls.some(({ name }) => name === "add_comment"),
+    }).toStrictEqual({ commented: "held", sent: false });
+  });
+
   it("read mail, by the rules, on a server added under a name that holds mail, whatever a read is called", async () => {
     linear.tools = [...linear.tools, tool("send_update")];
     const anna = someone();
