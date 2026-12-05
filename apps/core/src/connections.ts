@@ -457,8 +457,9 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 
 /** One catalog entry an admin offers or hides, as it came over the wire. */
 const offerSchema = z.discriminatedUnion("source", [
-  // A native app: a suite of this release, or an app the catalog lists
-  // (`requireListed` in `setOffered`), one that signs in with a login.
+  // A native app. One hidden is a suite of this release, or an app the
+  // catalog lists (`requireListed` in `setOffered`): one that signs in
+  // with a login.
   z.strictObject({
     source: z.literal("native"),
     id: appProviderSchema,
@@ -1218,10 +1219,15 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       if (entry.source === "composio" && !entry.offered) {
         await requireListedToolkit(this.#env, entry.id);
       }
-      // A suite is offered or hidden without asking connect, so an admin
-      // can hide one while connect can't load its connector; any other
-      // native app only while the catalog lists it.
-      if (entry.source === "native" && !isSuiteProvider(entry.id)) {
+      // Hidden only while the catalog lists it, as a toolkit is: a suite
+      // without asking connect, so an admin can hide one while connect
+      // can't load its connector. Offered again whatever the catalog
+      // says, so an app it stopped listing isn't hidden for ever.
+      if (
+        entry.source === "native" &&
+        !entry.offered &&
+        !isSuiteProvider(entry.id)
+      ) {
         await requireListed(this.#env, "native", entry.id);
       }
       const db = drizzle(this.#env.DB);

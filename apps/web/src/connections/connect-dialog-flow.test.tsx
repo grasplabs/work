@@ -306,11 +306,18 @@ describe("connecting a connector whose server takes a key", () => {
   });
 });
 
-/** Each input of the form, by its label: as typed, or hidden. */
-const inputs = (): [string, string][] =>
+/**
+ * Each input of the form, by its label: as typed, or hidden, and what the
+ * browser may fill in.
+ */
+const inputs = (): [string, string, string][] =>
   [...document.querySelectorAll("form label")].map((label) => {
     const input = label.parentElement?.querySelector("input");
-    return [label.textContent ?? "", input?.type ?? "none"];
+    return [
+      label.textContent ?? "",
+      input?.type ?? "none",
+      input?.autocomplete ?? "none",
+    ];
   });
 
 /** The input labelled `name`. */
@@ -407,9 +414,9 @@ describe("connecting an app that signs in with a login", () => {
       asked,
     }).toStrictEqual({
       shown: [
-        ["userName", "text"],
-        ["password", "password"],
-        ["tenantKey", "password"],
+        ["userName", "text", "off"],
+        ["password", "password", "off"],
+        ["tenantKey", "password", "off"],
       ],
       choice: false,
       partly: true,

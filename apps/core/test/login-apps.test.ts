@@ -297,11 +297,20 @@ describe("an app that signs in with a login", () => {
       });
       const connectionId =
         new URL(connected.url).searchParams.get("connection") ?? "";
-      // As connect leaves it once the app refuses the login it keeps.
-      await connectDb()
-        .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
-        .bind(connectionId)
-        .run();
+      // As connect leaves it once the app refuses the login it keeps
+      // (`markDead` in its tokens.ts): its session and fields gone, in the
+      // write that marks it.
+      const db = connectDb();
+      await db.batch([
+        db
+          .prepare(
+            "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+          )
+          .bind(connectionId),
+        db
+          .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")
+          .bind(connectionId),
+      ]);
       const waitingFor = async (who: typeof admin): Promise<unknown[]> => {
         const { items } = await who.api.waiting.list();
         return items.flatMap((item) =>
@@ -403,6 +412,34 @@ describe("an app the catalog leaves out", () => {
           key: "connection.invalid",
           hidden: "connection.invalid",
         })),
+      });
+    }
+  );
+
+  it(
+    "is offered again by an admin once the catalog stopped listing it, so it stays hidden for no one",
+    slow,
+    async () => {
+      const admin = await signedInApi(idp, "admin");
+      const id = "sample-login-host";
+      // As an admin hid it while a release listed it, before one that
+      // gives its connector a host template.
+      await env.DB.prepare(
+        "INSERT INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('native', ?, 'an-admin', 0)"
+      )
+        .bind(id)
+        .run();
+      const offered = await outcome(
+        admin.api.connections.setOffered("native", id, true)
+      );
+      const left = await env.DB.prepare(
+        "SELECT connector_id FROM hidden_connectors WHERE source = 'native' AND connector_id = ?"
+      )
+        .bind(id)
+        .all();
+      expect({ offered, left: left.results }).toStrictEqual({
+        offered: "ok",
+        left: [],
       });
     }
   );
