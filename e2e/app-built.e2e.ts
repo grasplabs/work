@@ -3,7 +3,6 @@ import { expect } from "@playwright/test";
 import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
 import { appPlanned, appReady, modelScripts } from "./model-scripts.ts";
-import { turnOver } from "./new-chats.ts";
 import { peopleIn } from "./people.ts";
 import { toastSaying } from "./said.ts";
 
@@ -79,13 +78,11 @@ test("a builder makes an App from what they want done, shares it with their team
   // The chat read how an App is written, wrote it, and said so.
   const chat = page.getByRole("region", { name: "Chat" });
   await expect(chat.getByText(appReady)).toBeVisible(agentTurn);
-  // Grasp's turn goes on past its words, while it checks the drafts it
-  // wrote ("Checking the App…"): on a loaded stack seconds more, so it is
-  // waited for as long as an agent's turn. Where it stands, in the bar:
-  // beside the docked chat it gives way to the name and Share, so it is
-  // there, unseen.
-  await turnOver(chat, agentTurn);
-  await expect(page.getByText("Only you see this")).toBeAttached();
+  // Where it stands, in the bar: beside the docked chat it gives way to
+  // the name and Share, so it is there, unseen. It shows once the bar has
+  // read who the App is shared with, whatever Grasp's turn is doing: the
+  // steps after it wait on what they need themselves.
+  await expect(page.getByText("Only you see this")).toBeAttached(built);
 
   // The preview is the draft's page, on a store of its own.
   const preview = page.getByRole("region", { name: /, your version$/u });

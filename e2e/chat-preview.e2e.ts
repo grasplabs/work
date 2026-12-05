@@ -12,7 +12,7 @@ import { contactsApp } from "./contacts-app.ts";
 import { test } from "./csp.ts";
 import { writeDraft } from "./draft-writes.ts";
 import { contactsChanged, modelScripts } from "./model-scripts.ts";
-import { emptyChat, turnOver } from "./new-chats.ts";
+import { emptyChat } from "./new-chats.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import { tallyFiles, tallyPage } from "./tally-app.ts";
 
@@ -37,21 +37,16 @@ const cardPicture = Uint8Array.from(
 );
 
 /**
- * How long sharing waits after an agent's turn: the turn checks the
- * drafts it wrote as sharing does, building them, and sharing is off
- * until that check is done.
- */
-const afterTurnCheck = { timeout: 30_000 };
-
-/**
  * Asks `text` in `chat` once its last turn has ended: a turn goes on past
  * its answer while its drafts are checked (core's agent-builds.ts,
- * `turnCheck`), and the chat takes no question meanwhile. Its Send button
- * shows all the while (Stop only where a turn can be stopped), so the
- * turn's own state is what is waited on.
+ * `turnCheck`), and the chat takes no question meanwhile. With nothing
+ * typed, the box's button says Stop while a turn runs, Send once it
+ * ended.
  */
 const askOnceIdle = async (chat: Locator, text: string): Promise<void> => {
-  await turnOver(chat, afterTurnCheck);
+  await expect(
+    chat.getByRole("button", { name: "Send", exact: true })
+  ).toBeVisible({ timeout: 30_000 });
   const ask = chat.getByRole("textbox", { name: "Ask for a change" });
   await ask.fill(text);
   await ask.press("Enter");
