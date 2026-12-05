@@ -46,6 +46,7 @@ import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
+import { embeddedNow } from "./embedded-now.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -577,8 +578,9 @@ describe("what a chat writes for others once it used something only its person m
           ).join(" ")
         );
       }
-      // A memory about themselves too long for what the search leaves.
-      const long = Array.from({ length: 60 }, () => word()).join(" ");
+      // A memory about themselves too long for what the search leaves:
+      // some 900 characters, within a statement's 1,000.
+      const long = Array.from({ length: 26 }, () => word()).join(" ");
       await rememberAs(env, builder.userId, {
         change: crypto.randomUUID(),
         about: { kind: "person", own: true },
@@ -1615,10 +1617,10 @@ describe("what a chat writes after reading an App that kept what the Brain drew 
           actions: ["read"],
           binding: "KEPT",
         });
-        // Words none of the Brain's passages hold: its recall before the
-        // question hands over nothing, so only the App's answer can mark
-        // the chat.
-        await notes.ask("Copy over one note.");
+        // A question of no word runs no recall, so only the App's answer
+        // can mark the chat.
+        await embeddedNow(builder.userId);
+        await notes.ask("?");
         return {
           kept: await noteTitles(builder.userId, kept.app, kept.release),
           answers: await answers(notes.chats.stub, notes.chat.id),
@@ -1731,6 +1733,10 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
           actions: ["call"],
           binding: `NOTES_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
         });
+        // Every passage embedded: the passage the supplier's own word finds
+        // comes first, found by words and by meaning, above any found by
+        // meaning alone.
+        await embeddedNow(builder.userId);
         const { runId } = await builder.api.workflowResources.start(
           workflow.id,
           // By its own word alone: "Supplier" would find the other's too.
@@ -1764,10 +1770,10 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
           actions: ["read"],
           binding: "WRITTEN",
         });
-        // Words none of the Brain's passages hold: its recall before the
-        // question hands over nothing, so only the App's answer can mark
-        // the chat.
-        await chat.ask("Copy over one note.");
+        // A question of no word runs no recall, so only the App's answer
+        // can mark the chat.
+        await embeddedNow(builder.userId);
+        await chat.ask("?");
         return {
           status: run.status,
           runId,

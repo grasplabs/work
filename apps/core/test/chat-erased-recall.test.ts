@@ -57,6 +57,7 @@ import {
 } from "./brain-next-store-copy.ts";
 import { followedChat, heldCallsOf, heldStartsIn } from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
+import { embeddedNow } from "./embedded-now.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -70,6 +71,7 @@ import {
   liveNotes,
   noteTitles,
   ownSource,
+  word,
   writesNote,
 } from "./notes-app.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -97,13 +99,6 @@ const slow = { timeout: 120_000 };
 
 const isFetcher = (value: unknown): value is Fetcher =>
   typeof value === "object" && value !== null && "fetch" in value;
-
-/** A word no other test's sources hold: letters only. */
-const word = () =>
-  `zq${crypto
-    .randomUUID()
-    .replaceAll(/[^a-f]/gu, "")
-    .slice(0, 12)}`;
 
 const owner = (personId: string): SourceReaders => ({
   kind: "owner",
@@ -145,6 +140,15 @@ const teamOf = async (...people: string[]): Promise<string> => {
   );
   return teamId;
 };
+
+/**
+ * Readers that are a new team of `personId`'s alone: what they add is
+ * theirs, so no other test, nor a retry, reads it.
+ */
+const theirsAlone = async (personId: string): Promise<SourceReaders> => ({
+  kind: "team",
+  teamId: await teamOf(personId),
+});
 
 /**
  * A new member's own chats in Grasp's app, answered by `replies`; `chat`
@@ -290,7 +294,9 @@ const teamsDirect = async () => {
   const depot = word();
   const marker = word();
   const text = `${depot} ${marker}`;
-  const source = await added(text, { kind: "everyone" });
+  const readers = await theirsAlone(person.userId);
+  const source = await added(text, readers);
+  await embeddedNow(person.userId);
   const asked = { question: depot, budget: { tokens: 800 } };
   await fakeProvider(
     codeStep(
@@ -305,7 +311,8 @@ const teamsDirect = async () => {
     await conversationTurn(person.userId, question, {
       kind: "direct",
     });
-  await ask("Please look that up.");
+  // A question of no word runs no recall before it: only the code reads.
+  await ask("?");
   const narrow = async () => {
     await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
       source: `upload:${source.id}`,
@@ -315,11 +322,7 @@ const teamsDirect = async () => {
     });
   };
   const erase = async () => {
-    await eraseSource(env, {
-      source,
-      readers: { kind: "everyone" },
-      reason: "deleted",
-    });
+    await eraseSource(env, { source, readers, reason: "deleted" });
   };
   return {
     stub,
@@ -696,17 +699,15 @@ describe("what a chat shows of what it read from the Brain", () => {
         says("Noted."),
         says("Ok.")
       );
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
-      // A question the recall before it finds nothing for: the code reads.
-      await chats.ask("Please look that up.");
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await embeddedNow(chats.person.userId);
+      // A question of no word runs no recall before it: only the code reads.
+      await chats.ask("?");
       const before = resultsOf(await opened(chats.person, chats.chat.id)).some(
         (text) => text.includes(marker)
       );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       const shown = await opened(chats.person, chats.chat.id);
 
       expect({
@@ -1330,7 +1331,9 @@ describe("what a chat shows of what it read from the Brain", () => {
         binding: `START_${unique().toUpperCase().replaceAll("-", "_")}`,
       });
       const { chat, ask } = await chats.newChat();
-      const source = await added(`${quoted} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(person.userId);
+      const source = await added(`${quoted} ${marker}`, readers);
+      await embeddedNow(person.userId);
       await ask(`Greet whoever ${quoted} names.`);
       const [held] = await person.api.heldStarts.list();
       const ref = {
@@ -1358,11 +1361,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         await outcome(
           person.api.heldStarts.confirm(held?.id ?? "", held?.argsHash ?? "")
         );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // The Brain away: nothing started unchecked.
       const restore = await setObjectEnv(chats.stub, {
         BRAIN_STORE: refusingErasedOf(env.BRAIN_STORE),
@@ -1471,7 +1470,9 @@ describe("what a chat shows of what it read from the Brain", () => {
       // Their own source, which the recall before the question finds: what
       // the chat writes for others from then on waits for them.
       await ownSource(builder.userId, `Depot ${depot} opens at seven.`);
-      const source = await added(`${quoted} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(builder.userId);
+      const source = await added(`${quoted} ${marker}`, readers);
+      await embeddedNow(builder.userId);
       await ask(`When does depot ${depot} open? Note it.`);
       const [held] = await heldCallsOf(builder.api.chats, chat.id);
       const ref = {
@@ -1486,11 +1487,7 @@ describe("what a chat shows of what it read from the Brain", () => {
             held?.requestHash ?? ""
           )
         );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // The Brain away: nothing confirmed or listed unchecked.
       const restore = await setObjectEnv(chats.stub, {
         BRAIN_STORE: refusingErasedOf(env.BRAIN_STORE),
@@ -1819,7 +1816,9 @@ describe("what a chat shows of what it read from the Brain", () => {
         actions: ["MAIL_READ"],
         binding: "MAIL",
       });
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await embeddedNow(person.userId);
       const asked = { question: depot, budget: { tokens: 800 } };
       await fakeProvider(
         codeStep(
@@ -1828,10 +1827,8 @@ describe("what a chat shows of what it read from the Brain", () => {
         says("Noted."),
         says("Ok.")
       );
-      const turn = await conversationTurn(
-        person.userId,
-        "Please look that up."
-      );
+      // A question of no word runs no recall before it: only the code reads.
+      const turn = await conversationTurn(person.userId, "?");
       const traced = async () =>
         await turn.object.heldWriteRefusal(
           person.userId,
@@ -1839,11 +1836,7 @@ describe("what a chat shows of what it read from the Brain", () => {
           ["messageId"]
         );
       const before = await traced();
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // Its next turn's model request checks what it read first.
       await conversationTurn(
         person.userId,
@@ -2731,17 +2724,16 @@ describe("what a chat shows while it reads its transcript", () => {
         codeStep(recallCode(depot)),
         answer.reply
       );
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await embeddedNow(chats.person.userId);
       const tab = await openTab(chats.person.api.chats, chats.chat.id);
       const frames = holdingFramesWith(marker);
-      const asking = chats.ask("Please look that up.");
+      // A question of no word runs no recall before it: only the code reads.
+      const asking = chats.ask("?");
       // The frame with the step's result is read, and waits to be sent.
       await frames.held();
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // The chat counts the erasure meanwhile, as an open of it does.
       await chatObjectOf(chats.stub, chats.chat.id).history(
         chats.person.userId,
@@ -2770,16 +2762,15 @@ describe("what a chat shows while it reads its transcript", () => {
         codeStep(recallCode(depot)),
         answer.reply
       );
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await embeddedNow(chats.person.userId);
       const tab = await openTab(chats.person.api.chats, chats.chat.id);
       const frames = holdingFramesWith(marker);
-      const asking = chats.ask("Please look that up.");
+      // A question of no word runs no recall before it: only the code reads.
+      const asking = chats.ask("?");
       await frames.held();
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       // The chat finds the erasure, and is still reading which results it
       // shows as the frame goes out.
       const counting = { held: false, released: false };
@@ -2842,16 +2833,15 @@ describe("what a chat shows while it reads its transcript", () => {
         codeStep(recallCode(depot)),
         says("Noted.")
       );
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
-      await chats.ask("Please look that up.");
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await embeddedNow(chats.person.userId);
+      // A question of no word runs no recall before it: only the code reads.
+      await chats.ask("?");
       const frames = holdingFramesWith(marker);
       const opening = openTab(chats.person.api.chats, chats.chat.id);
       await frames.held();
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       await chatObjectOf(chats.stub, chats.chat.id).history(
         chats.person.userId,
         Number.MAX_SAFE_INTEGER
@@ -2882,9 +2872,12 @@ describe("what a chat shows while it reads its transcript", () => {
       onTestFinished(() => {
         cut.release();
       });
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await embeddedNow(chats.person.userId);
       const object = () => chatObjectOf(chats.stub, chats.chat.id);
-      const asking = chats.ask("Please look that up.").catch(() => "cut");
+      // A question of no word runs no recall before it: only the code reads.
+      const asking = chats.ask("?").catch(() => "cut");
       // Its code ran, and the model answers it, cut short by the restart.
       await vi.waitFor(
         () => {
@@ -2892,11 +2885,7 @@ describe("what a chat shows while it reads its transcript", () => {
         },
         { timeout: 20_000, interval: 50 }
       );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       try {
         await runInDurableObject(object(), (_instance, state) => {
           state.abort("Restarted by the test");
@@ -2936,12 +2925,15 @@ describe("what a chat shows while it reads its transcript", () => {
       onTestFinished(() => {
         cut.release();
       });
-      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      const readers = await theirsAlone(chats.person.userId);
+      const source = await added(`${depot} ${marker}`, readers);
+      await embeddedNow(chats.person.userId);
       const object = () => chatObjectOf(chats.stub, chats.chat.id);
       // Sent as a page sends it: nothing waits on the turn, so nothing
       // reaches the object after the restart before the page's read.
       await chats.stub.send(chats.chat.id, chats.person.userId, {
-        text: "Please look that up.",
+        // No word: no recall before it, only the code reads.
+        text: "?",
         model,
       });
       await vi.waitFor(
@@ -2950,11 +2942,7 @@ describe("what a chat shows while it reads its transcript", () => {
         },
         { timeout: 20_000, interval: 50 }
       );
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
       try {
         await runInDurableObject(object(), async (_instance, state) => {
           // No alarm wakes it first: the page's read is the first call.
