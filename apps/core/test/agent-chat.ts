@@ -496,41 +496,6 @@ export const turnEnded = async (chat: AskedChat): Promise<string> => {
     : "";
 };
 
-/**
- * Asks `text` in `chat` (`chatOf`) and, should its code step wait on the
- * calls it held, declines them all as its person and waits for the turn
- * to go on to its end: what a test of what a step returned needs, as its
- * result exists only then. How the ask answered.
- */
-export const askSettled = async (
-  chat: AskedChat & {
-    personId: string;
-    ask: (text: string) => Promise<{ outcome: string }>;
-  },
-  text: string
-): Promise<{ outcome: string }> => {
-  const asked = await chat.ask(text);
-  if (asked.outcome !== "waiting") {
-    return asked;
-  }
-  const object = chatObjectOf(chat.stub, chat.chat.id);
-  const step = await vi.waitFor(
-    async () => {
-      const found = await heldStepIn(object, chat.personId);
-      expect(found).not.toBeNull();
-      return found ?? { step: "", calls: [] };
-    },
-    { timeout: 20_000, interval: 50 }
-  );
-  await object.decide(
-    chat.personId,
-    step.step,
-    step.calls.map(({ id }) => ({ id, decision: "decline" }))
-  );
-  await turnEnded(chat);
-  return asked;
-};
-
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
@@ -761,6 +726,43 @@ export const decidedTurnEnded = async (
 };
 
 /**
+ * Asks `text` in `chat` (`chatOf`) and, should its code step wait on the
+ * change it held, declines it as its person and waits for the turn that
+ * then goes on to its end (`decidedTurnEnded`), so nothing of the chat
+ * still runs. How the ask answered.
+ */
+export const askSettled = async (
+  chat: AskedChat & {
+    personId: string;
+    provider: FakeProvider;
+    ask: (text: string) => Promise<{ outcome: string }>;
+  },
+  text: string
+): Promise<{ outcome: string }> => {
+  const asked = await chat.ask(text);
+  if (asked.outcome !== "waiting") {
+    return asked;
+  }
+  const object = chatObjectOf(chat.stub, chat.chat.id);
+  const heard = decidedNotes(chat.provider).length;
+  const step = await vi.waitFor(
+    async () => {
+      const found = await heldStepIn(object, chat.personId);
+      expect(found).not.toBeNull();
+      return found ?? { step: "", calls: [] };
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  await object.decide(
+    chat.personId,
+    step.step,
+    step.calls.map(({ id }) => ({ id, decision: "decline" }))
+  );
+  await decidedTurnEnded(chat, heard);
+  return asked;
+};
+
+/**
  * Runs `asking`, a question whose turn's code step holds `count` calls
  * for `person`: it answers as the step waits on them (`waiting`), then
  * `decide` decides them (`waitingStep`), and what the turn ends in once
@@ -878,15 +880,14 @@ export const withoutReadFrom = (text: string): string => {
 };
 
 /**
- * As `withoutReadFrom`, for a step whose held calls `askSettled` declined:
- * without their answers either, once each says so.
+ * As `withoutReadFrom`, for a step that held a change: without the change
+ * it names as waiting either, once it says so (its answer is the next
+ * turn's, `decidedHeld`).
  */
 export const settledResult = (text: string): string => {
   const { readFrom: _readFrom, held = [], ...rest } = readResult(text);
-  const declined: unknown = expect.objectContaining({
-    notRun: "the person declined it",
-  });
-  expect(held).toStrictEqual(held.map(() => declined));
+  const waiting: unknown = expect.objectContaining({ status: "waiting" });
+  expect(held).toStrictEqual(held.map(() => waiting));
   return JSON.stringify(rest);
 };
 

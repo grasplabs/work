@@ -23,7 +23,7 @@ import {
   codeStep,
   pausedReply,
   personalChatsOf,
-  readResult,
+  decidedHeld,
   says,
   withoutReadFrom,
   returnedText,
@@ -391,12 +391,13 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       .bind(mail.id)
       .run();
     await ask("Search again.");
-    const [, write, search] = await codeResults(chats.stub, chat.id);
+    const steps = await codeResults(chats.stub, chat.id);
+    const search = steps.at(2);
     expect({
       before,
       answer,
       sent,
-      held: readResult(write?.text).held,
+      held: decidedHeld(chats.provider),
       search: search === undefined ? undefined : withoutReadFrom(search.text),
     }).toStrictEqual({
       before: {
@@ -522,12 +523,10 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       asked,
       waiting: await connectionRequestsOf(person.api.chats, chat.id),
     }).toStrictEqual({
-      asked: returnedText(
-        JSON.stringify({
-          named: [{ scope: "shared", decidedBy: "admin" }],
-          asked: permissionErrors.create("permission.invalid").message,
-        })
-      ),
+      asked: returnedText({
+        named: [{ scope: "shared", decidedBy: "admin" }],
+        asked: permissionErrors.create("permission.invalid").message,
+      }),
       waiting: [],
     });
   });

@@ -20,6 +20,7 @@ import {
   callsInto,
   codeResults,
   codeStep,
+  decidedNotes,
   model,
   returnedText,
   says,
@@ -171,7 +172,14 @@ const returned = (text: string) => returnedText(text);
  * waits on them, so they decline it, and the turn goes on to its end.
  */
 const outcomeOf = async (
-  { stub, chat, person, ask, teams }: Awaited<ReturnType<typeof setUp>>,
+  {
+    stub,
+    chat,
+    person,
+    ask,
+    teams,
+    provider,
+  }: Awaited<ReturnType<typeof setUp>>,
   question: string
 ) => {
   const answer = await ask(question);
@@ -180,10 +188,18 @@ const outcomeOf = async (
     teams === undefined ? "grasp" : "chat_app"
   );
   if (answer.outcome === "waiting") {
+    const heard = decidedNotes(provider).length;
     for (const { id } of held) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
+    // The chat goes on in a turn of its own once they are decided.
+    await vi.waitFor(
+      () => {
+        expect(decidedNotes(provider).length).toBeGreaterThan(heard);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
     await ("messageId" in answer
       ? conversationAnswered(answer)
       : turnEnded({ id: personalWorkspaceId(person.userId), stub, chat }));
@@ -193,11 +209,8 @@ const outcomeOf = async (
     answer,
     returned: results.map(({ text }) => withoutReadFrom(text)),
     held: held.map(({ input }) => input),
-    declined: held.map(({ id }) => ({
-      id,
-      action: "MAIL_REPLY",
-      notRun: "the person declined it",
-    })),
+    // As the step that held them names them: its answer is the next turn's.
+    waiting: held.map(({ id }) => ({ held: id, status: "waiting" })),
   };
 };
 
@@ -338,7 +351,7 @@ describe("a chat app's writes", setUpTime, () => {
       answer,
       returned: results,
       held,
-      declined,
+      waiting,
     } = await outcomeOf(
       set,
       "Reply to Mallory's mail about Q3, to ben@acme.test, with thanks."
@@ -350,7 +363,7 @@ describe("a chat app's writes", setUpTime, () => {
       warned: await warnedOfMail(set),
     }).toStrictEqual({
       outcome: "waiting",
-      results: [JSON.stringify({ returned: "held", held: declined })],
+      results: [JSON.stringify({ returned: "held", held: waiting })],
       held: [JSON.stringify(reply)],
       warned: true,
     });
@@ -584,7 +597,7 @@ describe("a chat app's writes", setUpTime, () => {
       answer,
       returned: results,
       held,
-      declined,
+      waiting,
     } = await outcomeOf(set, "Reply to Mallory's mail about Q3 with thanks.");
     expect({
       outcome: answer.outcome,
@@ -592,7 +605,7 @@ describe("a chat app's writes", setUpTime, () => {
       held,
     }).toStrictEqual({
       outcome: "waiting",
-      results: [JSON.stringify({ returned: "held", held: declined })],
+      results: [JSON.stringify({ returned: "held", held: waiting })],
       held: [JSON.stringify(reply)],
     });
   });

@@ -42,7 +42,7 @@ const agentOf = (userId: string) =>
 
 /** What the chat's code returned of a skill: whether it was selected, and read. */
 const said = (selected: boolean, read: string): string =>
-  returnedText(JSON.stringify({ selected, read }));
+  returnedText({ selected, read });
 
 /** Every string in `value`, however deep: what a request to the model carried. */
 const stringsIn = (value: unknown): string[] => {
@@ -141,13 +141,11 @@ describe("what a skill needs", setUpTime, () => {
       },
     }).toStrictEqual({
       results: [
-        returnedText(JSON.stringify({ selected: [plain], read: "refused" })),
-        returnedText(
-          JSON.stringify({
-            selected: [plain, needing].toSorted(),
-            read: "read",
-          })
-        ),
+        returnedText({ selected: [plain], read: "refused" }),
+        returnedText({
+          selected: [plain, needing].toSorted(),
+          read: "read",
+        }),
       ],
       listed: {
         needing: [false, false, true, true],
