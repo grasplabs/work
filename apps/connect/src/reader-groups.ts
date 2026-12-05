@@ -10,6 +10,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   ne,
   not,
   or,
@@ -25,6 +26,7 @@ import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,
   backoffMs,
+  maxWaitMs,
   readFromProvider,
   requestBudget,
 } from "./event-kinds.ts";
@@ -63,7 +65,7 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // says so, or a connection a pause began on meanwhile) keeps the read
 // where it stood, and the read waits before its next turn, longer with
 // each such turn in a row (`backoffMs`: a minute, doubling, to an hour),
-// until a turn gets through. That wait is the read's own: it is kept on
+// until a page gets through. That wait is the read's own: it is kept on
 // the read, never on the connection's pause, which holds back the
 // person's own calls only as long as the vendor asked (pause.ts). The
 // read is due once both are over, and a rate limit that pauses nothing
@@ -348,6 +350,14 @@ const readingOn = (
     : readingFrom(provider, account, address);
 };
 
+/** Where a turn left its read, and whether a page answered in it. */
+interface Turn {
+  reading: ReaderGroupsReading;
+  whole: boolean;
+  throttled: boolean;
+  answered: boolean;
+}
+
 /**
  * Goes on with `reading` until nobody is left to ask (whole), or the
  * budget is spent or the vendor rate limits a page (`throttled`), which
@@ -359,14 +369,11 @@ const goOn = async (
   provider: GroupProvider,
   access: ProviderAccess,
   reading: ReaderGroupsReading
-): Promise<{
-  reading: ReaderGroupsReading;
-  whole: boolean;
-  throttled: boolean;
-}> => {
+): Promise<Turn> => {
   const found = new Set(reading.found);
   const pending = [...reading.pending];
   let { page } = reading;
+  let answered = false;
   const now = (): ReaderGroupsReading => ({
     ...reading,
     found: [...found],
@@ -381,13 +388,14 @@ const goOn = async (
       answer = await pageOf[provider](access, member, page);
     } catch (error) {
       if (error instanceof SourceError && error.spent) {
-        return { reading: now(), whole: false, throttled: false };
+        return { reading: now(), whole: false, throttled: false, answered };
       }
       if (rateLimited(error)) {
-        return { reading: now(), whole: false, throttled: true };
+        return { reading: now(), whole: false, throttled: true, answered };
       }
       throw error;
     }
+    answered = true;
     for (const group of answer.groups) {
       if (!found.has(group)) {
         found.add(group);
@@ -401,20 +409,23 @@ const goOn = async (
       pending.shift();
     }
   }
-  return { reading: now(), whole: true, throttled: false };
+  return { reading: now(), whole: true, throttled: false, answered };
 };
 
 /**
  * The read a proved turn that isn't whole leaves: what it read before its
- * vendor's rate limit, due again once its wait is over; or, a turn that
- * got through, due next run.
+ * vendor's rate limit, due again once its wait is over; a turn a page got
+ * through in, due next run; or, a turn whose budget left no page to ask,
+ * the read as it was, its wait and count kept.
  */
 const unfinished = (
   provider: GroupProvider,
-  turn: { reading: ReaderGroupsReading; throttled: boolean }
+  turn: Turn
 ): ReaderGroupsReading => {
   if (!turn.throttled) {
-    return { ...turn.reading, throttled: 0, retryAt: null };
+    return turn.answered
+      ? { ...turn.reading, throttled: 0, retryAt: null }
+      : turn.reading;
   }
   const limited = throttledOnce(turn.reading, Date.now());
   log.info("reader_groups.rate_limited", {
@@ -546,7 +557,12 @@ export const readReaderGroups = async (
       tenant: connections.tenant,
       accountId: connections.accountId,
       verifiedEmail: connections.verifiedEmail,
-      reading: connections.readerGroupsReading,
+      // Only as JSON: one stored otherwise holds up no other connection
+      // here, and its own turn drops it.
+      reading:
+        sql`CASE WHEN json_valid(${connections.readerGroupsReading}) THEN ${connections.readerGroupsReading} END`.mapWith(
+          connections.readerGroupsReading
+        ),
       triedAt: connections.readerGroupsTriedAt,
     })
     .from(connections)
@@ -573,11 +589,17 @@ export const readReaderGroups = async (
         ),
         or(
           // A read under way, once its own wait after a rate limit is
-          // over, whatever renewed the token meanwhile. One stored in
-          // another shape has none, and starts over.
+          // over, whatever renewed the token meanwhile, and never later
+          // than the longest wait after its last try. One stored in
+          // another shape, or not as JSON, has no wait: its turn starts it
+          // over or drops it.
           and(
             isNotNull(connections.readerGroupsReading),
-            sql`coalesce(json_extract(${connections.readerGroupsReading}, '$.retryAt'), 0) <= ${now}`
+            or(
+              sql`coalesce(CASE WHEN json_valid(${connections.readerGroupsReading}) THEN json_extract(${connections.readerGroupsReading}, '$.retryAt') END, 0) <= ${now}`,
+              isNull(connections.readerGroupsTriedAt),
+              lte(connections.readerGroupsTriedAt, new Date(now - maxWaitMs))
+            )
           ),
           and(
             isNull(connections.readerGroupsReading),

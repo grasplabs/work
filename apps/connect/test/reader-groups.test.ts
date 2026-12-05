@@ -10,6 +10,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { maxWaitMs } from "../src/event-kinds.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
@@ -38,6 +39,16 @@ const groups = ["team-a@acme.test", "team-b@acme.test"];
 let refusing: { asks: string[]; answer: () => Response } | undefined;
 /** What happens at Cloud Identity's first ask, before it answers. */
 let meanwhile: (() => Promise<void>) | undefined;
+/** The address Google's userinfo says instead of the account's own. */
+let userinfoEmail: string | undefined;
+
+const graphHost = "graph.microsoft.com";
+const memberOfPath = "/v1.0/me/transitiveMemberOf";
+/** The two Entra groups a Microsoft account is in, a page each. */
+const entraGroups = [
+  "0b9d2f4e-1c3a-4b5d-8e6f-7a8b9c0d1e2f",
+  "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9",
+];
 
 /** Google's usual rate limit: a 403 whose reason says so, and no `retry-after`. */
 const rateLimitByReason = (): Response =>
@@ -58,18 +69,41 @@ const memberOf = (url: URL): string =>
     url.searchParams.get("query") ?? ""
   )?.groups?.member ?? "";
 
-const internet = fakeInternet(async (_request, url) => {
-  if (url.hostname === "openidconnect.googleapis.com") {
-    return Response.json({
-      sub: account?.subject,
-      email: account?.email,
-      email_verified: true,
-      hd: acmeDomain,
-    });
+/** The answer `refusing` gives `ask`, if it names it next. */
+const refusal = (ask: string): Response | undefined => {
+  if (refusing === undefined || refusing.asks[0] !== ask) {
+    return undefined;
   }
-  if (url.hostname !== cloudIdentityHost) {
-    return Response.json({ error: { code: 404 } }, { status: 404 });
-  }
+  refusing.asks.shift();
+  return refusing.answer();
+};
+
+/** Graph's page of a Microsoft account's groups: one group a page, two pages. */
+const graphPage = (url: URL): Response => {
+  const second = url.searchParams.get("$skiptoken") === "2";
+  return (
+    (second ? refusal("page 2") : undefined) ??
+    Response.json({
+      value: [
+        {
+          "@odata.type": "#microsoft.graph.group",
+          id: entraGroups[second ? 1 : 0],
+        },
+      ],
+      ...(second
+        ? {}
+        : {
+            "@odata.nextLink": `https://${graphHost}${memberOfPath}?$skiptoken=2`,
+          }),
+    })
+  );
+};
+
+/**
+ * Cloud Identity's page of a member's direct groups: the account is
+ * directly in both groups, a page each; the groups in none.
+ */
+const cloudIdentityPage = async (url: URL): Promise<Response> => {
   if (meanwhile !== undefined) {
     const before = meanwhile;
     meanwhile = undefined;
@@ -77,13 +111,12 @@ const internet = fakeInternet(async (_request, url) => {
   }
   const member = memberOf(url);
   const second = url.searchParams.get("pageToken") === "2";
-  const ask = member === account?.email && second ? "page 2" : member;
-  if (refusing !== undefined && refusing.asks[0] === ask) {
-    refusing.asks.shift();
-    return refusing.answer();
+  const refused = refusal(
+    member === account?.email && second ? "page 2" : member
+  );
+  if (refused !== undefined) {
+    return refused;
   }
-  // The account is directly in both groups, a page each; the groups in
-  // none.
   if (member !== account?.email) {
     return Response.json({});
   }
@@ -91,6 +124,24 @@ const internet = fakeInternet(async (_request, url) => {
     memberships: [{ groupKey: { id: groups[second ? 1 : 0] } }],
     ...(second ? {} : { nextPageToken: "2" }),
   });
+};
+
+const internet = fakeInternet(async (_request, url) => {
+  if (url.hostname === "openidconnect.googleapis.com") {
+    return Response.json({
+      sub: account?.subject,
+      email: userinfoEmail ?? account?.email,
+      email_verified: true,
+      hd: acmeDomain,
+    });
+  }
+  if (url.hostname === graphHost && url.pathname === memberOfPath) {
+    return graphPage(url);
+  }
+  if (url.hostname === cloudIdentityHost) {
+    return await cloudIdentityPage(url);
+  }
+  return Response.json({ error: { code: 404 } }, { status: 404 });
 });
 
 /** One run of the reads, with `requests` to send. */
@@ -149,6 +200,18 @@ const positionOf = (text: string | null) =>
 const asked = (): number =>
   internet.sent.filter(({ host }) => host === cloudIdentityHost).length;
 
+/** The pages of a Microsoft account's groups Graph was asked for. */
+const graphAsked = (): number =>
+  internet.sent.filter(
+    ({ host, path }) => host === graphHost && path.startsWith(memberOfPath)
+  ).length;
+
+/** A stored read's wait: its rate-limited turns in a row, and when it is due. */
+const waitOf = (text: string | null) =>
+  z
+    .object({ throttled: z.number(), retryAt: z.number().nullable() })
+    .parse(jsonOf(text));
+
 /** The account's first pages Cloud Identity was asked for. */
 const firstPagesAsked = (): number =>
   internet.sent.filter(({ host, path }) => {
@@ -159,6 +222,16 @@ const firstPagesAsked = (): number =>
       !url.searchParams.has("pageToken")
     );
   }).length;
+
+/** A read under way, as stored before reads kept their wait. */
+interface StoredRead {
+  startedAt: number;
+  account: string;
+  address: string;
+  found: string[];
+  pending: string[];
+  page: string | null;
+}
 
 /** Renews connection `id`'s access token now, as a call on it would. */
 const renew = async (id: string): Promise<void> => {
@@ -174,6 +247,7 @@ describe("a person's Google groups", () => {
   beforeEach(() => {
     refusing = undefined;
     meanwhile = undefined;
+    userinfoEmail = undefined;
     vi.useFakeTimers({ toFake: ["Date"] });
   });
 
@@ -250,6 +324,147 @@ describe("a person's Google groups", () => {
       groups,
       groupsFrom: 0,
     });
+  });
+
+  it("keep a read's wait when a turn's budget leaves no page to ask: the next rate limit waits its next step", async () => {
+    const person = someone();
+    account = ownAccount(person, "google");
+    const id = await connectAccount(providers, person, account);
+    refusing = {
+      asks: ["page 2", "page 2", "page 2"],
+      answer: rateLimitByReason,
+    };
+    const start = Date.now();
+    // Rate limited twice: due again two minutes after the second.
+    await run(100);
+    vi.setSystemTime(start + 61_000);
+    await run(100);
+    vi.setSystemTime(start + 181_000);
+    // A turn costs three requests: none is left for a page.
+    await run(3);
+    const starved = await stored(id);
+    // Rate limited a third time.
+    await run(100);
+    const third = await stored(id);
+    const { retryAt } = waitOf(third.reading);
+    expect({
+      starved: waitOf(starved.reading),
+      throttled: waitOf(third.reading).throttled,
+      waitsFor: retryAt === null ? null : retryAt - Date.now(),
+    }).toStrictEqual({
+      starved: { throttled: 2, retryAt: start + 181_000 },
+      throttled: 3,
+      waitsFor: 240_000,
+    });
+  });
+
+  it("keep nothing of a turn cut by a rate limit when Google no longer says the address is the account's", async () => {
+    const person = someone();
+    account = ownAccount(person, "google");
+    const id = await connectAccount(providers, person, account);
+    refusing = { asks: ["page 2"], answer: rateLimitByReason };
+    userinfoEmail = "someone-else@acme.test";
+    await run(100);
+    const after = await stored(id);
+    expect({
+      reading: after.reading,
+      groups: after.groups,
+      asked: asked(),
+    }).toStrictEqual({ reading: null, groups: null, asked: 2 });
+  });
+
+  it.each([
+    {
+      shape: "one stored before reads kept their wait",
+      reading: (read: StoredRead) => JSON.stringify(read),
+      soon: 4,
+      later: 0,
+    },
+    {
+      shape: "one whose retryAt isn't a number",
+      reading: (read: StoredRead) =>
+        JSON.stringify({ ...read, throttled: 1, retryAt: "soon" }),
+      soon: 0,
+      later: 4,
+    },
+    {
+      shape: "one whose retryAt is days away",
+      reading: (read: StoredRead) =>
+        JSON.stringify({
+          ...read,
+          throttled: 1,
+          retryAt: read.startedAt + 10 * readerProofMaxAgeMs,
+        }),
+      soon: 0,
+      // From the second page on: it, then each group.
+      later: 3,
+    },
+  ])(
+    "read a read under way stored as $shape no later than the longest wait after its last try, and finish it",
+    async ({ reading, soon, later }) => {
+      const person = someone();
+      account = ownAccount(person, "google");
+      const id = await connectAccount(providers, person, account);
+      const start = Date.now();
+      const row = z
+        .object({ account: z.string(), address: z.string() })
+        .parse(
+          await env.DB.prepare(
+            "SELECT account_id AS account, verified_email AS address FROM connections WHERE id = ?"
+          )
+            .bind(id)
+            .first()
+        );
+      // Its first page read, as a turn before this release left it: the
+      // group found waits to be asked about too.
+      const read: StoredRead = {
+        startedAt: start,
+        account: row.account,
+        address: row.address,
+        found: [groups[0] ?? ""],
+        pending: [row.address.toLowerCase(), groups[0] ?? ""],
+        page: "2",
+      };
+      await env.DB.prepare(
+        "UPDATE connections SET reader_groups_reading = ?, reader_groups_tried_at = ? WHERE id = ?"
+      )
+        .bind(reading(read), start, id)
+        .run();
+      vi.setSystemTime(start + 1000);
+      await run(100);
+      const askedSoon = asked();
+      vi.setSystemTime(start + maxWaitMs);
+      await run(100);
+      const whole = await stored(id);
+      expect({
+        soon: askedSoon,
+        later: asked() - askedSoon,
+        reading: whole.reading,
+        groups: jsonOf(whole.groups),
+      }).toStrictEqual({ soon, later, reading: null, groups });
+    }
+  );
+
+  it("read everyone else's groups past a read stored not as JSON, and drop that read", async () => {
+    const broken = someone();
+    account = ownAccount(broken, "google");
+    const brokenId = await connectAccount(providers, broken, account);
+    await env.DB.prepare(
+      "UPDATE connections SET reader_groups_reading = 'not json', reader_groups_tried_at = ? WHERE id = ?"
+    )
+      .bind(Date.now(), brokenId)
+      .run();
+    const person = someone();
+    account = ownAccount(person, "google");
+    const id = await connectAccount(providers, person, account);
+    vi.setSystemTime(Date.now() + 1000);
+    await run(100);
+    const dropped = await stored(brokenId);
+    const read = await stored(id);
+    expect({
+      dropped: dropped.reading,
+      groups: jsonOf(read.groups),
+    }).toStrictEqual({ dropped: null, groups });
   });
 
   it.each([
@@ -380,5 +595,53 @@ describe("a person's Google groups", () => {
       reading: after.reading,
       triedAt: after.triedAt,
     }).toStrictEqual({ groups: null, reading: other, triedAt: otherAt });
+  });
+});
+
+describe("a person's Microsoft groups", () => {
+  beforeEach(() => {
+    refusing = undefined;
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keep where their read stood when Graph rate limits its next page, and finish it from there once the wait is over", async () => {
+    const person = someone();
+    account = ownAccount(person, "microsoft");
+    const id = await connectAccount(providers, person, account);
+    // Graph's rate limit, naming no wait.
+    refusing = {
+      asks: ["page 2"],
+      answer: () =>
+        Response.json(
+          { error: { code: "TooManyRequests", message: "Too many requests" } },
+          { status: 429 }
+        ),
+    };
+    const start = Date.now();
+    await run(100);
+    const limited = await stored(id);
+    vi.setSystemTime(start + 61_000);
+    await run(100);
+    const whole = await stored(id);
+    expect({
+      kept: whereOf(limited.reading),
+      pausedFor: limited.paused === null ? null : limited.paused - start,
+      // The first page, the second, then the second again.
+      asked: graphAsked(),
+      reading: whole.reading,
+      groups: jsonOf(whole.groups),
+      groupsFrom: whole.groupsAt === null ? null : whole.groupsAt - start,
+    }).toStrictEqual({
+      kept: { found: [entraGroups[0]], page: "2", throttled: 1 },
+      pausedFor: 60_000,
+      asked: 3,
+      reading: null,
+      groups: entraGroups,
+      groupsFrom: 0,
+    });
   });
 });
