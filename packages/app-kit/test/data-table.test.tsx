@@ -273,11 +273,24 @@ const OptimisticPeople = () => {
  */
 const heldSaves = () => {
   const held: ((answer: Answer) => void)[] = [];
-  const host = hostOf(async () => {
+  // The list as the host keeps it: a rename that succeeds changes it.
+  const records = people.map((record) => ({ ...record }));
+  const host = hostOf(async (sent) => {
     const { promise, resolve } = Promise.withResolvers<Answer>();
     held.push(resolve);
-    return await promise;
-  });
+    const answer = await promise;
+    const record = records.find(({ _id }) => _id === sent.input.id);
+    if (
+      answer !== "pending" &&
+      "value" in answer &&
+      sent.contractId === "people.rename" &&
+      record !== undefined &&
+      typeof sent.input.name === "string"
+    ) {
+      record.name = sent.input.name;
+    }
+    return answer;
+  }, records);
   return {
     ...host,
     /**
@@ -468,14 +481,14 @@ describe("a data table", () => {
     const other = named("Edit Name for Grace").tagName;
     await press(named("Edit Name for Grace"), "Escape");
     await release();
-    const saved = named("Edit Name for Ada");
+    const saved = named("Edit Name for Ada Lovelace");
 
     expect({
       saving,
       reopened,
       other,
-      // Answered: the cell shows the query's value, which here, as the
-      // test's list is never read again, is still the old one.
+      // Answered: the cell shows the query's value, which the host pushed
+      // before it answered, as core does.
       saved: {
         shown: saved.textContent,
         muted: saved.classList.contains("text-muted-foreground"),
@@ -493,7 +506,7 @@ describe("a data table", () => {
       },
       reopened: "BUTTON",
       other: "INPUT",
-      saved: { shown: "Ada", muted: false, busy: "false" },
+      saved: { shown: "Ada Lovelace", muted: false, busy: "false" },
       sent: ["Ada Lovelace"],
     });
   });

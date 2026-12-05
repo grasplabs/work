@@ -79,11 +79,11 @@ Pass `"skip"` instead of the arguments to read nothing yet. A query that fails t
 
 ## Writing data
 
-`useMutation` and `useAction` return a function that calls the mutation or action and resolves with what it returned, once Grasp has committed it. Every Page that reads the data it changed updates on its own.
+`useMutation` and `useAction` return a function that calls the mutation or action and resolves with what it returned, once Grasp has committed it. Every Page that reads the data it changed updates on its own. A mutation resolves only once this Page's queries show its change, as Grasp saved it (a name its server trimmed shows trimmed), so code after `await` never sees what was there before; an action resolves with its result, and what its mutations changed shows as it arrives.
 
 ### Showing a change at once, when asked
 
-A change shows once Grasp has saved it and the Page's queries have its result, which takes a moment: meanwhile, show that it is saving on the control that made it, as `DataTable` and a form's `SubmitButton` do. Every Page works this way. Only when the person asks for a specific action to show its change at once, pass `optimisticUpdate` with that mutation's call, and add none they didn't ask for. It changes what the Page's queries show at once, and Grasp's own result takes its place as soon as it includes the change. If the mutation fails, the Page shows Grasp's results again and the call rejects as it would without one.
+A change shows once Grasp has saved it and the Page's queries have its result, which takes a moment: meanwhile, show that it is saving on the control that made it, as `DataTable` and a form's `SubmitButton` do. Every Page works this way. Only when the person asks for a specific action to show its change at once, pass `optimisticUpdate` with that mutation's call, and add none they didn't ask for. It changes what the Page's queries show at once, and Grasp's own result takes its place as the mutation resolves. If the mutation fails, the Page shows Grasp's results again and the call rejects as it would without one.
 
 ```tsx src/routes/open.tsx
 import { useMutation, useQuery } from "@grasp-os/sdk/react";
