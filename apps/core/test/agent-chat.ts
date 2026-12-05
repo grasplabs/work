@@ -527,53 +527,6 @@ export const askSettled = async (
   return asked;
 };
 
-/**
- * Runs `asking`, a question whose turn's code step holds `count` calls
- * for `person`: it answers as the step waits on them (`waiting`), then
- * `decide` decides them (`waitingStep`), and what the turn ends in once
- * it went on is what this returns (`turnEnded`).
- */
-export const askHolding = async (
-  person: HeldDecider,
-  chat: AskedChat,
-  asking: Promise<{ outcome: string }>,
-  decide: (waiting: {
-    step: ChatHeldStep;
-    held: PendingAction[];
-  }) => Promise<unknown>,
-  count = 1
-): Promise<string> => {
-  const asked = await asking;
-  expect(asked.outcome).toBe("waiting");
-  await decide(await waitingStep(person, chat.chat.id, count));
-  return await turnEnded(chat);
-};
-
-/**
- * Asks `text` in `chat`, whose turn's code step holds `count` calls for
- * `person`, and declines them all once it waits on them: what a test of
- * the hold alone needs, so the turn ends with nothing sent.
- */
-export const askDeclining = async (
-  person: HeldDecider,
-  chat: AskedChat & { ask: (text: string) => Promise<{ outcome: string }> },
-  text: string,
-  count = 1
-): Promise<void> => {
-  await askHolding(
-    person,
-    chat,
-    chat.ask(text),
-    async ({ step, held }) =>
-      await person.api.chats.decide(
-        chat.chat.id,
-        step.step,
-        held.map(({ id }) => ({ id, decision: "decline" as const }))
-      ),
-    count
-  );
-};
-
 /** A message as a chat's objects keep it (pi's), by its role. */
 export type StoredMessage = { role: string } & Record<string, unknown>;
 
@@ -772,22 +725,83 @@ export const turnChecks = (provider: FakeProvider): unknown[] =>
 /**
  * What the chat's agent was told once its person decided the changes a
  * code step of the chat waited on, as the model read it: the JSON of each
- * note (`<decided>`), oldest first.
+ * note (`<decided>`) its requests carried, oldest first.
  */
-export const decidedNotes = async (
-  stub: WorkspaceStub,
-  chatId: string
-): Promise<string[]> => {
-  const messages = await transcript(stub, chatId);
-  return messages.flatMap((message) => {
-    if (message.role !== "user" || typeof message.content !== "string") {
-      return [];
-    }
-    const json = message.content.startsWith("<decided>")
-      ? message.content.split("\n").find((line) => line.startsWith("{"))
-      : undefined;
-    return json === undefined ? [] : [json];
-  });
+export const decidedNotes = (provider: FakeProvider): string[] => [
+  ...new Set(
+    stringsIn(provider.requests.map(({ body }) => body)).flatMap((text) =>
+      text.startsWith("<decided>")
+        ? text.split("\n").filter((line) => line.startsWith("{"))
+        : []
+    )
+  ),
+];
+
+/**
+ * What the turn in which the chat's agent heard how its person's decided
+ * changes went (`<decided>`) answered, once it ended: started by the
+ * chat's object once the changes ran, so waited for first.
+ */
+export const decidedTurnEnded = async (
+  chat: AskedChat & { provider: FakeProvider }
+): Promise<string> => {
+  await vi.waitFor(
+    () => {
+      expect(decidedNotes(chat.provider)).not.toHaveLength(0);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return await turnEnded(chat);
+};
+
+/**
+ * Runs `asking`, a question whose turn's code step holds `count` calls
+ * for `person`: it answers as the step waits on them (`waiting`), then
+ * `decide` decides them (`waitingStep`), and what the turn ends in once
+ * it went on is what this returns (`turnEnded`).
+ */
+export const askHolding = async (
+  person: HeldDecider,
+  chat: AskedChat & { provider: FakeProvider },
+  asking: Promise<{ outcome: string }>,
+  decide: (waiting: {
+    step: ChatHeldStep;
+    held: PendingAction[];
+  }) => Promise<unknown>,
+  count = 1
+): Promise<string> => {
+  const asked = await asking;
+  expect(asked.outcome).toBe("waiting");
+  await decide(await waitingStep(person, chat.chat.id, count));
+  return await decidedTurnEnded(chat);
+};
+
+/**
+ * Asks `text` in `chat`, whose turn's code step holds `count` calls for
+ * `person`, and declines them all once it waits on them: what a test of
+ * the hold alone needs, so the turn ends with nothing sent.
+ */
+export const askDeclining = async (
+  person: HeldDecider,
+  chat: AskedChat & {
+    provider: FakeProvider;
+    ask: (text: string) => Promise<{ outcome: string }>;
+  },
+  text: string,
+  count = 1
+): Promise<void> => {
+  await askHolding(
+    person,
+    chat,
+    chat.ask(text),
+    async ({ step, held }) =>
+      await person.api.chats.decide(
+        chat.chat.id,
+        step.step,
+        held.map(({ id }) => ({ id, decision: "decline" as const }))
+      ),
+    count
+  );
 };
 
 /** What the code steps of the chat returned, or threw, as the model read it. */

@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatUpdate, ChatWaits } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
@@ -13,6 +14,7 @@ import {
   codeResults,
   codeStep,
   decidedNotes,
+  decidedTurnEnded,
   model,
   readResult,
   says,
@@ -56,6 +58,15 @@ const mails = ["One", "Two", "Three"].map((subject) => ({
 const sendStep = (sent: readonly { to: string; subject: string }[] = mails) =>
   codeStep(
     `return await Promise.all(${JSON.stringify(sent)}.map(async (mail) => (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: mail })).pending?.id ?? null));`
+  );
+
+/**
+ * The model sends two mails in one code step, one after the other: the
+ * second is refused once the first waits for the person.
+ */
+const sequentialSendStep = () =>
+  codeStep(
+    `const ids = []; for (const mail of ${JSON.stringify(mails.slice(0, 2))}) { ids.push((await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: mail })).pending?.id ?? null); } return ids;`
   );
 
 /** A web address the model wrote, which the person never typed. */
@@ -130,7 +141,7 @@ const endOf = async (
   asked: { outcome: string }
 ): Promise<string> => {
   expect(asked.outcome).toBe("waiting");
-  return await turnEnded(chat);
+  return await decidedTurnEnded(chat);
 };
 
 /**
@@ -138,8 +149,10 @@ const endOf = async (
  * them: the note its next turn read (`<decided>`).
  */
 const heldAnswers = async (chat: Awaited<ReturnType<typeof setUp>>["chat"]) => {
-  const [note] = await decidedNotes(chat.stub, chat.chat.id);
-  return note === undefined ? undefined : readResult(note).held;
+  const [note] = decidedNotes(chat.provider);
+  return await Promise.resolve(
+    note === undefined ? undefined : readResult(note).held
+  );
 };
 
 /**
@@ -184,105 +197,42 @@ const toldNow = async (
 };
 
 describe("a step that held calls", setUpTime, () => {
-  it("asks the model nothing until its last call is decided, then once, with every call's answer", async () => {
-    const { person, mail, chat } = await setUp(sendStep(), says("All sent."));
-    const asked = await chat.ask("Send Ben the three mails.");
+  it("refuses a script's change after one that waits, and tells the model once, in a turn of its own, how the one that waited went", async () => {
+    const { person, mail, chat } = await setUp(
+      sequentialSendStep(),
+      says("One sent; I'll send the other next.")
+    );
+    const asked = await chat.ask("Send Ben the two mails.");
 
     const {
       step,
-      held: [one, two, three],
-    } = await waitingStep(person, chat.chat.id, 3);
+      held: [one],
+    } = await waitingStep(person, chat.chat.id, 1);
+    const [result] = await codeResults(chat.stub, chat.chat.id);
     const before = chat.provider.requests.length;
-    const first = await person.api.chats.decide(chat.chat.id, step.step, [
-      approve(one ?? (await Promise.reject(new Error("no first")))),
-    ]);
-    const second = await person.api.chats.decide(chat.chat.id, step.step, [
-      approve(two ?? (await Promise.reject(new Error("no second")))),
-    ]);
-    const meanwhile = chat.provider.requests.length;
-    const third = await person.api.chats.decide(chat.chat.id, step.step, [
-      approve(three ?? (await Promise.reject(new Error("no third")))),
+    const decided = await person.api.chats.decide(chat.chat.id, step.step, [
+      approve(one ?? (await Promise.reject(new Error("no held call")))),
     ]);
     const answer = await endOf(chat, asked);
 
     expect({
-      decided: [first, second, third].map((each) =>
-        each.decided.map(({ outcome }) => outcome)
+      // The second change was refused as the script made it, with why.
+      refused: readResult(result?.text).error?.includes(
+        agentErrors.create("agent.run_waits").message
       ),
-      asked: meanwhile - before,
+      decided: decided.decided.map(({ outcome }) => outcome),
       after: chat.provider.requests.length - before,
       answer,
       held: await heldAnswers(chat),
       sent: await mail.did(),
       waiting: await inboxHeld(person),
     }).toStrictEqual({
-      decided: [["decided"], ["decided"], ["decided"]],
-      asked: 0,
+      refused: true,
+      decided: ["decided"],
       after: 1,
-      answer: "All sent.",
-      held: [one, two, three].map((held) => ({
-        id: held?.id,
-        action: "mail.send",
-        output: answered,
-      })),
-      sent: { calls: 3, sent: mails },
-      waiting: [],
-    });
-  });
-
-  it("goes on once with Approve all, and runs each call once", async () => {
-    const { person, mail, chat } = await setUp(sendStep(), says("Sent."));
-    const asked = await chat.ask("Send Ben the three mails.");
-
-    const { step, held } = await waitingStep(person, chat.chat.id, 3);
-    const decided = await person.api.chats.decide(
-      chat.chat.id,
-      step.step,
-      held.map(approve)
-    );
-    await endOf(chat, asked);
-
-    const results = await codeResults(chat.stub, chat.chat.id);
-    expect({
-      decided: decided.decided.map(({ outcome }) => outcome),
-      sent: await mail.did(),
-      results: results.length,
-    }).toStrictEqual({
-      decided: ["decided", "decided", "decided"],
-      sent: { calls: 3, sent: mails },
-      results: 1,
-    });
-  });
-
-  it("runs what was approved, and hands the model a plain refusal for what was declined", async () => {
-    const { person, mail, chat } = await setUp(sendStep(), says("Two sent."));
-    const asked = await chat.ask("Send Ben the three mails.");
-
-    const {
-      step,
-      held: [one, two, three],
-    } = await waitingStep(person, chat.chat.id, 3);
-    if (one === undefined || two === undefined || three === undefined) {
-      throw new Error("Expected three held calls");
-    }
-    await person.api.chats.decide(chat.chat.id, step.step, [
-      approve(one),
-      decline(two),
-      approve(three),
-    ]);
-    await endOf(chat, asked);
-
-    expect({
-      held: await heldAnswers(chat),
-      sent: await mail.did(),
-      waiting: await inboxHeld(person),
-    }).toStrictEqual({
-      held: [
-        { id: one.id, action: "mail.send", output: answered },
-        { id: two.id, action: "mail.send", notRun: "the person declined it" },
-        { id: three.id, action: "mail.send", output: answered },
-      ],
-      sent: { calls: 2, sent: [mails[0], mails[2]] },
+      answer: "One sent; I'll send the other next.",
+      held: [{ id: one?.id, action: "mail.send", output: answered }],
+      sent: { calls: 1, sent: [mails[0]] },
       waiting: [],
     });
   });
