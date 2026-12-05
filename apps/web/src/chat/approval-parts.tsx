@@ -165,6 +165,11 @@ export type CallState =
    */
   | { is: "ended" }
   /**
+   * Approved and sent, with no word of whether it took effect: it may
+   * have been made, so never "not done".
+   */
+  | { is: "unknown" }
+  /**
    * It waits no more, decided as isn't known here: in another tab, the
    * Inbox, by a stop or a message.
    */
@@ -480,6 +485,9 @@ export const Status = ({
     badge = <Badge icon={ClockIcon}>{words}</Badge>;
   } else if (state.is === "ended") {
     words = t`Not done`;
+    badge = <Badge>{words}</Badge>;
+  } else if (state.is === "unknown") {
+    // Approved, as the person did; whether it was made, its line says.
     badge = <Badge>{words}</Badge>;
   } else if (state.is === "decided") {
     words = t`Decided`;

@@ -65,8 +65,11 @@ import type { SourceName } from "./sources.tsx";
 // and the turn no longer runs, the card goes: what came of it the agent
 // says.
 
-/** How the person decided a call here, before core says how it stands. */
-type Choice = "approve" | "decline" | "elsewhere";
+/**
+ * How the person decided a call here, before core says how it stands; or
+ * approved and sent, with no word of whether it took effect (`unknown`).
+ */
+type Choice = "approve" | "decline" | "elsewhere" | "unknown";
 
 /** A press of the person's, and from which change of what waits a read shows core's answer to it. */
 interface Press {
@@ -437,6 +440,9 @@ const stepState = (
   choice: Choice | undefined,
   { all, failed }: { all: boolean; failed: boolean }
 ): CallState => {
+  if (choice === "unknown") {
+    return { is: "unknown" };
+  }
   if (!holds) {
     if (choice === "approve") {
       return { is: "done" };
@@ -537,7 +543,8 @@ const readInto = (
     const older =
       press !== undefined &&
       (press.answered === undefined || seen.at < press.answered);
-    if (ids.has(id) && !older) {
+    // One sent with no word of how it went never waits again: kept so.
+    if (ids.has(id) && !older && press?.choice !== "unknown") {
       choices.delete(id);
     }
   }
@@ -612,6 +619,18 @@ const usePresses = () => {
     elsewhere: (ids: readonly string[], at: number) => {
       answer(ids, at, "elsewhere");
     },
+    /**
+     * Approved and sent, with no word of whether it took effect: shown as
+     * such, with why, never as not done.
+     */
+    unknown: (ids: readonly string[], at: number, reason: string) => {
+      answer(ids, at, "unknown");
+      change(({ failures, turn }) => {
+        for (const id of ids) {
+          failures.set(id, { reason, turn });
+        }
+      });
+    },
     /** What core sent, `waits`, says of its step's calls, when it could read them. */
     read: (waits: ChatWaits) => {
       const read = waitingOf(waits, "step");
@@ -654,8 +673,12 @@ const usePresses = () => {
     settle: () => {
       setPresses((was) => ({
         ...was,
+        // One sent with no word of how it went stays so while it shows.
         choices: new Map(
-          [...was.choices].filter(([, { answered }]) => answered === undefined)
+          [...was.choices].filter(
+            ([, { answered, choice }]) =>
+              answered === undefined || choice === "unknown"
+          )
         ),
         failures: new Map(
           [...was.failures].filter(([, { turn }]) => turn === was.turn)
@@ -1056,10 +1079,18 @@ export const useApprovals = ({
     );
     presses.rollBack(
       outcomes.flatMap((each) =>
-        each.outcome === "refused"
+        each.outcome === "refused" || each.outcome === "failed"
           ? [{ id: each.id, reason: reasonText(each.reason) }]
           : []
       )
+    );
+    // Taken and sent, with no word of whether it took effect.
+    presses.unknown(
+      outcomes
+        .filter(({ outcome }) => outcome === "unknown")
+        .map(({ id }) => id),
+      at,
+      reasonText("connect.outcome_unknown")
     );
     // Decided already, elsewhere: the decision that stands isn't known here.
     presses.elsewhere(

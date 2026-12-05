@@ -19392,6 +19392,10 @@ msgid "This change couldn't be saved. Try again, and contact Grasp support if it
 msgstr "Deze wijziging kon niet worden opgeslagen. Probeer het opnieuw, en neem contact op met Grasp-support als het blijft gebeuren."
 
 #: src/error-words.ts
+msgid "This change may or may not have been made. Check before you ask for it again."
+msgstr "Deze wijziging is misschien wel of niet doorgevoerd. Controleer het voordat je er opnieuw om vraagt."
+
+#: src/error-words.ts
 msgid "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
 msgstr "Voor deze wijziging in de gegevens van de app moeten eerst bestaande records bijgewerkt worden. Vraag Grasp in de chat om dat te regelen en publiceer dan."
 

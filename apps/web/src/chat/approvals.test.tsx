@@ -1341,6 +1341,29 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ reason: true, approve: "Approve" });
   });
 
+  it("show an Approve that was sent with no word of whether it took effect as approved, saying it may or may not have been made, never as not done", async () => {
+    const page = await shown([issue], {
+      answer: async () =>
+        await Promise.resolve([{ id: issue.id, outcome: "unknown" as const }]),
+    });
+    await press("Approve: Create issue");
+    decidedIn(page.step, [issue]);
+    page.end();
+    await settled();
+
+    expect({
+      statuses: statuses(),
+      said: pageText().includes(
+        "This change may or may not have been made. Check before you ask for it again."
+      ),
+      notDone: pageText().includes("Not done"),
+    }).toStrictEqual({
+      statuses: ["Create issue: Approved"],
+      said: true,
+      notDone: false,
+    });
+  });
+
   it("take a decision made in one tab off its row there at once, and off the other tab's once core sends it", async () => {
     const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
     const page = await shown([issue], {

@@ -361,6 +361,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connect.connection_inactive": msg`This connection stopped working and needs to be connected again.`,
   "connect.outcome_not_kept": msg`What was sent is no longer kept, so you can only confirm that it happened.`,
   "connect.action_failed": msg`This action didn't work.`,
+  "connect.outcome_unknown": msg`This change may or may not have been made. Check before you ask for it again.`,
   "connect.outcome_not_found": msg`This no longer needs your answer: it was already sorted out.`,
   "connect.pending_not_found": msg`This is no longer waiting for you: it was already confirmed or declined.`,
   "connect.pending_expired": msg`This action expired at the end of the day, so nothing was done. Ask for it again.`,
