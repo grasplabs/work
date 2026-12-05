@@ -1,3 +1,4 @@
+import { clientOfAppLabel } from "@grasp-os/shared/app-addresses";
 import { channelsApiPath } from "@grasp-os/shared/channels";
 import { requestErrors } from "@grasp-os/shared/errors";
 import type { ErrorPayload } from "@grasp-os/shared/errors";
@@ -20,6 +21,7 @@ import {
   mailRejectedStatus,
 } from "@grasp-os/shared/mail-ingress";
 import {
+  appsDomain,
   authRelayHost,
   clientDomain,
   inboundMailDomain,
@@ -94,23 +96,47 @@ const loadRoute = async (host: string, env: Env): Promise<Route | null> => {
 };
 
 /**
- * The route of `host`, or null for none. A host of the other stage is
- * never this router's, whatever its map holds: staging's clients are
- * below production's domain (@grasp-os/shared/names, `stageOfHost`). A
+ * The host whose map entry routes `host`: itself, or for an App's address
+ * (`<key>-<client id>.<apps domain>`, @grasp-os/shared/app-addresses) its
+ * client's own host, `<client id>.<client domain>`, so an App's address
+ * reaches exactly its client's core, and goes with the client's entry
+ * when the client is offboarded. Undefined for a host below the Apps'
+ * domain that is no App's, or names a reserved client (`reservedClientIds`).
+ */
+const mappedHostOf = (host: string, stage: Stage): string | undefined => {
+  const apps = `.${appsDomain(stage)}`;
+  if (!host.endsWith(apps)) {
+    return host;
+  }
+  const client = clientOfAppLabel(host.slice(0, -apps.length));
+  return client === undefined || reservedClientIds.has(client)
+    ? undefined
+    : `${client}.${clientDomain(stage)}`;
+};
+
+/**
+ * The route of `host`, or null for none: its own entry in the map, or
+ * for an App's address its client's (`mappedHostOf`). A host of the other
+ * stage is never this router's, whatever its map holds: staging's clients
+ * are below production's domain (@grasp-os/shared/names, `stageOfHost`). A
  * router whose STAGE names neither stage routes nothing: it never takes
  * itself for production's.
  */
 const routeFor = async (host: string, env: Env): Promise<Route | null> => {
   const stage = stageNamed(env.STAGE);
-  if (stage === undefined || stageOfHost(host) !== stage) {
+  const mapped =
+    stage === undefined || stageOfHost(host) !== stage
+      ? undefined
+      : mappedHostOf(host, stage);
+  if (mapped === undefined) {
     return null;
   }
-  const cached = routes.get(host, Date.now());
+  const cached = routes.get(mapped, Date.now());
   if (cached !== undefined) {
     return cached.value;
   }
-  const route = await loadRoute(host, env);
-  routes.set(host, route, Date.now());
+  const route = await loadRoute(mapped, env);
+  routes.set(mapped, route, Date.now());
   return route;
 };
 
@@ -461,9 +487,10 @@ const oauthRelay = async (
 };
 
 /**
- * Forwards each request on a client's hostname to that client's core (its
- * user Worker through the dispatch namespace: `toCore`), with the router
- * secret so a core is reached through the router alone.
+ * Forwards each request on a client's hostname, or on the address of one
+ * of its Apps, to that client's core (its user Worker through the dispatch
+ * namespace: `toCore`), with the router secret so a core is reached
+ * through the router alone.
  * Pass-through only: the method, path, query, headers and body go as they
  * came (but for Host, the router secret and the client-IP header),
  * WebSocket upgrades included, and core's response comes back as it

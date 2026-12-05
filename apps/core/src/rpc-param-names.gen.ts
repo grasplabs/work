@@ -376,6 +376,7 @@ export const rpcParamNames: ParamNames = {
     "restore": ["dismissal"],
   },
   "OrgSettingsRpc": {
+    "appsAddress": [],
     "billing": [],
     "ownAgents": [],
     "signIn": [],

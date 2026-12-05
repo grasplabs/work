@@ -56,7 +56,7 @@ const coreWith = (captureOfStuck: "never" | "build") => {
                 app: stuck,
                 version: 2,
                 artifact: "build",
-                frameToken: "token",
+                frame: { address: "https://app.example", code: "code" },
               };
         },
         pictureSamples: async () => await Promise.resolve({}),

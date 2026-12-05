@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { usualHostProviders } from "@grasp-os/shared/ai-providers";
+import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import {
   frontendDirectives,
   interviewDirectives,
@@ -74,10 +75,17 @@ const preamble = createHash("sha256")
  */
 const usualHosts = usualHostProviders(process.env.PLATFORM_AI_USUAL_HOSTS);
 
+/**
+ * The Apps' addresses core gives the frames it opens behind this dev
+ * server (`APPS_ORIGIN`, scripts/dev.ts): each its own origin below
+ * `localhost`, at core's own port.
+ */
+const devApps = appsFrameSource("http://*.localhost:8787");
+
 const devPolicy = (origin: string, pathname: string): string => {
   const production = isInterviewPagePath(pathname)
     ? interviewDirectives(origin, usualHosts)
-    : frontendDirectives(origin);
+    : frontendDirectives(origin, devApps);
   const scripts = devScriptPaths.map((path) => `${origin}${path}`).join(" ");
   return policy({
     ...production,
@@ -208,10 +216,6 @@ export default defineConfig(({ command }) => ({
       // (/api/transcription) is one, and without `ws` it never opens here.
       "/api": { target: "http://localhost:8787", ws: true },
       "/rpc": { target: "ws://localhost:8787", ws: true },
-      // The document pages run in, with its own policy, and the modules
-      // it runs (core's page-frame.ts).
-      "/page-frame": "http://localhost:8787",
-      "/page-modules": "http://localhost:8787",
       // The SDK docs, which core's build adds to its static files.
       "/docs": "http://localhost:8787",
     },

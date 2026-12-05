@@ -2708,6 +2708,10 @@ msgstr "Een app of workflow toevoegen deelt die met niemand. Alleen wie er toega
 msgid "Address"
 msgstr "Adres"
 
+#: src/settings/apps-address.tsx
+msgid "Address for Apps"
+msgstr "Adres voor apps"
+
 #: src/settings/interview-links.tsx
 msgid "Address saved."
 msgstr "Adres opgeslagen."
@@ -3523,6 +3527,18 @@ msgstr "Apps die {name} kan gebruiken"
 #: src/connections/connection-list.tsx
 msgid "Apps and agents with a permission"
 msgstr "Apps en agents met een toestemming"
+
+#: src/pages/frame-failure.tsx
+msgid "Apps aren't set up yet"
+msgstr "Apps zijn nog niet ingesteld"
+
+#: src/pages/frame-failure.tsx
+msgid "Apps can't open while your browser blocks all cookies from other sites. Set your browser back to its standard cookie setting, then try again."
+msgstr "Apps kunnen niet openen zolang je browser alle cookies van andere sites blokkeert. Zet je browser terug op de standaardinstelling voor cookies en probeer het opnieuw."
+
+#: src/pages/frame-failure.tsx
+msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
+msgstr "Apps kunnen nog niet openen, omdat hun adres niet is ingesteld. Vraag het aan wie Grasp voor je bedrijf heeft ingericht."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
@@ -4704,6 +4720,10 @@ msgstr "Opnieuw controleren"
 #: src/workflows/workflow-flow.tsx
 msgid "Check and save"
 msgstr "Controleren en opslaan"
+
+#: src/settings/apps-address.tsx
+msgid "Check from this browser"
+msgstr "Controleren vanuit deze browser"
 
 #: src/settings/audit-chain.tsx
 msgid "Check now"
@@ -7299,6 +7319,10 @@ msgstr "Groenblijvend"
 #: src/agents/setup/review-step.tsx
 msgid "Every {days} at {time}"
 msgstr "Elke {days} om {time}"
+
+#: src/settings/apps-address.tsx
+msgid "Every App opens at an address below this one"
+msgstr "Elke app opent op een adres onder dit adres"
 
 #: src/workflows/business-process.tsx
 msgid "Every client question or complaint, from the first message until it is solved."
@@ -11887,6 +11911,10 @@ msgstr "Geen {unit}"
 #: src/connections/permissions/action-list.tsx
 msgid "No action matches."
 msgstr "Geen actie gevonden."
+
+#: src/settings/apps-address.tsx
+msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
+msgstr "Er is nog geen adres voor apps ingesteld, dus geen enkele app kan openen. Wie Grasp heeft geïnstalleerd, stelt het in, met een DNS-record en een certificaat ervoor."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it read these events on its connection: it hears nothing until one allows it."
@@ -19684,6 +19712,10 @@ msgstr "De pagina’s van deze app bevatten fouten. Vraag Grasp in de chat om ze
 msgid "This blueprint no longer exists."
 msgstr "Deze blauwdruk bestaat niet meer."
 
+#: src/settings/apps-address.tsx
+msgid "This browser can't reach an App at this address. Check that the DNS record for {name} points to this server, and that this device trusts its certificate."
+msgstr "Deze browser bereikt geen app op dit adres. Controleer of het DNS-record voor {name} naar deze server wijst en of dit apparaat het certificaat vertrouwt."
+
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "Deze browser is te oud"
@@ -19691,6 +19723,10 @@ msgstr "Deze browser is te oud"
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 msgstr "Deze browser is te oud voor app-pagina’s. Werk hem bij of open deze pagina in een recente Chrome, Edge, Firefox of Safari."
+
+#: src/settings/apps-address.tsx
+msgid "This browser reaches Apps at this address."
+msgstr "Deze browser bereikt apps op dit adres."
 
 #: src/error-words.ts
 msgid "This can't be used for this App. Choose one of the options in the list."
@@ -23450,6 +23486,10 @@ msgstr "Je eigen sleutel werkt. De AI staat klaar."
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
 msgstr "Je browser heeft de microfoon geblokkeerd."
+
+#: src/pages/frame-failure.tsx
+msgid "Your browser blocks what Apps need"
+msgstr "Je browser blokkeert wat apps nodig hebben"
 
 #: src/chat/dictation.ts
 msgid "Your browser doesn't let Grasp use the microphone. Allow it in the browser's settings to dictate."

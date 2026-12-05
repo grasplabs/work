@@ -9,18 +9,14 @@ import type {
 import { defineErrorFamily, expectedMessageOf } from "./errors.ts";
 import type { AppId } from "./ids.ts";
 import { loweredLimit } from "./lowered-limit.ts";
-import {
-  pageFrameMounted,
-  pageFrameReady,
-  pageLimits,
-  pageModulePath,
-} from "./page-limits.ts";
+import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
 
-// An App's pages run in a sandboxed frame in the frontend (apps/web): a
-// document core serves for one build (core's page-frame.ts), which runs
-// that build's modules and nothing else, connected to its App's server
-// through the page and core. Core checks the person's session and role on
-// every call; the frame only ever talks to the page.
+// An App's pages run in a sandboxed frame in the frontend (apps/web), at
+// the App's own address (./app-addresses.ts): a document core serves for
+// one build (core's page-frame.ts), which runs that build's modules and
+// nothing else, connected to its App's server through the page and core.
+// Core checks the person's session and role on every call; the frame only
+// ever talks to the page.
 
 /**
  * The WebRTC interfaces that open a peer connection: the one way out of a
@@ -79,20 +75,24 @@ export {
   appFunctionPath,
   jsonBytes,
   rpcArgumentDepth,
+  pageCheckPath,
   pageFrameMessage,
   pictureMoment,
   pageFrameMounted,
-  pageFramePath,
+  pageFrameNoCookie,
+  pageFramePing,
+  pageFramePong,
   pageFrameReady,
   pageKitPath,
   pageLanguageOf,
   pageLanguages,
   pageLeaseHeader,
-  pageAccessTokenPattern,
   pageLimits,
   pageModulePath,
-  pageModuleTokenParameter,
+  pageOpenPath,
   pagePersonHeader,
+  pageSandbox,
+  pageSignedOutPath,
   streamCallActions,
 } from "./page-limits.ts";
 
@@ -151,9 +151,20 @@ export interface OpenableApp {
 }
 
 /**
+ * Where a frame opens a build core handed someone, once: the App's own
+ * address (its origin) and a one-time code, which the frame's address
+ * there carries (`pageOpenPath`) and core turns into the frame's own
+ * cookie, for that person and their session alone (core's app-hosts.ts).
+ */
+export interface PageFrameOpen {
+  address: string;
+  code: string;
+}
+
+/**
  * An App's pages at its current version, ready for a frame: the frame
- * loads their code from core by `artifact` (`pageFramePath`), and opens
- * the route the page asks for.
+ * loads their code from the App's address (`frame`), and opens the route
+ * the page asks for.
  */
 export interface PageBundle {
   app: AppId;
@@ -169,11 +180,8 @@ export interface PageBundle {
    * (`pageFrameMounted`).
    */
   artifact: string;
-  /**
-   * What lets the frame load that build's document from core, for a few
-   * minutes (`?token=`): a sandboxed frame sends no session.
-   */
-  frameToken: string;
+  /** Where the frame opens that build, once (`PageFrameOpen`). */
+  frame: PageFrameOpen;
   /**
    * Core's word that it handed this person this build of this App, for
    * the page to give back when it opens the frame (`PagesApi.frame`):
@@ -183,27 +191,6 @@ export interface PageBundle {
 }
 
 const reportLimits = pageLimits.report;
-
-/**
- * The query of every address on the path whose files are asked for with a
- * token in it (a page module's), up to where a stack frame's line and
- * column, a space or a bracket begins.
- */
-const tokenedQuery = new RegExp(
-  `(${pageModulePath}/[^\\s?#()"'\`]*)\\?[^\\s#:()"'\`]*`,
-  "gu"
-);
-
-/**
- * `text` with the query of each address `tokenedQuery` finds left out.
- * Engines write a module's whole address, token and all, in every stack
- * frame and in a failed import's message; what a page reports goes to
- * the App's error log, a preview's reports, the agent's check and its
- * model, none of which may keep a token. Done where core reads a report,
- * since the frame's own code is the App's.
- */
-const withoutTokens = (text: string): string =>
-  text.replaceAll(tokenedQuery, "$1");
 
 /** A code a report keeps: a family's shape, held to size. */
 const reportedCode = /^[a-z][a-z0-9_]{0,63}\.[a-z0-9_]{1,64}$/u;
@@ -221,8 +208,7 @@ const stackHeader = /^(?<name>[A-Za-z_$][\w$]*: ).*/u;
  * a `warning`, a `console.error` call of the kit's (React's development
  * warnings in a preview), which shows but fails nothing. Written by App
  * code, so it is held to size and never counts as more than text; which
- * kind it is, the frame says, so it is never more than a diagnostic. No
- * address in it keeps its token (`withoutTokens`). The error's `code`,
+ * kind it is, the frame says, so it is never more than a diagnostic. The error's `code`,
  * when it has one: a platform code's report says the platform's English
  * for it, in its message and its stack's header, never the words the
  * frame was handed in its viewer's language, so the same failure is one
@@ -233,10 +219,10 @@ export const pageProblemSchema = z
     kind: z.enum(["error", "rejection", "console", "warning"]),
     message: z
       .string()
-      .transform((text) => withoutTokens(text).slice(0, reportLimits.message)),
+      .transform((text) => text.slice(0, reportLimits.message)),
     stack: z
       .string()
-      .transform((text) => withoutTokens(text).slice(0, reportLimits.stack))
+      .transform((text) => text.slice(0, reportLimits.stack))
       .optional(),
     code: z.string().optional(),
   })
@@ -628,6 +614,8 @@ export const pageErrors = defineErrorFamily({
   "page.reload_required": "This page is out of date. Reload it to go on.",
   "page.access_changed":
     "Your access to this App changed, so what it shows is being updated.",
+  "page.no_address":
+    "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company.",
 });
 
 /**

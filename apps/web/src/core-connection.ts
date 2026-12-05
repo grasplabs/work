@@ -21,6 +21,7 @@ import {
 } from "./core.ts";
 import type { Session } from "./core.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
+import { forgetAppAddresses } from "./pages/app-addresses.ts";
 import { forgetChatLink } from "./settings/chat-link.ts";
 
 /** Why the person's session ended under the page. */
@@ -1149,7 +1150,8 @@ export const readWithin = async <T>(
 
 /**
  * Ends this browser's session and the tab's connection, which stops every
- * App frame on it and loads the page again, signed out (`onSessionEnded`).
+ * App frame on it and loads the page again, signed out (`onSessionEnded`),
+ * once every App's address this browser opened has forgotten what it kept.
  */
 export const signOut = async (core: CoreConnection): Promise<void> => {
   const response = await fetch("/api/auth/sign-out", {
@@ -1164,5 +1166,7 @@ export const signOut = async (core: CoreConnection): Promise<void> => {
   // What they typed and didn't send stays in this browser no longer: a
   // session that merely expired keeps it, to send once signed in again.
   forgetDrafts();
+  // Nor what their Apps kept at their own addresses (pages/app-addresses.ts).
+  await forgetAppAddresses();
   core.end("signed-out");
 };

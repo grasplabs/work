@@ -3,6 +3,7 @@ import { adminKickoffPath } from "@grasp-os/shared/admin-kickoff";
 import { adminSnapshotPath } from "@grasp-os/shared/admin-snapshot";
 import { adminSummaryPath } from "@grasp-os/shared/admin-summary";
 import { aiStatusReportPath } from "@grasp-os/shared/ai-status-report";
+import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import {
   brainActionPath,
@@ -28,7 +29,6 @@ import type { LogFields } from "@grasp-os/shared/log";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
 import { onboardingSummaryPath } from "@grasp-os/shared/onboarding-summary";
 import { adminDeckPath } from "@grasp-os/shared/opportunity-deck";
-import { pageFramePath } from "@grasp-os/shared/pages";
 import {
   connectVersionPath,
   provisionProbePath,
@@ -41,7 +41,9 @@ import { adminKickoffResponse } from "./admin-kickoff.ts";
 import { adminSnapshotResponse } from "./admin-snapshot.ts";
 import { adminSummaryResponse } from "./admin-summary.ts";
 import { aiStatusReportResponse } from "./ai-status-report.ts";
+import { appsOriginOf, isAppHost } from "./app-addresses.ts";
 import { appFileResponse, fileRouteOf } from "./app-file-route.ts";
+import { appHostResponse } from "./app-hosts.ts";
 import { appLinkResponse, linkRouteOf } from "./app-link-route.ts";
 import { appPictureResponse } from "./app-pictures.ts";
 import { auditExportResponse } from "./audit-rpc.ts";
@@ -82,11 +84,6 @@ import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
 import { pageCallRoute } from "./page-calls.ts";
-import {
-  kitFileResponse,
-  pageFrameResponse,
-  pageModuleResponse,
-} from "./page-frame.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import {
   connectVersionResponse,
@@ -94,11 +91,7 @@ import {
 } from "./provision-probe.ts";
 import { checkRouterSecret } from "./router-secret.ts";
 import { rpcResponse } from "./rpc.ts";
-import {
-  isDocsPath,
-  isRefusedToProductPage,
-  setSecurityHeaders,
-} from "./security-headers.ts";
+import { isDocsPath, setSecurityHeaders } from "./security-headers.ts";
 import {
   runFileResponse,
   runFileRouteOf,
@@ -189,9 +182,9 @@ const pageResponse = async (
  * The frontend's files, the docs among them (docs.ts); unknown paths get
  * index.html (single-page app). Never at a path the browser and the
  * static files would read differently: the browser matches the page's policy on the path as
- * written, so `/assets/..%2Fpage-modules/…` passes as one of the
- * frontend's files, while the static files decode it into another path,
- * from which core would answer. No file of the frontend has such a path.
+ * written, so `/assets/..%2Fdocs/…` passes as one of the frontend's
+ * files, while the static files decode it into another path, from which
+ * core would answer. No file of the frontend has such a path.
  */
 const frontendResponse = async (
   pathname: string,
@@ -245,29 +238,6 @@ const linkResponse = async (
     return await hearResponse(request, env, requestId);
   }
   return undefined;
-};
-
-/**
- * The code pages' frames load: the kit's files, public, and their App
- * modules, never to the product page itself (`isRefusedToProductPage`).
- */
-const frameCodeResponse = async (
-  request: Request,
-  env: Env,
-  url: URL,
-  requestId: string
-): Promise<Response | null> => {
-  if (isRefusedToProductPage(request)) {
-    return errorResponse(
-      403,
-      requestErrors.create("request.forbidden"),
-      requestId
-    );
-  }
-  return (
-    (await kitFileResponse(env, request)) ??
-    (await pageModuleResponse(env, url))
-  );
 };
 
 /**
@@ -440,6 +410,11 @@ const route = async (
 ): Promise<Response> => {
   const url = new URL(request.url);
   const { pathname } = url;
+  // An App's own address answers only what an App's frame asks
+  // (app-hosts.ts), and nothing of Grasp's.
+  if (isAppHost(env, url.host)) {
+    return await appHostResponse(env, request, url);
+  }
   if (pathname === "/health") {
     // The version answering, where there is version metadata: the admin's
     // smoke check compares it with the version it just deployed. Behind the
@@ -461,13 +436,6 @@ const route = async (
     if (answer !== undefined) {
       return answer;
     }
-  }
-  if (pathname === pageFramePath) {
-    return await pageFrameResponse(env, url);
-  }
-  const frameCode = await frameCodeResponse(request, env, url, requestId);
-  if (frameCode !== null) {
-    return frameCode;
   }
   if (isUnder(pathname, authBasePath)) {
     return await handleAuthRequest(request, env, requestId, ctx);
@@ -627,11 +595,12 @@ export const handleRequest = async (
   const tagged = withRequestId(response, requestId);
   // On every response, not only the frontend's: a route added later that
   // serves HTML is covered too.
-  setSecurityHeaders(
-    tagged.headers,
-    url,
-    signInConfig(env)?.origin ?? url.origin,
-    usualHostsOf(env)
-  );
+  const appsOrigin = appsOriginOf(env);
+  setSecurityHeaders(tagged.headers, url, {
+    origin: signInConfig(env)?.origin ?? url.origin,
+    apps: appsOrigin === undefined ? undefined : appsFrameSource(appsOrigin),
+    usual: usualHostsOf(env),
+    app: isAppHost(env, url.host),
+  });
   return tagged;
 };

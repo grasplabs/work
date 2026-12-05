@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
 import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
+import type { FrameGrant } from "./app-hosts.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { CoreObject } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
@@ -44,6 +45,9 @@ const refusalAuditMs = 10 * 60_000;
 const refusalsKept = 1000;
 /** The one bucket all of an App's reports share. */
 const appBucket = "app";
+/** Where the App's object keeps its frames' one-time codes (`keepFrameCode`). */
+const frameCodePrefix = "frame-code:";
+
 /** Where the App's object keeps `userId`'s held places of one kind. */
 const invocationHoldsKey = (userId: string, streaming: boolean): string =>
   `${streaming ? "stream" : "action"}-holds:${userId}`;
@@ -213,6 +217,36 @@ export class App extends CoreObject {
   /** The places held under `key`, by invocation name, each until when. */
   #invocationHolds(key: string): Readonly<Record<string, number>> {
     return this.ctx.storage.kv.get<Record<string, number>>(key) ?? {};
+  }
+
+  /**
+   * Keeps a frame's one-time code (app-hosts.ts), by its hash, with what it
+   * opens, until `grant.until`; codes past theirs go as it does.
+   */
+  keepFrameCode(hash: string, grant: FrameGrant): void {
+    const now = Date.now();
+    for (const [key, kept] of this.ctx.storage.kv.list<FrameGrant>({
+      prefix: frameCodePrefix,
+    })) {
+      if (kept.until <= now) {
+        this.ctx.storage.kv.delete(key);
+      }
+    }
+    this.ctx.storage.kv.put(`${frameCodePrefix}${hash}`, grant);
+  }
+
+  /**
+   * What the code whose hash is `hash` opens, once: gone as it is taken,
+   * and undefined for one never kept, taken already or past its time.
+   */
+  takeFrameCode(hash: string): FrameGrant | undefined {
+    const key = `${frameCodePrefix}${hash}`;
+    const grant = this.ctx.storage.kv.get<FrameGrant>(key);
+    if (grant === undefined) {
+      return undefined;
+    }
+    this.ctx.storage.kv.delete(key);
+    return grant.until > Date.now() ? grant : undefined;
   }
 
   /**

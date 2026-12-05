@@ -1,0 +1,405 @@
+import {
+  fromBase64Url,
+  sha256Hex,
+  toBase64Url,
+} from "@grasp-os/shared/encoding";
+import type { AppId } from "@grasp-os/shared/ids";
+import { canonicalJson } from "@grasp-os/shared/json";
+import { log } from "@grasp-os/shared/log";
+import {
+  pageCheckPath,
+  pageKitPath,
+  pageModulePath,
+  pageOpenPath,
+  pageSandbox,
+  pageSignedOutPath,
+} from "@grasp-os/shared/pages";
+import { parseCookies } from "better-auth/cookies";
+import { and, eq, gt } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
+
+import { appAddress, appAtHost } from "./app-addresses.ts";
+import { signInConfig } from "./auth/config.ts";
+import { sessions } from "./db/core/schema.ts";
+import { derivedHmacKey } from "./derived-keys.ts";
+import { appHost } from "./durable-objects.ts";
+import {
+  kitFileResponse,
+  pageFrameResponse,
+  pageModuleResponse,
+  storageWipe,
+} from "./page-frame.ts";
+
+// What core answers on an App's own address (app-addresses.ts): the
+// document a frame of the App runs in, its modules and the kit's files.
+// Each App's address is an origin of its own, apart from Grasp's and every
+// other App's, so what one App keeps in the browser no other reaches.
+//
+// Who is calling. The page (Grasp's own address, the person signed in
+// there) opens a build of the App over its connection, with every check
+// an open makes, and core hands it the App's address and a one-time code
+// for it (`openFrame`): 96 random bits, kept by their hash in the App's
+// own object for a minute, bound to the person, their Grasp session, the
+// App's host and the build. The frame loads `/_grasp/open?code=…`, the
+// only way to a document; core takes the code (once), checks the session
+// still stands, and answers with the build's document and a cookie,
+// `__Host-grasp-app`: host-only, `Secure`, `HttpOnly`, `SameSite=None`
+// and `Partitioned`, so browsers that block third-party cookies keep it
+// for this App's address under Grasp's site alone, and no script reads
+// it. It names the person and the session, under core's MAC over those
+// and the host, and has no time of its own: every request it carries reads
+// the session's row, so it holds exactly as long as the session, and
+// signing out of Grasp ends it on every App's address at once.
+//
+// The ways in, and what closes each:
+//
+// - A code seen twice, or late: taken as it is used, a minute at most,
+//   only on its own host, only for its own session, which must still be
+//   signed in.
+// - Another App's frame, or a page of another site, asking this address:
+//   every request but a document's must be the address's own
+//   (`Sec-Fetch-Site: same-origin`); a document only through a code,
+//   and only as a frame (`Sec-Fetch-Dest: iframe`), whose policy lets
+//   only Grasp's own address frame it.
+// - This address opened in a tab: sent to the App in Grasp
+//   (`topLevelAnswer`), where the person signs in if they must; nothing
+//   of the App runs outside Grasp's frame.
+// - A frame of this App asking for another App's module: core serves a
+//   module only to its own App's address (page-frame.ts
+//   `pageModuleResponse`).
+// - A worker that would keep serving its own code after the App changed:
+//   no script is answered to a service worker's request.
+// - Script setting a cookie for the whole domain the Apps share: the
+//   frame's bootstrap locks `document.cookie` (page-frame.ts), and core
+//   writes only this host's.
+
+/** What a frame's one-time code opens, kept in the App's object (app.ts). */
+export interface FrameGrant {
+  userId: string;
+  sessionId: string;
+  /** The App's host it opens on. */
+  host: string;
+  /** What the build is staged under (page-frame.ts). */
+  frame: string;
+  /** What the page knows the build by. */
+  artifact: string;
+  /** Whether the frame takes the draft's updates. */
+  updates: boolean;
+  /** Until when it opens (ms since the epoch). */
+  until: number;
+}
+
+/** How long a frame's code may wait to be used: the page loads it at once. */
+const codeMs = 60_000;
+
+/** The cookie a frame's code turns into, on its App's address alone. */
+const cookieName = "__Host-grasp-app";
+
+/** What the cookie's MAC key is for: no other MAC of core's passes for one. */
+const cookiePurpose = "grasp-os app address cookie";
+
+const encoder = new TextEncoder();
+
+/** Whose `session` a frame on `host` runs for, signed (`cookieName`'s value). */
+const cookieValue = async (
+  env: Env,
+  host: string,
+  { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
+): Promise<string> => {
+  const key = await derivedHmacKey(env, cookiePurpose, ["sign"]);
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(canonicalJson([host, userId, sessionId]))
+  );
+  return `${toBase64Url(encoder.encode(canonicalJson([userId, sessionId])))}.${toBase64Url(new Uint8Array(mac))}`;
+};
+
+/** What the cookie names: the person, and their session. */
+const cookieNamed = z.tuple([z.string(), z.string()]);
+
+/** The person and session `request`'s cookie names on `host`, when core signed it for that host. */
+const cookieSession = async (
+  env: Env,
+  request: Request,
+  host: string
+): Promise<Pick<FrameGrant, "userId" | "sessionId"> | undefined> => {
+  const value = parseCookies(request.headers.get("cookie") ?? "").get(
+    cookieName
+  );
+  const [encoded, mac, ...rest] = (value ?? "").split(".");
+  if (encoded === undefined || mac === undefined || rest.length > 0) {
+    return undefined;
+  }
+  try {
+    const named = cookieNamed.safeParse(
+      JSON.parse(new TextDecoder().decode(fromBase64Url(encoded)))
+    );
+    if (!named.success) {
+      return undefined;
+    }
+    const [userId, sessionId] = named.data;
+    const key = await derivedHmacKey(env, cookiePurpose, ["verify"]);
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      fromBase64Url(mac),
+      encoder.encode(canonicalJson([host, userId, sessionId]))
+    );
+    return valid ? { userId, sessionId } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Whether `userId`'s session `sessionId` is signed in now. */
+const sessionStands = async (
+  env: Env,
+  { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
+): Promise<boolean> => {
+  const [found] = await drizzle(env.DB)
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        eq(sessions.userId, userId),
+        gt(sessions.expiresAt, new Date())
+      )
+    );
+  return found !== undefined;
+};
+
+/** The `Set-Cookie` that gives a frame on its App's address `value`, or takes it back (`Max-Age=0`). */
+const setCookie = (value: string, maxAge?: number): string =>
+  [
+    `${cookieName}=${value}`,
+    "Path=/",
+    "Secure",
+    "HttpOnly",
+    "SameSite=None",
+    "Partitioned",
+    ...(maxAge === undefined ? [] : [`Max-Age=${maxAge}`]),
+  ].join("; ");
+
+/**
+ * Where App `app`'s frame opens a build, for `by` and their session: the
+ * App's address (its draft's, `draft`), recorded as it is first asked for
+ * (app-addresses.ts), and a code for the build staged as `frame`, which
+ * the page knows as `artifact`, taking the draft's updates (`updates`) or
+ * not. Called by an open that has checked everything an open checks.
+ */
+export const openFrame = async (
+  env: Env,
+  by: { userId: string; sessionId: string },
+  {
+    app,
+    draft,
+    frame,
+    artifact,
+    updates,
+  }: {
+    app: AppId;
+    draft: boolean;
+    frame: string;
+    artifact: string;
+    updates: boolean;
+  }
+): Promise<{ address: string; code: string }> => {
+  const address = await appAddress(env, app, draft);
+  const code = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
+  await appHost(env, app).keepFrameCode(await sha256Hex(code), {
+    ...by,
+    host: address.host,
+    frame,
+    artifact,
+    updates,
+    until: Date.now() + codeMs,
+  });
+  return { address: address.origin, code };
+};
+
+/** A plain refusal on an App's address: nothing runs, nothing is kept. */
+const refusal = (status: 403 | 404): Response =>
+  new Response(status === 404 ? "Not found" : "Not allowed", {
+    status,
+    headers: { "cache-control": "no-store" },
+  });
+
+/** A small document of `script` alone, which only Grasp's own address may frame. */
+const scriptDocument = async (
+  script: string,
+  ancestor: string,
+  headers: Record<string, string> = {}
+): Promise<Response> => {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", encoder.encode(script))
+  );
+  const hash = `'sha256-${btoa(String.fromCodePoint(...digest))}'`;
+  return new Response(`<!doctype html><script>${script}</script>`, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": `sandbox ${pageSandbox}; default-src 'none'; script-src ${hash}; frame-ancestors ${ancestor}`,
+      "cache-control": "no-store",
+      ...headers,
+    },
+  });
+};
+
+/**
+ * What a tab opened at an App's address gets: sent to the App in Grasp,
+ * which signs the person in if they must, as nothing of the App runs
+ * outside Grasp's frame.
+ */
+const topLevelAnswer = (host: string, app: AppId): Response =>
+  new Response(null, {
+    status: 303,
+    headers: { location: `${host}/apps/${app}`, "cache-control": "no-store" },
+  });
+
+/**
+ * The document a frame opens with its code (`pageOpenPath`): the build
+ * the code was handed for, with the cookie for the code's session; what
+ * the App's address kept in this browser goes first when the cookie it
+ * sent named another session or none (page-frame.ts `wipe`). A code that
+ * isn't this host's, was used or is past its time, or whose session has
+ * ended, opens nothing.
+ */
+const openResponse = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  app: AppId,
+  host: string
+): Promise<Response> => {
+  const code = url.searchParams.get("code") ?? "";
+  const grant =
+    code === ""
+      ? undefined
+      : await appHost(env, app).takeFrameCode(await sha256Hex(code));
+  if (
+    grant === undefined ||
+    grant.host !== url.host ||
+    !(await sessionStands(env, grant))
+  ) {
+    log.info("app_host.open_refused", { appId: app });
+    return refusal(403);
+  }
+  const before = await cookieSession(env, request, url.host);
+  const response = await pageFrameResponse(env, {
+    origin: url.origin,
+    host,
+    frame: grant.frame,
+    artifact: grant.artifact,
+    updates: grant.updates,
+    wipe: before?.sessionId !== grant.sessionId,
+    language: url.searchParams.get("lang") ?? "",
+  });
+  if (!response.ok) {
+    return response;
+  }
+  response.headers.append(
+    "set-cookie",
+    setCookie(await cookieValue(env, url.host, grant))
+  );
+  // Chromium holds the document to its own origin: no request, no
+  // WebRTC, no navigation elsewhere.
+  response.headers.set("connection-allowlist", "(response-origin)");
+  return response;
+};
+
+/** Whether `request` is the App's address's own (`Sec-Fetch-Site: same-origin`). */
+const isOwn = (request: Request): boolean =>
+  request.headers.get("sec-fetch-site") === "same-origin";
+
+/**
+ * What any App's address answers, whether an App has it or not: its
+ * page that forgets, its check page, and the kit's files, public and the
+ * same on every App's address, for its own frame alone to ask for.
+ * Undefined for anything else.
+ */
+const anyAppsAnswer = async (
+  env: Env,
+  request: Request,
+  pathname: string,
+  host: string
+): Promise<Response | undefined> => {
+  const dest = request.headers.get("sec-fetch-dest");
+  if (pathname === pageSignedOutPath && dest === "iframe") {
+    // Anyone's to ask: it only forgets.
+    return await scriptDocument(
+      `(${storageWipe})().then(() => parent.postMessage("grasp:app-forgotten", ${JSON.stringify(host)}));`,
+      host,
+      { "set-cookie": setCookie("", 0) }
+    );
+  }
+  if (pathname === pageCheckPath && dest === "iframe") {
+    return await scriptDocument(
+      `parent.postMessage("grasp:app-reached", ${JSON.stringify(host)});`,
+      host
+    );
+  }
+  if (pathname.startsWith(`${pageKitPath}/`)) {
+    return isOwn(request)
+      ? ((await kitFileResponse(env, request)) ?? refusal(404))
+      : refusal(403);
+  }
+  return undefined;
+};
+
+/**
+ * What App `app`'s address answers `request` for `url` (`host`: Grasp's
+ * own origin): a tab sent to Grasp, the document a frame opens with its
+ * code, and the frame's own requests for its modules.
+ */
+const ownAnswer = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  { app, host }: { app: AppId; host: string }
+): Promise<Response> => {
+  const dest = request.headers.get("sec-fetch-dest");
+  if (dest === "document") {
+    return topLevelAnswer(host, app);
+  }
+  if (url.pathname === pageOpenPath && dest === "iframe") {
+    return request.method === "GET"
+      ? await openResponse(env, request, url, app, host)
+      : refusal(403);
+  }
+  // Everything else is the frame's own: never another origin's request.
+  if (!isOwn(request) || !url.pathname.startsWith(`${pageModulePath}/`)) {
+    return refusal(isOwn(request) ? 404 : 403);
+  }
+  const session = await cookieSession(env, request, url.host);
+  if (session === undefined || !(await sessionStands(env, session))) {
+    return refusal(403);
+  }
+  return (await pageModuleResponse(env, app, url)) ?? refusal(404);
+};
+
+/**
+ * Every answer on an App's address (`url`, which `isAppHost` said is
+ * one), as the top of this file says: the forgetting at sign-out, the
+ * install's check and the kit's files at any of them; at one an App has,
+ * the open, the App's modules and a tab sent to Grasp; nothing else.
+ */
+export const appHostResponse = async (
+  env: Env,
+  request: Request,
+  url: URL
+): Promise<Response> => {
+  const host = signInConfig(env)?.origin;
+  if (host === undefined || request.headers.has("service-worker")) {
+    return refusal(403);
+  }
+  const answer = await anyAppsAnswer(env, request, url.pathname, host);
+  if (answer !== undefined) {
+    return answer;
+  }
+  const found = await appAtHost(env, url.host);
+  return found === undefined
+    ? refusal(404)
+    : await ownAnswer(env, request, url, { app: found.app, host });
+};

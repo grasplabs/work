@@ -19,12 +19,17 @@ import {
   pageProblemSchema,
   previewStartSchema,
 } from "@grasp-os/shared/pages";
-import type { PageProblem, PreviewStart } from "@grasp-os/shared/pages";
+import type {
+  PageFrameOpen,
+  PageProblem,
+  PreviewStart,
+} from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appDraftedAt } from "./app-drafted.ts";
+import { openFrame } from "./app-hosts.ts";
 import { pictureOf } from "./app-pictures.ts";
 import type { PreviewOpened } from "./app-preview.ts";
 import {
@@ -46,11 +51,6 @@ import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
 import { checkpointOfObject } from "./object-drafts.ts";
 import { leaseFor } from "./page-delivery.ts";
-import {
-  frameAccess,
-  previewModuleToken,
-  updatingFrameAccess,
-} from "./page-frame.ts";
 import { previewBuild, stagedPreview } from "./preview-build.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -79,11 +79,31 @@ const codeOf = (error: unknown): string =>
 export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
+  /** The session the connection is signed in with, which a frame's code is bound to. */
+  readonly #sessionId: string;
 
-  constructor(env: Env, check: SessionCheck) {
+  constructor(env: Env, check: SessionCheck, sessionId: string) {
     super();
     this.#env = env;
     this.#check = check;
+    this.#sessionId = sessionId;
+  }
+
+  /**
+   * Where `by`'s frame of App `app`'s draft opens the build staged as
+   * `artifact` (its frame's, `previewFrame`), taking the draft's updates
+   * or not (app-hosts.ts `openFrame`): the draft's own address.
+   */
+  async #frameOpen(
+    by: Identity,
+    app: AppId,
+    { artifact, updates }: { artifact: string; updates: boolean }
+  ): Promise<PageFrameOpen> {
+    return await openFrame(
+      this.#env,
+      { userId: by.userId, sessionId: this.#sessionId },
+      { app, draft: true, frame: artifact, artifact, updates }
+    );
   }
 
   /** The App's preview of its draft (app-preview.ts). */
@@ -184,7 +204,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         const bundle =
           checkpoint === undefined && version === undefined
             ? await this.#openNow(by, id, name, line)
-            : await this.#openReadOnly(id, name, { checkpoint, version });
+            : await this.#openReadOnly(by, id, name, { checkpoint, version });
         line.outcome = "opened";
         return bundle;
       } catch (error) {
@@ -225,9 +245,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       name,
       revision: result.revision,
       artifact,
-      frameToken: await updatingFrameAccess(this.#env, artifact),
+      frame: await this.#frameOpen(by, id, { artifact, updates: true }),
       refresh,
-      moduleToken: await previewModuleToken(this.#env, id),
       lease: await leaseFor(this.#env, by.userId, id, {
         kind: "draft",
         artifact,
@@ -270,10 +289,10 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         return null;
       }
       const { id, name } = pictured.app;
-      const { artifact, frameToken } = await this.#openReadOnly(id, name, {
+      const { artifact, frame } = await this.#openReadOnly(by, id, name, {
         version: pictured.version,
       });
-      return { app: id, version: pictured.version, artifact, frameToken };
+      return { app: id, version: pictured.version, artifact, frame };
     });
   }
 
@@ -346,6 +365,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    * now, and it is staged apart from the draft's writes.
    */
   async #openReadOnly(
+    by: Identity,
     id: AppId,
     name: string,
     asked: { checkpoint?: number | undefined; version?: number | undefined }
@@ -363,7 +383,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       name,
       revision: readOnlyRevision,
       artifact,
-      frameToken: await frameAccess(this.#env, artifact),
+      frame: await this.#frameOpen(by, id, { artifact, updates: false }),
       ...(staged ? { cold: true } : {}),
     };
   }

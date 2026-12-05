@@ -1,5 +1,6 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import { pageSandbox } from "@grasp-os/shared/pages";
 import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import {
   AlertDialog,
@@ -364,8 +365,9 @@ interface FrameProps extends FrameSource {
 }
 
 /**
- * The sandboxed frame itself. Its document is set once the page listens
- * for it (page-host.ts); a new element is a fresh start.
+ * The sandboxed frame itself, at its App's own address. Its document is
+ * set once the page listens for it (page-host.ts); a new element is a
+ * fresh start.
  */
 const Frame = ({
   app,
@@ -453,7 +455,7 @@ const Frame = ({
       {...stylex.props(hidden ? styles.hidden : styles.frame)}
       ref={setFrame}
       referrerPolicy="no-referrer"
-      sandbox="allow-scripts"
+      sandbox={pageSandbox}
       title={title}
     />
   );

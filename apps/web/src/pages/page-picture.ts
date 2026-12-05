@@ -1,6 +1,7 @@
 import type { PreviewCapture } from "@grasp-os/shared/app-review";
 import { appPictureMaxBytes } from "@grasp-os/shared/apps";
 import { functionErrors } from "@grasp-os/shared/functions";
+import { pageSandbox } from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 
@@ -200,7 +201,7 @@ const pictureOf = (answer: unknown): Uint8Array | undefined => {
 
 const pictureFrame = (): HTMLIFrameElement => {
   const frame = document.createElement("iframe");
-  frame.sandbox.add("allow-scripts");
+  frame.setAttribute("sandbox", pageSandbox);
   frame.referrerPolicy = "no-referrer";
   frame.inert = true;
   frame.tabIndex = -1;
@@ -275,7 +276,7 @@ export const takePicture = async (
         ];
       },
     });
-    if (started !== "mounted") {
+    if (started.outcome !== "mounted") {
       return undefined;
     }
     await wait(settleMs, stopped);

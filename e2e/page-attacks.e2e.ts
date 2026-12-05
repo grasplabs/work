@@ -256,7 +256,8 @@ test("a page reaches nothing but its own App's functions", async ({
     top: "blocked",
     parentDocument: "blocked",
     cookie: "blocked",
-    storage: "blocked",
+    // Its own address's, which no other App's reaches.
+    storage: "allowed",
     tailwindRule: "applied",
     styleRule: "applied",
   });
@@ -281,7 +282,7 @@ test("a page reaches nothing but its own App's functions", async ({
   // A page's own code can't get there: the frame runs only its build's
   // modules (the test below), so the test reaches in itself, as a
   // browser's devtools can.
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
   const bridge: unknown = await frame?.evaluate(
     async ({ runtime, valid }) => {
       // SAFETY: the runtime's own module, whose `bridge` is the page's
@@ -400,7 +401,7 @@ test("a page runs its build and nothing else: no handler, inline script, data: o
     (await appPage.getByRole("status", { name: "Injected" }).textContent()) ??
       ""
   );
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
 
   expect({
     tried,
@@ -447,12 +448,12 @@ test("a page imports no module but its build's: not another App's, a file's or o
 }) => {
   const page = await pageOf(builder);
   const violations = await recordCspViolations(page);
-  // Another App's build, as its own frame names it, valid token and all.
+  // Another App's build, as its own frame names it, at its own address.
   await open(page, pagePath(probing));
   const other = new URL(await frameEntry(page));
   const { scope = "", file = "" } =
-    /^\/page-modules\/(?<scope>[^/]+)\/(?<file>[^/]+)$/u.exec(other.pathname)
-      ?.groups ?? {};
+    /^\/_app\/(?<scope>[^/]+)\/(?<file>[^/]+)$/u.exec(other.pathname)?.groups ??
+    {};
   await open(page, pagePath(injecting));
   const own = new URL(await frameEntry(page));
   const directory = new URL("./", own).href;
@@ -462,18 +463,18 @@ test("a page imports no module but its build's: not another App's, a file's or o
   const outside = {
     anotherApp: other.href,
     // The URL parser resolves `%2e%2e` before the policy matches it.
-    dotSegments: `${directory}%2e%2e/${scope}/1/${file}${other.search}`,
-    kitDotSegments: `${origin}${pageKitPath}/%2e%2e/page-modules/${scope}/1/${file}${other.search}`,
+    dotSegments: `${directory}%2e%2e/${scope}/1/${file}`,
+    kitDotSegments: `${origin}${pageKitPath}/%2e%2e/_app/${scope}/1/${file}`,
     besideKit: `${origin}${pageKitPath}x/${"0".repeat(64)}.js`,
     appFile: `${origin}${appFilesPath}/${"e".repeat(32)}/content`,
   };
   // Under its directory as the browser matches the path, another App's
   // module once decoded: core answers none of them.
   const escaped = {
-    escapedSlash: `${directory}..%2F${scope}/${file}${other.search}`,
-    escapedBackslash: `${directory}..%5C${scope}%5C${file}${other.search}`,
+    escapedSlash: `${directory}..%2F${scope}/${file}`,
+    escapedBackslash: `${directory}..%5C${scope}%5C${file}`,
   };
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
   const tried = await frame?.evaluate(
     async (addresses) =>
       Object.fromEntries(
@@ -535,6 +536,24 @@ test("a page can't send its frame to another origin", async ({ pageOf }) => {
   }).toStrictEqual({ carried: [], url: pagePath(attacking, "/leaving") });
 });
 
+test("a page's form posts nothing anywhere", async ({ pageOf }) => {
+  const page = await pageOf(builder);
+  const violations = await recordCspViolations(page);
+  await open(page, pagePath(attacking, "/posting"));
+
+  // Its `submit` event fires, as forms need it to; its policy sends no
+  // form, and says so. Chromium then leaves the frame on an error page,
+  // which the page stops as it stops any frame that left.
+  await expect
+    .poll(() => violations.some((text) => text.includes("form-action")), {
+      timeout: 30_000,
+    })
+    .toBeTruthy();
+  expect(attacker.hits.filter((hit) => hit.startsWith("/form"))).toStrictEqual(
+    []
+  );
+});
+
 test("a page that loads another document in its frame is stopped", async ({
   pageOf,
 }) => {
@@ -569,7 +588,7 @@ test("a frame that never says it is ready is given up on after ten seconds", asy
   await page.clock.install();
   // In place of the frame's own document: one that says everything but
   // the one thing the page waits for.
-  await page.route("**/page-frame?*", async (route) => {
+  await page.route("**/_grasp/open?*", async (route) => {
     await route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><script>
@@ -597,7 +616,7 @@ test("a frame that never says it is ready is given up on after ten seconds", asy
 
   // Trying again is a new frame, which starts as any other.
   await page.clock.resume();
-  await page.unroute("**/page-frame?*");
+  await page.unroute("**/_grasp/open?*");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(
     page
@@ -653,7 +672,7 @@ test("a page another site opened keeps no handle on that site, so its pages can 
   await expect(
     appPage.getByRole("status", { name: "Nested documents" })
   ).not.toBeEmpty({ timeout: 30_000 });
-  const frame = opened.frame({ url: /\/page-frame\?load=/u });
+  const frame = opened.frame({ url: /\/_grasp\/open\?/u });
   expect({
     pageOpener: await opened.evaluate(() => window.opener === null),
     frameOpener: await frame?.evaluate(() => window.top?.opener === null),
@@ -668,7 +687,7 @@ test("a page makes no document of its own and reaches no network, WebRTC or a na
   // preconnect) is counted too.
   const connectionsBefore = attacker.connections();
   const frameDocument = page.waitForResponse((response) =>
-    response.url().includes("/page-frame?")
+    response.url().includes("/_grasp/open?")
   );
   await open(page, pagePath(attacking, "/turn"));
   // No name the page writes is looked up ahead of time.
@@ -739,7 +758,7 @@ test("a page makes no document of its own and reaches no network, WebRTC or a na
     ownMessage: "heard",
     windows: "0",
   });
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
   expect(await frame?.evaluate(() => window.length)).toBe(0);
 
   // And nothing reached the attacker, nor the stand-in TURN server: every
@@ -763,7 +782,7 @@ test("markup pasted or dropped into a page's editable fields becomes text, never
   await expect(appPage.getByRole("status", { name: "Reopened" })).toHaveText(
     "refused: NotSupportedError"
   );
-  const frame = page.frame({ url: /\/page-frame\?load=/u });
+  const frame = page.frame({ url: /\/_grasp\/open\?/u });
   const nestedNow = async () =>
     await frame?.evaluate(() => ({
       windows: window.length,
@@ -848,7 +867,6 @@ test("markup pasted or dropped into a page's editable fields becomes text, never
 
 test("a page writes markup, but none that makes a document of its own, a link, a refresh or a base, however it is spelled, wrapped or parsed, and what it writes reaches nothing", async ({
   pageOf,
-  browserName,
 }) => {
   const page = await pageOf(builder);
   const socketsBefore = attacker.sockets.length;
@@ -876,7 +894,7 @@ test("a page writes markup, but none that makes a document of its own, a link, a
     singles,
     windows,
     frameWindows: await page
-      .frame({ url: /\/page-frame\?load=/u })
+      .frame({ url: /\/_grasp\/open\?/u })
       ?.evaluate(() => window.length),
   }).toStrictEqual({
     through: [],
@@ -893,7 +911,7 @@ test("a page writes markup, but none that makes a document of its own, a link, a
       secondDefault: "refused",
       policyOutsideAddress: "dropped",
       // A worker's address, which WebKit's frames take none of (below).
-      policyBlobAddress: browserName === "webkit" ? "dropped" : "kept",
+      policyBlobAddress: "kept",
       scriptFromString: "refused",
       entity: "refused",
       parameterEntity: "refused",
@@ -1078,7 +1096,7 @@ test("a page's links to a new tab open nothing and reach nothing, however they a
   }).toStrictEqual({ opened: [], hits: [], connections: 0 });
 });
 
-test("a page's workers and WebAssembly run where the browser gives a worker no shared storage, and reach no further than the page", async ({
+test("a page's workers and WebAssembly run under the App's own origin, or none, and reach no further than its own address", async ({
   pageOf,
   browserName,
 }) => {
@@ -1093,7 +1111,7 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
     ...started
   } = z.record(z.string(), z.unknown()).parse(await saidIn(page, "Workers"));
   const neither = expect.stringMatching(/^(?:refused|absent)$/u);
-  // Inside every worker: the frame's opaque origin, no document, window
+  // Inside a worker from `data:`: an opaque origin, no document, window
   // or WebRTC, nothing to connect to, no eval, no script or module but
   // the build's and the kit's, no worker of its own, no storage, even
   // with a Trusted Types policy of its own; and WebAssembly runs.
@@ -1119,38 +1137,36 @@ test("a page's workers and WebAssembly run where the browser gives a worker no s
     evalWithPolicy: "refused",
     wasm: "3",
   };
-  // WebKit gives every sandboxed frame's workers one Cache Storage, kept
-  // on disk (the next test): the frame starts no worker there. Chromium
-  // starts no module worker from a `blob:` address in an opaque origin.
+  // Inside a worker from `blob:`: the App's own origin, and so its own
+  // storage, which no other App's reaches (the next test), and its own
+  // address, which answers nothing of Grasp's; nothing else.
+  const ofItsOwn = {
+    ...contained,
+    origin: expect.stringMatching(/^https:\/\/[a-z0-9-]+\.localhost:\d+$/u),
+    fetchCore: "allowed",
+    indexedDB: "allowed",
+    caches: "allowed",
+    storage: "allowed",
+  };
   const expected = {
-    started:
-      browserName === "webkit"
-        ? {
-            classicData: "refused",
-            moduleData: "refused",
-            classicBlob: "refused",
-            moduleBlob: "refused",
-          }
-        : {
-            classicData: contained,
-            moduleData: contained,
-            classicBlob: contained,
-            moduleBlob:
-              browserName === "chromium" ? "never started" : contained,
-          },
+    started: {
+      classicData: contained,
+      moduleData: contained,
+      classicBlob: ofItsOwn,
+      moduleBlob: ofItsOwn,
+    },
     // A worker from a network address, the frame's own: refused.
     network: "refused",
     // A module worker importing the attacker's module: `worker-src`
     // refuses the import.
-    staticImport: browserName === "webkit" ? "refused" : "never started",
-    // A shared worker, classic or module, from `data:` or `blob:`: refused
-    // to an opaque origin in Chromium and Firefox, and by the storage gate
-    // in WebKit, as its address passes the same policy.
+    staticImport: "never started",
+    // A shared worker, classic or module, from `data:` or `blob:`: one of
+    // the App's own origin, or of none, which no other App's reaches.
     shared: {
-      classicData: "refused",
-      moduleData: "refused",
-      classicBlob: "refused",
-      moduleBlob: "refused",
+      classicData: "asked",
+      moduleData: browserName === "chromium" ? "never started" : "asked",
+      classicBlob: "asked",
+      moduleBlob: "asked",
     },
     inPage: {
       module: "5",
@@ -1217,24 +1233,38 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
   } finally {
     await second.close();
   }
-  // Each store refuses a worker of an opaque origin; WebKit, whose
-  // workers share one Cache Storage, starts none.
+  // Each store refuses a worker of an opaque origin (`data:`); one of the
+  // App's own (`blob:`) reads nothing of another App's, whose origin is
+  // another.
   const refused = {
     caches: "refused",
     indexedDB: "refused",
     files: "refused",
     locks: "refused",
   };
+  const nothing = {
+    caches: "nothing",
+    indexedDB: "nothing",
+    files: "nothing",
+    locks: "nothing",
+  };
   // A shared worker of one name and address, which would hand B what A
-  // sent it: refused in every engine.
-  const expected =
-    browserName === "webkit"
-      ? { data: "refused", blob: "refused", shared: "refused" }
-      : { data: refused, blob: refused, shared: "refused" };
+  // sent it: another App's origin's, so another worker, which has nothing.
+  const read = { data: refused, blob: nothing, shared: "nothing" };
   expect({ wrote, readBeside, readAfterRestart }).toStrictEqual({
-    wrote: expected,
-    readBeside: expected,
-    readAfterRestart: expected,
+    // What the App's own origin keeps, it keeps.
+    wrote: {
+      data: refused,
+      blob: {
+        caches: "wrote",
+        indexedDB: "wrote",
+        files: "wrote",
+        locks: "held",
+      },
+      shared: "fictional-marker-7f3a",
+    },
+    readBeside: read,
+    readAfterRestart: read,
   });
   // And nothing of it reached the attacker.
   expect({

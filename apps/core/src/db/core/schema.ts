@@ -1412,6 +1412,24 @@ export const appOrigins = sqliteTable("app_origins", {
  * here beside it. Versions count up from 1 per App, and the primary key
  * makes two commits of the same version conflict instead of both landing.
  */
+/**
+ * The addresses an App answers at (app-addresses.ts), each its own origin
+ * apart from Grasp's, by its whole host: every request on one is answered
+ * by looking its host up here, never by reading the App from its name.
+ * An App's own two, its published pages' and its draft's preview's
+ * (`draft`), are recorded as it is first opened under the deployment's
+ * `APPS_ORIGIN`; a custom domain would be one more row.
+ */
+export const appAddresses = sqliteTable("app_addresses", {
+  /** The host as a request names it, lower case, its port when not the default. */
+  host: text().primaryKey(),
+  appId: text("app_id")
+    .notNull()
+    .references(() => apps.id, { onDelete: "cascade" }),
+  /** Whether it runs the App's draft's preview, rather than its published pages. */
+  draft: integer({ mode: "boolean" }).notNull(),
+});
+
 export const appVersions = sqliteTable(
   "app_versions",
   {

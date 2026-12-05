@@ -172,8 +172,6 @@ export const reservedAppLinks: ReadonlySet<string> = new Set([
   "onboarding",
   "projects",
   "rpc",
-  "page-frame",
-  "page-modules",
   "settings",
   "setup",
   "sign-in",

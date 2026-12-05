@@ -1,4 +1,6 @@
 import {
+  pageFrameNoCookie,
+  pageFramePong,
   pageLimits,
   pageMountedSchema,
   pageReadySchema,
@@ -8,14 +10,14 @@ import type { PageMounted, PageReady } from "@grasp-os/shared/pages";
 // The two stages a page's frame starts in, as the page waits for them
 // (@grasp-os/shared/pages): `ready` from the frame's own document, then
 // `mounted` from the runtime once the page has rendered. Each must come
-// from this frame's window, whose origin is opaque, in the exact shape,
+// from this frame's window, at its App's own address, in the exact shape,
 // with the values the page made up for this start; anything else is not
 // an answer and is passed over, so the stage runs out of time instead.
 //
 // What ways there are to get this wrong, each of which must fail:
 //
 // - a message from another frame or window, or from the page itself;
-// - one from a document the frame went to, with an origin of its own;
+// - one from a document the frame went to, at another address;
 // - one in another shape, or with more in it than the stage has;
 // - one for an earlier load of this frame, or another start of it;
 // - one that names other code than the page handed over;
@@ -50,17 +52,18 @@ export interface FrameMessage {
 /** The frame's window as it is now: a frame taken off the page has none. */
 export type FrameWindow = () => unknown;
 
-/** The origin of a sandboxed frame without `allow-same-origin`. */
-const opaqueOrigin = "null";
-
-/** Whether `message` came from the frame's own window, still sandboxed. */
-const isFromFrame = (message: FrameMessage, frame: FrameWindow): boolean => {
+/** Whether `message` came from the frame's own window, at its App's address `origin`. */
+const isFromFrame = (
+  message: FrameMessage,
+  frame: FrameWindow,
+  origin: string
+): boolean => {
   const source = frame();
   return (
     source !== null &&
     source !== undefined &&
     message.source === source &&
-    message.origin === opaqueOrigin
+    message.origin === origin
   );
 };
 
@@ -71,9 +74,10 @@ const isFromFrame = (message: FrameMessage, frame: FrameWindow): boolean => {
 export const readyOf = (
   message: FrameMessage,
   frame: FrameWindow,
+  origin: string,
   load: string
 ): PageReady | undefined => {
-  if (!isFromFrame(message, frame)) {
+  if (!isFromFrame(message, frame, origin)) {
     return undefined;
   }
   const ready = pageReadySchema.safeParse(message.data);
@@ -84,8 +88,46 @@ export const readyOf = (
 export const isReady = (
   message: FrameMessage,
   frame: FrameWindow,
+  origin: string,
   load: string
-): boolean => readyOf(message, frame, load) !== undefined;
+): boolean => readyOf(message, frame, origin, load) !== undefined;
+
+/** Whether `message` is the frame's own of this `load`, of kind `type`. */
+const saysOfLoad = (
+  type: string,
+  message: FrameMessage,
+  frame: FrameWindow,
+  origin: string,
+  load: string
+): boolean =>
+  isFromFrame(message, frame, origin) &&
+  typeof message.data === "object" &&
+  message.data !== null &&
+  Reflect.get(message.data, "type") === type &&
+  Reflect.get(message.data, "load") === load;
+
+/**
+ * Whether `message` is the frame's document of this `load` answering the
+ * page's ask whether it is still there (`pageFramePing`).
+ */
+export const isPong = (
+  message: FrameMessage,
+  frame: FrameWindow,
+  origin: string,
+  load: string
+): boolean => saysOfLoad(pageFramePong, message, frame, origin, load);
+
+/**
+ * Whether `message` is the frame of this `load` saying its App's address
+ * refused its page for want of its cookie (`pageFrameNoCookie`): the
+ * browser keeps none.
+ */
+export const isNoCookie = (
+  message: FrameMessage,
+  frame: FrameWindow,
+  origin: string,
+  load: string
+): boolean => saysOfLoad(pageFrameNoCookie, message, frame, origin, load);
 
 /** Which start of the frame the page expects `mounted` for. */
 export type ExpectedStart = Omit<PageMounted, "type">;
@@ -98,9 +140,10 @@ export type ExpectedStart = Omit<PageMounted, "type">;
 export const isMounted = (
   message: FrameMessage,
   frame: FrameWindow,
+  origin: string,
   expected: ExpectedStart
 ): boolean => {
-  if (!isFromFrame(message, frame)) {
+  if (!isFromFrame(message, frame, origin)) {
     return false;
   }
   const mounted = pageMountedSchema.safeParse(message.data);

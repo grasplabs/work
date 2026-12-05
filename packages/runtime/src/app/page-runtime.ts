@@ -1,4 +1,7 @@
-import { pageFrameMounted } from "@grasp-os/shared/page-limits";
+import {
+  pageFrameMounted,
+  pageFrameNoCookie,
+} from "@grasp-os/shared/page-limits";
 /**
  * What runs an App's pages inside its sandboxed frame, as one single
  * page app: it connects to the page around the frame over the
@@ -111,9 +114,10 @@ export const routeBy = (router: AnyRouter, module: unknown): boolean => {
 /**
  * Which start of the frame this is, as the page handed it over with the
  * pages: the frame's load, the hash of the code and the page's name for
- * this start. The runtime only says them back (`pageFrameMounted`).
+ * this start, which the runtime only says back (`pageFrameMounted`), and
+ * the page's own origin, the only one it says them to (`host`).
  */
-export type PageStart = Omit<PageMounted, "type">;
+export type PageStart = Omit<PageMounted, "type"> & { host: string };
 
 /**
  * Renders nothing; tells the page the page has rendered for the first
@@ -133,10 +137,35 @@ const Mounted = ({
   onMounted?: () => void;
 }) => {
   useEffect(() => {
-    parent.postMessage({ type: pageFrameMounted, ...start }, "*");
+    const { host, ...said } = start;
+    parent.postMessage({ type: pageFrameMounted, ...said }, host);
     onMounted?.();
   }, [start, onMounted]);
   return null;
+};
+
+/**
+ * Tells the page when the frame's own App's address refuses its page's
+ * module, `entry`, for want of the frame's cookie: the browser kept none,
+ * as one set to block every cookie from other sites does, which the page
+ * then says in words of its own (`pageFrameNoCookie`). Anything else that
+ * stopped the page is said as it is.
+ */
+const sayIfNoCookie = async (
+  entry: string,
+  start: PageStart
+): Promise<void> => {
+  try {
+    const asked = await fetch(entry, { method: "HEAD" });
+    if (asked.status === 403) {
+      parent.postMessage(
+        { type: pageFrameNoCookie, load: start.load },
+        start.host
+      );
+    }
+  } catch {
+    // Not reached: the page is said to have stopped as it is.
+  }
 };
 
 /** What the router's history tells its subscribers. */
@@ -274,5 +303,6 @@ export const runPage = async (
     );
   } catch (error) {
     report({ kind: "error", ...describe(error) });
+    await sayIfNoCookie(entry, start);
   }
 };

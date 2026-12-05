@@ -124,7 +124,7 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
     this.#whoami = openToGuests(audited, "whoami");
     this.#env = env;
     this.#check = check;
-    this.#apps = new AppsRpc(env, check);
+    this.#apps = new AppsRpc(env, check, sessionId);
     this.#drafts = new DraftsRpc(env, check, closed);
     this.#versions = new VersionsRpc(env, check);
     this.#brain = new BrainRpc(env, check);
@@ -142,8 +142,11 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
     this.#decisions = new DecisionsRpc(env, check);
     this.#heldStarts = new HeldStartsRpc(env, check);
     this.#dependencies = new DependenciesRpc(env, check);
-    this.#pages = new PagesRpc(env, check, (method) =>
-      openToGuests(audited, method)
+    this.#pages = new PagesRpc(
+      env,
+      check,
+      (method) => openToGuests(audited, method),
+      sessionId
     );
     this.#dataPolicy = new DataPolicyRpc(env, check);
     this.#members = new MembersRpc(env, check);

@@ -94,7 +94,7 @@ const followingBuilds = async (
   );
   await tell(90);
   await vi.waitFor(() => {
-    expect(page.heard.at(-1)?.preview).toHaveProperty("moduleToken");
+    expect(page.heard.at(-1)?.preview).toHaveProperty("refresh");
   });
   return {
     nextBuild: async () => {

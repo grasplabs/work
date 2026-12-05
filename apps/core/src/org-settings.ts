@@ -10,6 +10,7 @@ import {
   staffAccessSettingsSchema,
 } from "@grasp-os/shared/org-settings";
 import type {
+  AppsAddressSettings,
   BillingSettings,
   BillingSettingsInput,
   OrgSettingsApi,
@@ -24,6 +25,7 @@ import { and, eq, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
+import { appsOriginOf } from "./app-addresses.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
@@ -327,6 +329,17 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
     return await withPerson(this.#check, (by) => {
       requireReader(by);
       return signInOf(this.#env);
+    });
+  }
+
+  async appsAddress(): Promise<AppsAddressSettings | null> {
+    return await withPerson(this.#check, (by) => {
+      requireReader(by);
+      // Hosted, Grasp sets it with every deploy: nothing for the
+      // organization to check.
+      return this.#env.RUNTIME_PROFILE === "cloudflare"
+        ? null
+        : { origin: appsOriginOf(this.#env) ?? null };
     });
   }
 }
