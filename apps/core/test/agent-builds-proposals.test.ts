@@ -32,6 +32,10 @@ import { defineNotes, notesCode } from "./notes-client-app.ts";
 
 mockIdpWith(idp);
 
+/** The refusal of an App's workflow files, naming `paths`. */
+const naming = (...paths: string[]) =>
+  `${noWorkflows} Take out: ${paths.map((path) => JSON.stringify(path)).join(", ")}.`;
+
 describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("publishes nothing that fails its checks", async () => {
     const { person, chat } = await setUp(
@@ -256,7 +260,7 @@ export const shout = action({
     });
   });
 
-  it("writes no workflow into an App, whatever the path or the company it keeps", async () => {
+  it("writes no workflow into an App, whatever the path or the company it keeps, and tells the agent which files", async () => {
     // The attack: code the agent writes under workflows/ would run as the
     // App's own workflow, its calls read from the code rather than from a
     // definition an admin approves binding by binding.
@@ -303,12 +307,18 @@ export const shout = action({
     await chat.ask("Add an intake workflow to the ledger");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
+    // Each refusal names the files under workflows/, so the agent knows
+    // what to take out.
     expect(returned(result?.text)).toStrictEqual({
-      added: noWorkflows,
-      imported: noWorkflows,
+      added: naming(
+        ...Object.keys(intake)
+          .map((path) => path.replace("intake", "outtake"))
+          .toSorted()
+      ),
+      imported: naming("workflows/lib/take.ts"),
       // Refused as a whole: the page beside the workflow's file didn't
       // land either.
-      alongside: noWorkflows,
+      alongside: naming("workflows/intake.json"),
       unchanged: [],
     });
   });
