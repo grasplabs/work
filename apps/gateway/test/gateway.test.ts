@@ -253,12 +253,14 @@ describe("the gateway", () => {
       const answer: unknown = await call(overRpc.get(own), method);
       if (typeof answer === "object" && answer !== null) {
         const dispose: unknown = Reflect.get(answer, Symbol.dispose);
-        Reflect.set(answer, Symbol.dispose, () => {
-          released += 1;
-          if (typeof dispose === "function") {
+        // Only the runtime's own disposer is counted: an answer without
+        // one counts nothing.
+        if (typeof dispose === "function") {
+          Reflect.set(answer, Symbol.dispose, () => {
+            released += 1;
             Reflect.apply(dispose, answer, []);
-          }
-        });
+          });
+        }
       }
       given.push(answer);
       return answer;
