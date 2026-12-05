@@ -57,6 +57,44 @@ const methodOf = (apis: readonly AgentApi[], name: string): string => {
 /** pi's header of a script's result: whether it completed, its wall time. */
 const scriptHeader = /^Script (?:completed|failed)\n/u;
 
+/**
+ * How pi begins the error of a script it took up again after a restart,
+ * which then went another way: what it says after quotes the calls the
+ * script made, their arguments included (pi-durable's codemode.js
+ * `diverge`), which may hold anything the script read.
+ */
+const divergedSaid =
+  "The script took a different path when resumed after a restart";
+
+/** `text`, with pi's words on a script that went another way cut to their start (`divergedSaid`). */
+const undiverged = (text: string): string => {
+  const at = text.indexOf(divergedSaid);
+  return at === -1 ? text : `${text.slice(0, at)}${divergedSaid}.`;
+};
+
+/**
+ * A script's `result` with no call's arguments in what pi says of a run
+ * that went another way (`undiverged`), whichever way it is kept.
+ */
+const scrubbed = (result: ToolExecutionResult): ToolExecutionResult => ({
+  ...result,
+  ...(result.output === undefined
+    ? {}
+    : {
+        output: result.output.map((part) =>
+          part.type === "text" ? { ...part, text: undiverged(part.text) } : part
+        ),
+      }),
+  ...(result.diagnostics === undefined
+    ? {}
+    : {
+        diagnostics: result.diagnostics.map((diagnostic) => ({
+          ...diagnostic,
+          message: undiverged(diagnostic.message),
+        })),
+      }),
+});
+
 /** The text items of a script's result, images left out. */
 const textsOf = (result: ToolExecutionResult): string[] =>
   (result.output ?? []).flatMap((part) =>
@@ -108,7 +146,7 @@ const described = (
   end: CodeRunEnd
 ): ToolExecutionResult => {
   const details: CodeStepDetails = { status: end.status, runId };
-  const text = textOf(result);
+  const text = textOf(scrubbed(result));
   return {
     output: [
       {
@@ -183,7 +221,7 @@ export const codeRunHooks = ({
       }
       const runId = await runs.of(call.id);
       if (runId === undefined) {
-        return result;
+        return scrubbed(result);
       }
       // A run a revocation closed waits on nothing: the write it held was
       // ended with it, and is declined in connect from its record
@@ -192,7 +230,7 @@ export const codeRunHooks = ({
       // A stopped script's call ends as pi ends it: nothing of the script
       // reaches the model.
       if (end.status === "cancelled") {
-        return result;
+        return scrubbed(result);
       }
       return described(result, runId, end);
     },
