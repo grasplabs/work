@@ -26,7 +26,7 @@ import type { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
-import { signInConfig } from "./auth/config.ts";
+import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { orgSettings, sessions } from "./db/core/schema.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { ownAgentsKind } from "./own-agents-switch.ts";
@@ -211,15 +211,19 @@ const isSet = (secret: string | undefined): boolean =>
 
 /**
  * How people sign in, from the deployment's config (auth/config.ts): what
- * is set up, and whether each secret is, never a secret itself.
+ * is set up, and which providers the sign-in page offers, by the same
+ * rule it does (`signInProviders`), never a secret itself.
  */
 const signInOf = (env: Env): SignInSettings => {
   const config = signInConfig(env);
   if (config === undefined) {
     return { configured: false, domains: [], providers: [] };
   }
-  const entraSecret = isSet(env.ENTRA_CLIENT_SECRET);
-  const googleSecret = isSet(env.GOOGLE_CLIENT_SECRET);
+  const onOffer = new Set(
+    signInProviders(env, config).map(({ providerId }) => providerId)
+  );
+  const entra = onOffer.has(providerIds.entra);
+  const google = onOffer.has(providerIds.google);
   return {
     configured: true,
     domains: config.domains,
@@ -231,8 +235,8 @@ const signInOf = (env: Env): SignInSettings => {
               provider: "microsoft" as const,
               tenantId: config.entra.tenantId,
               clientId: config.entra.clientId,
-              secretSet: entraSecret,
-              offered: entraSecret,
+              secretSet: entra,
+              offered: entra,
             },
           ]),
       ...(config.google === undefined
@@ -242,8 +246,8 @@ const signInOf = (env: Env): SignInSettings => {
               provider: "google" as const,
               hostedDomain: config.google.hostedDomain,
               clientId: config.google.clientId,
-              secretSet: googleSecret,
-              offered: googleSecret,
+              secretSet: google,
+              offered: google,
             },
           ]),
     ],

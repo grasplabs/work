@@ -4,7 +4,6 @@ import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { relayRedirectUri } from "@grasp-os/shared/oauth-relay";
 import {
   staffListTeamRefusals,
   teamNameKey,
@@ -77,6 +76,7 @@ import {
   oidcProviders,
   providerIds,
   signInConfig,
+  signInProviders,
 } from "./config.ts";
 import type { OidcProvider } from "./config.ts";
 import { graspSystem, guestSource } from "./grasp-system.ts";
@@ -1719,17 +1719,10 @@ const createAuth = (
           },
         })),
         providersLimit: 0,
-        // In relay mode every IdP sends people back to the OAuth relay,
-        // which sends them on to this deployment's
-        // `/sso/callback/<provider>`, the one the signed state names
-        // (@grasp-os/shared/oauth-relay, routes.ts); the code is
-        // exchanged with this same redirect URI, the one it was given
-        // for. Otherwise IdPs send people straight to that callback.
-        ...(config.callbackOrigin === undefined
-          ? {}
-          : {
-              redirectURI: relayRedirectUri(config.callbackOrigin, "sign-in"),
-            }),
+        // Every provider, the broker included, sends people back to this
+        // deployment's own `/sso/callback/<provider>`: the plugin's own
+        // redirect URI, the one the broker holds each client to
+        // (@grasp-os/shared/sign-in-broker, `brokerRedirectUri`).
       }),
     ],
   });
@@ -1761,15 +1754,21 @@ export const authFor = async (
   if (!(config && env.BETTER_AUTH_SECRET)) {
     return undefined;
   }
-  const providers = oidcProviders(env, config);
-  const key = providers.map(({ providerId }) => providerId).join(" ");
+  const key = signInProviders(env, config)
+    .map(({ providerId }) => providerId)
+    .join(" ");
   const byProviders = auths.get(env) ?? new Map<string, Auth>();
   auths.set(env, byProviders);
   const kept = byProviders.get(key);
   if (kept !== undefined) {
     return kept;
   }
-  const auth = createAuth(env, config, providers, await loadSso());
+  const auth = createAuth(
+    env,
+    config,
+    await oidcProviders(env, config),
+    await loadSso()
+  );
   await auth.$context;
   byProviders.set(key, auth);
   return auth;

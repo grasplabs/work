@@ -1,7 +1,22 @@
 import { deploymentConfig } from "@grasp-os/shared/config";
 import { signInConfigSchema } from "@grasp-os/shared/deployment-config";
 import type { SignInConfig } from "@grasp-os/shared/deployment-config";
+import {
+  entraEndpoints,
+  googleEndpoints,
+  microsoftOrigin,
+} from "@grasp-os/shared/identity-providers";
+import type { IdentityProviderEndpoints } from "@grasp-os/shared/identity-providers";
+import { relayedClientOf } from "@grasp-os/shared/oauth-relay";
 import { loopbackHosts } from "@grasp-os/shared/router";
+import {
+  brokerAuthorizationEndpoint,
+  brokerClientSecret,
+  brokerIssuer,
+  brokerJwksEndpoint,
+  brokerTokenEndpoint,
+} from "@grasp-os/shared/sign-in-broker";
+import type { BrokerUpstream } from "@grasp-os/shared/sign-in-broker";
 
 /**
  * The deployment's sign-in config (the `SIGN_IN` var the admin sets), or
@@ -42,19 +57,13 @@ export const directoryProviderId = "entra-directory";
  * than discovered: no discovery fetch at sign-in, and no UserInfo call, so
  * the claims checked are always those of the verified ID token.
  */
-export interface OidcProvider {
+export interface OidcProvider extends IdentityProviderEndpoints {
   providerId: ProviderId;
   /** Shown on the sign-in button. */
   label: string;
-  issuer: string;
   clientId: string;
   clientSecret: string;
-  authorizationEndpoint: string;
-  tokenEndpoint: string;
-  jwksEndpoint: string;
 }
-
-const microsoftOrigin = "https://login.microsoftonline.com";
 
 /**
  * Where a stand-in for Entra and Google answers instead of them, if
@@ -78,104 +87,137 @@ export const devIdpOrigin = (
     : undefined;
 };
 
-const entraProvider = (
-  origin: string,
-  providerId: ProviderId,
-  label: string,
-  tenantId: string,
-  clientId: string,
-  clientSecret: string
-): OidcProvider => {
-  // The tenant's own issuer, not `common`: ID tokens from any other tenant
-  // carry another `iss` and fail verification.
-  const base = `${origin}/${tenantId}`;
-  return {
-    providerId,
-    label,
-    issuer: `${base}/v2.0`,
-    clientId,
-    clientSecret,
-    authorizationEndpoint: `${base}/oauth2/v2.0/authorize`,
-    tokenEndpoint: `${base}/oauth2/v2.0/token`,
-    jwksEndpoint: `${base}/discovery/v2.0/keys`,
-  };
-};
+/** A provider on offer, before its endpoints and secret. */
+export interface SignInProvider {
+  providerId: ProviderId;
+  /** Shown on the sign-in button. */
+  label: string;
+  /** The IdP it signs in at. */
+  upstream: BrokerUpstream;
+  /** The install's own app at that IdP, as `SIGN_IN` names it (on-prem). */
+  clientId: string;
+}
 
-const googleIssuer = "https://accounts.google.com";
+/** The providers `config` names, whichever way they sign in. */
+const configuredProviders = (config: SignInConfig): SignInProvider[] => [
+  ...(config.entra
+    ? [
+        {
+          providerId: providerIds.entra,
+          label: "Microsoft",
+          // As Entra's issuer, and the broker's path, name the tenant.
+          upstream: {
+            kind: "microsoft" as const,
+            tenantId: config.entra.tenantId.toLowerCase(),
+          },
+          clientId: config.entra.clientId,
+        },
+      ]
+    : []),
+  ...(config.google
+    ? [
+        {
+          providerId: providerIds.google,
+          label: "Google",
+          upstream: { kind: "google" as const },
+          clientId: config.google.clientId,
+        },
+      ]
+    : []),
+  // Staff sign in with Google, through Grasp's own Workspace.
+  ...(config.staff
+    ? [
+        {
+          providerId: providerIds.staff,
+          label: "Grasp staff",
+          upstream: { kind: "google" as const },
+          clientId: config.staff.clientId,
+        },
+      ]
+    : []),
+];
+
+/** The install's own secret for its app at `upstream`'s IdP (on-prem). */
+const ownSecretOf = (env: Env, upstream: BrokerUpstream): string | undefined =>
+  upstream.kind === "microsoft"
+    ? env.ENTRA_CLIENT_SECRET
+    : env.GOOGLE_CLIENT_SECRET;
 
 /**
- * Google, for the client's Workspace or Grasp's staff alike: Google
- * itself, or the local stand-in (`devIdpOrigin`) as its own issuer under
- * `/google`, as it stands in for Entra under the tenant's path.
- */
-const googleProvider = (
-  devIdp: string | undefined,
-  providerId: ProviderId,
-  label: string,
-  clientId: string,
-  clientSecret: string
-): OidcProvider => {
-  const local = devIdp === undefined ? undefined : `${devIdp}/google`;
-  return {
-    providerId,
-    label,
-    issuer: local ?? googleIssuer,
-    clientId,
-    clientSecret,
-    authorizationEndpoint: `${local ?? googleIssuer}/o/oauth2/v2/auth`,
-    tokenEndpoint: `${local ?? "https://oauth2.googleapis.com"}/token`,
-    jwksEndpoint: `${local ?? "https://www.googleapis.com"}/oauth2/v3/certs`,
-  };
-};
-
-/**
- * The providers this deployment offers: configured, with their secret
- * set. Staff sign-in is offered whenever it is configured; whether the
+ * The providers this deployment offers. Which way they sign in is the
+ * config's alone (`callbackOrigin`), never whether a secret is present:
+ *
+ * - Grasp-hosted, behind the relay: every provider the config names,
+ *   through the router's sign-in broker on the relay host
+ *   (@grasp-os/shared/sign-in-broker), which alone holds Grasp's Google
+ *   and Entra apps. The deployment is a client of the broker's own, so
+ *   it holds no secret of Grasp's. Fails closed without the router
+ *   secret its client secret comes from.
+ * - On-prem: straight at the install's own Entra or Google app, each
+ *   provider whose secret the operator set. No Grasp host takes part.
+ *
+ * Staff sign-in is offered whenever it is configured; whether the
  * organization lets staff in is checked as they sign in (auth.ts).
  */
-export const oidcProviders = (
+export const signInProviders = (
   env: Env,
   config: SignInConfig
-): OidcProvider[] => {
-  const providers: OidcProvider[] = [];
-  const entraSecret = env.ENTRA_CLIENT_SECRET;
-  const googleSecret = env.GOOGLE_CLIENT_SECRET;
-  const devIdp = devIdpOrigin(env, config);
-  if (config.entra && isSet(entraSecret)) {
-    providers.push(
-      entraProvider(
-        devIdp ?? microsoftOrigin,
-        providerIds.entra,
-        "Microsoft",
-        config.entra.tenantId,
-        config.entra.clientId,
-        entraSecret
-      )
-    );
+): SignInProvider[] => {
+  const configured = configuredProviders(config);
+  const { callbackOrigin } = config;
+  if (callbackOrigin !== undefined) {
+    // The config refuses a relay origin that serves no client at `origin`.
+    return isSet(env.ROUTER_SECRET) &&
+      relayedClientOf(config.origin, callbackOrigin) !== null
+      ? configured
+      : [];
   }
-  if (config.google && isSet(googleSecret)) {
-    providers.push(
-      googleProvider(
-        devIdp,
-        providerIds.google,
-        "Google",
-        config.google.clientId,
-        googleSecret
-      )
-    );
+  return configured.filter(({ upstream }) => isSet(ownSecretOf(env, upstream)));
+};
+
+/**
+ * The OpenID client of each provider on offer (`signInProviders`): for a
+ * Grasp-hosted deployment, at the broker on its relay host, with its
+ * hostname label as its client id and the client secret derived from its
+ * router secret, as the router derives it too
+ * (`brokerClientSecret`); on-prem, at the IdP itself (Google, or Entra's
+ * pinned tenant), or the local stand-in (`devIdpOrigin`), with the
+ * install's own app.
+ */
+export const oidcProviders = async (
+  env: Env,
+  config: SignInConfig
+): Promise<OidcProvider[]> => {
+  const offered = signInProviders(env, config);
+  const { callbackOrigin } = config;
+  if (callbackOrigin === undefined) {
+    const devIdp = devIdpOrigin(env, config);
+    return offered.map(({ providerId, label, upstream, clientId }) => ({
+      providerId,
+      label,
+      ...(upstream.kind === "microsoft"
+        ? entraEndpoints(devIdp ?? microsoftOrigin, upstream.tenantId)
+        : googleEndpoints(devIdp)),
+      clientId,
+      clientSecret: ownSecretOf(env, upstream) ?? "",
+    }));
   }
-  // Staff sign in with Google, through Grasp's own Workspace, on the same
-  // app.
-  if (config.staff && isSet(googleSecret)) {
-    providers.push(
-      googleProvider(
-        devIdp,
-        providerIds.staff,
-        "Grasp staff",
-        config.staff.clientId,
-        googleSecret
-      )
-    );
+  const client = relayedClientOf(config.origin, callbackOrigin);
+  if (client === null || offered.length === 0) {
+    return [];
   }
-  return providers;
+  const clientSecret = await brokerClientSecret(env.ROUTER_SECRET);
+  return offered.map(({ providerId, label, upstream }) => {
+    const issuer = brokerIssuer(callbackOrigin, upstream);
+    return {
+      providerId,
+      label,
+      issuer,
+      authorizationEndpoint: brokerAuthorizationEndpoint(issuer),
+      tokenEndpoint: brokerTokenEndpoint(callbackOrigin),
+      jwksEndpoint: brokerJwksEndpoint(callbackOrigin),
+      clientId: client.label,
+      clientSecret,
+    };
+  });
 };
