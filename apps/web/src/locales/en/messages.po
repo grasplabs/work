@@ -23180,6 +23180,10 @@ msgstr "Your company's AI account has reached its limit. An admin can add credit
 msgid "Your company’s name"
 msgstr "Your company’s name"
 
+#: src/error-words.ts
+msgid "Your company's settings at this service don't let Grasp read it, so it couldn't be read. Connecting again won't fix it. Ask whoever manages that service at your company to allow Grasp."
+msgstr "Your company's settings at this service don't let Grasp read it, so it couldn't be read. Connecting again won't fix it. Ask whoever manages that service at your company to allow Grasp."
+
 #: src/sign-in-errors.ts
 msgid "Your company's sign-in asked you to sign in first. Sign in again."
 msgstr "Your company's sign-in asked you to sign in first. Sign in again."

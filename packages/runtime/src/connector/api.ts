@@ -354,13 +354,18 @@ const answerOf = <Returns extends AnySchema | undefined>(
  * an answer other than a 429 is a rate limit, whether a 401 or 403 refuses
  * a whole service to the app Grasp connects with rather than the
  * connection's access (`service_off`: an API the vendor has switched off
- * for that app, which no connection fixes; none by default), and the
- * statuses it refuses a request as not valid with (400 and 422).
+ * for that app, which no connection fixes; none by default), whether one
+ * refuses a service because the company's own settings at the vendor
+ * switched it off for Grasp (`org_blocked`: whoever manages the vendor at
+ * the company switches it on, and no connection fixes it; none by
+ * default), and the statuses it refuses a request as not valid with (400
+ * and 422).
  */
 export interface VendorErrors {
   code?: (body: unknown) => string | undefined;
   isThrottled?: (status: number, code: string | undefined) => boolean;
   isServiceOff?: (status: number, code: string | undefined) => boolean;
+  isOrgBlocked?: (status: number, code: string | undefined) => boolean;
   invalid?: readonly number[];
 }
 
@@ -414,6 +419,9 @@ export const apiFor = (
     ...(errors.isServiceOff === undefined
       ? {}
       : { isServiceOff: errors.isServiceOff }),
+    ...(errors.isOrgBlocked === undefined
+      ? {}
+      : { isOrgBlocked: errors.isOrgBlocked }),
     invalidStatuses: errors.invalid ?? [400, 422],
   });
   let wrote = false;

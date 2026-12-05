@@ -1308,43 +1308,56 @@ describe("events a connector declares", () => {
     });
   });
 
-  it("read a source whose service isn't switched on for Grasp hourly from its first failure, never as refused", async () => {
-    const { listeners } = await primedRelay();
-    // The connector's `service_off`, as its server fails the poll with it.
-    relayAnswers = Array.from({ length: failedLimit }, () => ({
-      error: {
-        code: -32_603,
-        message: "Not switched on",
-        data: { code: "service_off" },
-      },
-    }));
-    await sync(listeners);
-    const first = await theSource();
-    const firstWait = first.poll_at - Date.now();
-    await syncWhenDue(listeners, failedLimit - 1);
-    const failed = await theSource();
-    const recorded = await listening(
-      "connection.events.refused",
-      "connection.events.failed"
-    );
-
-    expect({
-      first: [first.failures, firstWait],
-      failed: [failed.cursor, failed.failures, failed.poll_at - Date.now()],
-      recorded: recorded.map(({ action, detail }) => ({ action, detail })),
-    }).toStrictEqual({
-      first: [1, 60 * 60_000],
-      failed: ["relay-cursor", failedLimit, 60 * 60_000],
-      // Saying the service isn't switched on, for the inbox to say what to
-      // do (core's connector-source-notices.ts).
-      recorded: [
-        {
-          action: "connection.events.failed",
-          detail: { type: relayWon, failures: failedLimit, serviceOff: true },
+  it.each([
+    // A service not switched on for Grasp: the connector's `service_off`.
+    "service_off",
+    // One the company's own settings at the vendor switched off.
+    "org_blocked",
+  ])(
+    "read a source whose poll fails as %s hourly from its first failure, never as refused",
+    async (code) => {
+      const { listeners } = await primedRelay();
+      // As the connector's server fails the poll with it.
+      relayAnswers = Array.from({ length: failedLimit }, () => ({
+        error: {
+          code: -32_603,
+          message: "Switched off",
+          data: { code },
         },
-      ],
-    });
-  });
+      }));
+      await sync(listeners);
+      const first = await theSource();
+      const firstWait = first.poll_at - Date.now();
+      await syncWhenDue(listeners, failedLimit - 1);
+      const failed = await theSource();
+      const recorded = await listening(
+        "connection.events.refused",
+        "connection.events.failed"
+      );
+
+      expect({
+        first: [first.failures, firstWait],
+        failed: [failed.cursor, failed.failures, failed.poll_at - Date.now()],
+        recorded: recorded.map(({ action, detail }) => ({ action, detail })),
+      }).toStrictEqual({
+        first: [1, 60 * 60_000],
+        failed: ["relay-cursor", failedLimit, 60 * 60_000],
+        // A service not switched on says so, for the inbox to say what to
+        // do (core's connector-source-notices.ts); an organisation's block
+        // doesn't: Grasp support can't switch that on.
+        recorded: [
+          {
+            action: "connection.events.failed",
+            detail: {
+              type: relayWon,
+              failures: failedLimit,
+              ...(code === "service_off" ? { serviceOff: true } : {}),
+            },
+          },
+        ],
+      });
+    }
+  );
 
   it("send a poll the event's name, the permission's resource as its argument, and the source's cursor", async () => {
     const relay = await connected("sample-relay");

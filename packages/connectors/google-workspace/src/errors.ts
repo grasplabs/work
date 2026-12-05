@@ -51,6 +51,16 @@ const serviceOffReasons: ReadonlySet<string> = new Set([
   "SERVICE_DISABLED",
 ]);
 
+/**
+ * The reasons Google refuses a service because the customer's Workspace
+ * admins switched it off for apps like Grasp: Drive names it
+ * `domainPolicy` ("The domain administrators have disabled Drive apps").
+ * Only whoever manages Google Workspace at the company switches it on: no
+ * connection fixes it, and it is not Grasp's own switch
+ * (`serviceOffReasons`).
+ */
+const orgBlockedReasons: ReadonlySet<string> = new Set(["domainPolicy"]);
+
 /** The `@type` of Google's `ErrorInfo` detail. */
 const errorInfoType = "type.googleapis.com/google.rpc.ErrorInfo";
 
@@ -99,6 +109,8 @@ export const googleErrors = {
     status === 403 && code !== undefined && throttledReasons.has(code),
   isServiceOff: (status, code) =>
     status === 403 && code !== undefined && serviceOffReasons.has(code),
+  isOrgBlocked: (status, code) =>
+    status === 403 && code !== undefined && orgBlockedReasons.has(code),
   invalid: [400, 409, 412, 413],
 } satisfies VendorErrors;
 
