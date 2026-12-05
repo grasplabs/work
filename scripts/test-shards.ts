@@ -128,18 +128,20 @@ export const aloneSeconds = 120;
 
 /**
  * At most how many of a project's files share a shard, by project: memory,
- * not time. Core's page tests (`@grasp-os/core:pages`) each leave the App
- * isolates they ran in their worker's runtime until the shard ends (each
- * worker keeps one runtime for its files, `isolate: false`, and local
- * workerd never frees a named isolate, workerd#8469). Thirty of them in
- * one shard ran its runner down to 0.8 GiB free on a 15.6 GiB runner and
- * froze a 15.3 GiB one until the step's timeout, workerd at 10 to 12 GiB
- * across its 6 runtimes (December 2026); shards of 72 of core's other
- * files did not. 20 is two thirds of the fewest that froze a runner. File
- * count stands in for memory here, which the split can't see, and only
- * roughly: a shard of 39 passed once. Delete the entry, and this cap with
- * it, once core's tests and dev keep one isolate per App version, so a
- * page file no longer leaves its isolates behind.
+ * not time. Core's page tests (`@grasp-os/core:pages`) left the App
+ * isolates they ran in their worker's runtime until the shard ended (one
+ * runtime per worker for all its files, and local workerd never frees a
+ * named isolate, workerd#8469). Thirty of them in one shard ran its runner
+ * down to 0.8 GiB free on a 15.6 GiB runner and froze a 15.3 GiB one until
+ * the step's timeout, workerd at 10 to 12 GiB across its 6 runtimes
+ * (December 2026); shards of 72 of core's other files did not. 20 is two
+ * thirds of the fewest that froze a runner. Each page file now runs in a
+ * runtime of its own (vite.pages.config.ts), so a shard's memory is the
+ * files it runs at once, not its count. Delete the entry, and this cap
+ * with it, once CI's memory logs show page shards of that split well clear
+ * of the runner's memory: without it the split gives the page tests eight
+ * shards, three of them of 31 or 32 files, and the run's slowest shard
+ * 409 s rather than 367 s, by test-durations.json.
  */
 export const filesPerShard: ReadonlyMap<string, number> = new Map([
   ["@grasp-os/core:pages", 20],
