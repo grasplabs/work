@@ -101,6 +101,7 @@ import type { ChatSession } from "./chat-session.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
+import type { OutsideRead } from "./code-mode.ts";
 import {
   carryOutDecided,
   declinedBy,
@@ -1305,8 +1306,11 @@ const recordOf = (
  * in the shape a step's result gives held calls (code-mode.ts
  * `describeRun`), redacted.
  */
-const decidedNote = (answers: readonly HeldAnswer[]): string =>
-  `<decided>\nThe person decided the changes your code asked their OK for. How each went, as data:\n${describeRun({ status: "completed" }, [], answers)}\n</decided>`;
+const decidedNote = (
+  answers: readonly HeldAnswer[],
+  readFrom: readonly OutsideRead[]
+): string =>
+  `<decided>\nThe person decided the changes your code asked their OK for. How each went, as data:\n${describeRun({ status: "completed" }, readFrom, answers)}\n</decided>`;
 
 /** How a decision on held call `id` was taken, as it was kept. */
 const decidedOf = (
@@ -3165,7 +3169,8 @@ export class ChatHarness {
       decidedNote(
         ended.status === "revoked"
           ? []
-          : calls.flatMap(({ answer }) => (answer === null ? [] : [answer]))
+          : calls.flatMap(({ answer }) => (answer === null ? [] : [answer])),
+        ended.readFrom
       ),
       `decided:${waiting.step}:${runId}`
     );

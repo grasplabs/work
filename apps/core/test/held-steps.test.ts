@@ -12,12 +12,12 @@ import {
   chatOf,
   codeResults,
   codeStep,
+  decidedNotes,
   model,
   readResult,
   says,
   setObjectEnv,
   steeredObjects,
-  transcript,
   turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
@@ -138,19 +138,8 @@ const endOf = async (
  * them: the note its next turn read (`<decided>`).
  */
 const heldAnswers = async (chat: Awaited<ReturnType<typeof setUp>>["chat"]) => {
-  const messages = await transcript(chat.stub, chat.chat.id);
-  const note = messages.findLast(
-    (message) =>
-      message.role === "user" &&
-      typeof message.content === "string" &&
-      message.content.startsWith("<decided>")
-  );
-  const text =
-    note?.role === "user" && typeof note.content === "string"
-      ? note.content
-      : "";
-  const json = text.split("\n").find((line) => line.startsWith("{"));
-  return json === undefined ? undefined : readResult(json).held;
+  const [note] = await decidedNotes(chat.stub, chat.chat.id);
+  return note === undefined ? undefined : readResult(note).held;
 };
 
 /**

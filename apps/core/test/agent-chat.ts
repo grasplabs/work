@@ -769,6 +769,27 @@ export const turnChecks = (provider: FakeProvider): unknown[] =>
     .filter((text) => text.startsWith(turnCheckStart))
     .map((text): unknown => JSON.parse(text.slice(text.indexOf("\n") + 1)));
 
+/**
+ * What the chat's agent was told once its person decided the changes a
+ * code step of the chat waited on, as the model read it: the JSON of each
+ * note (`<decided>`), oldest first.
+ */
+export const decidedNotes = async (
+  stub: WorkspaceStub,
+  chatId: string
+): Promise<string[]> => {
+  const messages = await transcript(stub, chatId);
+  return messages.flatMap((message) => {
+    if (message.role !== "user" || typeof message.content !== "string") {
+      return [];
+    }
+    const json = message.content.startsWith("<decided>")
+      ? message.content.split("\n").find((line) => line.startsWith("{"))
+      : undefined;
+    return json === undefined ? [] : [json];
+  });
+};
+
 /** What the code steps of the chat returned, or threw, as the model read it. */
 export const codeResults = async (stub: WorkspaceStub, chatId: string) => {
   const messages = await transcript(stub, chatId);
