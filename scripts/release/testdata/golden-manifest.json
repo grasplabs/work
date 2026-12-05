@@ -434,9 +434,10 @@
       "requiredSecrets": [
         "ROUTER_SECRET",
         "BETTER_AUTH_SECRET",
-        "CAPABILITY_SIGNING_KEY"
+        "CAPABILITY_SIGNING_KEY",
+        "ERASURE_KEY"
       ],
-      "workersDev": true
+      "workersDev": false
     }
   },
   "wranglerVersion": "0.0.0-fixture"

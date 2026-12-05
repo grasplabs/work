@@ -54,6 +54,7 @@ import {
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
+import type { Swept } from "./cleanup.ts";
 import { appPackageModules, packageTypesOf } from "./packages/build.ts";
 import type { PackageBuildEnv, PackageTypesNow } from "./packages/build.ts";
 import type { FrameCode, SealedCode } from "./page-frame.ts";
@@ -461,7 +462,7 @@ const checkKeyOf = async (request: TypeCheckRequest): Promise<string> =>
 /**
  * What the type checker finds in `request`, through the cache: a check of
  * the same request with the same release finds the same, so each is run
- * once, whichever check asks (a write's turn, `env.build.check`, the
+ * once, whichever check asks (a write's turn, `env.buildCheck`, the
  * publish button's, publishing's production build). Its key is all the
  * result depends on: the request whole (every file it reads, by path and
  * its bytes' SHA-256, the compiler options, the modules App files may
@@ -686,7 +687,7 @@ const buildSweepSchema = z.strictObject({
  * cache a run, at most `buildSweepBatch` entries, from where the last run
  * stopped.
  */
-export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
+export const sweepBuilds = async (env: Env, now: Date): Promise<Swept> => {
   const stored = await env.FILES.get(buildSweepKey);
   const parsed = buildSweepSchema.safeParse(
     stored === null ? undefined : await stored.json()
@@ -715,6 +716,7 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
       ...(listed.truncated ? { cursor: listed.cursor } : {}),
     })
   );
+  return { done: listed.objects.length, full: listed.truncated };
 };
 
 /** How long the compiler's and the type checker's calls may take, one after the other. */

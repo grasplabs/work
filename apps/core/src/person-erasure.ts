@@ -88,6 +88,7 @@ import {
 } from "./durable-objects.ts";
 import {
   emailHashOf,
+  addressKeptOutSql,
   emailKeyVersion,
   erasedAddress,
   normalizedEmail,
@@ -130,9 +131,9 @@ import { erasedChatPin } from "./workflows/run-evidence.ts";
 //   names them by and the directory would make them a member again by
 //   (directory-members.ts), and their first sign-in checks too. The email
 //   keeps out the address, not the person: an admin releases one the
-//   company gives to someone else (`releaseAddress`), audited. Rotating the
-//   deployment's auth secret changes the hash's key, and re-admits everyone
-//   erased before it until that is handled (erased-people.ts).
+//   company gives to someone else (`releaseAddress`), audited. The hashes'
+//   key is one no rotation of the deployment's secrets changes
+//   (erased-people.ts), so they keep out for good.
 // - Never half done for good: each area of the erasure is a step of its own,
 //   all of it in one batch or none, marked complete in that batch. One that
 //   fails stays pending and the clock tries it again (`retryErasures`), so
@@ -589,7 +590,9 @@ const channels: ErasureStep = {
     }
     // Under the key their hash was made with only: one made with an older
     // key matches no address hashed now (erased-people.ts), so their
-    // invitations aren't found, and stay, until a rotation re-keys it.
+    // invitations aren't found, and stay: the area is recorded as skipped,
+    // never as done. A released address has no hash either: an admin let
+    // it in again, so the area is done.
     // Their address is the one whose hash is theirs: each address hashed
     // once, as invitations store it in any case.
     let address: string | undefined;
@@ -656,7 +659,12 @@ const channels: ErasureStep = {
           )
         ),
       db.delete(stephenRequests).where(eq(stephenRequests.personId, userId)),
-      completed(db, userId, "channels"),
+      marked(
+        db,
+        userId,
+        "channels",
+        erasure.keyVersion === emailKeyVersion ? "complete" : "skipped"
+      ),
     ]);
   },
 };
@@ -1087,10 +1095,10 @@ const personOf = async (env: Env, userId: string) => {
 /** Whether `userId`'s old address is kept out, not released. */
 const addressKeptOut = async (env: Env, userId: string): Promise<boolean> => {
   const [row] = await drizzle(env.DB)
-    .select({ hash: personErasures.emailHash })
+    .select({ keptOut: addressKeptOutSql() })
     .from(personErasures)
     .where(eq(personErasures.userId, userId));
-  return row?.hash !== undefined && row.hash !== null;
+  return row?.keptOut === true;
 };
 
 /**
@@ -1413,7 +1421,7 @@ export const removedPeople = async (
       removedAt: sql<number>`${users.bannedAt}`,
       requestedAt: personErasures.requestedAt,
       completedAt: personErasures.completedAt,
-      emailHash: personErasures.emailHash,
+      addressKeptOut: addressKeptOutSql(),
     })
     .from(users)
     .leftJoin(personErasures, eq(personErasures.userId, users.id))
@@ -1440,7 +1448,7 @@ export const removedPeople = async (
               completedAt: row.completedAt?.toISOString() ?? null,
               areas: inStepOrder(areas.get(row.userId) ?? []),
             },
-      addressKeptOut: row.emailHash !== null,
+      addressKeptOut: row.addressKeptOut,
     })),
     more: rows.length > erasurePageSize,
   };

@@ -14,12 +14,11 @@ export const policy = (directives: Record<string, string>): string =>
 
 /**
  * Where the frontend's build puts every script and stylesheet it loads,
- * lazy chunks and modulepreloads included (Vite's `assets` directory), and
- * its one script outside it (apps/web/public/theme.js). Nothing else this
- * origin serves is the frontend's own code.
+ * lazy chunks, modulepreloads and index.html's theme script included
+ * (Vite's `assets` directory). Nothing else this origin serves is the
+ * frontend's own code.
  */
 const frontendAssets = "/assets/";
-const frontendTheme = "/theme.js";
 
 /**
  * The directives of the Content Security Policy of everything core serves
@@ -68,7 +67,7 @@ const frontendTheme = "/theme.js";
  */
 export const frontendDirectives = (origin: string): Record<string, string> => ({
   "default-src": "'self'",
-  "script-src": `${origin}${frontendAssets} ${origin}${frontendTheme} 'wasm-unsafe-eval'`,
+  "script-src": `${origin}${frontendAssets} 'wasm-unsafe-eval'`,
   "style-src": `${origin}${frontendAssets} 'unsafe-inline'`,
   "worker-src": "'none'",
   "img-src": "'self' data:",

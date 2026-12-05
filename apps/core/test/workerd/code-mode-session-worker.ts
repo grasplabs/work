@@ -8,8 +8,8 @@ import { defineApp, defineSchema, defineTable, v } from "@grasp-os/runtime/app";
 import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 
-import { requestText } from "../../src/app-requests.ts";
 import { codeRuntime, describeRun, runCode } from "../../src/code-mode.ts";
+import type { CodeInput } from "../../src/code-mode.ts";
 import type { OpenStore } from "../../src/data-stores.ts";
 import { hostFunctionCall } from "../../src/function-host.ts";
 import { releaseRunner } from "../../src/release-runner.ts";
@@ -20,7 +20,7 @@ import { callRuntimeStandIn } from "./call-runtime-stand-in.ts";
 // Code Mode on the on-prem sandbox (scripts/workerd-sandbox-code-mode.test.ts):
 // the same `runCode` core runs, with `SANDBOX_HOST` bound to the sandbox
 // supervisor as on-prem binds it, so each run is a sandbox session and its
-// APIs reach this Worker through it.
+// capabilities reach this Worker through it.
 
 /** Calls the API took, across every case. */
 let calls = 0;
@@ -78,41 +78,41 @@ const noStore = new Proxy(
   }
 );
 
-/** An API the code is given, served here as core serves its APIs (`RunApi`). */
-class Caps {
-  readonly #env: StandInEnv;
-  readonly #runId: string;
+/** What the code passed, as the bridge read it. */
+const inputOf = (read: CodeInput): unknown =>
+  "input" in read ? read.input : undefined;
 
-  constructor(env: StandInEnv, runId: string) {
-    this.#env = env;
-    this.#runId = runId;
-  }
+/** A number the code passed, as `{ value }`. */
+const valueOf = (read: CodeInput): number => {
+  const input = inputOf(read);
+  const value: unknown =
+    typeof input === "object" && input !== null
+      ? Reflect.get(input, "value")
+      : undefined;
+  return typeof value === "number" ? value : Number.NaN;
+};
 
-  // oxlint-disable-next-line class-methods-use-this -- an API method, called through the run's bridge
-  async double(value: number): Promise<number> {
+/** The capabilities the code is given, run here as core runs its capabilities. */
+const capabilities = (env: StandInEnv, runId: string) => ({
+  appsDouble: async (read: CodeInput): Promise<number> => {
     calls += 1;
     await scheduler.wait(1);
-    return value * 2;
-  }
-
-  /** As `AppsApi.call` takes an App call: its request, a stream of JSON. */
-  // oxlint-disable-next-line class-methods-use-this -- an API method, called through the run's bridge
-  async call(_app: unknown, request: unknown): Promise<unknown> {
-    const parsed: unknown = JSON.parse(await requestText(request));
-    return parsed;
-  }
-
+    return valueOf(read) * 2;
+  },
+  /** An App call as `appsCall` takes it, answered with its request. */
+  appsEcho: async (read: CodeInput): Promise<unknown> =>
+    await Promise.resolve(inputOf(read)),
   /**
-   * Calls the App's action, as `AppsApi.call` does (callAppFunction), in
-   * a child of the calling run's session.
+   * Calls the App's action, as `appsCall` does (callAppFunction), in a
+   * child of the calling run's session.
    */
-  async callsFunction(): Promise<unknown> {
-    const parentSession = runSessionOf(this.#runId);
-    const result = await hostFunctionCall(
+  appsCallsFunction: async (): Promise<unknown> => {
+    const parentSession = runSessionOf(runId);
+    return await hostFunctionCall(
       {
         manifest,
         run: releaseRunner(
-          { ...this.#env, ASSETS: callRuntimeStandIn },
+          { ...env, ASSETS: callRuntimeStandIn },
           release,
           "app-jobs",
           "live"
@@ -138,9 +138,8 @@ class Caps {
       { n: 1 },
       parentSession === undefined ? {} : { parentSession }
     );
-    return result;
-  }
-}
+  },
+});
 
 const cases: Record<
   string,
@@ -153,11 +152,11 @@ const cases: Record<
   }
 > = {
   complete: {
-    code: "export default async (self, env) => { console.log('working'); return (await env.apps.double(2)) + (await env.apps.double(3)); };",
+    code: "export default async (self, env) => { console.log('working'); return (await env.appsDouble({ value: 2 })) + (await env.appsDouble({ value: 3 })); };",
   },
-  noSuchApi: { code: "export default async (self, env) => env.mail.send();" },
+  noSuchApi: { code: "export default async (self, env) => env.mailSend();" },
   objectMethod: {
-    code: "export default async (self, env) => env.apps.hasOwnProperty('double');",
+    code: "export default async (self, env) => env.hasOwnProperty('appsDouble');",
   },
   misconfigured: {
     code: "export default async () => 1;",
@@ -170,24 +169,12 @@ const cases: Record<
     code: "export default async () => { await scheduler.wait(60_000); };",
     cancelAfterMs: 300,
   },
-  // An App call, its request a stream, as AppsApi.call documents it.
-  streamedRequest: {
-    code: "export default async (self, env) => await env.apps.call('app', new Blob([JSON.stringify({ reference: { kind: 'query' }, args: { n: 1 } })]).stream());",
-  },
-  tooLargeRequest: {
-    code: "export default async (self, env) => await env.apps.call('app', new Blob(['x'.repeat(140_000)]).stream());",
-  },
-  // An App call whose request never ends: refused as the API refuses one,
-  // and the run goes on.
-  neverEnding: {
-    code: "export default async (self, env) => { const never = new ReadableStream({ pull: () => new Promise(() => {}) }); try { await env.apps.call('app', never); return 'answered'; } catch (error) { return 'went on: ' + error.message; } };",
-  },
-  // A stream where the API takes none: only an App call's request is one.
-  streamElsewhere: {
-    code: "export default async (self, env) => await env.apps.double(new Blob(['2']).stream());",
+  // An App call, its request one object, as `appsCall` takes it.
+  appCall: {
+    code: "export default async (self, env) => await env.appsEcho({ app: 'app', request: { reference: { kind: 'query' }, args: { n: 1 } } });",
   },
   callsFunction: {
-    code: "export default async (self, env) => await env.apps.callsFunction();",
+    code: "export default async (self, env) => await env.appsCallsFunction();",
   },
   waitsPastItsTime: {
     code: "export default async () => { await scheduler.wait(60_000); };",
@@ -217,7 +204,7 @@ export default {
     const run = await runCode(
       env.LOADER,
       chosen.code,
-      { apps: new Caps(env, runId) },
+      capabilities(env, runId),
       {
         sessionKey: runId,
         sandbox: () =>

@@ -22,6 +22,8 @@ export const importRefusals = [
   "manifest_too_large",
   "manifest_unreadable",
   "manifest_other_release",
+  "proof_missing",
+  "proof_invalid",
   "too_many_blobs",
   "blob_too_large",
   "blob_mismatch",
@@ -92,6 +94,18 @@ export const importRefusalWords: Readonly<
   manifest_other_release: {
     why: "Its manifest names another release.",
     stuck: stuck("fix the build's release id and publish a new release"),
+  },
+  proof_missing: {
+    why: "It has no proof from GitHub that Grasp's CI published it from main, or, in production, that a second person approved its promotion. It may not be Grasp's.",
+    stuck: stuck(
+      "find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow"
+    ),
+  },
+  proof_invalid: {
+    why: "Its proof from GitHub doesn't hold: it isn't signed by GitHub, or it vouches for another release, repository, branch or workflow. It may not be Grasp's.",
+    stuck: stuck(
+      "find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow"
+    ),
   },
   too_many_blobs: {
     why: `It names more than the ${MAX_BLOBS_PER_RELEASE.toLocaleString("en")} files a release may have.`,

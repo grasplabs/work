@@ -8,7 +8,10 @@
 // Pine, Paper), as the root's `data-theme`, which index.html starts at
 // Evergreen. Loaded as a classic
 // script in <head>, so it runs before first paint and nothing flashes. A
-// file, not inline: the CSP allows no inline script.
+// file, not inline: the CSP allows no inline script. The build copies it
+// into `/assets/` under its content's hash (vite.config.ts), as it names
+// every script, so a browser keeps it and never asks for it again before
+// painting.
 //
 // The choice is the person's, kept in this browser (src/frame/theme.ts):
 // `grasp-theme` holds the one applied last, so the first paint already has

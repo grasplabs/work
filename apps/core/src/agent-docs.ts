@@ -11,7 +11,7 @@ import { z } from "zod";
 
 import guides from "#agent-docs";
 
-import { fileLines } from "./agent-tools.ts";
+import { fileLines } from "./agent-builds.ts";
 import { resultLimits } from "./code-mode.ts";
 import { sharedPrefixEnd } from "./prompt-cache.ts";
 import { docsPath } from "./security-headers.ts";

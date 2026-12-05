@@ -109,10 +109,10 @@ describe("what a skill needs", setUpTime, () => {
     // one that needs mail is read.
     const step = codeStep(
       `export default async (self, env) => {
-        const { skills } = await env.skills.select({ task: "the tender" });
+        const { skills } = await env.skillsSelect({ task: "the tender" });
         const selected = skills.map(({ name }) => name).filter((name) => name.endsWith(${JSON.stringify(suffix)})).sort();
         let read = "read";
-        try { await env.skills.read({ skill: { scope: "person", name: ${JSON.stringify(needing)}, version: 1 } }); } catch { read = "refused"; }
+        try { await env.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(needing)}, version: 1 } }); } catch { read = "refused"; }
         return JSON.stringify({ selected, read });
       };`
     );
@@ -125,7 +125,7 @@ describe("what a skill needs", setUpTime, () => {
     );
     await chat.ask("Send the tender.");
     // A shared mailbox everyone may use: the agent holds it with no grant
-    // (GRA-2322), as `env.connections.list()` lists it.
+    // (GRA-2322), as `env.connectionsList()` lists it.
     await mailConnection([], mailWithSearch, { audience: "everyone" });
     await chat.ask("Send the tender.");
     const results = await codeResults(chat.stub, chat.chat.id);
@@ -232,10 +232,10 @@ describe("what a skill needs", setUpTime, () => {
     // The chat's code: whether the skill is selected, and read.
     const step = codeStep(
       `export default async (self, env) => {
-        const { skills } = await env.skills.select({ task: "mail the board" });
+        const { skills } = await env.skillsSelect({ task: "mail the board" });
         const selected = skills.some(({ name }) => name === ${JSON.stringify(name)});
         let read = "read";
-        try { await env.skills.read({ skill: { scope: "company", name: ${JSON.stringify(name)}, version: 1 } }); } catch { read = "refused"; }
+        try { await env.skillsRead({ skill: { scope: "company", name: ${JSON.stringify(name)}, version: 1 } }); } catch { read = "refused"; }
         return JSON.stringify({ selected, read });
       };`
     );

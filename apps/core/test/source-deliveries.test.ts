@@ -3,7 +3,10 @@ import {
   eventSourceHeaders,
   eventSourceRetention,
 } from "@grasp-os/shared/event-sources";
-import type { EventSourcesApi } from "@grasp-os/shared/event-sources";
+import type {
+  EventSource,
+  EventSourcesApi,
+} from "@grasp-os/shared/event-sources";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import {
@@ -276,7 +279,12 @@ describe("an event source", () => {
       token: true,
       listed: { token, secret: "active" },
       secretListed: false,
-      forBuilder: { ...source, delivery: null, activity: null },
+      forBuilder: {
+        ...source,
+        delivery: null,
+        activity: null,
+        workflows: null,
+      },
       builderCreates: "role.forbidden",
       memberLists: "role.forbidden",
       audited: ["event_source.created"],
@@ -849,7 +857,6 @@ describe("what an event source received", () => {
       builderLists: await outcome(theirs.deliveries(source.id)),
       builderReads: await outcome(theirs.delivery(source.id, listed?.id ?? "")),
       builderRefusals: await outcome(theirs.refusals(source.id)),
-      builderTriggers: await outcome(theirs.triggers(source.id)),
       builderTests: await outcome(
         theirs.sendTest(source.id, { type: "invoice.paid", data: {} })
       ),
@@ -913,7 +920,6 @@ describe("what an event source received", () => {
         builderLists: "role.forbidden",
         builderReads: "role.forbidden",
         builderRefusals: "role.forbidden",
-        builderTriggers: "role.forbidden",
         builderTests: "role.forbidden",
         memberLists: "role.forbidden",
       },
@@ -1224,7 +1230,7 @@ describe("what an event source received", () => {
     });
   });
 
-  it("lists a source's live triggers with their workflows in one call, for an admin alone", async () => {
+  it("names the live workflows each source's live triggers start, each once, for an admin alone, in its listing and a test event's matches", async () => {
     const { admin, source } = await newSource();
     const other = await newSource();
     const paid = await triggerOn(source.id);
@@ -1233,7 +1239,17 @@ describe("what an event source received", () => {
       grant: false,
     });
     const deleted = await triggerOn(source.id);
-    await triggerOn(other.source.id);
+    const elsewhere = await triggerOn(other.source.id);
+    // A workflow deleted while its trigger still waits for approval: its
+    // trigger holds nothing, so it goes, and is named nowhere after.
+    const gone = await triggerOn(source.id, { grant: false });
+    await gone.builder.api.workflowResources.delete(gone.workflow);
+    // A second trigger of the paid workflow on the source: it names it once.
+    await paid.builder.api.workflowResources.triggers.create({
+      kind: "webhook",
+      workflowId: paid.workflow,
+      config: { source: source.id, type: "invoice.refunded" },
+    });
     await deleted.builder.api.workflowResources.triggers.delete(
       deleted.trigger.id
     );
@@ -1241,36 +1257,38 @@ describe("what an event source received", () => {
       paid.trigger.id,
       false
     );
+    const tested = await admin.api.workflowResources.sources.sendTest(
+      source.id,
+      { type: "invoice.paid", data: {} }
+    );
+    const workflowsOf = (listed: EventSource[]) =>
+      Object.fromEntries(
+        listed
+          .filter(({ id }) => id === source.id || id === other.source.id)
+          .map(({ id, workflows }) => [id, workflows])
+      );
 
     expect({
-      triggers: await admin.api.workflowResources.sources.triggers(source.id),
+      admin: workflowsOf(await admin.api.workflowResources.sources.list()),
       // Not even its own trigger's builder: what they may see is their
       // workflow's Triggers tab.
-      forItsBuilder: await outcome(
-        paid.builder.api.workflowResources.sources.triggers(source.id)
+      itsBuilder: workflowsOf(
+        await paid.builder.api.workflowResources.sources.list()
       ),
-      noSuchSource: await outcome(
-        admin.api.workflowResources.sources.triggers(crypto.randomUUID())
-      ),
+      // A test event matches no trigger of a deleted workflow either.
+      testMatched: tested.matched.map(({ workflow }) => workflow.id),
     }).toStrictEqual({
-      triggers: [
-        {
-          id: paid.trigger.id,
-          type: "invoice.paid",
-          enabled: false,
-          start: "active",
-          workflow: { id: paid.workflow, name: paid.workflowName },
-        },
-        {
-          id: voided.trigger.id,
-          type: "invoice.voided",
-          enabled: true,
-          start: "requested",
-          workflow: { id: voided.workflow, name: voided.workflowName },
-        },
-      ],
-      forItsBuilder: "role.forbidden",
-      noSuchSource: "webhook.source_unavailable",
+      admin: {
+        [source.id]: [
+          { id: paid.workflow, name: paid.workflowName },
+          { id: voided.workflow, name: voided.workflowName },
+        ],
+        [other.source.id]: [
+          { id: elsewhere.workflow, name: elsewhere.workflowName },
+        ],
+      },
+      itsBuilder: { [source.id]: null, [other.source.id]: null },
+      testMatched: [],
     });
   });
 

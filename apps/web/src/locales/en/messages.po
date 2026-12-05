@@ -19236,10 +19236,6 @@ msgstr "The workflow run that asked this has ended, so this decision has closed.
 msgid "The workflow stopped with an error of its own."
 msgstr "The workflow stopped with an error of its own."
 
-#: src/settings/event-sources.tsx
-msgid "The workflows couldn't be loaded. Reload the page to try again."
-msgstr "The workflows couldn't be loaded. Reload the page to try again."
-
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Their data is still being erased. Try again in a minute."

@@ -341,3 +341,90 @@ describe("a skipped step's result", () => {
     });
   });
 });
+
+/**
+ * `everyOperator` with optional args `held` (a list), `cfg` and `a`
+ * (objects, nested), its one step a mail to `to`.
+ */
+const mailing = (to: string) => {
+  const document = everyOperator();
+  const withLink = {
+    kind: "object",
+    fields: { link: { kind: "string" } },
+  };
+  return {
+    ...document,
+    args: {
+      ...document.args,
+      fields: {
+        ...document.args.fields,
+        held: { kind: "array", item: withLink, optional: true },
+        cfg: {
+          kind: "object",
+          optional: true,
+          fields: {
+            limit: { kind: "number" },
+            items: { kind: "array", item: withLink },
+            nested: {
+              kind: "object",
+              optional: true,
+              fields: {
+                limit: { kind: "number" },
+                items: { kind: "array", item: withLink },
+              },
+            },
+          },
+        },
+        a: {
+          kind: "object",
+          optional: true,
+          fields: {
+            limit: { kind: "number" },
+            b: {
+              kind: "object",
+              optional: true,
+              fields: {
+                limit: { kind: "number" },
+                c: {
+                  kind: "object",
+                  optional: true,
+                  fields: {
+                    limit: { kind: "number" },
+                    items: { kind: "array", item: withLink },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    steps: [
+      {
+        id: "send",
+        type: "call",
+        connection: "mail",
+        action: "mail.send",
+        args: { to: { $expr: to }, subject: "Re" },
+      },
+    ],
+  };
+};
+
+describe("a `?.` chain past a field named like a built-in's method", () => {
+  it("reads an optional value it tests again, narrowed, and builds", async () => {
+    const built = await Promise.all(
+      [
+        "args.held?.at(args.held.length - 1)?.link ?? 'none'",
+        "args.cfg?.items.slice(0, args.cfg.limit)[0].link ?? 'none'",
+        "args.cfg?.items.at(0)?.link.slice(0, args.cfg.limit) ?? 'none'",
+        "(args.cfg?.nested)?.items?.at(0)?.link.slice(0, args.cfg.nested.limit) ?? 'none'",
+        "(args.a?.b)?.c?.items.at(0)?.link.slice(0, args.a.b.c.limit) ?? 'none'",
+        "((args.cfg)?.nested)?.items?.at(0)?.link.slice(0, args.cfg.limit) ?? 'none'",
+      ].map(async (to) => await checkedAndBuilt(mailing(to)))
+    );
+    expect(built).toStrictEqual(
+      Array.from({ length: 6 }, () => ({ problems: [], builds: true }))
+    );
+  });
+});

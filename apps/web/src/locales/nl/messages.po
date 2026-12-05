@@ -19236,10 +19236,6 @@ msgstr "De workflowrun die dit vroeg, is afgelopen, dus deze beslissing is geslo
 msgid "The workflow stopped with an error of its own."
 msgstr "De workflow is gestopt met een eigen fout."
 
-#: src/settings/event-sources.tsx
-msgid "The workflows couldn't be loaded. Reload the page to try again."
-msgstr "De workflows konden niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen."
-
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Hun gegevens worden nog gewist. Probeer het over een minuut opnieuw."

@@ -1,3 +1,4 @@
+import type { DailyClock } from "./daily-clock.ts";
 import type { MisconfiguredRuns } from "./misconfigured.ts";
 import type {
   BudgetedRuns,
@@ -17,6 +18,7 @@ declare global {
       MISWAITED: DurableObjectNamespace<MiswaitedRuns>;
 
       MISTIMED: DurableObjectNamespace<MistimedRuns>;
+      DAILY_CLOCK: DurableObjectNamespace<DailyClock>;
     }
   }
 }

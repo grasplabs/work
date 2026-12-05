@@ -18,6 +18,7 @@ import { completeOwedRemovals } from "./brain-uploads.ts";
 import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
+import { cleanup } from "./cleanup.ts";
 import { drainAuditOutboxesNoticing } from "./connector-source-notices.ts";
 import { refreshDailySignals } from "./daily-signals.ts";
 import { readDirectories } from "./directory-people.ts";
@@ -59,13 +60,14 @@ import { sweepSourceDeliveries } from "./workflows/source-deliveries.ts";
 import { repairWakes } from "./workflows/wakes.ts";
 
 // The client's clock for core (spec 43.5, @grasp-os/workerflow/clock):
-// core's maintenance, repair and schedule-admission tasks, each run once
-// per slot of its period with its own durable state, on the clock's alarm.
-// Core has no cron: a Workers for Platforms user Worker can't.
+// core's maintenance, repair and schedule-admission tasks, each run at
+// least once per slot of its period with its own durable state, on the
+// clock's alarm. Core has no cron: a Workers for Platforms user Worker
+// can't.
 
 /**
- * Every task, in the order each period starts them. Each runs concurrently
- * with the rest of its slot; its own failure is its own.
+ * Every task, in the order each alarm starts the ones due. Each runs
+ * concurrently with the rest; its own failure is its own.
  */
 export const clockTasks: readonly ClockTask<Env>[] = [
   // Connect's events also tell people of the mailboxes and drives it
@@ -234,58 +236,8 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     period: "quarterHour",
     run: refreshDailySignals,
   },
-  {
-    name: "email.kept",
-    period: "quarterHour",
-    run: deleteExpiredEmail,
-  },
-  // Connector triggers' holds and tombstones of events long settled or no
-  // longer coming (src/workflows/connector-triggers.ts).
-  {
-    name: "workflows.connector_holds",
-    period: "quarterHour",
-    run: sweepConnectorTriggerHolds,
-  },
-  // Event sources' events kept past their day, and waits past their
-  // deadline (src/workflows/event-waits.ts).
-  {
-    name: "workflows.kept_events",
-    period: "quarterHour",
-    run: sweepEventWaits,
-  },
-  // What event sources kept of their deliveries: payloads past their day,
-  // deliveries and counts past their seven
-  // (src/workflows/source-deliveries.ts).
-  {
-    name: "workflows.source_deliveries",
-    period: "quarterHour",
-    run: sweepSourceDeliveries,
-  },
-  { name: "channels.links", period: "quarterHour", run: sweepChannelLinks },
-  // Stephen's counts past their week (src/channels/signals.ts).
-  {
-    name: "channels.signals",
-    period: "quarterHour",
-    run: sweepChannelSignals,
-  },
-  // Stephen's requests past their thirteen months, and the questions,
-  // topics and proposals nothing points at (src/channels/stephen-requests.ts).
-  {
-    name: "channels.requests",
-    period: "quarterHour",
-    run: sweepStephenRequests,
-  },
-  {
-    name: "workflows.run_details",
-    period: "quarterHour",
-    run: sweepRunDetails,
-  },
-  // What a lapsed held start was asked to run with (held-starts.ts).
-  {
-    name: "workflows.held_start_inputs",
-    period: "quarterHour",
-    run: sweepHeldStartInputs,
-  },
+  // Test runs still starting, or going, past their time, settled or
+  // ended, then those long ended removed (src/workflows/candidate-runs.ts).
   {
     name: "workflows.candidate_runs",
     period: "quarterHour",
@@ -298,29 +250,9 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     period: "quarterHour",
     run: eraseOwedDrafts,
   },
-  // Its grace counts from real time, not the slot's.
-  {
-    name: "workflows.run_files",
-    period: "quarterHour",
-    run: async (env) => {
-      await sweepRunFiles(env);
-    },
-  },
-  {
-    name: "pages.frames",
-    period: "quarterHour",
-    run: sweepPageFrames,
-  },
-  { name: "pages.builds", period: "quarterHour", run: sweepBuilds },
-  {
-    name: "speech.spoken_lines",
-    period: "quarterHour",
-    run: sweepSpokenLines,
-  },
   // Approved packages scanned again for malware and advisories reported
   // since, a few a run (src/packages/rescan.ts).
   { name: "packages.rescan", period: "quarterHour", run: rescanPackages },
-  { name: "apps.releases", period: "quarterHour", run: sweepReleases },
   // The organization's directory, read once a day and kept by the
   // provider's IDs of its people, tied to the members who signed in
   // (src/directory-people.ts, GRA-2056).
@@ -333,13 +265,6 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     period: "quarterHour",
     run: readReaderGroups,
   },
-  // Model usage past its retention (src/model-usage.ts).
-  { name: "models.usage", period: "quarterHour", run: sweepModelUsage },
-  {
-    name: "apps.test_fixtures",
-    period: "quarterHour",
-    run: sweepTestFixtures,
-  },
   // The audit log's retention alarm armed, if it isn't yet: retention
   // itself runs on that alarm (src/audit-log.ts), and a deployment that
   // appends nothing after a release still gets it.
@@ -350,6 +275,57 @@ export const clockTasks: readonly ClockTask<Env>[] = [
       await auditLog(env).armRetention();
     },
   },
+  // Event sources' events kept past their day, and waits past their
+  // deadline (src/workflows/event-waits.ts): every quarter hour, as a
+  // source's expired events count against what it may keep until they
+  // go, and they are promised gone within a day.
+  {
+    name: "workflows.kept_events",
+    period: "quarterHour",
+    run: sweepEventWaits,
+  },
+  // What event sources kept of their deliveries: payloads past their day,
+  // deliveries and counts past their seven
+  // (src/workflows/source-deliveries.ts): every quarter hour, as a
+  // payload is promised gone within a day.
+  {
+    name: "workflows.source_deliveries",
+    period: "quarterHour",
+    run: sweepSourceDeliveries,
+  },
+  // Every quarter hour, as a start's copy never admitted counts against
+  // the run files' limit until it goes; its grace counts from real time,
+  // not the alarm's.
+  {
+    name: "workflows.run_files",
+    period: "quarterHour",
+    run: async (env) => {
+      await sweepRunFiles(env);
+    },
+  },
+  // What is kept past its time, cleared once a day (src/cleanup.ts).
+  cleanup("email.kept", deleteExpiredEmail),
+  // Connector triggers' holds and tombstones of events long settled or no
+  // longer coming (src/workflows/connector-triggers.ts).
+  cleanup("workflows.connector_holds", sweepConnectorTriggerHolds),
+  cleanup("channels.links", sweepChannelLinks),
+  // Stephen's counts past their week (src/channels/signals.ts): all of
+  // them each run.
+  { name: "channels.signals", period: "day", run: sweepChannelSignals },
+  // Stephen's requests past their thirteen months, and the questions,
+  // topics and proposals nothing points at (src/channels/stephen-requests.ts):
+  // all of them each run.
+  { name: "channels.requests", period: "day", run: sweepStephenRequests },
+  cleanup("workflows.run_details", sweepRunDetails),
+  // What a lapsed held start was asked to run with (held-starts.ts).
+  cleanup("workflows.held_start_inputs", sweepHeldStartInputs),
+  cleanup("pages.frames", sweepPageFrames),
+  cleanup("pages.builds", sweepBuilds),
+  cleanup("speech.spoken_lines", sweepSpokenLines),
+  cleanup("apps.releases", sweepReleases),
+  // Model usage past its retention (src/model-usage.ts).
+  cleanup("models.usage", sweepModelUsage),
+  cleanup("apps.test_fixtures", sweepTestFixtures),
 ];
 
 /** How core logs a task that failed: its name and the error, nothing it worked on. */

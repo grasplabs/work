@@ -1,7 +1,8 @@
 /**
  * Publishes releases to the test pool's R2 bucket laid out as CI publishes
  * them (scripts/release/upload-release.ts): content-addressed blobs first,
- * then `releases/<id>/manifest.json`.
+ * then GitHub's proofs for the manifest (test/github.ts), then
+ * `releases/<id>/manifest.json`.
  */
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import {
@@ -13,7 +14,9 @@ import {
   modelBlobKey,
   modelFilesBinding,
   moduleKey,
+  proofKey,
   releaseManifestSchema,
+  releaseProofKinds,
   sha256OfBytes,
 } from "@grasp-os/shared/release";
 import type { ReleaseManifest, WorkerEntry } from "@grasp-os/shared/release";
@@ -25,6 +28,7 @@ import { env } from "cloudflare:workers";
 
 import { adminDatabase } from "../src/db/act.ts";
 import { releases } from "../src/db/schema.ts";
+import { githubProof } from "./github.ts";
 
 const encoder = new TextEncoder();
 
@@ -231,7 +235,6 @@ export const buildRelease = async (
       },
       core: {
         ...worker("grasp-os-core", spec.crons ?? ["* * * * *"]),
-        workersDev: true,
         requiredSecrets: [
           "ROUTER_SECRET",
           "BETTER_AUTH_SECRET",
@@ -323,8 +326,29 @@ export const putBlobs = async (
   );
 };
 
-/** Stores a release's manifest, as CI does last. */
+/** The SHA-256 of a release's manifest as it's stored: what its proofs vouch for. */
+export const manifestSha256Of = async (
+  release: Pick<TestRelease, "manifestText">
+): Promise<string> => await sha256OfBytes(encoder.encode(release.manifestText));
+
+/**
+ * Stores a release's manifest, as CI does last, after GitHub's proofs for
+ * it: CI's, and the approved promotion's, which production's bucket holds
+ * besides.
+ */
 export const putManifest = async (release: TestRelease): Promise<void> => {
+  const vouched = {
+    manifestSha256: await manifestSha256Of(release),
+    commit: release.manifest.commit,
+  };
+  await Promise.all(
+    releaseProofKinds.map(async (kind) => {
+      await env.RELEASES.put(
+        proofKey(vouched.manifestSha256, kind),
+        await githubProof(kind, vouched)
+      );
+    })
+  );
   await env.RELEASES.put(manifestKey(release.id), release.manifestText);
 };
 

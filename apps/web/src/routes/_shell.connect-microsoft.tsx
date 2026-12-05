@@ -55,7 +55,8 @@ export const Route = createFileRoute("/_shell/connect-microsoft")({
   // last one is spent or expires on its own.
   // Not a read, so not one of the page's reads (`loadFromCore`), which are
   // made again when their connection drops: each start is a sign-in flow
-  // of its own.
+  // of its own. So never as a link here is pointed at (navigation.ts).
+  preload: false,
   loader: async ({ context: { core } }): Promise<Loaded<{ url: string }>> => {
     // Within a few seconds all told, as a page's read is.
     const signal = deadline();

@@ -203,6 +203,9 @@ export const Route = createFileRoute("/_shell/settings/audit")({
   validateSearch: (search: Record<string, unknown>): LogSearch =>
     logSearchOf(search),
   loaderDeps: ({ search }) => search,
+  // Read only once opened, never as its link is pointed at
+  // (navigation.ts): core audits each search of the trail as the person's.
+  preload: false,
   loader: async ({ context: { core }, deps }) => {
     const [log, last] = await Promise.all([
       loadFromCore(core, async (session) => await readLog(session, deps)),

@@ -20,7 +20,9 @@ import {
  * admin plugin's user management, bans and impersonation), and an
  * allowlist keeps each one off until we choose it. Core writes a ban
  * itself (bans.ts), with no route. Team changes go through
- * the organization plugin's own permission checks (`auth.ts`). Removing
+ * the organization plugin's own permission checks (`auth.ts`); teams are
+ * read through core's own API alone (`members.teams()`,
+ * `organization.teams()`), which checks the role. Removing
  * members and changing roles go only through core's own API
  * (`members.ts`), which keeps the organization an admin: no route here
  * may change a membership or a role. Nor are Better Auth's own session
@@ -43,11 +45,9 @@ const allowedRoutes = new Set([
   `POST ${guestSignInPath}`,
   "GET /get-session",
   "POST /sign-out",
-  "GET /organization/list-teams",
   "POST /organization/create-team",
   "POST /organization/update-team",
   "POST /organization/remove-team",
-  "GET /organization/list-team-members",
   "POST /organization/add-team-member",
   "POST /organization/remove-team-member",
 ]);

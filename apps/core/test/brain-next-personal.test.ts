@@ -33,6 +33,7 @@ import { ageOwnErasure, breakOwnStore } from "./brain-next-own-store.ts";
 import { holdNextBucketPut, ledgerOf } from "./brain-next-traces.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
+import { objectIn } from "./loaded-object.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 // A person's own store (GRA-1762), as core reaches it: what only one
@@ -256,11 +257,14 @@ const breakBucketOf = async (
   const bucket = env.BRAIN_OBJECTS;
   const swap = async (to: unknown): Promise<void> => {
     await runInDurableObject(stub, (instance) => {
-      const objectEnv: unknown = Reflect.get(instance, "env");
+      const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
       if (typeof objectEnv !== "object" || objectEnv === null) {
         throw new TypeError("The store has no env");
       }
-      Reflect.set(instance, "env", { ...objectEnv, BRAIN_OBJECTS: to });
+      Reflect.set(objectIn(instance), "env", {
+        ...objectEnv,
+        BRAIN_OBJECTS: to,
+      });
     });
   };
   await swap(

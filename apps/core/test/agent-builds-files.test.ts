@@ -34,7 +34,7 @@ import { mockIdpWith } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { stoppingUltracite } from "./ultracite-stops.ts";
 
-// `env.build` in a chat's code: the chat's agent building Apps for its
+// the `build` API in a chat's code: the chat's agent building Apps for its
 // person in a draft of its own, and repairing what its checks report.
 // These tests start from the ways it can fail: the agent builds past what
 // its person may do (an App they don't build, or any App for someone who
@@ -56,7 +56,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         files: { "src/routes/index.tsx": fixed, "notes.md": "Desk notes" },
       }),
       codeStep(`export default async (self, env) => {
-        const { files } = await env.build.files(${JSON.stringify(app)});
+        const { files } = await env.buildFiles({ app: ${JSON.stringify(app)} });
         return { agents: files["AGENTS.md"], desk: files["src/routes/index.tsx"], notes: files["notes.md"] };
       };`),
       says("Done."),
@@ -584,7 +584,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       toolStep("writeFile", { app: existing, files: { "a.md": "a" } }),
       codeStep(
         tryEach({
-          write: `await env.build.write(${JSON.stringify(existing)}, { "a.md": "a" }, { revision: (await env.build.files(${JSON.stringify(existing)})).revision })`,
+          write: `await env.buildWrite({ app: ${JSON.stringify(existing)}, changes: { "a.md": "a" }, revision: (await env.buildFiles({ app: ${JSON.stringify(existing)} })).revision })`,
         })
       ),
       says("No.")
@@ -622,7 +622,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const { tools } = z
       .object({ tools: z.array(z.object({ name: z.string() })) })
       .parse(chat.provider.requests[0]?.body);
-    // `env.build` itself, as code a model wrote anyway would reach it.
+    // the `build` API itself, as code a model wrote anyway would reach it.
     const { build } = await buildingApisIn(chat);
     let write: unknown = "written";
     try {
@@ -697,13 +697,13 @@ export const list = query({ args: {}, handler: async () => [] });
       }),
       codeStep(
         tryEach({
-          write: `await env.build.write(${JSON.stringify(app)}, { ${JSON.stringify(api)}: ${JSON.stringify(forged)} }, { revision: (await env.build.files(${JSON.stringify(app)})).revision })`,
-          remove: `await env.build.write(${JSON.stringify(app)}, { ${JSON.stringify(api)}: null }, { revision: (await env.build.files(${JSON.stringify(app)})).revision })`,
+          write: `await env.buildWrite({ app: ${JSON.stringify(app)}, changes: { ${JSON.stringify(api)}: ${JSON.stringify(forged)} }, revision: (await env.buildFiles({ app: ${JSON.stringify(app)} })).revision })`,
+          remove: `await env.buildWrite({ app: ${JSON.stringify(app)}, changes: { ${JSON.stringify(api)}: null }, revision: (await env.buildFiles({ app: ${JSON.stringify(app)} })).revision })`,
         })
       ),
       toolStep("writeFile", { app, files: { "server/tasks.ts": tasks } }),
       codeStep(`export default async (self, env) => {
-        const { files } = await env.build.files(${JSON.stringify(app)});
+        const { files } = await env.buildFiles({ app: ${JSON.stringify(app)} });
         return { api: files[${JSON.stringify(api)}] };
       };`),
       says("Done."),

@@ -7,11 +7,16 @@
  * bucket holds, never what told it to run. One runs at a time: the deployer
  * holds the `releases` lease around it (src/db/lease.ts).
  *
- * CI writes a release's blobs first and its manifest,
+ * CI writes a release's blobs and its proofs first and its manifest,
  * `releases/<id>/manifest.json`, last, so a release is listed only once its
  * manifest exists. A new one is checked against its manifest, then
  * recorded with its audit event:
  *
+ * - its proofs, before anything else is read: GitHub's word that CI
+ *   published this very manifest from main and, in production, that a
+ *   second person approved its promotion (src/releases/proof.ts). So
+ *   whoever can write the bucket, and nothing else, can't get a release
+ *   imported;
  * - its manifest: its id the one its key names, every blob at its content
  *   address, every static file it indexes one a Worker serves (`blobsOf`);
  * - each blob the newest imported release checked the same way (the same
@@ -33,9 +38,8 @@
  * and, for a module or migration, without a SHA-256. The deploy stops
  * that before it serves: it hashes every module, migration and static
  * file as it reads them from the bucket (src/deploy/release.ts), and each
- * model file as it streams (src/deploy/model-files.ts). This protects
- * against partial or corrupted uploads, not against whoever can write to
- * the bucket: a release that's consistent with its own manifest imports.
+ * model file as it streams (src/deploy/model-files.ts). The proofs bind
+ * the manifest; the manifest binds every blob.
  *
  * A request R2 fails is tried again, after a short wait, a few times. A run
  * makes at most {@link MAX_REQUESTS_PER_RUN} requests and tries at most
@@ -66,6 +70,7 @@ import {
   checksOf,
   manifestKey,
   mapConcurrently,
+  proofKey,
   MAX_BLOBS_PER_RELEASE,
   MAX_MANIFEST_BYTES,
   releaseManifestSchema,
@@ -77,6 +82,7 @@ import type {
   Bytes,
   ReleaseBlob,
   ReleaseManifest,
+  ReleaseProofKind,
 } from "@grasp-os/shared/release";
 import {
   compareReleaseIds,
@@ -102,6 +108,7 @@ import {
   RETRY_DELAYS_MS,
 } from "./import-refusals.ts";
 import type { ImportRefusal } from "./import-refusals.ts";
+import { checkProof, githubKeysOnce, proofsNeeded } from "./proof.ts";
 
 /**
  * The releases bucket, as the import uses it: reading only, so the import
@@ -134,10 +141,11 @@ export const MAX_RELEASES_PER_RUN = 10;
  * developers.cloudflare.com/workers/platform/limits/, read 27 Nov 2026).
  * The import takes half: the rest is for its D1 statements (bounded by
  * {@link MAX_RELEASES_PER_RUN}), its listing (a page per 1,000 releases),
- * and, on the cron, the reconciling and provisioning that share the
- * invocation. A release built from main today
- * (1,163 blobs and 3 model files) costs 1,167, so a run imports four; a
- * release it doesn't finish goes on next run from where it got.
+ * GitHub's keys (a fetch a run), and, on the cron, the reconciling and
+ * provisioning that share the invocation. A release built from main today
+ * (1,163 blobs and 3 model files) costs 1,167, and its proofs one or two
+ * more, so a run imports four; a release it doesn't finish goes on next
+ * run from where it got.
  */
 export const MAX_REQUESTS_PER_RUN = 5000;
 
@@ -170,6 +178,18 @@ const BATCH = 250;
 const FIRST_RETRY_MS = 50 * 1000;
 /** The longest wait between attempts. */
 const MAX_RETRY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Largest proof read: a GitHub token is a few kilobytes; anything far
+ * larger isn't one, and isn't read.
+ */
+const MAX_PROOF_BYTES = 16 * 1024;
+
+/** The proofs a run asks of each release, and GitHub's keys, fetched once a run needs them. */
+interface Proofs {
+  needed: readonly ReleaseProofKind[];
+  keys: ReturnType<typeof githubKeysOnce>;
+}
 
 /** What one run did, by release id. */
 export interface ImportResult {
@@ -571,6 +591,45 @@ const recordChecked = async (
 };
 
 /**
+ * Throws unless the bucket holds each proof `proofs` needs of the manifest
+ * whose SHA-256 is `manifestSha256`, and each holds (src/releases/proof.ts).
+ */
+const checkProofs = async (
+  reader: Reader,
+  proofs: Proofs,
+  manifest: ReleaseManifest,
+  manifestSha256: string
+): Promise<void> => {
+  for (const kind of proofs.needed) {
+    const key = proofKey(manifestSha256, kind);
+    // oxlint-disable-next-line no-await-in-loop -- one or two proofs
+    const bytes = await reader.read(
+      key,
+      (size) => size <= MAX_PROOF_BYTES,
+      `at most ${MAX_PROOF_BYTES}`,
+      "proof_invalid"
+    );
+    if (bytes === undefined) {
+      throw new ImportRefusedError("proof_missing", `${key} is missing`);
+    }
+    let token: string;
+    try {
+      token = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch (error) {
+      throw refusal("proof_invalid", error);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one or two proofs
+    await checkProof(
+      token,
+      kind,
+      { manifestSha256, commit: manifest.commit },
+      // oxlint-disable-next-line no-await-in-loop -- fetched once a run
+      await proofs.keys()
+    );
+  }
+};
+
+/**
  * Verifies release `id` and records it: `absent` when it has no manifest
  * (yet), `deferred` when the run's requests ran out first, the blobs
  * checked so far recorded for the next run. Throws when it doesn't verify,
@@ -580,6 +639,7 @@ const recordChecked = async (
 const importRelease = async (
   reader: Reader,
   db: AdminDatabase,
+  proofs: Proofs,
   id: string
 ): Promise<"imported" | "absent" | "deferred"> => {
   const manifestBytes = await reader.read(
@@ -592,6 +652,8 @@ const importRelease = async (
     return "absent";
   }
   const manifest = parseManifest(id, manifestBytes);
+  const manifestSha256 = await sha256OfBytes(manifestBytes);
+  await checkProofs(reader, proofs, manifest, manifestSha256);
   const blobs = blobsOf(manifest);
   if (blobs.length > MAX_BLOBS_PER_RELEASE) {
     throw new ImportRefusedError(
@@ -606,7 +668,6 @@ const importRelease = async (
       `${oversized.key} is ${blobSize(oversized)} bytes; at most ${MAX_BLOB_BYTES} are read`
     );
   }
-  const manifestSha256 = await sha256OfBytes(manifestBytes);
   const before = await checkedBefore(reader, db);
   let failure: Error | undefined;
   for (
@@ -755,6 +816,7 @@ const recordFailure = async (
 
 /**
  * Imports the releases published to `store` that `db` doesn't hold yet,
+ * each only with the proofs a deployer of `stage` needs (`proofsNeeded`),
  * newest first: until {@link MAX_RELEASES_PER_RUN} are tried or
  * {@link MAX_REQUESTS_PER_RUN} are spent, a release the requests ran out in
  * going on from there next run. A release tried before is passed over
@@ -765,6 +827,7 @@ const recordFailure = async (
 export const importReleases = async (
   store: ImportStore,
   db: AdminDatabase,
+  stage: string,
   { now = new Date() }: { now?: Date } = {}
 ): Promise<ImportResult> => {
   const imported = await db.select({ id: releases.id }).from(releases);
@@ -780,6 +843,10 @@ export const importReleases = async (
     .toSorted(newestFirst);
 
   const reader = readerOf(store);
+  const proofs: Proofs = {
+    needed: proofsNeeded(stage),
+    keys: githubKeysOnce(),
+  };
   const result: ImportResult = { imported: [], failed: [] };
   let read = 0;
   // One release at a time, to bound the blobs read at once.
@@ -799,7 +866,7 @@ export const importReleases = async (
     let outcome: Awaited<ReturnType<typeof importRelease>>;
     try {
       // oxlint-disable-next-line no-await-in-loop -- one release at a time
-      outcome = await importRelease(reader, db, id);
+      outcome = await importRelease(reader, db, proofs, id);
     } catch (error) {
       if (error instanceof RequestsSpentError) {
         // Spent at its manifest: nothing of it checked yet.

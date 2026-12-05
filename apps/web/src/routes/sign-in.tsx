@@ -251,6 +251,9 @@ export const Route = createFileRoute("/sign-in")({
     ...signInErrorSearch(search),
   }),
   loaderDeps: ({ search }) => ({ returnTo: search.returnTo }),
+  // Read only once opened, never ahead (navigation.ts): it forgets the
+  // last person's open chat.
+  preload: false,
   loader: async ({ context: { core }, deps }) => {
     const status = await loadCoreStatus(core);
     if (status.identity !== undefined) {

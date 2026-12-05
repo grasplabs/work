@@ -15,6 +15,7 @@ const file = "apps/example/wrangler.jsonc";
 const compliant = `{
   // A Worker.
   "name": "example",
+  "workers_dev": false,
   "preview_urls": false,
   "observability": {
     "redact_query_string": true,
@@ -29,6 +30,7 @@ const compliant = `{
 const configWith = (changes: Record<string, unknown>): string =>
   JSON.stringify({
     name: "example",
+    workers_dev: false,
     preview_urls: false,
     observability: {
       redact_query_string: true,
@@ -68,6 +70,29 @@ describe("wrangler config rules", () => {
       missing: [`${file}: set preview_urls to false.`],
       on: [`${file}: set preview_urls to false.`],
       envOn: [`${file} (env staging): set preview_urls to false.`],
+      envOff: [],
+    });
+  });
+
+  it("refuse a config without workers_dev false, and an env that turns its workers.dev address on", () => {
+    expect({
+      missing: wranglerConfigErrors(
+        file,
+        configWith({ workers_dev: undefined })
+      ),
+      on: wranglerConfigErrors(file, configWith({ workers_dev: true })),
+      envOn: wranglerConfigErrors(
+        file,
+        configWith({ env: { staging: { workers_dev: true } } })
+      ),
+      envOff: wranglerConfigErrors(
+        file,
+        configWith({ env: { staging: { workers_dev: false } } })
+      ),
+    }).toStrictEqual({
+      missing: [`${file}: set workers_dev to false.`],
+      on: [`${file}: set workers_dev to false.`],
+      envOn: [`${file} (env staging): set workers_dev to false.`],
       envOff: [],
     });
   });
@@ -733,14 +758,12 @@ describe("the deployer's callers", () => {
     ]);
   });
 
-  it("refuse a platform Worker binding another stage's Workers, or one with a workers.dev address", () => {
+  it("refuse a platform Worker binding another stage's Workers", () => {
     const crossed = JSON.stringify({
       ...JSON.parse(router()),
-      workers_dev: true,
       services: [{ binding: "BOUND", service: "grasp-deployer-staging" }],
     });
     expect(platformNameErrors(routerFile, crossed)).toStrictEqual([
-      `${routerFile}: set workers_dev to false: a platform Worker has no workers.dev address.`,
       `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-gateway.`,
     ]);
   });

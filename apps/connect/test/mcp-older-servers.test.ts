@@ -88,11 +88,38 @@ interface Asked {
   modern: boolean;
 }
 
+/** A DELETE the server was sent, ending a session: what it carried. */
+interface Ended {
+  url: string;
+  session: string | null;
+  version: string | null;
+  keyed: boolean;
+}
+
 /** The server, and what a test reads of it and changes. */
 interface OlderServer {
   url: string;
-  /** Every request it was sent, in order. */
+  /** Every request it was sent, in order, but the DELETEs ending sessions. */
   asked: Asked[];
+  /**
+   * Whether each older `initialize` it answers gives a session of its own
+   * (`Mcp-Session-Id`), as a server that keeps sessions does.
+   */
+  sessions: boolean;
+  /** The sessions it gave, in order. */
+  issued: string[];
+  /** The DELETEs ending a session it was sent, in order. */
+  ended: Ended[];
+  /**
+   * How it answers a DELETE ending a session: with a status (a body
+   * connect lets go of), or by dropping the connection.
+   */
+  ending: { status: number; headers?: Record<string, string> } | "drop";
+  /**
+   * Settles once `count` DELETEs were done with: their answer let go of
+   * by connect, or their connection dropped.
+   */
+  endedBy: (count: number) => Promise<void>;
   /** Every tool it ran, in order, in either version. */
   ran: { tool: string }[];
   /** Answers a request in the older server's place, unless it gives undefined. */
@@ -115,9 +142,30 @@ interface OlderServer {
 const olderServer = (): OlderServer => {
   const older = mcpServerWith(tools);
   const url = keyServer(origin, key);
+  let done = 0;
+  const waiting: { count: number; resolve: (settled: true) => void }[] = [];
+  /** One more DELETE done with: settles whoever waited for as many. */
+  const doneWith = (): void => {
+    done += 1;
+    for (const each of waiting.filter(({ count }) => count <= done)) {
+      each.resolve(true);
+    }
+  };
   const server: OlderServer = {
     url,
     asked: [],
+    sessions: false,
+    issued: [],
+    ended: [],
+    ending: { status: 200 },
+    endedBy: async (count) => {
+      if (done >= count) {
+        return;
+      }
+      const { promise, resolve } = Promise.withResolvers<true>();
+      waiting.push({ count, resolve });
+      await promise;
+    },
     ran: older.state.ran,
     first: undefined,
     speaks: async (request) => {
@@ -151,6 +199,22 @@ const olderServer = (): OlderServer => {
   };
   servers.set(origin, async (request) => {
     const version = request.headers.get("mcp-protocol-version");
+    if (request.method === "DELETE") {
+      server.ended.push({
+        url: request.url,
+        session: request.headers.get("mcp-session-id"),
+        version,
+        keyed: request.headers.get("x-api-key") === key,
+      });
+      if (server.ending === "drop") {
+        doneWith();
+        throw new TypeError("Network connection lost.");
+      }
+      return new Response(new ReadableStream({ cancel: doneWith }), {
+        status: server.ending.status,
+        headers: server.ending.headers,
+      });
+    }
     const asked = {
       method: messageSchema.parse(await request.clone().json()).method,
       version,
@@ -160,9 +224,16 @@ const olderServer = (): OlderServer => {
     if (request.headers.get("x-api-key") !== key) {
       return new Response(null, { status: 401 });
     }
-    return (
-      (await server.first?.(request, asked)) ?? (await older.answer(request))
-    );
+    const answer =
+      (await server.first?.(request, asked)) ?? (await older.answer(request));
+    if (!server.sessions || asked.modern || asked.method !== "initialize") {
+      return answer;
+    }
+    const session = `session-${server.issued.length + 1}`;
+    server.issued.push(session);
+    const headers = new Headers(answer.headers);
+    headers.set("mcp-session-id", session);
+    return new Response(answer.body, { status: answer.status, headers });
   });
   return server;
 };
@@ -990,6 +1061,172 @@ describe("a connector whose server speaks only older revisions", () => {
       redirected: "connect.server_unavailable",
       tooLarge: "connect.server_unavailable",
       elsewhere: [],
+    });
+  });
+});
+
+/** `ended`, in the order its sessions were given. */
+const bySession = (ended: readonly Ended[]): Ended[] =>
+  ended.toSorted((a, b) => (a.session ?? "").localeCompare(b.session ?? ""));
+
+describe("the session of a connector's server that speaks only older revisions", () => {
+  it("is ended once its list or call is done, by one DELETE each to its URL alone with its ID, the version agreed and its key", async () => {
+    clock();
+    const server = olderServer();
+    server.sessions = true;
+    const anna = someone();
+    // Its key checked and its list kept, each in a session of its own.
+    const [connectionId = ""] = await connected(server.url, [anna]);
+
+    const read = await callAs(chatAgent(anna), {
+      connectionId,
+      action: "list_notes",
+      input: {},
+    });
+    await server.endedBy(3);
+
+    expect({
+      read: read.output,
+      issued: server.issued,
+      ended: bySession(server.ended),
+    }).toStrictEqual({
+      read: JSON.stringify({ notes: [] }),
+      issued: ["session-1", "session-2", "session-3"],
+      ended: server.issued.map((session) => ({
+        url: server.url,
+        session,
+        version: "2025-11-25",
+        keyed: true,
+      })),
+    });
+  });
+
+  it("is not ended once the call's answer paused the connection", async () => {
+    const { later } = clock();
+    const server = olderServer();
+    server.sessions = true;
+    // Its first tool call alone is answered 429.
+    server.first = (_request, { method, modern }) =>
+      !modern && method === "tools/call" && toolCalls(server.asked) === 1
+        ? new Response("Too Many Requests", {
+            status: 429,
+            headers: { "retry-after": "60" },
+          })
+        : undefined;
+    const anna = someone();
+    const [connectionId = ""] = await connected(server.url, [anna]);
+    const read = async () =>
+      await outcome(
+        callAs(chatAgent(anna), {
+          connectionId,
+          action: "list_notes",
+          input: {},
+        })
+      );
+
+    const paused = await read();
+    const during = await read();
+    // Past the pause and the list's freshness: its list (session 4) and
+    // its call (session 5) go out again, and their sessions end.
+    later();
+    const after = await read();
+    await server.endedBy(4);
+
+    expect({
+      paused,
+      during,
+      after,
+      issued: server.issued,
+      ended: bySession(server.ended).map(({ session }) => session),
+    }).toStrictEqual({
+      paused: "connect.server_unavailable",
+      // Paused by that answer: nothing goes out.
+      during: "connect.rate_limited",
+      after: "ok",
+      issued: ["session-1", "session-2", "session-3", "session-4", "session-5"],
+      ended: ["session-1", "session-2", "session-4", "session-5"],
+    });
+  });
+
+  it.each(
+    Object.entries({
+      refused: { status: 405 },
+      gone: { status: 404 },
+      unauthorised: { status: 401 },
+      failing: { status: 500 },
+      askingToWait: { status: 429, headers: { "retry-after": "60" } },
+      dropped: "drop" as const,
+    })
+  )(
+    "leaves the call's answer as it is, and the connection free, when its end is %s",
+    async (_ending, ending) => {
+      clock();
+      const server = olderServer();
+      server.sessions = true;
+      server.ending = ending;
+      const anna = someone();
+      const [connectionId = ""] = await connected(server.url, [anna]);
+      const agent = chatAgent(anna);
+
+      const read = await callAs(agent, {
+        connectionId,
+        action: "list_notes",
+        input: {},
+      });
+      await server.endedBy(3);
+      // Its answer to the session's end held nothing up, nor pauses it.
+      const next = await outcome(
+        callAs(agent, { connectionId, action: "list_notes", input: {} })
+      );
+      await server.endedBy(4);
+
+      expect({
+        read: read.output,
+        next,
+        ended: bySession(server.ended).map(({ session }) => session),
+      }).toStrictEqual({
+        read: JSON.stringify({ notes: [] }),
+        next: "ok",
+        ended: ["session-1", "session-2", "session-3", "session-4"],
+      });
+    }
+  );
+
+  it.each(
+    Object.entries({
+      refusedByItsStatus: async () =>
+        await Promise.resolve(new Response("Bad Request", { status: 400 })),
+      refusedInItsAnswer: async (request: Request) =>
+        Response.json({
+          jsonrpc: "2.0",
+          id: messageSchema.parse(await request.clone().json()).id,
+          error: { code: -32_603, message: "Refused" },
+        }),
+    })
+  )("is ended when its call fails answered (%s)", async (_failure, fail) => {
+    clock();
+    const server = olderServer();
+    server.sessions = true;
+    server.first = async (request, { method, modern }) =>
+      !modern && method === "tools/call" ? await fail(request) : undefined;
+    const anna = someone();
+    const [connectionId = ""] = await connected(server.url, [anna]);
+
+    const read = await outcome(
+      callAs(chatAgent(anna), {
+        connectionId,
+        action: "list_notes",
+        input: {},
+      })
+    );
+    await server.endedBy(3);
+
+    expect({
+      read,
+      ended: bySession(server.ended).map(({ session }) => session),
+    }).toStrictEqual({
+      read: "connect.server_unavailable",
+      ended: ["session-1", "session-2", "session-3"],
     });
   });
 });
