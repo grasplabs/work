@@ -1,11 +1,17 @@
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { Message } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
 import type { JsonObject, ToolRegistration } from "@earendil-works/pi-durable";
 import { z } from "zod";
 
 import { fileKey } from "./agent-builds.ts";
-import { callableBy, checkedInput, runDirect } from "./agent-capabilities.ts";
+import {
+  callableBy,
+  checkedInput,
+  runCapability,
+} from "./agent-capabilities.ts";
 import type { Capability, CapabilityCall, Know } from "./agent-capabilities.ts";
+import { runRefusal } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
 import {
@@ -16,22 +22,23 @@ import {
 } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 
-// The chat's tools for what it does most (GRA-1470), besides `executeCode`:
-// each capability the model may call (agent-capabilities.ts `callers`)
-// offered to it as a tool of its own, from the same definition: read,
-// write, edit and search its draft's files, change its definition (its
-// tables, fields, access, indexes and permissions, from which its config
-// and schema are generated: app-definition.ts), search the brain, ask for
-// a connection, edit a workflow's draft. A call acts as
-// the chat's agent for its person, under the same permission checks,
-// refusals and audit records as the code's: it opens a run of its own (its
-// lease, which a revocation closes, and its record), exactly as a code run
-// does, and its result is withheld as one is. Nothing here reaches
-// anything the chat's code can't.
+// The chat's capabilities as pi tools (GRA-1470), one per capability
+// (agent-capabilities.ts), offered to whom it says (`callers`): a script
+// calls it as `tools.<name>(input)` in pi's code mode, and the model calls
+// the ones it may as tools of their own (read, write, edit and search its
+// draft's files, change its definition, search the brain, ask for a
+// connection, edit a workflow's draft). A call acts as the chat's agent
+// for its person, under the same permission checks, refusals and audit
+// records either way. A script's calls run in its run (code-runs.ts): its
+// lease, which a revocation closes, and its record. The model's own call
+// opens a run of its own, exactly as a script does, and its result is
+// withheld as a script's is. Nothing a script reaches is beyond what the
+// model's own calls reach.
 //
-// The thread shows each as one line saying what it did (`ChatToolCall`),
-// where a code step shows its code: code is for computing, reading what
-// no tool reads, and testing what the agent built.
+// The thread shows the model's own call as one line saying what it did
+// (`ChatToolCall`), and a script's as a code step with its calls under it:
+// code is for computing, reading what no tool reads, and testing what the
+// agent built.
 
 /**
  * A tool call's details: its run's, and for a file tool, the SHA-256 of
@@ -126,11 +133,16 @@ const callAs = async (
     ended === "completed" && Object.keys(files).length > 0
       ? { status: ended, runId, files }
       : { status: ended, runId };
-  return {
-    output: [{ type: "text" as const, text }],
-    details,
-    isError: ended !== "completed",
-  };
+  return ended === "completed"
+    ? {
+        output: [{ type: "text" as const, text }],
+        // SAFETY: a capability's answer is JSON its `returns` declares,
+        // which pi checks against `structuredOutputSchema`.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        structuredOutput: (value ?? null) as JsonValue,
+        details,
+      }
+    : { output: [{ type: "text" as const, text }], details, isError: true };
 };
 
 /** The App a call of a file tool names. */
@@ -188,14 +200,68 @@ export const filesKnownIn = (
 };
 
 /**
- * A capability the model may call as a tool of the turn, its calls run by `callAs`,
- * its input checked as its call from code is (`checkedInput`).
+ * The code tool call a script's call `callId` is nested in: pi names it
+ * `<code tool call>/c<n>`.
  */
-const directTool = (deps: ToolDeps, of: Capability): ToolRegistration =>
+export const scriptCallOf = (callId: string): string | undefined => {
+  const at = callId.lastIndexOf("/c");
+  return at <= 0 ? undefined : callId.slice(0, at);
+};
+
+/**
+ * One call of a script, in the run of the code tool call it is nested in
+ * (`CodeRuns.of`): refused as a call of an ended run where that run has
+ * closed, or the call isn't a script's.
+ */
+const callInScript = async (
+  { env, scope, runs, known }: ToolDeps,
+  of: Capability,
+  callId: string,
+  input: unknown,
+  signal: AbortSignal | undefined
+) => {
+  const script = scriptCallOf(callId);
+  const runId = script === undefined ? undefined : await runs.of(script);
+  if (runId === undefined) {
+    throw runRefusal("ended");
+  }
+  const answer = await runCapability(
+    of,
+    { env, scope: { ...scope, runId } },
+    input,
+    {
+      guard: () => {
+        signal?.throwIfAborted();
+      },
+      known,
+    }
+  );
+  // What a script gets is the answer itself; the model never reads a
+  // script's call, only what the script outputs.
+  return {
+    output: [{ type: "text" as const, text: "" }],
+    // SAFETY: a capability's answer is JSON its `returns` declares, which
+    // pi checks against `structuredOutputSchema`.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    structuredOutput: (answer ?? null) as JsonValue,
+  };
+};
+
+/**
+ * A capability as a pi tool of the turn, for whom it says: a script's
+ * calls run in its run (`callInScript`), the model's own by `callAs`.
+ * Its input is checked as pi prepares a call (`checkedInput`), whoever
+ * calls it, and what it answers pi holds to its `returns`.
+ */
+const capabilityTool = (deps: ToolDeps, of: Capability): ToolRegistration =>
   defineTool({
     name: of.name,
     description: of.description,
     parameters: of.parameters,
+    structuredOutputSchema: of.returns,
+    callers: of.callers.map((caller) =>
+      caller === "code" ? "tools" : "model"
+    ),
     ...(of.executionMode === undefined
       ? {}
       : { executionMode: of.executionMode }),
@@ -205,25 +271,33 @@ const directTool = (deps: ToolDeps, of: Capability): ToolRegistration =>
       // always an object of JSON.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
       checkedInput(of, args) as JsonObject,
-    execute: async (args, { callId }, { abortSignal }) =>
-      await callAs(
+    execute: async (args, { callId }, { abortSignal }) => {
+      if (scriptCallOf(callId) !== undefined) {
+        return await callInScript(deps, of, callId, args, abortSignal);
+      }
+      return await callAs(
         deps,
         callId,
         of.name,
         args,
         abortSignal,
         async (call, guard, know) =>
-          await runDirect(of, call, args, { guard, know, known: deps.known })
-      ),
+          await runCapability(of, call, args, {
+            guard,
+            know,
+            known: deps.known,
+          })
+      );
+    },
   });
 
 /**
- * The turn's direct tools: each capability of the chat's APIs the model
- * may call, as a tool of its own (a shared chat has none of them).
+ * The turn's capabilities, as pi tools: each capability of the chat's
+ * APIs, for whom it says (a shared chat has none the model calls).
  */
-export const directTools = (deps: ToolDeps): ToolRegistration[] =>
+export const capabilityTools = (deps: ToolDeps): ToolRegistration[] =>
   deps.apis.flatMap(({ capabilities }) =>
     capabilities
-      .filter((each) => callableBy(each, "model"))
-      .map((each) => directTool(deps, each))
+      .filter((each) => callableBy(each, "code") || callableBy(each, "model"))
+      .map((each) => capabilityTool(deps, each))
   );

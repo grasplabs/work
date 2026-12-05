@@ -1,0 +1,153 @@
+import { hook, ToolTask } from "@earendil-works/pi-durable";
+import type {
+  HookRegistration,
+  ToolExecutionResult,
+} from "@earendil-works/pi-durable";
+import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
+
+import { auditToolCall, isRunRefusal, requireOpenRun } from "./agent-scope.ts";
+import type { AgentScope } from "./agent-scope.ts";
+import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
+import { describeScript, sourceHash } from "./code-mode.ts";
+import type { CodeRunStatus } from "./code-run-statuses.ts";
+
+// A script's run (pi's code mode, agent.ts `codeParts`): one run per code
+// tool call, opened before pi starts the script and closed with its
+// result. Every call the script makes is a call of that run
+// (agent-tools.ts `callInScript`), so the run's lease bounds them as it
+// bounds the model's own calls: open only while the script runs, closed
+// by a revocation, at most `codeLimits.subRequests` calls. pi resumes a
+// script after a restart without running its finished calls again; its
+// run is opened again then (`CodeRuns.open`), as it was opened, so a
+// revocation since still closes it. What the model reads of a script's
+// result is described here, as every result is (`describeScript`): what
+// it read from, redacted, or nothing of a run a revocation closed. A
+// script that made a change waiting for the person ends the turn with
+// it (`terminate`): the person decides, and the model hears of it in the
+// chat's next message.
+
+/** What a script's run needs: whom it acts for, and the chat's runs. */
+export interface CodeRunDeps {
+  env: Env;
+  scope: Omit<AgentScope, "runId">;
+  runs: CodeRuns;
+}
+
+/**
+ * The text of a script's result after pi's header (whether it completed,
+ * its wall time), its images left out: what it output and returned, and
+ * why it failed.
+ */
+const textOf = (result: ToolExecutionResult): string =>
+  (result.output ?? [])
+    .slice(1)
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n")
+    .trim();
+
+/** What pi says of a script the runtime ended for its CPU time. */
+const cpuExceeded = /exceeded CPU time limit/u;
+
+/** How a script ended, by pi's result. */
+const statusOf = (result: ToolExecutionResult): CodeRunStatus => {
+  if (result.isError !== true) {
+    return "completed";
+  }
+  return cpuExceeded.test(textOf(result)) ? "cpu_exceeded" : "threw";
+};
+
+/** Whether `diagnostics` say pi refused a call's arguments. */
+const refusedInput = (result: ToolExecutionResult): boolean =>
+  (result.diagnostics ?? []).some(({ code }) => code === "invalid_arguments");
+
+/**
+ * The model's view of the script `result` of run `runId`, which ended as
+ * `end`: described as every result is, and the turn ended where it held
+ * changes for the person.
+ */
+const described = (
+  result: ToolExecutionResult,
+  runId: string,
+  end: CodeRunEnd
+): ToolExecutionResult => {
+  const details: CodeStepDetails = { status: end.status, runId };
+  const piDetails =
+    typeof result.details === "object" &&
+    result.details !== null &&
+    !Array.isArray(result.details)
+      ? result.details
+      : {};
+  return {
+    output: [
+      {
+        type: "text",
+        text: describeScript(
+          { status: end.status, text: textOf(result) },
+          end.readFrom,
+          end.held
+        ),
+      },
+    ],
+    details: { ...piDetails, ...details },
+    isError: end.status !== "completed",
+    ...(end.held.length > 0 && end.status !== "revoked"
+      ? { control: { terminate: true } }
+      : {}),
+  };
+};
+
+/**
+ * Opens a script's run before pi starts it, and closes it with its
+ * result, which it describes for the model (`described`); and counts and
+ * records a script's call whose input pi refused, under the capability's
+ * name, as any call of the run is.
+ */
+export const codeRunHooks = ({
+  env,
+  scope,
+  runs,
+}: CodeRunDeps): HookRegistration =>
+  hook(ToolTask, {
+    beforeTool: async (call) => {
+      if (call.name === CODEMODE_TOOL_NAME && call.parent === undefined) {
+        const { code: given } = call.arguments;
+        const code = typeof given === "string" ? given : "";
+        await runs.open({
+          toolCallId: call.id,
+          sourceHash: await sourceHash(code),
+          sourceChars: code.length,
+        });
+      }
+      return {};
+    },
+    afterTool: async (call, result) => {
+      if (call.parent !== undefined) {
+        const runId = refusedInput(result)
+          ? await runs.of(call.parent.callId)
+          : undefined;
+        if (runId !== undefined) {
+          const inRun = { ...scope, runId };
+          try {
+            await requireOpenRun(env, inRun, call.name);
+            await auditToolCall(
+              env,
+              inRun,
+              { method: call.name },
+              { outcome: "refused", reason: "agent.input_invalid" }
+            );
+          } catch (error) {
+            // A run that closed meanwhile records its own refusal.
+            if (!isRunRefusal(error)) {
+              throw error;
+            }
+          }
+        }
+        return result;
+      }
+      const runId =
+        call.name === CODEMODE_TOOL_NAME ? await runs.of(call.id) : undefined;
+      return runId === undefined
+        ? result
+        : described(result, runId, await runs.close(runId, statusOf(result)));
+    },
+  });

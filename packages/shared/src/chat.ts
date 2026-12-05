@@ -545,10 +545,18 @@ export interface PreviewProblem {
 }
 
 /** Code the agent ran, or is writing, in a code step. */
+/** Most characters of a code step's description (core's agent.ts `codeParameters`). */
+export const chatCodeDescriptionMax = 100;
+
 export interface ChatCode {
   /** Pairs the code with its result. */
   callId: string;
   code: string;
+  /**
+   * What the step does, in the model's words for the person: the step's
+   * label. Empty while it hasn't arrived yet, or for a step without one.
+   */
+  description: string;
 }
 
 /**
@@ -1110,8 +1118,11 @@ export interface ChatProvenance {
 export interface ChatPartialUpdate {
   from: number;
   text: string;
-  /** Every code step of the response, each as its own text is. */
-  code: { callId: string; from: number; code: string }[];
+  /**
+   * Every code step of the response, each as its own text is, and its
+   * description, sent whole: it is short.
+   */
+  code: { callId: string; from: number; code: string; description: string }[];
   /** Every other tool call of the response, whole: their texts are cut short. */
   tools: ChatToolCall[];
   /** What the model thought, as `from` and `text` are for its answer. */
@@ -1135,13 +1146,14 @@ export const applyPartial = (
   }
   return {
     text: extended(shown?.text ?? "", update.from, update.text),
-    code: update.code.map(({ callId, from, code }) => ({
+    code: update.code.map(({ callId, from, code, description }) => ({
       callId,
       code: extended(
         shown?.code.find((step) => step.callId === callId)?.code ?? "",
         from,
         code
       ),
+      description,
     })),
     tools: update.tools,
     reasoning: extended(

@@ -581,6 +581,8 @@ export class AgentConversation {
       own: {
         openCodeRun: async (_personId, turnId, opening) =>
           await Promise.resolve(this.#openRun(turnId, opening)),
+        openRunOfCall: async (_personId, toolCallId) =>
+          await Promise.resolve(this.runs.openOf(toolCallId)),
         endTurnRun: async (_personId, runId, status) =>
           await this.#endRun(runId, status),
         turnGuard: async (personId) => await this.#guardOf(personId),
@@ -908,9 +910,23 @@ export class AgentConversation {
   }
 
   /**
+   * The open code run of the chat's tool call `toolCallId`, if it has one
+   * (`ChatCodeRuns.openOf`): a script's calls run in it.
+   */
+  async openRunOfCall(
+    personId: string,
+    toolCallId: string
+  ): Promise<string | undefined> {
+    await this.ownedBy(personId);
+    return this.runs.openOf(toolCallId);
+  }
+
+  /**
    * Opens a code run of the chat's turn `turnId`: its lease, and its
-   * record, as `running` on this runtime. Its ID is random, and the only
-   * way its stubs reach it.
+   * record, as `running` on this runtime; or, for a tool call whose run a
+   * restart cut off, that run again, as pi resumes its script
+   * (`ChatCodeRuns.open`). Its ID is random, and the only way its calls
+   * reach it.
    */
   async openCodeRun(
     personId: string,

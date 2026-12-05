@@ -1,6 +1,7 @@
 import { awaitWithContext } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent, Message, UserMessage } from "@earendil-works/pi-ai";
+import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
 import {
   CompactionEntry,
   CompactionTask,
@@ -38,29 +39,25 @@ import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { readDocs, searchDocs } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
-import { directTools, filesKnownIn } from "./agent-tools.ts";
+import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
   aboutNotes,
-  executeCode,
+  codeParts,
   filesNoteText,
   makeQuestionsLeft,
   offersPlans,
   pictureLine,
   proposePlan,
-  readApi,
   resultRunId,
   sectionsOf,
   withheldAssistant,
   withheldResult,
 } from "./agent.ts";
-import type {
-  CodeRuns,
-  HeldSteps,
-  QuestionAbout,
-  TurnContext,
-} from "./agent.ts";
+import type { CodeRuns, QuestionAbout, TurnContext } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
+import { codeRunHooks } from "./code-runs.ts";
+import { codemodeRemote } from "./codemode/sandbox-host.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -104,15 +101,10 @@ export interface ChatAgent {
   /** Whom and where the code acts for; each run adds its own ID. */
   scope: Omit<AgentScope, "runId">;
   runs: CodeRuns;
-  loader: WorkerLoader;
   /** Core's static assets, where the release's docs are (agent-docs.ts). */
   assets: Fetcher;
-  /** Where code runs on-prem, or nowhere but `loader` (`sessionHost`). */
-  sandbox?: () => Fetcher | undefined;
-  /** Each code run's wall-clock limit (`codeTimeoutMs`). */
+  /** Each script's wall-clock limit (`codeTimeoutMs`). */
   codeTimeoutMs: number;
-  /** How a step whose code held calls waits and goes on (held-steps.ts). */
-  held: HeldSteps;
   /**
    * The chat's transcript as the turn starts: the files it read or wrote,
    * which `editFile` may change.
@@ -880,8 +872,10 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
- * read them), `executeCode` in our locked isolate, `readApi`, the docs'
- * tools in a chat that builds, the direct tools the chat's APIs allow, the thinking tool where it may,
+ * read them), pi's code mode with scripts run in the person's sandbox
+ * (codemode/sandbox-host.ts) and their runs (code-runs.ts), the chat's
+ * capabilities as tools for scripts and the model as each says, the docs'
+ * tools in a chat that builds, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every
  * request and compaction.
@@ -898,13 +892,18 @@ export const chatAgent = (agent: ChatAgent): Extension => {
   const plans = offersPlans(agent.context);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
+  const code = codeParts(
+    new RemoteCodemodeSandbox({
+      remote: () => codemodeRemote(env, scope.personId),
+      timeoutMs: agent.codeTimeoutMs,
+    })
+  );
   const tools: ToolRegistration[] = [
-    executeCode(agent, known),
-    readApi(apis),
+    ...(code.tools ?? []),
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),
-    ...directTools({ env, apis, scope, runs, known }),
+    ...capabilityTools({ env, apis, scope, runs, known }),
     ...(agent.thinking === undefined ? [] : [agent.thinking]),
     ...(agent.remember === undefined ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
@@ -917,10 +916,15 @@ export const chatAgent = (agent: ChatAgent): Extension => {
   return defineExtension({
     name: chatAgentName(scope.chatId),
     tools: roundTools(tools),
-    sections: sectionsOf({ apis, context: agent.context, plans }).map(
-      ({ name, text }) => section(name, () => text ?? undefined, { tag: false })
-    ),
+    sections: [
+      ...sectionsOf({ apis, context: agent.context, plans }).map(
+        ({ name, text }) =>
+          section(name, () => text ?? undefined, { tag: false })
+      ),
+      ...(code.sections ?? []),
+    ],
     hooks: [
+      codeRunHooks({ env, scope, runs }),
       hook(GenerationTask, {
         beforeRequest: async ({ messages }, api, context) => {
           agent.asking();

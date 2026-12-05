@@ -199,6 +199,10 @@ export class ChatCodeRuns {
     { continues, ...opening }: CodeRunOpening,
     runtime: ReturnType<typeof codeRuntime>
   ): string {
+    const again = this.#reopened(opening.toolCallId);
+    if (again !== undefined) {
+      return again;
+    }
     const id = crypto.randomUUID();
     this.#storage.transactionSync(() => {
       // A run that carries on another's step rests on what that one read.
@@ -244,6 +248,62 @@ export class ChatCodeRuns {
     });
     this.#leases.set(id, { calls: 0, openedAt: Date.now() });
     return id;
+  }
+
+  /**
+   * The run of tool call `toolCallId` taken up again where a restart cut
+   * it off, as pi resumes its script: open as it was, from when it first
+   * opened (so a revocation since then closes it, as it would have), with
+   * the calls it made counted. Undefined when the call has no such run.
+   */
+  #reopened(toolCallId: string): string | undefined {
+    const cut = this.#db
+      .select({ id: codeRuns.id, startedAt: codeRuns.startedAt })
+      .from(codeRuns)
+      .where(
+        and(
+          eq(codeRuns.toolCallId, toolCallId.slice(0, maxToolCallIdChars)),
+          eq(codeRuns.status, "interrupted")
+        )
+      )
+      .orderBy(desc(codeRuns.startedAt))
+      .get();
+    if (cut === undefined) {
+      return undefined;
+    }
+    this.#db
+      .update(codeRuns)
+      .set({ status: "running", endedAt: null })
+      .where(eq(codeRuns.id, cut.id))
+      .run();
+    const calls = this.#db
+      .select({ count: sql<number>`count(*)` })
+      .from(toolEvents)
+      .where(eq(toolEvents.callId, toolCallId))
+      .get();
+    this.#leases.set(cut.id, {
+      calls: calls?.count ?? 0,
+      openedAt: cut.startedAt.getTime(),
+    });
+    return cut.id;
+  }
+
+  /** The open run of tool call `toolCallId`, if it has one. */
+  openOf(toolCallId: string): string | undefined {
+    const runs = this.#db
+      .select({ id: codeRuns.id })
+      .from(codeRuns)
+      .where(
+        and(
+          eq(codeRuns.toolCallId, toolCallId.slice(0, maxToolCallIdChars)),
+          eq(codeRuns.status, "running")
+        )
+      )
+      .all();
+    return runs.find(({ id }) => {
+      const lease = this.#leases.get(id);
+      return lease !== undefined && !("closed" in lease);
+    })?.id;
   }
 
   /** The calls run `runId` had held for its person, as held (`keepHeld`). */

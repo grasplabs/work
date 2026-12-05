@@ -40,6 +40,7 @@ import type {
   SubmissionRecord,
   Wake,
 } from "@earendil-works/pi-durable";
+import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import type {
@@ -55,7 +56,6 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ModelEffort, ModelWait } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { z } from "zod";
 
 import { apisFor } from "./agent-apis.ts";
@@ -100,11 +100,9 @@ import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { codeTimeoutMs } from "./code-mode.ts";
 import {
-  carryOutDecided,
   declinedBy,
   declineWaiting,
   HeldDecision,
-  heldEnd,
   heldViewIn,
 } from "./held-steps.ts";
 import type { HeldDecisionValue, HeldStepView } from "./held-steps.ts";
@@ -113,7 +111,6 @@ import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
 import type { AgentModel } from "./models.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
-import { sessionHost } from "./sandboxed.ts";
 import { recallForTurn, turnRecallTool } from "./turn-recall.ts";
 import type { TurnRecall } from "./turn-recall.ts";
 import type { ChatTurn } from "./turn-records.ts";
@@ -217,7 +214,10 @@ export interface ChatHost {
    * The chat's own turn state (chat-code-runs.ts): its code runs and the
    * turn's check, each held to the turn's person.
    */
-  own: Pick<ChatSession, "openCodeRun" | "endTurnRun" | "turnGuard">;
+  own: Pick<
+    ChatSession,
+    "openCodeRun" | "openRunOfCall" | "endTurnRun" | "turnGuard"
+  >;
 }
 
 /** What a chat's turn shows its followers now, besides its messages. */
@@ -1840,7 +1840,7 @@ export class ChatHarness {
     this.#step = undefined;
     for (const slot of tools) {
       if (
-        slot.name === "executeCode" &&
+        slot.name === CODEMODE_TOOL_NAME &&
         slot.taskId !== undefined &&
         slot.status !== "done" &&
         slot.status !== "pending"
@@ -3123,7 +3123,7 @@ export class ChatHarness {
     return guard;
   }
 
-  /** What the turn's code runs and dedicated tools run with. */
+  /** What the turn's scripts and the model's own calls run with. */
   #codeTurn(request: TurnRequest): CodeTurn {
     const env = this.#env;
     const { scope } = request;
@@ -3139,28 +3139,12 @@ export class ChatHarness {
       runs: {
         open: async (opening) =>
           await own.openCodeRun(scope.personId, request.turnId, opening),
+        of: async (toolCallId) =>
+          await own.openRunOfCall(scope.personId, toolCallId),
         close: async (runId, status) =>
           await own.endTurnRun(scope.personId, runId, status),
       },
-      loader: quietLoader(env.LOADER),
-      sandbox: () => sessionHost(env),
       codeTimeoutMs: codeTimeoutMs(env),
-      held: {
-        until: async (ids) => await heldEnd(env, scope.personId, ids),
-        carryOut: async (runId, calls, decisions) =>
-          await carryOutDecided(
-            env,
-            { ...scope, runId },
-            calls,
-            decisions,
-            (work) => {
-              this.#host.waitUntil(work);
-            }
-          ),
-        decline: async (calls) => {
-          await declineWaiting(env, scope.personId, calls);
-        },
-      },
     };
   }
 
