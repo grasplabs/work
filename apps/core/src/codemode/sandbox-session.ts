@@ -1,23 +1,52 @@
 import type { CodemodeRemote } from "@earendil-works/pi-codemode/portable";
 
-import { SandboxUnavailableError } from "../sandboxed.ts";
+import { codeLimits } from "../code-mode.ts";
+import { functionCapability, runInSession } from "../sandbox-session.ts";
+import { quickjsModule } from "./asset.ts";
 
-// On-prem, a script runs in a session of the sandbox supervisor, which
-// kills its process at its deadline (sandbox-session.ts in core's src).
-// WORK IN PROGRESS on this branch: the supervisor takes modules as text,
-// and the sandbox needs QuickJS's WebAssembly beside its module.
+// On-prem, where the runtime bounds no CPU, a script runs in a session of
+// the sandbox supervisor (sandbox-session.ts in core's src): a process of
+// its own, which the supervisor kills at the script's deadline, holding
+// pi's sandbox module and QuickJS's WebAssembly as core's own platform
+// code. Its one way back into the chat is pi's `exchange`, a function the
+// session hands the isolate.
 
-/** The sandbox supervisor's session for one script, as pi's remote end. */
+/** The sandbox's code, as core's static assets hold it. */
+interface SandboxModules {
+  source: string;
+  quickjs: ArrayBuffer;
+}
+
+/**
+ * pi's remote end of a script of `owner`'s (`person:` and an ID), in a
+ * session of the sandbox supervisor `host` that may take `wallMs`.
+ */
 export const sessionRemote = (
-  _host: Fetcher,
-  _code: { source: string; quickjs: ArrayBuffer },
-  _owner: string
+  host: Fetcher,
+  code: SandboxModules,
+  owner: string,
+  wallMs: number
 ): CodemodeRemote => ({
-  execute: async () => {
-    await Promise.resolve();
-    throw new SandboxUnavailableError(
-      "The sandbox that runs code isn't available right now.",
-      { started: false }
-    );
+  execute: async (request, exchange) => {
+    await runInSession(host, {
+      mainModule: "sandbox.js",
+      modules: { "sandbox.js": code.source },
+      platformModules: {
+        [quickjsModule]: { type: "wasm", bytes: new Uint8Array(code.quickjs) },
+      },
+      entrypoint: "default",
+      method: "execute",
+      args: [
+        { value: request },
+        {
+          capability: functionCapability(
+            async (messages) => await exchange(messages)
+          ),
+        },
+      ],
+      owner,
+      cpuMs: codeLimits.cpuMs,
+      wallMs,
+    });
   },
 });

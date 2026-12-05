@@ -6,7 +6,7 @@ import type {
 import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 
-import { codeLimits } from "../code-mode.ts";
+import { codeLimits, codeTimeoutMs } from "../code-mode.ts";
 import { sandbox } from "../sandbox.ts";
 import { sessionHost } from "../sandboxed.ts";
 import { quickjsAsset, quickjsModule, sandboxAsset } from "./asset.ts";
@@ -116,6 +116,7 @@ interface SandboxEntrypoint extends Rpc.WorkerEntrypointBranded {
 export type CodemodeSandboxEnv = Pick<
   Env,
   | "ASSETS"
+  | "CODE_RUN_TIMEOUT_MS"
   | "LOADER"
   | "RUNTIME_PROFILE"
   | "SANDBOX_HOST"
@@ -134,10 +135,12 @@ export const codemodeRemote = (
     const code = await sandboxCode(env.ASSETS);
     const host = sessionHost(env);
     if (host !== undefined) {
-      await sessionRemote(host, code, `person:${personId}`).execute(
-        request,
-        exchange
-      );
+      await sessionRemote(
+        host,
+        code,
+        `person:${personId}`,
+        codeTimeoutMs(env)
+      ).execute(request, exchange);
       return;
     }
     const entry = quietLoader(env.LOADER)

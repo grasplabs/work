@@ -2406,6 +2406,11 @@ export class ChatHarness {
       throw agentErrors.create("agent.busy");
     }
     this.#stopped = undefined;
+    // Written instead of deciding: the changes the last turn waits on are
+    // declined with it, and the turn hears that before the question.
+    if (request.continues?.decided !== true) {
+      await this.#declineWaiting(request.question.text);
+    }
     const continues = request.continues !== undefined;
     // Where a continue's own entries begin: after the chat's newest now.
     const newest = continues ? await this.#newest() : undefined;
@@ -2709,9 +2714,6 @@ export class ChatHarness {
     if (this.#open !== turnId) {
       return false;
     }
-    // Written instead of deciding: the step's calls still waiting are
-    // declined with it, and the run goes on to answer it.
-    await this.#declineWaiting(question.text);
     const input = questionInput(question);
     const queued = this.#conversation.submit(
       {
