@@ -945,19 +945,32 @@ export interface ListedConnection extends ConnectionSummary {
 }
 
 /**
+ * Whether Grasp signs in to `connection` again itself: a native suite's
+ * (`suite`), a native app's whose catalog entry signs in with a login
+ * (`entry.login`), or a connector's made from a URL. Any other is
+ * connected anew, or not here at all.
+ */
+export const signsInAgainHere = (
+  connection: Pick<ListedConnection, "source" | "suite">,
+  entry: Pick<CatalogEntry, "login"> | undefined
+): boolean =>
+  (connection.source === "native" &&
+    (connection.suite === true || entry?.login !== undefined)) ||
+  connection.source === "connector";
+
+/**
  * Whether a person can sign in again to `connection`: whoever may
- * disconnect it (its owner, or an admin for a shared one), only a native
- * suite's (`suite`) or a connector's made from a URL, and only while its
- * catalog entry is offered.
+ * disconnect it (its owner, or an admin for a shared one), only one Grasp
+ * signs in to again itself (`signsInAgainHere`), and only while its
+ * catalog entry, `entry`, is offered.
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
-  offered: boolean,
+  entry: (Pick<CatalogEntry, "login"> & { offered: boolean }) | undefined,
   person: { role: string }
 ): boolean =>
-  ((connection.source === "native" && connection.suite === true) ||
-    connection.source === "connector") &&
-  offered &&
+  signsInAgainHere(connection, entry) &&
+  entry?.offered === true &&
   (connection.scope === "personal" || isAdmin(person.role));
 
 /**
@@ -1111,17 +1124,23 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     returnTo?: string;
   }) => Promise<{ url: string }>;
   /**
-   * Connects a connector made from a URL whose server takes a key in a
-   * header, with the key the person typed: core passes it on to connect
-   * and keeps nothing of it. The answer is where to send the browser
-   * next, the connector's page by default, with the connection.
+   * Connects what signs in with what the person typed, one of them: a
+   * connector whose server takes a key in a header, with the `key`; or a
+   * native app that signs in with a login (`CatalogEntry.login`), with
+   * each of its `fields` by name. Core passes them on to connect and keeps,
+   * logs and audits nothing of them. The answer is where to send the
+   * browser next, the app's page by default, with the connection.
    */
-  connectWithKey: (request: {
-    provider: string;
-    scope: ConnectionScope;
-    key: string;
-    returnTo?: string;
-  }) => Promise<{ url: string }>;
+  connectWithKey: (
+    request: {
+      provider: string;
+      scope: ConnectionScope;
+      returnTo?: string;
+    } & (
+      | { key: string; fields?: never }
+      | { fields: Readonly<Record<string, string>>; key?: never }
+    )
+  ) => Promise<{ url: string }>;
   /**
    * Adds a connector by its MCP server's URL (GRA-1375): connect learns
    * how it signs in and registers there, and it is in the catalog,
@@ -1484,16 +1503,32 @@ export interface CatalogEntry {
    * where people connect it: any public host can draw a sign-in page.
    */
   signInHost?: string;
+  /**
+   * For a native app that signs in with a login (`auth.login`), the fields
+   * it asks for, by the names its connector declares, and the one of them
+   * that names the account, which is shown as it is typed; every other is
+   * secret. Only an admin connects it, as a shared connection, with
+   * `ConnectionsApi.connectWithKey`'s `fields`.
+   */
+  login?: CatalogLogin;
+}
+
+/** A login's fields, by name, and the one that names the account. */
+export interface CatalogLogin {
+  fields: string[];
+  account: string;
 }
 
 /**
  * What connecting an entry takes. `managed`: signing in, with an app Grasp
  * or Composio holds, or one a connector's server registered, so connecting
- * needs nothing but consent; every native provider is. `key`: a Composio
+ * needs nothing but consent; every native suite is. `key`: a Composio
  * toolkit Composio connects with a key, a token or a username and password,
  * which an admin types into Grasp's own form (`ConnectionsApi.keyFields`),
- * or a connector whose server takes a key in a header, which each person
- * types as they connect it (`ConnectionsApi.connectWithKey`). `own`: a Composio toolkit that only
+ * a connector whose server takes a key in a header, which each person
+ * types as they connect it, or a native app that signs in with a login,
+ * whose fields an admin types (`CatalogEntry.login`), both with
+ * `ConnectionsApi.connectWithKey`. `own`: a Composio toolkit that only
  * signs in with an OAuth app nobody registered for this deployment, which
  * Grasp can't take yet, so connecting it is refused
  * (`connection.own_auth_required`).
@@ -2644,6 +2679,25 @@ export interface ConnectionEvent {
   action: string;
   resource: "none" | "optional" | "required";
 }
+
+/**
+ * The event types the release's own connections report: connect's own
+ * (`m365.mail.received`) and any a connector of the release declares
+ * (`<connector>/<event>`). The web words each in the page's language (its
+ * connections/event-names.ts), keyed by type, where a connection's own
+ * English (`ConnectionEvent.description`) would read as the one English
+ * phrase on the page; connect reports exactly its own types of these, and
+ * its build refuses a release connector declaring an event not here.
+ */
+export const ownEventTypes = [
+  "m365.mail.received",
+  "m365.file.created",
+  "google.mail.received",
+  "google.file.created",
+] as const;
+
+/** One of the release's own event types (`ownEventTypes`). */
+export type OwnEventType = (typeof ownEventTypes)[number];
 
 /** Most listeners core sends connect at once (`syncEventSources`). */
 export const eventListenersMax = 5000;

@@ -22,7 +22,8 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { suiteRecord, suiteRecords } from "./bundled-connectors.ts";
+import { listedRecord, listedRecords } from "./bundled-connectors.ts";
+import type { AppRecord } from "./bundled-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
 import { connectorFor } from "./connector-lookup.ts";
 import type { Connector } from "./connector-lookup.ts";
@@ -42,12 +43,16 @@ import { connectors, connectorVersions } from "./db/schema.ts";
 // for ten minutes (`cachedIn`), and only asked for while connect has its
 // key.
 
-/** The connector that carries out the suite `provider`'s actions (`suiteRecord`). */
-const suiteConnector = async (
+/**
+ * The connector that carries out the actions of `provider`, an app the
+ * catalog lists (`listedRecord`): a suite, or an app that signs in with a
+ * login.
+ */
+const listedConnector = async (
   env: Env,
   provider: string
 ): Promise<Connector | undefined> => {
-  const server = suiteRecord(provider)?.server;
+  const server = listedRecord(provider)?.server;
   return server === undefined ? undefined : await connectorFor(env, server);
 };
 
@@ -70,7 +75,7 @@ export const providerName = async (
   }
 ): Promise<string> => {
   const connector =
-    serverKind === "native" ? await suiteConnector(env, provider) : undefined;
+    serverKind === "native" ? await listedConnector(env, provider) : undefined;
   return connector?.manifest.title ?? provider;
 };
 
@@ -88,51 +93,72 @@ const shownAs = (
 });
 
 /**
- * The release's suites (`suiteRecords`), as their connectors, each found
- * by `connectorFor`, declare them: by title, as their manifests show them
- * (`shownAs`), and the host of their sign-in's authorization endpoint. They carry no description: the
- * web words them in each of its languages, by their ids. The suite that
- * reaches the most comes first (the most tools, then by provider), so the
- * order is the connectors' to say and not the release's file order.
+ * What connecting a listed app takes, as its record says: a suite signs
+ * in with the deployment's own app, which connect holds, at the host of
+ * its authorization endpoint; an app that signs in with a login takes its
+ * fields, which an admin types (`CatalogEntry.login`): their names, never
+ * a value.
+ */
+const signInOf = (
+  record: AppRecord
+): Pick<CatalogEntry, "suite" | "auth" | "signInHost" | "login"> => {
+  const { signIn } = record;
+  if (signIn.kind === "login") {
+    return {
+      auth: "key",
+      login: { fields: [...signIn.fields], account: signIn.account },
+    };
+  }
+  // Any other the catalog lists is a suite (`listedRecords`). `{tenant}`
+  // stands only past an endpoint's host (sign-in.ts).
+  const signInHost =
+    signIn.kind === "oauth2"
+      ? endpointHost(signIn.authorizationEndpoint)
+      : undefined;
+  return {
+    suite: true,
+    auth: "managed",
+    ...(signInHost === undefined ? {} : { signInHost }),
+  };
+};
+
+/**
+ * The apps the catalog lists (`listedRecords`: the release's suites and
+ * its apps that sign in with a login), as their connectors, each found by
+ * `connectorFor`, declare them: by title, as their manifests show them
+ * (`shownAs`), and how each signs in (`signInOf`). They carry no
+ * description: the web words the suites in each of its languages, by their
+ * ids. The app that reaches the most comes first (the most tools, then by
+ * provider), so the order is the connectors' to say and not the release's
+ * file order.
  */
 const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
-  const suites = await Promise.all(
-    suiteRecords().map(async ({ provider: id }) => {
-      const connector = await suiteConnector(env, id);
+  const apps = await Promise.all(
+    listedRecords().map(async (record) => {
+      const connector = await connectorFor(env, record.server);
       return connector === undefined
         ? []
-        : [{ id, manifest: connector.manifest }];
+        : [{ record, manifest: connector.manifest }];
     })
   );
-  return suites
+  return apps
     .flat()
     .toSorted(
       (one, other) =>
         Object.keys(other.manifest.actions).length -
           Object.keys(one.manifest.actions).length ||
-        one.id.localeCompare(other.id)
+        one.record.provider.localeCompare(other.record.provider)
     )
-    .map(({ id, manifest }): CatalogEntry => {
-      const { signIn } = manifest;
-      // `{tenant}` stands only past an endpoint's host (sign-in.ts).
-      const signInHost =
-        signIn?.kind === "oauth2"
-          ? endpointHost(signIn.authorizationEndpoint)
-          : undefined;
-      return {
-        source: "native",
-        id,
-        suite: true,
-        name: manifest.title ?? id,
-        ...shownAs(manifest.catalog),
-        toolCount: Object.keys(manifest.actions).length,
-        logo: null,
-        description: null,
-        // Connect holds the deployment's own app for each provider.
-        auth: "managed",
-        ...(signInHost === undefined ? {} : { signInHost }),
-      };
-    });
+    .map(({ record, manifest }): CatalogEntry => ({
+      source: "native",
+      id: record.provider,
+      name: manifest.title ?? record.provider,
+      ...shownAs(manifest.catalog),
+      toolCount: Object.keys(manifest.actions).length,
+      logo: null,
+      description: null,
+      ...signInOf(record),
+    }));
 };
 
 /**
@@ -680,10 +706,12 @@ export const catalogTools = async (
     return [];
   }
   if (source === "native") {
-    const connector = await suiteConnector(env, id);
+    const connector = await listedConnector(env, id);
     if (connector === undefined) {
       throw connectErrors.create("connect.catalog_entry_not_found");
     }
+    // A tool Grasp never runs is none of these: no connector may declare
+    // one (`declarationProblem`).
     return Object.entries(connector.manifest.actions).map(
       ([name, { description, input, readOnly }]) => ({
         name,

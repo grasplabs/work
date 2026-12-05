@@ -72,7 +72,7 @@ const rowStateOf = (
   if (connection.status === "active") {
     return "works";
   }
-  return canSignInAgain(connection, integration.offered, identity)
+  return canSignInAgain(connection, integration, identity)
     ? "sign-in"
     : "reconnect";
 };

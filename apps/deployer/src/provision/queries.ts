@@ -10,7 +10,7 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import { provisionOf } from "../hosting/operation.ts";
+import { operationStateOf, provisionOf } from "../hosting/operation.ts";
 import { clientHostingOf } from "../hosting/organization.ts";
 import { stageDestinationOf } from "../hosting/placement.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
@@ -58,12 +58,15 @@ export const getProvisioning = async (
     return null;
   }
   const domain = clientDomain(env);
+  const operation = await provisionOf(db, clientId);
+  const state = operationStateOf(client.status, operation);
   const view = {
     clientId,
     hostname: domain === null ? null : `${clientId}.${domain}`,
     client,
+    state,
   };
-  if (client.status !== "provisioning") {
+  if (state.setup === null) {
     return {
       ...view,
       stopped: null,
@@ -72,8 +75,7 @@ export const getProvisioning = async (
       phase: "active",
     };
   }
-  const operation = await provisionOf(db, clientId);
-  if (operation === undefined) {
+  if (state.last === null) {
     return {
       ...view,
       stopped: null,
@@ -82,12 +84,12 @@ export const getProvisioning = async (
       phase: "placing",
     };
   }
-  if (operation.status === "failed") {
+  if (state.last.state === "failed") {
     return {
       ...view,
       stopped: {
-        step: operation.step ?? "validated",
-        error: operation.error ?? "unknown",
+        step: state.last.step ?? "validated",
+        error: operation?.error ?? "unknown",
       },
       notStarted: null,
       needsAttention: await needsAttentionOf(db, clientId),
@@ -96,7 +98,9 @@ export const getProvisioning = async (
   }
   const run = await currentRun(env, clientId);
   const gone = run === null || isReplaceable(run.status);
-  if (!gone || operation.status === "done") {
+  // Going (`state.last`), its run tells whether it goes: one taken back
+  // whose run never started is resumed as one gone.
+  if (!gone) {
     return {
       ...view,
       stopped: null,
@@ -109,7 +113,7 @@ export const getProvisioning = async (
     ...view,
     // Its attempt ended without the operation saying why: how it ended.
     stopped: {
-      step: operation.step ?? "validated",
+      step: state.last.step ?? "validated",
       error: `run_${run?.status ?? "gone"}`,
     },
     notStarted: null,

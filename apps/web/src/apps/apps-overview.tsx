@@ -92,7 +92,7 @@ const styles = stylex.create({
 export type Viewer = Pick<Identity, "role" | "userId">;
 
 /** One App: its card. */
-export const OneApp = ({
+const OneApp = ({
   overview: { app, contents, picture },
 }: {
   overview: AppOverview;

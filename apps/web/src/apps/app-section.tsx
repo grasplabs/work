@@ -63,7 +63,7 @@ export const useAppSection = (
   const { name } = app;
   const view: WorkspaceView = search.view ?? "preview";
   const section = search.section ?? "general";
-  const held = { env: search.env, project: search.project };
+  const held = { env: search.env };
   const viewRow = (
     each: WorkspaceView,
     label: string,

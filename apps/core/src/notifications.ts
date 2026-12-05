@@ -132,7 +132,7 @@ export interface EventsStopNotice {
   connection: string;
   type: string;
   resource: string | null;
-  reason: "refused" | "failed";
+  reason: "refused" | "failed" | "service_off";
 }
 
 /**
@@ -304,7 +304,7 @@ interface ListedRow {
   connection: string | null;
   eventType: string | null;
   eventResource: string | null;
-  stopReason: "refused" | "failed" | null;
+  stopReason: "refused" | "failed" | "service_off" | null;
   eventDescription: string | null;
   title: string | null;
   body: string | null;

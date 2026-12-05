@@ -2380,7 +2380,7 @@ const writeRelease = (
  * two more builds finished: the watcher's (watch.ts), or core's own build
  * as the server starts next to it. Every build keeps as many, so no build
  * has to know whether a server is running. What a release ships is the one
- * it built: its frontend build empties the assets first
+ * it built: the release build empties the assets before core's build
  * (scripts/release/build-release.ts).
  */
 const keptReleases = 3;

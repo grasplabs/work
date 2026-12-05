@@ -24,8 +24,7 @@ const deployer = cfWorker(
     path.join(import.meta.dirname, "../deployer/wrangler.jsonc"),
     "utf-8"
   ),
-  "production",
-  {}
+  "production"
 );
 
 /** The deployer's bindings in Worker `worker`, which holds its objects too. */

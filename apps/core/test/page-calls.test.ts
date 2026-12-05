@@ -470,7 +470,6 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     const followed = await frame.watchQuery(
       requestFor(served, "notes.titles", {}),
       // The page's callback as core holds it: a stub.
-      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
       new RpcStub((push: QuerySnapshotPush) => {
         pushed.push(push.result);
       })

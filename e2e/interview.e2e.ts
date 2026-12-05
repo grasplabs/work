@@ -28,6 +28,18 @@ import { origin } from "./stack.ts";
 // onboarding's (playwright.config.ts): sending a link tells the team, and
 // nothing undoes that.
 
+/** The conversations core read back from ElevenLabs' fake, by their IDs. */
+const conversationsRead = async (): Promise<Set<string>> => {
+  const requests = await fakeModelRequests();
+  return new Set(
+    requests.flatMap(({ path }) => {
+      const id = /^\/v1\/convai\/conversations\/(?<id>conv_\w+)$/u.exec(path)
+        ?.groups?.id;
+      return id === undefined ? [] : [id];
+    })
+  );
+};
+
 test("someone has their interview typed, stops for now and carries on, puts the summary right and agrees to it", async ({
   page,
 }) => {
@@ -180,15 +192,15 @@ test("someone has their interview typed, stops for now and carries on, puts the 
     })
     .toStrictEqual({ agreed: true, facts: 2 });
   // Each conversation core opened is read back from ElevenLabs once the
-  // page left it, for what it didn't use of its charge.
+  // page left it, for what it didn't use of its charge: its two, by their
+  // IDs, so a read left over from an earlier try never counts.
+  expect(played.conversations).toHaveLength(2);
   await expect
     .poll(async () => {
-      const requests = await fakeModelRequests();
-      return requests.filter(({ path }) =>
-        path.startsWith("/v1/convai/conversations/")
-      ).length;
+      const read = await conversationsRead();
+      return played.conversations.filter((id) => read.has(id));
     })
-    .toBeGreaterThanOrEqual(2);
+    .toStrictEqual(played.conversations);
   expect({
     failed: played.failed,
     opened: played.opened,
@@ -347,6 +359,10 @@ test("someone removes a line of theirs, it is never told to the agent again, and
     })
     .toStrictEqual({ agreed: true, facts: 1 });
   await page.reload();
+  // Opened again: what it shows is read before it is counted.
+  await expect(
+    page.getByRole("heading", { name: "Thank you, Ria." })
+  ).toBeVisible();
   expect({
     failed: played.failed,
     opened: played.opened,
