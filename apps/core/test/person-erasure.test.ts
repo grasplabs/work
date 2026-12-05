@@ -13,6 +13,7 @@ import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { addSource } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import erasureKeyMigration from "../src/db/core/migrations/0323_erasure_key.sql";
 import {
   chatSession,
   inJurisdiction,
@@ -1005,6 +1006,46 @@ describe("erasing a person", () => {
       invited: "member.invite_removed",
       listed: "",
       released: { released: true },
+    });
+  });
+
+  it("shows an erasure whose hashes were keyed from the auth secret as no longer keeping their address out once migrated, its record kept, and leaves one keyed from the erasure key", async () => {
+    const before = await removedPerson();
+    const now = await removedPerson();
+    for (const { admin, person } of [before, now]) {
+      // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
+      await admin.api.members.erase(person.userId, String(person.person.name));
+    }
+    // Made before the erasure key: under the key of version 1.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE person_erasures SET email_key_version = 1 WHERE user_id = ?"
+      ).bind(before.person.userId),
+      env.DB.prepare(
+        "UPDATE erased_subjects SET key_version = 1 WHERE user_id = ?"
+      ).bind(before.person.userId),
+    ]);
+
+    await env.DB.batch(
+      erasureKeyMigration
+        .split("--> statement-breakpoint")
+        .map((statement) => env.DB.prepare(statement))
+    );
+
+    const seen = async ({ admin, person }: typeof before) => {
+      const { erasure, addressKeptOut } = await admin.api.members.erasure(
+        person.userId
+      );
+      return {
+        done: typeof erasure?.completedAt,
+        addressKeptOut,
+        subjects:
+          (await rowsOf("erased_subjects", "user_id", person.userId)) > 0,
+      };
+    };
+    expect({ before: await seen(before), now: await seen(now) }).toStrictEqual({
+      before: { done: "string", addressKeptOut: false, subjects: false },
+      now: { done: "string", addressKeptOut: true, subjects: true },
     });
   });
 
