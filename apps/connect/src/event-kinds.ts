@@ -304,6 +304,14 @@ const requestTimeoutMs = 15_000;
 export const answerMaxBytes = 4 * 1024 * 1024;
 /** The longest a source that fails, or an event whose delivery does, waits. */
 export const maxWaitMs = 60 * 60_000;
+
+/**
+ * The wait after `failures` failures in a row: a minute, doubling, to an
+ * hour. A source's (events.ts) and a reader-groups read's rate-limited
+ * turns (reader-groups.ts).
+ */
+export const backoffMs = (failures: number): number =>
+  Math.min(60_000 * 2 ** Math.max(failures - 1, 0), maxWaitMs);
 /**
  * How long before the last read an item may be dated and still be new: a
  * provider can show an item a little after the time it gives it.
