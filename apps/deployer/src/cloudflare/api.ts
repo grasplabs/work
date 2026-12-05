@@ -333,6 +333,24 @@ const failedField = (path: readonly (string | number)[] | null | undefined) =>
     ? path[3]
     : undefined;
 
+/** The errors a refused GraphQL query names, in its own answer or the API's envelope; null for neither. */
+const refusalOf = async (response: Response): Promise<ApiMessage[] | null> => {
+  try {
+    const body: unknown = await response.json();
+    const graphqlErrors = graphqlSchema.safeParse(body);
+    if (graphqlErrors.success && graphqlErrors.data.errors.length > 0) {
+      return graphqlErrors.data.errors.map(({ message }) => ({
+        code: 0,
+        message,
+      }));
+    }
+    const envelope = envelopeSchema.safeParse(body);
+    return envelope.success ? envelope.data.errors : null;
+  } catch {
+    return null;
+  }
+};
+
 /** The envelope of a response, or null when it has none (an edge error page). */
 const envelopeOf = async (response: Response): Promise<Envelope | null> => {
   try {
@@ -530,7 +548,10 @@ export const cloudflareApi = ({
       ? waitBefore(attempt, waited)
       : undefined;
     if (wait === undefined) {
-      throw new CloudflareApiError(call.method, call.path, status, []);
+      // A refused query (400) says why in its own errors, or in the
+      // API's envelope: kept, as the dataset it names is the one to fix.
+      const said = response === null ? null : await refusalOf(response);
+      throw new CloudflareApiError(call.method, call.path, status, said ?? []);
     }
     await pause(call, wait);
     return await graphql(query, variables, schema, attempt + 1, waited + wait);

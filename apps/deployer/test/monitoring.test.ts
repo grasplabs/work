@@ -2,15 +2,23 @@
  * An organization's Monitoring read (src/clients/monitoring.ts), through
  * the deployer's interface as its page reads it, from the fake
  * Cloudflare's GraphQL Analytics API (test/cloudflare-analytics.ts): one
- * query for every dataset after one settings lookup per Worker, each
- * dataset read or not on its own, never a zero for one that failed.
+ * settings lookup per Worker, then one query a resource, each read or not
+ * on its own, never a zero for what failed. The clock stands still at a
+ * set time in every test, so each window's whole hours and days are known.
  */
 import type { ReadAnswers, ReadQuery } from "@grasp-os/shared/deployer";
 import type { MonitoringPeriod } from "@grasp-os/shared/deployer/monitoring";
 import { clientsNamespace } from "@grasp-os/shared/names";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { adminDatabase } from "../src/db/act.ts";
@@ -28,6 +36,9 @@ const deployerToken = "test-deployer-token-monitoring-3d81f0";
 const cloudflare = mockCloudflareApi(deployerToken);
 mockAccess();
 const db = adminDatabase(env.DB);
+
+const hourMs = 60 * 60 * 1000;
+const dayMs = 24 * hourMs;
 
 /** Organization `clientId`'s Monitoring over `period`, as its page reads it. */
 const readMonitoring = async (
@@ -57,38 +68,40 @@ const valueOf = <Value>(
   sampled: { state: "read"; value: Value } | { state: "unread" } | undefined
 ): Value | undefined => (sampled?.state === "read" ? sampled.value : undefined);
 
-/** How long the span from `from` to `to` is, in milliseconds. */
-const spanOf = (from: unknown, to: unknown) =>
-  Date.parse(String(to)) - Date.parse(String(from));
-
-/** The GraphQL Analytics API calls the fake got in this test. */
+/** The GraphQL Analytics API calls the fake got in this test, each its query and variables. */
 const analyticsCalls = () =>
-  cloudflare.calls.filter(({ path }) => path === "/graphql");
+  cloudflare.calls
+    .filter(({ path }) => path === "/graphql")
+    .map(({ body }) =>
+      z
+        .object({
+          query: z.string(),
+          variables: z.record(z.string(), z.unknown()),
+        })
+        .parse(body)
+    );
 
 /** The settings lookups of user Workers the fake got in this test. */
 const settingsCalls = () =>
   cloudflare.calls.filter(({ path }) => path.endsWith("/settings"));
 
-/** The last analytics query's text and variables. */
-const lastQuery = () =>
-  z
-    .object({
-      query: z.string(),
-      variables: z.record(z.string(), z.unknown()),
-    })
-    .parse(analyticsCalls().at(-1)?.body);
+/** Ten minutes into the hour `hours` before the one under way: inside a day's and a week's whole hours. */
+const hoursBack = (hours: number): string =>
+  new Date(
+    Math.floor(Date.now() / hourMs) * hourMs - hours * hourMs + 10 * 60_000
+  ).toISOString();
 
-/** An hour ago, two hours ago, …: a sample's time, inside a day's span. */
-const hoursAgo = (hours: number): string =>
-  new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+/** The hour `at` falls in, as the read keys it. */
+const hourOf = (at: string) => `${at.slice(0, 13)}:00:00Z`;
 
-/** Organization `client`'s D1 databases and R2 buckets, as the deployer recorded them. */
+/** Organization `client`'s D1 databases and R2 buckets, as R2's analytics name them: an EU bucket with `eu_` in front. */
 const resourcesOf = async (client: PlacedClient) => {
   const rows = await db
     .select({
       kind: clientResources.kind,
       physicalName: clientResources.physicalName,
       providerId: clientResources.providerId,
+      jurisdiction: clientResources.jurisdiction,
     })
     .from(clientResources)
     .where(eq(clientResources.clientId, client.clientId));
@@ -96,30 +109,29 @@ const resourcesOf = async (client: PlacedClient) => {
     databases: rows.flatMap(({ kind, providerId }) =>
       kind === "d1_database" && providerId !== null ? [providerId] : []
     ),
-    buckets: rows.flatMap(({ kind, physicalName }) =>
-      kind === "r2_bucket" ? [physicalName] : []
+    buckets: rows.flatMap(({ kind, physicalName, jurisdiction }) =>
+      kind === "r2_bucket"
+        ? [
+            jurisdiction === "default"
+              ? physicalName
+              : `${jurisdiction}_${physicalName}`,
+          ]
+        : []
     ),
   };
 };
 
 /**
- * Samples of every dataset for `client`, two hours ago: its core's
- * requests (90 that worked, 10 that threw), its connect's, its
- * Workspaces' Durable Object use and storage, and each database and
- * bucket of its own.
+ * Samples of every dataset for `client` at `at`: its core's requests (90
+ * that worked, 10 that threw), its connect's, its Workspaces' Durable
+ * Object use and storage, and each database and bucket of its own.
  */
-const samplesOf = async (client: PlacedClient) => {
+const samplesOf = async (client: PlacedClient, at: string) => {
   const { core, connect } = await scriptsOf(client.clientId);
   const { databases, buckets } = await resourcesOf(client);
-  const at = hoursAgo(2);
   const namespace = clientsNamespace(testStage);
   const workspaces = objectNamespaceId(core, "Workspace");
-  const speed = {
-    cpuTimeP50: 2000,
-    cpuTimeP99: 40_000,
-    wallTimeP50: 30_000,
-    wallTimeP99: 900_000,
-  };
+  const speed = { wallTimeP50: 30_000, wallTimeP99: 900_000, cpuTimeP50: 2000 };
   const worker = (
     scriptName: string,
     status: string,
@@ -145,7 +157,7 @@ const samplesOf = async (client: PlacedClient) => {
   analytics.objects.push({
     at,
     of: { scriptName: core, namespaceId: workspaces },
-    values: { requests: 500, errors: 1 },
+    values: { requests: 500 },
   });
   analytics.objectUse.push({
     at,
@@ -171,8 +183,6 @@ const samplesOf = async (client: PlacedClient) => {
         writeQueries: 20,
         rowsRead: 12_000,
         rowsWritten: 400,
-        queryBatchTimeMsP50: 1.5,
-        queryBatchTimeMsP90: 9,
       },
     });
     analytics.databaseSize.push({
@@ -193,64 +203,91 @@ const samplesOf = async (client: PlacedClient) => {
       values: { requests: 6 },
     });
   }
-  return { core, connect, workspaces, databases, buckets };
+  return { core, connect, databases, buckets };
 };
 
 describe("an organization's Monitoring", () => {
   useStoreSecrets({ deployer: deployerToken });
   beforeEach(async () => {
+    // A Wednesday afternoon, 25 minutes into its hour.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T14:25:00Z"));
     await db
       .update(clients)
       .set({ status: "offboarded" })
       .where(eq(clients.status, "active"));
   });
 
-  it("reads every dataset of its own in one query, hour by hour, after one settings lookup per Worker", async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reads each resource in a query of its own, hour by hour, after one settings lookup per Worker, its EU buckets by their analytics name", async () => {
     const acme = await livePlacedClient(
       cloudflare,
       await placedRelease("feat(core): monitor it")
     );
-    const { databases, buckets } = await samplesOf(acme);
+    const at = hoursBack(3);
+    const { databases, buckets } = await samplesOf(acme, at);
     const before = {
       analytics: analyticsCalls().length,
       settings: settingsCalls().length,
     };
 
-    const read = await readMonitoring(acme.clientId, "week");
+    const answered = await readMonitoring(acme.clientId, "week");
+    if (answered === null) {
+      throw new Error("Nothing read");
+    }
+    const read = answered;
 
-    const hour = `${hoursAgo(2).slice(0, 13)}:00:00Z`;
-    const core = valueOf(read?.databases)?.find(
-      ({ database }) => database === "grasp-os-core"
-    );
+    const hour = hourOf(at);
+    const asked = analyticsCalls().slice(before.analytics);
     expect({
-      analytics: analyticsCalls().length - before.analytics,
+      queries: asked
+        .map(
+          ({ query }) => /query (?<name>\w+)/u.exec(query)?.groups?.name ?? ""
+        )
+        .toSorted((one, other) => one.localeCompare(other)),
       settings: settingsCalls().length - before.settings,
-      period: read?.period,
-      bucket: read?.bucket,
-      // Every hour of the week, a minute short of 7 days.
-      hours: (read?.buckets.length ?? 0) >= 168,
-      scripts: read?.scripts,
-      databaseCount: read?.databaseCount,
-      workers: valueOf(read?.workers)?.filter(
+      eu: buckets.every((name) => name.startsWith("eu_")),
+      period: read.period,
+      bucket: read.bucket,
+      hours: read.buckets.length,
+      scripts: read.scripts,
+      names: [read.databaseNames, read.storeNames],
+      workers: valueOf(read.workers)?.filter(
         ({ status, worker }) => status !== "success" || worker === "connect"
       ),
-      speed: valueOf(read?.speed)?.filter(({ worker }) => worker === "core"),
-      objects: valueOf(read?.objects),
-      objectUse: valueOf(read?.objectUse),
-      objectStorage: valueOf(read?.objectStorage),
-      database: core,
-      files: valueOf(read?.fileStorage)?.filter(
+      speed: valueOf(read.speed)?.filter(({ worker }) => worker === "core"),
+      previous: read.previous,
+      objects: valueOf(read.objects),
+      objectUse: valueOf(read.objectUse),
+      objectStorage: valueOf(read.objectStorage),
+      database: valueOf(read.databases)?.find(
+        ({ database }) => database === "grasp-os-core"
+      ),
+      files: valueOf(read.fileStorage)?.filter(
         ({ store }) => store === "grasp-os-files"
       ),
-      operations: valueOf(read?.fileOperations)?.length,
+      operations: valueOf(read.fileOperations)?.length,
     }).toStrictEqual({
-      analytics: 1,
+      queries: [
+        "Databases",
+        "DurableObjects",
+        "Files",
+        "Workers",
+        "WorkersBefore",
+      ],
       settings: 2,
+      eu: true,
       period: "week",
       bucket: "hour",
-      hours: true,
+      hours: 168,
       scripts: 2,
-      databaseCount: databases.length,
+      names: [
+        ["grasp-os-connect", "grasp-os-core"],
+        ["grasp-os-audit-archive", "grasp-os-files"],
+      ],
       workers: [
         {
           at: hour,
@@ -271,20 +308,16 @@ describe("an organization's Monitoring", () => {
           cpuMs: 120,
         },
       ],
-      speed: [
-        {
-          at: hour,
-          worker: "core",
-          cpuP50: 2,
-          cpuP99: 40,
-          wallP50: 30,
-          wallP99: 900,
-        },
-      ],
-      objects: [{ at: hour, kind: "Workspace", requests: 500, errors: 1 }],
+      speed: [{ at: hour, worker: "core", wallP50: 30, wallP99: 900 }],
+      previous: {
+        state: "read",
+        value: { requests: 0, errors: 0, coreWallP50: null },
+      },
+      objects: [{ at: hour, worker: "core", kind: "Workspace", requests: 500 }],
       objectUse: [
         {
           at: hour,
+          worker: "core",
           kind: "Workspace",
           gbSeconds: 1280,
           activeMs: 10_000,
@@ -292,7 +325,9 @@ describe("an organization's Monitoring", () => {
           rowsWritten: 300,
         },
       ],
-      objectStorage: [{ at: hour, kind: "Workspace", bytes: 5_000_000 }],
+      objectStorage: [
+        { at: hour, worker: "core", kind: "Workspace", bytes: 5_000_000 },
+      ],
       database: {
         at: hour,
         database: "grasp-os-core",
@@ -300,73 +335,139 @@ describe("an organization's Monitoring", () => {
         writeQueries: 20,
         rowsRead: 12_000,
         rowsWritten: 400,
-        p50: 1.5,
-        p90: 9,
       },
       files: [
         { at: hour, store: "grasp-os-files", bytes: 3_001_000, objects: 12 },
       ],
       operations: buckets.length,
     });
+    expect(databases.length).toBeGreaterThan(0);
   });
 
-  it("reads a month day by day, a minute short of 30 days, beside the 30 days before it", async () => {
+  it("reads the buckets of an organization that keeps its data in no jurisdiction by their own names", async () => {
+    const plain = await livePlacedClient(
+      cloudflare,
+      await placedRelease("feat(core): monitor without a jurisdiction"),
+      { jurisdiction: "none" }
+    );
+    const { buckets } = await samplesOf(plain, hoursBack(3));
+
+    const read = await readMonitoring(plain.clientId, "day");
+
+    expect({
+      named: buckets.some((name) => name.startsWith("eu_")),
+      stored: valueOf(read?.fileStorage)?.length,
+    }).toStrictEqual({ named: false, stored: buckets.length });
+  });
+
+  it("reads exactly its whole days for a month, and the 30 days directly before it", async () => {
     const acme = await livePlacedClient(
       cloudflare,
       await placedRelease("feat(core): monitor a month")
     );
-    await samplesOf(acme);
+    const today = Math.floor(Date.now() / dayMs) * dayMs;
+    // In the month, and in the month before it.
+    await samplesOf(acme, new Date(today - 3 * dayMs + hourMs).toISOString());
+    await samplesOf(acme, new Date(today - 40 * dayMs + hourMs).toISOString());
+    const before = analyticsCalls().length;
 
     const read = await readMonitoring(acme.clientId, "month");
 
-    const { query, variables } = lastQuery();
-    const day = 24 * 60 * 60 * 1000;
+    const asked = analyticsCalls().slice(before);
+    const spanOf = (name: string) => {
+      const variables = asked.find(({ query }) =>
+        query.startsWith(`query ${name}(`)
+      )?.variables;
+      return [String(variables?.since), String(variables?.until)];
+    };
+    const [since, until] = spanOf("Workers");
+    const [previousSince, previousUntil] = spanOf("WorkersBefore");
     expect({
       bucket: read?.bucket,
-      byDay: query.includes("at: date "),
-      // Whole days up to today's start, a minute inside 30 days.
-      span:
-        spanOf(variables.since, variables.until) <= 30 * day - 60_000 &&
-        spanOf(variables.since, variables.until) > 29 * day,
-      until: String(variables.until).endsWith("T23:59:59.000Z"),
-      before:
-        spanOf(variables.previousUntil, variables.since) === 1000 &&
-        spanOf(variables.previousSince, variables.previousUntil) ===
-          spanOf(variables.since, variables.until),
-      previous: read?.previous,
+      days: read?.buckets.length,
+      byDay: asked.every(({ query }) => !query.includes("datetimeHour")),
+      since,
+      until,
+      previous: [previousSince, previousUntil],
+      requests: valueOf(read?.workers)?.reduce(
+        (sum, { requests }) => sum + requests,
+        0
+      ),
+      before: valueOf(read?.previous)?.requests,
     }).toStrictEqual({
       bucket: "day",
+      days: 30,
       byDay: true,
-      span: true,
-      until: true,
-      before: true,
-      previous: {
-        state: "read",
-        value: { requests: 0, errors: 0, cpuMs: 0, coreWallP50: null },
-      },
+      since: new Date(today - 30 * dayMs).toISOString(),
+      until: new Date(today - 1000).toISOString(),
+      previous: [
+        new Date(today - 60 * dayMs).toISOString(),
+        new Date(today - 30 * dayMs - 1000).toISOString(),
+      ],
+      requests: 140,
+      before: 140,
     });
   });
 
-  it("says a dataset Cloudflare fails can't be read, on its own, while every other still reads", async () => {
+  it("reads only its own Workers, never another organization's or Grasp's own in the same account", async () => {
+    const release = await placedRelease("feat(core): monitor its own");
+    const acme = await livePlacedClient(cloudflare, release);
+    const globex = await livePlacedClient(cloudflare, release);
+    const at = hoursBack(3);
+    await samplesOf(acme, at);
+    await samplesOf(globex, at);
+    acme.account.analytics.workers.push({
+      at,
+      of: { scriptName: "grasp-router", namespace: "", status: "success" },
+      values: { requests: 10_000, errors: 0, subrequests: 0, cpuTimeUs: 0 },
+    });
+
+    const read = await readMonitoring(acme.clientId, "day");
+
+    const { core, connect } = await scriptsOf(acme.clientId);
+    expect({
+      requests: valueOf(read?.workers)?.reduce(
+        (sum, { requests }) => sum + requests,
+        0
+      ),
+      scripts: z
+        .array(z.string())
+        .parse(
+          analyticsCalls().findLast(({ query }) =>
+            query.startsWith("query Workers(")
+          )?.variables.scripts
+        )
+        .toSorted((one, other) => one.localeCompare(other)),
+    }).toStrictEqual({
+      requests: 140,
+      scripts: [core, connect].toSorted((one, other) =>
+        one.localeCompare(other)
+      ),
+    });
+  });
+
+  it("says the resource Cloudflare refuses can't be read, on its own, while every other still reads", async () => {
     const acme = await livePlacedClient(
       cloudflare,
-      await placedRelease("feat(core): monitor a failing dataset")
+      await placedRelease("feat(core): monitor a refused resource")
     );
-    await samplesOf(acme);
+    await samplesOf(acme, hoursBack(3));
     acme.account.analytics.failing.add("databases");
 
     const read = await readMonitoring(acme.clientId, "day");
 
     expect({
       databases: read?.databases,
-      databaseSize: read?.databaseSize.state,
+      databaseSize: read?.databaseSize,
       workers: read?.workers.state,
       objects: read?.objects.state,
+      files: read?.fileStorage.state,
     }).toStrictEqual({
       databases: { state: "unread" },
-      databaseSize: "read",
+      databaseSize: { state: "unread" },
       workers: "read",
       objects: "read",
+      files: "read",
     });
   });
 
@@ -375,7 +476,7 @@ describe("an organization's Monitoring", () => {
       cloudflare,
       await placedRelease("feat(core): monitor without settings")
     );
-    await samplesOf(acme);
+    await samplesOf(acme, hoursBack(3));
     cloudflare.failNext(({ path }) => path.endsWith("/settings"), 400);
 
     const read = await readMonitoring(acme.clientId, "day");
@@ -383,25 +484,28 @@ describe("an organization's Monitoring", () => {
     expect({
       objectUse: read?.objectUse.state,
       objectStorage: read?.objectStorage.state,
-      objects: read?.objects.state,
+      objects: valueOf(read?.objects)?.map(({ worker, kind }) => [
+        worker,
+        kind,
+      ]),
       databases: read?.databases.state,
-      asked: lastQuery().query.includes("durableObjectsPeriodicGroups"),
     }).toStrictEqual({
       objectUse: "unread",
       objectStorage: "unread",
-      objects: "read",
+      objects: [["core", ""]],
       databases: "read",
-      asked: false,
     });
   });
 
-  it("says every dataset can't be read when Cloudflare refuses the query, never a zero", async () => {
+  it("says every resource can't be read when Cloudflare refuses every query, never a zero", async () => {
     const acme = await livePlacedClient(
       cloudflare,
-      await placedRelease("feat(core): monitor a refused query")
+      await placedRelease("feat(core): monitor refused queries")
     );
-    await samplesOf(acme);
-    cloudflare.failNext(({ path }) => path === "/graphql", 400);
+    await samplesOf(acme, hoursBack(3));
+    for (let each = 0; each < 5; each += 1) {
+      cloudflare.failNext(({ path }) => path === "/graphql", 400);
+    }
 
     const read = await readMonitoring(acme.clientId, "day");
 
@@ -409,12 +513,13 @@ describe("an organization's Monitoring", () => {
       [
         read?.workers,
         read?.speed,
+        read?.previous,
         read?.objects,
         read?.objectUse,
         read?.databases,
         read?.fileStorage,
-      ].every((each) => each?.state === "unread")
-    ).toBeTruthy();
+      ].map((each) => each?.state)
+    ).toStrictEqual(Array.from({ length: 7 }, () => "unread"));
   });
 
   it("has nothing to read of an organization whose Workers are deleted, and asks Cloudflare nothing", async () => {

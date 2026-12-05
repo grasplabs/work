@@ -3,8 +3,8 @@
  * Cloudflare, as its Monitoring page shows them (apps/deployer/src/clients/
  * monitoring.ts): Cloudflare's own analytics over a period, bucket by
  * bucket, read from its GraphQL Analytics API, which costs nothing to
- * read. Each dataset is read or not on its own: one Cloudflare can't
- * answer says so as `unread`, and every other still shows. Figures are
+ * read. Each resource's datasets are read or not on their own: what
+ * Cloudflare couldn't answer says so as `unread`, and the rest still shows. Figures are
  * Cloudflare's adaptive-sampling estimates, a few minutes behind.
  */
 
@@ -47,43 +47,51 @@ export interface WorkerRow {
   cpuMs: number;
 }
 
-/** How long one of its Workers' requests took in one bucket: the median and the 99th percentile, in milliseconds. */
+/**
+ * How long one of its Workers' requests took to answer in one bucket,
+ * waits included (wall time): the median and the 99th percentile, in
+ * milliseconds.
+ */
 export interface SpeedRow {
   at: string;
   worker: MonitoredWorker;
-  cpuP50: number;
-  cpuP99: number;
-  /** Wall time: from the request's start until its answer, waits included. */
   wallP50: number;
   wallP99: number;
 }
 
-/** How long one Worker's requests took over the whole period. */
-export type WorkerSpeed = Omit<SpeedRow, "at">;
+/** How long one Worker's requests took over the whole period, and their median CPU time. */
+export interface WorkerSpeed {
+  worker: MonitoredWorker;
+  wallP50: number;
+  wallP99: number;
+  cpuP50: number;
+}
 
 /** Its Workers' totals over the period before, as long as this one. */
 export interface PreviousPeriod {
   requests: number;
   errors: number;
-  cpuMs: number;
   /** Core's median time to answer then, in milliseconds; null when it ran nothing. */
   coreWallP50: number | null;
 }
 
 /**
- * Its Durable Objects of one kind (their class, such as `ChatSession`) in
- * one bucket: the requests they took.
+ * Its Durable Objects of one kind in one bucket: the Worker that binds
+ * them and their class (`ChatSession`), and the requests they took. Two
+ * Workers may each have a class of one name: they are two kinds.
  */
 export interface ObjectRow {
   at: string;
+  worker: MonitoredWorker;
+  /** Their class; empty when its Worker's settings couldn't be read. */
   kind: string;
   requests: number;
-  errors: number;
 }
 
 /** What its Durable Objects of one kind used in one bucket. */
 export interface ObjectUseRow {
   at: string;
+  worker: MonitoredWorker;
   kind: string;
   /** Duration as Cloudflare bills it: GB-seconds of memory held while awake. */
   gbSeconds: number;
@@ -97,6 +105,7 @@ export interface ObjectUseRow {
 /** What its Durable Objects of one kind store, at one bucket: the most seen in it, in bytes. */
 export interface ObjectStorageRow {
   at: string;
+  worker: MonitoredWorker;
   kind: string;
   bytes: number;
 }
@@ -110,9 +119,6 @@ export interface DatabaseRow {
   writeQueries: number;
   rowsRead: number;
   rowsWritten: number;
-  /** How long its query batches took: the median and the 90th percentile, in milliseconds. */
-  p50: number;
-  p90: number;
 }
 
 /** One of its databases' size at one bucket, in bytes. */
@@ -151,8 +157,9 @@ export interface MonitoringRead {
   buckets: string[];
   /** Its Workers' scripts, as Workers for Platforms counts them. */
   scripts: number;
-  /** Its databases, as D1 counts them. */
-  databaseCount: number;
+  /** Its D1 databases and R2 buckets as provisioned, by their names in the release: whether it has any doesn't hang on a read. */
+  databaseNames: string[];
+  storeNames: string[];
   workers: Sampled<WorkerRow[]>;
   speed: Sampled<SpeedRow[]>;
   workerSpeed: Sampled<WorkerSpeed[]>;

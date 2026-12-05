@@ -134,42 +134,68 @@ export const dollarsWhole = (amount: number): string =>
 /** Hours and the like, as whole numbers. */
 export const whole = (value: number): string => wholeNumber.format(value);
 
-const oneDecimal = new Intl.NumberFormat("en", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
+const compactCount = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumSignificantDigits: 3,
 });
 
-const atMostOneDecimal = new Intl.NumberFormat("en", {
-  maximumFractionDigits: 1,
+/**
+ * A count said short, such as tokens or requests: "312K", "17.2M", "1.2B",
+ * or the number itself below a thousand. Rounded before its unit is
+ * chosen, so 999,950 is "1M", never "1,000K".
+ */
+export const shortCount = (count: number): string => compactCount.format(count);
+
+const threeDigits = new Intl.NumberFormat("en", {
+  maximumSignificantDigits: 3,
 });
 
-/** A count said short, such as tokens or requests: "1.2B", "17.2M", "312K", "2.4K", or the number itself. */
-export const shortCount = (count: number): string => {
-  if (count >= 1e9) {
-    return `${atMostOneDecimal.format(count / 1e9)}B`;
-  }
-  if (count >= 1e6) {
-    return `${atMostOneDecimal.format(count / 1e6)}M`;
-  }
-  if (count >= 1e4) {
-    return `${whole(count / 1e3)}K`;
-  }
-  if (count >= 1e3) {
-    return `${atMostOneDecimal.format(count / 1e3)}K`;
-  }
-  return whole(count);
+/**
+ * `value` in the largest of `units` (each its size and name, smallest
+ * first) it reaches, to three figures, rounded before the unit is chosen:
+ * a value that rounds up to the next unit's size is said in that unit.
+ */
+const scaled = (
+  value: number,
+  units: readonly (readonly [number, string])[]
+): string => {
+  const magnitude = Math.abs(value);
+  const index = Math.max(
+    0,
+    units.findLastIndex(([size]) => magnitude >= size)
+  );
+  const [size = 1, name = ""] = units[index] ?? [];
+  const [nextSize, nextName] = units[index + 1] ?? [];
+  const rounded = Number(
+    threeDigits.format(magnitude / size).replaceAll(",", "")
+  );
+  return nextSize !== undefined &&
+    nextName !== undefined &&
+    rounded >= nextSize / size
+    ? `${threeDigits.format(value / nextSize)} ${nextName}`
+    : `${threeDigits.format(value / size)} ${name}`;
 };
 
-/** Time a computer spent, said short: "2.4 h", "13.5 min", "42 s", from milliseconds. */
-export const computeTime = (ms: number): string => {
-  if (ms >= 3_600_000) {
-    return `${oneDecimal.format(ms / 3_600_000)} h`;
-  }
-  if (ms >= 60_000) {
-    return `${oneDecimal.format(ms / 60_000)} min`;
-  }
-  return `${whole(ms / 1000)} s`;
-};
+/** A size in decimal units, as Cloudflare bills them: "820 bytes", "912 KB", "3.4 GB". */
+export const byteSize = (bytes: number): string =>
+  bytes === 1
+    ? "1 byte"
+    : scaled(bytes, [
+        [1, "bytes"],
+        [1e3, "KB"],
+        [1e6, "MB"],
+        [1e9, "GB"],
+        [1e12, "TB"],
+      ]);
+
+/** How long something took, from milliseconds: "0.4 ms", "35 ms", "1.2 s", "13.5 min", "2.4 h". */
+export const duration = (ms: number): string =>
+  scaled(ms, [
+    [1, "ms"],
+    [1000, "s"],
+    [60_000, "min"],
+    [3_600_000, "h"],
+  ]);
 
 const wholePercent = new Intl.NumberFormat("en", {
   style: "percent",
@@ -189,31 +215,6 @@ export const formatList = (items: string[]): string =>
 /** One for one, many for the rest: `${count} ${plural(count, "thing", "things")}`. */
 export const plural = (count: number, one: string, other: string): string =>
   count === 1 ? one : other;
-
-/** A size, said short in decimal units, as Cloudflare bills them: "3.4 MB", "1.2 GB", "820 bytes". */
-export const byteSize = (bytes: number): string => {
-  const units = [
-    [1e12, "TB"],
-    [1e9, "GB"],
-    [1e6, "MB"],
-    [1e3, "KB"],
-  ] as const;
-  const unit = units.find(([size]) => bytes >= size);
-  return unit === undefined
-    ? `${whole(bytes)} ${plural(bytes, "byte", "bytes")}`
-    : `${atMostOneDecimal.format(bytes / unit[0])} ${unit[1]}`;
-};
-
-/** How long something took, from milliseconds: "0.4 ms", "35 ms", "1.2 s". */
-export const duration = (ms: number): string => {
-  if (ms === 0) {
-    return "0 ms";
-  }
-  if (ms >= 1000) {
-    return `${oneDecimal.format(ms / 1000)} s`;
-  }
-  return ms < 10 ? `${oneDecimal.format(ms)} ms` : `${whole(ms)} ms`;
-};
 
 /** The steps of an onboarding. */
 export const stageWords: Record<Stage, string> = {

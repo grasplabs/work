@@ -8,12 +8,14 @@
  * the hour or the day its `at` asks, with the dimensions the alias groups
  * by. A quantile or a maximum is the largest of the samples in a group.
  *
- * Refused with errors alone, as the API refuses a query: a span longer
- * than 30 days or without an end, and an empty list of ids (which the
- * deployer never sends: what the API makes of one isn't known). A dataset
- * a test fails comes back with no groups beside the others, with an error
- * whose path names it: data alongside errors, as the API answers a
- * dataset it can't read.
+ * Refused whole, as the API refuses a query: a span longer than 30 days
+ * or without an end with HTTP 400, and an empty list of ids (which the
+ * deployer never sends: what the API makes of one isn't known) likewise.
+ * A dataset a test fails refuses its whole query too, with no data and an
+ * error whose path names it, as the API answers a query one of whose
+ * datasets it can't serve. An R2 bucket in a jurisdiction is named with it
+ * in front (`eu_<name>`): samples a test adds are named so, and only a
+ * query that asks by that name finds them.
  */
 import { z } from "zod";
 
@@ -56,15 +58,13 @@ export const emptyAnalytics = (): AnalyticsState => ({
 
 const variablesSchema = z.object({
   account: z.string(),
-  namespace: z.string(),
-  scripts: z.array(z.string()),
+  namespace: z.string().optional(),
+  scripts: z.array(z.string()).optional(),
   objectNamespaces: z.array(z.string()).optional(),
   databases: z.array(z.string()).optional(),
   stores: z.array(z.string()).optional(),
   since: z.iso.datetime(),
   until: z.iso.datetime().optional(),
-  previousSince: z.iso.datetime(),
-  previousUntil: z.iso.datetime().optional(),
 });
 type Variables = z.infer<typeof variablesSchema>;
 
@@ -80,8 +80,6 @@ type Combine = "sum" | "max";
 interface Alias {
   samples: (state: AnalyticsState) => Sample[];
   keep: (sample: Sample, variables: Variables) => boolean;
-  /** The span it asks: the period, or the one before. */
-  previous?: boolean;
   /** Whether its groups are by bucket. */
   bucketed: boolean;
   /** The dimensions it groups by, besides its bucket. */
@@ -92,14 +90,7 @@ interface Alias {
 
 const workerFilter = (sample: Sample, variables: Variables) =>
   sample.of.namespace === variables.namespace &&
-  variables.scripts.includes(sample.of.scriptName ?? "");
-
-const speed = {
-  quantiles: {
-    fields: ["cpuTimeP50", "cpuTimeP99", "wallTimeP50", "wallTimeP99"],
-    combine: "max" as const,
-  },
-};
+  variables.scripts?.includes(sample.of.scriptName ?? "") === true;
 
 const aliases: Record<string, Alias> = {
   workers: {
@@ -119,33 +110,39 @@ const aliases: Record<string, Alias> = {
     keep: workerFilter,
     bucketed: true,
     dimensions: ["scriptName"],
-    blocks: speed,
+    blocks: {
+      quantiles: { fields: ["wallTimeP50", "wallTimeP99"], combine: "max" },
+    },
   },
   workerSpeed: {
     samples: (state) => state.workers,
     keep: workerFilter,
     bucketed: false,
     dimensions: ["scriptName"],
-    blocks: speed,
+    blocks: {
+      quantiles: {
+        fields: ["wallTimeP50", "wallTimeP99", "cpuTimeP50"],
+        combine: "max",
+      },
+    },
   },
   previous: {
     samples: (state) => state.workers,
     keep: workerFilter,
-    previous: true,
     bucketed: false,
     dimensions: ["scriptName"],
     blocks: {
-      sum: { fields: ["requests", "errors", "cpuTimeUs"], combine: "sum" },
+      sum: { fields: ["requests", "errors"], combine: "sum" },
       quantiles: { fields: ["wallTimeP50"], combine: "max" },
     },
   },
   objects: {
     samples: (state) => state.objects,
     keep: (sample, variables) =>
-      variables.scripts.includes(sample.of.scriptName ?? ""),
+      variables.scripts?.includes(sample.of.scriptName ?? "") === true,
     bucketed: true,
-    dimensions: ["namespaceId"],
-    blocks: { sum: { fields: ["requests", "errors"], combine: "sum" } },
+    dimensions: ["scriptName", "namespaceId"],
+    blocks: { sum: { fields: ["requests"], combine: "sum" } },
   },
   objectUse: {
     samples: (state) => state.objectUse,
@@ -181,10 +178,6 @@ const aliases: Record<string, Alias> = {
         fields: ["readQueries", "writeQueries", "rowsRead", "rowsWritten"],
         combine: "sum",
       },
-      quantiles: {
-        fields: ["queryBatchTimeMsP50", "queryBatchTimeMsP90"],
-        combine: "max",
-      },
     },
   },
   databaseSize: {
@@ -218,8 +211,19 @@ const aliases: Record<string, Alias> = {
   },
 };
 
-const refused = (message: string): Response =>
-  Response.json({ data: null, errors: [{ message }] });
+/** A query refused whole: no data, its errors, with `status`. */
+const refused = (
+  message: string,
+  status = 200,
+  path?: readonly (string | number)[]
+): Response =>
+  Response.json(
+    {
+      data: null,
+      errors: [{ message, ...(path === undefined ? {} : { path }) }],
+    },
+    { status }
+  );
 
 /** Whether `since` to `until` is a span a dataset answers: both ends, at most 30 days. */
 const answerable = (since: string, until: string | undefined) =>
@@ -232,10 +236,7 @@ const groupsOf = (
   variables: Variables,
   byHour: boolean
 ) => {
-  const [from, to] =
-    alias.previous === true
-      ? [variables.previousSince, variables.previousUntil ?? ""]
-      : [variables.since, variables.until ?? ""];
+  const [from, to] = [variables.since, variables.until ?? ""];
   const grouped = new Map<string, Record<string, unknown>>();
   for (const sample of alias.samples(state)) {
     const at = Date.parse(sample.at);
@@ -293,11 +294,8 @@ export const answerAnalytics = (
   if (account === undefined) {
     return refused("not authorized for that account");
   }
-  if (
-    !answerable(variables.since, variables.until) ||
-    !answerable(variables.previousSince, variables.previousUntil)
-  ) {
-    return refused("query time range is too large");
+  if (!answerable(variables.since, variables.until)) {
+    return refused("query time range is too large", 400);
   }
   const lists = [
     variables.scripts,
@@ -306,15 +304,22 @@ export const answerAnalytics = (
     variables.stores,
   ];
   if (lists.some((list) => list?.length === 0)) {
-    return refused("an empty list of ids");
+    return refused("an empty list of ids", 400);
   }
   const byHour = query.includes("at: datetimeHour");
   const named = Object.entries(aliases).filter(([alias]) =>
     new RegExp(`\\b${alias}: `, "u").test(query)
   );
-  const failing = named
-    .map(([alias]) => alias)
-    .filter((alias) => account.analytics.failing.has(alias));
+  // One dataset it can't serve refuses the whole query.
+  const failing = named.find(([alias]) => account.analytics.failing.has(alias));
+  if (failing !== undefined) {
+    return refused(`query time range is too large for ${failing[0]}`, 200, [
+      "viewer",
+      "accounts",
+      0,
+      failing[0],
+    ]);
+  }
   return Response.json({
     data: {
       viewer: {
@@ -322,20 +327,12 @@ export const answerAnalytics = (
           Object.fromEntries(
             named.map(([name, alias]) => [
               name,
-              failing.includes(name)
-                ? []
-                : groupsOf(alias, account.analytics, variables, byHour),
+              groupsOf(alias, account.analytics, variables, byHour),
             ])
           ),
         ],
       },
     },
-    errors:
-      failing.length === 0
-        ? null
-        : failing.map((alias) => ({
-            message: `query time range is too large for ${alias}`,
-            path: ["viewer", "accounts", 0, alias],
-          })),
+    errors: null,
   });
 };

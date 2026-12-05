@@ -9,6 +9,7 @@ import {
   openAdmin,
   sectionReads,
 } from "../../test/app.tsx";
+import { timeTicks } from "./monitoring.tsx";
 
 // An organization's Monitoring as the browser shows it, from what the
 // Worker answers (apps/deployer/test/monitoring.test.ts: what it reads of
@@ -21,12 +22,13 @@ const hours = ["2026-12-05T10:00:00Z", "2026-12-05T11:00:00Z"];
 /** A week of Acme's, two hours with use in them, every dataset read: `more` sets what a test needs. */
 const readOf = (more: Partial<MonitoringRead> = {}): MonitoringRead => ({
   period: "week",
-  since: "2026-11-28T12:01:00.000Z",
+  since: "2026-11-28T12:00:00.000Z",
   until: "2026-12-05T11:59:59.000Z",
   bucket: "hour",
   buckets: hours,
   scripts: 2,
-  databaseCount: 1,
+  databaseNames: ["grasp-os-core"],
+  storeNames: ["grasp-os-files"],
   workers: {
     state: "read",
     value: [
@@ -62,45 +64,30 @@ const readOf = (more: Partial<MonitoringRead> = {}): MonitoringRead => ({
   speed: {
     state: "read",
     value: hours.flatMap((at) => [
-      {
-        at,
-        worker: "core" as const,
-        cpuP50: 7,
-        cpuP99: 200,
-        wallP50: 60,
-        wallP99: 1900,
-      },
-      {
-        at,
-        worker: "connect" as const,
-        cpuP50: 7,
-        cpuP99: 200,
-        wallP50: 400,
-        wallP99: 11_700,
-      },
+      { at, worker: "core" as const, wallP50: 60, wallP99: 1900 },
+      { at, worker: "connect" as const, wallP50: 400, wallP99: 11_700 },
     ]),
   },
   workerSpeed: {
     state: "read",
     value: [
-      { worker: "core", cpuP50: 7, cpuP99: 200, wallP50: 64, wallP99: 1900 },
-      {
-        worker: "connect",
-        cpuP50: 7,
-        cpuP99: 200,
-        wallP50: 400,
-        wallP99: 11_700,
-      },
+      { worker: "core", cpuP50: 7, wallP50: 64, wallP99: 1900 },
+      { worker: "connect", cpuP50: 7, wallP50: 400, wallP99: 11_700 },
     ],
   },
   previous: {
     state: "read",
-    value: { requests: 100_000, errors: 100, cpuMs: 0, coreWallP50: 60 },
+    value: { requests: 100_000, errors: 100, coreWallP50: 60 },
   },
   objects: {
     state: "read",
     value: [
-      { at: hours[0] ?? "", kind: "ChatSession", requests: 400_000, errors: 0 },
+      {
+        at: hours[0] ?? "",
+        worker: "core",
+        kind: "ChatSession",
+        requests: 400_000,
+      },
     ],
   },
   objectUse: {
@@ -108,17 +95,44 @@ const readOf = (more: Partial<MonitoringRead> = {}): MonitoringRead => ({
     value: [
       {
         at: hours[0] ?? "",
+        worker: "core",
         kind: "ChatSession",
         gbSeconds: 20_000,
         activeMs: 3_600_000,
         rowsRead: 100_000_000,
         rowsWritten: 2_000_000,
       },
+      // A class of one name on both Workers: two kinds, named apart.
+      {
+        at: hours[0] ?? "",
+        worker: "core",
+        kind: "Clock",
+        gbSeconds: 100,
+        activeMs: 600_000,
+        rowsRead: 0,
+        rowsWritten: 0,
+      },
+      {
+        at: hours[0] ?? "",
+        worker: "connect",
+        kind: "Clock",
+        gbSeconds: 50,
+        activeMs: 300_000,
+        rowsRead: 0,
+        rowsWritten: 0,
+      },
     ],
   },
   objectStorage: {
     state: "read",
-    value: [{ at: hours[1] ?? "", kind: "ChatSession", bytes: 1_400_000_000 }],
+    value: [
+      {
+        at: hours[1] ?? "",
+        worker: "core",
+        kind: "ChatSession",
+        bytes: 1_400_000_000,
+      },
+    ],
   },
   databases: { state: "unread" },
   databaseSize: {
@@ -200,7 +214,7 @@ describe("an organization's Monitoring", () => {
       // Never a zero for rows not read.
       rows: databases.includes("Not read"),
       partial: cost.includes(
-        "Not included, as Cloudflare couldn’t give it now: Databases: rows read; Databases: rows written."
+        "Not included, as Cloudflare couldn’t give it now: Databases: Rows read; Databases: Rows written."
       ),
       stores: partOf(container, "Chats, Brain and other stores").includes(
         "1.4 GB"
@@ -213,6 +227,37 @@ describe("an organization's Monitoring", () => {
       partial: true,
       stores: true,
       files: true,
+    });
+  });
+
+  it("names a kind of store on both Workers apart, and says what it has from what is provisioned, never from a quiet read", async () => {
+    const { container } = await openMonitoring(
+      readOf({
+        storeNames: [],
+        databases: { state: "read", value: [] },
+        databaseSize: { state: "read", value: [] },
+        fileStorage: { state: "read", value: [] },
+      })
+    );
+
+    const stores = partOf(container, "Chats, Brain and other stores");
+    const databases = partOf(container, "Databases");
+    expect({
+      clocks: ["Clock (core)", "Clock (connect)"].every((name) =>
+        stores.includes(name)
+      ),
+      chats:
+        stores.includes("Chat session") && !stores.includes("Chat session ("),
+      // A database it has, quiet this week: listed, its size not read.
+      database: databases.includes("Core") && databases.includes("Not read"),
+      noDatabase: databases.includes("It has no database."),
+      noBucket: partOf(container, "Files").includes("It has no bucket."),
+    }).toStrictEqual({
+      clocks: true,
+      chats: true,
+      database: true,
+      noDatabase: false,
+      noBucket: true,
     });
   });
 
@@ -236,6 +281,55 @@ describe("an organization's Monitoring", () => {
     }).toStrictEqual({
       asked: [{ clientId: "acme", period: "month" }],
       none: true,
+    });
+  });
+});
+
+const hourMs = 60 * 60 * 1000;
+/** `count` buckets of `stepMs` from `start`, as the read names them. */
+const bucketsFrom = (start: string, count: number, stepMs: number) =>
+  Array.from({ length: count }, (_, index) =>
+    new Date(Date.parse(start) + index * stepMs).toISOString()
+  );
+/** What each named point along the bottom says. */
+const named = (read: Parameters<typeof timeTicks>[0]) => {
+  const { ticks, format } = timeTicks(read);
+  return ticks.map(format);
+};
+
+describe("the time along the bottom of Monitoring's charts", () => {
+  it("names each day at midnight over 7 days, each round third hour over 24, and each Monday over 30, in UTC", () => {
+    const week = named({
+      period: "week",
+      bucket: "hour",
+      buckets: bucketsFrom("2026-11-28T15:00:00Z", 7 * 24, hourMs),
+    });
+    const day = named({
+      period: "day",
+      bucket: "hour",
+      buckets: bucketsFrom("2026-12-04T15:00:00Z", 24, hourMs),
+    });
+    const month = named({
+      period: "month",
+      bucket: "day",
+      buckets: bucketsFrom("2026-11-05T00:00:00Z", 30, 24 * hourMs).map((at) =>
+        at.slice(0, 10)
+      ),
+    });
+
+    expect({ week, day, month }).toStrictEqual({
+      week: ["Sun 29", "Mon 30", "Tue 1", "Wed 2", "Thu 3", "Fri 4", "Sat 5"],
+      day: [
+        "15:00",
+        "18:00",
+        "21:00",
+        "00:00",
+        "03:00",
+        "06:00",
+        "09:00",
+        "12:00",
+      ],
+      month: ["Mon 9", "Mon 16", "Mon 23", "Mon 30"],
     });
   });
 });

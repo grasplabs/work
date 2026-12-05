@@ -14,13 +14,14 @@ const readOf = (more: Partial<MonitoringRead> = {}): MonitoringRead => ({
   bucket: "hour",
   buckets: [],
   scripts: 0,
-  databaseCount: 0,
+  databaseNames: [],
+  storeNames: [],
   workers: { state: "read", value: [] },
   speed: { state: "read", value: [] },
   workerSpeed: { state: "read", value: [] },
   previous: {
     state: "read",
-    value: { requests: 0, errors: 0, cpuMs: 0, coreWallP50: null },
+    value: { requests: 0, errors: 0, coreWallP50: null },
   },
   objects: { state: "read", value: [] },
   objectUse: { state: "read", value: [] },
@@ -89,13 +90,16 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
     const read = readOf({
       objects: {
         state: "read",
-        value: [{ at, kind: "ChatSession", requests: 4_000_000, errors: 0 }],
+        value: [
+          { at, worker: "core", kind: "ChatSession", requests: 4_000_000 },
+        ],
       },
       objectUse: {
         state: "read",
         value: [
           {
             at,
+            worker: "core",
             kind: "ChatSession",
             gbSeconds: 800_000,
             activeMs: 0,
@@ -107,15 +111,22 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
       objectStorage: {
         state: "read",
         value: [
-          { at, kind: "ChatSession", bytes: 1_000_000_000 },
-          { at: later, kind: "ChatSession", bytes: 3_000_000_000 },
-          { at: later, kind: "BrainStore", bytes: 3_000_000_000 },
+          { at, worker: "core", kind: "ChatSession", bytes: 1_000_000_000 },
+          {
+            at: later,
+            worker: "core",
+            kind: "ChatSession",
+            bytes: 2_000_000_000,
+          },
+          // A class of one name on both Workers: two kinds, both held.
+          { at: later, worker: "core", kind: "Clock", bytes: 3_000_000_000 },
+          { at: later, worker: "connect", kind: "Clock", bytes: 1_000_000_000 },
         ],
       },
     });
 
     // 4 million × $0.15; 0.8 million GB-s × $12.50; 2,000 million rows ×
-    // $0.001; 3 million × $1.00; 6 GB at the end × $0.20 × 7/30.
+    // $0.001; 3 million × $1.00; 6 GB at the end (2 + 3 + 1) × $0.20 × 7/30.
     expect(partsOf(read, "objects")).toStrictEqual({
       Requests: 0.6,
       "Time awake": 10,
@@ -127,7 +138,7 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
 
   it("prices its databases' rows, size and count", () => {
     const read = readOf({
-      databaseCount: 2,
+      databaseNames: ["grasp-os-connect", "grasp-os-core"],
       databases: {
         state: "read",
         value: [
@@ -138,8 +149,6 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
             writeQueries: 0,
             rowsRead: 500_000_000,
             rowsWritten: 2_000_000,
-            p50: 1,
-            p90: 2,
           },
         ],
       },
@@ -212,7 +221,7 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
   it("leaves out what couldn't be read, and says the total is partial", () => {
     const read = readOf({
       scripts: 2,
-      databaseCount: 1,
+      databaseNames: ["grasp-os-core"],
       workers: { state: "unread" },
       fileStorage: { state: "unread" },
     });

@@ -1080,6 +1080,8 @@
   --damsko-chart-muted: var(--damsko-muted-foreground);
   /* A comparison drawn as a bar: last year's beside this year's. */
   --damsko-chart-muted-bg: color-mix(in oklch, var(--damsko-muted-foreground) 32%, transparent);
+  /* A second series beside the value, its peer (another service, another region): told from the value by hue, violet, which stays apart from the mint for colour-blind readers and from the status colours, and holds 3:1 against the ground. */
+  --damsko-chart-peer: light-dark(oklch(0.52 0.15 300), oklch(0.76 0.12 300));
   /* A ring's second part: the light turned deep (pine). The first is the value colour. Each tone steps evenly towards the ground and holds 3:1 against it. */
   --damsko-chart-2: light-dark(oklch(0.43 0.078 175), oklch(0.74 0.09 175));
   /* A ring's third part, 3:1 or more against the page. */

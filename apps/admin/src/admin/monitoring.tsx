@@ -27,7 +27,6 @@ import type {
   MonitoredWorker,
   MonitoringPeriod,
   MonitoringRead,
-  Sampled,
   SpeedRow,
 } from "@grasp-os/shared/deployer/monitoring";
 import {
@@ -43,16 +42,7 @@ import {
   ChartXAxis,
   ChartYAxis,
 } from "@grasp-os/ui/components/chart";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-} from "@grasp-os/ui/components/empty";
 import { Progress } from "@grasp-os/ui/components/progress";
-import {
-  Section as Part,
-  SectionHeader,
-} from "@grasp-os/ui/components/section-header";
 import { Stat, StatGroup } from "@grasp-os/ui/components/stat";
 import {
   Table,
@@ -73,13 +63,17 @@ import type { ReactNode } from "react";
 
 import {
   costOf,
+  kindKey,
+  lastOf,
   operationClass,
+  rowsOf,
+  sum,
   usageCostByBucket,
 } from "./cloudflare-prices.ts";
 import type { CostEstimate, Resource } from "./cloudflare-prices.ts";
+import { EmptyPart, PagePart } from "./page-part.tsx";
 import {
   byteSize,
-  computeTime,
   dollars,
   duration,
   formatPercent,
@@ -181,47 +175,101 @@ const kindWords = (kind: string): string => {
   return `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
 };
 
+/**
+ * Each kind's name in `rows`, by its key: its class in words, with its
+ * Worker where a class of that name is on both ("Clock (core)").
+ */
+const kindNames = (
+  rows: readonly { worker: MonitoredWorker; kind: string }[]
+): Map<string, string> => {
+  const workersOf = Map.groupBy(rows, ({ kind }) => kind);
+  return new Map(
+    rows.map((row) => [
+      kindKey(row),
+      new Set((workersOf.get(row.kind) ?? []).map(({ worker }) => worker))
+        .size > 1
+        ? `${kindWords(row.kind)} (${row.worker})`
+        : kindWords(row.kind),
+    ])
+  );
+};
+
 /** A database's or a bucket's name in the release, in words: `grasp-os-audit-archive` as "Audit archive". */
 const storeWords = (name: string): string => {
   const words = name.replace(/^grasp-os-/u, "").replaceAll("-", " ");
   return `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
 };
 
-const hourOnly = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
-const dayAndHour = new Intl.DateTimeFormat("en-GB", {
+const timeFormat = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options });
+const dayOfWeek = timeFormat({ weekday: "short", day: "numeric" });
+const dayOfMonth = timeFormat({
   weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "UTC",
-});
-const dayOnly = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
-  timeZone: "UTC",
 });
+const hourOfDay = timeFormat({ hour: "2-digit", minute: "2-digit" });
 
-/** A bucket's start as its chart says it, in UTC: "13:00", "Fri 13:00", "5 Dec". */
-const bucketLabel = (read: MonitoringRead, at: string): string => {
-  if (read.bucket === "day") {
-    return dayOnly.format(new Date(`${at}T00:00:00Z`));
-  }
-  return (read.period === "day" ? hourOnly : dayAndHour).format(new Date(at));
+/** A bucket's start, as a date. */
+const dateOf = (read: Pick<MonitoringRead, "bucket">, at: string): Date =>
+  new Date(read.bucket === "day" ? `${at}T00:00:00Z` : at);
+
+/**
+ * A bucket's start as its chart's tooltip and table say it, in UTC:
+ * "Fri 5, 13:00" by the hour, "Fri 5 Dec" by the day. The same along the
+ * bottom, where only its day ("Fri 5") or its hour ("13:00") is written.
+ */
+const bucketLabel = (
+  read: Pick<MonitoringRead, "bucket">,
+  at: string
+): string => {
+  const date = dateOf(read, at);
+  return read.bucket === "day"
+    ? dayOfMonth.format(date)
+    : `${dayOfWeek.format(date)}, ${hourOfDay.format(date)}`;
+};
+
+/**
+ * Where the time along the bottom is named, one rule for every chart: a
+ * day's start for 7 and 30 days (every day, or every Monday over 30), a
+ * round hour for 24 hours (every third), each said as the day or the hour.
+ */
+export const timeTicks = (
+  read: Pick<MonitoringRead, "period" | "bucket" | "buckets">
+) => {
+  const ticks = read.buckets.filter((at) => {
+    const date = dateOf(read, at);
+    if (read.period === "day") {
+      return date.getUTCHours() % 3 === 0;
+    }
+    if (read.period === "week") {
+      return date.getUTCHours() === 0;
+    }
+    return date.getUTCDay() === 1;
+  });
+  return {
+    ticks: ticks.map((at) => bucketLabel(read, at)),
+    format: (value: string | number) => {
+      const label = String(value);
+      if (read.period === "day") {
+        return label.split(", ")[1] ?? label;
+      }
+      return read.bucket === "day"
+        ? label.split(" ").slice(0, 2).join(" ")
+        : (label.split(", ")[0] ?? label);
+    },
+  };
+};
+
+/** The time along the bottom of a chart over the period. */
+const TimeAxis = ({ read }: { read: MonitoringRead }) => {
+  const { ticks, format } = timeTicks(read);
+  return <ChartXAxis ticks={ticks} valueFormatter={format} />;
 };
 
 /** The bucket a chart's table names its rows by. */
 const bucketHead = (read: MonitoringRead) =>
-  read.bucket === "hour" ? "Hour (UTC)" : "Day";
-
-/** The rows of a dataset read, or null. */
-const rowsOf = <Row,>(sampled: Sampled<Row[]>): Row[] | null =>
-  sampled.state === "read" ? sampled.value : null;
-
-const sum = <Row,>(rows: readonly Row[], field: (row: Row) => number) =>
-  rows.reduce((total, row) => total + field(row), 0);
+  read.bucket === "hour" ? "Hour (UTC)" : "Day (UTC)";
 
 /**
  * One row a bucket, every bucket of the period in order, each series
@@ -245,20 +293,6 @@ const seriesOf = <Row extends { at: string }>(
   });
 };
 
-/** What each thing (`of`) holds at the end, from rows of what each held bucket by bucket. */
-const lastOf = <Row extends { at: string }>(
-  rows: readonly Row[],
-  of: (row: Row) => string
-): Row[] => {
-  const last = new Map<string, Row>();
-  for (const row of rows.toSorted((one, other) =>
-    one.at.localeCompare(other.at)
-  )) {
-    last.set(of(row), row);
-  }
-  return [...last.values()];
-};
-
 /** A count up a chart's side, as everywhere on the page: "1.2K", "40M". */
 const axisCount = (value: string | number): string => shortCount(Number(value));
 
@@ -268,20 +302,11 @@ const share = (value: number): string =>
     ? `${(value * 100).toFixed(1)}%`
     : formatPercent(value);
 
-/** A quiet line in a part: nothing there, or nothing read. */
-const Quiet = ({ children }: { children: ReactNode }) => (
-  <Empty align="start" size="sm">
-    <EmptyHeader>
-      <EmptyDescription>{children}</EmptyDescription>
-    </EmptyHeader>
-  </Empty>
-);
-
 /** A part that couldn't be read now, in a line. */
 const Unread = () => (
-  <Quiet>
+  <EmptyPart>
     Cloudflare couldn’t give these figures now. Reload to try again.
-  </Quiet>
+  </EmptyPart>
 );
 
 /** A part's estimate beside its title: its sum, said as an estimate; nothing while none of it was read. */
@@ -303,7 +328,7 @@ const PartCost = ({
   );
 };
 
-/** One titled part of the page: its title, one short line, and what it holds. */
+/** One titled part of the page, as the admin's pages set one: its title, one short line, and what it holds. */
 const Section = ({
   id,
   title,
@@ -317,17 +342,9 @@ const Section = ({
   actions?: ReactNode;
   children: ReactNode;
 }) => (
-  <Part aria-labelledby={id}>
-    <SectionHeader
-      actions={actions}
-      description={description}
-      id={id}
-      size="sm"
-      title={title}
-      variant="group"
-    />
+  <PagePart action={actions} description={description} id={id} title={title}>
     <div {...stylex.props(styles.part)}>{children}</div>
-  </Part>
+  </PagePart>
 );
 
 /** A small table of figures: a head over each column, a row a thing, numbers at the end. */
@@ -540,19 +557,21 @@ const SpeedFigure = ({ read }: { read: MonitoringRead }) => {
   }
   const before =
     read.previous.state === "read" ? read.previous.value.coreWallP50 : null;
-  const core = (rowsOf(read.speed) ?? []).filter(
-    ({ worker }) => worker === "core"
-  );
+  const speed = rowsOf(read.speed);
+  const core = (speed ?? []).filter(({ worker }) => worker === "core");
   return (
     <Stat
       chart={
-        <Sparkline
-          label={`Core’s median time to answer over ${periodWords[read.period].last}`}
-          summary={`Median ${duration(median)}`}
-          values={read.buckets.map(
-            (at) => core.find((row) => row.at === at)?.wallP50 ?? 0
-          )}
-        />
+        // Its hours where core ran something: an hour it didn't is no time at all, not a fast one.
+        speed === null ? undefined : (
+          <Sparkline
+            label={`Core’s median time to answer over ${periodWords[read.period].last}`}
+            summary={`Median ${duration(median)}`}
+            values={core
+              .toSorted((one, other) => one.at.localeCompare(other.at))
+              .map((row) => row.wallP50)}
+          />
+        )
       }
       change={
         before === null
@@ -605,12 +624,12 @@ const Costs = ({ estimate }: { estimate: CostEstimate }) => {
   const missing = estimate.resources.flatMap(({ resource, parts }) =>
     parts
       .filter(({ dollars: each }) => each === null)
-      .map(({ label }) => `${resourceWords[resource]}: ${label.toLowerCase()}`)
+      .map(({ label }) => `${resourceWords[resource]}: ${label}`)
   );
   const total = estimate.total === 0 ? 1 : estimate.total;
   return (
     <Section
-      description="Its use at Cloudflare’s list prices, before the account’s monthly allowances: more than the bill, never less."
+      description="Cloudflare’s list prices for its Workers, stores, databases and files, before the account’s monthly allowances. Logs, traces and connector isolates are not included."
       id="cost"
       title="What it costs"
     >
@@ -685,7 +704,7 @@ const Requests = ({
     >
       {rows === null ? <Unread /> : null}
       {rows !== null && total === 0 ? (
-        <Quiet>{`No requests in ${periodWords[read.period].last}.`}</Quiet>
+        <EmptyPart>{`No requests in ${periodWords[read.period].last}.`}</EmptyPart>
       ) : null}
       {rows !== null && total > 0 ? (
         <>
@@ -701,14 +720,14 @@ const Requests = ({
               xLabel={bucketHead(read)}
             >
               <ChartGrid />
-              <ChartXAxis />
+              <TimeAxis read={read} />
               <ChartYAxis valueFormatter={axisCount} width={44} />
               <Volume dataKey="requests" read={read} />
               <ChartTooltip valueFormatter={whole} />
             </ChartContainer>
             <ChartTitle>Share that failed</ChartTitle>
             {worst.failed === 0 ? (
-              <Quiet>{`None failed in ${periodWords[read.period].last}.`}</Quiet>
+              <EmptyPart>{`None failed in ${periodWords[read.period].last}.`}</EmptyPart>
             ) : (
               <ChartContainer
                 aria-label="Share of requests that failed"
@@ -724,7 +743,7 @@ const Requests = ({
                 xLabel={bucketHead(read)}
               >
                 <ChartGrid />
-                <ChartXAxis />
+                <TimeAxis read={read} />
                 <ChartYAxis
                   valueFormatter={(value) => share(Number(value))}
                   width={44}
@@ -737,11 +756,9 @@ const Requests = ({
             )}
           </div>
           <div {...stylex.props(styles.pair)}>
-            <div {...stylex.props(styles.block)}>
-              <ChartTitle>Why requests failed</ChartTitle>
-              {byStatus.length === 0 ? (
-                <Quiet>None failed.</Quiet>
-              ) : (
+            {byStatus.length === 0 ? null : (
+              <div {...stylex.props(styles.block)}>
+                <ChartTitle>Why requests failed</ChartTitle>
                 <ChartBarList
                   aria-label="Failed requests by why"
                   config={{ requests: { label: "Requests" } }}
@@ -750,8 +767,8 @@ const Requests = ({
                   summary={`${byStatus.toSorted((one, other) => other.requests - one.requests)[0]?.status ?? ""} is the most common.`}
                   valueFormatter={shortCount}
                 />
-              )}
-            </div>
+              </div>
+            )}
             <div {...stylex.props(styles.block)}>
               <ChartTitle>By Worker</ChartTitle>
               <Figures
@@ -829,13 +846,13 @@ const SpeedChart = ({
         xLabel={bucketHead(read)}
       >
         <ChartGrid />
-        <ChartXAxis />
+        <TimeAxis read={read} />
         <ChartYAxis
           valueFormatter={(value) => duration(Number(value))}
           width={56}
         />
         <ChartLine dataKey="core" />
-        <ChartLine dataKey="connect" variant="muted" />
+        <ChartLine dataKey="connect" variant="peer" />
         <ChartTooltip valueFormatter={duration} />
         {/* Named at each line's end: the legend's swatch can't show the quieter dashed line. */}
         <ChartLabels />
@@ -855,7 +872,7 @@ const Speed = ({ read }: { read: MonitoringRead }) => {
     >
       {rows === null ? <Unread /> : null}
       {rows !== null && rows.length === 0 ? (
-        <Quiet>{`No requests to time in ${periodWords[read.period].last}.`}</Quiet>
+        <EmptyPart>{`No requests to time in ${periodWords[read.period].last}.`}</EmptyPart>
       ) : null}
       {rows !== null && rows.length > 0 ? (
         <div {...stylex.props(styles.pair)}>
@@ -873,6 +890,7 @@ const Speed = ({ read }: { read: MonitoringRead }) => {
           />
         </div>
       ) : null}
+      {read.workerSpeed.state === "unread" && rows !== null ? <Unread /> : null}
       {workers.length === 0 ? null : (
         <Figures
           heads={["Worker", "Median", "Slowest 1%", "CPU, median"]}
@@ -901,6 +919,47 @@ const Speed = ({ read }: { read: MonitoringRead }) => {
 
 // ---- Stores (Durable Objects) ------------------------------------------------
 
+/** Its stores' figures: requests, time awake, rows and what they hold now. */
+const StoreFigures = ({ read }: { read: MonitoringRead }) => {
+  const requests = rowsOf(read.objects);
+  const use = rowsOf(read.objectUse);
+  const storage = rowsOf(read.objectStorage);
+  const total = requests === null ? 0 : sum(requests, (row) => row.requests);
+  const storedNow =
+    storage === null ? null : sum(lastOf(storage, kindKey), (row) => row.bytes);
+  return (
+    <StatGroup aria-label="Its stores, in short" columns={4}>
+      {requests === null ? (
+        notRead("Requests")
+      ) : (
+        <Stat label="Requests" value={shortCount(total)} />
+      )}
+      {use === null ? (
+        notRead("Time awake")
+      ) : (
+        <Stat
+          label="Time awake"
+          value={duration(sum(use, (row) => row.activeMs))}
+        />
+      )}
+      {use === null ? (
+        notRead("Rows read")
+      ) : (
+        <Stat
+          change={`${shortCount(sum(use, (row) => row.rowsWritten))} written`}
+          label="Rows read"
+          value={shortCount(sum(use, (row) => row.rowsRead))}
+        />
+      )}
+      {storedNow === null ? (
+        notRead("Stored now")
+      ) : (
+        <Stat label="Stored now" value={byteSize(storedNow)} />
+      )}
+    </StatGroup>
+  );
+};
+
 const Stores = ({
   read,
   estimate,
@@ -910,21 +969,12 @@ const Stores = ({
 }) => {
   const requests = rowsOf(read.objects);
   const use = rowsOf(read.objectUse);
-  const storage = rowsOf(read.objectStorage);
   const total = requests === null ? 0 : sum(requests, (row) => row.requests);
-  const byKind = [...Map.groupBy(use ?? [], ({ kind }) => kind)].map(
-    ([kind, each]) => ({
-      kind: kindWords(kind),
-      hours: sum(each, (row) => row.activeMs) / 3_600_000,
-    })
-  );
-  const storedNow =
-    storage === null
-      ? null
-      : sum(
-          lastOf(storage, (row) => row.kind),
-          (row) => row.bytes
-        );
+  const named = kindNames(use ?? []);
+  const byKind = [...Map.groupBy(use ?? [], kindKey)].map(([key, each]) => ({
+    kind: named.get(key) ?? "Other",
+    hours: sum(each, (row) => row.activeMs) / 3_600_000,
+  }));
   return (
     <Section
       actions={<PartCost estimate={estimate} resource="objects" />}
@@ -932,41 +982,13 @@ const Stores = ({
       id="stores"
       title="Chats, Brain and other stores"
     >
-      <StatGroup aria-label="Its stores, in short" columns={4}>
-        {requests === null ? (
-          notRead("Requests")
-        ) : (
-          <Stat label="Requests" value={shortCount(total)} />
-        )}
-        {use === null ? (
-          notRead("Time awake")
-        ) : (
-          <Stat
-            label="Time awake"
-            value={computeTime(sum(use, (row) => row.activeMs))}
-          />
-        )}
-        {use === null ? (
-          notRead("Rows read")
-        ) : (
-          <Stat
-            change={`${shortCount(sum(use, (row) => row.rowsWritten))} written`}
-            label="Rows read"
-            value={shortCount(sum(use, (row) => row.rowsRead))}
-          />
-        )}
-        {storedNow === null ? (
-          notRead("Stored now")
-        ) : (
-          <Stat label="Stored now" value={byteSize(storedNow)} />
-        )}
-      </StatGroup>
+      <StoreFigures read={read} />
       <div {...stylex.props(styles.pair)}>
         <div {...stylex.props(styles.block)}>
           <ChartTitle>Requests</ChartTitle>
           {requests === null ? <Unread /> : null}
           {requests !== null && total === 0 ? (
-            <Quiet>{`None in ${periodWords[read.period].last}.`}</Quiet>
+            <EmptyPart>{`None in ${periodWords[read.period].last}.`}</EmptyPart>
           ) : null}
           {requests !== null && total > 0 ? (
             <ChartContainer
@@ -981,7 +1003,7 @@ const Stores = ({
               xLabel={bucketHead(read)}
             >
               <ChartGrid />
-              <ChartXAxis />
+              <TimeAxis read={read} />
               <ChartYAxis valueFormatter={axisCount} width={44} />
               <Volume dataKey="requests" read={read} />
               <ChartTooltip valueFormatter={whole} />
@@ -992,7 +1014,7 @@ const Stores = ({
           <ChartTitle>Time awake, by kind</ChartTitle>
           {use === null ? <Unread /> : null}
           {use !== null && byKind.every(({ hours }) => hours === 0) ? (
-            <Quiet>None stayed awake.</Quiet>
+            <EmptyPart>None stayed awake.</EmptyPart>
           ) : null}
           {use !== null && byKind.some(({ hours }) => hours > 0) ? (
             <ChartBarList
@@ -1001,7 +1023,7 @@ const Stores = ({
               data={byKind}
               nameKey="kind"
               summary={`${byKind.toSorted((one, other) => other.hours - one.hours)[0]?.kind ?? ""} stays awake the longest.`}
-              valueFormatter={(hours) => computeTime(hours * 3_600_000)}
+              valueFormatter={(hours) => duration(hours * 3_600_000)}
             />
           ) : null}
         </div>
@@ -1028,7 +1050,7 @@ const RowsChart = ({
     <div {...stylex.props(styles.block)}>
       <ChartTitle>{title}</ChartTitle>
       {total === 0 ? (
-        <Quiet>{`None in ${periodWords[read.period].last}.`}</Quiet>
+        <EmptyPart>{`None in ${periodWords[read.period].last}.`}</EmptyPart>
       ) : (
         <ChartContainer
           aria-label={title}
@@ -1040,7 +1062,7 @@ const RowsChart = ({
           xLabel={bucketHead(read)}
         >
           <ChartGrid />
-          <ChartXAxis />
+          <TimeAxis read={read} />
           <ChartYAxis valueFormatter={axisCount} width={44} />
           <Volume dataKey="rows" read={read} />
           <ChartTooltip valueFormatter={whole} />
@@ -1049,6 +1071,10 @@ const RowsChart = ({
     </div>
   );
 };
+
+/** A size as a table says it: "Not read" when Cloudflare gave none for the period. */
+const sizeOf = (bytes: number | undefined): string =>
+  bytes === undefined ? "Not read" : byteSize(bytes);
 
 const Databases = ({
   read,
@@ -1059,12 +1085,8 @@ const Databases = ({
 }) => {
   const rows = rowsOf(read.databases);
   const sizes = rowsOf(read.databaseSize);
-  const names = [
-    ...new Set([
-      ...(rows ?? []).map(({ database }) => database),
-      ...(sizes ?? []).map(({ database }) => database),
-    ]),
-  ];
+  // What it has is what is provisioned, never whether a read came back.
+  const names = read.databaseNames;
   const sizeNow = new Map(
     lastOf(sizes ?? [], (row) => row.database).map((row) => [
       row.database,
@@ -1079,9 +1101,7 @@ const Databases = ({
       id="databases"
       title="Databases"
     >
-      {names.length === 0 && rows !== null && sizes !== null ? (
-        <Quiet>It has no database.</Quiet>
-      ) : null}
+      {names.length === 0 ? <EmptyPart>It has no database.</EmptyPart> : null}
       {names.length === 0 ? null : (
         <Figures
           heads={["Database", "Size", "Queries", "Read", "Written"]}
@@ -1094,9 +1114,7 @@ const Databases = ({
                 read: sum(own, (row) => row.rowsRead),
                 cells: [
                   storeWords(name),
-                  sizes === null
-                    ? unreadCell
-                    : byteSize(sizeNow.get(name) ?? 0),
+                  sizeOf(sizes === null ? undefined : sizeNow.get(name)),
                   rows === null
                     ? unreadCell
                     : shortCount(
@@ -1115,9 +1133,8 @@ const Databases = ({
             .map(({ name, cells }) => ({ key: name, cells }))}
         />
       )}
-      {rows === null ? (
-        <Unread />
-      ) : (
+      {names.length > 0 && rows === null ? <Unread /> : null}
+      {names.length === 0 || rows === null ? null : (
         <div {...stylex.props(styles.pair)}>
           <RowsChart
             field={(row) => row.rowsRead}
@@ -1154,12 +1171,8 @@ const Files = ({
   const operations = rowsOf(read.fileOperations);
   const total =
     operations === null ? 0 : sum(operations, (row) => row.requests);
-  const stores = [
-    ...new Set([
-      ...(storage ?? []).map(({ store }) => store),
-      ...(operations ?? []).map(({ store }) => store),
-    ]),
-  ];
+  // What it has is what is provisioned, never whether a read came back.
+  const stores = read.storeNames;
   const now = new Map(
     lastOf(storage ?? [], (row) => row.store).map((row) => [row.store, row])
   );
@@ -1180,9 +1193,7 @@ const Files = ({
       id="files"
       title="Files"
     >
-      {stores.length === 0 && storage !== null && operations !== null ? (
-        <Quiet>It has no bucket.</Quiet>
-      ) : null}
+      {stores.length === 0 ? <EmptyPart>It has no bucket.</EmptyPart> : null}
       {stores.length === 0 ? null : (
         <Figures
           heads={["Bucket", "Stored", "Files", "Reads", "Writes", "Deletes"]}
@@ -1193,8 +1204,8 @@ const Files = ({
               key: store,
               cells: [
                 storeWords(store),
-                storage === null ? unreadCell : byteSize(held?.bytes ?? 0),
-                storage === null ? unreadCell : shortCount(held?.objects ?? 0),
+                sizeOf(held?.bytes),
+                held === undefined ? unreadCell : shortCount(held.objects),
                 opsOf(store, "b"),
                 opsOf(store, "a"),
                 opsOf(store, "free"),
@@ -1203,71 +1214,75 @@ const Files = ({
           })}
         />
       )}
-      <div {...stylex.props(styles.pair)}>
-        <div {...stylex.props(styles.block)}>
-          <ChartTitle>Stored</ChartTitle>
-          {storage === null ? (
-            <Unread />
-          ) : (
-            <ChartContainer
-              aria-label="What its buckets hold"
-              config={{ bytes: { label: "Stored" } }}
-              data={read.buckets.flatMap((at) => {
-                const inIt = storage.filter((row) => row.at === at);
-                return inIt.length === 0
-                  ? []
-                  : [
-                      {
-                        at: bucketLabel(read, at),
-                        bytes: sum(inIt, (row) => row.bytes),
-                      },
-                    ];
-              })}
-              height={200}
-              summary={`${byteSize(sum([...now.values()], (row) => row.bytes))} now.`}
-              xKey="at"
-              xLabel={bucketHead(read)}
-            >
-              <ChartGrid />
-              <ChartXAxis />
-              <ChartYAxis
-                valueFormatter={(value) =>
-                  Number(value) === 0 ? "0" : byteSize(Number(value))
-                }
-                width={64}
-              />
-              <ChartLine dataKey="bytes" />
-              <ChartTooltip valueFormatter={byteSize} />
-            </ChartContainer>
-          )}
+      {stores.length === 0 ? null : (
+        <div {...stylex.props(styles.pair)}>
+          <div {...stylex.props(styles.block)}>
+            <ChartTitle>Stored</ChartTitle>
+            {storage === null ? <Unread /> : null}
+            {storage !== null && storage.length === 0 ? (
+              <EmptyPart>{`Cloudflare has no figures for ${periodWords[read.period].last}.`}</EmptyPart>
+            ) : null}
+            {storage === null || storage.length === 0 ? null : (
+              <ChartContainer
+                aria-label="What its buckets hold"
+                config={{ bytes: { label: "Stored" } }}
+                data={read.buckets.flatMap((at) => {
+                  const inIt = storage.filter((row) => row.at === at);
+                  return inIt.length === 0
+                    ? []
+                    : [
+                        {
+                          at: bucketLabel(read, at),
+                          bytes: sum(inIt, (row) => row.bytes),
+                        },
+                      ];
+                })}
+                height={200}
+                summary={`${byteSize(sum([...now.values()], (row) => row.bytes))} now.`}
+                xKey="at"
+                xLabel={bucketHead(read)}
+              >
+                <ChartGrid />
+                <TimeAxis read={read} />
+                <ChartYAxis
+                  valueFormatter={(value) =>
+                    Number(value) === 0 ? "0" : byteSize(Number(value))
+                  }
+                  width={64}
+                />
+                <ChartLine dataKey="bytes" />
+                <ChartTooltip valueFormatter={byteSize} />
+              </ChartContainer>
+            )}
+          </div>
+          <div {...stylex.props(styles.block)}>
+            <ChartTitle>Operations</ChartTitle>
+            {operations === null ? <Unread /> : null}
+            {operations !== null && total === 0 ? (
+              <EmptyPart>{`None in ${periodWords[read.period].last}.`}</EmptyPart>
+            ) : null}
+            {operations !== null && total > 0 ? (
+              <ChartContainer
+                aria-label="Operations on its buckets"
+                config={{ operations: { label: "Operations" } }}
+                data={seriesOf(read, operations, {
+                  operations: (row) => row.requests,
+                })}
+                height={200}
+                summary={`${whole(total)} operations.`}
+                xKey="at"
+                xLabel={bucketHead(read)}
+              >
+                <ChartGrid />
+                <TimeAxis read={read} />
+                <ChartYAxis valueFormatter={axisCount} width={44} />
+                <Volume dataKey="operations" read={read} />
+                <ChartTooltip valueFormatter={whole} />
+              </ChartContainer>
+            ) : null}
+          </div>
         </div>
-        <div {...stylex.props(styles.block)}>
-          <ChartTitle>Operations</ChartTitle>
-          {operations === null ? <Unread /> : null}
-          {operations !== null && total === 0 ? (
-            <Quiet>{`None in ${periodWords[read.period].last}.`}</Quiet>
-          ) : null}
-          {operations !== null && total > 0 ? (
-            <ChartContainer
-              aria-label="Operations on its buckets"
-              config={{ operations: { label: "Operations" } }}
-              data={seriesOf(read, operations, {
-                operations: (row) => row.requests,
-              })}
-              height={200}
-              summary={`${whole(total)} operations.`}
-              xKey="at"
-              xLabel={bucketHead(read)}
-            >
-              <ChartGrid />
-              <ChartXAxis />
-              <ChartYAxis valueFormatter={axisCount} width={44} />
-              <Volume dataKey="operations" read={read} />
-              <ChartTooltip valueFormatter={whole} />
-            </ChartContainer>
-          ) : null}
-        </div>
-      </div>
+      )}
     </Section>
   );
 };
@@ -1310,9 +1325,9 @@ export const monitoringNote =
 export const Monitoring = ({ read }: { read: MonitoringRead | null }) => {
   if (read === null) {
     return (
-      <Quiet>
+      <EmptyPart>
         Nothing of it is deployed yet, so there is nothing to measure.
-      </Quiet>
+      </EmptyPart>
     );
   }
   const estimate = costOf(read);

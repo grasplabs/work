@@ -18,14 +18,16 @@
  *   per GB-month stored, $0.10 per database a month.
  * - R2 Standard storage: developers.cloudflare.com/r2/pricing/ (modified
  *   30 Oct 2026): $0.015 per GB-month, $4.50 per million Class A
- *   operations, $0.36 per million Class B, deletes free.
+ *   operations, $0.36 per million Class B, deletes free; nothing per
+ *   bucket, as D1 charges per database.
  *
- * Each product's monthly allowance (10 million Worker requests, 25
- * billion rows read, …) is the account's, shared by every organization,
- * so none is taken off here: an organization's estimate is its use at list
- * price, and the sum over organizations is an upper bound on the bill, not
- * the bill. Storage is the most it held at the end of the period, priced
- * for the share of a month the period is. A GB is 10^9 bytes.
+ * What it is: its use at those list prices, before each product's monthly
+ * allowance (10 million Worker requests, 25 billion rows read, …), which
+ * is the account's, shared by every organization. Not the bill: it leaves
+ * out logs and traces, the isolates connect loads for connectors, what
+ * Cloudflare rounds up, and storage as Cloudflare averages it (the daily
+ * peaks over the month); this prices what was held at the end of the
+ * period, for the share of a month the period is. A GB is 10^9 bytes.
  */
 import { periodDays } from "@grasp-os/shared/deployer/monitoring";
 import type {
@@ -130,37 +132,46 @@ export interface CostEstimate {
   partial: boolean;
 }
 
-/** The rows of a dataset read, or null. */
-const rowsOf = <Row>(sampled: Sampled<Row[]>): Row[] | null =>
+/** The rows of a dataset read, or null: one copy, the page's too. */
+export const rowsOf = <Row>(sampled: Sampled<Row[]>): Row[] | null =>
   sampled.state === "read" ? sampled.value : null;
+
+/** `rows`' `field` summed. */
+export const sum = <Row>(
+  rows: readonly Row[],
+  field: (row: Row) => number
+): number => rows.reduce((total, row) => total + field(row), 0);
 
 /** `rows`' `field` summed, or null when they weren't read. */
 const sumOf = <Row>(
-  rows: Row[] | null,
+  rows: readonly Row[] | null,
   field: (row: Row) => number
-): number | null =>
-  rows === null ? null : rows.reduce((total, row) => total + field(row), 0);
+): number | null => (rows === null ? null : sum(rows, field));
 
-/**
- * What `rows` hold at the end of the period: each thing's (`of`) last
- * value, summed; null when they weren't read.
- */
-const heldAtEnd = <Row extends { at: string }>(
-  rows: Row[] | null,
-  of: (row: Row) => string,
-  bytes: (row: Row) => number
-): number | null => {
-  if (rows === null) {
-    return null;
-  }
+/** Each thing's (`of`) last row, from rows of what each held bucket by bucket. */
+export const lastOf = <Row extends { at: string }>(
+  rows: readonly Row[],
+  of: (row: Row) => string
+): Row[] => {
   const last = new Map<string, Row>();
   for (const row of rows.toSorted((one, other) =>
     one.at.localeCompare(other.at)
   )) {
     last.set(of(row), row);
   }
-  return [...last.values()].reduce((total, row) => total + bytes(row), 0);
+  return [...last.values()];
 };
+
+/** A Durable Object kind's key: two Workers may each have a class of one name. */
+export const kindKey = ({ worker, kind }: { worker: string; kind: string }) =>
+  `${worker}:${kind}`;
+
+/** What `rows` hold at the end of the period, each thing's last value summed; null when they weren't read. */
+const heldAtEnd = <Row extends { at: string }>(
+  rows: readonly Row[] | null,
+  of: (row: Row) => string,
+  bytes: (row: Row) => number
+): number | null => (rows === null ? null : sum(lastOf(rows, of), bytes));
 
 /** `count` units at `price` per million; null for one not read. */
 const perMillion = (count: number | null, price: number): number | null =>
@@ -182,8 +193,7 @@ const resourceOf = (resource: Resource, parts: CostPart[]): ResourceCost => {
   return {
     resource,
     parts,
-    dollars:
-      read.length === 0 ? null : read.reduce((sum, each) => sum + each, 0),
+    dollars: read.length === 0 ? null : sum(read, (each) => each),
     partial: read.length < parts.length,
   };
 };
@@ -253,11 +263,7 @@ export const costOf = (read: MonitoringRead): CostEstimate => {
       {
         label: "Storage",
         dollars: stored(
-          heldAtEnd(
-            rowsOf(read.objectStorage),
-            (row) => row.kind,
-            (row) => row.bytes
-          ),
+          heldAtEnd(rowsOf(read.objectStorage), kindKey, (row) => row.bytes),
           prices.objects.storedGbMonth,
           days
         ),
@@ -293,7 +299,7 @@ export const costOf = (read: MonitoringRead): CostEstimate => {
       {
         label: "Databases",
         dollars:
-          read.databaseCount *
+          read.databaseNames.length *
           prices.databases.databaseMonth *
           (days / monthDays),
       },
@@ -321,7 +327,7 @@ export const costOf = (read: MonitoringRead): CostEstimate => {
       },
     ]),
   ];
-  const total = resources.reduce((sum, { dollars }) => sum + (dollars ?? 0), 0);
+  const total = sum(resources, ({ dollars }) => dollars ?? 0);
   return {
     resources,
     total,

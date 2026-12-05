@@ -2,20 +2,27 @@
  * One organization's resources on Cloudflare over a period, for its
  * Monitoring page (@grasp-os/shared/deployer/monitoring): its two Workers'
  * requests, how they ended and how long they took; its Durable Objects'
- * requests, time awake, rows and storage; its D1 databases' rows, query
- * time and size; and its R2 buckets' storage and operations. Bucket by
- * bucket, from Cloudflare's GraphQL Analytics API, which is read under
- * the deployer's token (Account Analytics: Read) and costs nothing to
- * read: nothing is turned on, written or stored for it.
+ * requests, time awake, rows and storage; its D1 databases' rows and size;
+ * and its R2 buckets' storage and operations. Bucket by bucket, from
+ * Cloudflare's GraphQL Analytics API, read under the deployer's token
+ * (Account Analytics: Read), which costs nothing to read: nothing is
+ * turned on, written or stored for it.
  *
- * One query asks every dataset side by side, after one lookup per Worker
- * of its settings, for the ids of its Durable Object namespaces, which
- * the deployer doesn't record and which Cloudflare's Durable Object
- * datasets are keyed by. A dataset is asked only when there is something
- * to ask of it (a list of ids is never empty), and each is read or not on
- * its own: one Cloudflare can't answer is `unread`, never a zero, and the
- * rest still read. The span has both ends, and stays a minute inside the
- * 30 days a dataset answers.
+ * First each Worker's settings, for the ids of its Durable Object
+ * namespaces, which the deployer doesn't record and Cloudflare's Durable
+ * Object datasets are keyed by. Then one query a resource, sent at once
+ * and settled each on its own: its Workers, its Workers in the period
+ * before, its Durable Objects, its databases, its files. Cloudflare
+ * refuses a whole query (HTTP 400, or no data) for one dataset it can't
+ * answer, and counts a query's nodes against one limit, so a query a
+ * resource keeps each small, and one refused leaves the others read. A
+ * dataset is asked only when there is something to ask of it (a list of
+ * ids is never empty); what isn't read is `unread`, never a zero.
+ *
+ * The span is whole UTC hours (a day, a week) or days (a month) up to the
+ * one under way, both ends given; the period before is as long, directly
+ * before it. An R2 bucket in a jurisdiction is named in R2's analytics
+ * with it in front (`eu_<name>`).
  */
 import type {
   MonitoredWorker,
@@ -33,6 +40,7 @@ import {
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 
+import type { CloudflareApi } from "../cloudflare/api.ts";
 import { targetSettings } from "../cloudflare/workers.ts";
 import { adminDatabase } from "../db/act.ts";
 import { clientResources, clientWorkers } from "../db/schema.ts";
@@ -45,260 +53,260 @@ const readTimeoutMs = 15_000;
 const hourMs = 60 * 60 * 1000;
 const dayMs = 24 * hourMs;
 
-/** Every span is a minute short of its days, so 30 days stays inside the longest span a dataset answers. */
-const marginMs = 60_000;
-
-/** The last second of a span that ends where a bucket begins, as `datetime_leq` takes both ends in. */
+/** The last second of a span, as `datetime_leq` takes its end in. */
 const lastSecondMs = 1000;
 
 /** The most groups a dataset answers with: a month of hours for every kind, well past one organization's. */
 const groupLimit = 10_000;
 
-/** What the query asks: the datasets with something to ask of them. */
-interface Asked {
-  bucket: "hour" | "day";
-  objects: boolean;
-  databases: boolean;
-  files: boolean;
+/** The resources read apart, each one query. */
+type Resource = "workers" | "previous" | "objects" | "databases" | "files";
+
+/** A dataset under its alias: what it reads, filtered how, and what of it. */
+interface Dataset {
+  alias: string;
+  dataset: string;
+  filter: string;
+  body: string;
 }
 
-/**
- * The query: each dataset under an alias, its bucket (`at`) the hour or
- * the day, each filtered to the span (`$since` to `$until`) and to this
- * organization's own scripts, Durable Object namespaces, databases or
- * buckets. Workers by script in the stage's namespace; their speed by
- * bucket and, over the period, by script; the period before as one total.
- */
-const monitoringQuery = ({
-  bucket,
-  objects,
-  databases,
-  files,
-}: Asked): string => {
-  const at = bucket === "hour" ? "at: datetimeHour" : "at: date";
-  const span = "datetime_geq: $since, datetime_leq: $until";
-  const workers = `dispatchNamespaceName: $namespace, scriptName_in: $scripts`;
-  const speed = "quantiles { cpuTimeP50 cpuTimeP99 wallTimeP50 wallTimeP99 }";
-  const each = (alias: string, dataset: string, filter: string, body: string) =>
-    `      ${alias}: ${dataset}(limit: ${groupLimit}, filter: { ${filter} }) { ${body} }`;
-  const variables = [
-    "$account: string!",
-    "$namespace: string!",
-    "$scripts: [string!]!",
-    objects ? "$objectNamespaces: [string!]!" : null,
-    databases ? "$databases: [string!]!" : null,
-    files ? "$stores: [string!]!" : null,
-    "$since: Time!",
-    "$until: Time!",
-    "$previousSince: Time!",
-    "$previousUntil: Time!",
-  ].filter((variable) => variable !== null);
-  const datasets = [
-    each(
-      "workers",
-      "workersInvocationsAdaptive",
-      `${workers}, ${span}`,
-      `dimensions { ${at} scriptName status } sum { requests errors subrequests cpuTimeUs }`
-    ),
-    each(
-      "speed",
-      "workersInvocationsAdaptive",
-      `${workers}, ${span}`,
-      `dimensions { ${at} scriptName } ${speed}`
-    ),
-    each(
-      "workerSpeed",
-      "workersInvocationsAdaptive",
-      `${workers}, ${span}`,
-      `dimensions { scriptName } ${speed}`
-    ),
-    each(
-      "previous",
-      "workersInvocationsAdaptive",
-      `${workers}, datetime_geq: $previousSince, datetime_leq: $previousUntil`,
-      "dimensions { scriptName } sum { requests errors cpuTimeUs } quantiles { wallTimeP50 }"
-    ),
-    each(
-      "objects",
-      "durableObjectsInvocationsAdaptiveGroups",
-      `scriptName_in: $scripts, ${span}`,
-      `dimensions { ${at} namespaceId } sum { requests errors }`
-    ),
-    ...(objects
-      ? [
-          each(
-            "objectUse",
-            "durableObjectsPeriodicGroups",
-            `namespaceId_in: $objectNamespaces, ${span}`,
-            `dimensions { ${at} namespaceId } sum { duration activeTime rowsRead rowsWritten }`
-          ),
-          each(
-            "objectStorage",
-            "durableObjectsSqlStorageGroups",
-            `namespaceId_in: $objectNamespaces, ${span}`,
-            `dimensions { ${at} namespaceId } max { storedBytes }`
-          ),
-        ]
-      : []),
-    ...(databases
-      ? [
-          each(
-            "databases",
-            "d1AnalyticsAdaptiveGroups",
-            `databaseId_in: $databases, ${span}`,
-            `dimensions { ${at} databaseId } sum { readQueries writeQueries rowsRead rowsWritten } quantiles { queryBatchTimeMsP50 queryBatchTimeMsP90 }`
-          ),
-          each(
-            "databaseSize",
-            "d1StorageAdaptiveGroups",
-            `databaseId_in: $databases, ${span}`,
-            `dimensions { ${at} databaseId } max { databaseSizeBytes }`
-          ),
-        ]
-      : []),
-    ...(files
-      ? [
-          each(
-            "fileStorage",
-            "r2StorageAdaptiveGroups",
-            `bucketName_in: $stores, ${span}`,
-            `dimensions { ${at} bucketName } max { payloadSize metadataSize objectCount }`
-          ),
-          each(
-            "fileOperations",
-            "r2OperationsAdaptiveGroups",
-            `bucketName_in: $stores, ${span}`,
-            `dimensions { ${at} bucketName actionType } sum { requests }`
-          ),
-        ]
-      : []),
-  ];
-  return `query OrganizationMonitoring(${variables.join(", ")}) {
+/** A query of `datasets` under one account, declaring `variables`, each one it uses. */
+const queryOf = (
+  name: string,
+  variables: readonly string[],
+  datasets: readonly Dataset[]
+): string => `query ${name}(${["$account: string!", ...variables].join(", ")}) {
   viewer {
     accounts(filter: { accountTag: $account }) {
-${datasets.join("\n")}
+${datasets
+  .map(
+    ({ alias, dataset, filter, body }) =>
+      `      ${alias}: ${dataset}(limit: ${groupLimit}, filter: { ${filter} }) { ${body} }`
+  )
+  .join("\n")}
     }
   }
 }`;
+
+const span = "datetime_geq: $since, datetime_leq: $until";
+const spanVariables = ["$since: Time!", "$until: Time!"];
+const ownWorkers = "dispatchNamespaceName: $namespace, scriptName_in: $scripts";
+const workerVariables = ["$namespace: string!", "$scripts: [string!]!"];
+
+/** Each resource's query, its bucket the hour or the day (`at`). */
+const queries = (
+  bucket: "hour" | "day",
+  objectNamespaces: boolean
+): Record<Resource, string> => {
+  const at = bucket === "hour" ? "at: datetimeHour" : "at: date";
+  return {
+    workers: queryOf(
+      "Workers",
+      [...workerVariables, ...spanVariables],
+      [
+        {
+          alias: "workers",
+          dataset: "workersInvocationsAdaptive",
+          filter: `${ownWorkers}, ${span}`,
+          body: `dimensions { ${at} scriptName status } sum { requests errors subrequests cpuTimeUs }`,
+        },
+        {
+          alias: "speed",
+          dataset: "workersInvocationsAdaptive",
+          filter: `${ownWorkers}, ${span}`,
+          body: `dimensions { ${at} scriptName } quantiles { wallTimeP50 wallTimeP99 }`,
+        },
+        {
+          alias: "workerSpeed",
+          dataset: "workersInvocationsAdaptive",
+          filter: `${ownWorkers}, ${span}`,
+          body: "dimensions { scriptName } quantiles { wallTimeP50 wallTimeP99 cpuTimeP50 }",
+        },
+      ]
+    ),
+    previous: queryOf(
+      "WorkersBefore",
+      [...workerVariables, ...spanVariables],
+      [
+        {
+          alias: "previous",
+          dataset: "workersInvocationsAdaptive",
+          filter: `${ownWorkers}, ${span}`,
+          body: "dimensions { scriptName } sum { requests errors } quantiles { wallTimeP50 }",
+        },
+      ]
+    ),
+    objects: queryOf(
+      "DurableObjects",
+      [
+        "$scripts: [string!]!",
+        ...(objectNamespaces ? ["$objectNamespaces: [string!]!"] : []),
+        ...spanVariables,
+      ],
+      [
+        {
+          alias: "objects",
+          dataset: "durableObjectsInvocationsAdaptiveGroups",
+          filter: `scriptName_in: $scripts, ${span}`,
+          body: `dimensions { ${at} scriptName namespaceId } sum { requests }`,
+        },
+        ...(objectNamespaces
+          ? [
+              {
+                alias: "objectUse",
+                dataset: "durableObjectsPeriodicGroups",
+                filter: `namespaceId_in: $objectNamespaces, ${span}`,
+                body: `dimensions { ${at} namespaceId } sum { duration activeTime rowsRead rowsWritten }`,
+              },
+              {
+                alias: "objectStorage",
+                dataset: "durableObjectsSqlStorageGroups",
+                filter: `namespaceId_in: $objectNamespaces, ${span}`,
+                body: `dimensions { ${at} namespaceId } max { storedBytes }`,
+              },
+            ]
+          : []),
+      ]
+    ),
+    databases: queryOf(
+      "Databases",
+      ["$databases: [string!]!", ...spanVariables],
+      [
+        {
+          alias: "databases",
+          dataset: "d1AnalyticsAdaptiveGroups",
+          filter: `databaseId_in: $databases, ${span}`,
+          body: `dimensions { ${at} databaseId } sum { readQueries writeQueries rowsRead rowsWritten }`,
+        },
+        {
+          alias: "databaseSize",
+          dataset: "d1StorageAdaptiveGroups",
+          filter: `databaseId_in: $databases, ${span}`,
+          body: `dimensions { ${at} databaseId } max { databaseSizeBytes }`,
+        },
+      ]
+    ),
+    files: queryOf(
+      "Files",
+      ["$stores: [string!]!", ...spanVariables],
+      [
+        {
+          alias: "fileStorage",
+          dataset: "r2StorageAdaptiveGroups",
+          filter: `bucketName_in: $stores, ${span}`,
+          body: `dimensions { ${at} bucketName } max { payloadSize metadataSize objectCount }`,
+        },
+        {
+          alias: "fileOperations",
+          dataset: "r2OperationsAdaptiveGroups",
+          filter: `bucketName_in: $stores, ${span}`,
+          body: `dimensions { ${at} bucketName actionType } sum { requests }`,
+        },
+      ]
+    ),
+  };
 };
 
-/** A dataset as answered: its groups, or null when it failed or wasn't asked. */
+/** A dataset as answered: its groups, or null (or left out) when it failed or wasn't asked. */
 const groups = <Shape extends z.ZodRawShape>(shape: Shape) =>
   z.array(z.object(shape)).nullish();
 
-const quantiles = z.object({
-  cpuTimeP50: z.number(),
-  cpuTimeP99: z.number(),
-  wallTimeP50: z.number(),
-  wallTimeP99: z.number(),
-});
-
 const bucketField = z.string();
 
-const answerSchema = z.object({
-  viewer: z.object({
-    accounts: z.tuple([
-      z.object({
-        workers: groups({
-          dimensions: z.object({
-            at: bucketField,
-            scriptName: z.string(),
-            status: z.string(),
-          }),
-          sum: z.object({
-            requests: z.number(),
-            errors: z.number(),
-            subrequests: z.number(),
-            cpuTimeUs: z.number(),
-          }),
-        }),
-        speed: groups({
-          dimensions: z.object({ at: bucketField, scriptName: z.string() }),
-          quantiles,
-        }),
-        workerSpeed: groups({
-          dimensions: z.object({ scriptName: z.string() }),
-          quantiles,
-        }),
-        previous: groups({
-          dimensions: z.object({ scriptName: z.string() }),
-          quantiles: z.object({ wallTimeP50: z.number() }),
-          sum: z.object({
-            requests: z.number(),
-            errors: z.number(),
-            cpuTimeUs: z.number(),
-          }),
-        }),
-        objects: groups({
-          dimensions: z.object({ at: bucketField, namespaceId: z.string() }),
-          sum: z.object({ requests: z.number(), errors: z.number() }),
-        }),
-        objectUse: groups({
-          dimensions: z.object({ at: bucketField, namespaceId: z.string() }),
-          sum: z.object({
-            duration: z.number(),
-            activeTime: z.number(),
-            rowsRead: z.number(),
-            rowsWritten: z.number(),
-          }),
-        }),
-        objectStorage: groups({
-          dimensions: z.object({ at: bucketField, namespaceId: z.string() }),
-          max: z.object({ storedBytes: z.number() }),
-        }),
-        databases: groups({
-          dimensions: z.object({ at: bucketField, databaseId: z.string() }),
-          sum: z.object({
-            readQueries: z.number(),
-            writeQueries: z.number(),
-            rowsRead: z.number(),
-            rowsWritten: z.number(),
-          }),
-          quantiles: z.object({
-            queryBatchTimeMsP50: z.number(),
-            queryBatchTimeMsP90: z.number(),
-          }),
-        }),
-        databaseSize: groups({
-          dimensions: z.object({ at: bucketField, databaseId: z.string() }),
-          max: z.object({ databaseSizeBytes: z.number() }),
-        }),
-        fileStorage: groups({
-          dimensions: z.object({ at: bucketField, bucketName: z.string() }),
-          max: z.object({
-            payloadSize: z.number(),
-            metadataSize: z.number(),
-            objectCount: z.number(),
-          }),
-        }),
-        fileOperations: groups({
-          dimensions: z.object({
-            at: bucketField,
-            bucketName: z.string(),
-            actionType: z.string(),
-          }),
-          sum: z.object({ requests: z.number() }),
-        }),
-      }),
-    ]),
+/** An account's datasets as any of the queries answers them: each alias it may hold. */
+const accountSchema = z.object({
+  workers: groups({
+    dimensions: z.object({
+      at: bucketField,
+      scriptName: z.string(),
+      status: z.string(),
+    }),
+    sum: z.object({
+      requests: z.number(),
+      errors: z.number(),
+      subrequests: z.number(),
+      cpuTimeUs: z.number(),
+    }),
+  }),
+  speed: groups({
+    dimensions: z.object({ at: bucketField, scriptName: z.string() }),
+    quantiles: z.object({
+      wallTimeP50: z.number(),
+      wallTimeP99: z.number(),
+    }),
+  }),
+  workerSpeed: groups({
+    dimensions: z.object({ scriptName: z.string() }),
+    quantiles: z.object({
+      wallTimeP50: z.number(),
+      wallTimeP99: z.number(),
+      cpuTimeP50: z.number(),
+    }),
+  }),
+  previous: groups({
+    dimensions: z.object({ scriptName: z.string() }),
+    sum: z.object({ requests: z.number(), errors: z.number() }),
+    quantiles: z.object({ wallTimeP50: z.number() }),
+  }),
+  objects: groups({
+    dimensions: z.object({
+      at: bucketField,
+      scriptName: z.string(),
+      namespaceId: z.string(),
+    }),
+    sum: z.object({ requests: z.number() }),
+  }),
+  objectUse: groups({
+    dimensions: z.object({ at: bucketField, namespaceId: z.string() }),
+    sum: z.object({
+      duration: z.number(),
+      activeTime: z.number(),
+      rowsRead: z.number(),
+      rowsWritten: z.number(),
+    }),
+  }),
+  objectStorage: groups({
+    dimensions: z.object({ at: bucketField, namespaceId: z.string() }),
+    max: z.object({ storedBytes: z.number() }),
+  }),
+  databases: groups({
+    dimensions: z.object({ at: bucketField, databaseId: z.string() }),
+    sum: z.object({
+      readQueries: z.number(),
+      writeQueries: z.number(),
+      rowsRead: z.number(),
+      rowsWritten: z.number(),
+    }),
+  }),
+  databaseSize: groups({
+    dimensions: z.object({ at: bucketField, databaseId: z.string() }),
+    max: z.object({ databaseSizeBytes: z.number() }),
+  }),
+  fileStorage: groups({
+    dimensions: z.object({ at: bucketField, bucketName: z.string() }),
+    max: z.object({
+      payloadSize: z.number(),
+      metadataSize: z.number(),
+      objectCount: z.number(),
+    }),
+  }),
+  fileOperations: groups({
+    dimensions: z.object({
+      at: bucketField,
+      bucketName: z.string(),
+      actionType: z.string(),
+    }),
+    sum: z.object({ requests: z.number() }),
   }),
 });
-type Datasets = z.infer<typeof answerSchema>["viewer"]["accounts"][0];
+type Datasets = z.infer<typeof accountSchema>;
+
+/** Any of the queries' answers. */
+const answerSchema = z.object({
+  viewer: z.object({ accounts: z.tuple([accountSchema]) }),
+});
 
 const unread = { state: "unread" } as const;
-
-/** A speed's quantiles, from microseconds to milliseconds. */
-const speedOf = ({
-  cpuTimeP50,
-  cpuTimeP99,
-  wallTimeP50,
-  wallTimeP99,
-}: z.infer<typeof quantiles>) => ({
-  cpuP50: cpuTimeP50 / 1000,
-  cpuP99: cpuTimeP99 / 1000,
-  wallP50: wallTimeP50 / 1000,
-  wallP99: wallTimeP99 / 1000,
-});
 
 /** A bucket's start as the page keys it: the hour in ISO, or the day. */
 const bucketKey = (bucket: "hour" | "day", value: string): string =>
@@ -309,9 +317,8 @@ const bucketKey = (bucket: "hour" | "day", value: string): string =>
 /** Every bucket's start from `since` to `until`, oldest first. */
 const bucketsOf = (bucket: "hour" | "day", since: Date, until: Date) => {
   const step = bucket === "hour" ? hourMs : dayMs;
-  const first = Math.floor(since.getTime() / step) * step;
   const keys: string[] = [];
-  for (let at = first; at <= until.getTime(); at += step) {
+  for (let at = since.getTime(); at <= until.getTime(); at += step) {
     keys.push(bucketKey(bucket, new Date(at).toISOString()));
   }
   return keys;
@@ -326,6 +333,62 @@ const objectBinding = z.object({
   script_name: z.string().nullish(),
 });
 
+/** A Durable Object namespace of its own: the Worker that binds it, and its class. */
+interface ObjectKind {
+  worker: MonitoredWorker;
+  kind: string;
+}
+
+/**
+ * Its Workers' own Durable Object namespaces, by id, from their settings;
+ * null when one couldn't be read.
+ */
+const objectKindsOf = async (
+  api: CloudflareApi,
+  namespace: string,
+  workers: readonly { worker: MonitoredWorker; scriptName: string }[]
+): Promise<Map<string, ObjectKind> | null> => {
+  try {
+    const settings = await Promise.all(
+      workers.map(async ({ worker, scriptName }) => ({
+        worker,
+        settings: await targetSettings(api, {
+          accountId: platformAccountId,
+          namespace,
+          scriptName,
+        }),
+      }))
+    );
+    return new Map(
+      settings.flatMap(({ worker, settings: { bindings } }) =>
+        bindings.flatMap((binding) => {
+          const bound = objectBinding.safeParse(binding);
+          return bound.success &&
+            (bound.data.script_name === null ||
+              bound.data.script_name === undefined)
+            ? [
+                [
+                  bound.data.namespace_id,
+                  { worker, kind: bound.data.class_name },
+                ] as const,
+              ]
+            : [];
+        })
+      )
+    );
+  } catch (error) {
+    log.warn("monitoring.settings_unread", { error: errorCode(error) });
+    return null;
+  }
+};
+
+/** What an error says, kept short, for a log line: Cloudflare's own words name the dataset it refused. */
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message.slice(0, 500) : "";
+
+/** A speed's quantiles, from microseconds to milliseconds. */
+const msOf = (microseconds: number) => microseconds / 1000;
+
 /**
  * Organization `clientId`'s resources over `period` up to `now`; null for
  * no such organization, or one with no Worker deployed and still there.
@@ -338,7 +401,7 @@ export const organizationMonitoring = async (
 ): Promise<MonitoringRead | null> => {
   const db = adminDatabase(env.DB);
   // Its Workers while their scripts are there: deployed, and not deleted.
-  const [workers, resources] = await Promise.all([
+  const [deployed, resources] = await Promise.all([
     db
       .select({
         worker: clientWorkers.worker,
@@ -361,6 +424,7 @@ export const organizationMonitoring = async (
         role: clientResources.role,
         physicalName: clientResources.physicalName,
         providerId: clientResources.providerId,
+        jurisdiction: clientResources.jurisdiction,
       })
       .from(clientResources)
       .where(
@@ -371,34 +435,41 @@ export const organizationMonitoring = async (
         )
       ),
   ]);
-  if (workers.length === 0) {
+  if (deployed.length === 0) {
     return null;
   }
   const stage = stageNamed(env.STAGE);
   const bucket = period === "month" ? "day" : "hour";
-  // Whole buckets only, up to the one under way, which would read as a
-  // drop: the span ends where the current hour or day began.
+  // Whole buckets up to the one under way, which would read as a drop.
   const step = bucket === "hour" ? hourMs : dayMs;
   const end = Math.floor(now.getTime() / step) * step;
+  const length = periodDays[period] * dayMs;
+  const since = new Date(end - length);
   const until = new Date(end - lastSecondMs);
-  const since = new Date(end - periodDays[period] * dayMs + marginMs);
-  const spanMs = until.getTime() - since.getTime();
-  const previousSince = new Date(since.getTime() - spanMs - lastSecondMs);
-  const previousUntil = new Date(since.getTime() - lastSecondMs);
   const databases = new Map(
     resources.flatMap(({ kind, role, providerId }) =>
       kind === "d1_database" && providerId !== null
-        ? [[providerId, role.replace(/^d1:/u, "")]]
+        ? [[providerId, role.replace(/^d1:/u, "")] as const]
         : []
     )
   );
+  // R2's analytics name a bucket in a jurisdiction with it in front.
   const stores = new Map(
-    resources.flatMap(({ kind, role, physicalName }) =>
-      kind === "r2_bucket" ? [[physicalName, role.replace(/^r2:/u, "")]] : []
+    resources.flatMap(({ kind, role, physicalName, jurisdiction }) =>
+      kind === "r2_bucket"
+        ? [
+            [
+              jurisdiction === "default"
+                ? physicalName
+                : `${jurisdiction}_${physicalName}`,
+              role.replace(/^r2:/u, ""),
+            ] as const,
+          ]
+        : []
     )
   );
   const workerOf = new Map(
-    workers.map(({ worker, scriptName }) => [scriptName, worker])
+    deployed.map(({ worker, scriptName }) => [scriptName, worker])
   );
   const read: MonitoringRead = {
     period,
@@ -406,8 +477,13 @@ export const organizationMonitoring = async (
     until: until.toISOString(),
     bucket,
     buckets: bucketsOf(bucket, since, until),
-    scripts: workers.length,
-    databaseCount: databases.size,
+    scripts: deployed.length,
+    databaseNames: [...new Set(databases.values())].toSorted((one, other) =>
+      one.localeCompare(other)
+    ),
+    storeNames: [...new Set(stores.values())].toSorted((one, other) =>
+      one.localeCompare(other)
+    ),
     workers: unread,
     speed: unread,
     workerSpeed: unread,
@@ -424,84 +500,97 @@ export const organizationMonitoring = async (
     return read;
   }
   const namespace = clientsNamespace(stage);
-  const stop = AbortSignal.timeout(readTimeoutMs);
-  let datasets: Datasets;
-  let failed: ReadonlySet<string>;
-  let kinds: Map<string, string> | null;
+  let api: CloudflareApi;
   try {
-    const api = await deployerApi(env, { signal: stop });
-    // Its Durable Object namespaces, from each Worker's own bindings; an
-    // organization's Durable Objects aren't read without them.
-    kinds = await (async () => {
-      try {
-        const settings = await Promise.all(
-          workers.map(
-            async ({ scriptName }) =>
-              await targetSettings(api, {
-                accountId: platformAccountId,
-                namespace,
-                scriptName,
-              })
-          )
-        );
-        return new Map(
-          settings.flatMap(({ bindings }) =>
-            bindings.flatMap((binding) => {
-              const bound = objectBinding.safeParse(binding);
-              return bound.success &&
-                (bound.data.script_name === null ||
-                  bound.data.script_name === undefined)
-                ? [[bound.data.namespace_id, bound.data.class_name]]
-                : [];
-            })
-          )
-        );
-      } catch (error) {
-        log.warn("monitoring.settings_unread", { error: errorCode(error) });
-        return null;
-      }
-    })();
-    const asked: Asked = {
-      bucket,
-      objects: kinds !== null && kinds.size > 0,
-      databases: databases.size > 0,
-      files: stores.size > 0,
-    };
-    const answer = await api.graphql(
-      monitoringQuery(asked),
-      {
-        account: platformAccountId,
-        namespace,
-        scripts: [...workerOf.keys()],
-        ...(asked.objects
-          ? { objectNamespaces: [...(kinds?.keys() ?? [])] }
-          : {}),
-        ...(asked.databases ? { databases: [...databases.keys()] } : {}),
-        ...(asked.files ? { stores: [...stores.keys()] } : {}),
-        since: since.toISOString(),
-        until: until.toISOString(),
-        previousSince: previousSince.toISOString(),
-        previousUntil: previousUntil.toISOString(),
-      },
-      answerSchema
-    );
-    ({ failed } = answer);
-    [datasets] = answer.data.viewer.accounts;
-    // A dataset with nothing to ask is read, and holds nothing; one not
-    // asked for want of its namespaces' ids is not.
-    if (kinds !== null && kinds.size === 0) {
-      datasets = { ...datasets, objectUse: [], objectStorage: [] };
-    }
-    if (!asked.databases) {
-      datasets = { ...datasets, databases: [], databaseSize: [] };
-    }
-    if (!asked.files) {
-      datasets = { ...datasets, fileStorage: [], fileOperations: [] };
-    }
+    api = await deployerApi(env, {
+      signal: AbortSignal.timeout(readTimeoutMs),
+    });
   } catch (error) {
     log.warn("monitoring.unread", { clientId, error: errorCode(error) });
     return read;
   }
+  const kinds = await objectKindsOf(api, namespace, deployed);
+  const objectNamespaces = kinds !== null && kinds.size > 0;
+  const asked = queries(bucket, objectNamespaces);
+  const scripts = [...workerOf.keys()];
+  const current = { since: since.toISOString(), until: until.toISOString() };
+  const reads: (readonly [Resource, string, Record<string, unknown>])[] = [
+    ["workers", asked.workers, { namespace, scripts, ...current }],
+    [
+      "previous",
+      asked.previous,
+      {
+        namespace,
+        scripts,
+        since: new Date(since.getTime() - length).toISOString(),
+        until: new Date(since.getTime() - lastSecondMs).toISOString(),
+      },
+    ],
+    [
+      "objects",
+      asked.objects,
+      {
+        scripts,
+        ...(objectNamespaces ? { objectNamespaces: [...kinds.keys()] } : {}),
+        ...current,
+      },
+    ],
+    ...(databases.size === 0
+      ? []
+      : ([
+          [
+            "databases",
+            asked.databases,
+            { databases: [...databases.keys()], ...current },
+          ],
+        ] as const)),
+    ...(stores.size === 0
+      ? []
+      : ([
+          ["files", asked.files, { stores: [...stores.keys()], ...current }],
+        ] as const)),
+  ];
+  const answers = await Promise.allSettled(
+    reads.map(
+      async ([, query, variables]) =>
+        await api.graphql(
+          query,
+          { account: platformAccountId, ...variables },
+          answerSchema
+        )
+    )
+  );
+  const answered: [string, unknown][] = [];
+  const failed = new Set<string>();
+  for (const [index, answer] of answers.entries()) {
+    const resource = reads[index]?.[0] ?? "";
+    if (answer.status === "rejected") {
+      log.warn("monitoring.unread", {
+        clientId,
+        resource,
+        error: errorCode(answer.reason),
+        message: messageOf(answer.reason),
+      });
+      continue;
+    }
+    const [account] = answer.value.data.viewer.accounts;
+    answered.push(
+      ...Object.entries(account).filter(([, rows]) => rows !== undefined)
+    );
+    for (const name of answer.value.failed) {
+      failed.add(name);
+    }
+  }
+  const datasets: Datasets = {
+    ...accountSchema.parse(Object.fromEntries(answered)),
+    // Nothing to ask is nothing there, never asked: read, and empty. A
+    // kind of store not asked for want of its namespaces' ids is not.
+    ...(kinds !== null && kinds.size === 0
+      ? { objectUse: [], objectStorage: [] }
+      : {}),
+    ...(databases.size === 0 ? { databases: [], databaseSize: [] } : {}),
+    ...(stores.size === 0 ? { fileStorage: [], fileOperations: [] } : {}),
+  };
 
   /** Dataset `name` mapped by `map`, or unread when it failed or wasn't answered. */
   const sampled = <Name extends keyof Datasets, Value>(
@@ -514,115 +603,161 @@ export const organizationMonitoring = async (
       : { state: "read", value: map(rows) };
   };
   const key = (value: string) => bucketKey(bucket, value);
-  const kindOf = (namespaceId: string) => kinds?.get(namespaceId) ?? "";
-  const workerNamed = (scriptName: string): MonitoredWorker | undefined =>
-    workerOf.get(scriptName);
+  /** Each row of a script of its own, with its Worker. */
+  const ownRows = <Row>(rows: readonly Row[], script: (row: Row) => string) =>
+    rows.flatMap((row) => {
+      const worker = workerOf.get(script(row));
+      return worker === undefined ? [] : [{ row, worker }];
+    });
+  /** Each row of a namespace of its own, with its Worker and class. */
+  const ownKinds = <Row>(
+    rows: readonly Row[],
+    namespaceId: (row: Row) => string
+  ) =>
+    rows.flatMap((row) => {
+      const kind = kinds?.get(namespaceId(row));
+      return kind === undefined ? [] : [{ row, ...kind }];
+    });
 
   return {
     ...read,
     workers: sampled("workers", (rows) =>
+      ownRows(rows, ({ dimensions }) => dimensions.scriptName).map(
+        ({ row: { dimensions, sum }, worker }) => ({
+          at: key(dimensions.at),
+          worker,
+          status: dimensions.status,
+          requests: sum.requests,
+          errors: sum.errors,
+          subrequests: sum.subrequests,
+          cpuMs: msOf(sum.cpuTimeUs),
+        })
+      )
+    ),
+    speed: sampled("speed", (rows) =>
+      ownRows(rows, ({ dimensions }) => dimensions.scriptName).map(
+        ({ row: { dimensions, quantiles }, worker }) => ({
+          at: key(dimensions.at),
+          worker,
+          wallP50: msOf(quantiles.wallTimeP50),
+          wallP99: msOf(quantiles.wallTimeP99),
+        })
+      )
+    ),
+    workerSpeed: sampled("workerSpeed", (rows) =>
+      ownRows(rows, ({ dimensions }) => dimensions.scriptName).map(
+        ({ row: { quantiles }, worker }) => ({
+          worker,
+          wallP50: msOf(quantiles.wallTimeP50),
+          wallP99: msOf(quantiles.wallTimeP99),
+          cpuP50: msOf(quantiles.cpuTimeP50),
+        })
+      )
+    ),
+    previous: sampled("previous", (rows) => {
+      const own = ownRows(rows, ({ dimensions }) => dimensions.scriptName);
+      const core = own.find(({ worker }) => worker === "core");
+      return {
+        requests: own.reduce((total, { row }) => total + row.sum.requests, 0),
+        errors: own.reduce((total, { row }) => total + row.sum.errors, 0),
+        coreWallP50:
+          core === undefined ? null : msOf(core.row.quantiles.wallTimeP50),
+      };
+    }),
+    objects: sampled("objects", (rows) =>
+      ownRows(rows, ({ dimensions }) => dimensions.scriptName).map(
+        ({ row: { dimensions, sum }, worker }) => ({
+          at: key(dimensions.at),
+          worker,
+          // Its class while its Worker's settings could be read.
+          kind: kinds?.get(dimensions.namespaceId)?.kind ?? "",
+          requests: sum.requests,
+        })
+      )
+    ),
+    objectUse: sampled("objectUse", (rows) =>
+      ownKinds(rows, ({ dimensions }) => dimensions.namespaceId).map(
+        ({ row: { dimensions, sum }, worker, kind }) => ({
+          at: key(dimensions.at),
+          worker,
+          kind,
+          gbSeconds: sum.duration,
+          activeMs: msOf(sum.activeTime),
+          rowsRead: sum.rowsRead,
+          rowsWritten: sum.rowsWritten,
+        })
+      )
+    ),
+    objectStorage: sampled("objectStorage", (rows) =>
+      ownKinds(rows, ({ dimensions }) => dimensions.namespaceId).map(
+        ({ row: { dimensions, max }, worker, kind }) => ({
+          at: key(dimensions.at),
+          worker,
+          kind,
+          bytes: max.storedBytes,
+        })
+      )
+    ),
+    databases: sampled("databases", (rows) =>
       rows.flatMap(({ dimensions, sum }) => {
-        const worker = workerNamed(dimensions.scriptName);
-        return worker === undefined
+        const database = databases.get(dimensions.databaseId);
+        return database === undefined
           ? []
           : [
               {
                 at: key(dimensions.at),
-                worker,
-                status: dimensions.status,
-                requests: sum.requests,
-                errors: sum.errors,
-                subrequests: sum.subrequests,
-                cpuMs: sum.cpuTimeUs / 1000,
+                database,
+                readQueries: sum.readQueries,
+                writeQueries: sum.writeQueries,
+                rowsRead: sum.rowsRead,
+                rowsWritten: sum.rowsWritten,
               },
             ];
       })
     ),
-    speed: sampled("speed", (rows) =>
-      rows.flatMap(({ dimensions, quantiles: each }) => {
-        const worker = workerNamed(dimensions.scriptName);
-        return worker === undefined
-          ? []
-          : [{ at: key(dimensions.at), worker, ...speedOf(each) }];
-      })
-    ),
-    workerSpeed: sampled("workerSpeed", (rows) =>
-      rows.flatMap(({ dimensions, quantiles: each }) => {
-        const worker = workerNamed(dimensions.scriptName);
-        return worker === undefined ? [] : [{ worker, ...speedOf(each) }];
-      })
-    ),
-    previous: sampled("previous", (rows) => {
-      const core = rows.find(
-        ({ dimensions }) => workerNamed(dimensions.scriptName) === "core"
-      );
-      return {
-        requests: rows.reduce((total, { sum }) => total + sum.requests, 0),
-        errors: rows.reduce((total, { sum }) => total + sum.errors, 0),
-        cpuMs: rows.reduce((total, { sum }) => total + sum.cpuTimeUs, 0) / 1000,
-        coreWallP50:
-          core === undefined ? null : core.quantiles.wallTimeP50 / 1000,
-      };
-    }),
-    objects: sampled("objects", (rows) =>
-      rows.map(({ dimensions, sum }) => ({
-        at: key(dimensions.at),
-        kind: kindOf(dimensions.namespaceId),
-        requests: sum.requests,
-        errors: sum.errors,
-      }))
-    ),
-    objectUse: sampled("objectUse", (rows) =>
-      rows.map(({ dimensions, sum }) => ({
-        at: key(dimensions.at),
-        kind: kindOf(dimensions.namespaceId),
-        gbSeconds: sum.duration,
-        activeMs: sum.activeTime / 1000,
-        rowsRead: sum.rowsRead,
-        rowsWritten: sum.rowsWritten,
-      }))
-    ),
-    objectStorage: sampled("objectStorage", (rows) =>
-      rows.map(({ dimensions, max }) => ({
-        at: key(dimensions.at),
-        kind: kindOf(dimensions.namespaceId),
-        bytes: max.storedBytes,
-      }))
-    ),
-    databases: sampled("databases", (rows) =>
-      rows.map(({ dimensions, sum, quantiles: each }) => ({
-        at: key(dimensions.at),
-        database: databases.get(dimensions.databaseId) ?? "",
-        readQueries: sum.readQueries,
-        writeQueries: sum.writeQueries,
-        rowsRead: sum.rowsRead,
-        rowsWritten: sum.rowsWritten,
-        p50: each.queryBatchTimeMsP50,
-        p90: each.queryBatchTimeMsP90,
-      }))
-    ),
     databaseSize: sampled("databaseSize", (rows) =>
-      rows.map(({ dimensions, max }) => ({
-        at: key(dimensions.at),
-        database: databases.get(dimensions.databaseId) ?? "",
-        bytes: max.databaseSizeBytes,
-      }))
+      rows.flatMap(({ dimensions, max }) => {
+        const database = databases.get(dimensions.databaseId);
+        return database === undefined
+          ? []
+          : [
+              {
+                at: key(dimensions.at),
+                database,
+                bytes: max.databaseSizeBytes,
+              },
+            ];
+      })
     ),
     fileStorage: sampled("fileStorage", (rows) =>
-      rows.map(({ dimensions, max }) => ({
-        at: key(dimensions.at),
-        store: stores.get(dimensions.bucketName) ?? "",
-        bytes: max.payloadSize + max.metadataSize,
-        objects: max.objectCount,
-      }))
+      rows.flatMap(({ dimensions, max }) => {
+        const store = stores.get(dimensions.bucketName);
+        return store === undefined
+          ? []
+          : [
+              {
+                at: key(dimensions.at),
+                store,
+                bytes: max.payloadSize + max.metadataSize,
+                objects: max.objectCount,
+              },
+            ];
+      })
     ),
     fileOperations: sampled("fileOperations", (rows) =>
-      rows.map(({ dimensions, sum }) => ({
-        at: key(dimensions.at),
-        store: stores.get(dimensions.bucketName) ?? "",
-        action: dimensions.actionType,
-        requests: sum.requests,
-      }))
+      rows.flatMap(({ dimensions, sum }) => {
+        const store = stores.get(dimensions.bucketName);
+        return store === undefined
+          ? []
+          : [
+              {
+                at: key(dimensions.at),
+                store,
+                action: dimensions.actionType,
+                requests: sum.requests,
+              },
+            ];
+      })
     ),
   };
 };
