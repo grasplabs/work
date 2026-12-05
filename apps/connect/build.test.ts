@@ -3,6 +3,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -885,8 +886,13 @@ describe(
         import.meta.dirname,
         "test/fixtures/pipedrive"
       );
-      // Its own files, as a package of its own has them.
-      for (const file of ["connector.ts", "tools.gen.ts", "openapi.yaml"]) {
+      // Its own files, as a package of its own has them: all its code and
+      // its spec. Not its recorded answers (fixtures.json), which the build
+      // would replay: this is about operations.json alone.
+      const own = readdirSync(pipedrive).filter(
+        (file) => file.endsWith(".ts") || file === "openapi.yaml"
+      );
+      for (const file of own) {
         copyFileSync(path.join(pipedrive, file), path.join(folder, file));
       }
       writeFileSync(
