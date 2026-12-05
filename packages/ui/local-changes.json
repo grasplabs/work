@@ -5,12 +5,6 @@
     "since": "2026-11-26"
   },
   {
-    "path": "src/components/chart.tsx",
-    "reason": "ChartLine takes variant=\"peer\", a second series beside the value in the peer colour, its legend swatch too; and ChartXAxis takes ticks, the points along the bottom to name, each shown: Monitoring names each day at midnight and each round hour.",
-    "since": "2026-12-05",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/112"
-  },
-  {
     "path": "src/components/collapsible.tsx",
     "reason": "A plain variant with no fill, and a trigger that takes Text's size and weight, so a page keeps one body style; with fitContent it no longer wraps in a box that shrinks to fit.",
     "since": "2026-11-24",
@@ -83,23 +77,5 @@
     "reason": "Reading back, the row the follower holds stays the one held through the scroll its own hold makes, unless it has left the log (noting the row in view afresh then took a row just drawn above, still at its estimated size, whose measuring moved the reader by about 10 px); and a scroll that is not its own notes the row in view at once, so a jump to a row is never undone by the next size change. A row marked aside (MessageScrollerItem) is stepped over as one not drawn is.",
     "since": "2026-12-03",
     "pullRequest": "https://github.com/grasplabs/damsko/pull/111"
-  },
-  {
-    "path": "src/lib/tokens.stylex.ts",
-    "reason": "The peer colour (chart-peer, violet), a second series beside the value told from it by hue for colour-blind readers too: the Monitoring page draws Connect beside Core in it.",
-    "since": "2026-12-05",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/112"
-  },
-  {
-    "path": "src/styles/themes.css",
-    "reason": "The peer colour (chart-peer, violet), a second series beside the value told from it by hue for colour-blind readers too: the Monitoring page draws Connect beside Core in it.",
-    "since": "2026-12-05",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/112"
-  },
-  {
-    "path": "src/styles/tokens.css",
-    "reason": "The peer colour (chart-peer, violet), a second series beside the value told from it by hue for colour-blind readers too: the Monitoring page draws Connect beside Core in it.",
-    "since": "2026-12-05",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/112"
   }
 ]
