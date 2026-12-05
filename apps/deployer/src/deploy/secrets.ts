@@ -62,26 +62,34 @@ export interface DeploySecrets {
 }
 
 /** One of a client's secrets, derived for it. */
-interface DerivedSecret {
+type DerivedSecret = {
   name: string;
   /** The label it's derived under. */
   purpose: string;
   master: "routerKey" | "clientKey" | "adminKey";
   /** As the Worker parses it. */
   encoding: SecretEncoding;
-  /** Where the previous generation's value goes, for a key its Worker rotates. */
-  previous?: string;
-  /**
-   * Whether the previous value stays once the rotation's window closes,
-   * for as long as the client has rotated at all.
-   */
-  keptAfterWindow?: boolean;
-  /**
-   * False for a key a rotation must never change: derived at the first
-   * generation, whatever the client's is.
-   */
-  rotates?: false;
-}
+} & (
+  | {
+      /** Where the previous generation's value goes, for a key its Worker rotates. */
+      previous?: string;
+      /**
+       * Whether the previous value stays once the rotation's window closes,
+       * for as long as the client has rotated at all.
+       */
+      keptAfterWindow?: boolean;
+      rotates?: never;
+    }
+  | {
+      /**
+       * A key a rotation must never change: derived at the first
+       * generation, whatever the client's is, so it has no previous value.
+       */
+      rotates: false;
+      previous?: never;
+      keptAfterWindow?: never;
+    }
+);
 
 /** Core's router secret (core's src/router-secret.ts): 64 hex characters. */
 const routerSecret: DerivedSecret = {

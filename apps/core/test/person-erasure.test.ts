@@ -11,9 +11,11 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
 import { organizationId } from "../src/auth/auth.ts";
+import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { addSource } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import erasureKeyMigration from "../src/db/core/migrations/0323_erasure_key.sql";
+import onboardingErasureKeyMigration from "../src/db/onboarding/migrations/0055_erasure_key.sql";
 import {
   chatSession,
   inJurisdiction,
@@ -51,6 +53,7 @@ import { acmeTenant } from "./sign-in-config.ts";
 import {
   apiBeforeRotation,
   auditedDuring,
+  entraPerson,
   googlePerson,
   openRpc,
   outcome,
@@ -1009,7 +1012,45 @@ describe("erasing a person", () => {
     });
   });
 
-  it("shows an erasure whose hashes were keyed from the auth secret as no longer keeping their address out once migrated, its record kept, and leaves one keyed from the erasure key", async () => {
+  it("lets nobody in while core has no erasure key, or one too short: no session, no user or account, and no member from the directory", async () => {
+    const outcomes = [];
+    for (const key of ["", "k".repeat(31)]) {
+      const coreEnv: Env = { ...env, ERASURE_KEY: key };
+      const claims = entraPerson(acmeTenant);
+      // oxlint-disable-next-line no-await-in-loop -- one key at a time
+      const signedInNow = await signIn(idp, "microsoft", claims, { coreEnv });
+      const oid = String(claims.oid);
+      // oxlint-disable-next-line no-await-in-loop -- one key at a time
+      const fromDirectory = await outcome(
+        memberFromDirectory(coreEnv, oid, {
+          id: oid,
+          name: String(claims.name),
+          email: String(claims.email),
+          department: "",
+          title: "",
+          manager: null,
+        })
+      );
+      outcomes.push({
+        session: signedInNow.session,
+        // oxlint-disable-next-line no-await-in-loop -- one key at a time
+        stored: await storedOf(claims),
+        // oxlint-disable-next-line no-await-in-loop -- one key at a time
+        madeFromDirectory: await rowsOf("accounts", "account_id", oid),
+        fromDirectory,
+      });
+    }
+
+    const refused = {
+      session: undefined,
+      stored: { users: 0, accounts: 0 },
+      madeFromDirectory: 0,
+      fromDirectory: "TypeError: ERASURE_KEY must be at least 32 characters",
+    };
+    expect(outcomes).toStrictEqual([refused, refused]);
+  });
+
+  it("shows an erasure whose hashes were keyed from the auth secret as no longer keeping their address out once migrated, its record kept, leaves one keyed from the erasure key, and drops the onboarding store's old hashes", async () => {
     const before = await removedPerson();
     const now = await removedPerson();
     for (const { admin, person } of [before, now]) {
@@ -1026,11 +1067,31 @@ describe("erasing a person", () => {
       ).bind(before.person.userId),
     ]);
 
+    // And the onboarding store's hashes of an address an erasure keeps off
+    // the list, and of one an entry that left had: all made under it too.
+    await onList(
+      "INSERT INTO erased_addresses (hash, user_id, released) VALUES (?, ?, 0)",
+      `old-${unique()}`,
+      before.person.userId
+    );
+    await onList(
+      "INSERT INTO left_addresses (user_id, hash) VALUES (?, ?)",
+      before.person.userId,
+      `old-${unique()}`
+    );
+
     await env.DB.batch(
       erasureKeyMigration
         .split("--> statement-breakpoint")
         .map((statement) => env.DB.prepare(statement))
     );
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      for (const statement of onboardingErasureKeyMigration.split(
+        "--> statement-breakpoint"
+      )) {
+        state.storage.sql.exec(statement);
+      }
+    });
 
     const seen = async ({ admin, person }: typeof before) => {
       const { erasure, addressKeptOut } = await admin.api.members.erasure(
@@ -1043,9 +1104,17 @@ describe("erasing a person", () => {
           (await rowsOf("erased_subjects", "user_id", person.userId)) > 0,
       };
     };
-    expect({ before: await seen(before), now: await seen(now) }).toStrictEqual({
+    expect({
+      before: await seen(before),
+      now: await seen(now),
+      onTheList: [
+        ...(await onList("SELECT hash FROM erased_addresses")),
+        ...(await onList("SELECT hash FROM left_addresses")),
+      ],
+    }).toStrictEqual({
       before: { done: "string", addressKeptOut: false, subjects: false },
       now: { done: "string", addressKeptOut: true, subjects: true },
+      onTheList: [],
     });
   });
 
