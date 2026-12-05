@@ -114,6 +114,32 @@ const sessionOf = (chat: Awaited<ReturnType<typeof setUp>>["chat"]) =>
     chatId: chatIdSchema.parse(chat.chat.id),
   });
 
+/** How the chat's pending write stands, as its object keeps it. */
+const writeIn = async (chat: Awaited<ReturnType<typeof setUp>>["chat"]) =>
+  await runInDurableObject(sessionOf(chat), (_instance, state) =>
+    state.storage.sql
+      .exec<{ state: string; follows: number }>(
+        "SELECT state, follows FROM pending_write"
+      )
+      .toArray()
+      .map((row) => ({ state: row.state, follows: row.follows === 1 }))
+      .at(0)
+  );
+
+/** How many notes of a decided call (`<decided>`) the chat's log keeps. */
+const decidedNotesKept = async (
+  chat: Awaited<ReturnType<typeof setUp>>["chat"]
+): Promise<number> =>
+  await runInDurableObject(
+    sessionOf(chat),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ notes: number }>(
+          "SELECT count(*) AS notes FROM pi_entries WHERE json_extract(record, '$.kind') = 'grasp.note' AND record LIKE '%<decided>%'"
+        )
+        .one().notes
+  );
+
 /** Two presses at once, as they come back: one decided, one a duplicate. */
 const oneDecided: unknown = expect.arrayContaining(["decided", "duplicate"]);
 
@@ -788,12 +814,13 @@ describe("a step that held calls", setUpTime, () => {
     const answer = await endOf(chat, asked);
 
     // The step ran again and found it taken under its key: never sent
-    // again, and the model told its outcome isn't known.
+    // again, and the model told its outcome isn't known, once.
     const did = await mail.did();
     expect({
       answer,
       held: decidedHeld(chat.provider),
       calls: did.calls,
+      notes: await decidedNotesKept(chat),
       waiting: await inboxHeld(person),
     }).toStrictEqual({
       answer: "Sent.",
@@ -806,6 +833,7 @@ describe("a step that held calls", setUpTime, () => {
         },
       ],
       calls: 1,
+      notes: 1,
       waiting: [],
     });
   });
@@ -954,6 +982,165 @@ describe("a step that held calls", setUpTime, () => {
         },
       ],
       sent: { calls: 0, sent: [] },
+      waiting: [],
+    });
+  });
+
+  it("carries an approved call out once when its person writes while it is being sent, and answers them with how it went", async () => {
+    const { person, mail, chat } = await setUpWith(
+      ["slow"],
+      sendStep(mails.slice(0, 1)),
+      says("It went out, as you asked.")
+    );
+    const asked = await chat.ask("Send Ben the mail.");
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held call");
+    }
+    await person.api.chats.decide(chat.chat.id, step.step, [approve(held)]);
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // The person writes while the outside system has the send: their turn
+    // waits for it, rather than carry it out again.
+    const writing = chat.ask("Did Ben get it?");
+    await vi.waitFor(
+      async () => {
+        await expect(writeIn(chat)).resolves.toMatchObject({ follows: false });
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await mail.release();
+    const next = await writing;
+    const { calls } = await mail.did();
+
+    expect({
+      outcome: asked.outcome,
+      next: next.answer,
+      held: decidedHeld(chat.provider),
+      calls,
+      notes: await decidedNotesKept(chat),
+      write: await writeIn(chat),
+    }).toStrictEqual({
+      outcome: "waiting",
+      next: "It went out, as you asked.",
+      held: [{ id: held.id, action: "mail.send", output: answered }],
+      calls: 1,
+      notes: 1,
+      // Told in the turn the person's message started: none follows.
+      write: { state: "noted", follows: false },
+    });
+  });
+
+  it("tells the agent nothing and starts no turn when a permission is revoked while its approved call is being sent", async () => {
+    const { person, admin, mail, chat, grant } = await setUpWith(
+      ["slow"],
+      sendStep(mails.slice(0, 1)),
+      says("Asked after the revocation.")
+    );
+    await chat.ask("Send Ben the mail.");
+    const {
+      step,
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held call");
+    }
+    await person.api.chats.decide(chat.chat.id, step.step, [approve(held)]);
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await admin.api.permissions.revoke(grant);
+    await mail.release();
+    await vi.waitFor(
+      async () => {
+        await expect(writeIn(chat)).resolves.toMatchObject({
+          state: "dropped",
+        });
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const next = await chat.ask("Did it go?");
+
+    expect({
+      next: next.answer,
+      heard: decidedNotes(chat.provider),
+      notes: await decidedNotesKept(chat),
+      step: await heldStepOf(person.api.chats, chat.chat.id),
+      waiting: await inboxHeld(person),
+    }).toStrictEqual({
+      next: "Asked after the revocation.",
+      heard: [],
+      notes: 0,
+      step: null,
+      waiting: [],
+    });
+  });
+
+  it("carries out a call decided in the Inbox while its turn ran once that turn is over, though its object restarted before", async () => {
+    const { person, mail, chat } = await setUp(
+      codeStep(
+        // The send held for the person, and a search under way beside it.
+        `const [{ pending }] = await Promise.all([tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(mails[0])} }), tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold" } }).catch(() => null)]); return pending?.id ?? null;`
+      ),
+      says("Sent.")
+    );
+    const reply = chat.ask("Send Ben the mail.").then(
+      () => "settled",
+      () => "settled"
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+        await expect(inboxHeld(person)).resolves.toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const [held] = await inboxHeld(person);
+    if (held === undefined) {
+      throw new Error("Expected a held call");
+    }
+    // Decided in the Inbox while the turn still runs: kept, and carried
+    // out only once the turn is over.
+    await person.api.pendingActions.confirm(held.id, held.inputHash);
+    await vi.waitFor(
+      async () => {
+        await expect(writeIn(chat)).resolves.toMatchObject({
+          state: "approved",
+        });
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await runInDurableObject(sessionOf(chat), (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    await mail.release();
+    await reply;
+    const answer = await decidedTurnEnded(chat);
+    const { calls } = await mail.did();
+
+    expect({
+      answer,
+      held: decidedHeld(chat.provider),
+      calls,
+      notes: await decidedNotesKept(chat),
+      waiting: await inboxHeld(person),
+    }).toStrictEqual({
+      answer: "Sent.",
+      held: [{ id: held.id, action: "mail.send", output: answered }],
+      calls: 1,
+      notes: 1,
       waiting: [],
     });
   });

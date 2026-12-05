@@ -12,6 +12,8 @@ import {
   codeResults,
   codeStatuses,
   codeStep,
+  decidedNotes,
+  heldStepIn,
   says,
   stepDescription,
   testRunOpening,
@@ -305,7 +307,7 @@ describe("chat agent code run leases", () => {
     expect(["ended", "revoked"]).toContain(call);
   });
 
-  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends, and declines the change", async () => {
+  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn answers", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], mailWithSearch, {
@@ -326,7 +328,7 @@ describe("chat agent code run leases", () => {
       binding: "MAIL",
     });
 
-    const asked = outcome(chat.ask("Send Ben the mail, then find his reply."));
+    const asked = chat.ask("Send Ben the mail, then find his reply.");
     // The send waits for the person, and the search is at the mail server.
     await vi.waitFor(
       async () => {
@@ -337,19 +339,31 @@ describe("chat agent code run leases", () => {
     );
     await admin.api.permissions.revoke(permission);
     await mail.release();
-    await asked;
+    const answered = await asked;
     await turnEnded(chat);
 
     expect({
+      // The turn goes on past the step and answers, as with any revoked run.
+      outcome: answered.outcome,
+      answer: answered.answer,
       statuses: await codeStatuses(chat.stub, chat.chat.id),
       sent: await mail.did(),
       // Nothing left waiting for the person: the run that held it lost
-      // the authority it held it on.
+      // the authority it held it on. No card, and the agent hears nothing.
       waiting: await inboxHeld(person),
+      step: await heldStepIn(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId
+      ),
+      notes: decidedNotes(chat.provider),
     }).toStrictEqual({
+      outcome: "answered",
+      answer: "Done.",
       statuses: ["revoked"],
       sent: { calls: 0, sent: [] },
       waiting: [],
+      step: null,
+      notes: [],
     });
     await vi.waitFor(async () => {
       await expect(

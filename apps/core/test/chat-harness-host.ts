@@ -1,0 +1,217 @@
+import type { Storage, StorageWrite } from "@earendil-works/pi-durable";
+import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+
+import type { AgentConversation } from "../src/agent-conversation.ts";
+import { piTablePrefix } from "../src/chat-entries.ts";
+import { ChatHarness } from "../src/chat-harness.ts";
+import type { ChatHost, TurnModel, TurnRequest } from "../src/chat-harness.ts";
+import type { ChatSession } from "../src/chat-session.ts";
+import { turnScopeOf } from "../src/chat-turn.ts";
+import { codeRuntime } from "../src/code-mode.ts";
+import type { CodeRunStatus } from "../src/code-run-statuses.ts";
+import { withOwnObject } from "../src/durable-objects.ts";
+import { forgettingSettledCalls } from "../src/settled-calls.ts";
+import { conversationIn, model } from "./agent-chat.ts";
+import { objectIn } from "./loaded-object.ts";
+
+// A chat's Harness opened by a test on a host of its own (chat-harness.ts
+// `ChatHost`), inside the chat's object: its storage, its code runs and
+// its pending write are the object's own (agent-conversation.ts), and
+// its tools reach the object as the chat's do, but the host is the
+// test's, so a test can hold a step of the turn at a point it chooses
+// (`HostGates`) and see what the Harness asks of its host, with nothing
+// of the object's own changed. The object's own Harness must not be open
+// meanwhile: the test drives the chat through this one alone.
+
+/** Where a test holds the Harness it opened, each as its host is asked. */
+export interface HostGates {
+  /** Before code run `runId` ends (`ChatOwn.endRun`). */
+  endRun?: (runId: string, status: CodeRunStatus) => Promise<void>;
+  /**
+   * Once a commit of pi's is stored: a throw fails it to pi all the same,
+   * as an object that restarts just then does (pi closes, and a Harness
+   * opened again reads what was stored, `reopen`).
+   */
+  stored?: (batches: readonly (readonly StorageWrite[])[]) => void;
+}
+
+/** Whether `batches` hold a submission under a request ID starting `prefix`. */
+export const submitsUnder = (
+  batches: readonly (readonly StorageWrite[])[],
+  prefix: string
+): boolean =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        write.type === "submission" &&
+        write.value.requestId?.startsWith(prefix) === true
+    )
+  );
+
+/** What the Harness asked of its test host, and the Harness itself. */
+export interface HostedHarness {
+  /** The Harness open now. */
+  harness: () => ChatHarness;
+  /**
+   * Opens the Harness again over the same storage, as the object does
+   * after a restart: closed first, whatever it held in memory gone, then
+   * resumed (`ChatHarness.resume`).
+   */
+  reopen: () => Promise<ChatHarness>;
+  conversation: AgentConversation;
+  /** The turns it asked the host to start to tell the agent of a write. */
+  followUps: TurnModel[];
+  /** Waits for everything it handed the host to keep up (`waitUntil`). */
+  settled: () => Promise<void>;
+  /** A turn of the chat's person asking `text`, as its object starts one. */
+  request: (text: string) => Promise<TurnRequest>;
+  /** How many notes of a decided write (`<decided>`) pi's log keeps. */
+  decidedNotes: () => number;
+}
+
+/** `storage`, telling `gates` of each commit once it is stored (`stored`). */
+const gatedStorage = (storage: Storage, gates: HostGates): Storage =>
+  new Proxy(storage, {
+    get: (target, property) => {
+      const value: unknown = Reflect.get(target, property);
+      if (property !== "commit") {
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      }
+      const commit: Storage["commit"] = async (batches, receive, context) => {
+        const result = await target.commit(batches, receive, context);
+        gates.stored?.(batches.slice(0, result.stored));
+        return result;
+      };
+      return commit;
+    },
+  });
+
+/**
+ * Runs `test` with a Harness of the chat on `object`, opened on a host of
+ * the test's (`HostGates`), closed after with all it started settled.
+ */
+export const withHostedHarness = async <T>(
+  object: DurableObjectStub<ChatSession>,
+  personId: string,
+  gates: HostGates,
+  test: (hosted: HostedHarness) => Promise<T>
+): Promise<T> =>
+  await runInDurableObject(object, async (instance, state) => {
+    const conversation = conversationIn(instance);
+    const ownEnv = withOwnObject(env, state, objectIn(instance));
+    const work: Promise<unknown>[] = [];
+    const followUps: TurnModel[] = [];
+    const host: ChatHost = {
+      storage: async () =>
+        gatedStorage(
+          forgettingSettledCalls(
+            await openDurableObjectSqliteStorage(state.storage, {
+              prefix: piTablePrefix,
+            }),
+            state.storage.sql
+          ),
+          gates
+        ),
+      arm: () => {
+        // The test wakes nothing: it waits for what it started.
+      },
+      waitUntil: (started) => {
+        work.push(started);
+      },
+      keepTurnRecord: () => {
+        // Nobody records the test's turns.
+      },
+      transcript: conversation.transcript,
+      kept: () => {
+        // Nobody follows the chat.
+      },
+      said: () => {
+        // Nobody gathers what the turn said.
+      },
+      carried: () => {
+        // The test's questions carry no files.
+      },
+      picture: async (): Promise<undefined> => {
+        // The test's questions carry no pictures.
+        await Promise.resolve();
+      },
+      show: () => {
+        // Nobody follows the chat.
+      },
+      parked: () => {
+        // Nobody follows the chat.
+      },
+      followUp: (asked) => {
+        followUps.push(asked);
+      },
+      captured: async () => {
+        // Nothing is delivered to the Brain.
+      },
+      heldChanged: () => {
+        // Nobody follows the chat.
+      },
+      own: {
+        openRun: (turnId, opening) =>
+          conversation.runs.open(turnId, opening, codeRuntime(ownEnv)),
+        runOf: (toolCallId) => conversation.runs.openOf(toolCallId),
+        endRun: async (runId, status) => {
+          await gates.endRun?.(runId, status);
+          return await conversation.endTurnRun(personId, runId, status);
+        },
+        isOpen: (runId) => conversation.runs.openedAt(runId) !== undefined,
+        turnGuard: async (person) => await conversation.turnGuard(person),
+        write: conversation.write,
+      },
+    };
+    const name = state.id.name ?? state.id.toString();
+    let harness = await ChatHarness.open(host, name, ownEnv);
+    const reopen = async (): Promise<ChatHarness> => {
+      await harness.close();
+      await harness.closed;
+      harness = await ChatHarness.open(host, name, ownEnv);
+      harness.resume();
+      return harness;
+    };
+    const settled = async (): Promise<void> => {
+      // What settles may start more: until nothing is left.
+      for (let done = 0; done < work.length;) {
+        const now = work.length;
+        // oxlint-disable-next-line no-await-in-loop -- until none is left
+        await Promise.allSettled(work.slice(done, now));
+        done = now;
+      }
+    };
+    const request = async (text: string): Promise<TurnRequest> => ({
+      turnId: crypto.randomUUID(),
+      sentAt: Date.now(),
+      scope: turnScopeOf(await conversation.turnChat(personId)),
+      question: { text, model, files: [] },
+      shared: false,
+      personal: true,
+      context: { skills: [] },
+    });
+    try {
+      const decidedNotes = (): number =>
+        state.storage.sql
+          .exec<{ notes: number }>(
+            `SELECT count(*) AS notes FROM ${piTablePrefix}entries WHERE json_extract(record, '$.kind') = 'grasp.note' AND record LIKE '%<decided>%'`
+          )
+          .one().notes;
+      return await test({
+        harness: () => harness,
+        decidedNotes,
+        reopen,
+        conversation,
+        followUps,
+        settled,
+        request,
+      });
+    } finally {
+      await settled();
+      await harness.close();
+    }
+  });

@@ -116,6 +116,7 @@ import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import { PendingWrite } from "./pending-write.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
 import { recordTurn } from "./turn-records.ts";
@@ -415,6 +416,9 @@ export class AgentConversation {
   /** The chat's code runs and what it read (chat-code-runs.ts). */
   readonly runs: ChatCodeRuns;
 
+  /** The write the chat's code holds for its person (pending-write.ts). */
+  readonly write: PendingWrite;
+
   /**
    * What the object delivers outside it, a mark a destination
    * (delivery-marks.ts): its own audit's, and its surface's (the list, a
@@ -504,7 +508,13 @@ export class AgentConversation {
     this.#surface = surface;
     this.#db = drizzle(ctx.storage);
     this.#held = new ChatHeldCalls(this.#db, () => this.ref());
-    this.runs = new ChatCodeRuns(this.#db, ctx.storage, () => this.ref());
+    this.write = new PendingWrite(this.#db);
+    this.runs = new ChatCodeRuns(
+      this.#db,
+      ctx.storage,
+      () => this.ref(),
+      this.write
+    );
     this.marks = new DeliveryMarks(ctx.storage.kv);
     this.#worked = new ChatWorkRecord(this.#db, ctx.storage);
     // Read from pi's own log, through the Harness that keeps it.
@@ -594,15 +604,12 @@ export class AgentConversation {
       // The chat's own turn: its person is the chat's, so nothing here
       // waits on the facts, as a turn set up while pi opens can't.
       own: {
-        openCodeRun: async (_personId, turnId, opening) =>
-          await Promise.resolve(this.#openRun(turnId, opening)),
-        openRunOfCall: async (_personId, toolCallId) =>
-          await Promise.resolve(this.runs.openOf(toolCallId)),
-        heldOfTurn: async (_personId, turnId) =>
-          await Promise.resolve(this.runs.heldOfTurn(turnId)),
-        endTurnRun: async (_personId, runId, status) =>
-          await this.#endRun(runId, status),
+        openRun: (turnId, opening) => this.#openRun(turnId, opening),
+        runOf: (toolCallId) => this.runs.openOf(toolCallId),
+        endRun: async (runId, status) => await this.#endRun(runId, status),
+        isOpen: (runId) => this.runs.openedAt(runId) !== undefined,
         turnGuard: async (personId) => await this.#guardOf(personId),
+        write: this.write,
       },
     };
     // Its own tables beside pi's (db/chat/schema.ts), once it holds a
@@ -927,30 +934,6 @@ export class AgentConversation {
   }
 
   /**
-   * The open code run of the chat's tool call `toolCallId`, if it has one
-   * (`ChatCodeRuns.openOf`): a script's calls run in it.
-   */
-  async openRunOfCall(
-    personId: string,
-    toolCallId: string
-  ): Promise<string | undefined> {
-    await this.ownedBy(personId);
-    return this.runs.openOf(toolCallId);
-  }
-
-  /**
-   * The change the code of the chat's turn `turnId` had held for its
-   * person, if any (`ChatCodeRuns.heldOfTurn`): what the turn waits on.
-   */
-  async heldOfTurn(
-    personId: string,
-    turnId: string
-  ): Promise<ReturnType<ChatCodeRuns["heldOfTurn"]>> {
-    await this.ownedBy(personId);
-    return this.runs.heldOfTurn(turnId);
-  }
-
-  /**
    * Opens a code run of the chat's turn `turnId`: its lease, and its
    * record, as `running` on this runtime; or, for a tool call whose run a
    * restart cut off, that run again, as pi resumes its script
@@ -997,10 +980,11 @@ export class AgentConversation {
   }
 
   /**
-   * Keeps the call `id`, which connect held for the chat's person, with
-   * the chat's code run `runId` that made it, for the run's step to wait
-   * on (`ChatCodeRuns.keepHeld`): only while that run is open, else why
-   * not, and the call must not hand its pending reference on.
+   * Holds the call `id`, which connect held for the chat's person, as the
+   * chat's pending write, made by its code run `runId`
+   * (`ChatCodeRuns.keepHeld`): only while that run is open and no other
+   * write stands, else why not, and the call must not hand its pending
+   * reference on.
    */
   async keepHeld(
     personId: string,
@@ -2937,8 +2921,8 @@ export class AgentConversation {
     if (this.erasing || this.erased()) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    await this.work(async (harness) => {
-      await harness.heldDecided(id, expired);
+    await this.work((harness) => {
+      harness.heldDecided(id, expired);
     });
     this.#bump("held");
   }

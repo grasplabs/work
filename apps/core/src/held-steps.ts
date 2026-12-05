@@ -24,13 +24,12 @@ import { confirmHeld } from "./pending-actions.ts";
 import { ungrantedRead } from "./ungranted-reads.ts";
 
 // A script that made a change needing its person's OK ends with it, and
-// so does its turn (chat-harness.ts `heldEndsTurn`): the call answered
-// `pending` at once, and nothing after it in the script ran; one such
-// change waits per turn (chat-code-runs.ts `keepHeld`). The chat's object
-// keeps the step that waits (chat-harness.ts `WaitingDoc`) and the
-// decision as it comes (`decide`, `heldDecided`), holding no process
-// meanwhile, through any number of restarts and any wait. Once decided,
-// the call runs if approved and is declined otherwise
+// so does its turn (`heldEndsTurn`): the call answered `pending` at once,
+// and nothing after it in the script ran; one such change waits per chat
+// (chat-code-runs.ts `keepHeld`). The chat's object keeps it, and the
+// decision as it comes, in one record (pending-write.ts), holding no
+// process meanwhile, through any number of restarts and any wait. Once
+// decided, the call runs if approved and is declined otherwise
 // (`carryOutDecided`), and the chat's agent is told how it went, as a
 // note its next turn reads.
 //
@@ -414,26 +413,32 @@ const heldRefusal =
   "Not run: a change this turn made waits for the person's OK, so the turn ends here.";
 
 /**
- * Ends the turn's run once its code held a change for its person (`held`,
- * read as each call and each round asks): no call of the model's runs
- * after it, in the same round or later, and the round that held it is
- * its last. A script's own calls after it are refused by its run's lease
- * (chat-code-runs.ts `keepHeld`).
+ * Ends the turn's run once its code held a write for its person that
+ * still stands (`holds`, read from the write's record as each call asks):
+ * no call of the model's runs after it, in the same round or later, and
+ * the round that held it is its last, unless the turn goes on to answer
+ * what its person wrote instead (`endsHere`). A script's own calls after
+ * it are refused by its run (chat-code-runs.ts `keepHeld`).
  */
-export const heldEndsTurn = (held: () => Promise<boolean>): Extension =>
+export const heldEndsTurn = (turn: {
+  holds: () => boolean;
+  endsHere: () => Promise<boolean>;
+}): Extension =>
   defineExtension({
     name: "grasp.held-ends-turn",
     tasks: [HeldEndsRun],
     hooks: [
       hook(ToolTask, {
-        beforeTool: async (call) =>
-          call.parent === undefined && (await held())
+        beforeTool: (call) =>
+          call.parent === undefined && turn.holds()
             ? { block: heldRefusal }
             : undefined,
       }),
       hook(GenerationTask, {
         afterTools: async () =>
-          (await held()) ? { tasks: [hookTask(HeldEndsRun, null)] } : undefined,
+          (await turn.endsHere())
+            ? { tasks: [hookTask(HeldEndsRun, null)] }
+            : undefined,
       }),
     ],
   });

@@ -1647,14 +1647,6 @@ export class ChatSession extends ConversationObject {
     return await this.conversation.openCodeRun(...args);
   }
 
-  async openRunOfCall(...args: Parameters<AgentConversation["openRunOfCall"]>) {
-    return await this.conversation.openRunOfCall(...args);
-  }
-
-  async heldOfTurn(...args: Parameters<AgentConversation["heldOfTurn"]>) {
-    return await this.conversation.heldOfTurn(...args);
-  }
-
   async endTurnRun(...args: Parameters<AgentConversation["endTurnRun"]>) {
     return await this.conversation.endTurnRun(...args);
   }

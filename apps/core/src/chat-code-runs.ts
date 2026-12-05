@@ -28,6 +28,7 @@ import {
   outsideReadOf,
 } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
+import type { PendingWrite } from "./pending-write.ts";
 
 // A chat's code runs, kept in the chat's own object (chat-session.ts):
 // each run's lease, which its stubs answer to and its writes are admitted
@@ -54,14 +55,13 @@ export const codeRunRecordsKept = 1000;
 
 /**
  * A code run as the object keeps its lease: open, with the API calls it
- * has made and when it opened (a revocation after that ends it); waiting
- * on the change it held, which a revocation since it opened still ends
- * (`openedAt`); or closed, by its end or a revocation. Closed or waiting,
- * whether a call after that was logged yet.
+ * has made and when it opened (a revocation after that ends it); or
+ * closed, by its end or a revocation, with whether a call after that was
+ * logged yet. A run that held a write for its person stays open, its
+ * calls after that refused by the write's record (`#waits`).
  */
 export type CodeRunLease =
   | { calls: number; openedAt: number }
-  | { closed: "waits"; reported: boolean; openedAt: number }
   | { closed: "ended" | "revoked"; reported: boolean };
 
 /** What a code run's record keeps of its module, as it opens. */
@@ -140,16 +140,6 @@ const mailedSchema = z.array(z.string());
  */
 const outsideReadKey = "outside-read";
 
-/**
- * Where the chat keeps the call its turn's code had held for its person,
- * by the run that held it: kept as it is held (`keepHeld`), for the turn
- * to wait on once it ends (`heldOfTurn`). One change of a turn waits at
- * most, so the latest alone.
- */
-const heldRunKey = "held-run";
-
-const heldRunSchema = z.object({ runId: z.string(), id: z.uuid() });
-
 /** The code runs of the chat whose object holds `db`. */
 export class ChatCodeRuns {
   readonly #db: DrizzleSqliteDODatabase;
@@ -157,6 +147,9 @@ export class ChatCodeRuns {
 
   /** The chat whose object it is, as the object's name gives it. */
   readonly #chat: () => ChatRef;
+
+  /** The write the chat's code holds for its person (pending-write.ts). */
+  readonly #write: PendingWrite;
 
   /**
    * Leases by run ID (`CodeRunLease`). Closed runs are kept, oldest first,
@@ -175,11 +168,13 @@ export class ChatCodeRuns {
   constructor(
     db: DrizzleSqliteDODatabase,
     storage: DurableObjectStorage,
-    chat: () => ChatRef
+    chat: () => ChatRef,
+    write: PendingWrite
   ) {
     this.#db = db;
     this.#storage = storage;
     this.#chat = chat;
+    this.#write = write;
   }
 
   /**
@@ -259,9 +254,9 @@ export class ChatCodeRuns {
   /**
    * The run of tool call `toolCallId` taken up again where a restart cut
    * it off, as pi resumes its script: as it was, from when it first opened
-   * (so a revocation since then closes it, as it would have): open with
-   * the calls it made counted, or waiting on the change it held, so
-   * nothing after that runs. Undefined when the call has no such run.
+   * (so a revocation since then closes it, as it would have), open with
+   * the calls it made counted; one that held a write still refuses every
+   * call after it (`#waits`). Undefined when the call has no such run.
    */
   #reopened(toolCallId: string): string | undefined {
     const cut = this.#db
@@ -288,20 +283,17 @@ export class ChatCodeRuns {
       .from(toolEvents)
       .where(eq(toolEvents.callId, toolCallId))
       .get();
-    const openedAt = cut.startedAt.getTime();
-    this.#leases.set(
-      cut.id,
-      this.#heldRun()?.runId === cut.id
-        ? { closed: "waits", reported: true, openedAt }
-        : { calls: calls?.count ?? 0, openedAt }
-    );
+    this.#leases.set(cut.id, {
+      calls: calls?.count ?? 0,
+      openedAt: cut.startedAt.getTime(),
+    });
     return cut.id;
   }
 
   /**
    * The run of tool call `toolCallId` not yet closed, if it has one: its
-   * calls are its run's, refused by its lease once that closed (a change
-   * that waits, a revocation). One a restart cut off is taken up again,
+   * calls are its run's, refused once it held a write for its person or
+   * its lease closed. One a restart cut off is taken up again,
    * as pi resumes its script (`#reopened`).
    */
   openOf(toolCallId: string): string | undefined {
@@ -323,78 +315,55 @@ export class ChatCodeRuns {
       .get()?.id;
   }
 
-  /** The call run `runId` had held for its person, if any (`keepHeld`). */
+  /** The write run `runId` held for its person, if any (`keepHeld`). */
   held(runId: string): string[] {
-    const kept = this.#heldRun();
-    return kept?.runId === runId ? [kept.id] : [];
+    const held = this.#write.ofRun(runId);
+    return held === undefined ? [] : [held.id];
   }
 
   /**
-   * The change turn `turnId`'s code had held for its person, if it had
-   * one: the run that held it, that run's tool call, and the call held.
+   * Whether run `runId` held a write for its person: nothing it does
+   * after that runs, as it acts on what hasn't happened yet (agent.ts
+   * `codeSection`), whatever became of the write since.
    */
-  heldOfTurn(
-    turnId: string
-  ): { runId: string; callId: string; id: string } | undefined {
-    const kept = this.#heldRun();
-    if (kept === undefined) {
-      return undefined;
-    }
-    const run = this.codeRunOf(kept.runId);
-    return run.turnId === turnId && run.callId !== null
-      ? { ...kept, callId: run.callId }
-      : undefined;
-  }
-
-  /** The run whose call was held last, and that call (`keepHeld`). */
-  #heldRun(): z.infer<typeof heldRunSchema> | undefined {
-    const kept = heldRunSchema.safeParse(this.#storage.kv.get(heldRunKey));
-    return kept.success ? kept.data : undefined;
+  #waits(runId: string): boolean {
+    return this.#write.ofRun(runId) !== undefined;
   }
 
   /**
-   * Keeps the call `id`, which connect held for the chat's person, with
-   * run `runId` that made it, for the run's step to wait on: only while
-   * that run is open, else why not, and the call must not hand its
-   * pending reference on.
+   * Holds the call `id`, which connect held for the chat's person, as the
+   * chat's pending write, made by run `runId`: only while that run is
+   * open, and while no other write stands, else why not, and the call
+   * must not hand its pending reference on. One write waits per chat, so
+   * per turn and per run too: another, even one under way as the first
+   * came to wait, is refused, so what waits never depends on which call
+   * came first.
    */
   keepHeld(runId: string, id: string): CodeRunAdmission["call"] {
-    // One change of a run waits for its person at most: another, even
-    // one under way as the first came to wait, is declined and refused,
-    // so what waits never depends on which call came first.
     const lease = this.#leases.get(runId);
     if (lease === undefined || "closed" in lease) {
       return lease?.closed ?? "ended";
     }
-    // And one of a turn, whichever run of it held the first: a script run
-    // beside the one whose change waits, or the same one taken up again
-    // after a restart, makes none that waits too.
-    const { turnId } = this.codeRunOf(runId);
-    const other = this.#heldRun();
-    if (other !== undefined && this.codeRunOf(other.runId).turnId === turnId) {
+    const { turnId, callId } = this.codeRunOf(runId);
+    if (turnId === null || callId === null) {
+      return "ended";
+    }
+    if (
+      !this.#write.hold({ id: z.uuid().parse(id), step: callId, runId, turnId })
+    ) {
       return "waits";
     }
-    this.#storage.kv.put(heldRunKey, { runId, id: z.uuid().parse(id) });
     this.heldNow(id);
-    // Nothing the script does after a change that waits for its person
-    // runs: it acts on what hasn't happened yet (agent.ts `codeSection`).
-    // A revocation since it opened still ends it (`openedAt`).
-    this.#leases.set(runId, {
-      closed: "waits",
-      reported: true,
-      openedAt: lease.openedAt,
-    });
     return "open";
   }
 
   /**
    * When run `runId` opened, while a revocation since then still ends it:
-   * open, or waiting on the change it held. Undefined once it closed.
+   * while it is open. Undefined once it closed.
    */
   openedAt(runId: string): number | undefined {
     const lease = this.#leases.get(runId);
-    return lease === undefined ||
-      ("closed" in lease && lease.closed !== "waits")
+    return lease === undefined || "closed" in lease
       ? undefined
       : lease.openedAt;
   }
@@ -411,6 +380,9 @@ export class ChatCodeRuns {
     }
     if ("closed" in lease) {
       return { call: lease.closed };
+    }
+    if (this.#waits(runId)) {
+      return { call: "waits" };
     }
     return { call: "open", openedAt: lease.openedAt };
   }
@@ -438,6 +410,9 @@ export class ChatCodeRuns {
       this.#leases.set(runId, { ...lease, reported: true });
       return { call: lease.closed, first: true };
     }
+    if (this.#waits(runId)) {
+      return { call: "waits", first: false };
+    }
     if (lease.calls >= codeLimits.subRequests) {
       // Counted once past the most, so only the first refusal says so.
       this.#leases.set(runId, { ...lease, calls: codeLimits.subRequests + 1 });
@@ -458,7 +433,7 @@ export class ChatCodeRuns {
       lease !== undefined && "closed" in lease && lease.closed === "revoked"
         ? "revoked"
         : status;
-    if (lease === undefined || !("closed" in lease)) {
+    if (lease !== undefined && !("closed" in lease)) {
       this.#closeLease(runId, "ended");
     }
     this.#db
@@ -470,10 +445,11 @@ export class ChatCodeRuns {
   }
 
   /**
-   * Closes run `runId`, open or waiting on the change it held, because a
-   * permission of its agent was revoked after it opened: none of its
-   * calls or writes is admitted from then on. `false` when it was closed
-   * already.
+   * Closes run `runId`, open, because a permission of its agent was
+   * revoked after it opened: none of its calls or writes is admitted from
+   * then on, and the write it held, not yet carrying out, waits on nothing
+   * (dropped) in the same step, so no turn waits on it. `false` when it
+   * was closed already.
    */
   revoke(runId: string): boolean {
     if (this.openedAt(runId) === undefined) {
@@ -482,16 +458,23 @@ export class ChatCodeRuns {
     this.#closeLease(runId, "revoked");
     // The call that found the revocation records it: later calls aren't.
     this.#leases.set(runId, { closed: "revoked", reported: true });
+    this.#write.dropOfRun(runId);
     return true;
   }
 
-  /** Records run `runId`, which ended as `ended`, as revoked after all. */
+  /**
+   * Records run `runId`, which ended as `ended`, as revoked after all, and
+   * drops the write it held in the same transaction (`revoke`).
+   */
   markRevoked(runId: string, ended: CodeRunStatus): void {
-    this.#db
-      .update(codeRuns)
-      .set({ status: "revoked" })
-      .where(and(eq(codeRuns.id, runId), eq(codeRuns.status, ended)))
-      .run();
+    this.#storage.transactionSync(() => {
+      this.#db
+        .update(codeRuns)
+        .set({ status: "revoked" })
+        .where(and(eq(codeRuns.id, runId), eq(codeRuns.status, ended)))
+        .run();
+      this.#write.dropOfRun(runId);
+    });
   }
 
   /**

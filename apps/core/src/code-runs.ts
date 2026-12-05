@@ -25,7 +25,7 @@ import type { CodeRunStatus } from "./code-run-statuses.ts";
 // as every result is (`describeRun`): redacted, cut, with what it read
 // from, or nothing of a run a revocation closed. A script that made a
 // change waiting for the person ends the turn with it (held-steps.ts
-// `heldEndsTurn`, chat-harness.ts `#keepWaiting`): the person decides,
+// `heldEndsTurn`, pending-write.ts): the person decides,
 // and the model hears of it in the chat's next message.
 
 /** What a script's run needs: whom it acts for, and the chat's runs. */
