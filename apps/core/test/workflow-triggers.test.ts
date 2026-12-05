@@ -232,6 +232,95 @@ describe("an independent workflow's triggers over /rpc", () => {
     }).toStrictEqual({ tries: [refused, refused], listed: [trigger] });
   });
 
+  it("go with their workflow in its listing, the enabled ones, to whoever manages them, without an email trigger's address or a source's token", async () => {
+    const { owner, workflow, trigger } = await ownerWithTrigger();
+    const [user, admin] = await Promise.all([
+      personApi("user"),
+      personApi("admin"),
+    ]);
+    await owner.api.workflowResources.members.add(workflow, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const disabled = await nightlyTrigger(owner, workflow);
+    await owner.api.workflowResources.triggers.setEnabled(disabled.id, false);
+    const mail = { fields: { report: "/subject" }, defaults: {} };
+    const email = await owner.api.workflowResources.triggers.create({
+      kind: "email",
+      workflowId: workflow,
+      config: { input: mail, name: "Reports" },
+    });
+    const { source } = await admin.api.workflowResources.sources.create({
+      name: `Shop ${unique()}`,
+    });
+    await owner.api.workflowResources.triggers.create({
+      kind: "webhook",
+      workflowId: workflow,
+      config: { source: source.id, type: "report.ready" },
+    });
+    // A workflow they manage whose one trigger is disabled: nothing starts it.
+    const quiet = await reporting(owner);
+    const off = await nightlyTrigger(owner, quiet);
+    await owner.api.workflowResources.triggers.setEnabled(off.id, false);
+
+    // What the listing must never carry: the address mail reaches the
+    // email trigger at, and the token in the source's delivery URL.
+    const secrets = [email.address ?? "", source.delivery?.token ?? ""];
+    const listedTo = async ({ api }: Person) => {
+      const listed = await api.workflowResources.list();
+      const triggersOf = (id: string) =>
+        listed.find((each) => each.id === id)?.triggers;
+      return {
+        triggers: triggersOf(workflow),
+        quiet: triggersOf(quiet),
+        leaks: secrets.filter((secret) =>
+          JSON.stringify(listed).includes(secret)
+        ).length,
+      };
+    };
+    const requested = {
+      nextAt: null,
+      source: null,
+      stopped: false,
+      start: "requested",
+      events: null,
+    };
+    const enabled = [
+      {
+        ...requested,
+        kind: "schedule",
+        config: nightly,
+        nextAt: trigger.nextAt,
+      },
+      {
+        ...requested,
+        kind: "email",
+        config: { input: mail, name: "Reports" },
+      },
+      {
+        ...requested,
+        kind: "webhook",
+        config: { source: source.id, type: "report.ready" },
+        source: { id: source.id, name: source.name, deleted: false },
+      },
+    ];
+
+    const toUser = await listedTo(user);
+
+    expect({
+      secrets: secrets.map((secret) => secret.length > 0),
+      owner: await listedTo(owner),
+      admin: await listedTo(admin),
+      user: toUser.triggers,
+    }).toStrictEqual({
+      secrets: [true, true],
+      owner: { triggers: enabled, quiet: [], leaks: 0 },
+      admin: { triggers: enabled, quiet: [], leaks: 0 },
+      user: null,
+    });
+  });
+
   it("are disabled and deleted by the workflow's other builders and admins, but enabled again only by their owner", async () => {
     const { owner, workflow, trigger } = await ownerWithTrigger();
     const [coBuilder, admin] = await Promise.all([

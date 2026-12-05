@@ -33,7 +33,8 @@
  * - the alert mail (`ALERTS_MAIL`), bound only once the deploy passes who
  *   it's from and the one staff mailbox it goes to, and to those alone;
  * - and it stops a deploy whose stage sets no Access application in its
- *   vars (`CF_ACCESS_AUD`, `CF_ACCESS_ISS`): every request would be refused.
+ *   vars (`CF_ACCESS_AUD`, `CF_ACCESS_MCP_AUD`, `CF_ACCESS_ISS`): every
+ *   request, or every MCP call, would be refused.
  */
 import { bindings, exports, triggers } from "cf/config";
 import type { WorkerConfig } from "cf/config";
@@ -61,11 +62,15 @@ export interface DeployInputs {
 }
 
 /**
- * The vars without which the admin refuses every request (its
- * src/access.ts), and the deployer every read and act (its
- * src/access-token.ts).
+ * The vars without which the admin refuses every request, or every MCP
+ * call (its src/access.ts), and the deployer every read and act (its
+ * src/deployer.ts).
  */
-const accessVars = ["CF_ACCESS_AUD", "CF_ACCESS_ISS"] as const;
+const accessVars = [
+  "CF_ACCESS_AUD",
+  "CF_ACCESS_MCP_AUD",
+  "CF_ACCESS_ISS",
+] as const;
 
 type Stage = "production" | "staging";
 type Json = Record<string, unknown>;

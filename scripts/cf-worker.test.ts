@@ -24,9 +24,9 @@ const configOf = (app: string): string =>
 const adminText = configOf("admin");
 const deployerText = configOf("deployer");
 
-/** `text` without either stage's Access application tag. */
-const withoutAudience = (text: string): string =>
-  text.replaceAll(/^\s*"CF_ACCESS_AUD": "[0-9a-f]+",\n/gmu, "");
+/** `text` without either stage's Access application tag `name`. */
+const withoutAudience = (text: string, name = "CF_ACCESS_AUD"): string =>
+  text.replaceAll(new RegExp(`^\\s*"${name}": "[^"]+",\\n`, "gmu"), "");
 
 /** A Worker's config as its build writes it: cf's builders' shapes, as JSON. */
 type Built = Record<string, unknown>;
@@ -195,10 +195,13 @@ describe("the admin's Worker for cf", () => {
     ).toBeUndefined();
   });
 
-  it("stops a deploy of a stage without its Access application, but still builds it", () => {
+  it("stops a deploy of a stage without its Access application, or its MCP's, but still builds it", () => {
     expect(() => deploy(withoutAudience(adminText), "staging")).toThrow(
       "Set CF_ACCESS_AUD in grasp-admin-staging's wrangler.jsonc"
     );
+    expect(() =>
+      deploy(withoutAudience(adminText, "CF_ACCESS_MCP_AUD"), "production")
+    ).toThrow("Set CF_ACCESS_MCP_AUD in grasp-admin's wrangler.jsonc");
     expect(cfWorker(withoutAudience(adminText), "staging").name).toBe(
       "grasp-admin-staging"
     );
@@ -442,6 +445,7 @@ describe("the deployer's Worker for cf", () => {
         [
           "STAGE",
           "CF_ACCESS_AUD",
+          "CF_ACCESS_MCP_AUD",
           "CF_ACCESS_ISS",
           "ENTRA_CLIENT_ID",
           "GOOGLE_CLIENT_ID",
@@ -459,6 +463,9 @@ describe("the deployer's Worker for cf", () => {
         // The admin's Access application's, whose tokens it verifies.
         CF_ACCESS_AUD:
           "f705b1fe8dc1f56f61dac257540c7f07cf0ae16dce5e7cd16ddc661f64cbaa0b",
+        // The admin MCP's, whose tokens it takes for the grid read alone.
+        CF_ACCESS_MCP_AUD:
+          "d745ebf4216142ac4c747930ce6a1993a5c83c6b0bc19aab56de30fa3b98d553",
         CF_ACCESS_ISS: "https://grasp-work.cloudflareaccess.com",
         ENTRA_CLIENT_ID: "01228906-bd5b-488e-b7c1-720f4dc12dc2",
         GOOGLE_CLIENT_ID:
@@ -470,6 +477,8 @@ describe("the deployer's Worker for cf", () => {
         STAGE: "staging",
         CF_ACCESS_AUD:
           "f870c08651e77786cbaba19b27325e449ecda68cbe5c86b7e696f5b1d1a16337",
+        CF_ACCESS_MCP_AUD:
+          "025e0a3c7198f77c03f0a444253675ecebd72883017b8e070d4d42c89e8008dc",
         CF_ACCESS_ISS: "https://grasp-work.cloudflareaccess.com",
         ENTRA_CLIENT_ID: "01228906-bd5b-488e-b7c1-720f4dc12dc2",
         GOOGLE_CLIENT_ID:
