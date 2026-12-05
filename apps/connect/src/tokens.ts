@@ -30,7 +30,12 @@ import {
 } from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke, revocable } from "./owed-revokes.ts";
-import { holdsClassRights, rightsFor } from "./provider-rights.ts";
+import {
+  grantKept,
+  holdsClassRights,
+  rightsFor,
+  rightsLost,
+} from "./provider-rights.ts";
 import {
   bearer,
   providerFor,
@@ -394,7 +399,8 @@ export interface RefusedCall {
  * Marks the connection for reconnecting when its provider refused a call
  * and its tokens lack a right the call needs that connecting again would
  * give: a connection whose grant lacks it (one made before its connector
- * asked for it, or renewed with less) can't get it without the person
+ * asked for it; one renewed with less is marked at its renewal, in
+ * `refreshUnderLease`) can't get it without the person
  * consenting again, and reconnecting keeps its ID and its permissions
  * (oauth.ts `reconnect`).
  *
@@ -492,6 +498,62 @@ const addressAt = async (
 };
 
 /**
+ * Revokes what a renewal of `row` minted and won't keep (`discardMint`),
+ * once no tokens of the connection are held any more: they went (marked,
+ * or disconnected), so nobody holds the grant. Not while another renewal
+ * or a reconnect stored tokens meanwhile: where the grant is the
+ * account's (Google's), revoking what was minted would revoke theirs.
+ */
+const discardIfUnheld = async (
+  { env, provider, client }: RefreshContext,
+  row: TokenRow,
+  minted: TokenSet
+): Promise<void> => {
+  // A window remains between this read and the revoke: a reconnect of a
+  // Google account that stores its tokens in those milliseconds has its
+  // fresh grant revoked with these. The owed-revoke path waits for open
+  // sign-ins (src/revocations.ts), but owing a copy of what was minted
+  // would take a second sealed copy in `markDead`'s batch; storeRefreshed
+  // on main had the same window.
+  if (
+    (await readRow(env.DB, row.connectionId)) === undefined ||
+    (await disconnected(env.DB, row.connectionId))
+  ) {
+    await discardMint(provider, client, minted);
+  }
+};
+
+/**
+ * Refuses a renewal of `row` whose grant the connection can't keep: marks
+ * it for connecting again (`markDead`, for `reason`) and drops what was
+ * minted (`discardIfUnheld`). Throws `connect.connection_inactive`
+ * once marked; returns when a renewal or reconnect meanwhile stored
+ * other tokens, which stand, and the caller looks at what is stored now.
+ * A renewal refused for rights it `lost` logs them, by name (no secret),
+ * only once it marked the connection, so a mark can be told from a
+ * provider that only named them otherwise.
+ */
+const refuseRenewal = async (
+  context: RefreshContext,
+  row: TokenRow,
+  minted: TokenSet,
+  reason: DeadReason,
+  lost: readonly string[] = []
+): Promise<void> => {
+  const marked = await markDead(context.env, context.provider.id, row, reason);
+  await discardIfUnheld(context, row, minted);
+  if (marked) {
+    if (lost.length > 0) {
+      log.warn("oauth.renewal_lost_rights", {
+        provider: context.provider.id,
+        lost: lost.join(" "),
+      });
+    }
+    throw connectErrors.create("connect.connection_inactive");
+  }
+};
+
+/**
  * Stores what a refresh got, only if `row` is still the current
  * generation of a connection not disconnected. If a disconnect came first
  * (the row is gone, or the connection disconnected), the minted tokens
@@ -506,12 +568,13 @@ const addressAt = async (
  * given to someone else since never stays the old account's.
  */
 const storeRefreshed = async (
-  { env, vault, provider, client }: RefreshContext,
+  context: RefreshContext,
   row: TokenRow,
   current: StoredOAuthTokens,
   minted: TokenSet,
   address?: { before: string | null; now: string | null }
 ): Promise<string | undefined> => {
+  const { env, vault, provider } = context;
   const next: StoredOAuthTokens = {
     accessToken: minted.accessToken,
     refreshToken: minted.refreshToken ?? current.refreshToken,
@@ -525,7 +588,7 @@ const storeRefreshed = async (
       accessExpiresAt: new Date(minted.expiresAt),
       generation: row.generation + 1,
       refreshUntil: null,
-      grantedScopes: minted.scope ?? row.grantedScopes,
+      grantedScopes: grantKept(provider.id, row.grantedScopes, minted.scope),
       updatedAt: new Date(),
     })
     .where(and(unchanged(row), notDisconnected(row)));
@@ -586,12 +649,7 @@ const storeRefreshed = async (
   if (stored) {
     return next.accessToken;
   }
-  if (
-    (await readRow(env.DB, row.connectionId)) === undefined ||
-    (await disconnected(env.DB, row.connectionId))
-  ) {
-    await discardMint(provider, client, minted);
-  }
+  await discardIfUnheld(context, row, minted);
   return undefined;
 };
 
@@ -632,27 +690,35 @@ const refreshUnderLease = async (
     // directory's, the documents') is kept only while each renewal says so:
     // granted more than it may hold, or less than it held, since, it needs
     // an admin to connect it again. One made before a scope was asked for
-    // renews with what it was granted (`renewedAsGranted`).
+    // renews with what it was granted (`renewedAsGranted`). Here and
+    // below, what a refused renewal minted is never kept: revoked where
+    // the provider can (one without a revocation endpoint can't, and its
+    // refresh token lapses unused), unless another renewal or a reconnect
+    // won meanwhile (`refuseRenewal`).
     if (!renewedAsGranted(provider, minted, row.grantedScopes)) {
-      // What it minted is never kept: revoked where the provider can
-      // (one without a revocation endpoint can't, and its refresh token
-      // lapses unused).
-      await discardMint(provider, context.client, minted);
-      if (!(await markDead(env, provider.id, row, "scopes_changed"))) {
-        return undefined;
-      }
-      throw connectErrors.create("connect.connection_inactive");
+      await refuseRenewal(context, row, minted, "scopes_changed");
+      return undefined;
     }
     // A connection made before its provider asked for a scope it now
     // needs (its sign-in's `renewalRequires`) can't do what it is now
     // asked to: it is marked for its person to reconnect it, in place,
     // with its permissions, and consent to the new scope.
     if (!renewalHolds(provider, minted)) {
-      await discardMint(provider, context.client, minted);
-      if (!(await markDead(env, provider.id, row, "scopes_missing"))) {
-        return undefined;
-      }
-      throw connectErrors.create("connect.connection_inactive");
+      await refuseRenewal(context, row, minted, "scopes_missing");
+      return undefined;
+    }
+    // A suite's connection renewed with less than it held, of the rights
+    // its connector asks for (a mail right an admin took back at the
+    // provider, say), would be refused at the provider for what it lost,
+    // with nothing telling its person why: it is marked for them to
+    // connect it again, in place, which asks those rights again while
+    // their class is on. Connecting again must hold every right asked
+    // (oauth.ts `connection.consent_partial`), so it marks once per loss.
+    // An answer that names no grant is no loss (`rightsLost`).
+    const lost = rightsLost(provider.id, row.grantedScopes, minted.scope);
+    if (lost.length > 0) {
+      await refuseRenewal(context, row, minted, "scopes_changed", lost);
+      return undefined;
     }
     return await storeRefreshed(
       context,

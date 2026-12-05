@@ -739,6 +739,8 @@ export default defineConfig({
           name: "scripts",
           include: [
             "scripts/**/*.test.ts",
+            // The end-to-end specs' own pure logic.
+            "e2e/**/*.test.ts",
             "apps/core/build-blueprints.test.ts",
             "apps/core/build-seal-code.test.ts",
             "apps/connect/build.test.ts",

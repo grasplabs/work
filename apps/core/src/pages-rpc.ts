@@ -637,11 +637,14 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
    * (call-admission.ts) and its count against the person's requests of
    * the App's pages (`countedRequest`) are read together, and nothing of
    * the call runs until all three pass. A staff member's call is in the
-   * client's audit log by its App, as each is made (staff-audit.ts).
+   * client's audit log by its App, as each is made (staff-audit.ts). A
+   * mutation's commit is answered once the frame shows it in every query
+   * it follows that the commit changed (`QuerySubscriptions.settled`): a
+   * page that awaits it never shows what was there before.
    */
   async call(request: string): Promise<unknown> {
     this.#open();
-    const { env, app, lease, check, userId } = this.#connection;
+    const { env, app, lease, check, userId, queries } = this.#connection;
     const [by, rows] = await Promise.all([
       this.#person(),
       readCall(env, userId, app, buildOf(lease)),
@@ -666,12 +669,15 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
         check.forget?.();
         return await check();
       },
+      settled: async (commit) => {
+        await queries.settled(app, commit, this);
+      },
     });
   }
 
   async watchQuery(
     request: string,
-    onSnapshot: (snapshot: QuerySnapshotPush) => void
+    onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ): Promise<Subscription> {
     const by = await this.#person();
     const { env, app, lease, queries } = this.#connection;
@@ -693,7 +699,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
       });
     }
     return await this.#hold((ended) =>
-      queries.subscribe(by, id, lease, request, onSnapshot, ended)
+      queries.subscribe(by, id, lease, request, onSnapshot, ended, this)
     );
   }
 

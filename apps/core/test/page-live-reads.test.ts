@@ -70,7 +70,6 @@ const connectionOf = async (
     const subscription = await frame.watchQuery(
       requestOf(apiOf(opened.release).list, { pagination: { pageSize } }),
       // The page's callback as core holds it: a stub.
-      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
       new RpcStub((push: QuerySnapshotPush) => {
         pushes.push(pushSchema.parse(push));
       })

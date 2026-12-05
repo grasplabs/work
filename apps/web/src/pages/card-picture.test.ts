@@ -9,14 +9,13 @@ import type { TakePicture } from "./card-picture.ts";
 // An App's card picture taken in the background (card-picture.ts) on a
 // fake core: one deadline covers the whole run, so a call that never
 // answers, before the picture or after it, never keeps the tab from
-// taking the next, and nothing is saved past it; one picture at a time,
-// the latest asked for meanwhile next; none while the tab is hidden; and
-// none of a workspace left before its picture started.
+// taking the next, and nothing is saved past it; none while the tab is
+// hidden; a workspace left stops its picture, started or not, and the
+// next open of the App takes it; and a version is asked about again until
+// its picture is saved.
 
 const stuck = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001");
-const waiting = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000002");
 const next = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000003");
-const replaced = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000004");
 
 /** A call that never answers: a hanging connection. */
 const hanging = async (): Promise<never> =>
@@ -38,9 +37,13 @@ const tooLate: TakePicture = async () => {
 /**
  * A fake core whose capture of `stuck` never answers, or answers a build,
  * as `captureOfStuck` says, whose other captures find nothing to take,
- * and whose `setPicture` never answers; what each was asked.
+ * and whose `setPicture` never answers, or saves when `saves`; what each
+ * was asked.
  */
-const coreWith = (captureOfStuck: "never" | "build") => {
+const coreWith = (
+  captureOfStuck: "never" | "build",
+  { saves = false } = {}
+) => {
   const asked: string[] = [];
   const session = {
     apps: {
@@ -67,7 +70,7 @@ const coreWith = (captureOfStuck: "never" | "build") => {
       },
       setPicture: async (app: string) => {
         asked.push(`setPicture ${app}`);
-        return await hanging();
+        return saves ? await Promise.resolve(null) : await hanging();
       },
     },
   };
@@ -92,44 +95,57 @@ const tabShown = (shown: boolean): void => {
   });
 };
 
+/** A picture that waits for `take` to be called, and says whether its signal stopped it. */
+const heldPicture = () => {
+  const { promise, resolve } = Promise.withResolvers<Uint8Array>();
+  const seen = { stopped: false };
+  const take: TakePicture = async (_capture, _write, signal) => {
+    signal.addEventListener("abort", () => {
+      seen.stopped = true;
+    });
+    return await promise;
+  };
+  return {
+    take,
+    seen,
+    taken: () => {
+      resolve(new Uint8Array([0x89]));
+    },
+  };
+};
+
 describe(takeCardPicture, () => {
   afterEach(() => {
     tabShown(true);
     vi.useRealTimers();
   });
 
-  it("gives up a capture that never answers once the deadline passes, then takes the latest asked for meanwhile", async () => {
+  it("gives up a capture that never answers once the deadline passes, and asks again at the App's next open", async () => {
     vi.useFakeTimers();
     const { core, asked } = coreWith("never");
 
     takeCardPicture(core, stuck, 1, taken);
-    await pass(0);
-    takeCardPicture(core, replaced, 1, taken);
-    takeCardPicture(core, waiting, 1, taken);
     await pass(60_000);
-    takeCardPicture(core, next, 1, taken);
+    takeCardPicture(core, stuck, 1, taken);
     await pass(0);
 
-    expect(asked).toStrictEqual([
-      `capture ${stuck}`,
-      `capture ${waiting}`,
-      `capture ${next}`,
-    ]);
+    expect(asked).toStrictEqual([`capture ${stuck}`, `capture ${stuck}`]);
   });
 
-  it("gives up a picture core never takes once the deadline passes, then takes the next", async () => {
+  it("gives up a picture core never takes once the deadline passes, and takes it again at the App's next open", async () => {
     vi.useFakeTimers();
     const { core, asked } = coreWith("build");
 
     takeCardPicture(core, stuck, 2, taken);
     await pass(60_000);
-    takeCardPicture(core, next, 2, taken);
+    takeCardPicture(core, stuck, 2, taken);
     await pass(0);
 
     expect(asked).toStrictEqual([
       `capture ${stuck}`,
       `setPicture ${stuck}`,
-      `capture ${next}`,
+      `capture ${stuck}`,
+      `setPicture ${stuck}`,
     ]);
   });
 
@@ -161,29 +177,123 @@ describe(takeCardPicture, () => {
     });
   });
 
-  it("takes none of a workspace left before the browser is idle or while another is taken, takes it when opened again, and takes the one asked for behind a picture left", async () => {
+  it("takes none of a workspace left before the browser is idle, and takes it when opened again", async () => {
     vi.useFakeTimers();
-    const { core, asked } = coreWith("never");
+    const { core, asked } = coreWith("build");
 
-    const leaveBeforeIdle = takeCardPicture(core, next, 5, taken);
-    leaveBeforeIdle();
+    const leave = takeCardPicture(core, next, 5, taken);
+    leave();
     await pass(0);
-    takeCardPicture(core, stuck, 5, taken);
-    await pass(0);
-    const leaveWhileWaiting = takeCardPicture(core, waiting, 5, taken);
-    leaveWhileWaiting();
-    await pass(60_000);
     const whileLeft = [...asked];
     takeCardPicture(core, next, 5, taken);
     await pass(0);
-    const leaveBeforeIdleWithOneBehind = takeCardPicture(core, next, 6, taken);
-    takeCardPicture(core, waiting, 6, taken);
-    leaveBeforeIdleWithOneBehind();
-    await pass(0);
 
     expect({ whileLeft, asked }).toStrictEqual({
-      whileLeft: [`capture ${stuck}`],
-      asked: [`capture ${stuck}`, `capture ${next}`, `capture ${waiting}`],
+      whileLeft: [],
+      asked: [`capture ${next}`],
+    });
+  });
+
+  it("stops a picture under way when its workspace is left, saving nothing of it, and takes it when the App is opened again, at once or later", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("build");
+    const atOnce = heldPicture();
+    const later = heldPicture();
+
+    // Left, then opened again, as React cleans up before it sets up.
+    const leave = takeCardPicture(core, stuck, 6, atOnce.take);
+    await pass(0);
+    leave();
+    takeCardPicture(core, stuck, 6, taken);
+    atOnce.taken();
+    await pass(0);
+    const leaveLater = takeCardPicture(core, stuck, 7, later.take);
+    await pass(0);
+    leaveLater();
+    later.taken();
+    await pass(0);
+    takeCardPicture(core, stuck, 7, taken);
+    await pass(0);
+
+    expect({
+      stopped: [atOnce.seen.stopped, later.seen.stopped],
+      asked,
+    }).toStrictEqual({
+      stopped: [true, true],
+      asked: [
+        `capture ${stuck}`,
+        `capture ${stuck}`,
+        `setPicture ${stuck}`,
+        `capture ${stuck}`,
+        `capture ${stuck}`,
+        `setPicture ${stuck}`,
+      ],
+    });
+  });
+
+  it("takes a version's picture once for a builder who stays, asks nothing at the next open of it, and takes the next version's", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("build", { saves: true });
+
+    takeCardPicture(core, stuck, 8, taken);
+    await pass(0);
+    takeCardPicture(core, stuck, 8, taken);
+    await pass(0);
+    const sameVersion = [...asked];
+    takeCardPicture(core, stuck, 9, taken);
+    await pass(0);
+
+    expect({ sameVersion, asked }).toStrictEqual({
+      sameVersion: [`capture ${stuck}`, `setPicture ${stuck}`],
+      asked: [
+        `capture ${stuck}`,
+        `setPicture ${stuck}`,
+        `capture ${stuck}`,
+        `setPicture ${stuck}`,
+      ],
+    });
+  });
+
+  it("asks nothing more of a version that had no picture to take", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("build");
+
+    takeCardPicture(core, next, 8, taken);
+    await pass(0);
+    takeCardPicture(core, next, 8, taken);
+    await pass(0);
+
+    expect(asked).toStrictEqual([`capture ${next}`]);
+  });
+
+  it("makes no frame for a workspace left while the picture's code still loads", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("build");
+
+    // Every frame put on the page from here on.
+    let frames = 0;
+    const watching = new MutationObserver((changes) => {
+      for (const { addedNodes } of changes) {
+        for (const node of addedNodes) {
+          if (node.nodeName === "IFRAME") {
+            frames += 1;
+          }
+        }
+      }
+    });
+    watching.observe(document, { childList: true, subtree: true });
+
+    // The picture's own code, loaded only once its capture is answered.
+    const leave = takeCardPicture(core, stuck, 10);
+    await pass(0);
+    leave();
+    await import("./page-picture.ts");
+    await pass(1000);
+    watching.disconnect();
+
+    expect({ frames, asked }).toStrictEqual({
+      frames: 0,
+      asked: [`capture ${stuck}`],
     });
   });
 });

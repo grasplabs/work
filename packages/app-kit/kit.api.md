@@ -2245,7 +2245,7 @@ declare class ClientLinks {
 interface ClientTransport {
   call: (request: string) => Promise<unknown>;
 
-  watch: (request: string, onSnapshot: (push: unknown) => void, onLost: () => void) => Promise<{
+  watch: (request: string, onSnapshot: (push: unknown) => unknown, onLost: () => void) => Promise<{
     release: () => void;
   }>;
 

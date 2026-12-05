@@ -15,6 +15,7 @@ import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
 import type {
   Jurisdiction,
   LineState,
+  OperationState,
   ProgressLine,
   ProvisioningProgress,
 } from "@grasp-os/shared/deployer/hosting";
@@ -32,10 +33,11 @@ import {
   clients,
 } from "../db/schema.ts";
 import { currentRun, hasEnded } from "../runners.ts";
-import { needsAttentionOf } from "./attention.ts";
+import { episodeStart, needsAttentionOf } from "./attention.ts";
 import {
   attemptLostAction,
   attemptLostCode,
+  operationStateOf,
   provisionOf,
   provisionSteps,
   stepReached,
@@ -50,6 +52,8 @@ interface LineContext {
   /** Its sign-in providers in words (`signInProvidersOf`); null when none is known. */
   signIn: string | null;
   jurisdiction: Jurisdiction;
+  /** Whether it's provisioned again after it was live (`hasBeenLive`): taken back. */
+  returning: boolean;
 }
 
 /** A line of Grasp's cloud's own steps. */
@@ -73,11 +77,19 @@ export const cloudLines: readonly CloudLine[] = [
   {
     id: "storage",
     steps: ["resources", "snapshot", "migrations"],
-    label: () => "Creating its databases and file storage",
-    details: ({ jurisdiction }) => [
-      jurisdiction === "eu"
-        ? "Created in Cloudflare's EU jurisdiction, and read back"
-        : "Created in Cloudflare's network, in no jurisdiction",
+    // Live before, its databases and storage are there: updated, not made.
+    label: ({ returning }) =>
+      returning
+        ? "Updating its databases"
+        : "Creating its databases and file storage",
+    details: ({ jurisdiction, returning }) => [
+      ...(returning
+        ? []
+        : [
+            jurisdiction === "eu"
+              ? "Created in Cloudflare's EU jurisdiction, and read back"
+              : "Created in Cloudflare's network, in no jurisdiction",
+          ]),
       "A restore point of each database kept before it's migrated",
       "Its databases brought to the release's schema",
     ],
@@ -111,6 +123,30 @@ export const cloudLines: readonly CloudLine[] = [
     details: () => ["Its address added to Grasp's router"],
   },
 ];
+
+/**
+ * Its admins' invitation, as a line, done once it's live; none for one
+ * live before (taken back), whose admins are its people already.
+ */
+const adminLines = (
+  returning: boolean,
+  ready: boolean,
+  admins: readonly string[],
+  hostname: string
+): ProgressLine[] =>
+  returning
+    ? []
+    : [
+        {
+          id: "admins",
+          label: "Inviting admins",
+          state: ready ? "done" : "waiting",
+          details: admins.map(
+            (email) =>
+              `${email} becomes an admin on first signing in at ${hostname}`
+          ),
+        },
+      ];
 
 /** What an on-prem organization's install does, once GRA-1291 lands. */
 const onPremLines = (releaseId: string | null): ProgressLine[] => [
@@ -154,6 +190,7 @@ const onPremProgress = (
 ): ProvisioningProgress => ({
   hosting: "on_prem",
   hostname,
+  returning: false,
   lines: onPremLines(null),
   state: "waiting",
   notice:
@@ -207,16 +244,16 @@ const stepIndex = (step: string | null): number =>
  * needing a person once the admin gave up (`needsAttention`).
  */
 const cloudLineStates = (
-  operation: { status: "running" | "failed" | "done"; step: string | null },
+  change: NonNullable<OperationState["last"]>,
   going: boolean,
   retrying: boolean,
   needsAttention: boolean
 ): LineState[] => {
   // Running or stopped, it records the last step it finished.
   const lastDone =
-    operation.status === "done"
+    change.state === "done"
       ? provisionSteps.length - 1
-      : stepIndex(operation.step);
+      : stepIndex(change.step);
   let current = false;
   return cloudLines.map((line) => {
     const last = Math.max(...line.steps.map((step) => stepIndex(step)));
@@ -395,17 +432,20 @@ export const provisioningProgress = async (
   }
   const { going, retryingRun } = await runOf(env, clientId);
   const attention = await needsAttentionOf(db, clientId);
+  const stands = operationStateOf(client.status, operation);
+  const returning = stands.setup === "returning";
   const context: LineContext = {
     hostname: hostname ?? clientId,
     releaseId: operation?.releaseId ?? null,
     signIn: signInProvidersOf(client.signIn),
     jurisdiction,
+    returning,
   };
   const states =
-    operation === undefined
+    stands.last === null
       ? cloudLines.map((): LineState => "waiting")
       : cloudLineStates(
-          operation,
+          stands.last,
           going,
           retryingRun !== null,
           attention !== null
@@ -416,36 +456,33 @@ export const provisioningProgress = async (
     state: states[at] ?? "waiting",
     details: line.details(context),
   }));
-  const ready = client.status === "active" || operation?.status === "done";
-  lines.push({
-    id: "admins",
-    label: "Inviting admins",
-    state: ready ? "done" : "waiting",
-    details: admins.map(
-      (email) =>
-        `${email} becomes an admin on first signing in at ${hostname ?? clientId}`
-    ),
-  });
+  const ready = stands.live;
+  lines.push(...adminLines(returning, ready, admins, hostname ?? clientId));
   const stopped = lines.some(
     ({ state }) => state === "failed" || state === "needs_attention"
   );
   const code =
     stopped && operation !== undefined
-      ? await stopCodeOf(db, clientId, operation)
+      ? await stopCodeOf(db, clientId, {
+          ...operation,
+          step: stands.last?.step ?? null,
+        })
       : null;
   return {
     hosting: "grasp_cloud",
     hostname,
+    returning,
     lines,
     // A live client whose release stopped isn't ready: it runs the one before.
     state: overallState(
       ready && !stopped,
       stopped,
-      operation === undefined && !going
+      stands.last === null && !going
     ),
     notice: await noticeOf(db, clientId, { stoppedWith: code, retryingRun }),
     code,
-    startedAt: client.createdAt,
+    // Taken back, it's set up again from when staff last started it.
+    startedAt: returning ? await episodeStart(db, clientId) : client.createdAt,
     readyAt: ready && !stopped ? (operation?.updatedAt ?? null) : null,
     admins,
   };

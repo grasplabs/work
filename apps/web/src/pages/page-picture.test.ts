@@ -1,12 +1,13 @@
 import { bridgeTransport } from "@grasp-os/runtime/page";
 import type { PageBridge } from "@grasp-os/runtime/page";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
 import { RpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { openBridge } from "./page-bridge.ts";
-import { pictureReads, pictureTarget } from "./page-picture.ts";
+import { pictureReads, pictureTarget, takePicture } from "./page-picture.ts";
 import type { WriteSamples } from "./page-picture.ts";
 
 // The frame an App's card picture is taken in (page-picture.ts), from its
@@ -15,7 +16,8 @@ import type { WriteSamples } from "./page-picture.ts";
 // made-up answers of exactly those queries, any their answers lead to with
 // a second, and any after that with nothing; it is handed only what core
 // wrote for each, whatever it asks with; nothing else it asks for gets
-// anything; and a problem it reports is told, so no picture is taken.
+// anything; a problem it reports is told, so no picture is taken; and a
+// picture stopped asks core for nothing more.
 
 /** A value no answer may hold: one only the frame's own requests carry. */
 const secret = "Kantoorhuis Utrecht, IBAN NL91 ABNA 0417 1643 00";
@@ -44,8 +46,8 @@ const coreWriting = (answers: Record<string, unknown> | null) => {
 const closes: (() => void)[] = [];
 
 /** The picture's frame on its port, its reads answered by `write`. */
-const framed = (write: WriteSamples) => {
-  const reads = pictureReads(write);
+const framed = (write: WriteSamples, signal?: AbortSignal) => {
+  const reads = pictureReads(write, signal);
   const problems: string[] = [];
   const { port1, port2 } = new MessageChannel();
   closes.push(
@@ -186,6 +188,51 @@ describe(pictureTarget, () => {
     expect({ answered, failed: reads.failed() }).toStrictEqual({
       answered: { ok: true, value: null },
       failed: true,
+    });
+  });
+
+  it("asks core for nothing once the picture is stopped while it gathers the page's reads", async () => {
+    const core = coreWriting({ "invoices.list": [{ total: 1 }] });
+    const stopped = new AbortController();
+    const { page, reads } = framed(core.write, stopped.signal);
+
+    const reading = outcome(page.callFunction(request("invoices.list")));
+    // Its read has crossed the port: the gather wait is under way.
+    await vi.waitFor(() => {
+      expect(reads.calls()).toBe(1);
+    });
+    stopped.abort();
+    const answered = await reading;
+
+    expect({
+      answered,
+      asked: core.asked,
+      failed: reads.failed(),
+    }).toStrictEqual({
+      answered: { ok: true, value: null },
+      asked: [],
+      failed: true,
+    });
+  });
+
+  it("makes no frame and asks core for nothing for a picture already stopped", async () => {
+    const core = coreWriting({});
+
+    // This file runs without a DOM: making a frame would throw here.
+    const picture = await takePicture(
+      {
+        app: appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001"),
+        version: 1,
+        artifact: "build",
+        frameToken: "token",
+      },
+      core.write,
+      AbortSignal.abort()
+    );
+
+    expect({ picture, asked: core.asked }).toStrictEqual({
+      picture: undefined,
+      asked: [],
     });
   });
 });

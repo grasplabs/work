@@ -2011,6 +2011,14 @@ msgstr "A model call was refused"
 msgid "A new advisory affects the packages of {name}"
 msgstr "A new advisory affects the packages of {name}"
 
+#: src/connections/event-names.ts
+msgid "A new file is created in a drive"
+msgstr "A new file is created in a drive"
+
+#: src/connections/event-names.ts
+msgid "A new file is created in a shared drive"
+msgstr "A new file is created in a shared drive"
+
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "A new record starts as"
@@ -11432,6 +11440,14 @@ msgstr "Name"
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Name a model it serves, under Models, to test it."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
@@ -11596,6 +11612,10 @@ msgstr "New field"
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "New key"
+
+#: src/connections/event-names.ts
+msgid "New mail arrives in a mailbox"
+msgstr "New mail arrives in a mailbox"
 
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
@@ -18746,14 +18766,6 @@ msgstr "The run didn't start because Grasp couldn't check what the workflow keep
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "The run started. It is listed with the workflow's runs."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the event as a JSON Pointer, as JSON"
-msgstr "The run's input fields, each from the event as a JSON Pointer, as JSON"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the message as a JSON Pointer, as JSON"
-msgstr "The run's input fields, each from the message as a JSON Pointer, as JSON"
-
 #: src/workflows/binding-approvals.tsx
 msgid "The run's own files"
 msgstr "The run's own files"
@@ -21681,6 +21693,14 @@ msgstr "What do you want to get done?"
 #: src/brain/goals-editor.tsx
 msgid "What does the board want to reach?"
 msgstr "What does the board want to reach?"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the event"
+msgstr "What each run gets from the event"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the message"
+msgstr "What each run gets from the message"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."

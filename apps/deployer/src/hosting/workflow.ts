@@ -11,6 +11,8 @@
  * keeps them (threat model R17).
  */
 import type { WorkflowDefinition } from "@grasp-os/workerflow/contracts";
+import type { SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
 import { adminDatabase } from "../db/act.ts";
@@ -125,13 +127,17 @@ const newAttemptId = (clientId: string): string =>
  * another attempt runs. A start refused once claimed gives the claim
  * back. Refused (`already_running`) while another runner is still going,
  * and when another claim got there first. Returns the attempt's id.
+ * `claim` makes the claim conditional (`when`) and changes the client with
+ * it (`following`, given the claim it's conditional on), in one batch:
+ * taking an offboarded client back (src/hosting/offboarding.ts).
  */
-const startAttempt = async (
+export const startAttempt = async (
   env: Env,
   staff: Actor,
   clientId: string,
   event: { action: string; target: string },
-  start: (held: HeldClient) => Promise<void>
+  start: (held: HeldClient) => Promise<void>,
+  claim?: { when: SQL; following: (held: HeldClient) => BatchItem<"sqlite">[] }
 ): Promise<string> => {
   const db = adminDatabase(env.DB);
   const running = new ProvisionError(
@@ -142,6 +148,7 @@ const startAttempt = async (
   if (run !== null && !hasEnded(run.status)) {
     throw running;
   }
+  const attemptId = newAttemptId(clientId);
   const runId = await claimRun(
     db,
     staff,
@@ -152,7 +159,13 @@ const startAttempt = async (
       clientId,
       ...(run === null ? {} : { detail: { replaces: run.runId } }),
     },
-    { kind: "provision_placed", runId: newAttemptId(clientId) }
+    { kind: "provision_placed", runId: attemptId },
+    claim === undefined
+      ? {}
+      : {
+          when: claim.when,
+          following: claim.following({ clientId, runId: attemptId }),
+        }
   );
   if (runId === undefined) {
     throw running;

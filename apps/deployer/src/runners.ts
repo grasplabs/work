@@ -28,6 +28,7 @@ import type { Workflow } from "@grasp-os/workerflow/binding";
 import type { WorkflowInstance } from "@grasp-os/workerflow/instance";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 
 import type { Actor, AdminDatabase, AdminEvent } from "./db/act.ts";
 import { actIfChanged, adminDatabase } from "./db/act.ts";
@@ -145,7 +146,10 @@ export interface Runner {
  * Claims client `clientId` for a runner in place of `replacing` (null
  * when it has none), recording `event` by `actor` in the same batch, and
  * returns the runner's id; undefined when another claim got there first,
- * so the caller runs nothing.
+ * so the caller runs nothing. With `when`, only while it holds, in the
+ * same statement; `following` goes in the same batch after the event,
+ * each statement of it conditional on the claim (`stillHolds`) as it
+ * needs: what a claim changes of the client with it, both or neither.
  */
 export const claimRun = async (
   db: AdminDatabase,
@@ -153,21 +157,20 @@ export const claimRun = async (
   clientId: string,
   replacing: string | null,
   event: AdminEvent,
-  { kind, runId }: Runner
+  { kind, runId }: Runner,
+  {
+    when,
+    following = [],
+  }: { when?: SQL; following?: readonly BatchItem<"sqlite">[] } = {}
 ): Promise<string | undefined> => {
   const claimedAt = new Date();
   const statement =
     replacing === null
       ? db
           .insert(clientRuns)
-          .values({
-            clientId,
-            runId,
-            kind,
-            claimedAt,
-            attempt: 0,
-            attemptKey: null,
-          })
+          .select(
+            sql`SELECT ${clientId}, ${runId}, ${claimedAt.getTime()}, ${kind}, 0, NULL, 0 WHERE ${when ?? sql`1`}`
+          )
           .onConflictDoNothing()
       : db
           .update(clientRuns)
@@ -175,13 +178,17 @@ export const claimRun = async (
           .where(
             and(
               eq(clientRuns.clientId, clientId),
-              eq(clientRuns.runId, replacing)
+              eq(clientRuns.runId, replacing),
+              when
             )
           );
-  const won = await actIfChanged(db, actor, statement, {
-    ...event,
-    detail: { ...event.detail, run: runId },
-  });
+  const won = await actIfChanged(
+    db,
+    actor,
+    statement,
+    { ...event, detail: { ...event.detail, run: runId } },
+    following
+  );
   return won ? runId : undefined;
 };
 
