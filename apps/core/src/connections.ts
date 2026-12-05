@@ -8,8 +8,8 @@ import { mcpManifestSchema } from "@grasp-os/runtime/connector";
 import type {
   Agent,
   AgentApp,
+  AgentDetails,
   AgentDocument,
-  AgentSettings,
   AgentUsage,
   AgentWake,
   OwnAgentsUsage,
@@ -91,12 +91,12 @@ import {
   declineAgent,
   listOfferedAgents,
   offerOwnAgent,
-  listAgents,
+  listAgentDetails,
   listOwnAgents,
   deleteAgent,
   makeAgent,
   makeOwnAgent,
-  readAgentSettings,
+  readAgentDetails,
   setAgentPaused,
   setAgentReach,
   setAgentToolClass,
@@ -109,7 +109,6 @@ import {
 import { agentsUsage, ownAgentsUsage } from "./agent-usage.ts";
 import {
   deleteAgentWake,
-  listAgentWakes,
   makeAgentWake,
   setAgentWakePaused,
 } from "./agent-wakes.ts";
@@ -263,15 +262,19 @@ const startRequestSchema = z.strictObject({
 type StartRequest = Parameters<ConnectionsApi["start"]>[0];
 
 /**
- * What the frontend sends to connect a connector with a key; the key's
- * own form is connect's to check.
+ * What the frontend sends to connect with what the person typed, one of
+ * them: a connector's key, or a login app's fields by name. The key's own
+ * form, and which fields a login takes, are connect's to check.
  */
-const connectWithKeyRequestSchema = z.strictObject({
-  provider: connectorIdSchema,
-  scope: connectionScopeSchema,
-  key: z.string(),
-  returnTo: z.string().default("/"),
-});
+const connectWithKeyRequestSchema = z
+  .strictObject({
+    provider: connectorIdSchema,
+    scope: connectionScopeSchema,
+    key: z.string().optional(),
+    fields: z.record(z.string(), z.string()).optional(),
+    returnTo: z.string().default("/"),
+  })
+  .refine(({ key, fields }) => (key === undefined) !== (fields === undefined));
 type ConnectWithKeyRequest = Parameters<ConnectionsApi["connectWithKey"]>[0];
 
 /**
@@ -453,12 +456,12 @@ export const onOrigin = (origin: string, path: string): URL | undefined => {
 
 /** One catalog entry an admin offers or hides, as it came over the wire. */
 const offerSchema = z.discriminatedUnion("source", [
+  // A native app. One hidden is a suite of this release, or an app the
+  // catalog lists (`requireListed` in `setOffered`): one that signs in
+  // with a login.
   z.strictObject({
     source: z.literal("native"),
-    id: appProviderSchema.refine(
-      isSuiteProvider,
-      "Not a suite of this release"
-    ),
+    id: appProviderSchema,
     offered: z.boolean(),
   }),
   z.strictObject({
@@ -911,10 +914,13 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   /**
-   * Connects a connector whose server takes a key, with the key the
-   * person typed: core passes it on and keeps nothing of it; connect
-   * checks the rest (who may connect it for whom, the key with the
-   * server), and audits it.
+   * Connects with what the person typed: a connector whose server takes a
+   * key, with the key; or a native app the catalog lists as signing in
+   * with a login, with its fields. Core passes them on and keeps, logs and
+   * audits nothing of them, nor says any of them in an error; connect
+   * checks the rest (who may connect it for whom, which fields the login
+   * takes, the key or the login with the app), and audits that a
+   * connection was made, not with what.
    */
   async connectWithKey(
     request: ConnectWithKeyRequest
@@ -931,18 +937,22 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (!parsed.success || back === undefined) {
       throw connectionErrors.create("connection.invalid");
     }
-    const { provider, scope, key } = parsed.data;
-    await requireListed(this.#env, "connector", provider);
-    await requireOffered(this.#env, person, {
-      source: "connector",
-      id: provider,
-      scope,
-    });
+    const { provider, scope, key, fields } = parsed.data;
+    const source = fields === undefined ? "connector" : "native";
+    // Fields go only to a native app the catalog lists that is no suite:
+    // one that signs in with a login, whose fields connect checks against
+    // it (an app that signs in with a key takes none). A suite signs in at
+    // its provider.
+    if (fields !== undefined && isSuiteProvider(provider)) {
+      throw connectionErrors.create("connection.invalid");
+    }
+    await requireListed(this.#env, source, provider);
+    await requireOffered(this.#env, person, { source, id: provider, scope });
     const { connectionId } = await this.#env.CONNECT.connectWithKey({
       person,
       provider,
       scope,
-      key,
+      ...(fields === undefined ? { key } : { fields }),
     });
     back.searchParams.set("connection", connectionId);
     return { url: back.href };
@@ -1208,6 +1218,17 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       if (entry.source === "composio" && !entry.offered) {
         await requireListedToolkit(this.#env, entry.id);
       }
+      // Hidden only while the catalog lists it, as a toolkit is: a suite
+      // without asking connect, so an admin can hide one while connect
+      // can't load its connector. Offered again whatever the catalog
+      // says, so an app it stopped listing isn't hidden for ever.
+      if (
+        entry.source === "native" &&
+        !entry.offered &&
+        !isSuiteProvider(entry.id)
+      ) {
+        await requireListed(this.#env, "native", entry.id);
+      }
       const db = drizzle(this.#env.DB);
       // Recorded only when it changed something: offering what is offered
       // already, or hiding what is hidden, leaves no event.
@@ -1365,11 +1386,18 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     });
   }
 
-  async agents(): Promise<Agent[]> {
-    return await withPerson(this.#check, async (identity) => {
-      requireAdmin(identity);
-      return await listAgents(this.#env);
-    });
+  async agents(): Promise<AgentDetails[]> {
+    return await withPerson(
+      this.#check,
+      async (identity) => await listAgentDetails(this.#env, identity)
+    );
+  }
+
+  async agent(agentId: unknown): Promise<AgentDetails> {
+    return await withPerson(
+      this.#check,
+      async (identity) => await readAgentDetails(this.#env, identity, agentId)
+    );
   }
 
   async agentsUsage(): Promise<AgentUsage[]> {
@@ -1494,13 +1522,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     });
   }
 
-  async agentWakes(agentId: unknown): Promise<AgentWake[]> {
-    return await withPerson(
-      this.#check,
-      async (identity) => await listAgentWakes(this.#env, identity, agentId)
-    );
-  }
-
   async makeAgentWake(agentId: unknown, input: unknown): Promise<AgentWake> {
     return await withPerson(
       this.#check,
@@ -1518,13 +1539,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   async deleteAgentWake(wakeId: unknown): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       await deleteAgentWake(this.#env, identity, wakeId);
-    });
-  }
-
-  async agentSettings(agentId: unknown): Promise<AgentSettings> {
-    return await withPerson(this.#check, async (identity) => {
-      requireAdmin(identity);
-      return await readAgentSettings(this.#env, agentId);
     });
   }
 

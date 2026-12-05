@@ -1,7 +1,6 @@
 import { runFilterStatuses } from "@grasp-os/shared/run-filter";
 import type { RunFilterStatus } from "@grasp-os/shared/run-filter";
 
-import { projectSearchOf } from "../frame/item-shell.tsx";
 import { workflowSettingsSectionOf } from "./settings-sections.ts";
 import type { WorkflowSettingsSection } from "./settings-sections.ts";
 
@@ -20,8 +19,6 @@ export interface WorkflowSearch {
   view?: WorkflowView;
   /** In Settings, the section open: General by default. */
   section?: WorkflowSettingsSection;
-  /** The project it was started or opened from: the way back. */
-  project?: string;
   /**
    * The chat the person came from, building it in Grasp's chat: the page
    * makes it the workflow's. Core checks it is theirs on each read.
@@ -41,7 +38,6 @@ export const workflowSearchOf = (
 ): WorkflowSearch => ({
   view: viewOf(search.view),
   section: workflowSettingsSectionOf(search.section),
-  project: projectSearchOf(search),
   chat: typeof search.chat === "string" ? search.chat : undefined,
 });
 

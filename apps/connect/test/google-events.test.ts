@@ -168,7 +168,7 @@ const stateOf = async () => {
 /** `count` events of `connection` in the outbox, waiting for core. */
 const fillOutbox = async (connection: string, count: number) => {
   await env.DB.prepare(
-    "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT 'filler-' || i, 'filler-' || i, ?, '{}', 0, 0 FROM n"
+    "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT 'filler-' || i, json_array('filler', i), ?, '{}', 0, 0 FROM n"
   )
     .bind(count, connection)
     .run();
@@ -706,7 +706,12 @@ describe("Google Workspace connector events", () => {
             action
           )
         )
-        .map(({ action, detail }) => [action, detail.type, detail.status])
+        .map(({ action, detail }) => [
+          action,
+          detail.type,
+          detail.status,
+          detail.serviceOff,
+        ])
         .toSorted((a, b) => a.join(",").localeCompare(b.join(","))),
       after: after.map(({ cursor, failures }) => [cursor !== null, failures]),
     }).toStrictEqual({
@@ -719,11 +724,13 @@ describe("Google Workspace connector events", () => {
         ["google.mail.received", "primed", failedLimit + 1, 24 * 60 * 60_000],
         ["google.file.created", "unprimed", failedLimit + 1, 60 * 60_000],
       ],
+      // Each one not switched on says so, for the inbox to say what to
+      // do (core's connector-source-notices.ts).
       recorded: [
-        ["connection.events.failed", "google.file.created", 403],
-        ["connection.events.failed", "google.file.created", 403],
-        ["connection.events.failed", "google.mail.received", 403],
-        ["connection.events.refused", "google.mail.received", 403],
+        ["connection.events.failed", "google.file.created", 403, true],
+        ["connection.events.failed", "google.file.created", 403, true],
+        ["connection.events.failed", "google.mail.received", 403, true],
+        ["connection.events.refused", "google.mail.received", 403, undefined],
       ],
       // The refused one still waits out its day.
       after: [

@@ -2,6 +2,7 @@ import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
 
+import { callWritesNamespace } from "./call-writes.ts";
 import { syncIndexNamespace } from "./sync-index.ts";
 
 // Connect's half of the admin's provisioning probe (core's
@@ -75,14 +76,25 @@ const syncIndexes = (env: Env) => async () => {
   await Promise.resolve();
 };
 
+/**
+ * The runs' objects' no-op (call-writes.ts), as the sync indexes': a
+ * namespace that fails here would, unprobed, hold back every write of every
+ * call.
+ */
+const callWrites = (env: Env) => async () => {
+  callWritesNamespace(env).idFromName("platform/probe");
+  await Promise.resolve();
+};
+
 /** Each of connect's private bindings, by name: whether it answered its no-op. */
 export const probeBindings = async (
   env: Env
 ): Promise<Record<string, boolean>> => {
-  const [db, load, indexes] = await Promise.all([
+  const [db, load, indexes, writes] = await Promise.all([
     answers("DB", async () => await env.DB.prepare("SELECT 1").first()),
     answers("LOADER", loader(env)),
     answers("SYNC_INDEX", syncIndexes(env)),
+    answers("CALL_WRITES", callWrites(env)),
   ]);
-  return { DB: db, LOADER: load, SYNC_INDEX: indexes };
+  return { DB: db, LOADER: load, SYNC_INDEX: indexes, CALL_WRITES: writes };
 };

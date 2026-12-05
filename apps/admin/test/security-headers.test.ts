@@ -9,10 +9,17 @@ mockAccess();
 
 const adminHost = "admin.grasp.test";
 
-/** A request to the admin at `url`, as Access passes on a staff member's. */
+/**
+ * A request to the admin at `url`, as Access passes on a staff member's:
+ * signed in to its MCP's application at `/mcp`, to its pages' elsewhere.
+ */
 const asStaff = async (url: string, init: RequestInit = {}) => {
   const headers = new Headers(init.headers);
-  headers.set("cf-access-jwt-assertion", await accessJwt("staff@grasp.test"));
+  const application = new URL(url).pathname === "/mcp" ? "mcp" : "pages";
+  headers.set(
+    "cf-access-jwt-assertion",
+    await accessJwt("staff@grasp.test", { application })
+  );
   return new Request(url, { ...init, headers });
 };
 

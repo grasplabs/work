@@ -7,10 +7,11 @@ import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { endRun, openRun } from "../src/call-writes.ts";
 import { connections, connectionTokens } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
 import { connectorCredentialFor } from "../src/tokens.ts";
-import { companyLogin } from "./company-network-fake.ts";
+import { companyLogin, systemOfItsOwn } from "./company-network-fake.ts";
 import {
   agentFor,
   auditEvents,
@@ -54,10 +55,19 @@ import { callTool } from "./tool-calls.ts";
 
 const password = "correct horse";
 
-/** A system inside the company's network, as the tests reach it. */
-const companyAddress = z
-  .string()
-  .parse(Reflect.get(env, "COMPANY_NETWORK_TEST_ORIGIN"));
+const companyRoute = (): Fetcher => {
+  const route = env.COMPANY_NETWORK;
+  if (route === undefined) {
+    throw new Error("The tests' company network isn't bound");
+  }
+  return route;
+};
+
+/** A system inside the company's network, as the tests reach it: this file's own. */
+const companyAddress = await systemOfItsOwn(
+  companyRoute(),
+  z.string().parse(Reflect.get(env, "COMPANY_NETWORK_TEST_ORIGIN"))
+);
 
 /** The vendor, as each test sets it up. */
 interface Vendor {
@@ -229,6 +239,7 @@ const callProps = async (
     connector: provider,
     connectionId: id,
     callId: crypto.randomUUID(),
+    run: crypto.randomUUID(),
     hosts: [host],
     credentialHosts: [host],
     routes: [{ method: "GET", host, path }],
@@ -251,16 +262,14 @@ const readOrders = async (
 
 /** The company's system forgets what it got. */
 const resetCompanySystem = async (): Promise<void> => {
-  await env.COMPANY_NETWORK?.fetch(`${companyAddress}/__test/reset`, {
+  await companyRoute().fetch(`${companyAddress}/__test/reset`, {
     method: "POST",
   });
 };
 
 /** What reached the company's system through the company network. */
 const companySent = async () => {
-  const sent = await env.COMPANY_NETWORK?.fetch(
-    `${companyAddress}/__test/sent`
-  );
+  const sent = await companyRoute().fetch(`${companyAddress}/__test/sent`);
   return z
     .array(
       z.object({
@@ -269,7 +278,7 @@ const companySent = async () => {
         headers: z.record(z.string(), z.string()),
       })
     )
-    .parse(await sent?.json());
+    .parse(await sent.json());
 };
 
 /** Each request's method and path that reached the company's system. */
@@ -1274,6 +1283,7 @@ describe("a connector's sign-in with a call", () => {
       connector: "sample-login",
       connectionId: id,
       callId: "call-1",
+      run: crypto.randomUUID(),
       hosts: [sampleLoginApiHost],
       credentialHosts: [sampleLoginApiHost],
       connectionHosts: {},
@@ -1331,6 +1341,59 @@ describe("a connector's sign-in with a call", () => {
       company: false,
       internet: [],
       logins: 2,
+    });
+  });
+
+  it("SL5: sends nothing of a write its run let out once its connection was disconnected since the call began, and the run ends with no write", async () => {
+    const person = someone("admin");
+    const id = await give(person, {
+      userName: `erp-${crypto.randomUUID()}`,
+      password,
+    });
+    const [session = ""] = vendor.issued;
+    const connected = await tokenRow(id);
+    const run = crypto.randomUUID();
+    const expiresAt = Date.now() + 30_000;
+    await openRun(env, run, expiresAt);
+    await exports.default.disconnect({ person, connectionId: id });
+    internet.sent.length = 0;
+    // Its run's object lets the write out; its session is refused after.
+    const written = await exports
+      .ConnectorEgress({
+        props: {
+          connector: "sample-login",
+          connectionId: id,
+          callId: "call-1",
+          run,
+          hosts: [sampleLoginApiHost],
+          credentialHosts: [sampleLoginApiHost],
+          connectionHosts: {},
+          routes: [
+            { method: "POST", host: sampleLoginApiHost, path: "/api/orders" },
+          ],
+          values: {},
+          credential: {
+            header: "authorization",
+            value: `Bearer ${session}`,
+            secret: session,
+          },
+          session: connected?.generation ?? 0,
+          expiresAt,
+        },
+      })
+      .fetch(`https://${sampleLoginApiHost}/api/orders`, {
+        method: "POST",
+        body: "{}",
+      });
+
+    expect({
+      written: [written.status, written.headers.get(egressHeader)],
+      internet: internet.sent,
+      ending: await endRun(env, run),
+    }).toStrictEqual({
+      written: [403, "refused"],
+      internet: [],
+      ending: "no_write",
     });
   });
 

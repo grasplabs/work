@@ -27,7 +27,8 @@ import { inJurisdiction } from "./durable-objects.ts";
 // The model's files reach that bucket with each release: the admin's deploy
 // copies in the files the release names before core goes live
 // (apps/deployer/src/deploy/model-files.ts); on-prem, the clock copies them
-// from the install's release directory (`ensureModelFilesFrom`). The
+// from the install's release directory as it starts
+// (`ensureModelFilesFrom`, clock.ts). The
 // embedder checks every file by its hash as it loads it, so neither copy
 // is trusted: that check is the last line, whatever is checked before it.
 //
@@ -42,8 +43,11 @@ import { inJurisdiction } from "./durable-objects.ts";
 // a real model); after an
 // eviction it reloads from its own storage. The first question after a
 // deploy would wait for that, so the clock has the question embedder load
-// once in each new isolate (`warmQuestionEmbedder`): within a minute of a
-// deploy, never in a question's way.
+// at the first alarm of each start of its own (`warmQuestionEmbedder`,
+// clock.ts): within a minute of a deploy or a restart, never in a
+// question's way, and never from a request: the question embedder is one
+// object, and each isolate that serves requests waking it would wake it
+// for nothing.
 
 /** The question embedder, in core's jurisdiction. */
 export const questionEmbedderOf = (
@@ -235,15 +239,12 @@ export const ensureModelFilesFrom = async (
   return "ensured";
 };
 
-/** Whether this isolate tried to warm the question embedder already. */
-let tried = false;
-
 /**
- * The clock's task: in a new isolate, after a deploy or a restart, has the
- * question embedder load its model, once, whether that works or not: a
- * file that doesn't check out fails the load, and loading it again every
- * minute would copy and clear the whole token table for nothing. The next isolate
- * tries again. On-prem it
+ * Has the question embedder load its model: the clock does, once each
+ * time it starts, whether that works or not (clock.ts): a file that
+ * doesn't check out fails the load, and loading it again at each alarm
+ * would copy and clear the whole token table for nothing. The clock's
+ * next start tries again. On-prem it
  * first copies the model's files from the release directory
  * (`MODEL_SOURCE`). Without the model's files (a local stack started
  * before they were on the machine, scripts/local-model-files.ts; an
@@ -251,10 +252,6 @@ let tried = false;
  * more: a deployment without them fails its probe, never here.
  */
 export const warmQuestionEmbedder = async (env: Env): Promise<void> => {
-  if (tried) {
-    return;
-  }
-  tried = true;
   const copied =
     env.MODEL_SOURCE === undefined
       ? "ensured"

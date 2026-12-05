@@ -1,3 +1,4 @@
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import type {
   OffboardedClient,
   OffboardResult,
@@ -17,20 +18,88 @@ import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { useState } from "react";
 
-import { deletePlacedClientFn } from "../../admin/deployer-acts.ts";
+import {
+  deletePlacedClientFn,
+  takeBackPlacedClientFn,
+} from "../../admin/deployer-acts.ts";
 import { fetchOffboardedClients } from "../../admin/deployer-reads.ts";
 import { PageLoading } from "../../admin/failure.tsx";
 import { formatTime } from "../../admin/format.ts";
-import { offboardRefusals } from "../../admin/hosting-refusals.ts";
+import {
+  offboardRefusals,
+  takeBackRefusals,
+} from "../../admin/hosting-refusals.ts";
 import { PlatformPage, platformCrumb } from "../../admin/platform-nav.tsx";
 import { Actions, Failure, FormStack } from "../../admin/setup-parts.tsx";
 import { thenRefresh, useAction } from "../../use-action.ts";
 
 /**
- * Deleting one offboarded client's resources: once their retention is
+ * Taking one offboarded organization back while its retention runs: it's
+ * set up again onto its current release, with everything it kept, and
+ * staff follow that on its Setup, where it shows as being taken back. A
+ * refusal leaves the page as it is, saying why.
+ */
+const TakeBack = ({ client }: { client: OffboardedClient }) => {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const { busy, failure, run } = useAction(takeBackRefusals);
+  const takeBack = () => {
+    void run(async () => {
+      const result = await takeBackPlacedClientFn({
+        data: { clientId: client.clientId },
+      });
+      if (result.refused === null) {
+        await navigate({
+          to: "/organizations/$clientId/setup",
+          params: { clientId: client.clientId },
+        });
+        // Read again: what the frame knew of it said offboarded.
+        await router.invalidate({ sync: true });
+      }
+      return result;
+    });
+  };
+  return (
+    <FormStack>
+      <Text size="sm">
+        Taking it back deploys its current release onto the data it kept, and
+        its people can sign in again.
+      </Text>
+      <Actions>
+        <Button disabled={busy} onClick={takeBack} size="sm" variant="outline">
+          Take it back
+        </Button>
+        <Failure failure={failure} />
+      </Actions>
+    </FormStack>
+  );
+};
+
+/**
+ * Where offboarded `client` stands, in plain words: stopped and its data
+ * kept, or deletable; being deleted; or deleted.
+ */
+const standingOf = (client: OffboardedClient, begun: boolean): string => {
+  const left = `${client.remaining} of its resources are still there.`;
+  if (begun) {
+    return client.remaining === 0
+      ? "Its Grasp and its data are deleted."
+      : `Deleting its Grasp and its data has begun. ${left}`;
+  }
+  return client.deletable
+    ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data may be deleted now. ${left}`
+    : `Its Grasp is stopped. Its data is kept until ${formatTime(client.deletableFrom)} UTC. ${left}`;
+};
+
+/**
+ * Deleting one offboarded organization's resources: once their retention is
  * over, with staff confirming that no export of it was made, until the
  * export exists (GRA-413). Before then the button is off, saying from
  * when. A bucket still holding objects expires them, and deleting again
@@ -45,6 +114,7 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
   const name = `${client.name} (${client.clientId})`;
   const more =
     client.remaining > 0 || deleted !== null || client.emptying.length > 0;
+  const begun = client.deleted > 0 || client.emptying.length > 0;
   const remove = () => {
     void run(async () => {
       const result = await thenRefresh(
@@ -64,12 +134,15 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
   return (
     <li aria-labelledby={heading} {...stylex.props(styles.client)}>
       <SectionHeader
-        description={`Offboarded on ${formatTime(client.offboardedAt)} UTC from ${client.destinationId}. Its resources are kept until ${formatTime(client.deletableFrom)} UTC; ${client.remaining} are still there.`}
+        description={`Offboarded on ${formatTime(client.offboardedAt)} UTC from ${client.destinationId}. ${standingOf(client, begun)}`}
         id={heading}
         size="sm"
         title={name}
         variant="group"
       />
+      {client.deletable || begun || !client.wasLive ? null : (
+        <TakeBack client={client} />
+      )}
       {more ? (
         <FormStack>
           {client.remaining === 0 ? null : (
@@ -97,7 +170,7 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
                 </Button>
                 {waits ? (
                   <Text color="muted" size="sm">
-                    {`It can be deleted from ${formatTime(client.deletableFrom)} UTC, once its 30 days are over.`}
+                    {`It can be deleted from ${formatTime(client.deletableFrom)} UTC, once its ${retentionDays} days are over.`}
                   </Text>
                 ) : null}
                 <Failure failure={failure} />
@@ -129,16 +202,17 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
 };
 
 /**
- * Platform's Offboarded page: every client staff offboarded from a
- * hosting destination, when, and deleting its resources once their
- * retention is over (apps/deployer/src/hosting/offboarding.ts). An offboarded client has
- * no page among the organizations.
+ * Platform's Offboarded page: every organization staff offboarded from a
+ * hosting destination, when, taking it back while its retention runs, and
+ * deleting its resources once it's over
+ * (apps/deployer/src/hosting/offboarding.ts). An offboarded client's page
+ * among the organizations says only that.
  */
 const OffboardedPage = () => {
   const offboarded = Route.useLoaderData();
   return (
     <PlatformPage
-      description="Clients offboarded from a hosting destination. Their resources are kept for 30 days, then deleted here, one client at a time, by someone at Grasp."
+      description={`Organizations offboarded from a hosting destination: each one's Grasp is stopped, and only its data is kept. For ${retentionDays} days an organization can be taken back; after that, someone at Grasp deletes its data here, one organization at a time.`}
       parents={[platformCrumb]}
       title="Offboarded"
     >
@@ -146,10 +220,10 @@ const OffboardedPage = () => {
         <Empty>
           <EmptyHeader>
             <EmptyMedia icon={ArchiveIcon} />
-            <EmptyTitle>No client is offboarded</EmptyTitle>
+            <EmptyTitle>No organization is offboarded</EmptyTitle>
             <EmptyDescription>
-              A client offboarded from its Setup shows here, until its resources
-              are deleted.
+              An organization offboarded from its Setup shows here, until its
+              data is deleted.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

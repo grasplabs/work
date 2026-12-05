@@ -22,6 +22,11 @@ const publicJwk = await exportJWK(teamKeys.publicKey);
 const certsUrl = `${accessTeam.issuer}/cdn-cgi/access/certs`;
 
 interface Signing {
+  /**
+   * The admin's application it is for: its pages' (the default), or its
+   * MCP's, as Access forwards it for an outside MCP client's sign-in.
+   */
+  application?: "pages" | "mcp";
   /** Claims to add or override (`aud`, `iss` and `email` included). */
   claims?: JWTPayload;
   /** Seconds from now until it expires; negative for an expired JWT. */
@@ -33,14 +38,19 @@ interface Signing {
 /** A JWT as Access issues it to `email`, changed as `signing` says. */
 export const accessJwt = async (
   email: string,
-  { claims = {}, expiresIn = 3600, stranger = false }: Signing = {}
+  {
+    application = "pages",
+    claims = {},
+    expiresIn = 3600,
+    stranger = false,
+  }: Signing = {}
 ): Promise<string> => {
   const now = Math.floor(Date.now() / 1000);
   return await new SignJWT({
     email,
     sub: `sub-${email}`,
     iss: accessTeam.issuer,
-    aud: [accessTeam.audience],
+    aud: [application === "mcp" ? accessTeam.mcpAudience : accessTeam.audience],
     ...claims,
   })
     .setProtectedHeader({ alg: algorithm, kid: keyId })

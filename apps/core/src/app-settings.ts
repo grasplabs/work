@@ -24,7 +24,6 @@ import {
   teams,
   users,
 } from "./db/core/schema.ts";
-import { viaProjectSql } from "./project-sql.ts";
 
 // An App's settings besides its code: its name and description, who
 // answers for it, whom it is made for, and the business process it serves
@@ -54,7 +53,7 @@ const inTeam = alias(teamMembers, "open_to_team");
 /**
  * That the person `userId` (an ID, or a column holding one) has a role in
  * App `app` now, as SQL: an admin, its owner, or someone it is shared with,
- * as a person, through a team or through a project they are in. As
+ * as a person or through a team they are in. As
  * `appsFoundBy` decides it; what the App read (app-provenance.ts) can't be
  * decided in SQL, and isn't part of it.
  */
@@ -71,8 +70,7 @@ export const openTo = (
       AND ((${sharedWith.memberType} = 'person' AND ${sharedWith.memberId} = ${userId})
         OR (${sharedWith.memberType} = 'team' AND ${sharedWith.memberId} IN (
           SELECT ${inTeam.teamId} FROM ${teamMembers} AS ${inTeam}
-          WHERE ${inTeam.userId} = ${userId}))
-        OR ${viaProjectSql(sharedWith.memberType, sharedWith.memberId, userId)})
+          WHERE ${inTeam.userId} = ${userId})))
   )
 )`;
 
@@ -105,8 +103,8 @@ const requireAudience = async (
  * `memberMayAct` is the SQL), who can open it (`openTo`) as whether it is live lets them
  * (app-access.ts). An App not live yet, or archived, is open only to whoever
  * builds it: an admin, or a builder by role in the organization who owns
- * it or with whom it is shared as a builder, as a person, through a
- * team or through a project.
+ * it or with whom it is shared as a builder, as a person or through a
+ * team.
  */
 const mayAnswer = (
   env: Pick<Env, "SIGN_IN">,
@@ -125,8 +123,7 @@ const mayAnswer = (
           AND ((${appMembers.memberType} = 'person' AND ${appMembers.memberId} = ${userId})
             OR (${appMembers.memberType} = 'team' AND ${appMembers.memberId} IN (
               SELECT ${teamMembers.teamId} FROM ${teamMembers}
-              WHERE ${teamMembers.userId} = ${userId}))
-            OR ${viaProjectSql(appMembers.memberType, appMembers.memberId, userId)})
+              WHERE ${teamMembers.userId} = ${userId})))
       )
     ))
   )

@@ -1,5 +1,6 @@
 import {
   connectorManifestSchema,
+  hostTemplateOf,
   isSuite,
   recordlessConnectors,
   shadowingConnectors,
@@ -114,3 +115,32 @@ export const suiteRecord = (provider: string): AppRecord | undefined => {
 /** The records of this release's suites. */
 export const suiteRecords = (): readonly AppRecord[] =>
   appRecords().filter((record) => isSuite(record));
+
+/**
+ * Whether the catalog lists `record`, an app that isn't a suite: one that
+ * signs in with a login (`auth.login`), which an admin connects with its
+ * fields. One whose connector names a host template is left out, as an
+ * app that signs in with an API key is: the connect form asks for no
+ * template's host yet, so connecting it would always be refused. This
+ * condition goes once the form asks for hosts.
+ */
+const listsLogin = ({ signIn, hosts }: AppRecord): boolean =>
+  signIn.kind === "login" &&
+  hosts.every((host) => hostTemplateOf(host) === undefined);
+
+/**
+ * The apps the catalog lists, as native entries: this release's suites,
+ * then its apps that sign in with a login (`listsLogin`).
+ */
+export const listedRecords = (): readonly AppRecord[] => [
+  ...suiteRecords(),
+  ...appRecords().filter(listsLogin),
+];
+
+/** The record of `provider` if the catalog lists it (`listedRecords`). */
+export const listedRecord = (provider: string): AppRecord | undefined => {
+  const record = apps.get(provider);
+  return record !== undefined && (isSuite(record) || listsLogin(record))
+    ? record
+    : undefined;
+};

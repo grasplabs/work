@@ -463,6 +463,9 @@ export class AgentConversation {
   /** Set as `erase` begins: the object takes nothing from then on. */
   erasing = false;
 
+  /** The erase under way (`erase`), which another ask of it waits for. */
+  #erasure: Promise<void> | undefined;
+
   /** The chat's turn this object takes now, while its asker waits on it (`#turn`). */
   live: LiveTurn | undefined;
 
@@ -1797,6 +1800,19 @@ export class AgentConversation {
   }
 
   /**
+   * Whether the chat handed over something only its person may read, or
+   * what a run of it read from outside (`ChatCodeRuns.readOutside`): what
+   * its agent then writes where others read waits for its person
+   * (private-reads.ts `mustConfirmForOthers`).
+   */
+  async mustConfirmForOthers(): Promise<boolean | undefined> {
+    const facts = await this.factsOrNone();
+    return facts === undefined
+      ? undefined
+      : facts.privateRead || this.runs.readOutside();
+  }
+
+  /**
    * Marks the chat, for good, as having handed over something only its
    * person may read, with `entry` in the outbox in the same write the
    * first time: `true` then, `false` when marked already.
@@ -3101,9 +3117,24 @@ export class AgentConversation {
   /**
    * Deletes everything the chat's agent kept: the chat is being deleted,
    * or its person erased. Kept erased (`erasedKey`), so no call after
-   * opens pi again. Asking again erases again.
+   * opens pi again. Asked while it runs, it waits for that erase and
+   * answers as it does: it is marked erased only as it ends, so two at
+   * once would both get through, each telling its surface (`erasing`).
+   * Asking again after it failed erases again.
    */
   async erase(): Promise<void> {
+    this.#erasure ??= (async () => {
+      try {
+        await this.#eraseOnce();
+      } finally {
+        this.#erasure = undefined;
+      }
+    })();
+    await this.#erasure;
+  }
+
+  /** One erase (`erase`). */
+  async #eraseOnce(): Promise<void> {
     // Erased already: its tables went with it, and nothing is left to do.
     if (this.#ctx.storage.kv.get(erasedKey) === true) {
       return;

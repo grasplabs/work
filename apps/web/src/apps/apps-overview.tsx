@@ -1,4 +1,4 @@
-import type { AppOverview } from "@grasp-os/shared/apps";
+import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
@@ -46,14 +46,12 @@ import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
 import { appCardGroundOf } from "./app-card/ground.tsx";
-import { reachOf } from "./app-reach.ts";
-import type { AppReach } from "./app-reach.ts";
 import { buildsApp } from "./app-role.ts";
 import { ArchiveDialog, statusOf } from "./app-status.tsx";
 import type { Transition } from "./app-status.tsx";
 
 // The Apps page: every App the person can open, newest first, in three
-// tabs by how they reach it (app-reach.ts): their own, shared with them,
+// tabs by how they reach it (`AppOverview.reach`): their own, shared with them,
 // and the company's. Each is an App card (app-card/), four to a row on a
 // desktop: its window on a ground of its own (kept by the App's ID), its
 // mark and name, what it is for and where it stands; the card opens the
@@ -94,7 +92,7 @@ const styles = stylex.create({
 export type Viewer = Pick<Identity, "role" | "userId">;
 
 /** One App: its card. */
-export const OneApp = ({
+const OneApp = ({
   overview: { app, contents, picture },
 }: {
   overview: AppOverview;
@@ -262,27 +260,22 @@ const AppsTab = ({
 };
 
 /**
- * The Apps page's body: `listed`, as core lists them, for `viewer`, with
- * the Apps shared with them by name (`shared`); Build new app for who builds.
+ * The Apps page's body: `listed`, as core lists them for `viewer`; Build
+ * new app for who builds.
  */
 export const AppsOverview = ({
   listed,
-  shared,
   viewer,
 }: {
   listed: readonly AppOverview[];
-  shared: readonly string[];
   viewer: Viewer;
 }) => {
   const { t } = useLingui();
   const [query, setQuery] = useState("");
   const builds = canBuild(viewer.role);
   const apps = newestFirst(listed);
-  const sharedWithThem = new Set(shared);
   const reached = (reach: AppReach) =>
-    apps.filter(
-      ({ app }) => reachOf(app, viewer.userId, sharedWithThem) === reach
-    );
+    apps.filter((overview) => overview.reach === reach);
   const [tab, setTab] = useState<AppReach>(
     () => REACHES.find((reach) => reached(reach).length > 0) ?? "mine"
   );

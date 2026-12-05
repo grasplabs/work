@@ -950,6 +950,14 @@ const settingsSchema = z
  */
 export type TargetSettings = z.infer<typeof settingsSchema>;
 
+/** The names of the secrets a script holds, text and keys, as its `settings` read back. */
+export const secretNamesOf = (settings: TargetSettings): Set<string> =>
+  new Set(
+    settings.bindings
+      .filter(({ type }) => type === "secret_text" || type === "secret_key")
+      .map(({ name }) => name)
+  );
+
 /** The settings of the script `target` names (`TargetSettings`). */
 export const targetSettings = async (
   api: CloudflareApi,

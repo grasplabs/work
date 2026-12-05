@@ -11,11 +11,6 @@ import { settingsSectionOf } from "../apps/settings-sections.ts";
 import type { AppSettingsSection } from "../apps/settings-sections.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
 import type { CoreConnection } from "../core-connection.ts";
-import {
-  backCrumb,
-  projectSearchOf,
-  readItemProject,
-} from "../frame/item-shell.tsx";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -25,8 +20,7 @@ import { openPreviewEarly } from "../pages/preview-opens.ts";
 // for who builds it, the live App for anyone else. The live App's own
 // routes past its `/` sit under `pages/` (_shell.apps.$app.pages.$.tsx,
 // which draws nothing of its own, so moving between the App's routes
-// keeps this page and its frame). Opened from a project (`?project=`),
-// the way back is to that project.
+// keeps this page and its frame).
 
 /** What the address asks of the workspace, as `validateSearch` read it. */
 type AppSearch = ReturnType<typeof validateSearch>;
@@ -54,11 +48,11 @@ const AppRoute = () => {
       />
     );
   }
-  const { app, contents, project } = page.data;
+  const { app, contents } = page.data;
   return (
     <OpenedApp
       app={app}
-      back={backCrumb({ label: t`Apps`, to: "/apps" }, project)}
+      back={{ label: t`Apps`, to: "/apps" }}
       env={search.env ?? "draft"}
       handedOver={search.chat}
       identity={identity}
@@ -101,7 +95,6 @@ const validateSearch = (
   env?: "live" | undefined;
   point?: number | undefined;
   version?: number | undefined;
-  project?: string | undefined;
   width?: Exclude<PreviewWidth, "desktop"> | undefined;
 } => ({
   view: viewOf(search.view),
@@ -115,8 +108,6 @@ const validateSearch = (
   // (History's Preview).
   point: whole(search.point),
   version: whole(search.version),
-  // The project it was started or opened from: the way back.
-  project: projectSearchOf(search),
   // How wide the preview is drawn (preview-controls.tsx): a desktop's
   // unless it names another.
   width:
@@ -176,7 +167,6 @@ export const Route = createFileRoute("/_shell/apps/$app")({
   pendingComponent: PageLoading,
   component: AppRoute,
   validateSearch,
-  loaderDeps: ({ search: { project } }) => ({ project }),
   // Moving between the App's own routes (`pages/`), or the workspace's
   // views, reads nothing again: the frame routes them. Coming to it reads
   // again, but for what was read a moment ago (its card preloads it as it
@@ -185,13 +175,12 @@ export const Route = createFileRoute("/_shell/apps/$app")({
   shouldReload: ({ cause }) => (cause === "enter" ? undefined : false),
   onEnter: enterWorkspace,
   onStay: stayInWorkspace,
-  loader: async ({ context: { core }, params, deps: { project } }) =>
+  loader: async ({ context: { core }, params }) =>
     await loadFromCore(core, async (session) => {
-      const [app, contents, inProject] = await Promise.all([
+      const [app, contents] = await Promise.all([
         session.apps.get(params.app),
         session.apps.contents(params.app),
-        readItemProject(session, project),
       ]);
-      return { app, contents, project: inProject };
+      return { app, contents };
     }),
 });
