@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 
+import { coreAnswers } from "./call-gate.ts";
 import { test } from "./csp.ts";
 import { appPlanned, appReady, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
@@ -41,6 +42,7 @@ test("a builder makes an App from what they want done, shares it with their team
   const { builder, user } = peopleIn("appBuilt");
   const { opener } = modelScripts.buildsApp;
   const page = await pageOf(builder);
+  const core = await coreAnswers(page);
 
   // Build new app: Chat's page, what they want done, and Grasp's plan
   // for it in the chat. Nothing is made until Build it; then Grasp builds
@@ -144,10 +146,12 @@ test("a builder makes an App from what they want done, shares it with their team
   };
   // Publish checks the draft and makes it the first version.
   await openPublishing();
-  await publishing
-    .getByRole("button", { name: "Publish", exact: true })
-    .click(built);
-  await expect(toastSaying(page, `${appPlanned} is live`)).toBeVisible(built);
+  await core.answerTo('["drafts","publish"]', async () => {
+    await publishing
+      .getByRole("button", { name: "Publish", exact: true })
+      .click(built);
+  });
+  await expect(toastSaying(page, `${appPlanned} is live`)).toBeVisible();
 
   // They use the live App: none of the preview's contacts, then theirs.
   const used = await pageOf(user);
