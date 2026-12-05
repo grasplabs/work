@@ -9,13 +9,11 @@ import {
   isInterviewPagePath,
   policy,
 } from "@grasp-os/shared/content-security-policy";
-import linguiMacro from "@lingui/babel-plugin-lingui-macro";
 import { getConfig } from "@lingui/conf";
 import { lingui } from "@lingui/vite-plugin";
-import babel from "@rolldown/plugin-babel";
 import stylex from "@stylexjs/unplugin/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
-import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
 import type { Plugin } from "vite-plus";
@@ -25,7 +23,8 @@ import { leanParts } from "./lean-parts.ts";
 import { localePreload } from "./locale-preload.ts";
 
 // Lingui looks for its config from the working directory, which is the repo
-// root when Vite+ runs this build, so both of its plugins get this app's.
+// root when Vite+ runs this build, so its plugin and the lean parts get
+// this app's.
 const linguiConfigPath = fileURLToPath(
   new URL("lingui.config.ts", import.meta.url)
 );
@@ -157,21 +156,16 @@ export default defineConfig(({ command }) => ({
         minify: true,
       },
     }),
-    react(),
-    babel({
-      // Lingui's macros turn the English in the code into catalog lookups
-      // first (Babel runs plugins before presets), so the React Compiler
-      // sees the code that runs.
-      // The plugin itself, not its name: Babel would look a name up from
-      // the working directory, the repo root under `vp test`, where only
-      // this app has it installed.
-      plugins: [[linguiMacro, { linguiConfig }]],
-      // Fail the build on anything the React Compiler can't compile,
-      // instead of silently shipping it uncompiled.
-      presets: [reactCompilerPreset({ panicThreshold: "all_errors" })],
-    }),
-    // Compiles a `.po` catalog when the page imports it.
-    lingui({ configPath: linguiConfigPath }),
+    // Lingui's macros turn the English in the code into catalog lookups,
+    // and a `.po` catalog the page imports into its messages. Listed before
+    // react(): both transform first (`enforce: "pre"`), in the order listed,
+    // and the React Compiler must see the code the macros leave, which is
+    // the code that runs. The other order still builds, and the page then
+    // throws on a `Trans` nothing defines.
+    lingui({ configPath: linguiConfigPath, macroTransform: true }),
+    // Fail the build on anything the React Compiler can't compile,
+    // instead of silently shipping it uncompiled.
+    react({ compiler: { panicThreshold: "all_errors" } }),
     // The lean pages' own part of the stylesheet and of each catalog.
     leanParts({ linguiConfig }),
     localePreload(),
