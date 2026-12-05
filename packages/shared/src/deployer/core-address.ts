@@ -13,11 +13,9 @@
 //   (`DISPATCHER`, the namespace the router binds, `coreAddressOf`), with
 //   the router secret it derives.
 //
-// A map entry naming a core's own workers.dev origin (an account of its
-// own, a placement since retired) is never reached at all: it reads as
-// not reachable, never as a request over the internet. On-prem cores
-// aren't reached either: an install calls out to Grasp (GRA-1291), so
-// what it is sent arrives by another way than a `CoreAddress`.
+// On-prem cores aren't reached this way: an install calls out to Grasp
+// (GRA-1291), so what it is sent arrives by another way than a
+// `CoreAddress`.
 
 /** Where a client's core answers, and how to send it a request. */
 export interface CoreAddress {

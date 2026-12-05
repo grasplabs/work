@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import {
-  fakeCores,
+  fakeNamespace,
   mapHost,
   routerKeyAdmin,
   testRouterKey,
@@ -110,7 +110,9 @@ const flipped = (text: string, at: number): string =>
   `${text.slice(0, at)}${text[at] === "A" ? "B" : "A"}${text.slice(at + 1)}`;
 
 describe("the OAuth relay", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace(
+    ["acme", "globex", "hooli"].map((clientId) => entry(clientId).script)
+  );
 
   beforeAll(async () => {
     const admin = await routerKeyAdmin();

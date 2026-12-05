@@ -231,7 +231,6 @@ export const buildRelease = async (
       },
       core: {
         ...worker("grasp-os-core", spec.crons ?? ["* * * * *"]),
-        workersDev: true,
         requiredSecrets: [
           "ROUTER_SECRET",
           "BETTER_AUTH_SECRET",
