@@ -573,15 +573,13 @@ test("a page that loads another document in its frame is stopped", async ({
  * frame, once its page showed, went to `address` there, as a page sends
  * its frame on, with nothing of the page's in between: each answer that
  * reached the browser (Chromium's frame goes nowhere but its own origin,
- * `Connection-Allowlist`), with what the browser said of where it came
- * from. The page stops the frame either way, as it stops any that left.
+ * `Connection-Allowlist`). The page stops the frame either way, as it
+ * stops any that left.
  */
 const answeredElsewhere = async (
   page: Page,
   address: string
-): Promise<
-  { status: number; cookie: boolean; cleared: boolean; site: string }[]
-> => {
+): Promise<{ status: number; cookie: boolean; cleared: boolean }[]> => {
   await open(page, pagePath(attacking, "/drawn"));
   await expect(
     page.frameLocator('iframe[title="App"]').getByRole("heading", {
@@ -592,19 +590,16 @@ const answeredElsewhere = async (
     status: number;
     cookie: boolean;
     cleared: boolean;
-    site: string;
   }>[] = [];
   page.on("response", (response) => {
     if (response.url().startsWith(address)) {
       answers.push(
         (async () => {
           const headers = await response.allHeaders();
-          const asked = await response.request().allHeaders();
           return {
             status: response.status(),
             cookie: "set-cookie" in headers,
             cleared: "clear-site-data" in headers,
-            site: asked["sec-fetch-site"] ?? "",
           };
         })()
       );
@@ -619,11 +614,6 @@ const answeredElsewhere = async (
   });
   return await Promise.all(answers);
 };
-
-/** What a refused answer looks like, as `answeredElsewhere` says it, from `site`. */
-const refused = (site: string) => [
-  { status: 403, cookie: false, cleared: false, site },
-];
 
 test("a page can't make another App's address forget what it kept, nor open it with someone's code there", async ({
   pageOf,
@@ -653,31 +643,43 @@ test("a page can't make another App's address forget what it kept, nor open it w
     page,
     `${other.address}/_grasp/signed-out`
   );
-  // Its open, with that code: refused, with no cookie planted.
+  // Its open, with that code: the document, which sets and wipes nothing,
+  // and never gets the page's start, so nothing enters.
   const planted = await answeredElsewhere(
     page,
     `${other.address}/_grasp/open?code=${other.code}&load=planted`
   );
+  // The other App again: its address still holds this person's cookie,
+  // so its open enters nothing again, and what it kept stays.
+  const entered: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(`${other.address}/_grasp/enter`)) {
+      entered.push(request.url());
+    }
+  });
+  await open(page, pagePath(reading));
+  await expect(
+    page.frameLocator('iframe[title="App"]').getByRole("heading", {
+      name: "Storing",
+    })
+  ).toBeVisible({ timeout: 30_000 });
 
-  // Chromium's frame goes nowhere but its own origin. Firefox says each
-  // came from the address's own site, another App's, and core refuses it.
-  // WebKit looks no public suffix up below `localhost`, so each App's
-  // address here is a site of its own to it, and it says each came from
-  // another site, as Grasp's page is: the page that forgets still refuses
-  // a person signed in, while the open is let through, here alone. Below
-  // `graspusercontent.com` every App's address is of one site, in WebKit
-  // too, and its open is refused as in Firefox (core's app-hosts.ts).
-  const expected = {
-    chromium: { forget: [], planted: [] },
-    firefox: { forget: refused("same-site"), planted: refused("same-site") },
-    webkit: {
-      forget: refused("cross-site"),
-      planted: [
-        { status: 200, cookie: true, cleared: false, site: "cross-site" },
-      ],
-    },
-  }[browserName];
-  expect({ forget, planted }).toStrictEqual(expected);
+  // Chromium's frame goes nowhere but its own origin; Firefox's and
+  // WebKit's get there, whatever site they count it of.
+  const reached = browserName === "chromium" ? 0 : 1;
+  expect({ forget, planted, entered }).toStrictEqual({
+    forget: Array.from({ length: reached }, () => ({
+      status: 403,
+      cookie: false,
+      cleared: false,
+    })),
+    planted: Array.from({ length: reached }, () => ({
+      status: 200,
+      cookie: false,
+      cleared: false,
+    })),
+    entered: [],
+  });
 });
 
 test("a page that sends more than its port takes is stopped, and the page says so", async ({
