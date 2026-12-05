@@ -452,7 +452,7 @@ describe("a connector's definition", () => {
           args: { recipients: v.array(v.string()) },
         })
       )
-    ).toThrow("get_x: its input names people or places it reaches");
+    ).toThrow("get_x: its name or input says it reaches people");
   });
 
   it("refuses what Grasp never runs, by its name or a DELETE, and a message declared as its author's own", () => {
@@ -482,9 +482,9 @@ describe("a connector's definition", () => {
           args: { username: v.string() },
         })
       )
-    ).toThrow("notice.send: its input names people or places it reaches");
+    ).toThrow("notice.send: its name or input says it reaches people");
     expect(named("notice.submitDraft", addressed)).toThrow(
-      "notice.submitDraft: its input names people or places it reaches"
+      "notice.submitDraft: its name or input says it reaches people"
     );
     expect(named("notice.createDraft", addressed)).not.toThrow();
   });
@@ -500,9 +500,7 @@ describe("a connector's definition", () => {
           args: { to: v.string(), send: v.boolean() },
         })
       )
-    ).toThrow(
-      "notice.createDraft: its input names people or places it reaches"
-    );
+    ).toThrow("notice.createDraft: its name or input says it reaches people");
     expect(
       named(
         "chat.createMessage",
@@ -513,7 +511,7 @@ describe("a connector's definition", () => {
         })
       )
     ).toThrow(
-      "chat.createMessage: its input names people or places it reaches, or it writes where people talk"
+      "chat.createMessage: its name or input says it reaches people, or it writes where people talk"
     );
     // Any change people there see: a reaction, a pin, a like.
     for (const name of ["chats.react", "messages.pin", "messages.like"]) {
@@ -522,7 +520,7 @@ describe("a connector's definition", () => {
           name,
           declared({ ...write, routes: ["POST /v1/notices"], args: {} })
         )
-      ).toThrow(`${name}: its input names people or places it reaches`);
+      ).toThrow(`${name}: its name or input says it reaches people`);
     }
     expect(
       named(
@@ -549,7 +547,7 @@ describe("a connector's definition", () => {
     ).not.toThrow();
     // Not a mail tool: its user is someone a change acts on.
     expect(named("labels.update", tool(relabel({})))).toThrow(
-      "labels.update: its input names people or places it reaches"
+      "labels.update: its name or input says it reaches people"
     );
     // Any other user it names still is.
     expect(
@@ -557,7 +555,7 @@ describe("a connector's definition", () => {
         "labels.update",
         tool({ ...relabel({ assignee: v.string() }), mail: true })
       )
-    ).toThrow("labels.update: its input names people or places it reaches");
+    ).toThrow("labels.update: its name or input says it reaches people");
   });
 
   it("reads a mail tool with a mailbox that mails no one as sorting its own mail, whatever its name's words", () => {
@@ -571,7 +569,7 @@ describe("a connector's definition", () => {
 
   it("reads the same write as writing where people talk once it isn't mail, mails someone or has no mailbox, and as reaching others by a path that delivers", () => {
     const others =
-      "its input names people or places it reaches, or it writes where people talk";
+      "its name or input says it reaches people, or it writes where people talk";
     const refused = (define: () => unknown): boolean =>
       refusalOf(define)?.includes(others) === true;
     const { resource: _resource, ...unbound } = labelChange();
@@ -751,6 +749,10 @@ describe("a connector's definition", () => {
       ["notes.save", "POST /v1.0/teams/{t}/channels/{c}/messages/{m}/replies"],
       ["notes.save", "POST /v1.0/chats/{c}/messages/{m}/replies"],
       ["notes.save", "POST /v1/comments/{id}/replies"],
+      // A segment's or a last segment's words for how or which version.
+      ["notes.save", "POST /v1/docs/{d}/comments/batch"],
+      ["notes.save", "POST /v1/docs/{d}/comments/bulk"],
+      ["notes.save", "POST /v1/chats/{c}/messages_v2"],
       ["notes.createDraft", "POST /v1.0/chats/{c}/MESSAGES"],
     ] as const) {
       expect(named(name, declared({ ...write, routes: [route] }))).toThrow(
@@ -776,6 +778,9 @@ describe("a connector's definition", () => {
       ["snippets.create", "POST /v1/canned_replies"],
       ["snippets.create", "POST /v1/quickReplies"],
       ["notes.save", "POST /v1/messages:search"],
+      ["notes.save", "POST /v1/messages:batchGet"],
+      ["notes.save", "POST /v1/messages:bulkGet"],
+      ["notes.save", "POST /v1/docs/{d}/comments:batchSearch"],
     ] as const) {
       expect(
         named(name, declared({ ...write, routes: [route] }))

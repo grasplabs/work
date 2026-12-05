@@ -777,6 +777,18 @@ describe("a connector's tools", () => {
         "update_draft_mode",
         takes({ to: text, body: text, mode: { enum: ["draft", "scheduled"] } })
       ),
+      // An enum deeper down says what a part of the draft is.
+      tool(
+        "add_draft",
+        takes({
+          to: text,
+          body: text,
+          attachments: {
+            type: "array",
+            items: takes({ kind: { enum: ["inline", "post"] } }).inputSchema,
+          },
+        })
+      ),
       tool("send_draft", takes({ draftId: text })),
       tool("submit_draft", takes({ to: text })),
       tool("approve_draft", takes({ recipients: text })),
@@ -856,7 +868,20 @@ describe("a connector's tools", () => {
         "get_hours",
         takes({ id: text, should_send_updates: { enum: ["all", "never"] } })
       ),
-      // What a read filters by: a state, a time, a kind.
+      // What a read filters by: a state, a time, a kind, and a `none` or
+      // `never` of what is published, scheduled or submitted.
+      tool(
+        "list_meetings",
+        takes({ schedule_type: { enum: ["none", "recurring", "single"] } })
+      ),
+      tool(
+        "list_posts",
+        takes({ publish_state: { enum: ["none", "draft", "live"] } })
+      ),
+      tool(
+        "get_form",
+        takes({ id: text, submit_mode: { enum: ["never", "auto"] } })
+      ),
       tool(
         "get_sends",
         takes({
@@ -982,6 +1007,7 @@ describe("a connector's tools", () => {
       put_draft: classes.put_draft,
       upsert_draft: classes.upsert_draft,
       update_draft_mode: classes.update_draft_mode,
+      add_draft: classes.add_draft,
       send_draft: classes.send_draft,
       submit_draft: classes.submit_draft,
       approve_draft: classes.approve_draft,
@@ -1006,6 +1032,9 @@ describe("a connector's tools", () => {
       get_slots: classes.get_slots,
       get_hours: classes.get_hours,
       get_sends: classes.get_sends,
+      list_meetings: classes.list_meetings,
+      list_posts: classes.list_posts,
+      get_form: classes.get_form,
       get_rollup: classes.get_rollup,
       list_notifications: classes.list_notifications,
       get_mixed: classes.get_mixed,
@@ -1043,6 +1072,7 @@ describe("a connector's tools", () => {
       put_draft: "reach-others",
       upsert_draft: "reach-others",
       update_draft_mode: "change-own",
+      add_draft: "change-own",
       send_draft: "reach-others",
       submit_draft: "reach-others",
       approve_draft: "reach-others",
@@ -1067,6 +1097,9 @@ describe("a connector's tools", () => {
       get_slots: "reach-others",
       get_hours: "reach-others",
       get_sends: "read-own",
+      list_meetings: "read-own",
+      list_posts: "read-own",
+      get_form: "read-own",
       get_rollup: "reach-others",
       list_notifications: "read-own",
       get_mixed: "reach-others",
@@ -1175,6 +1208,7 @@ describe("a connector's tools", () => {
       "create_comment_as_user",
       "create_comment_via_api",
       "add_comment_v2",
+      "create_comment_2",
       "create_issue_comment_v2",
       "comments_batch_create",
       "create_comments_bulk",

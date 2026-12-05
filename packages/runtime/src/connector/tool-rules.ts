@@ -336,6 +336,13 @@ const sendingStems: readonly string[] = [
 ];
 
 /**
+ * The sending stems whose input an enum with `none` or `never` switches
+ * (`sendUpdates`, `notify`): the others name what is published,
+ * scheduled or submitted, whose `none` is a state (`switchValues`).
+ */
+const switchingStems: readonly string[] = ["notif", "send"];
+
+/**
  * Name words that answer people: a change named with one reaches them,
  * while a draft may name one as what it holds (`create_reply_draft`).
  */
@@ -717,11 +724,12 @@ const phraseEnds: ReadonlySet<string> = new Set([
 const insertingWords: ReadonlySet<string> = new Set(["append", "insert"]);
 
 /**
- * Whether a name's `word` only says how its change is done (`v2`,
- * `bulk`, `batch`, `async`), passed over to find what follows a noun.
+ * Whether a name's `word` only says how its change is done or which
+ * version it is (`v2`, `2`, `bulk`, `batch`, `async`), passed over to
+ * find what follows a noun or what a path's segment holds.
  */
 const isMannerWord = (word: string): boolean =>
-  /^v\d+$/u.test(word) || ["async", "batch", "bulk"].includes(word);
+  /^v?\d+$/u.test(word) || ["async", "batch", "bulk"].includes(word);
 
 /**
  * Whether a change named by `words` sends what it names by its noun
@@ -832,10 +840,11 @@ const formatWords: ReadonlySet<string> = new Set(["json", "xml"]);
 /**
  * The word that names what a path's last segment holds: its last word,
  * split as a name is (`emailTemplates` holds templates, `Messages.json`
- * messages, `chat.meMessage` a message), past a format's.
+ * messages, `chat.meMessage` a message), past a format's and past words
+ * for how or which version (`messages_v2`).
  */
 const lastWordOf = (words: readonly string[]): string =>
-  words.findLast((word) => !formatWords.has(word)) ?? "";
+  words.findLast((word) => !formatWords.has(word) && !isMannerWord(word)) ?? "";
 
 /**
  * Words before a collection's noun that say it holds ready-made texts to
@@ -872,21 +881,26 @@ const holdsSaid = (words: readonly string[]): boolean => {
  * (`PATCH …/messages/{id}`) edits or sorts what is there. A custom
  * method's segment holds what is before its colon
  * (`messages:batchCreate`), where that has words, and a custom method
- * led by a verb that reads reads it (`messages:search`).
+ * led by a verb that reads reads it (`messages:search`,
+ * `messages:batchGet`). A last segment that only says how
+ * (`/comments/batch`, `/comments/v2`) posts to the one before it.
  */
 const writesToSaid = ({ method, path }: RuledRoute): boolean => {
   if (readMethods.has(method)) {
     return false;
   }
-  const [segment, custom = ""] = literalPieces(
-    path.slice(path.lastIndexOf("/"))
-  )
-    .join(" ")
+  const segments = path.split("/").map((each) => literalPieces(each).join(" "));
+  const last =
+    segments.findLast((each) => {
+      const words = wordsOf(each);
+      return words.length === 0 || !words.every(isMannerWord);
+    }) ?? "";
+  const [segment, custom = ""] = last
     .split(":")
     .filter((part) => wordsOf(part).length > 0);
   return (
     segment !== undefined &&
-    !readVerbs.has(wordsOf(custom)[0] ?? "") &&
+    !readVerbs.has(wordsOf(custom).find((word) => !isMannerWord(word)) ?? "") &&
     [wordsOf(segment), wordsOf(segment.toLowerCase())].some(holdsSaid)
   );
 };
@@ -902,7 +916,9 @@ export const isJsonArray = (
 /**
  * Whether a property's enum offers to send, whatever the property is
  * named (`mode: ["draft", "send"]`, `action: ["save", "post"]`): a draft
- * that takes one may be sent by the call, so it is no draft.
+ * that takes one may be sent by the call, so it is no draft. Read of the
+ * input's own properties (`topProperties`): an enum deeper down says what
+ * a part of the draft is (`attachments: [{kind: ["inline", "post"]}]`).
  */
 const choosesSending = ([, schema]: Property): boolean =>
   isRecord(schema) &&
@@ -925,6 +941,12 @@ const namesOwner = ([property]: Property): boolean =>
     (word, index, words) =>
       word === "owner" && ["id", "ids"].includes(words[index + 1] ?? "")
   );
+
+/** The properties `schema` declares itself, not those within them. */
+const topProperties = (schema: Json): Property[] =>
+  isRecord(schema) && isRecord(schema.properties)
+    ? Object.entries(schema.properties)
+    : [];
 
 /**
  * Every property `schema` declares, at any depth and under any keyword
@@ -1033,10 +1055,8 @@ const namesNobody = (schema: Json | undefined): boolean =>
     schema.type === "boolean");
 
 /**
- * The values of an `enum` or a `const` that hold a flag, in any case, and
- * those that switch off what a property names (`sendUpdates: "none"`):
- * the others of such an enum switch it on (`"all"`), while an enum of
- * states only filters (`send_status: "sent"`).
+ * The values of an `enum` or a `const` that hold a flag, in any case: an
+ * enum of states only filters (`send_status: "sent"`).
  */
 const flagValues: ReadonlySet<Json> = new Set([
   true,
@@ -1052,13 +1072,24 @@ const flagValues: ReadonlySet<Json> = new Set([
   "no",
   "on",
   "off",
+]);
+
+/**
+ * The flag values, and those that switch sending or notifying off
+ * (`sendUpdates: "none"`): the others of such an enum switch it on
+ * (`"all"`). Read so only for a property named for sending or notifying
+ * (`switchingStems`): elsewhere `none` and `never` are states
+ * (`publish_state: "none"`, `submit_mode: "never"`).
+ */
+const switchValues: ReadonlySet<Json> = new Set([
+  ...flagValues,
   "none",
   "never",
 ]);
 
-/** Whether `value` is one of `flagValues`. */
-const isFlagValue = (value: Json): boolean =>
-  flagValues.has(typeof value === "string" ? value.toLowerCase() : value);
+/** Whether `value` is one of `values`, a string in any case. */
+const isFlagValue = (value: Json, values: ReadonlySet<Json>): boolean =>
+  values.has(typeof value === "string" ? value.toLowerCase() : value);
 
 /**
  * Whether a schema's own `type`, `enum` and `const` let its value be a
@@ -1066,14 +1097,16 @@ const isFlagValue = (value: Json): boolean =>
  * flag values (`"true"`, `"yes"`, `0`), or it says neither.
  */
 const holdsFlag = (
-  schema: Readonly<Record<string, Json | undefined>>
+  schema: Readonly<Record<string, Json | undefined>>,
+  flags: ReadonlySet<Json>
 ): boolean => {
   const { type, const: only } = schema;
   const values = schema.enum;
   if (isJsonArray(values) || only !== undefined) {
     return (
-      (!isJsonArray(values) || values.every(isFlagValue)) &&
-      (only === undefined || isFlagValue(only))
+      (!isJsonArray(values) ||
+        values.every((value) => isFlagValue(value, flags))) &&
+      (only === undefined || isFlagValue(only, flags))
     );
   }
   return (
@@ -1085,19 +1118,20 @@ const holdsFlag = (
 
 /**
  * Whether a schema says outright that its value may be a flag: its `type`
- * holds `boolean`, or its `enum` or `const` holds `true`, `false` or a flag
- * word (`"yes"`, `"true"`, `"none"`). A model reads that and sends one,
- * whatever else the schema says. Numbers and `null` don't say it:
- * `[0, 5, 10]` minutes.
+ * holds `boolean`, or its `enum` or `const` holds `true`, `false` or one
+ * of `flags` (`"yes"`, `"true"`, a sending input's `"none"`). A model
+ * reads that and sends one, whatever else the schema says. Numbers and
+ * `null` don't say it: `[0, 5, 10]` minutes.
  */
 const saysFlag = (
-  schema: Readonly<Record<string, Json | undefined>>
+  schema: Readonly<Record<string, Json | undefined>>,
+  flags: ReadonlySet<Json>
 ): boolean => {
   const { type, const: only } = schema;
   const values = schema.enum;
   const said = (value: Json | undefined) =>
     typeof value === "boolean" ||
-    (typeof value === "string" && isFlagValue(value));
+    (typeof value === "string" && isFlagValue(value, flags));
   return (
     type === "boolean" ||
     (isJsonArray(type) && type.includes("boolean")) ||
@@ -1116,14 +1150,15 @@ const saysFlag = (
 const mentionsFlag = (
   schema: Json | undefined,
   root: Json,
-  clean: Set<Json>
+  clean: Set<Json>,
+  flags: ReadonlySet<Json>
 ): boolean => {
   const pending: Json[] = schema === undefined ? [] : [schema];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     if (!isRecord(next) || clean.has(next)) {
       continue;
     }
-    if (saysFlag(next)) {
+    if (saysFlag(next, flags)) {
       return true;
     }
     clean.add(next);
@@ -1162,6 +1197,7 @@ const mayBeFlag = (
   schema: Json | undefined,
   root: Json,
   known: Map<Json, boolean>,
+  flags: ReadonlySet<Json>,
   depth = 0
 ): boolean => {
   if (!isRecord(schema) || depth > maxFlagDepth) {
@@ -1172,12 +1208,12 @@ const mayBeFlag = (
     return answer;
   }
   known.set(schema, true);
-  const allows = (each: Json) => mayBeFlag(each, root, known, depth + 1);
+  const allows = (each: Json) => mayBeFlag(each, root, known, flags, depth + 1);
   const { allOf, anyOf, oneOf, $ref } = schema;
   const union = [anyOf, oneOf].filter(isJsonArray).flat();
   const named = referenced(root, $ref);
   const result =
-    holdsFlag(schema) &&
+    holdsFlag(schema, flags) &&
     (!isJsonArray(allOf) || allOf.every(allows)) &&
     (union.length === 0 || union.some(allows)) &&
     (named === undefined || allows(named));
@@ -1414,7 +1450,7 @@ const findingsOf = (
   const draft =
     words.some((word) => word === "draft" || word === "drafts") &&
     words.some((word) => writingWords.has(word)) &&
-    !properties.some(choosesSending) &&
+    !topProperties(inputSchema).some(choosesSending) &&
     words.every(
       (word) =>
         !isOneOf(sendingWords, word) &&
@@ -1438,8 +1474,26 @@ const findingsOf = (
   ) => among.some((property) => namesPeople(property, starts, to));
   const sends = ([property]: Property) =>
     sendingStems.some((stem) => property.toLowerCase().includes(stem));
-  const known = new Map<Json, boolean>();
-  const clean = new Set<Json>();
+  // Each set of flag values reads a schema to its own answer.
+  const plainReads = {
+    known: new Map<Json, boolean>(),
+    clean: new Set<Json>(),
+  };
+  const switchReads = {
+    known: new Map<Json, boolean>(),
+    clean: new Set<Json>(),
+  };
+  const sendsByFlag = ([property, schema]: Property) => {
+    const switching = switchingStems.some((stem) =>
+      property.toLowerCase().includes(stem)
+    );
+    const flags = switching ? switchValues : flagValues;
+    const { known, clean } = switching ? switchReads : plainReads;
+    return (
+      mentionsFlag(schema, inputSchema, clean, flags) ||
+      mayBeFlag(schema, inputSchema, known, flags)
+    );
+  };
   return {
     reads: readsByName(words),
     changes:
@@ -1454,12 +1508,7 @@ const findingsOf = (
     recipients:
       (!draft && names(recipientWords, "first")) ||
       names(addressWords, "none") ||
-      properties.some(
-        (property) =>
-          sends(property) &&
-          (mentionsFlag(property[1], inputSchema, clean) ||
-            mayBeFlag(property[1], inputSchema, known))
-      ),
+      properties.some((property) => sends(property) && sendsByFlag(property)),
     targets:
       names(targetWords, draft ? "none" : "either", actedOn) ||
       (!draft && (words.some(delivers) || sendsByNoun(words))) ||
@@ -1626,7 +1675,7 @@ export const declarationProblem = (
     return "it is read-only, but its name says it changes something";
   }
   if (byName.reach !== reach) {
-    return "its input names people or places it reaches, or it writes where people talk, so it reaches others";
+    return "its name or input says it reaches people, or it writes where people talk, so it reaches others";
   }
   const ruled = ruledDeclaration(
     name,
