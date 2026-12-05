@@ -35,11 +35,15 @@ import type { McpTool } from "./mcp.ts";
 // The call's `connection.call` event names the mailbox (GRA-2460), for
 // every caller of a native mail tool: the one the call named, read once
 // here, so what the audit log says and what the agent was held to are the
-// same. Only an address, never anything else the input holds there: one
-// of the connection's own or a pointed one, as connect compared it, or
-// another that is an address by the address grammar; of at most 254
-// characters either way, so it fits an event and is never content. An
-// alias, an ID or anything else leaves it out.
+// same. Only a mailbox named by its address, of at most 254 characters, so
+// it fits an event: one of the connection's own, as connect compares them
+// (its account's address and name as the provider gives them, which the
+// address grammar doesn't check), a pointed one, or another that is an
+// address by the grammar. An alias, an ID or anything else leaves it out.
+// The log, which is never purged, has it in plain only where it is a
+// mailbox for certain: the connection's own, a pointed one, or one the
+// call reached; any other is text the caller chose, kept as its hash
+// (audit.ts `auditCall`).
 
 /**
  * `address` with only its ASCII letters in lower case, as the address
@@ -73,8 +77,9 @@ const addressMaxLength = 254;
 /** The mailbox a call of a native mail tool named (`mailboxOfCall`). */
 export interface CallMailbox {
   /**
-   * Its address, its ASCII letters in lower case, as connect compares it:
-   * undefined when it names none, such as an alias or an ID.
+   * Its address, its ASCII letters in lower case, as connect compares it
+   * (for the connection's own, an address or name as the provider gives
+   * it): undefined when it names none, such as an alias or an ID.
    */
   address?: string;
   /** Whether it is the connection's own or one pointed at for its person. */

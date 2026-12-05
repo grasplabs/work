@@ -568,7 +568,7 @@ describe("a chat agent's Microsoft 365 mail call", () => {
       await listAs(connection, unusual.toUpperCase(), [invoices]),
       await listAs(connection, invoices, [invoices]),
     ];
-    const recorded = new Set(["outcome", "resource", "mailbox"]);
+    const recorded = new Set(["outcome", "resource", "mailbox", "mailboxHash"]);
     const events = await audit.events();
     const audited = events
       .filter(({ action }) => action === "connection.call")

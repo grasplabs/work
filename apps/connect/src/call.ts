@@ -52,6 +52,7 @@ import {
 } from "./idempotency.ts";
 import type { Repeat, Row, StoredAnswer } from "./idempotency.ts";
 import { mailboxOfCall, requirePointedMailbox } from "./mailboxes.ts";
+import type { CallMailbox } from "./mailboxes.ts";
 import { connectorAction } from "./mcp-connectors.ts";
 import { McpError } from "./mcp.ts";
 import type {
@@ -246,7 +247,7 @@ export interface CallProgress extends Repeat {
   /** Set once its connection is found: its connector, as the catalog names it. */
   provider?: string;
   /** Set once its tool is found: the mailbox a mail tool's call named. */
-  mailbox?: string;
+  mailbox?: CallMailbox;
 }
 
 type Input = Record<string, Json>;
@@ -1135,7 +1136,7 @@ export const carryOut = async (
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);
-  progress.mailbox = mailbox?.address;
+  progress.mailbox = mailbox;
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, visits.length > 0);
   progress.sideEffect = sideEffect;
