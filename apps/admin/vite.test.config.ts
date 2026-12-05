@@ -40,6 +40,21 @@ export default defineProject({
     // a loaded one (CI, or the whole repo's suites at once), past Vitest's
     // 5 s default. A hang still fails, just later.
     testTimeout: 30_000,
+    // The pool inlines every dependency, and the module runner loads each
+    // module with its own round trip to Vite, one import after another.
+    // An icon set's entry re-exports thousands of icon modules (Damsko's,
+    // @hugeicons/core-free-icons), so a page with an icon took several
+    // times as long as the rest of the app: past 30 s under CI's load.
+    // Pre-bundled, it is one module. React stays out of the bundle, so
+    // there is one React.
+    deps: {
+      optimizer: {
+        ssr: {
+          enabled: true,
+          include: ["@grasp-os/ui > @hugeicons/core-free-icons"],
+        },
+      },
+    },
     // Checks the runtime is workerd, then brings the database up to the
     // committed migrations: one after the other, as listed (Vitest's
     // default runs them at once), so the check reports before the
