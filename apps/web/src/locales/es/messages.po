@@ -18323,6 +18323,10 @@ msgstr "No se pudo leer el catálogo de conectores, así que esta página muestr
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "El cambio va al borrador de la aplicación, que declara lo que tiene la versión publicada del flujo de trabajo. Cuando publiques el borrador, la aplicación iniciará la versión publicada de ese flujo de trabajo con este nombre. Para iniciarlo, la aplicación sigue necesitando su propio permiso sobre el flujo de trabajo, que concede un administrador."
 
+#: src/error-words.ts
+msgid "The change that was waiting couldn't be cancelled. Try again."
+msgstr "No se pudo cancelar el cambio que estaba esperando. Vuelve a intentarlo."
+
 #: src/apps/test-data.tsx
 msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
 msgstr "El cambio en {tables} no pudo conservar los datos de prueba, así que vuelven a estar vacíos. Los datos reales no se tocan."

@@ -18323,6 +18323,10 @@ msgstr "De catalogus van connectoren kon niet worden gelezen, dus deze pagina to
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "De wijziging komt in het concept van de app, dat vastlegt wat de live versie van de workflow heeft. Zodra je het concept publiceert, start de app de live versie van die workflow onder deze naam. Starten vraagt nog steeds de eigen toestemming van de app voor de workflow, die een beheerder geeft."
 
+#: src/error-words.ts
+msgid "The change that was waiting couldn't be cancelled. Try again."
+msgstr "De wijziging die wachtte, kon niet worden geannuleerd. Probeer het opnieuw."
+
 #: src/apps/test-data.tsx
 msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
 msgstr "De wijziging aan {tables} kon de testgegevens niet behouden, dus die zijn weer leeg. De live gegevens blijven onaangeroerd."
