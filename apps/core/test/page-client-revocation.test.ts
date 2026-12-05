@@ -44,7 +44,9 @@ import { callAuth, openRpc, outcome, unique } from "./sign-in.ts";
 // Here: what clears a page at once. The clock's part, failures to try
 // again and a person who becomes only a user are in
 // page-client-revocation-later.test.ts; a revocation for every App in
-// page-client-revocation-every-app.test.ts.
+// page-client-revocation-every-app.test.ts; a team left that reached the
+// App otherwise than by its sharing, a shared connection taken away and a
+// grant in page-client-revocation-reach.test.ts.
 
 const idp = mockSessionIdp();
 

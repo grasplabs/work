@@ -19,8 +19,8 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { Loaded } from "../load-from-core.tsx";
-import { EventSourcesSettings, sourceStartsOf } from "./event-sources.tsx";
-import type { SourceStarts } from "./event-sources.tsx";
+import { Route } from "../routes/_shell.settings.webhooks.tsx";
+import { EventSourcesSettings } from "./event-sources.tsx";
 
 // Settings › Incoming events, against core's workflowResources.sources
 // and audit log as the page reaches them over RPC, faked: a source's URL
@@ -28,7 +28,7 @@ import type { SourceStarts } from "./event-sources.tsx";
 // once with how a sender signs, and never again once closed; rotating,
 // revoking and deleting happen only once confirmed, and a refusal is said
 // in the row; a source opens with the workflows it starts and the runs it
-// started.
+// started; the page itself opens in one read of core.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -60,16 +60,8 @@ const shop: EventSource = {
   createdBy: "admin",
   delivery: { token: "token-0b7c", secret: "active" },
   activity: { lastEventAt: null, acceptedLastDay: 0, refusedLastDay: 0 },
+  workflows: [],
 };
-
-/** A live webhook trigger on the shop's source, of `workflow`. */
-const trigger = (id: string, workflow: { id: string; name: string }) => ({
-  id,
-  type: "payment.paid",
-  enabled: true,
-  start: "active" as const,
-  workflow,
-});
 
 /** A delivery the shop's source accepted. */
 const paid: EventSourceDelivery = {
@@ -91,7 +83,6 @@ const shown = async (
   listed: readonly EventSource[] = [shop],
   fails = false,
   readsFail = false,
-  starts: SourceStarts = {},
   created: Promise<unknown> = Promise.resolve()
 ): Promise<unknown[]> => {
   const asked: unknown[] = [];
@@ -194,12 +185,7 @@ const shown = async (
     path: "/",
     loader: read,
   });
-  const Settings = () => (
-    <EventSourcesSettings
-      page={page.useLoaderData()}
-      starts={{ state: "ready", data: starts }}
-    />
-  );
+  const Settings = () => <EventSourcesSettings page={page.useLoaderData()} />;
   page.update({ component: Settings });
   const router = createRouter({
     routeTree: rootRoute.addChildren([page]),
@@ -365,7 +351,7 @@ describe("the Incoming events settings", () => {
 
   it("shows a new source's secret only in the form that asked for it: never in one opened after that form was closed", async () => {
     const answered = Promise.withResolvers<boolean>();
-    await shown([], false, false, {}, answered.promise);
+    await shown([], false, false, answered.promise);
     await openAdd();
     await typeName("Stripe");
     await submit();
@@ -457,9 +443,9 @@ describe("the Incoming events settings", () => {
   });
 
   it("opens a source with the workflows it starts and the runs it started", async () => {
-    await shown([shop], false, false, {
-      [shop.id]: [{ id: "wf-invoices", name: "Invoice check" }],
-    });
+    await shown([
+      { ...shop, workflows: [{ id: "wf-invoices", name: "Invoice check" }] },
+    ]);
     const said = document.body.textContent.includes("Starts 1 workflow");
     await act(async () => {
       named("Details of Shop system")?.click();
@@ -545,50 +531,82 @@ describe("the Incoming events settings", () => {
     });
   });
 
-  it("reads the workflows each listed source starts from that source's triggers alone, each workflow once", async () => {
-    const asked: unknown[] = [];
+  it("opens in one read of core, whatever the number of sources: each source comes with the workflows it starts", async () => {
     const invoices = { id: "wf-invoices", name: "Invoice check" };
     const thanks = { id: "wf-thanks", name: "Thank the payer" };
+    const listed: EventSource[] = [
+      { ...shop, workflows: [invoices, thanks] },
+      { ...shop, id: "source-crm", name: "CRM", workflows: [] },
+      { ...shop, id: "source-ledger", name: "Ledger", workflows: [invoices] },
+    ];
+    // Each read is answered a turn of the event loop after it is asked:
+    // a read asked after an answer came is a round of its own.
+    const asked: { read: string; round: number }[] = [];
+    let answered = 0;
     const session = {
       workflowResources: {
-        list: async () => {
-          asked.push("every workflow");
-          return await Promise.resolve([]);
-        },
         sources: {
-          triggers: async (id: string) => {
-            asked.push({ triggers: id });
-            return await Promise.resolve(
-              id === shop.id
-                ? [
-                    trigger("trigger-1", invoices),
-                    trigger("trigger-2", invoices),
-                    trigger("trigger-3", thanks),
-                  ]
-                : []
-            );
+          list: async () => {
+            asked.push({ read: "sources", round: answered + 1 });
+            const { promise, resolve } = Promise.withResolvers<null>();
+            setTimeout(() => {
+              resolve(null);
+            }, 0);
+            await promise;
+            answered += 1;
+            return listed;
           },
         },
       },
     };
     const core = {
       withSession: async <T,>(
-        action: (reached: never) => Promise<T>
-      ): Promise<T> =>
-        // SAFETY: a stand-in for the parts of core's API the read reaches.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        await action(session as never),
+        action: (given: typeof session) => Promise<T>
+      ): Promise<T> => await action(session),
     };
-    const quiet: EventSource = { ...shop, id: "source-quiet", name: "Quiet" };
+    const top = createRootRoute();
+    // The shell's part: an admin signed in, in the page's context.
+    const shell = createRoute({
+      getParentRoute: () => top,
+      id: "_shell",
+      beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+    });
+    const pageAt = {
+      id: "/settings/webhooks",
+      path: "/settings/webhooks",
+      getParentRoute: () => shell,
+    };
+    // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
+    const router = createRouter({
+      routeTree: top.addChildren([shell.addChildren([page])]),
+      history: createMemoryHistory({ initialEntries: ["/settings/webhooks"] }),
+      context: { core },
+    });
+    await act(async () => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+      await settled();
+    });
+    const rows = [...document.querySelectorAll("[data-slot='item']")].map(
+      (row) => wordsOf(row)
+    );
 
-    const starts = await sourceStartsOf(core, [shop, quiet]);
-
-    expect({ asked, starts }).toStrictEqual({
-      asked: [{ triggers: shop.id }, { triggers: quiet.id }],
-      starts: {
-        state: "ready",
-        data: { [shop.id]: [invoices, thanks], [quiet.id]: [] },
-      },
+    expect({ asked, rows }).toStrictEqual({
+      asked: [{ read: "sources", round: 1 }],
+      rows: [
+        expect.stringContaining("Starts 2 workflows"),
+        expect.stringContaining("Starts no workflow yet"),
+        expect.stringContaining("Starts 1 workflow"),
+      ],
     });
   });
 });
