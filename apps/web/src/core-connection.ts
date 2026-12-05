@@ -59,12 +59,44 @@ interface Connected {
   /** None for a connection nobody is signed in on. */
   session?: Session;
   person?: Identity;
+  /**
+   * Whether the company's onboarding is behind it, as core answers
+   * (`onboardingBehind`), asked beside who is signed in on the tab's first
+   * connection; undefined when core couldn't say.
+   */
+  behind?: Promise<boolean | undefined>;
 }
 
-/** `api` with its signed-in API and who that is for; refused for nobody. */
-const signedIn = async (api: RpcStub<CoreApi>): Promise<Connected> => {
-  const session = await api.authenticate();
-  return { api, session, person: await session.whoami() };
+/** What `asked` answers, or undefined when it fails. */
+const unlessFailed = async <T>(asked: Promise<T>): Promise<T | undefined> => {
+  try {
+    return await asked;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * `api` with its signed-in API and who that is for, in one round trip:
+ * Cap'n Web sends a call on a result that hasn't come back yet at once,
+ * and core makes it once that result is there. With `withBehind`, whether
+ * the company's onboarding is behind it goes in the same round trip, its
+ * answer not waited for, so the connection never waits on it. Refused for
+ * nobody.
+ */
+const signedIn = async (
+  api: RpcStub<CoreApi>,
+  withBehind: boolean
+): Promise<Connected> => {
+  const authenticated = api.authenticate();
+  const behind = withBehind
+    ? unlessFailed(authenticated.onboarding.behind())
+    : undefined;
+  const [session, person] = await Promise.all([
+    authenticated,
+    authenticated.whoami(),
+  ]);
+  return { api, session, person, behind };
 };
 
 /**
@@ -72,9 +104,12 @@ const signedIn = async (api: RpcStub<CoreApi>): Promise<Connected> => {
  * every connection is asked. Core out of reach or failing rejects; nobody
  * signed in is an answer.
  */
-const answered = async (api: RpcStub<CoreApi>): Promise<Connected> => {
+const answered = async (
+  api: RpcStub<CoreApi>,
+  withBehind: boolean
+): Promise<Connected> => {
   try {
-    return await withTimeout(signedIn(api));
+    return await withTimeout(signedIn(api, withBehind));
   } catch (error) {
     if (authErrors.codeOf(error) === "auth.unauthenticated") {
       return { api };
@@ -391,6 +426,19 @@ export class CoreConnection {
   async person(signal = deadline(), waiting: Waiting = {}): Promise<Identity> {
     const { person } = await this.#signedIn(signal, waiting);
     return person;
+  }
+
+  /**
+   * Whether the company's onboarding was behind it as the tab's first
+   * connection opened, as core said beside who is signed in, waited for as
+   * `api` is: undefined on any later connection, for nobody signed in, and
+   * when core couldn't say.
+   */
+  async openedBehind(signal = deadline()): Promise<boolean | undefined> {
+    const { behind } = await this.#current(signal, {});
+    return behind === undefined
+      ? undefined
+      : await unlessAborted(behind, signal);
   }
 
   /**
@@ -759,8 +807,10 @@ export class CoreConnection {
       const api = this.#connectCore();
       let connected: Connected;
       try {
+        // Whether the onboarding is behind the company on the first only:
+        // the shell's first page needs it beside who is signed in.
         // oxlint-disable-next-line no-await-in-loop -- one attempt at a time
-        connected = await answered(api);
+        connected = await answered(api, this.#person === undefined);
       } catch {
         disposeQuietly(api);
         this.#setReach("unreachable");
@@ -942,26 +992,45 @@ export class CoreConnection {
   }
 }
 
-/** Whether core answers, how people sign in here, and who is signed in. */
-export interface CoreStatus {
+/**
+ * Who is signed in, as the shell knows it: none for nobody; not
+ * `connected` when core couldn't say.
+ */
+export interface ShellStatus {
   connected: boolean;
-  signInOptions: SignInOption[];
-  /** Whether a guest can sign in here with a code sent by email. */
-  guestSignIn: boolean;
   identity?: Identity;
 }
 
-/** Who is signed in on `core` now, or `undefined` for nobody. */
+/** Whether core answers, how people sign in here, and who is signed in. */
+export interface CoreStatus extends ShellStatus {
+  signInOptions: SignInOption[];
+  /** Whether a guest can sign in here with a code sent by email. */
+  guestSignIn: boolean;
+}
+
+/** The connections that said once who is signed in on them. */
+const toldOnce = new WeakSet<CoreConnection>();
+
+/**
+ * Who is signed in on `core`, or `undefined` for nobody: the first time,
+ * who its connection found as it opened (`person`), asked in the same
+ * round trip that opened it, so the first page waits for no call of its
+ * own; from then on, core asked now.
+ */
 const signedInAs = async (
   core: CoreConnection,
   signal: AbortSignal
 ): Promise<Identity | undefined> => {
+  const first = !toldOnce.has(core);
+  toldOnce.add(core);
   try {
-    return await core.withSession(
-      async (session) => await session.whoami(),
-      signal,
-      { repeatable: true }
-    );
+    return first
+      ? await core.person(signal)
+      : await core.withSession(
+          async (session) => await session.whoami(),
+          signal,
+          { repeatable: true }
+        );
   } catch (error) {
     if (authErrors.codeOf(error) === "auth.unauthenticated") {
       return undefined;
@@ -989,29 +1058,54 @@ const askCoreStatus = async (
 const statusRetryMs = [250, 500, 1000] as const;
 
 /**
- * Asks core over RPC whether it answers, how people sign in here and who is
- * signed in. Core failing or out of reach is asked again a few times, with
- * a growing pause, before it counts as unreachable: one failed request must
- * not look like nobody being signed in. A connection that hangs past the
- * timeout counts as unreachable at once; it has had its few seconds.
+ * What `ask` finds out from core, each try within its few seconds. Core
+ * failing or out of reach is asked again a few times, with a growing
+ * pause, before it counts as unreachable (`unreachable`): one failed
+ * request must not look like nobody being signed in. A connection that
+ * hangs past the timeout counts as unreachable at once; it has had its
+ * few seconds.
  */
-export const loadCoreStatus = async (
-  core: CoreConnection
-): Promise<CoreStatus> => {
+const askedWithRetries = async <T>(
+  ask: (signal: AbortSignal) => Promise<T>,
+  unreachable: T
+): Promise<T> => {
   try {
     return await retrying(
       async () => {
         const signal = deadline();
-        return await unlessAborted(askCoreStatus(core, signal), signal);
+        return await unlessAborted(ask(signal), signal);
       },
       statusRetryMs,
       (failure) =>
         isTransient(failure) && !(failure instanceof CoreTimeoutError)
     );
   } catch {
-    return { connected: false, signInOptions: [], guestSignIn: false };
+    return unreachable;
   }
 };
+
+/**
+ * Asks core over RPC whether it answers, how people sign in here and who is
+ * signed in, for the pages outside the shell: someone signed in or not.
+ */
+export const loadCoreStatus = async (
+  core: CoreConnection
+): Promise<CoreStatus> =>
+  await askedWithRetries(async (signal) => await askCoreStatus(core, signal), {
+    connected: false,
+    signInOptions: [],
+    guestSignIn: false,
+  });
+
+/** Who is signed in on `core` (`signedInAs`), for the shell. */
+const loadShellStatus = async (core: CoreConnection): Promise<ShellStatus> =>
+  await askedWithRetries<ShellStatus>(
+    async (signal) => ({
+      connected: true,
+      identity: await signedInAs(core, signal),
+    }),
+    { connected: false }
+  );
 
 /**
  * How long what the frame read for every page (who is signed in, the
@@ -1022,7 +1116,7 @@ export const frameReadMs = 30_000;
 
 /** What core last said of who is signed in, per connection, and when. */
 interface KnownStatus {
-  status: CoreStatus;
+  status: ShellStatus;
   at: number;
   /** The ask behind the page under way, if one is. */
   asking?: Promise<void>;
@@ -1038,7 +1132,7 @@ const askAgainBehind = async (
   core: CoreConnection,
   known: KnownStatus
 ): Promise<void> => {
-  const status = await loadCoreStatus(core);
+  const status = await loadShellStatus(core);
   if (knownStatuses.get(core) !== known) {
     return;
   }
@@ -1066,7 +1160,7 @@ const askNowBehind = (core: CoreConnection): void => {
  * Keeps what core said of who is signed in, and asks again as soon as core
  * refuses a call for the person's role.
  */
-const remember = (core: CoreConnection, status: CoreStatus): void => {
+const remember = (core: CoreConnection, status: ShellStatus): void => {
   knownStatuses.set(core, { status, at: Date.now() });
   if (!listening.has(core)) {
     listening.add(core);
@@ -1077,9 +1171,10 @@ const remember = (core: CoreConnection, status: CoreStatus): void => {
 };
 
 /**
- * The shell's `loadCoreStatus`, asked on every way to a page: core is
- * asked the first time, and every time until it answered with someone
- * signed in; from then on that answer serves at once. Core is asked again
+ * Who is signed in, for the shell, asked on every way to a page: the first
+ * time as the connection found as it opened (`signedInAs`), and core
+ * itself every time after until it answered with someone signed in; from
+ * then on that answer serves at once. Core is asked again
  * behind the page on the first way to a page once the answer is older than
  * {@link frameReadMs}, and at once when core refuses a call for the
  * person's role (a role lowered under the page): a changed role, team or
@@ -1094,10 +1189,10 @@ const remember = (core: CoreConnection, status: CoreStatus): void => {
  */
 export const shellStatus = async (
   core: CoreConnection
-): Promise<CoreStatus> => {
+): Promise<ShellStatus> => {
   const known = knownStatuses.get(core);
   if (known === undefined) {
-    const status = await loadCoreStatus(core);
+    const status = await loadShellStatus(core);
     if (status.connected && status.identity !== undefined) {
       remember(core, status);
     }
