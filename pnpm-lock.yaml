@@ -476,7 +476,6 @@ overrides:
 patchedDependencies:
   '@better-auth/sso@1.7.14': 2f4a6640f0324bb2a4436c1ca6474eeeb40f06015f4f753a21ff48f94941960c
   esbuild-wasm@0.28.2: 0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89
-  miniflare@5.20261113.0-beta: 97e8c42aed95b5053bf8704f0a49e85c250f4d15d12298618ad0bdd5b31c0ed1
 
 importers:
 
@@ -735,7 +734,7 @@ importers:
         version: 0.8.3
       miniflare:
         specifier: 'catalog:'
-        version: 5.20261113.0-beta(patch_hash=97e8c42aed95b5053bf8704f0a49e85c250f4d15d12298618ad0bdd5b31c0ed1)(@types/node@26.6.2)
+        version: 5.20261113.0-beta(@types/node@26.6.2)
       vite-plus:
         specifier: 'catalog:'
         version: 0.3.3(@opentelemetry/api@1.9.1)(@types/node@26.6.2)(@vitest/browser-playwright@4.1.11)(esbuild@0.28.2)(happy-dom@21.0.4)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
@@ -12381,7 +12380,7 @@ snapshots:
     dependencies:
       cjs-module-lexer: 1.2.3
       esbuild: 0.28.2
-      miniflare: 5.20261113.0-beta(patch_hash=97e8c42aed95b5053bf8704f0a49e85c250f4d15d12298618ad0bdd5b31c0ed1)(@types/node@26.6.2)
+      miniflare: 5.20261113.0-beta(@types/node@26.6.2)
       vitest: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@26.6.2)(@vitest/browser-playwright@4.1.11)(@vitest/browser-preview@4.1.11)(@voidzero-dev/vite-plus-core@0.3.3(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1))(happy-dom@21.0.4)
       wrangler: 4.162.0(@cloudflare/workers-types@5.20261113.1)(@types/node@26.6.2)
       zod: 4.6.6
@@ -18962,7 +18961,7 @@ snapshots:
 
   mimic-function@5.0.1: {}
 
-  miniflare@5.20261113.0-beta(patch_hash=97e8c42aed95b5053bf8704f0a49e85c250f4d15d12298618ad0bdd5b31c0ed1)(@types/node@26.6.2):
+  miniflare@5.20261113.0-beta(@types/node@26.6.2):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       sharp: 0.35.5(@types/node@26.6.2)
@@ -21218,7 +21217,7 @@ snapshots:
       '@cspotcode/source-map-support': 0.8.1
       blake3-wasm: 2.1.5
       esbuild: 0.28.2
-      miniflare: 5.20261113.0-beta(patch_hash=97e8c42aed95b5053bf8704f0a49e85c250f4d15d12298618ad0bdd5b31c0ed1)(@types/node@26.6.2)
+      miniflare: 5.20261113.0-beta(@types/node@26.6.2)
       path-to-regexp: 6.3.0
       unenv: 2.0.0-rc.24
       workerd: 1.20261113.1
