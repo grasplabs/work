@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import Gateway from "../src/connect.ts";
 import { standInPage } from "./connect-stand-in.ts";
 
-// The connect gateway's threat model (GRA-1217), tried here against a
+// The gateway's threat model (GRA-1217), tried here against a
 // stand-in for the clients' dispatch namespace: no dispatch namespace runs
 // locally. That it holds on Cloudflare itself is the GRA-430 run's
 // (scripts/qualify/run.ts, its `gateway` step).
@@ -153,7 +153,7 @@ const failure = async (work: () => Promise<unknown>): Promise<string> => {
   }
 };
 
-describe("the connect gateway", () => {
+describe("the gateway", () => {
   it("calls every method on the script its props name, whatever the caller passes", async () => {
     const gateway = gatewayFor({ script: own });
     asked.clear();

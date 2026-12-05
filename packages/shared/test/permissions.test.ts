@@ -113,6 +113,7 @@ describe("reserved binding names", () => {
     "CAPABILITY_SIGNING_KEY_PREVIOUS",
     "TOKEN_ENCRYPTION_KEY_PREVIOUS",
     "MAIL_FROM",
+    "MAIL_INBOX",
     "ENTRA_CLIENT_SECRET",
     "GOOGLE_CLIENT_SECRET",
   ])("refuses %s, which only the platform may use", (name) => {

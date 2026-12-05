@@ -170,6 +170,10 @@ catalog:
   # which workerd doesn't have yet. Its implementation alone, never put on
   # the global.
   temporal-polyfill: 1.0.8
+  # Hardened JavaScript (Endo's SES, Apache-2.0): freezes JavaScript's
+  # built-ins in an App's server isolate once its modules have loaded
+  # (the runtime's app/hardening.ts).
+  ses: 2.3.0
   zod: 4.6.7
   # The types of Standard Schema, which the SDK's value schemas implement.
   "@standard-schema/spec": 1.1.0

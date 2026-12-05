@@ -11,12 +11,14 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { callAppFunctionById, functionById } from "../app-functions.ts";
+import { heldOnceAnswered, outsideHeld } from "../app-provenance.ts";
 import { memberOf } from "../auth/identity.ts";
 import { teamBrainOfAppSql } from "../permissions.ts";
 import { requireAppCallAuthority } from "./resource-authority.ts";
 import type { CallingRun, CandidateBinding } from "./resource-authority.ts";
 import { boundedAnswer, requireShape } from "./resource-calls.ts";
 import type { AppCall } from "./resource-calls.ts";
+import { markOutsideData, outsideMarked } from "./run-evidence.ts";
 
 // A run of an independent workflow calling one of an App's functions
 // (GRA-1663): `ctx.apps.<app>.<fn>(args)` in its code, a `grasp.app` call
@@ -216,6 +218,20 @@ export const callApp = async (
   requested(answer.requestId);
   if (refusedBy !== undefined) {
     throw refusedBy;
+  }
+  // An App that may hold what came from outside the company hands it on
+  // in what it answers, a failure's message too: the run is marked before
+  // the answer reaches it, so it hands the Brain only how it ended
+  // (run-evidence.ts). Read once the App answered, so a share with a
+  // guest that landed while it ran counts (`heldOnceAnswered`); a run
+  // marked already needs no walk. Its call itself reads nothing outside:
+  // a run calls only queries and mutations, which get no connection and
+  // no Brain (run-function.ts), and an action is refused.
+  if (
+    !(await outsideMarked(env, run.runId)) &&
+    outsideHeld(await heldOnceAnswered(env, appId))
+  ) {
+    await markOutsideData(env, run.runId);
   }
   const { result } = answer;
   if (result.ok) {

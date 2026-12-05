@@ -84,8 +84,6 @@ export const workflowErrors = defineErrorFamily({
     "This step waited too long because too many other workflow steps were running, so it stopped. Try again later.",
   "workflow.idempotency_key_invalid":
     "A workflow's connection calls take their step's own idempotency key (the `idempotencyKey` a side-effect step gets), or none: the platform keeps side effects to once per step and run.",
-  "workflow.email_taken":
-    "Another workflow already receives mail at this address.",
   // What a step or run failed with when its error named no code of its
   // own: the audit log and failure reports carry these instead.
   "workflow.step_failed": "A step of this workflow failed.",
@@ -200,18 +198,6 @@ export const maxFailedStarts = 8;
 export const isCronExpression = (cron: string): boolean =>
   nextScheduledRun({ cron, timeZone: defaultTimeZone }, new Date()) !==
   undefined;
-
-/**
- * The part of an address before the `@` that an email trigger receives
- * mail at, an App's or an independent workflow's, e.g. `invoices`: lower
- * case letters, digits, `.`, `_`, `+` and `-`, with no dot first, last or
- * twice in a row. One address on the deployment's mail domain is one
- * workflow's (core's workflows/email-addresses.ts).
- */
-export const emailLocalPartSchema = z
-  .string()
-  .regex(/^[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*$/u)
-  .max(64);
 
 /**
  * Where a message an email trigger received is kept while its attachments

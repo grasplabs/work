@@ -7,7 +7,7 @@ import type {
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { connectionTokens } from "../src/db/schema.ts";
 import { connectAccount, outcome, ownAccount, someone } from "./connect.ts";
@@ -620,6 +620,49 @@ describe("the directory's groups", () => {
       read: "directory.group_refused",
       search: "directory.group_refused",
       status: "active",
+    });
+  });
+
+  it("are read again at once after a read Graph failed, and after a rate limit once its wait is over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const group = graphGroup();
+    const groupId = String(group.id);
+    graph.groups = [group];
+    graph.members[groupId] = [user(guid())];
+    const holds = await connectDirectory();
+    const read = async () => await codeOf(readGroup(holds, groupId));
+    graph.answer = () =>
+      Response.json({ error: { code: "generalException" } }, { status: 500 });
+    const failed = await read();
+    graph.answer = undefined;
+    const afterFailure = await read();
+    // A 429 that names no wait: the connection waits a minute.
+    graph.answer = () =>
+      Response.json({ error: { code: "generalException" } }, { status: 429 });
+    const throttled = await read();
+    graph.answer = undefined;
+    const sentBefore = sent.length;
+    const whileWaiting = await read();
+    const sentWhileWaiting = sent.length - sentBefore;
+    vi.setSystemTime(Date.now() + 60_000);
+    const afterWait = await read();
+    expect({
+      failed,
+      afterFailure,
+      throttled,
+      whileWaiting,
+      sentWhileWaiting,
+      afterWait,
+    }).toStrictEqual({
+      failed: "directory.provider_failed",
+      afterFailure: "ok",
+      throttled: "directory.throttled",
+      whileWaiting: "directory.throttled",
+      sentWhileWaiting: 0,
+      afterWait: "ok",
     });
   });
 

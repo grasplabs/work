@@ -335,6 +335,7 @@ const codeOf = (error: unknown): string | undefined =>
  * Every call goes into the audit log, refused ones too.
  */
 export { Clock } from "./clock.ts";
+export { SyncIndex } from "./sync-index.ts";
 
 export default class Connect
   extends WorkerEntrypoint<Env>
@@ -1037,7 +1038,7 @@ export default class Connect
       // The files it attaches (GRA-887): only the bytes of the digests the
       // person was shown, checked before the action is taken, so bytes
       // that differ leave it waiting. None are kept with it.
-      await requireHeldFiles(connection, call, attachments);
+      await requireHeldFiles(this.env, connection, call, attachments);
       await requireUnpaused(this.env.DB, connection.id);
     } catch (error) {
       await auditRefusedDecision(

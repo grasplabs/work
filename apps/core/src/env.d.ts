@@ -44,6 +44,12 @@ interface __BaseEnv_Env {
    */
   ONBOARDING_START?: unknown;
   /**
+   * The name staff gave the client in Grasp's admin: what the company is
+   * called while its organization has no name of its own
+   * (src/company-name.ts). Unset where staff gave none.
+   */
+  CLIENT_NAME?: unknown;
+  /**
    * When the deployment was made, where it starts closed
    * (src/onboarding/gate.ts): an ISO date and time, set by Grasp's admin
    * for a company staff added with an onboarding, so its gate is closed
@@ -53,6 +59,11 @@ interface __BaseEnv_Env {
   ONBOARDING_CLOSED_FROM?: unknown;
   /** Who core's mail is from (src/mail.ts): JSON, `{name, address}`. */
   MAIL_FROM?: unknown;
+  /**
+   * The one address the organization receives mail at (src/mail.ts,
+   * `mailInbox`): text, such as `acme@joingrasp.email`.
+   */
+  MAIL_INBOX?: unknown;
   /**
    * For tests only: how long a streamed model request may go without a
    * byte from its provider, in milliseconds, where that is less than the

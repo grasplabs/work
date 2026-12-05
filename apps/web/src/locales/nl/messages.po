@@ -163,11 +163,11 @@ msgstr "{allTaking} van {all} doen mee"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} van {questions} vragen"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} is gekoppeld"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected again"
 msgstr "{app} is weer gekoppeld"
 
@@ -2755,10 +2755,6 @@ msgstr "Adres opgeslagen."
 msgid "Address saved. Their link is on its way."
 msgstr "Adres opgeslagen. De link is onderweg."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Address, the part before the @"
-msgstr "Adres, het deel vóór de @"
-
 #: src/apps/app-webhooks.tsx
 msgid "Addresses"
 msgstr "Adressen"
@@ -2944,6 +2940,10 @@ msgstr "Decimalen toestaan"
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Toestaan"
+
+#: src/connections/connection-tools.tsx
+msgid "Allowed tools"
+msgstr "Toegestane tools"
 
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
@@ -4991,7 +4991,6 @@ msgstr "Kliffen"
 
 #: src/brain/forget.tsx
 #: src/connections/app/words.ts
-#: src/connections/connected-dialog.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/frame/panels/head.tsx
@@ -5609,6 +5608,10 @@ msgstr "Link kopiëren"
 #: src/frame/ui-words.tsx
 msgid "Copy table"
 msgstr "Tabel kopiëren"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Copy the address"
+msgstr "Adres kopiëren"
 
 #: src/chat/thread.tsx
 msgid "Copy the answer"
@@ -8155,9 +8158,12 @@ msgid "For schedules and the times Grasp shows"
 msgstr "Voor planningen en de tijden die Grasp toont"
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "For the company"
 msgstr "Voor het bedrijf"
+
+#: src/connections/connected-toast.tsx
+msgid "For the company. You choose who may use it."
+msgstr "Voor het bedrijf. Jij kiest wie het mag gebruiken."
 
 #: src/brain/skills-page.tsx
 msgid "For the team {team}"
@@ -8798,14 +8804,6 @@ msgstr "Grasp weet nog niets over dit werk in eigen woorden."
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
 msgstr "Grasp laat het nog één keer versturen, precies zoals eerder, en een run die erop wacht verstuurt het nu opnieuw. Niets wordt ongedaan gemaakt: als het op {connection} toch effect had, heeft het twee keer effect."
 
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may read and write in {app}, only for what you allow."
-msgstr "Grasp mag lezen en schrijven in {app}, alleen voor wat je toestaat."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may use {app} only through the tools you allowed."
-msgstr "Grasp mag {app} alleen gebruiken via de tools die je hebt toegestaan."
-
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp verwijdert, deelt of stuurt nooit iets door, wijzigt nooit regels of instellingen en doet nooit betalingen, dus dit is niet uitgevoerd."
@@ -8833,10 +8831,6 @@ msgstr "Grasp zet het op de personeelslijst en mailt de link ernaartoe."
 #: src/settings/interview-links.tsx
 msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
 msgstr "Grasp zet het op de personeelslijst. Grasp verstuurt hier geen e-mail, dus de link stuur je zelf naar ze."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp reaches it at {address}, inside your network."
-msgstr "Grasp bereikt het op {address}, binnen je netwerk."
 
 #. {address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.
 #: src/connections/connect-dialog.tsx
@@ -9570,6 +9564,10 @@ msgstr "Inbox"
 msgid "Inbox sorter"
 msgstr "Inboxsorteerder"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Incoming email isn't set up for this organization, so no email reaches it."
+msgstr "Inkomende e-mail is niet ingesteld voor deze organisatie, dus er komt geen e-mail binnen."
+
 #: src/settings/sections.ts
 msgid "Incoming events"
 msgstr "Inkomende events"
@@ -9729,6 +9727,10 @@ msgstr "Heeft iemand uitgenodigd"
 #: src/agents/setup/name-step.tsx
 msgid "Invoice chaser"
 msgstr "Factuurjager"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Invoices"
+msgstr "Facturen"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -10045,6 +10047,10 @@ msgstr "De toegang is verlopen. Meld je opnieuw aan zodat het blijft werken."
 msgid "Its account is out of credit."
 msgstr "Het tegoed van het account is op."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Its address is made when you add it: {address}, with a code nobody can guess."
+msgstr "Het adres wordt gemaakt als je hem toevoegt: {address}, met een code die niemand kan raden."
+
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
 msgstr "Het antwoord ging verloren: niemand weet of het effect had."
@@ -10219,7 +10225,6 @@ msgstr "Alleen voor mij"
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Just for you"
 msgstr "Alleen voor jou"
 
@@ -10998,10 +11003,6 @@ msgctxt "thinking effort"
 msgid "Low"
 msgstr "Laag"
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess."
-msgstr "Kleine letters, cijfers, punten, streepjes, underscores en plustekens. Laat het leeg voor een eigen willekeurig adres, dat moeilijker te raden is."
-
 #: src/apps/app-own-link.tsx
 msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
 msgstr "Kleine letters en cijfers, met enkele streepjes ertussen; niet de naam van een van de pagina's van de workspace."
@@ -11602,6 +11603,7 @@ msgstr "Mijn versie van de App startte niet. Zoek uit waarom en los het op:"
 #: src/settings/teams.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Name"
 msgstr "Naam"
 
@@ -12426,7 +12428,6 @@ msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Niemand ziet de records in {table}, ook Sam niet."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Nobody uses it in chat until you choose who may, and Apps and workflows only through the permissions you grant."
 msgstr "Niemand gebruikt het in een chat tot je kiest wie het mag, en Apps en workflows alleen via de rechten die je geeft."
 
@@ -13245,8 +13246,8 @@ msgid "On each email"
 msgstr "Bij elke e-mail"
 
 #: src/workflows/workflow-rows.tsx
-msgid "On each email to {address}"
-msgstr "Bij elke e-mail aan {address}"
+msgid "On each email to {name}"
+msgstr "Bij elke e-mail aan {name}"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "what starts a workflow"
@@ -13494,7 +13495,7 @@ msgid "Only you can read this upload."
 msgstr "Alleen jij kunt deze upload lezen."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "Only you can use it."
 msgstr "Alleen jij kunt het gebruiken."
 
@@ -14661,7 +14662,6 @@ msgid "Reach others"
 msgstr "Anderen bereiken"
 
 #: src/connections/add-connector.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Reached through your company network"
 msgstr "Bereikt via het netwerk van je bedrijf"
 
@@ -19559,6 +19559,10 @@ msgid "This App can't take this file."
 msgstr "Deze app kan dit bestand niet aannemen."
 
 #: src/error-words.ts
+msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+msgstr "Deze app kan niet naar het Brain schrijven: hij kan gegevens bevatten die niet iedereen in het bedrijf mag zien, of die van mensen buiten het bedrijf komen, en iedereen in het bedrijf leest het Brain. Gebruik een app die geen van beide bevat om naar het Brain te schrijven."
+
+#: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."
 msgstr "Deze app is veranderd sinds je hem opende. Laad de pagina opnieuw."
 
@@ -19618,6 +19622,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Deze app mag geen links naar deze site openen."
 
 #: src/error-words.ts
+msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+msgstr "Deze app bewaart wat mensen buiten het bedrijf hem via een e-mailadres of een webhook sturen, dus hij kan niet met een gast gedeeld worden. Met mensen in het bedrijf kan hij nog wel gedeeld worden."
+
+#: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Deze app had te veel rekenkracht nodig en is gestopt. Laat het weten aan wie de app heeft gebouwd."
 
@@ -19636,6 +19644,10 @@ msgstr "Deze app liep tegen een probleem aan. Laat het weten aan wie de app heef
 #: src/error-words.ts
 msgid "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
 msgstr "Deze app liep tegen een probleem aan. Probeer het opnieuw, en gebeurt het steeds, laat het dan weten aan wie de app heeft gebouwd."
+
+#: src/error-words.ts
+msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
+msgstr "Deze app leest bedrijfsgegevens uit een verbinding of het Brain, dus hij kan niet met een gast gedeeld worden."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
@@ -22093,6 +22105,10 @@ msgstr "Waarmee hij start"
 msgid "What it takes now"
 msgstr "Wat het nu kost"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "What it's called in Grasp, never part of its address."
+msgstr "Hoe hij in Grasp heet; de naam is nooit deel van het adres."
+
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "Wat de aanroepen antwoorden"
@@ -22356,10 +22372,6 @@ msgstr "Wat je hebt goedgekeurd is opgeslagen. De 7 dagen om iets toe te voegen 
 msgid "What you asked to share"
 msgstr "Wat je wilde delen"
 
-#: src/connections/connected-dialog.tsx
-msgid "What you chose"
-msgstr "Wat je hebt gekozen"
-
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Wat je elke keer krijgt"
@@ -22413,10 +22425,6 @@ msgstr "Als een agent voor jou leest via een account dat je zelf hebt gekoppeld,
 #: src/workflows/trigger-description.ts
 msgid "When an email arrives at its own address"
 msgstr "Wanneer er een e-mail op zijn eigen adres binnenkomt"
-
-#: src/workflows/trigger-description.ts
-msgid "When an email arrives for {localPart}"
-msgstr "Wanneer er een e-mail binnenkomt voor {localPart}"
 
 #: src/agents/agent-templates.ts
 msgid "When asked"

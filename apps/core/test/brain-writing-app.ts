@@ -6,7 +6,7 @@ import {
   teamIdSchema,
   workspaceIdSchema,
 } from "@grasp-os/shared/ids";
-import type { StoreId } from "@grasp-os/shared/ids";
+import type { PermissionId, StoreId } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
@@ -129,10 +129,6 @@ export const table = (
   },
 });
 
-/**
- * App `tables` of `owner`'s, sealed and current, its Brain declaration
- * bound by `admin` to its grant to read the Brain, naming `teams` if any.
- */
 /** A builder's App of no tables, committed, and never given a store. */
 const storelessApp = async (owner: Member) => {
   const { id } = await createApp(env, owner, { name: "Accounts" });
@@ -140,16 +136,17 @@ const storelessApp = async (owner: Member) => {
   return { owner, app: id, store: null };
 };
 
-export const appOf = async (
+/**
+ * An App of `owner`'s that keeps memories, sealed and live, granted
+ * nothing yet: with the resource version a grant on it reviews.
+ */
+export const sealedAppOf = async (
   owner: Member,
-  admin: Member,
   {
     tables,
-    teams,
     store = true,
   }: {
     tables?: Readonly<Record<string, TableSpec>>;
-    teams?: string[];
     /**
      * Whether it has a store. Without, it is as production makes an App
      * with no tables: created and sealed, and never given a store
@@ -167,11 +164,24 @@ export const appOf = async (
     by: fixture.owner,
   });
   await makeLive(env, fixture.owner, fixture.app, 1);
+  return { ...fixture, resourceVersion: release.manifest.resourceVersion };
+};
+
+/**
+ * Grants `app` reading the Brain, naming `teams` if given, as `owner`
+ * asks and `admin` reviews it, its binding approved: the permission's ID.
+ */
+export const brainGranted = async (
+  app: Awaited<ReturnType<typeof sealedAppOf>>,
+  owner: Member,
+  admin: Member,
+  teams?: string[]
+): Promise<PermissionId> => {
   const asked = await requestPermission(
     env,
     owner,
     {
-      subject: { type: "app", appId: fixture.app },
+      subject: { type: "app", appId: app.app },
       object:
         teams === undefined
           ? { type: "platform" }
@@ -185,15 +195,40 @@ export const appOf = async (
     rolesOf(owner)
   );
   await grantPermission(env, admin, asked.id, {
-    version: release.manifest.resourceVersion,
+    version: app.resourceVersion,
   });
   await approveResourceBinding(env, admin, {
-    app: fixture.app,
+    app: app.app,
     alias: "brain",
     target: { kind: "brain", permissionId: asked.id },
     reviewed: { version: 1 },
   });
-  return { ...fixture, permissionId: asked.id };
+  return asked.id;
+};
+
+/**
+ * App `tables` of `owner`'s, sealed and current, its Brain declaration
+ * bound by `admin` to its grant to read the Brain, naming `teams` if any.
+ */
+export const appOf = async (
+  owner: Member,
+  admin: Member,
+  {
+    tables,
+    teams,
+    store = true,
+  }: {
+    tables?: Readonly<Record<string, TableSpec>>;
+    teams?: string[];
+    /** Whether it has a store (`sealedAppOf`). */
+    store?: boolean;
+  } = {}
+) => {
+  const sealed = await sealedAppOf(owner, { tables, store });
+  return {
+    ...sealed,
+    permissionId: await brainGranted(sealed, owner, admin, teams),
+  };
 };
 
 export type App = Awaited<ReturnType<typeof appOf>>;
@@ -359,15 +394,19 @@ export const grant = (
   );
 
 /**
- * `namespace` with the shared store's `method` waiting for `before` the
- * first time it is called, then answering as it would: a call held
- * between two of its requests, for a test to change what it runs on.
+ * `namespace` with `method` of the object `named` picks (the Brain's
+ * shared store, unless told) waiting for `before` the first time it is
+ * called, then answering as it would: a call held between two of its
+ * requests, for a test to change what it runs on.
  */
-export const holdingFirst = (
-  namespace: Env["BRAIN_STORE"],
+export const holdingFirst = <
+  Namespace extends Env["BRAIN_STORE"] | Env["DATA_STORES"],
+>(
+  namespace: Namespace,
   method: string,
-  before: () => Promise<void>
-): Env["BRAIN_STORE"] => {
+  before: () => Promise<void>,
+  named: (name: string) => boolean = (name) => name === "brain"
+): Namespace => {
   let first = true;
   const stubOf = (stub: object): object =>
     new Proxy(stub, {
@@ -386,21 +425,32 @@ export const holdingFirst = (
         };
       },
     });
-  const namespaceOf = (of: Env["BRAIN_STORE"]): Env["BRAIN_STORE"] =>
+  const namespaceOf = <Of extends object>(of: Of): Of =>
     new Proxy(of, {
       get: (target, property): unknown => {
-        if (property === "jurisdiction") {
-          return (jurisdiction: DurableObjectJurisdiction) =>
-            namespaceOf(target.jurisdiction(jurisdiction));
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
         }
-        if (property === "getByName") {
-          return (name: string) => {
-            const stub = target.getByName(name);
-            return name === "brain" ? stubOf(stub) : stub;
+        if (property === "jurisdiction") {
+          return (jurisdiction: DurableObjectJurisdiction): unknown => {
+            const scoped: unknown = Reflect.apply(value, target, [
+              jurisdiction,
+            ]);
+            return typeof scoped === "object" && scoped !== null
+              ? namespaceOf(scoped)
+              : scoped;
           };
         }
-        const value: unknown = Reflect.get(target, property);
-        return typeof value === "function" ? value.bind(target) : value;
+        if (property === "getByName") {
+          return (name: string): unknown => {
+            const stub: unknown = Reflect.apply(value, target, [name]);
+            return named(name) && typeof stub === "object" && stub !== null
+              ? stubOf(stub)
+              : stub;
+          };
+        }
+        return value.bind(target);
       },
     });
   return namespaceOf(namespace);

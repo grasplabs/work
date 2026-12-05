@@ -45,7 +45,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { accountAddressesOf } from "./account-addresses.ts";
 import type { AccountAddresses } from "./account-addresses.ts";
 import { recordEventIf, recordEvents } from "./audit.ts";
-import { nativeConnector, suiteRecord } from "./bundled-connectors.ts";
+import { suiteRecord } from "./bundled-connectors.ts";
 import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
 import {
@@ -65,6 +65,7 @@ import {
   readToolNames,
   toolResourcesOf,
 } from "./connections.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import {
   builtIn,
   isConnectorId,
@@ -1615,9 +1616,13 @@ const keyCompanyNetwork = async (
   if (companyNetwork === undefined && asked === undefined) {
     return undefined;
   }
+  const connector =
+    provider.companyNetwork === undefined
+      ? await connectorFor(env, provider.server)
+      : undefined;
   const reachesOneHost =
     provider.companyNetwork !== undefined ||
-    nativeConnector(provider.server)?.manifest.hosts.length === 1;
+    connector?.manifest.hosts.length === 1;
   if (
     companyNetwork === undefined ||
     (asked !== undefined && provider.companyNetwork !== undefined) ||
@@ -1897,28 +1902,32 @@ export const listConnections = async (
       )
     )
     .orderBy(desc(connections.createdAt));
-  return listed.map(({ row, connectorName }) => ({
-    id: row.id,
-    source: row.serverKind,
-    provider: row.provider,
-    ...(row.serverKind === "native" &&
-      suiteRecord(row.provider) !== undefined && { suite: true }),
-    name: reachedName({ ...row, connectorName }),
-    scope: row.scope,
-    status: row.status,
-    ownerUserId: row.ownerUserId,
-    connectedBy: row.connectedBy,
-    accountName: row.accountName,
-    createdAt: row.createdAt.toISOString(),
-    ...(row.companyNetwork !== null && { companyNetwork: row.companyNetwork }),
-    ...(row.serverKind === "composio" && {
-      ...(row.composioAuth !== null && { composioAuth: row.composioAuth }),
-      tools: allowedToolNames(row),
-      offeredTools: offeredToolNames(row),
-      readTools: readToolNames(row),
-      toolResources: toolResourcesOf(row),
-    }),
-  }));
+  return await Promise.all(
+    listed.map(async ({ row, connectorName }) => ({
+      id: row.id,
+      source: row.serverKind,
+      provider: row.provider,
+      ...(row.serverKind === "native" &&
+        suiteRecord(row.provider) !== undefined && { suite: true }),
+      name: await reachedName(env, { ...row, connectorName }),
+      scope: row.scope,
+      status: row.status,
+      ownerUserId: row.ownerUserId,
+      connectedBy: row.connectedBy,
+      accountName: row.accountName,
+      createdAt: row.createdAt.toISOString(),
+      ...(row.companyNetwork !== null && {
+        companyNetwork: row.companyNetwork,
+      }),
+      ...(row.serverKind === "composio" && {
+        ...(row.composioAuth !== null && { composioAuth: row.composioAuth }),
+        tools: allowedToolNames(row),
+        offeredTools: offeredToolNames(row),
+        readTools: readToolNames(row),
+        toolResources: toolResourcesOf(row),
+      }),
+    }))
+  );
 };
 
 /**

@@ -142,7 +142,7 @@ describe("provisioning a placed client", () => {
       bindings: {
         DB: { id: database.providerId },
         CONNECT: {
-          service: platformWorkerName("connect-gateway", "production"),
+          service: platformWorkerName("gateway", "production"),
         },
         FILES: { bucket_name: bucket.physicalName },
         CLIENT_ID: { type: "json", json: clientId },

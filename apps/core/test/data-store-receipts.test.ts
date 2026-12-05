@@ -117,6 +117,15 @@ const rowsOf = async (
     state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY rowid`).toArray()
   );
 
+/** The ID of the one receipt `store` keeps: its commit wrote it. */
+const onlyReceiptOf = async (store: OpenStore): Promise<string> => {
+  const [receipt, ...more] = await rowsOf(store, "sdk_mutation_receipts");
+  if (receipt === undefined || more.length > 0) {
+    throw new Error("The store keeps no receipt, or more than one");
+  }
+  return String(receipt.receipt_id);
+};
+
 /** A consumer that takes every entry, and keeps what it took. */
 const taker =
   (taken: OutboxEntry[]): OutboxConsumer =>
@@ -169,34 +178,47 @@ describe("receipts", () => {
     await expect(rowsOf(store, "sdk_records")).resolves.toHaveLength(1);
   });
 
-  it("give every attempt of a submission the same seed, and one without a seed a seed of its own", async () => {
+  it("write nothing before the commit: an attempt that never commits leaves no receipt, and each has a seed of its own", async () => {
     const store = await newStore();
     const input = { title: "Launch" };
-    const seedOf = async (key: string): Promise<unknown> =>
-      Reflect.get(await store.claim(await claimOf(key, input)), "seed");
-    const first = await seedOf("k1");
-    const again = await seedOf("k1");
-    const other = await seedOf("k2");
-    // As a release from before receipts kept a seed writes one, after a
-    // rollback.
-    await runInDurableObject(objectOf(store), (_instance, state) => {
-      state.storage.sql.exec("UPDATE sdk_mutation_receipts SET seed = ''");
-    });
-    const given = await seedOf("k1");
+    const seedOf = async (): Promise<unknown> =>
+      Reflect.get(await store.claim(await claimOf("k1", input)), "seed");
+    const first = await seedOf();
+    const again = await seedOf();
     expect({
-      again: again === first,
-      other: other === first,
-      given: typeof given === "string" && /^[0-9a-f]{64}$/u.test(given),
-      kept: (await seedOf("k1")) === given,
-    }).toStrictEqual({ again: true, other: false, given: true, kept: true });
+      receipts: await rowsOf(store, "sdk_mutation_receipts"),
+      alarm: await runInDurableObject(
+        objectOf(store),
+        async (_instance, state) => await state.storage.getAlarm()
+      ),
+      seeded: [first, again].every(
+        (seed) => typeof seed === "string" && /^[0-9a-f]{64}$/u.test(seed)
+      ),
+      shared: first === again,
+    }).toStrictEqual({
+      receipts: [],
+      alarm: null,
+      seeded: true,
+      shared: false,
+    });
   });
 
-  it("refuse other input under a key before its mutation commits too", async () => {
+  it("refuse other input under a key before its mutation commits too, at the commit of an attempt that ran beside it", async () => {
     const store = await newStore();
-    await store.claim(await claimOf("k1", { title: "Launch" }));
+    const launch = heldBy(
+      await store.claim(await claimOf("k1", { title: "Launch" }))
+    );
+    const other = heldBy(
+      await store.claim(await claimOf("k1", { title: "Other" }))
+    );
+    await store.commit(insertOf(launch, "Launch"));
+    await expect(store.commit(insertOf(other, "Other"))).rejects.toMatchObject({
+      code: "submission.key_conflict",
+    });
     await expect(
       store.claim(await claimOf("k1", { title: "Other" }))
     ).rejects.toMatchObject({ code: "submission.key_conflict" });
+    await expect(rowsOf(store, "sdk_records")).resolves.toHaveLength(1);
   });
 
   it("don't cross callers, resources, bindings or contracts: the same key elsewhere is another receipt", async () => {
@@ -232,24 +254,35 @@ describe("receipts", () => {
     await expect(rowsOf(store, "sdk_records")).resolves.toHaveLength(0);
   });
 
-  it("don't commit an attempt a newer one took over, and answer it with the newer one's outcome", async () => {
+  it("commit one of two attempts of a submission, and answer the other with its outcome", async () => {
     const store = await newStore();
     const input = { title: "Launch" };
-    const stale = heldBy(await store.claim(await claimOf("k1", input)));
-    const fresh = heldBy(await store.claim(await claimOf("k1", input)));
-    expect(fresh.fence).toBeGreaterThan(stale.fence);
-
-    await expect(store.commit(insertOf(stale, "Launch"))).rejects.toMatchObject(
-      {
-        code: "submission.superseded",
-      }
-    );
-    const committed = await store.commit(insertOf(fresh, "Launch"));
-    // The stale attempt, retried, gets what the newer one committed.
+    // A resend while the first attempt still runs: both run.
+    const first = heldBy(await store.claim(await claimOf("k1", input)));
+    const resent = heldBy(await store.claim(await claimOf("k1", input)));
+    const committed = await store.commit(insertOf(first, "Launch"));
+    // The resend staged its own insert; it commits nothing of it.
     await expect(
-      store.commit(insertOf(stale, "Launch"))
-    ).resolves.toMatchObject(committed);
+      store.commit(insertOf(resent, "Launch"))
+    ).resolves.toStrictEqual(committed);
     await expect(rowsOf(store, "sdk_records")).resolves.toHaveLength(1);
+  });
+
+  it("commit once when two attempts of a submission commit at once", async () => {
+    const store = await newStore();
+    const input = { title: "Launch" };
+    const attempts = [
+      heldBy(await store.claim(await claimOf("k1", input))),
+      heldBy(await store.claim(await claimOf("k1", input))),
+    ];
+    const [one, other] = await Promise.all(
+      attempts.map(async (held) => await store.commit(insertOf(held, "Launch")))
+    );
+    expect(other).toStrictEqual(one);
+    await expect(rowsOf(store, "sdk_records")).resolves.toHaveLength(1);
+    await expect(rowsOf(store, "sdk_mutation_receipts")).resolves.toHaveLength(
+      1
+    );
   });
 
   it("don't commit once the call's deadline passed, and let the next attempt commit once", async () => {
@@ -268,6 +301,24 @@ describe("receipts", () => {
     const next = heldBy(await store.claim(await claimOf("k1", input)));
     await store.commit(insertOf(next, "Launch"));
     await expect(rowsOf(store, "sdk_records")).resolves.toHaveLength(1);
+  });
+
+  it("commit an attempt whose object restarted while it ran, once", async () => {
+    const store = await newStore();
+    const input = { title: "Launch" };
+    const held = heldBy(await store.claim(await claimOf("k1", input)));
+    // A deploy restarts the object; the attempt runs on in core.
+    await runInDurableObject(objectOf(store), (_instance, state) => {
+      state.abort("restarted");
+    }).catch(() => {});
+
+    const reopened = await openStore(env, store.id);
+    const committed = await reopened.commit(insertOf(held, "Launch"));
+    // Its answer was lost too: the resend answers the outcome.
+    await expect(
+      reopened.claim(await claimOf("k1", input))
+    ).resolves.toMatchObject({ outcome: committed });
+    await expect(rowsOf(reopened, "sdk_records")).resolves.toHaveLength(1);
   });
 
   it("write nothing for an attempt killed after its claim, and commit its retry once", async () => {
@@ -317,8 +368,9 @@ describe("receipts", () => {
       })
     ).rejects.toMatchObject({ code: "data.conflict" });
 
-    const again = await store.claim(await claimOf("edit", { id }));
-    expect(again).toMatchObject({ held: { fence: edit.fence + 1 } });
+    await expect(
+      store.claim(await claimOf("edit", { id }))
+    ).resolves.toHaveProperty("held");
   });
 
   it("commit a no-op's receipt, and still refuse it once what it read moved on", async () => {
@@ -468,7 +520,9 @@ describe("retention", () => {
 
   it("set the alarm once a receipt is kept", async () => {
     const store = await newStore();
-    await store.claim(await claimOf("k1", {}));
+    await store.commit(
+      insertOf(heldBy(await store.claim(await claimOf("k1", {}))), "Launch")
+    );
     const alarm = await runInDurableObject(
       objectOf(store),
       async (_instance, state) => await state.storage.getAlarm()
@@ -517,8 +571,8 @@ describe("outbox", () => {
 
     const entries = await rowsOf(store, "sdk_change_outbox");
     expect(entries.map(({ id }) => id)).toStrictEqual([
-      `${held.receiptId}:${staged.commit}:0`,
-      `${held.receiptId}:${staged.commit}:1`,
+      `${await onlyReceiptOf(store)}:${staged.commit}:0`,
+      `${await onlyReceiptOf(store)}:${staged.commit}:1`,
     ]);
     await expect(rowsOf(store, "sdk_records")).resolves.toHaveLength(1);
   });
@@ -599,8 +653,8 @@ describe("outbox", () => {
     await drain(Date.now() + 2 * dayMs);
 
     expect(seen).toStrictEqual([
-      `${held.receiptId}:${staged.commit}:0`,
-      `${held.receiptId}:${staged.commit}:0`,
+      `${await onlyReceiptOf(store)}:${staged.commit}:0`,
+      `${await onlyReceiptOf(store)}:${staged.commit}:0`,
     ]);
     const [entry] = await rowsOf(store, "sdk_change_outbox");
     expect(entry).toMatchObject({ attempts: 1, undeliverable: null });
@@ -634,8 +688,8 @@ describe("outbox", () => {
       ]);
     });
     expect(taken.toSorted()).toStrictEqual([
-      `${held.receiptId}:${staged.commit}:0`,
-      `${held.receiptId}:${staged.commit}:1`,
+      `${await onlyReceiptOf(store)}:${staged.commit}:0`,
+      `${await onlyReceiptOf(store)}:${staged.commit}:1`,
     ]);
   });
 
@@ -652,9 +706,10 @@ describe("outbox", () => {
       }),
       { "workflow.start": taker([]) }
     );
+    const receiptId = await onlyReceiptOf(store);
     const ids = Array.from(
       { length: 6 },
-      (_, n) => `${held.receiptId}:${staged.commit}:${n}`
+      (_, n) => `${receiptId}:${staged.commit}:${n}`
     );
     // The drains' clock and their hand-overs' time limits are the test's
     // to move, so no lease runs out unless the test moves the clock past
@@ -815,9 +870,11 @@ describe("outbox", () => {
       );
     });
 
-    expect(seen).toStrictEqual([`${held.receiptId}:${staged.commit}:0`]);
+    expect(seen).toStrictEqual([
+      `${await onlyReceiptOf(store)}:${staged.commit}:0`,
+    ]);
     expect(taken.map(({ id, attempts }) => ({ id, attempts }))).toStrictEqual([
-      { id: `${held.receiptId}:${staged.commit}:0`, attempts: 0 },
+      { id: `${await onlyReceiptOf(store)}:${staged.commit}:0`, attempts: 0 },
     ]);
   });
 
@@ -958,7 +1015,7 @@ describe("alarm", () => {
       );
     });
     expect(taken.map(({ id, attempts }) => ({ id, attempts }))).toStrictEqual([
-      { id: `${held.receiptId}:${staged.commit}:0`, attempts: 1 },
+      { id: `${await onlyReceiptOf(store)}:${staged.commit}:0`, attempts: 1 },
     ]);
     const [entry] = await rowsOf(store, "sdk_change_outbox");
     expect(entry).toMatchObject({ undeliverable: null });
@@ -1019,7 +1076,12 @@ describe("alarm", () => {
 
   it("tries again a while later when its work fails, never left without an alarm", async () => {
     const store = await newStore();
-    await store.claim(await claimOf("k1", {}, { runId: "run-1" }));
+    await store.commit(
+      insertOf(
+        heldBy(await store.claim(await claimOf("k1", {}, { runId: "run-1" }))),
+        "Launch"
+      )
+    );
     await lapse(store);
     await inHost(store, async (host) => {
       await host.runAlarm(
@@ -1037,44 +1099,6 @@ describe("alarm", () => {
     expect(alarm).toBeLessThan(Date.now() + 60_000);
   });
 
-  it("keeps a receipt claimed while the sweep looks its runs up", async () => {
-    const store = await newStore();
-    const input = { title: "Launch" };
-    const claim = await claimOf("k1", input, { runId: "run-1" });
-    await store.claim(claim);
-    await lapse(store);
-    await inHost(store, async (host) => {
-      await host.sweepReceipts(new Date(), {
-        live: async () => {
-          // The attempt retries just now.
-          await host.claim({ ...claim, storeId: store.id });
-          return new Set();
-        },
-      });
-    });
-    await expect(store.claim(claim)).resolves.toHaveProperty("held");
-  });
-
-  it("keeps a receipt committed while the sweep looks its runs up", async () => {
-    const store = await newStore();
-    const input = { title: "Launch" };
-    const claim = await claimOf("k1", input, { runId: "run-1" });
-    const held = heldBy(await store.claim(claim));
-    await lapse(store);
-    await inHost(store, async (host) => {
-      await host.sweepReceipts(new Date(), {
-        live: async () => {
-          await host.commit(
-            { ...insertOf(held, "Launch"), storeId: store.id },
-            {}
-          );
-          return new Set();
-        },
-      });
-    });
-    await expect(store.claim(claim)).resolves.toHaveProperty("outcome");
-  });
-
   it("sweeps receipts due and old tombstones in the same pass", async () => {
     const store = await newStore();
     const input = { title: "Launch" };
@@ -1089,7 +1113,7 @@ describe("alarm", () => {
       const { sql } = state.storage;
       const old = Date.now() - 31 * dayMs;
       sql.exec(
-        'UPDATE sdk_mutation_receipts SET expired_at = ?, outcome = NULL, committed_at = NULL, "commit" = NULL WHERE receipt_id = (SELECT receipt_id FROM sdk_mutation_receipts ORDER BY created_at LIMIT 1)',
+        'UPDATE sdk_mutation_receipts SET expired_at = ?, outcome = NULL, "commit" = NULL WHERE receipt_id = (SELECT receipt_id FROM sdk_mutation_receipts ORDER BY created_at LIMIT 1)',
         old
       );
       sql.exec(
@@ -1133,7 +1157,7 @@ describe("alarm", () => {
       null,
     ]);
     expect(taken.map(({ id }) => id)).toStrictEqual([
-      `${held.receiptId}:${staged.commit}:1`,
+      `${await onlyReceiptOf(store)}:${staged.commit}:1`,
     ]);
   });
 });

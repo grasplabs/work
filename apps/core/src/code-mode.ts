@@ -1145,7 +1145,9 @@ const cutForJson = (text: string, bytes: number): string => {
  * What a run returned, as a JSON value with every text in it shown as
  * the model reads it (unseen-shown.ts): the value its JSON text is, or
  * the text itself when it is none (a value the isolate could only
- * describe, such as a function) or one too deep to walk or write back.
+ * describe, such as a function, or `[redacted]`). `text` comes from
+ * `redact`, which hands on no JSON nested past its bound
+ * (`jsonMaxDepth`), so walking and writing it back fit the stack.
  */
 const returnedValue = (text: string): unknown => {
   try {

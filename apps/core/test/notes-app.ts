@@ -1,3 +1,4 @@
+import { readDefinition } from "@grasp-os/runtime/definition";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
@@ -100,6 +101,26 @@ export const liveNotes = async (
   const { version } = await commitApp(builder.api, app, files);
   await makeLive(env, await builder.api.whoami(), app, version);
   return { app, release: await loadRelease(env, app, version) };
+};
+
+/** The ID App `app`'s latest version gives function `path`, as a workflow calls it. */
+export const functionIdOf = async (
+  app: string,
+  path: string
+): Promise<string> => {
+  const row = await env.DB.prepare(
+    "SELECT definition FROM app_versions WHERE app_id = ? ORDER BY version DESC LIMIT 1"
+  )
+    .bind(app)
+    .first<{ definition: string }>();
+  const { functions = [] } = readDefinition(
+    JSON.parse(row?.definition ?? "null")
+  );
+  const found = functions.find((fn) => fn.name === path);
+  if (found === undefined) {
+    throw new Error(`No function ${path}`);
+  }
+  return found.id;
 };
 
 /** Adds `text` to `personId`'s own store: readable by them alone. */

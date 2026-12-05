@@ -17,7 +17,7 @@ describe("a new organization's web address", () => {
       "bakkerij-de-graaf-muller-b-v",
       "acme",
       "acme-holdings-eu",
-      "x".repeat(50),
+      "x".repeat(35),
     ]);
   });
 

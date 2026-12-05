@@ -232,8 +232,8 @@ describe("the deployer's Worker for cf", () => {
       ],
       namespaces: ["grasp-clients", "grasp-clients-staging"],
       mailControls: [
-        ["grasp-connect-gateway", "MailControl"],
-        ["grasp-connect-gateway-staging", "MailControl"],
+        ["grasp-gateway", "MailControl"],
+        ["grasp-gateway-staging", "MailControl"],
       ],
       routerKeys: ["ROUTER_KEY", "ROUTER_KEY_STAGING"],
       tokens: ["DEPLOYER_API_TOKEN", "DEPLOYER_API_TOKEN_STAGING"],

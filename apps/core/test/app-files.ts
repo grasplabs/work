@@ -291,6 +291,8 @@ export const pageOf = async (person: Person, app: string) => {
     person: person.userId,
     named,
     fetch,
+    // The frame's way to its App on the page's connection, its calls' path.
+    frame: person.api.pages.frame(app, lease),
     channel: fileChannel({ app, lease, person: named, fetch }),
   };
 };
@@ -323,25 +325,13 @@ const pageFiles = (
 type Page = Awaited<ReturnType<typeof pageOf>>;
 
 /**
- * The session client of `page` of `app`, as the frame's runtime mounts
- * it, over the page's relay of its calls and files; and what it
- * downloaded.
+ * The session client of `page`, as the frame's runtime mounts it, over
+ * the page's relay of its calls and files; and what it downloaded.
  */
-const clientOf = (page: Page, app: string) => {
+const clientOf = (page: Page) => {
   const downloads: Downloads = new Map();
   const client = new GraspClient({
-    call: async (request) => {
-      const response = await page.fetch(`/api/app-functions/${app}`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          [pageLeaseHeader]: page.lease,
-          [pagePersonHeader]: page.person,
-        },
-        body: request,
-      });
-      return await response.json();
-    },
+    call: async (request) => await page.frame.call(request),
     // These tests read and change; none follows a query.
     watch: async () => await Promise.reject(new Error("No follows here")),
     files: pageFiles(page.channel, downloads),
@@ -381,7 +371,7 @@ export const appsOf = (idp: Idp) => {
       admin,
       api: apiOf(release),
       page,
-      ...clientOf(page, app),
+      ...clientOf(page),
     };
   };
 
@@ -394,7 +384,7 @@ export const appsOf = (idp: Idp) => {
       role: "user",
     });
     const page = await pageOf(colleague, app);
-    return { userId: colleague.userId, page, ...clientOf(page, app) };
+    return { userId: colleague.userId, page, ...clientOf(page) };
   };
 
   return { personApi, releasedApp, openedApp, colleagueOf };

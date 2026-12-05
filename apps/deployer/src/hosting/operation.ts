@@ -473,7 +473,7 @@ const ownStageOf = (loaded: Loaded): Stage => {
  * the gateway's `Mail`, with props naming the client.
  */
 const renderOptionsOf = (loaded: Loaded): RenderOptions => ({
-  connectGateway: platformWorkerName("connect-gateway", ownStageOf(loaded)),
+  gateway: platformWorkerName("gateway", ownStageOf(loaded)),
   durableObjects: loaded.client.jurisdiction,
 });
 
@@ -1032,6 +1032,8 @@ interface Loaded {
   /** Its Workers for Platforms dispatch namespace. */
   namespace: string;
   client: {
+    /** The name staff gave it. */
+    name: string;
     generation: number;
     rotationLiveAt: Date | null;
     signIn: string | null;
@@ -1556,6 +1558,7 @@ const coreVarsOf = (
 ): Record<string, unknown> => {
   const derived = derivedCoreConfig({
     clientId: loaded.held.clientId,
+    name: loaded.client.name,
     stage: ownStageOf(loaded),
     signIn: loaded.client.signIn,
     startingFlow: loaded.client.startingFlow,
@@ -1636,6 +1639,7 @@ const load = async (
   const row = await db
     .select({
       status: clients.status,
+      name: clients.name,
       generation: clients.generation,
       rotationLiveAt: clients.rotationLiveAt,
       signIn: clients.signIn,

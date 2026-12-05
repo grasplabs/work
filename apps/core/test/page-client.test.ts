@@ -1,3 +1,4 @@
+import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import { GraspError } from "@grasp-os/runtime/page";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -18,6 +19,7 @@ import { StoreHost } from "../src/store-host.ts";
 import { publishApp, testApp, withFiles, writeApp } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { countingRequests } from "./database-requests.ts";
 import { gateVerdict } from "./draft-verdicts.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles as files } from "./notes-client-app.ts";
@@ -25,18 +27,22 @@ import {
   personApi,
   openedApp,
   clientFor,
+  memberOf,
+  pageTransport,
   titles,
   mockSessionIdp,
 } from "./page-client.ts";
 import { withReferencesFrom } from "./page-references.ts";
 import { withSandbox } from "./sandbox-holds.ts";
 import { person as sealedPerson } from "./sealed-apps.ts";
-import { outcome } from "./sign-in.ts";
+import { openRpc, outcome } from "./sign-in.ts";
 
 // The session client a page's queries, mutations and actions go through
-// (spec 10.1, 10.7.1), against core's real function route, as an approved
-// page's page relays them: a Notes App created, loaded, edited and
-// deleted; a lost response recovered from its receipt, never saved twice;
+// (spec 10.1, 10.7.1), over the page's real connection to core, as an
+// approved page's page relays them: a Notes App created, loaded, edited and
+// deleted; a lost response recovered from its receipt, never saved twice,
+// on the connection made again when the last dropped after its commit; a
+// write whose person lost the App before its commit committing nothing;
 // a cancelled save that still commits and can't be duplicated; caller
 // keys reused for other input or past their receipt refused; an action's
 // lost response recovered from its receipt and a resend joining it while
@@ -115,6 +121,80 @@ describe("the session client", { timeout: 120_000 }, () => {
       title: "Once",
     });
     await expect(titles(client, api)).resolves.toStrictEqual(["Once"]);
+  });
+
+  it("sends a write again under its key on the connection made again when its connection drops after the commit, saving it once", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    // The page's connection, whose database tells the test as the call
+    // reads the build's delivery again: after its commit, before its
+    // answer goes back. The connection drops there.
+    const drop: { armed: boolean; socket?: WebSocket } = { armed: false };
+    const { db } = countingRequests(undefined, async (statement) => {
+      if (drop.armed && statement.includes('"screen_policies"')) {
+        drop.armed = false;
+        drop.socket?.close();
+      }
+      await Promise.resolve();
+    });
+    const first = await openRpc(opened.cookie, {
+      coreEnv: { ...env, DB: db },
+    });
+    drop.socket = first.socket;
+    let connections = 1;
+    const client = new GraspClient(
+      pageTransport(opened, first.core.authenticate().pages, async () => {
+        connections += 1;
+        const { core } = await openRpc(opened.cookie);
+        return { pages: core.authenticate().pages };
+      })
+    );
+    drop.armed = true;
+    const id = await client.mutation(api.create, { title: "Once" });
+    expect({ dropped: !drop.armed, connections }).toStrictEqual({
+      dropped: true,
+      connections: 2,
+    });
+    await expect(client.query(api.get, { id })).resolves.toMatchObject({
+      title: "Once",
+    });
+    await expect(titles(client, api)).resolves.toStrictEqual(["Once"]);
+  });
+
+  it("commits nothing of a write whose person loses the App between its run and its commit, and clears what the page holds", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const { member, them, lease } = await memberOf(opened);
+    // The member's page's connection, whose database tells the test as
+    // the write's gate before its commit reads: the App is unshared then.
+    const unshare = { armed: false };
+    const { db } = countingRequests(async (statements) => {
+      if (
+        unshare.armed &&
+        statements[0]?.startsWith(
+          'select "revoked_at" from "sdk_release_manifests"'
+        ) === true
+      ) {
+        unshare.armed = false;
+        await opened.builder.api.apps.members.remove(opened.app, them);
+      }
+    });
+    const { core } = await openRpc(member.session, {
+      coreEnv: { ...env, DB: db },
+    });
+    const client = new GraspClient(
+      pageTransport({ app: opened.app, lease }, core.authenticate().pages)
+    );
+    unshare.armed = true;
+    await expect(
+      failureOf(client.mutation(api.create, { title: "Too late" }))
+    ).resolves.toMatchObject({ code: "app.not_found" });
+    expect({
+      unshared: !unshare.armed,
+      fencedBy: clientInternals(client).fencedBy()?.code,
+    }).toStrictEqual({ unshared: true, fencedBy: "app.not_found" });
+    const { client: builders } = clientFor(opened);
+    await expect(titles(builders, api)).resolves.toStrictEqual([]);
   });
 
   it("makes each explicit call a submission of its own, and joins one with the same key and input", async () => {
@@ -375,7 +455,7 @@ describe("the session client", { timeout: 120_000 }, () => {
     });
   });
 
-  it("withholds an action's answer from its person removed while it ran, as an outcome unknown on its first answer", async () => {
+  it("withholds an action's answer from its person removed while it ran, as an outcome unknown with its key", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const { client } = clientFor(opened);
@@ -384,14 +464,14 @@ describe("the session client", { timeout: 120_000 }, () => {
       client.action(api.stamp, { title: "Ran", pauseMs: 1500 }, keyed)
     );
     await scheduler.wait(300);
+    // Their page's connection ends with their session: the answer is
+    // withheld or lost with it, and their page, connected again, is
+    // refused.
     await opened.admin.api.members.remove(opened.builderId);
     await expect(running).resolves.toMatchObject({
       code: "submission.outcome_unknown",
       category: "uncertain",
-      details: {
-        idempotencyKey: keyed.idempotencyKey,
-        refusal: "auth.unauthenticated",
-      },
+      details: { idempotencyKey: keyed.idempotencyKey },
     });
   });
 

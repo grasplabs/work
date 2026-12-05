@@ -1,5 +1,8 @@
 import { deploymentConfig } from "@grasp-os/shared/config";
-import { mailFromSchema } from "@grasp-os/shared/deployment-config";
+import {
+  mailFromSchema,
+  mailInboxSchema,
+} from "@grasp-os/shared/deployment-config";
 import type { MailFrom } from "@grasp-os/shared/deployment-config";
 
 // Sending one email, as the mail outbox (mail-outbox.ts) hands it over:
@@ -107,6 +110,14 @@ export const mailFrom = (env: Pick<Env, "MAIL_FROM">): MailFrom | undefined =>
 /** The domain the deployment's mail is from (`MAIL_FROM`'s address); null while unset. */
 export const mailDomain = (env: Pick<Env, "MAIL_FROM">): string | null =>
   mailFrom(env)?.address.split("@").at(-1)?.toLowerCase() ?? null;
+
+/**
+ * The one address the organization receives mail at (`MAIL_INBOX`, plain
+ * text, @grasp-os/shared/inbound-mail); undefined while unset or not one,
+ * when no mail reaches it.
+ */
+export const mailInbox = (env: Pick<Env, "MAIL_INBOX">): string | undefined =>
+  mailInboxSchema.safeParse(env.MAIL_INBOX).data;
 
 /** The deployment's mail sender, or undefined where nothing is bound. */
 const transportOf = (

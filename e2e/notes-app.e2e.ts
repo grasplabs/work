@@ -28,9 +28,9 @@ import {
 // function-bound create form and a record editor with explicit Save.
 // What a lost answer, a cancelled save or a reused key does is core's
 // own test, through the same client (apps/core/test/page-client*.test.ts).
-// A page whose page connects again as someone else, or calls core once
-// someone else signed in, is stopped before anything it holds is sent as
-// them; one whose person signed out is emptied too.
+// A page whose connection is made again as someone else is stopped before
+// anything it holds is sent as them (its calls go over that connection
+// alone); one whose person signed out is emptied too.
 
 /**
  * A builder's new Notes App of `files`, released, and shared with
@@ -176,35 +176,36 @@ test("a page whose page connects again as someone else is stopped, and the page 
   const page = await pageOf(first);
 
   // The page's one connection (this route has no shell), dropped at will,
-  // and refused while the browser's cookie changes hands.
+  // and refused while the browser's cookie changes hands. Saves (a call
+  // under an idempotency key) are lost on the way while the first
+  // person's save is uncertain, the connection dropping with each; after
+  // that, every save that reaches core is counted.
   let drop: (() => Promise<void>) | undefined;
   let refuse = false;
+  let loseSaves = true;
+  let lost = 0;
+  const reached: string[] = [];
   await page.routeWebSocket("**/rpc", async (socket) => {
     if (refuse) {
       await socket.close();
       return;
     }
-    socket.connectToServer();
+    const server = socket.connectToServer();
     drop = async () => {
       await socket.close();
     };
-  });
-  // Saves are lost on the way while the first person's save is uncertain;
-  // after that, every save that reaches core is counted.
-  let loseSaves = true;
-  let lost = 0;
-  const reached: string[] = [];
-  await page.route("**/api/app-functions/**", async (route) => {
-    const body = route.request().postData() ?? "";
-    if (body.includes('"idempotencyKey"')) {
-      if (loseSaves) {
-        lost += 1;
-        await route.abort();
-        return;
+    socket.onMessage(async (message) => {
+      const sent = String(message);
+      if (sent.includes("idempotencyKey")) {
+        if (loseSaves) {
+          lost += 1;
+          await socket.close();
+          return;
+        }
+        reached.push(sent);
       }
-      reached.push(body);
-    }
-    await route.continue();
+      server.send(message);
+    });
   });
 
   const appPage = await openNotes(page, app);
@@ -233,43 +234,6 @@ test("a page whose page connects again as someone else is stopped, and the page 
     timeout: 20_000,
   });
   expect(reached).toStrictEqual([]);
-});
-
-test("a page whose function call core refuses as someone else's is stopped, and the page loads again as them", async ({
-  pageOf,
-}) => {
-  const { first, next } = peopleIn("notesAppTwoTabs");
-  const app = await notesApp(first, next);
-  const page = await pageOf(first);
-  // What core answered each save: its status.
-  const answered: number[] = [];
-  page.on("response", (response) => {
-    if (
-      response.url().includes("/api/app-functions/") &&
-      (response.request().postData() ?? "").includes('"idempotencyKey"')
-    ) {
-      answered.push(response.status());
-    }
-  });
-  const appPage = await openNotes(page, app);
-  await expect(appPage.getByText("No notes yet.")).toBeVisible();
-
-  // Another tab signs in as someone else: the cookie changes, the page's
-  // connection doesn't. The first person's save goes with their cookie.
-  await signInTo(page.context(), next);
-  const reloaded = page.waitForEvent("load", { timeout: 20_000 });
-  await createNote(appPage, "Mine");
-
-  // Core refused it as someone else's: the tab's connection ends, the
-  // page is stopped before anything else, and the page loads again, for
-  // the person signed in now, without the first person's note.
-  await reloaded;
-  expect(answered.length).toBeGreaterThan(0);
-  expect(answered.every((status) => status === 401)).toBe(true);
-  const theirs = page.frameLocator('iframe[title="App"]');
-  await expect(theirs.getByText("No notes yet.")).toBeVisible({
-    timeout: 20_000,
-  });
 });
 
 test("a page whose person signed out is stopped and the page loads again, so nothing of theirs stays on it", async ({

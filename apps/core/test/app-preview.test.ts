@@ -2704,10 +2704,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     // each read, as it settles; and each failure pushed as the query's.
     let settled = 0;
     const failed: unknown[] = [];
-    const transport = pageTransport(
-      { app, lease, cookie: builder.session, userId: builder.userId },
-      builder.api.pages
-    );
+    const transport = pageTransport({ app, lease }, builder.api.pages);
     const client = new GraspClient({
       watch: async (request, onSnapshot, onLost) =>
         await transport.watch(
@@ -2818,10 +2815,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       ).resolves.toStrictEqual({ kept: true });
     }, previewLanding);
     const client = new GraspClient(
-      pageTransport(
-        { app, lease, cookie: builder.session, userId: builder.userId },
-        builder.api.pages
-      )
+      pageTransport({ app, lease }, builder.api.pages)
     );
     const titles = reading(
       client,

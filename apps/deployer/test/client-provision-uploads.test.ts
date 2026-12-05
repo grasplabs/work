@@ -193,7 +193,7 @@ describe("provisioning a placed client", () => {
       connectBinding: {
         type: "service",
         name: "CONNECT",
-        service: platformWorkerName("connect-gateway", "production"),
+        service: platformWorkerName("gateway", "production"),
         props: { script: connect },
       },
       dispatched: [
@@ -931,7 +931,7 @@ describe("provisioning a placed client", () => {
         {
           type: "service",
           name: "EMAIL",
-          service: platformWorkerName("connect-gateway", "production"),
+          service: platformWorkerName("gateway", "production"),
           entrypoint: "Mail",
           props: { organization: clientId },
         },
@@ -1937,7 +1937,7 @@ describe("provisioning a placed client", () => {
       bindings: {
         DB: { id: database.providerId },
         CONNECT: {
-          service: platformWorkerName("connect-gateway", "production"),
+          service: platformWorkerName("gateway", "production"),
           props: { script: connect },
         },
       },
