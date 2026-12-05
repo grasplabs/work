@@ -17,14 +17,17 @@ import {
 import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
+import { captureGroupOf } from "../src/brain-next-origins.ts";
 import {
   addSource,
+  brainWorkOverview,
   eraseSource,
   forgetAs,
   mergeRecalled,
   recallAs,
   recalledTokens,
   rememberAs,
+  workBrain,
 } from "../src/brain-next.ts";
 import type {
   RecalledItem,
@@ -49,6 +52,7 @@ import {
   askIn,
   chatObjectOf,
   chatOf,
+  codeResults,
   codeStep,
   model,
   openTestRun,
@@ -67,11 +71,15 @@ import {
   logHead,
   loggedEvents,
 } from "./audit-events.ts";
+import { settledOwnStores } from "./brain-next-leaks-harness.ts";
+import { heldCallsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
+import { noProducers } from "./no-producers.ts";
+import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
@@ -226,6 +234,32 @@ const added = async (text: string, readers: SourceReaders) => {
     readers,
   });
   return source;
+};
+
+/** Most ticks of the Brain's work `embeddedAll` waits for. */
+const embedTicksMost = 30;
+
+/**
+ * Every passage embedded before a question asks, so what recall finds by
+ * meaning never turns on when the clock last ran: the shared store's,
+ * tick after tick of the Brain's work as core's clock runs it, and the
+ * own stores of `people` (`settledOwnStores`).
+ */
+const embeddedAll = async (people: readonly string[]): Promise<void> => {
+  let embedded = false;
+  for (let tick = 1; !embedded && tick <= embedTicksMost; tick += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
+    await workBrain(env, new Date(Date.now() + tick * 60_000), noProducers);
+    // oxlint-disable-next-line no-await-in-loop -- read after each tick
+    const { embedding } = await brainWorkOverview(env);
+    embedded = embedding.embedded + embedding.unembeddable === embedding.chunks;
+  }
+  if (!embedded) {
+    throw new Error(
+      `Not every passage was embedded in ${embedTicksMost} ticks`
+    );
+  }
+  await settledOwnStores(people);
 };
 
 /** A chat of a new member's. */
@@ -765,6 +799,110 @@ describe("the recall before a chat's question", setUpTime, () => {
       readTheChat: true,
       hidden: false,
       shown: true,
+    });
+  });
+
+  it("finds what a follow-up of common words alone points back to through the second pass, its own words asking nothing", async () => {
+    const client = word();
+    const lead = word();
+    const reference = word();
+    const chat = await recallingChat(
+      says(`${lead} leads the ${client} renewal.`),
+      says("Twelve percent.")
+    );
+    await added(
+      `${lead} offered ${client} twelve percent off, offer ${reference}`,
+      owner(chat.personId)
+    );
+    // Passages holding every word of the follow-up: asked by its own
+    // words, it would find these, and never wait for the analysis.
+    await added("And him, and her, and them again.", owner(chat.personId));
+    await chat.ask(`Who leads the ${client} renewal?`);
+    const before = chat.provider.requests.length;
+    chat.provider.analysisReplies.push(analysed(`${lead} ${client} offer`));
+
+    const reply = await chat.ask("And him?");
+
+    const recall = recallIn(chat.provider.requests[before]?.body) ?? "";
+    expect({
+      answer: reply.answer,
+      offer: recall.includes(reference),
+      ownWords: recall.includes("And him, and her"),
+    }).toStrictEqual({
+      answer: "Twelve percent.",
+      offer: true,
+      ownWords: false,
+    });
+  });
+
+  it("recalls nothing for small talk in any of its languages, so a write to an App runs at once, every passage holding its words embedded first: a record read through the person's mailbox and an upload of theirs", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { app, release } = await liveNotes(builder);
+    const title = `after-thanks-${unique()}`;
+    const said = [
+      "Hi!",
+      "Thanks!",
+      "Danke schön!",
+      "Dank je wel, top!",
+      "¡Muchas gracias!",
+    ];
+    const chats = await personalChatsOf(
+      builder.userId,
+      ...said.map(() => says("You're welcome.")),
+      writesNote(app, release, title),
+      says("Written.")
+    );
+    await requestGranted(idp, builder, {
+      subject: chats.agent,
+      object: { type: "app", appId: app },
+      actions: ["read", "write"],
+      binding: bindingOf("NOTES"),
+    });
+    // A record read through the person's own mailbox, kept in their own
+    // store: a chat handed it is marked twice over, for what only they
+    // may read and for what came from outside.
+    const mailbox = await mailConnection([], searches, {
+      owner: builder.userId,
+    });
+    const record = `Thanks a lot, danke schön, dank je wel, muchas gracias, ok, go ahead ${word()}`;
+    await addSource(env, {
+      source: {
+        producer: "capture",
+        id: `${mailbox.id}/${crypto.randomUUID()}`,
+      },
+      change: crypto.randomUUID(),
+      text: record,
+      readers: owner(builder.userId),
+      group: captureGroupOf(mailbox.id),
+    });
+    const own = `Thanks, ok, go ahead, top, merci ${word()}`;
+    await added(own, owner(builder.userId));
+    await embeddedAll([builder.userId]);
+    const { chat, ask } = await chats.newChat();
+
+    for (const question of [...said, "ok, go ahead"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await ask(question);
+    }
+
+    const results = await codeResults(chats.stub, chat.id);
+    const recalls = chats.provider.requests.map(
+      ({ body }) => recallIn(body) ?? ""
+    );
+    expect({
+      recalled: recalls.some(
+        (recall) => recall.includes(record) || recall.includes(own)
+      ),
+      answered: results.map(({ text }) =>
+        text.includes("held") ? "held" : "ran"
+      ),
+      held: await heldCallsOf(builder.api.chats, chat.id),
+      notes: await noteTitles(builder.userId, app, release),
+    }).toStrictEqual({
+      recalled: false,
+      answered: ["ran"],
+      held: [],
+      notes: [title],
     });
   });
 

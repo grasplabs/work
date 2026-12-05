@@ -1,4 +1,5 @@
 import { indexDays } from "./dates.ts";
+import { smallTalkWordLists } from "./small-talk.ts";
 import DutchStemmer from "./snowball/dutch-stemmer.js";
 import EnglishStemmer from "./snowball/english-stemmer.js";
 import FrenchStemmer from "./snowball/french-stemmer.js";
@@ -306,11 +307,26 @@ export interface Term extends Word {
   forms: string;
 }
 
+/** Every language's words of small talk, folded and cut as a question's words are. */
+const smallTalkWords: ReadonlySet<string> = new Set(
+  Object.values(smallTalkWordLists).flatMap(
+    (list) => foldForSearch(list).match(wordPattern) ?? []
+  )
+);
+
 /**
  * A question's words, as recall asks for them: `telling`, the words that
  * say what it is about; `stops`, its stop words, each a quoted word, which
- * only order what the telling words found. A question of stop words alone
- * ("to be or not to be") is all telling. At most `maxTerms` of each.
+ * only order what the telling words found. At most `maxTerms` of each.
+ *
+ * A question of stop words and small talk alone (small-talk.ts: "Thanks!",
+ * "ok, go ahead", "and him?") asks about nothing: no telling words and no
+ * stop words, so recall searches it by no word and, with no exact part,
+ * not by meaning either (recall.ts `findOf`). Whatever it found would be
+ * unrelated, yet would take the budget and mark the chat for what it
+ * read. A follow-up such as "and him?" is searched in the words the
+ * chat's analysis gives it (core's turn-recall.ts), and a phrase of
+ * common words is found when quoted, as an exact part (exact.ts).
  */
 export interface Terms {
   telling: Term[];
@@ -321,21 +337,20 @@ export interface Terms {
 export const termsOf = (question: string): Terms => {
   const words = wordsOf(question);
   const telling = words.filter(({ word }) => !stopWords.has(word));
-  const asked = telling.length > 0 ? telling : words;
+  if (telling.every(({ word }) => smallTalkWords.has(word))) {
+    return { telling: [], stops: [] };
+  }
   return {
-    telling: asked.slice(0, maxTerms).map(({ word, stems }) => ({
+    telling: telling.slice(0, maxTerms).map(({ word, stems }) => ({
       word,
       stems,
       exact: anyOf([word]),
       forms: anyOf([word, ...stems]),
     })),
-    stops:
-      telling.length > 0
-        ? words
-            .filter(({ word }) => stopWords.has(word))
-            .slice(0, maxTerms)
-            .map(({ word }) => anyOf([word]))
-        : [],
+    stops: words
+      .filter(({ word }) => stopWords.has(word))
+      .slice(0, maxTerms)
+      .map(({ word }) => anyOf([word])),
   };
 };
 

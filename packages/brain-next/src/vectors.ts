@@ -1,3 +1,4 @@
+import { meaningFloor } from "./contract.ts";
 import type {
   ChunkRef,
   FoundChunk,
@@ -853,9 +854,13 @@ export interface NearChunk extends ChunkRef {
 
 /**
  * For recall: the chunks `searchVectors` finds for the model named
- * `model`, nearest first, at most `limit`, with their rows and texts.
- * None, never a refusal, when the store holds no codes of the model or
- * `vector` has other dimensions than its codes.
+ * `model`, nearest first, at most `limit`, with their rows and texts, of
+ * those whose cosine is at least `meaningFloor`: a nearest chunk below it
+ * is unrelated, however few others there are. Each chunk is judged on its
+ * own cosine alone, so what several stores find, merged, is what one
+ * store holding them all finds (across.ts). None, never a refusal, when
+ * the store holds no codes of the model or `vector` has other dimensions
+ * than its codes.
  */
 export const nearChunks = (
   sql: SqlStorage,
@@ -868,7 +873,11 @@ export const nearChunks = (
   if (stored === undefined || vector.length !== stored.centre.length) {
     return [];
   }
-  const closest = closestOf(sql, stored, vector, reader, limit);
+  // Nearest first: the first `limit` above the floor are those above it
+  // of the first `limit`.
+  const closest = closestOf(sql, stored, vector, reader, limit).filter(
+    ({ found }) => found.score >= meaningFloor
+  );
   if (closest.length === 0) {
     return [];
   }

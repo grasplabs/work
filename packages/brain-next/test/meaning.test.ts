@@ -17,6 +17,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
+  meaningFloor,
   packItemTokens,
   personalBrainOf,
   recallBudgetMax,
@@ -153,6 +154,93 @@ describe("recall by meaning", () => {
     expect(byWords.notFound).not.toStrictEqual([]);
   });
 
+  it("finds by meaning a passage at least `meaningFloor` near, asked in other words or in another language, and none below it, however few the store holds", async () => {
+    // The question along the first axis; a passage `cosine` near it, the
+    // rest of its length along the second.
+    const question = Array.from({ length: dimensions }, (_, at) =>
+      at === 0 ? 1 : 0
+    );
+    const near = (cosine: number): number[] =>
+      question.map((_, at) => {
+        if (at === 0) {
+          return cosine;
+        }
+        return at === 1 ? Math.sqrt(1 - cosine * cosine) : 0;
+      });
+    // No word of either is a word of a question below, stop words too.
+    const travel = await added(
+      "Hotel stays: reimbursed up to EUR 220 nightly."
+    );
+    const canteen = await added("Canteen: soup every Friday.");
+    await putFor(travel, near(meaningFloor + 0.05));
+    await putFor(canteen, near(meaningFloor - 0.05));
+
+    const asked = {
+      otherWords: await recall(
+        "What may lodging cost when I travel abroad?",
+        question
+      ),
+      otherLanguage: await recall(
+        "Hoeveel mag een overnachting kosten?",
+        question
+      ),
+      // An instruction about an App, whose nearest passages are all below.
+      unrelated: await recall(
+        "Make the button blue.",
+        question.map((_, at) => (at === 1 ? -1 : 0))
+      ),
+    };
+
+    expect({
+      otherWords: cited(asked.otherWords),
+      otherLanguage: cited(asked.otherLanguage),
+      unrelated: asked.unrelated.items,
+    }).toStrictEqual({
+      otherWords: [{ ...travel, found: "meaning" }],
+      otherLanguage: [{ ...travel, found: "meaning" }],
+      unrelated: [],
+    });
+  });
+
+  it("searches nothing for small talk or a follow-up that only points back, in any of its languages, by words or by meaning, though passages hold its words at its very vector; a quoted phrase of common words is still found", async () => {
+    const thanks = await added("Thanks a lot, ok, go ahead with the delivery.");
+    const danke = await added(
+      "Danke schön, dank je wel, merci beaucoup, muchas gracias."
+    );
+    const hamlet = await added("To be or not to be, that is the question.");
+    await putFor(thanks, along(5));
+    await putFor(danke, along(5));
+    await putFor(hamlet, along(5));
+    const said = [
+      "Thanks!",
+      "ok, go ahead",
+      "Danke schön!",
+      "Dank je wel!",
+      "Merci beaucoup !",
+      "¡Muchas gracias!",
+      "And him?",
+      "What about that one?",
+    ];
+    const packs = [];
+    for (const question of said) {
+      // oxlint-disable-next-line no-await-in-loop -- one recall at a time
+      packs.push(await recall(question, along(5)));
+    }
+
+    const quoted = await recall('"to be or not to be"', along(5));
+
+    expect(packs).toStrictEqual(
+      said.map(() => ({
+        items: [],
+        memories: [],
+        contested: [],
+        notFound: [],
+        truncated: false,
+      }))
+    );
+    expect(cited(quoted)[0]).toStrictEqual({ ...hamlet, found: "exact" });
+  });
+
   it("ranks a passage found by words and by meaning above those either found alone, and says it was found by words", async () => {
     // The words way lists `short` first, then `both`; meaning lists
     // `meant` first, then `both`: `short` has no vector yet.
@@ -203,7 +291,11 @@ describe("recall by meaning", () => {
 
   it("never finds by meaning what the reader may not read, and that changes nothing of what they find", async () => {
     const mine = await added("A note of the reader's own.");
-    await putFor(mine, along(4));
+    // Near the question, though less near than the note they may not read.
+    await putFor(
+      mine,
+      along(6).map((value, at) => (at === 4 ? 1 : value))
+    );
     const question = "Wie mag dit lezen?";
     const before = await recall(question, along(6));
 

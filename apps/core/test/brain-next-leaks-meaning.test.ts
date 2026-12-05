@@ -55,6 +55,7 @@ import {
   sharedStore,
   newSource,
   add,
+  meantAs,
   textsFor,
 } from "./brain-next-leaks-harness.ts";
 import type { Finding } from "./brain-next-leaks-harness.ts";
@@ -334,6 +335,16 @@ describe(
         text: everyone,
         access: { kind: "audience", group: "company" },
       });
+      // Each passage every shape of reader may read means what the
+      // markers ask: found by meaning before, past the floor, whatever
+      // the test model makes of its words.
+      const asked = words.join(" ");
+      await meantAs(
+        sharedStore(),
+        { producer: "upload", id: everyoneId },
+        1,
+        asked
+      );
       onTestFinished(async () => {
         await eraseSource(env, {
           source: { producer: "upload", id: everyoneId },
@@ -361,6 +372,7 @@ describe(
         { kind: "team", teamId: readersTeam },
         handbookId
       );
+      await meantAs(sharedStore(), handbookId, 2, asked);
       await allEmbedded([teamMate]);
       const mateBefore = await answersOf(asMate, amongMembers);
       const teamsBefore = await answersOf(asTeams, teamsAmong);
@@ -372,6 +384,7 @@ describe(
         kind: "owner",
         personId: reader,
       });
+      await meantAs(ownStoreOf(reader), readersNote, 1, asked);
       const readable = await allEmbedded([reader]);
       const before = await answersOf(probing, amongMembers);
 

@@ -205,11 +205,38 @@ describe("a question's terms", () => {
     });
   });
 
-  it("asks a question of stop words alone for them", () => {
-    expect(wordsAsked("to be or not to be")).toStrictEqual({
-      telling: ['"to"', '"be"', '"or"', '"not"'],
-      stops: [],
-    });
+  it("asks nothing of small talk or a follow-up that only points back, in any of its languages, and asks a question with one word that matters as before", () => {
+    const asked = [
+      "Thanks!",
+      "ok, go ahead",
+      "Danke schön!",
+      "Dank je wel, top!",
+      "Merci beaucoup !",
+      "¡Muchas gracias!",
+      "and him?",
+      "What about that one?",
+      "to be or not to be",
+      "Good morning, when does the depot open?",
+    ].map((question) => ({ question, ...wordsAsked(question) }));
+
+    expect(asked).toStrictEqual([
+      ...[
+        "Thanks!",
+        "ok, go ahead",
+        "Danke schön!",
+        "Dank je wel, top!",
+        "Merci beaucoup !",
+        "¡Muchas gracias!",
+        "and him?",
+        "What about that one?",
+        "to be or not to be",
+      ].map((question) => ({ question, telling: [], stops: [] })),
+      {
+        question: "Good morning, when does the depot open?",
+        telling: ['"good"', '"morning"', '"depot"', '"open"'],
+        stops: ['"when"', '"does"', '"the"'],
+      },
+    ]);
   });
 
   it("keeps the word of an English contraction a word that matters", () => {

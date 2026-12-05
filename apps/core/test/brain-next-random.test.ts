@@ -3,6 +3,7 @@ import {
   brainOf,
   personalBrainOf,
   recallBudgetMax,
+  meaningFloor,
   recallLimit,
 } from "@grasp-os/brain-next/contract";
 import type { ChunkRef, FoundChunk } from "@grasp-os/brain-next/contract";
@@ -48,7 +49,8 @@ import { withoutEmbedder } from "./without-embedder.ts";
 // here, on purpose:
 //
 // - Recall (GRA-1725): a question's words are its telling words and its
-//   stop words; a question of stop words alone is all telling. The chunks
+//   stop words; a question of stop words alone asks nothing, by words or
+//   by meaning. The chunks
 //   of current versions the reader may read that hold one of its telling
 //   words in any of its forms come first: those holding more of its
 //   distinct telling words, then more of its stop words, then more of its
@@ -83,8 +85,9 @@ import { withoutEmbedder } from "./without-embedder.ts";
 // - By meaning (GRA-1769): half the questions are asked of the store with
 //   a vector of their own too, for the scenario's model. Its list, given
 //   after the words list: the chunks a vector search returns (below), at
-//   most `recallLimit`; a chunk it alone holds is found "meaning". It
-//   changes nothing of what is not found.
+//   most `recallLimit`, those at least `meaningFloor` near; a chunk it
+//   alone holds is found "meaning". It changes nothing of what is not
+//   found.
 // - History: a version, whole, to a person among its readers and among
 //   the current version's readers, with the teams they are in now; to
 //   anyone else exactly what a source no one added answers (null).
@@ -507,9 +510,9 @@ const expectedOf = (
   const distinct = [...new Set(asked)];
   const askedStops = distinct.filter(isStop);
   const askedTelling = distinct.filter((token) => !isStop(token));
-  // A question of stop words alone is all telling.
+  // A question of stop words alone asks nothing.
   const [telling, stops] =
-    askedTelling.length > 0 ? [askedTelling, askedStops] : [askedStops, []];
+    askedTelling.length > 0 ? [askedTelling, askedStops] : [[], []];
   const readable = planned.flatMap((source) => {
     const version = currentOf(source);
     if (!isAmong(version.readers, person, membership)) {
@@ -742,11 +745,9 @@ const packOf = (
   ]);
   const missing = ids.filter((id) => !exact.held.has(id));
   // The telling words, each once, in the question's order, a date as the
-  // words it is asked in; a question of stop words alone is all telling.
+  // words it is asked in; a question of stop words alone asks none.
   const distinct = [...new Set(asked)];
-  const telling = distinct.some((token) => !isStop(token))
-    ? distinct.filter((token) => !isStop(token) && !isId(token))
-    : distinct;
+  const telling = distinct.filter((token) => !isStop(token) && !isId(token));
   const readable = planned.flatMap((source) => {
     const version = currentOf(source);
     return isAmong(version.readers, person, membership)
@@ -1186,11 +1187,14 @@ const scenario = (people: readonly string[], seed: number) => {
     const question = writtenAs.join(" ");
     const vector = draws.chance(0.5) ? signs() : undefined;
     const answer = await recallOf(person, question, vector);
+    // By meaning only for a question that asks something, and only what
+    // is at least `meaningFloor` near.
     const meant =
-      vector === undefined
+      vector === undefined || asked.every(isStop)
         ? []
-        : nearest(person, vector, recallLimit).map(
-            ({ planned: source, version, chunk }) => ({
+        : nearest(person, vector, recallLimit)
+            .filter(({ score }) => score >= meaningFloor)
+            .map(({ planned: source, version, chunk }) => ({
               name: `s${source.index} v${version.version} c${chunk.position}`,
               planned: source,
               version,
@@ -1199,8 +1203,7 @@ const scenario = (people: readonly string[], seed: number) => {
               telling: 0,
               stops: 0,
               exact: 0,
-            })
-          );
+            }));
     // Each word as the question first wrote it.
     const written = (token: Token): string =>
       writtenAs[asked.indexOf(token)] ?? wordOf(token);

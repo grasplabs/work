@@ -457,7 +457,7 @@ const byExact = (
 /**
  * The meaning way: the chunks the reader may read whose vectors of the
  * question's model and build are nearest its vector, best first, at most
- * `recallLimit` (vectors.ts `nearChunks`).
+ * `recallLimit`, none below `meaningFloor` (vectors.ts `nearChunks`).
  */
 const byMeaning = (
   sql: SqlStorage,
