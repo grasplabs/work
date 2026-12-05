@@ -995,6 +995,7 @@ const failuresAfter = (
  * default its cursor as read, so a read that outlived its lease, its
  * source read on by another sync since, counts nothing and so records
  * nothing; for a sync, whose source keeps no cursor, the read's lease.
+ * Whether it was counted, as its own write says.
  */
 const failRead = async (
   env: Env,
@@ -1002,7 +1003,7 @@ const failRead = async (
   error: unknown,
   maxWait = maxWaitMs,
   held: SQL = heldBy(source)
-): Promise<void> => {
+): Promise<boolean> => {
   const db = drizzle(env.DB);
   const sourceError = error instanceof SourceError ? error : undefined;
   const failures = failuresAfter(source, sourceError);
@@ -1033,9 +1034,10 @@ const failRead = async (
         : {}),
       updatedAt: new Date(),
     })
-    .where(held);
+    .where(held)
+    .returning({ id: eventSources.id });
   if (failures === failedLimit) {
-    await recordEventIf(
+    return await recordEventIf(
       env,
       sourceEntry(
         refused ? "connection.events.refused" : "connection.events.failed",
@@ -1050,9 +1052,9 @@ const failRead = async (
       { from: eventSources, where: held },
       [update]
     );
-    return;
   }
-  await update;
+  const counted = await update;
+  return counted.length > 0;
 };
 
 /**
@@ -1159,6 +1161,13 @@ const readSyncSource = async (
       connection,
       budget
     );
+    if ("restart" in read) {
+      // The restart mark moves only once the failure is counted.
+      if (await failRead(env, source, read.restart, maxWaitMs, leased)) {
+        await read.mark?.();
+      }
+      return 0;
+    }
     if ("notStaged" in read) {
       log.warn("events.sync_page_refused", {
         type: source.type,

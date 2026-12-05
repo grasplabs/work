@@ -159,6 +159,21 @@ export interface SyncRead {
 }
 
 /**
+ * A poll whose sync answered `restart`: the failure to count, and, but
+ * for one after the source failed (`stillFailed`), the restart mark to
+ * move once it is counted. Never before: a failure not counted (another
+ * read took the source's lease, or connect stopped in between) leaves the
+ * mark as it was, and the next read gets the same answer. Connect
+ * stopping after the count but before the mark has the next restart
+ * counted with the same answer again, so a source failed by restarting
+ * may be recorded failed twice: at least once, as the outbox delivers.
+ */
+export interface SyncRestart {
+  restart: SourceError;
+  mark?: () => Promise<boolean>;
+}
+
+/**
  * Why a poll staged nothing: the index refused the page (`Refusal`), or
  * the connection's owner's erasure began, or the connection is gone.
  */
@@ -255,11 +270,12 @@ const stillReadFor = async (
  * against the sync's budget, and stages it in the source's index: what
  * events.ts is to keep of it and how to commit it, or why nothing was
  * staged (`NotStaged`), the source then read again by a later sync. A
- * `restart` gives up the listing under way, so the source lists from the
- * start; a second one before a page of changes committed since fails the
- * source (`failsSource`), and each after it waits an hour, failing
- * nothing more, as does a listing that comes back to a checkpoint it
- * already reached, which is given up too.
+ * listing that comes back to a checkpoint it already reached is given up
+ * and fails the source (`failsSource`). A `restart` gives up the listing
+ * under way, so the source lists from the start, and is answered as a
+ * `SyncRestart` to count: a second one before a page of changes
+ * committed since fails the source, and each after it waits an hour,
+ * failing nothing more.
  */
 export const readSyncPage = async (
   env: Env,
@@ -267,7 +283,7 @@ export const readSyncPage = async (
   source: EventSource,
   connection: Connection,
   budget: RequestBudget
-): Promise<SyncRead | { notStaged: NotStaged }> => {
+): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
   const index = syncIndex(env, {
     connectionId: source.connectionId,
     feed: source.type,
@@ -288,19 +304,24 @@ export const readSyncPage = async (
     if (!(error instanceof SourceError && error.resync)) {
       throw error;
     }
-    const restarted = await index.restart();
-    if (restarted !== "first") {
-      // Failed once, on the second; any after it is an hour's wait more.
-      throw new SourceError(
-        "The sync restarted again before it read any changes since its last restart",
-        {
-          resync: true,
-          retryAfterMs: maxWaitMs,
-          failsSource: restarted === "again",
-        }
-      );
+    const answer = await index.restart();
+    if (answer === "first") {
+      return {
+        restart: error,
+        mark: async () => await index.markRestart("none"),
+      };
     }
-    throw error;
+    // Failed once, on the second; any after it is an hour's wait more.
+    const again = new SourceError(
+      "The sync restarted again before it read any changes since its last restart",
+      { resync: true, retryAfterMs: maxWaitMs, failsSource: answer === "again" }
+    );
+    return answer === "again"
+      ? {
+          restart: again,
+          mark: async () => await index.markRestart("restarted"),
+        }
+      : { restart: again };
   }
   if (!(await stillReadFor(env, connection))) {
     return { notStaged: "erased" };

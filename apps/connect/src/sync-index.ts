@@ -65,9 +65,11 @@ const erasedTables = Object.values(schema).filter(
 //   under way and answers where the sync stands since it last committed a
 //   page of changes: restarted for the first time, again (the source
 //   then fails, once), or again after that (`stillFailed`), which the
-//   caller bounds. A listing that ends doesn't count: its checkpoint, from
-//   when it began, may have expired by then, and a restart on it would
-//   list again for ever.
+//   caller bounds. It moves the mark (`markRestart`) only once it has
+//   counted the failure, so a failure never counted leaves the mark as it
+//   was. A listing that ends doesn't count: its checkpoint, from when it
+//   began, may have expired by then, and a restart on it would list again
+//   for ever.
 // - On `cycle`, a listing whose page leads back to a checkpoint it
 //   already reached, `abandonListing()` and alert: it would never end.
 // - Bound a listing's retries; past the bound, `abandonListing()` and
@@ -281,6 +283,17 @@ const noState = {
   committed: null,
   restart: "none",
 } as const;
+
+/** What `restart()` answers from where the sync stands. */
+const restartAnswers = {
+  none: "first",
+  restarted: "again",
+  failed: "stillFailed",
+} as const;
+
+/** Where a sync stands on a `restart` (`SyncIndex.restart`). */
+export type RestartAnswer =
+  (typeof restartAnswers)[keyof typeof restartAnswers];
 
 /** The index's one row, or how an index nothing was staged in starts. */
 const stateOf = (tx: Tx): typeof state.$inferSelect =>
@@ -684,22 +697,35 @@ export class SyncIndex extends DurableObject<Env> {
    * `first` when it hadn't restarted; `again` when it had, so nothing
    * read on from the restart's listing, and the caller fails the source;
    * `stillFailed` on every restart after that, until a page of changes
-   * commits, which clears the mark.
+   * commits, which clears the mark. It moves no mark: the caller does,
+   * once it counted the failure (`markRestart`).
    */
-  async restart(): Promise<"first" | "again" | "stillFailed"> {
+  async restart(): Promise<RestartAnswer> {
     const db = await this.#open();
     return db.transaction((tx) => {
       const { restart } = stateOf(tx);
       giveUpListing(tx);
-      if (restart === "failed") {
-        return "stillFailed";
+      return restartAnswers[restart];
+    });
+  }
+
+  /**
+   * Moves the restart mark on from `from`, as `restart()` answered from
+   * it, once the caller counted that restart: only if it is still `from`.
+   * Whether it moved.
+   */
+  async markRestart(from: "none" | "restarted"): Promise<boolean> {
+    const db = await this.#open();
+    return db.transaction((tx) => {
+      if (stateOf(tx).restart !== from) {
+        return false;
       }
-      const next = restart === "none" ? "restarted" : "failed";
+      const next = from === "none" ? "restarted" : "failed";
       tx.insert(state)
         .values({ id: 1, ...noState, restart: next })
         .onConflictDoUpdate({ target: state.id, set: { restart: next } })
         .run();
-      return restart === "none" ? "first" : "again";
+      return true;
     });
   }
 

@@ -623,13 +623,13 @@ const syncPageSchema = z
  * What the reader does beyond applying a page is `isWhole`'s to say.
  * A failed poll whose error's `data.code` is `restart` says its
  * checkpoint can't be gone on from: the next poll is a listing from null.
- * The reader counts the restarts and backs off between them; a second
- * `restart` before a page of changes was read since the first fails the
- * source, as the checkpoint a listing ends with may expire before it is
- * read, and the reader then starts over only hourly until changes are
- * read; and a listing whose page leads back to a checkpoint it already
- * reached fails the source too, as the server can't tell (connect's
- * sync-index.ts refuses such a page).
+ * The reader counts the restarts and backs off between them. A listing
+ * whose page leads back to a checkpoint it already reached fails the
+ * source, as the server can't tell (connect's sync-index.ts refuses such
+ * a page). So does a second `restart` before a page of changes was read
+ * since the first, as the checkpoint a listing ends with may expire
+ * before it is read; the reader then starts over only hourly until
+ * changes are read.
  */
 export const syncPollResultSchemaOf = ({
   mode,

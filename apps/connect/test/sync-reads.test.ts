@@ -930,6 +930,101 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("fails the source once when a sync that restarted again loses its lease before counting it, and another restarts after it", async () => {
+    const { listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    expireChanges();
+    later();
+    await sync([listener]);
+    later();
+    // The listing ends at the time it began, which Pipedrive expired.
+    await sync([listener]);
+    later();
+    const answered = gate();
+    const held = gate();
+    // The first sync's read, held once the index answered its restart.
+    const slow = steeredIndexes({
+      restart: async (own, args) => {
+        const answer = await own(...args);
+        answered.open();
+        await held.passed;
+        return answer;
+      },
+    });
+    const first = sync([listener], slow);
+    await answered.passed;
+    later(leaseOutrun);
+    await sync([listener]);
+    held.open();
+    await first;
+    for (let hour = 0; hour < 12; hour += 1) {
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- the listing again
+      await sync([listener]);
+      later();
+      // oxlint-disable-next-line no-await-in-loop -- and the restart again
+      await sync([listener]);
+    }
+    const failedEvents = await audited();
+    expect(
+      failedEvents.filter(([action]) => action === "connection.events.failed")
+    ).toStrictEqual([["connection.events.failed", { type, failures: 10 }]]);
+  });
+
+  it("lists from the start once, failing nothing, when a healthy sync's first restart loses its lease before counting it", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    expireChanges();
+    later();
+    const answered = gate();
+    const held = gate();
+    const slow = steeredIndexes({
+      restart: async (own, args) => {
+        const answer = await own(...args);
+        answered.open();
+        await held.passed;
+        return answer;
+      },
+    });
+    const first = sync([listener], slow);
+    await answered.passed;
+    later(leaseOutrun);
+    // The second reads the same changes, and restarts.
+    await sync([listener]);
+    held.open();
+    await first;
+    const restarted = await theSource(id);
+    const asked = dealRequests().length;
+    put(2, { status: "won" });
+    later();
+    // The listing, ending at a time Pipedrive still answers.
+    await sync([listener]);
+    await delivered();
+    later();
+    await sync([listener]);
+    const after = await theSource(id);
+    const failedEvents = await audited();
+    expect({
+      restarted: [restarted.failures, restarted.lost_at !== null],
+      listings: dealRequests()
+        .slice(asked)
+        .filter((path) => path.includes("sort_by=id")).length,
+      after: [after.failures, after.lost_at],
+      failedEvents: failedEvents.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      restarted: [1, true],
+      listings: 1,
+      after: [0, null],
+      failedEvents: [],
+    });
+  });
+
   it("lists from the start again, failing nothing, on a restart after changes were read since the last one", async () => {
     const { listener, id } = await connected();
     putEach(1, 3);
