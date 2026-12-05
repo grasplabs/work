@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { App, AppOverview } from "@grasp-os/shared/apps";
+import type { App, AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
@@ -25,14 +25,14 @@ import { AppsOverview } from "./apps-overview.tsx";
 // opens the App, the newest first, with where it stands; its window runs
 // no App; its menu opens
 // it, leads to its settings and lets its builders archive and restore it;
-// the Apps in three tabs, the person's own, shared with them by name and
-// the company's; a search over their names; Build new app for who builds.
+// the Apps in three tabs by how core says the person reaches each, their
+// own, shared with them by name and the company's; a search over their names; Build new app for who builds.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-/** An App made at `createdAt`, live with pages or not yet, archived or not, with a picture or none. */
+/** An App made at `createdAt`, live with pages or not yet, archived or not, with a picture or none, reached as `reach`. */
 const overview = (
   name: string,
   createdAt: string,
@@ -42,11 +42,13 @@ const overview = (
     role = "builder",
     owner = "user-1",
     picture = null,
+    reach = "mine",
   }: {
     archived?: boolean;
     role?: "user" | "builder";
     owner?: string;
     picture?: string | null;
+    reach?: AppReach;
   } = {}
 ): AppOverview => ({
   app: {
@@ -70,6 +72,7 @@ const overview = (
     pages,
   },
   picture,
+  reach,
 });
 
 const viewerOf = (
@@ -94,12 +97,11 @@ const settled = async (): Promise<void> => {
 
 /**
  * The Apps page for someone with `role`, listing `listed` as core keeps
- * them, those of `shared` shared with them by name; what core was asked.
+ * them; what core was asked.
  */
 const shown = async (
   listed: AppOverview[],
-  role: Identity["role"] = "builder",
-  shared: readonly string[] = []
+  role: Identity["role"] = "builder"
 ): Promise<string[]> => {
   const calls: string[] = [];
   let apps = listed;
@@ -138,7 +140,7 @@ const shown = async (
       select: ({ matches }) => matches.at(0)?.loaderData,
     });
     return isListed(loaded) ? (
-      <AppsOverview listed={loaded} shared={shared} viewer={viewerOf(role)} />
+      <AppsOverview listed={loaded} viewer={viewerOf(role)} />
     ) : null;
   };
   rootRoute.update({ component: Page });
@@ -471,12 +473,14 @@ describe(AppsOverview, () => {
     const shared = overview("Expenses", "2026-10-01T08:00:00.000Z", true, {
       owner: "user-2",
       role: "user",
+      reach: "shared",
     });
     const company = overview("Desk", "2026-10-02T08:00:00.000Z", true, {
       owner: "user-3",
       role: "user",
+      reach: "company",
     });
-    await shown([shared, company], "builder", [shared.app.id]);
+    await shown([shared, company], "builder");
     const opened = { tabs: tabs(), cards: cards().map(({ name }) => name) };
     await showTab("Company apps");
     const companyCards = cards().map(({ name }) => name);

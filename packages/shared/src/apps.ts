@@ -272,10 +272,18 @@ export interface AppContents {
   pages: boolean;
 }
 
+/**
+ * How the reader reaches an App: their own (they made it or answer for
+ * it), shared with them by name, or the company's (shared with a team or
+ * project of theirs, or open to them as an admin, who manages every App).
+ */
+export type AppReach = "mine" | "shared" | "company";
+
 /** An App as `AppsApi.list` gives it, with its current version's contents. */
 export interface AppOverview {
   app: ViewedApp;
   contents: AppContents;
+  reach: AppReach;
   /**
    * Where its current version's picture is read (`appPicturePath`); null
    * while that version has none, whatever an older one has.
@@ -641,8 +649,9 @@ export interface AppsApi {
   /** The pages and workflows of the App's current version. */
   contents: (app: string) => Promise<AppContents>;
   /**
-   * The Apps `list` gives, each with what `contents` says of it, in one
-   * read: the Apps page's tiles, each App's pages its pages.
+   * The Apps `list` gives, each with what `contents` says of it and how
+   * the person reaches it, in one read: the Apps page's tiles in their
+   * tabs, each App's pages its pages.
    */
   overview: () => Promise<AppOverview[]>;
   /**

@@ -603,6 +603,50 @@ export const Route = createFileRoute("/later")({ component: Page });
     ]);
   });
 
+  it("list each App by how the person reaches it: their own, shared with them by name, or the company's", async () => {
+    const admin = await personApi("admin");
+    const [owner, named, answers, inTeam] = await Promise.all([
+      personApi("builder"),
+      personApi("user"),
+      personApi("user"),
+      personApi("user"),
+    ]);
+    const team = await newTeam(admin, [inTeam]);
+    const app = await newApp(owner);
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: named.userId,
+      role: "user",
+    });
+    await owner.api.apps.members.add(app, {
+      type: "person",
+      id: answers.userId,
+      role: "user",
+    });
+    await owner.api.apps.members.add(app, {
+      type: "team",
+      id: team,
+      role: "user",
+    });
+    await owner.api.apps.update(app, { responsible: answers.userId });
+    const reach = async ({ api }: Person) => {
+      const listed = await api.apps.overview();
+      return listed.find(({ app: each }) => each.id === app)?.reach;
+    };
+
+    await expect(
+      Promise.all([owner, answers, named, inTeam, admin].map(reach))
+    ).resolves.toStrictEqual([
+      "mine",
+      // Shared with them by name too, but they answer for it.
+      "mine",
+      "shared",
+      // Through a team of theirs, or every App as an admin.
+      "company",
+      "company",
+    ]);
+  });
+
   it("never let someone build whose role in the organization doesn't", async () => {
     const admin = await personApi("admin");
     const owner = await personApi("builder");

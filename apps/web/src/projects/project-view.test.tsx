@@ -1010,6 +1010,7 @@ describe("A project's page", () => {
       },
       contents: { version: 1, pages: true },
       picture: null,
+      reach: "company",
     };
     await shown(
       session,
