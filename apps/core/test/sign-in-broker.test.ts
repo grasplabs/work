@@ -1,0 +1,322 @@
+import { clientDomain } from "@grasp-os/shared/names";
+import {
+  brokerAuthorizationEndpoint,
+  brokerIssuer,
+  brokerRedirectUri,
+} from "@grasp-os/shared/sign-in-broker";
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+
+import { createIdp } from "./fake-idp.ts";
+import type { Claims } from "./fake-idp.ts";
+import {
+  hostedEnv,
+  hostedOrigin,
+  mockBroker,
+  relayOrigin,
+} from "./sign-in-broker.ts";
+import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
+import {
+  entraPerson,
+  finishSignIn,
+  googlePerson,
+  routed,
+  sessionCookieName,
+  signedIn,
+  signIn,
+  staffPerson,
+  startSignIn,
+  whoami,
+  withSignIn,
+} from "./sign-in.ts";
+
+// How sign-in can fail, by where it goes. A Grasp-hosted organization
+// signs in through the router's sign-in broker, which alone holds Grasp's
+// Google and Entra apps; an on-prem install straight at its own.
+// - The attack the broker exists for: a breached organization catches a
+//   sign-in code and hands it to another, which redeems it. A code the
+//   broker issued for one organization signs nobody in at another.
+// - A rotation of the organization's router secret, which reaches core
+//   before the router's map: sign-in goes on throughout.
+// - People who signed in before organizations moved to the broker: still
+//   the same accounts.
+// - An on-prem install calling a Grasp host: it never does.
+
+const idp = createIdp();
+const { routerSecrets, outbound, throughBroker } = mockBroker(idp);
+
+const acme = hostedEnv("acme");
+const acmeAt = { coreEnv: acme, origin: hostedOrigin("acme") };
+
+/** The session cookie a response sets, as a `Cookie` pair, if any. */
+const sessionOf = (response: Response): string | undefined =>
+  response.headers
+    .getSetCookie()
+    .find((cookie) => cookie.startsWith(`${sessionCookieName}=`))
+    ?.split(";")[0];
+
+/** The error a refused sign-in sends the browser back to the start page with. */
+const errorOf = (response: Response): string | null =>
+  new URL(
+    response.headers.get("location") ?? "",
+    clientOrigin
+  ).searchParams.get("error");
+
+/**
+ * Signs `claims` in at a Grasp-hosted organization through `providerId`,
+ * end to end: core, the broker, the IdP, the broker, core.
+ */
+const signInThroughBroker = async (
+  providerId: string,
+  claims: Claims,
+  at: { coreEnv: Env; origin: string } = acmeAt
+) => {
+  const started = await startSignIn(providerId, at);
+  const callback = await throughBroker(started.authorizationUrl, claims);
+  const response = await finishSignIn(callback, {
+    cookie: started.cookie,
+    coreEnv: at.coreEnv,
+  });
+  return { started, callback, response, session: sessionOf(response) };
+};
+
+describe("a Grasp-hosted organization, through the sign-in broker", () => {
+  beforeEach(() => {
+    // The router's map: acme at its generation, and the next one's secret
+    // that a rotation would give its core first.
+    routerSecrets.set("acme", [env.ROUTER_SECRET, `${env.ROUTER_SECRET}-next`]);
+  });
+
+  it.each([
+    ["while its deployer still gives it Grasp's sign-in secrets", acme],
+    [
+      "once it no longer does",
+      hostedEnv("acme", {
+        GOOGLE_CLIENT_SECRET: undefined,
+        ENTRA_CLIENT_SECRET: undefined,
+      }),
+    ],
+  ])(
+    "signs someone in with Google %s: the browser goes to the broker as this organization's own client, never to Google from core",
+    async (_case, coreEnv) => {
+      const person = googlePerson();
+      const { started, callback, session } = await signInThroughBroker(
+        "google",
+        person,
+        { coreEnv, origin: hostedOrigin("acme") }
+      );
+      const asked = started.authorizationUrl;
+
+      expect({
+        at: `${asked.origin}${asked.pathname}`,
+        client: asked.searchParams.get("client_id"),
+        back: asked.searchParams.get("redirect_uri"),
+        returnedTo: `${callback.origin}${callback.pathname}`,
+      }).toStrictEqual({
+        at: brokerAuthorizationEndpoint(
+          brokerIssuer(relayOrigin, { kind: "google" })
+        ),
+        client: "acme",
+        back: brokerRedirectUri(hostedOrigin("acme"), "google"),
+        returnedTo: brokerRedirectUri(hostedOrigin("acme"), "google"),
+      });
+      await expect(whoami(session)).resolves.toMatchObject({
+        email: person.email,
+        staff: false,
+      });
+    }
+  );
+
+  it("signs someone in from the client's Entra tenant, the tenant checked through the broker", async () => {
+    const person = entraPerson(acmeTenant);
+    const { started, session } = await signInThroughBroker("microsoft", person);
+
+    expect(started.authorizationUrl.pathname).toBe(
+      new URL(
+        brokerAuthorizationEndpoint(
+          brokerIssuer(relayOrigin, {
+            kind: "microsoft",
+            tenantId: acmeTenant,
+          })
+        )
+      ).pathname
+    );
+    await expect(whoami(session)).resolves.toMatchObject({
+      email: person.email,
+      role: "user",
+    });
+  });
+
+  it("lets Grasp's staff in through the broker's Google, and keeps out Google accounts of another Workspace", async () => {
+    const staff = await signInThroughBroker("grasp-staff", staffPerson());
+    const outsider = await signInThroughBroker(
+      "google",
+      googlePerson({ hd: "globex.test", email: "eve@acme.test" })
+    );
+
+    await expect(whoami(staff.session)).resolves.toMatchObject({
+      staff: true,
+    });
+    expect({
+      session: outsider.session,
+      error: errorOf(outsider.response),
+    }).toStrictEqual({ session: undefined, error: "tenant_mismatch" });
+  });
+
+  it("signs nobody in at another organization with a code the broker issued for this one, its PKCE challenge copied in", async () => {
+    // A breached acme starts a flow at the broker as itself, with the
+    // challenge of a staff sign-in the attacker began at globex, lures a
+    // staff member through it, and catches the code at its own callback.
+    const globexSecret = "globex-router-secret";
+    routerSecrets.set("globex", [globexSecret]);
+    const globex = {
+      coreEnv: hostedEnv("globex", { ROUTER_SECRET: globexSecret }),
+      origin: hostedOrigin("globex"),
+    };
+    const target = await startSignIn("grasp-staff", globex);
+    const lure = new URL(target.authorizationUrl);
+    lure.searchParams.set("client_id", "acme");
+    lure.searchParams.set(
+      "redirect_uri",
+      brokerRedirectUri(hostedOrigin("acme"), "grasp-staff")
+    );
+    lure.searchParams.set("state", "acme-own-state");
+    const caught = await throughBroker(lure, staffPerson());
+    const injected = new URL(
+      brokerRedirectUri(hostedOrigin("globex"), "grasp-staff")
+    );
+    injected.searchParams.set("code", caught.searchParams.get("code") ?? "");
+    injected.searchParams.set(
+      "state",
+      target.authorizationUrl.searchParams.get("state") ?? ""
+    );
+    const response = await finishSignIn(injected, {
+      cookie: target.cookie,
+      coreEnv: globex.coreEnv,
+    });
+
+    expect({
+      caughtAt: caught.origin,
+      session: sessionOf(response),
+      error: errorOf(response),
+    }).toStrictEqual({
+      caughtAt: hostedOrigin("acme"),
+      session: undefined,
+      error: "invalid_provider",
+    });
+  });
+
+  it("goes on signing in while its router secret rotates, and refuses a core the rotation left behind", async () => {
+    const rotated = "acme-router-secret-2";
+    const rotatedCore = {
+      coreEnv: hostedEnv("acme", {
+        ROUTER_SECRET: rotated,
+        ROUTER_SECRET_PREVIOUS: env.ROUTER_SECRET,
+      }),
+      origin: hostedOrigin("acme"),
+    };
+    // Core has the new secret; the router's map is still at the old one.
+    routerSecrets.set("acme", [env.ROUTER_SECRET, rotated]);
+    const beforeMap = await signInThroughBroker(
+      "google",
+      googlePerson(),
+      rotatedCore
+    );
+    // The map has taken the new generation.
+    routerSecrets.set("acme", [rotated, "acme-router-secret-3"]);
+    const afterMap = await signInThroughBroker(
+      "google",
+      googlePerson(),
+      rotatedCore
+    );
+    const leftBehind = await signInThroughBroker("google", googlePerson());
+
+    expect({
+      beforeMap: beforeMap.session === undefined,
+      afterMap: afterMap.session === undefined,
+      leftBehind: errorOf(leftBehind.response),
+    }).toStrictEqual({
+      beforeMap: false,
+      afterMap: false,
+      leftBehind: "invalid_provider",
+    });
+  });
+
+  it("signs in someone who signed in before it moved to the broker as the same person", async () => {
+    // Before, its core signed in straight at Google with Grasp's app.
+    const before = {
+      coreEnv: withSignIn({ origin: hostedOrigin("acme") }),
+      origin: hostedOrigin("acme"),
+    };
+    const person = googlePerson();
+    const earlier = await whoami(await signedIn(idp, "google", person, before));
+    const { session } = await signInThroughBroker("google", person);
+
+    await expect(whoami(session)).resolves.toMatchObject({
+      userId: earlier.userId,
+      email: person.email,
+    });
+  });
+
+  it.each([
+    [
+      "another stage's relay",
+      hostedOrigin("acme"),
+      "https://auth.staging.joingrasp.app",
+    ],
+    ["a relay with a path", hostedOrigin("acme"), `${relayOrigin}/x`],
+    [
+      "a host that isn't a relay",
+      hostedOrigin("acme"),
+      "https://auth.grasp.test",
+    ],
+    ["an origin the relay doesn't serve", clientOrigin, relayOrigin],
+    [
+      "an origin on a port the relay doesn't return to",
+      `${hostedOrigin("acme")}:8443`,
+      relayOrigin,
+    ],
+  ])("starts no sign-in with %s", async (_case, origin, callbackOrigin) => {
+    const response = await routed(
+      "/api/auth/sign-in/sso",
+      {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ providerId: "microsoft", callbackURL: "/" }),
+      },
+      withSignIn({ origin, callbackOrigin })
+    );
+
+    expect(response.status).toBe(404);
+  });
+});
+
+/** Whether `url` is one of Grasp's own hosts, in either stage. */
+const isGraspHost = ({ hostname }: URL): boolean =>
+  [clientDomain("production"), clientDomain("staging")].some(
+    (domain) => hostname === domain || hostname.endsWith(`.${domain}`)
+  );
+
+describe("an on-prem install, straight at its own IdP", () => {
+  it.each([
+    ["Entra", "microsoft", () => entraPerson(acmeTenant)],
+    ["Google", "google", () => googlePerson()],
+  ])(
+    "signs someone in with %s with its own app, and calls no Grasp host",
+    async (_case, providerId, person) => {
+      const claims = person();
+      const { callback, session } = await signIn(idp, providerId, claims);
+
+      expect({
+        back: `${callback.origin}${callback.pathname}`,
+        graspHosts: outbound.filter(isGraspHost).map(({ href }) => href),
+      }).toStrictEqual({
+        back: `${clientOrigin}/api/auth/sso/callback/${providerId}`,
+        graspHosts: [],
+      });
+      await expect(whoami(session)).resolves.toMatchObject({
+        email: claims.email,
+      });
+    }
+  );
+});
