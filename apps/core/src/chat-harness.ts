@@ -188,7 +188,7 @@ export interface ChatHost {
   show: (now: Partial<TurnShown>) => void;
   /**
    * The turn's code step `step` now waits on its person's decision on the
-   * calls it held (held-steps.ts): told once a step, after what it said
+   * call it held (held-steps.ts): told once a step, after what it said
    * before it waits is kept.
    */
   parked: (step: string) => void;
@@ -1298,10 +1298,10 @@ const recordOf = (
 
 /** One chat's Harness, opened on its object's storage. */
 /**
- * What the chat's agent is told once its person decided the changes its
- * code step waits on (`ChatHarness.decide`): each one's answer, as data,
- * in the shape a step's result gives held calls (code-mode.ts
- * `describeRun`), redacted.
+ * What the chat's agent is told once its person decided the change its
+ * code step waits on (`ChatHarness.decide`): its answer, as data, in the
+ * shape a step's result gives held calls (code-mode.ts `describeRun`),
+ * redacted.
  */
 const decidedNote = (
   answers: Parameters<typeof describeRun>[2],

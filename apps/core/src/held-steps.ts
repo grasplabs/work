@@ -97,7 +97,7 @@ interface Decider {
  * What the call of a step comes to: an answer, or a wait again, with why
  * when its confirmation was refused.
  */
-export type Carried = { answer: HeldAnswer } | { refused: string | null };
+type Carried = { answer: HeldAnswer } | { refused: string | null };
 
 /** Why a call was refused, in core's words. */
 const reasonOf = (error: unknown): string =>
