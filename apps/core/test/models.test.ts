@@ -17,7 +17,7 @@ import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { runMinuteTasks } from "./maintenance.ts";
-import { fakeProviderFor } from "./model-provider.ts";
+import { countingEnv, fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { answersRecorded } from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -1871,41 +1871,6 @@ describe("model gateway for agents", () => {
     expect(firstMs).toBeLessThan(firstTokenBudgetMs);
   });
 });
-
-/**
- * `base` with what a request sends core's database and connect counted:
- * the statements reading the organization's settings, and each call to
- * connect, by its name.
- */
-const countingEnv = (base: Env) => {
-  const connectCalls: string[] = [];
-  const count = { settings: 0, connect: connectCalls };
-  const database = new Proxy(base.DB, {
-    get: (target, key): unknown => {
-      if (key === "prepare") {
-        return (query: string) => {
-          count.settings += query.includes("org_settings") ? 1 : 0;
-          return target.prepare(query);
-        };
-      }
-      const value: unknown = Reflect.get(target, key);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-  const connect = new Proxy(base.CONNECT, {
-    get: (target, key): unknown => {
-      const value: unknown = Reflect.get(target, key);
-      if (typeof value !== "function") {
-        return value;
-      }
-      return (...args: unknown[]): unknown => {
-        count.connect.push(String(key));
-        return Reflect.apply(value, target, args);
-      };
-    },
-  });
-  return { count, countedEnv: { ...base, DB: database, CONNECT: connect } };
-};
 
 describe("what a model request reads before it is sent", () => {
   beforeEach(makeWork);
