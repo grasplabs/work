@@ -207,31 +207,21 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
-      # The generators, at once: each writes only its own files (Worker
-      # types and generated modules, migrations, catalogs). drizzle-kit
-      # exits 0 when it can't load a schema, saying why on stderr alone; it
-      # writes nothing there when it works. So a generator that says
-      # anything there fails the job, or the snapshot check after it would
-      # pass on a schema nobody read.
+      # drizzle-kit exits 0 when it can't load a schema, saying why on
+      # stderr alone; it writes nothing there when it works. So a
+      # generator that says anything there fails the job, or the snapshot
+      # check after it would pass on a schema nobody read. Its stderr goes
+      # to the log as it comes, whether it then exits 0 or not.
       - run: |
-          vp run -r typegen > "$RUNNER_TEMP/typegen.log" 2>&1 &
-          typegen=$!
-          vp run -r db:generate > "$RUNNER_TEMP/db-generate.log" 2> "$RUNNER_TEMP/db-generate.err" &
-          db=$!
-          vp run -r i18n:extract > "$RUNNER_TEMP/i18n-extract.log" 2>&1 &
-          i18n=$!
-          failed=0
-          wait "$typegen" || { failed=1; echo "::error::typegen failed (below)."; }
-          wait "$db" || { failed=1; echo "::error::db:generate failed (below)."; }
-          wait "$i18n" || { failed=1; echo "::error::i18n:extract failed (below)."; }
-          cat "$RUNNER_TEMP/typegen.log" "$RUNNER_TEMP/db-generate.log"
-          cat "$RUNNER_TEMP/db-generate.err" >&2
-          cat "$RUNNER_TEMP/i18n-extract.log"
+          vp run -r typegen
+          vp run -r db:generate 2> >(tee "$RUNNER_TEMP/db-generate.err" >&2)
+          # The tee may still be writing: the check reads it whole.
+          wait $!
           if [ -s "$RUNNER_TEMP/db-generate.err" ]; then
             echo "::error::A generator wrote to stderr (above)."
-            failed=1
+            exit 1
           fi
-          exit "$failed"
+          vp run -r i18n:extract
       - run: git diff --exit-code && test -z "$(git status --porcelain)"
 
   # `vp test` in shards, a runner each: unsharded, one passing run reached
