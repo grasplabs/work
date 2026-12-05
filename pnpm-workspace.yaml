@@ -4,7 +4,7 @@ packages:
   - packages/connectors/*
 
 # Supply-chain defaults: new versions wait 3 days, exotic sub-dependencies are
-# blocked, and only the packages listed here may run install scripts (cache probe).
+# blocked, and only the packages listed here may run install scripts.
 minimumReleaseAge: 4320
 blockExoticSubdeps: true
 strictDepBuilds: true
