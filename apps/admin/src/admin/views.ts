@@ -119,7 +119,9 @@ export const unreadWhy = (
   admin: Extract<ClientAdmin, { state: "unreachable" }>
 ): string => {
   if (admin.error === "not_deployed") {
-    return "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
+    return admin.client.state.setup === "returning"
+      ? "Its Grasp is being taken back, so there is nothing of it to read yet."
+      : "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
   }
   if (admin.error === "staff_access_off") {
     return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";
