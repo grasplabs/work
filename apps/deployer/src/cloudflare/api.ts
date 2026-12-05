@@ -235,6 +235,12 @@ export interface ApiCall {
   carriesSecrets?: boolean;
 }
 
+/** What a GraphQL query answered: its data, and the datasets that failed beside it. */
+export interface GraphqlAnswer<T> {
+  data: T;
+  failed: ReadonlySet<string>;
+}
+
 /** A result, with the page of a list it is. */
 export interface Page<T> {
   result: T;
@@ -247,16 +253,18 @@ export interface CloudflareApi {
   /** The same, with the page it was: for lists. */
   page: <T>(call: ApiCall, schema: z.ZodType<T>) => Promise<Page<T>>;
   /**
-   * The data a GraphQL Analytics API `query` answers with `variables`,
-   * checked against `schema`. Any error throws, data alongside it too: a
-   * dataset it couldn't read (a span too long for it) comes back empty
-   * beside the rest, which would read as nothing counted.
+   * The data a GraphQL Analytics API account `query` answers with
+   * `variables`, checked against `schema`, and the datasets that failed
+   * beside it: each field under the account that an error's path names (a
+   * dataset it couldn't read, such as a span too long for it), whose data
+   * reads as nothing counted and must not be shown. An error that names
+   * no such field, or no data at all, throws.
    */
   graphql: <T>(
     query: string,
     variables: Record<string, unknown>,
     schema: z.ZodType<T>
-  ) => Promise<T>;
+  ) => Promise<GraphqlAnswer<T>>;
   /** What the client saw of the rate limit, every call made through it so far. */
   usage: () => ApiUsage;
 }
@@ -303,14 +311,27 @@ const envelopeSchema = z.object({
 });
 type Envelope = z.infer<typeof envelopeSchema>;
 
-/** A GraphQL answer: its data, and its errors, if any. */
+/** A GraphQL answer: its data, and its errors, if any, each with where it is. */
 const graphqlSchema = z.object({
   data: z.unknown().nullish(),
   errors: z
-    .array(z.object({ message: z.string() }))
+    .array(
+      z.object({
+        message: z.string(),
+        path: z.array(z.union([z.string(), z.number()])).nullish(),
+      })
+    )
     .nullish()
     .transform((errors) => errors ?? []),
 });
+
+/** The field under the account an error's path names (`viewer.accounts[0].<field>`); undefined for none. */
+const failedField = (path: readonly (string | number)[] | null | undefined) =>
+  path?.[0] === "viewer" &&
+  path[1] === "accounts" &&
+  typeof path[3] === "string"
+    ? path[3]
+    : undefined;
 
 /** The envelope of a response, or null when it has none (an edge error page). */
 const envelopeOf = async (response: Response): Promise<Envelope | null> => {
@@ -475,7 +496,7 @@ export const cloudflareApi = ({
     schema: z.ZodType<T>,
     attempt = 0,
     waited = 0
-  ): Promise<T> => {
+  ): Promise<GraphqlAnswer<T>> => {
     // A query changes nothing, so it's safe to send again.
     const call: ApiCall = {
       method: "POST",
@@ -487,8 +508,9 @@ export const cloudflareApi = ({
     const status = response?.status ?? 0;
     if (response?.ok === true) {
       const answer = graphqlSchema.parse(await response.json());
+      const fields = answer.errors.map(({ path }) => failedField(path));
       if (
-        answer.errors.length > 0 ||
+        fields.includes(undefined) ||
         answer.data === null ||
         answer.data === undefined
       ) {
@@ -499,7 +521,10 @@ export const cloudflareApi = ({
           answer.errors.map(({ message }) => ({ code: 0, message }))
         );
       }
-      return schema.parse(answer.data);
+      return {
+        data: schema.parse(answer.data),
+        failed: new Set(fields.filter((field) => field !== undefined)),
+      };
     }
     const wait = retryable(call, status, attempt)
       ? waitBefore(attempt, waited)

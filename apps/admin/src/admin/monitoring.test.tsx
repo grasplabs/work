@@ -1,0 +1,241 @@
+// @vitest-environment happy-dom
+import type { MonitoringRead } from "@grasp-os/shared/deployer/monitoring";
+import { describe, expect, it } from "vite-plus/test";
+
+import { emptyAdminSnapshot } from "../../../deployer/test/snapshots.ts";
+import {
+  answeredAdmin,
+  gridRow,
+  openAdmin,
+  sectionReads,
+} from "../../test/app.tsx";
+
+// An organization's Monitoring as the browser shows it, from what the
+// Worker answers (apps/deployer/test/monitoring.test.ts: what it reads of
+// Cloudflare).
+
+const acme = gridRow({ id: "acme", name: "Acme" });
+
+const hours = ["2026-12-05T10:00:00Z", "2026-12-05T11:00:00Z"];
+
+/** A week of Acme's, two hours with use in them, every dataset read: `more` sets what a test needs. */
+const readOf = (more: Partial<MonitoringRead> = {}): MonitoringRead => ({
+  period: "week",
+  since: "2026-11-28T12:01:00.000Z",
+  until: "2026-12-05T11:59:59.000Z",
+  bucket: "hour",
+  buckets: hours,
+  scripts: 2,
+  databaseCount: 1,
+  workers: {
+    state: "read",
+    value: [
+      {
+        at: hours[0] ?? "",
+        worker: "core",
+        status: "success",
+        requests: 150_000,
+        errors: 0,
+        subrequests: 300_000,
+        cpuMs: 1_000_000,
+      },
+      {
+        at: hours[1] ?? "",
+        worker: "core",
+        status: "scriptThrewException",
+        requests: 600,
+        errors: 600,
+        subrequests: 0,
+        cpuMs: 6000,
+      },
+      {
+        at: hours[1] ?? "",
+        worker: "connect",
+        status: "success",
+        requests: 30_000,
+        errors: 0,
+        subrequests: 60_000,
+        cpuMs: 120_000,
+      },
+    ],
+  },
+  speed: {
+    state: "read",
+    value: hours.flatMap((at) => [
+      {
+        at,
+        worker: "core" as const,
+        cpuP50: 7,
+        cpuP99: 200,
+        wallP50: 60,
+        wallP99: 1900,
+      },
+      {
+        at,
+        worker: "connect" as const,
+        cpuP50: 7,
+        cpuP99: 200,
+        wallP50: 400,
+        wallP99: 11_700,
+      },
+    ]),
+  },
+  workerSpeed: {
+    state: "read",
+    value: [
+      { worker: "core", cpuP50: 7, cpuP99: 200, wallP50: 64, wallP99: 1900 },
+      {
+        worker: "connect",
+        cpuP50: 7,
+        cpuP99: 200,
+        wallP50: 400,
+        wallP99: 11_700,
+      },
+    ],
+  },
+  previous: {
+    state: "read",
+    value: { requests: 100_000, errors: 100, cpuMs: 0, coreWallP50: 60 },
+  },
+  objects: {
+    state: "read",
+    value: [
+      { at: hours[0] ?? "", kind: "ChatSession", requests: 400_000, errors: 0 },
+    ],
+  },
+  objectUse: {
+    state: "read",
+    value: [
+      {
+        at: hours[0] ?? "",
+        kind: "ChatSession",
+        gbSeconds: 20_000,
+        activeMs: 3_600_000,
+        rowsRead: 100_000_000,
+        rowsWritten: 2_000_000,
+      },
+    ],
+  },
+  objectStorage: {
+    state: "read",
+    value: [{ at: hours[1] ?? "", kind: "ChatSession", bytes: 1_400_000_000 }],
+  },
+  databases: { state: "unread" },
+  databaseSize: {
+    state: "read",
+    value: [
+      { at: hours[1] ?? "", database: "grasp-os-core", bytes: 252_000_000 },
+    ],
+  },
+  fileStorage: {
+    state: "read",
+    value: [
+      {
+        at: hours[1] ?? "",
+        store: "grasp-os-files",
+        bytes: 5_900_000_000,
+        objects: 5300,
+      },
+    ],
+  },
+  fileOperations: { state: "read", value: [] },
+  ...more,
+});
+
+/** Acme's Monitoring at `search`, the Worker answering `read`. */
+const openMonitoring = async (read: MonitoringRead | null, search = "") =>
+  await openAdmin(`/organizations/acme/monitoring${search}`, {
+    ...sectionReads,
+    fetchClientGrid: [acme],
+    fetchClientAdmin: answeredAdmin({
+      client: acme,
+      snapshot: emptyAdminSnapshot("Acme"),
+    }),
+    fetchMonitoring: read,
+  });
+
+/** The figure labelled `label`, as its words read: label, value, then its change. */
+const figureOf = (root: Element, label: string): string =>
+  [...root.querySelectorAll('[data-slot="stat"]')]
+    .map((stat) => stat.textContent ?? "")
+    .find((words) => words.startsWith(label)) ?? "";
+
+/** The part headed `title`, as its words read. */
+const partOf = (root: Element, title: string): string =>
+  [...root.querySelectorAll("main section")].find(
+    (part) => part.querySelector("h2")?.textContent === title
+  )?.textContent ?? "";
+
+describe("an organization's Monitoring", () => {
+  it("sums up its requests, failures, time to answer and estimate, each against the period before, short", async () => {
+    const { container, calls } = await openMonitoring(readOf());
+
+    expect({
+      asked: calls
+        .filter(({ fn }) => fn === "fetchMonitoring")
+        .map(({ data }) => data),
+      requests: figureOf(container, "Requests"),
+      failed: figureOf(container, "Failed"),
+      speed: figureOf(container, "Time to answer"),
+      cost: figureOf(container, "Estimated cost").startsWith("Estimated cost$"),
+    }).toStrictEqual({
+      asked: [{ clientId: "acme", period: "week" }],
+      requests: "Requests181Kup from 100K the 7 days before",
+      failed: "Failed0.3%up from 0.1% the 7 days before",
+      speed: "Time to answer64 msup from 60 ms the 7 days before",
+      cost: true,
+    });
+  });
+
+  it("says a part Cloudflare couldn't give can't be read, in its place, and leaves it out of the estimate, while every other part shows", async () => {
+    const { container } = await openMonitoring(readOf());
+
+    const databases = partOf(container, "Databases");
+    const cost = partOf(container, "What it costs");
+    expect({
+      unread: databases.includes(
+        "Cloudflare couldn’t give these figures now. Reload to try again."
+      ),
+      size: databases.includes("252 MB"),
+      // Never a zero for rows not read.
+      rows: databases.includes("Not read"),
+      partial: cost.includes(
+        "Not included, as Cloudflare couldn’t give it now: Databases: rows read; Databases: rows written."
+      ),
+      stores: partOf(container, "Chats, Brain and other stores").includes(
+        "1.4 GB"
+      ),
+      files: partOf(container, "Files").includes("5.9 GB"),
+    }).toStrictEqual({
+      unread: true,
+      size: true,
+      rows: true,
+      partial: true,
+      stores: true,
+      files: true,
+    });
+  });
+
+  it("reads the period its address names, and says plainly when nothing of it is deployed", async () => {
+    const month = await openMonitoring(
+      readOf({ period: "month", bucket: "day", buckets: ["2026-12-04"] }),
+      "?period=month"
+    );
+    const asked = month.calls
+      .filter(({ fn }) => fn === "fetchMonitoring")
+      .map(({ data }) => data);
+    const none = await openMonitoring(null);
+
+    expect({
+      asked,
+      none: none
+        .main()
+        .includes(
+          "Nothing of it is deployed yet, so there is nothing to measure."
+        ),
+    }).toStrictEqual({
+      asked: [{ clientId: "acme", period: "month" }],
+      none: true,
+    });
+  });
+});

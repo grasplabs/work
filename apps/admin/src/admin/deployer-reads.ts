@@ -62,16 +62,13 @@ export const fetchClientMail = createServerFn({ method: "GET" })
       })
   );
 
-/**
- * Every client's hosting use over the last days, or client `clientId`'s
- * alone: one read of Cloudflare's analytics either way.
- */
-export const fetchHostingUse = createServerFn({ method: "GET" })
-  .validator(readQuerySchemas.hostingUse)
+/** Client `clientId`'s resources on Cloudflare over a period, for its Monitoring page. */
+export const fetchMonitoring = createServerFn({ method: "GET" })
+  .validator(readQuerySchemas.monitoring)
   .handler(
     async ({ data, context }) =>
       await pipelineRead(env, context.accessToken, {
-        kind: "hostingUse",
+        kind: "monitoring",
         ...data,
       })
   );

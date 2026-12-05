@@ -139,13 +139,23 @@ const oneDecimal = new Intl.NumberFormat("en", {
   maximumFractionDigits: 1,
 });
 
-/** A count said short, such as tokens or requests: "17.2 million", "312 thousand", or the number itself. */
+const atMostOneDecimal = new Intl.NumberFormat("en", {
+  maximumFractionDigits: 1,
+});
+
+/** A count said short, such as tokens or requests: "1.2B", "17.2M", "312K", "2.4K", or the number itself. */
 export const shortCount = (count: number): string => {
+  if (count >= 1e9) {
+    return `${atMostOneDecimal.format(count / 1e9)}B`;
+  }
   if (count >= 1e6) {
-    return `${oneDecimal.format(count / 1e6)} million`;
+    return `${atMostOneDecimal.format(count / 1e6)}M`;
+  }
+  if (count >= 1e4) {
+    return `${whole(count / 1e3)}K`;
   }
   if (count >= 1e3) {
-    return `${whole(count / 1e3)} thousand`;
+    return `${atMostOneDecimal.format(count / 1e3)}K`;
   }
   return whole(count);
 };
@@ -179,6 +189,31 @@ export const formatList = (items: string[]): string =>
 /** One for one, many for the rest: `${count} ${plural(count, "thing", "things")}`. */
 export const plural = (count: number, one: string, other: string): string =>
   count === 1 ? one : other;
+
+/** A size, said short in decimal units, as Cloudflare bills them: "3.4 MB", "1.2 GB", "820 bytes". */
+export const byteSize = (bytes: number): string => {
+  const units = [
+    [1e12, "TB"],
+    [1e9, "GB"],
+    [1e6, "MB"],
+    [1e3, "KB"],
+  ] as const;
+  const unit = units.find(([size]) => bytes >= size);
+  return unit === undefined
+    ? `${whole(bytes)} ${plural(bytes, "byte", "bytes")}`
+    : `${atMostOneDecimal.format(bytes / unit[0])} ${unit[1]}`;
+};
+
+/** How long something took, from milliseconds: "0.4 ms", "35 ms", "1.2 s". */
+export const duration = (ms: number): string => {
+  if (ms === 0) {
+    return "0 ms";
+  }
+  if (ms >= 1000) {
+    return `${oneDecimal.format(ms / 1000)} s`;
+  }
+  return ms < 10 ? `${oneDecimal.format(ms)} ms` : `${whole(ms)} ms`;
+};
 
 /** The steps of an onboarding. */
 export const stageWords: Record<Stage, string> = {

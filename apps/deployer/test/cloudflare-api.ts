@@ -82,6 +82,7 @@ import {
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { answerAnalytics, emptyAnalytics } from "./cloudflare-analytics.ts";
 import {
   base,
   envelope,
@@ -92,7 +93,6 @@ import {
 } from "./cloudflare-api-kit.ts";
 import type {
   AccountState,
-  AnalyticsDataset,
   ApiCall,
   CoreState,
   CoreVia,
@@ -1085,10 +1085,6 @@ const failed = (failure: Exclude<Failure, "lost">): Response => {
     : refusal(failure, 10_000, "Internal error");
 };
 
-/** A GraphQL answer of errors alone, as the API answers a query it refuses. */
-const refused = (message: string): Response =>
-  Response.json({ data: null, errors: [{ message }] });
-
 /** Email Sending's domains in a zone. */
 
 const accountRoute = /^\/accounts\/(?<id>[^/]+)(?<rest>\/.*)?$/u;
@@ -1185,11 +1181,7 @@ export const fakeCloudflareApi = (token: string) => {
       completions: new Set(),
       spent: new Set(),
       scriptUploads: [],
-      analytics: {
-        scripts: new Map(),
-        databases: new Map(),
-        failing: new Set(),
-      },
+      analytics: emptyAnalytics(),
     };
     accounts.set(account.id, account);
     return account;
@@ -1289,105 +1281,16 @@ export const fakeCloudflareApi = (token: string) => {
     );
   };
 
-  /**
-   * The GraphQL Analytics API's answer to the deployer's hosting use query
-   * (src/clients/use.ts), read by its variables and by which datasets it
-   * names (its aliases): what the account it names counts, each a group as
-   * the API sums one. Workers by the namespace asked, and by the scripts
-   * asked where their filter names them; Durable Objects by the scripts
-   * asked; databases by the ids asked. Errors alone, with no data, for a
-   * caller the account doesn't have, a span longer than 30 days or without
-   * an end, or an empty list of ids (which the deployer never sends:
-   * what the API makes of one isn't known); a dataset a test fails comes
-   * back with no groups beside the others, with its error: data alongside
-   * errors, as the API answers a dataset it can't read.
-   */
-  const answerAnalytics = (call: ApiCall, caller: string | undefined) => {
+  /** The GraphQL Analytics API's answer to `call`, for the account it names if `caller` is its member. */
+  const analytics = (call: ApiCall, caller: string | undefined) => {
     const asked = z
-      .object({
-        query: z.string(),
-        variables: z.object({
-          account: z.string(),
-          namespace: z.string(),
-          scripts: z.array(z.string()).optional(),
-          databases: z.array(z.string()).optional(),
-          since: z.iso.datetime(),
-          until: z.iso.datetime().optional(),
-        }),
-      })
+      .object({ variables: z.object({ account: z.string() }) })
       .parse(call.body);
-    const { query, variables } = asked;
-    const account = accounts.get(variables.account);
-    if (account === undefined || !isMember(account, caller)) {
-      return refused("not authorized for that account");
-    }
-    if (
-      variables.until === undefined ||
-      Date.parse(variables.until) - Date.parse(variables.since) >
-        30 * 24 * 60 * 60 * 1000
-    ) {
-      return refused("query time range is too large");
-    }
-    if (variables.scripts?.length === 0 || variables.databases?.length === 0) {
-      return refused("an empty list of ids");
-    }
-    const names = (dataset: AnalyticsDataset) =>
-      new RegExp(`\\b${dataset}: `, "u").test(query);
-    const scriptsAsked = new Set(variables.scripts);
-    const workersByScript =
-      /workersInvocationsAdaptive\([^)]*scriptName_in/u.test(query);
-    const scripts = [...account.analytics.scripts.entries()];
-    const groups: Record<AnalyticsDataset, () => unknown[]> = {
-      workers: () =>
-        scripts
-          .filter(
-            ([scriptName, each]) =>
-              each.namespace === variables.namespace &&
-              (!workersByScript || scriptsAsked.has(scriptName))
-          )
-          .map(([scriptName, { requests, errors, cpuTimeUs }]) => ({
-            dimensions: { scriptName },
-            sum: { requests, errors, cpuTimeUs },
-          })),
-      objects: () =>
-        scripts
-          .filter(([scriptName]) => scriptsAsked.has(scriptName))
-          .map(([scriptName, { objectRequests }]) => ({
-            dimensions: { scriptName },
-            sum: { requests: objectRequests },
-          })),
-      databases: () =>
-        (variables.databases ?? []).flatMap((databaseId) => {
-          const sum = account.analytics.databases.get(databaseId);
-          return sum === undefined ? [] : [{ dimensions: { databaseId }, sum }];
-        }),
-    };
-    const datasets = (["workers", "objects", "databases"] as const).filter(
-      names
+    const account = accounts.get(asked.variables.account);
+    return answerAnalytics(
+      call.body,
+      account !== undefined && isMember(account, caller) ? account : undefined
     );
-    const failing = datasets.filter((dataset) =>
-      account.analytics.failing.has(dataset)
-    );
-    return Response.json({
-      data: {
-        viewer: {
-          accounts: [
-            Object.fromEntries(
-              datasets.map((dataset) => [
-                dataset,
-                failing.includes(dataset) ? [] : groups[dataset](),
-              ])
-            ),
-          ],
-        },
-      },
-      errors:
-        failing.length === 0
-          ? null
-          : failing.map((dataset) => ({
-              message: `query time range is too large for ${dataset}`,
-            })),
-    });
   };
 
   /** Answers `call` as the API would. */
@@ -1397,7 +1300,7 @@ export const fakeCloudflareApi = (token: string) => {
   ): Promise<Response> => {
     const caller = callers.get(request.headers.get("authorization") ?? "");
     if (call.path === "/graphql" && call.method === "POST") {
-      return answerAnalytics(call, caller);
+      return analytics(call, caller);
     }
     const unscoped = answerUnscoped(call, caller);
     if (unscoped !== undefined) {

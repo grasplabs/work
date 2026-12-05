@@ -37,11 +37,11 @@ import type { z } from "zod";
 import { actors } from "./actors.ts";
 import { alertChannelStates } from "./alerts/channels.ts";
 import { clientGrid, deployedLive } from "./clients/grid.ts";
+import { organizationMonitoring } from "./clients/monitoring.ts";
 import { readMailLimits } from "./clients/settings.ts";
 import { getClientSetup } from "./clients/setup.ts";
 import { clientTeamsPackage } from "./clients/teams-package.ts";
 import { organizationTrail } from "./clients/trail.ts";
-import { hostingUse } from "./clients/use.ts";
 import { adminDatabase } from "./db/act.ts";
 import { clients, clientWorkers } from "./db/schema.ts";
 import { deploySecrets } from "./deploy/context.ts";
@@ -82,7 +82,8 @@ const readers: {
   setup: async (env, { clientId }) =>
     await getClientSetup(env, clientId, new Date()),
   mail: async (env, { clientId }) => await readMailLimits(env, clientId),
-  hostingUse: async (env, { clientId }) => await hostingUse(env, clientId),
+  monitoring: async (env, { clientId, period }) =>
+    await organizationMonitoring(env, clientId, period),
   hosting: async (env, { clientId }) => await getClientHosting(env, clientId),
   provisioning: async (env, { clientId }) =>
     await provisioningProgress(env, clientId),
