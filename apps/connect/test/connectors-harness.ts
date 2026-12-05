@@ -228,6 +228,7 @@ export const egressProps = (
   connector: "sample",
   connectionId: "connection-1",
   callId: "call-1",
+  run: crypto.randomUUID(),
   hosts: [sampleHost],
   credentialHosts: [sampleHost],
   connectionHosts: {},
