@@ -4,15 +4,19 @@ import {
   eventPollResultSchema,
   eventsPollMethod,
   maxRetryAfterSeconds,
+  syncModeMetaKey,
+  syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
   EventManifest,
   EventPollResult,
+  SyncMode,
+  SyncPollResult,
 } from "@grasp-os/runtime/connector";
 import { isRecord } from "@grasp-os/shared/json";
 
-import { nativeConnector } from "./bundled-connectors.ts";
+import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { eventServer } from "./connectors.ts";
@@ -107,12 +111,11 @@ export interface DeclaredEvent {
 export const declaredTypeSeparator = "/";
 
 /**
- * The declared event `type` names, if this release's connector declares
- * it. A lookup by name is `Object.hasOwn`, so `constructor` names nothing.
- * A sync (`sync: true`) is no event a trigger listens for: its poll reads
- * records, which connect doesn't read yet (GRA-2451).
+ * The event or sync `type` names, as `sync` says, if this release's
+ * connector declares it. A lookup by name is `Object.hasOwn`, so
+ * `constructor` names nothing.
  */
-export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
+const declaredOf = (type: string, sync: boolean): DeclaredEvent | undefined => {
   const parts = type.split(declaredTypeSeparator);
   const [connectorName, name] = parts;
   if (parts.length !== 2 || connectorName === undefined || name === undefined) {
@@ -124,7 +127,7 @@ export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
   if (
     connector === undefined ||
     declared === undefined ||
-    declared.sync === true
+    (declared.sync === true) !== sync
   ) {
     return undefined;
   }
@@ -136,6 +139,30 @@ export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
     ? undefined
     : { connector, name, declared, action };
 };
+
+/**
+ * The declared event `type` names, if this release's connector declares
+ * it: none of its syncs (`declaredSyncOf`).
+ */
+export const declaredEventOf = (type: string): DeclaredEvent | undefined =>
+  declaredOf(type, false);
+
+/**
+ * The declared sync `type` names, if this release's connector declares
+ * it: polled where a listener names it (declared-syncs.ts), but offered as
+ * no trigger's event (`declaredTypesOf`) until a sync's page can reach a
+ * run (GRA-2311's step 6).
+ */
+export const declaredSyncOf = (type: string): DeclaredEvent | undefined =>
+  declaredOf(type, true);
+
+/** The type of every sync the release's connectors declare. */
+export const declaredSyncTypes = (): string[] =>
+  nativeConnectors().flatMap(({ manifest }) =>
+    Object.entries(manifest.events ?? {}).flatMap(([name, { sync }]) =>
+      sync === true ? [`${manifest.name}${declaredTypeSeparator}${name}`] : []
+    )
+  );
 
 /**
  * Whether `connection` reports the declared `event`: a native connection
@@ -172,7 +199,10 @@ export const pollTimeoutMs = 10_000;
 /**
  * Most bytes of a poll's answer connect reads: a valid one is at most 100
  * events of 16 KiB of data each and a 4 KiB cursor, under 2 MiB as JSON
- * however its text is escaped.
+ * however its text is escaped. A sync's page is at most 100 records of 16
+ * KiB as JSON (1,600 KiB), 100 IDs deleted or left out of at most 512
+ * characters (at most 3,075 bytes each, escaped), and its cursor: some
+ * 1.98 MB at most, under it too.
  */
 const maxAnswerBytes = 2 * 1024 * 1024;
 
@@ -201,9 +231,18 @@ const rateLimitWait = (data: unknown): number => {
  * limit (SEP-3415's ResourceExhausted) as a throttled read, which waits as
  * long as it asks, held to a minute to an hour, and counts, as a 429 of
  * connect's own types does; its refusal of the connection's access
- * (Forbidden) as a refused read, which counts; and anything else, an
- * error the isolate made up or no answer at all, as a failure that backs
- * off. Nothing the isolate says is logged but its code.
+ * (Forbidden) as a refused read, which counts; a sync's checkpoint it
+ * can't go on from (`restart`) as one the source has lost, which lists
+ * again from the start (declared-syncs.ts); a host that is unavailable
+ * and says for how long (`unavailable`, which a rate limit from a host the
+ * connection's credential doesn't go to is too) as a failure that waits as
+ * asked, held as a rate limit is; and anything else, an error the isolate
+ * made up or no answer at all, as a failure that backs off. Nothing here
+ * pauses a connection, but connect's egress pauses it for every caller
+ * when the host the credential goes to answers a 403 or 503 with a wait
+ * (pause.ts), whatever the isolate then says: the source waits that out
+ * as a pause (events.ts `waitedOutPause`) or as the failure says. Nothing
+ * the isolate says is logged but its code.
  */
 const pollFailure = (error: unknown): unknown => {
   if (!(error instanceof McpError) || error.refusal === undefined) {
@@ -221,9 +260,25 @@ const pollFailure = (error: unknown): unknown => {
       status: 403,
     });
   }
+  const named = isRecord(data) ? data.code : undefined;
+  if (named === "restart") {
+    return new SourceError("The sync can't read on from its checkpoint", {
+      resync: true,
+    });
+  }
+  if (
+    named === "unavailable" &&
+    isRecord(data) &&
+    typeof data.retryAfterSeconds === "number"
+  ) {
+    return new SourceError("The vendor is unavailable for a while", {
+      retryAfterMs: rateLimitWait(data) * 1000,
+      status: 503,
+    });
+  }
   // A service not switched on for Grasp: the connector's `service_off`.
   return new SourceError(`The poll failed (${code})`, {
-    serviceOff: isRecord(data) && data.code === "service_off",
+    serviceOff: named === "service_off",
   });
 };
 
@@ -278,6 +333,46 @@ const checkedAnswer = (
 };
 
 /**
+ * What `declared`'s isolate answers to a poll of `request`'s source on
+ * `connection`, from its cursor, held to the read action and the resource
+ * the source is held to, counted against the sync's budget; a failure as
+ * `pollFailure` says.
+ */
+const sendPoll = async (
+  env: Env,
+  declared: DeclaredEvent,
+  request: { cursor: string | null; resource: string },
+  connection: Connection,
+  budget: RequestBudget,
+  meta: Record<string, string> = {}
+): Promise<unknown> => {
+  for (let spent = 0; spent < requestsPerPoll; spent += 1) {
+    budget.spend();
+  }
+  const field = declared.action.resource;
+  const resource = field === null ? null : request.resource;
+  const server = await eventServer(
+    env,
+    connection,
+    declared.connector,
+    declared,
+    resource,
+    maxAnswerBytes,
+    pollTimeoutMs
+  );
+  try {
+    return await server.send(eventsPollMethod, {
+      name: declared.name,
+      arguments: field === null ? {} : { [field]: request.resource },
+      cursor: request.cursor,
+      ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }),
+    });
+  } catch (error) {
+    throw pollFailure(error);
+  }
+};
+
+/**
  * Polls `request`'s source of `event` on `connection`, in a fresh isolate
  * of its connector held to the event's read action, for the resource the
  * source is held to, counted against the sync's budget. Its answer,
@@ -289,30 +384,46 @@ export const pollDeclared = async (
   request: PollRequest,
   connection: Connection,
   budget: RequestBudget
-): Promise<PollAnswer> => {
-  for (let spent = 0; spent < requestsPerPoll; spent += 1) {
-    budget.spend();
-  }
-  const field = event.action.resource;
-  const resource = field === null ? null : request.resource;
-  const server = await eventServer(
-    env,
-    connection,
-    event.connector,
+): Promise<PollAnswer> =>
+  checkedAnswer(
     event,
-    resource,
-    maxAnswerBytes,
-    pollTimeoutMs
+    request,
+    await sendPoll(env, event, request, connection, budget)
   );
-  let answer: unknown;
+
+/** A sync's page, read in `mode` from `cursor`, of `resource` ("" for none). */
+export interface SyncPollRequest {
+  mode: SyncMode;
+  cursor: string | null;
+  resource: string;
+}
+
+/**
+ * Reads one page of `sync` on `connection`, as `request` says, in a fresh
+ * isolate of its connector, as an event's poll is; its answer checked as
+ * outside input (`syncPollResultSchemaOf`: its shape, its IDs and sizes,
+ * no deletions in a listing, more only from another checkpoint), or
+ * refused whole as a failed poll.
+ */
+export const pollDeclaredSync = async (
+  env: Env,
+  sync: DeclaredEvent,
+  request: SyncPollRequest,
+  connection: Connection,
+  budget: RequestBudget
+): Promise<SyncPollResult> => {
+  const answer = await sendPoll(env, sync, request, connection, budget, {
+    [syncModeMetaKey]: request.mode,
+  });
+  let page: SyncPollResult | undefined;
   try {
-    answer = await server.send(eventsPollMethod, {
-      name: event.name,
-      arguments: field === null ? {} : { [field]: request.resource },
-      cursor: request.cursor,
-    });
-  } catch (error) {
-    throw pollFailure(error);
+    page = syncPollResultSchemaOf(request).safeParse(answer).data;
+  } catch {
+    // Reading it may throw on one nested deep.
+    page = undefined;
   }
-  return checkedAnswer(event, request, answer);
+  if (page === undefined) {
+    throw notDeclared("isn't a page of the sync connect reads");
+  }
+  return page;
 };

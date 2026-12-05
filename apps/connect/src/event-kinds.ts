@@ -250,6 +250,13 @@ export class SourceError extends Error {
    * tried again hourly, primed or not (events.ts).
    */
   readonly serviceOff: boolean;
+  /**
+   * The source failed outright, not once more in a row: the audit log
+   * says it is failing at once, as after `failedLimit` failures
+   * (events.ts), unless it said so already. A sync's second `restart`
+   * before it read changes since its first (declared-syncs.ts).
+   */
+  readonly failsSource: boolean;
 
   constructor(
     message: string,
@@ -261,6 +268,7 @@ export class SourceError extends Error {
       throttled?: boolean;
       spent?: boolean;
       serviceOff?: boolean;
+      failsSource?: boolean;
     } = {}
   ) {
     super(message);
@@ -272,6 +280,7 @@ export class SourceError extends Error {
       options.throttled ?? (options.status === 429 || options.status === 503);
     this.spent = options.spent ?? false;
     this.serviceOff = options.serviceOff ?? false;
+    this.failsSource = options.failsSource ?? false;
   }
 }
 
