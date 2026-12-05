@@ -10,8 +10,8 @@
  * build makes it with every pull request.
  *
  * Usage: node build.ts [<dir>]: with a directory, the site is copied
- * there too; core's build passes `../web/dist/docs`, so the frontend's
- * static files carry it and core serves it at `/docs` (src/docs.ts).
+ * there too; core's build passes its `dist/web/docs`, which it adds to
+ * the frontend's static files, so core serves it at `/docs` (src/docs.ts).
  * Core's build is the one place the docs are built: they have no `build`
  * script, so `vp run -r build` builds them once.
  */

@@ -171,8 +171,15 @@ const buildWorker = async (
     path.relative(ROOT, configFile),
     parseJsonc(readFileSync(configFile, "utf-8"))
   );
-  // Each app's own build step.
-  await runBeside(app, "vp", ["run", "build"], dir);
+  // Each app's own build step. Core's builds the frontend beside its own
+  // steps, then adds its part to the frontend's output
+  // (apps/core/build-steps.ts).
+  await runBeside(
+    app,
+    "vp",
+    ["run", app === "core" ? "build:with-web" : "build"],
+    dir
+  );
   const outDir = path.join(bundleDir, app);
   if (app === "core") {
     // Split into modules, which Wrangler doesn't bundle (apps/core/bundle.ts).
@@ -228,10 +235,11 @@ assertReleaseDir(out);
 // Collecting reads every bundle into memory, so the dry-run output can go.
 // The Workers build at once, each on its own CPUs: one after another, with
 // the frontend, they took 80 to 100 s of the release job (November 2026).
-// Only core waits, for the frontend it serves: its build adds the compiled
-// page runtime to the frontend's output. Every build ends before the
-// bundles go and the first failure is thrown: none is left running, still
-// writing into them or printing, behind a failed one.
+// Core's build runs the frontend's beside its own steps, and adds the
+// compiled page runtime to the frontend's output once both have ended.
+// Every build ends before the bundles go and the first failure is thrown:
+// none is left running, still writing into them or printing, behind a
+// failed one.
 const buildWorkers = async (): Promise<WorkerBuild[]> => {
   // The same directory every build, not a fresh temporary one: Wrangler
   // writes a source map's `sourceRoot` as the directory it bundles into, so
@@ -245,17 +253,7 @@ const buildWorkers = async (): Promise<WorkerBuild[]> => {
   rmSync(bundleDir, { force: true, recursive: true });
   try {
     const builds = await Promise.allSettled(
-      RELEASED_APPS.map(async (app) => {
-        if (app === "core") {
-          await runBeside(FRONTEND, "vp", [
-            "run",
-            "--filter",
-            `@grasp-os/${FRONTEND}`,
-            "build",
-          ]);
-        }
-        return await buildWorker(app, bundleDir);
-      })
+      RELEASED_APPS.map(async (app) => await buildWorker(app, bundleDir))
     );
     const failed = builds.find((build) => build.status === "rejected");
     if (failed !== undefined) {
