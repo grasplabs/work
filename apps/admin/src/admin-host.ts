@@ -52,9 +52,6 @@ export const adminHostRedirect = (
   }
   return new Response(null, {
     status: 302,
-    headers: {
-      location: `https://${adminHost}${url.pathname}${url.search}`,
-      "cache-control": "no-store",
-    },
+    headers: { location: `https://${adminHost}${url.pathname}${url.search}` },
   });
 };

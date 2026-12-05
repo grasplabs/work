@@ -62,22 +62,3 @@ export const workedFor = (
   }
   return worked;
 };
-
-/**
- * A length of time in the parts it is said short in, as #2503 says it:
- * seconds to a tenth under ten seconds ("5.0s"), whole seconds under a
- * minute ("14s"), else minutes and the seconds over them ("2m 05s").
- */
-export const shortTime = (
-  ms: number
-): { minutes: number; seconds: number; tenths: boolean } => {
-  if (ms < 9950) {
-    return { minutes: 0, seconds: Math.round(ms / 100) / 10, tenths: true };
-  }
-  const whole = Math.round(ms / 1000);
-  return {
-    minutes: Math.floor(whole / 60),
-    seconds: whole % 60,
-    tenths: false,
-  };
-};

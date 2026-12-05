@@ -6,19 +6,20 @@
  *   links, so request URLs and secrets stay out of Workers Logs (threat
  *   model R17);
  * - turns off preview URLs, which would serve every uploaded version,
- *   older ones included, at an address of its own;
+ *   older ones included, at an address of its own, and its workers.dev
+ *   address;
  * - is wrangler.jsonc, never TOML;
  * - declares its routes under `routes` alone, never wrangler's singular
  *   `route`, which the admin's deploy wouldn't read;
  * - binds, in every env, each rate limit the top level binds, with the
  *   same limit: an env inherits none, so one left out is no limit there;
  * - for a platform Worker (the admin, the deployer, the router, the
- *   connect gateway), names every Cloudflare resource and every Worker it
+ *   gateway), names every Cloudflare resource and every Worker it
  *   binds, and declares the routes it answers on, as the shared names
- *   module (@grasp-os/shared/names) does, has no workers.dev address, and
- *   traces the share of requests its stage gets (`traceSampleRate` of
- *   the shared trace-sampling module), at the top level for production
- *   and in `env.staging` for staging;
+ *   module (@grasp-os/shared/names) does, and traces the share of
+ *   requests its stage gets (`traceSampleRate` of the shared
+ *   trace-sampling module), at the top level for production and in
+ *   `env.staging` for staging;
  * - across the platform's configs, binds the deployer from the admin's
  *   alone, and gives the deployer the admin's Access application, set, in
  *   each stage (`deployerErrors`);
@@ -39,6 +40,7 @@ import {
   storeSecretName,
   adminHost,
   clientDomain,
+  packageBuilderContainerName,
   packagesBucketName,
   platformMailSender,
   platformRoutes,
@@ -71,6 +73,13 @@ const observabilityErrors = (
 
 const previewUrlErrors = (where: string, previewUrls: unknown): string[] =>
   previewUrls === false ? [] : [`${where}: set preview_urls to false.`];
+
+/**
+ * No Worker here has a workers.dev address: each is reached at its own
+ * routes, through a binding, or through the clients' dispatch namespace.
+ */
+const workersDevErrors = (where: string, workersDev: unknown): string[] =>
+  workersDev === false ? [] : [`${where}: set workers_dev to false.`];
 
 /**
  * Wrangler's singular `route`, refused: one form only, `routes`, which
@@ -123,10 +132,11 @@ export const wranglerConfigErrors = (file: string, text: string): string[] => {
   const errors = [
     ...observabilityErrors(file, field(config, "observability")),
     ...previewUrlErrors(file, field(config, "preview_urls")),
+    ...workersDevErrors(file, field(config, "workers_dev")),
     ...routeErrors(file, config),
   ];
-  // An environment that sets its own observability or preview_urls replaces
-  // the top level's.
+  // An environment that sets its own observability, preview_urls or
+  // workers_dev replaces the top level's.
   const envs = field(config, "env") ?? {};
   for (const name of Object.keys(envs)) {
     const env = field(envs, name);
@@ -138,6 +148,10 @@ export const wranglerConfigErrors = (file: string, text: string): string[] => {
     const previewUrls = field(env, "preview_urls");
     if (previewUrls !== undefined) {
       errors.push(...previewUrlErrors(where, previewUrls));
+    }
+    const workersDev = field(env, "workers_dev");
+    if (workersDev !== undefined) {
+      errors.push(...workersDevErrors(where, workersDev));
     }
     errors.push(
       ...routeErrors(where, env),
@@ -161,7 +175,7 @@ const platformConfigs: Readonly<Record<string, PlatformWorker>> = {
   [adminConfig]: "admin",
   [deployerConfig]: "deployer",
   "apps/router/wrangler.jsonc": "router",
-  "apps/gateway/wrangler.jsonc": "connect-gateway",
+  "apps/gateway/wrangler.jsonc": "gateway",
 };
 
 /**
@@ -252,7 +266,7 @@ const stageNameErrors = (
   }
   // The package builder's tarballs in the stage's own bucket, in the EU.
   for (const bucket of list(field(config, "r2_buckets"))) {
-    if (worker === "connect-gateway") {
+    if (worker === "gateway") {
       expect(
         `the bucket of ${String(field(bucket, "binding"))}`,
         field(bucket, "bucket_name"),
@@ -262,6 +276,17 @@ const stageNameErrors = (
         `the jurisdiction of ${String(field(bucket, "binding"))}`,
         field(bucket, "jurisdiction"),
         "eu"
+      );
+    }
+  }
+  // The package builder's containers in the stage's own application,
+  // named after the builder rather than the Worker.
+  for (const container of list(field(config, "containers"))) {
+    if (worker === "gateway") {
+      expect(
+        `the container application of ${String(field(container, "class_name"))}`,
+        field(container, "name"),
+        packageBuilderContainerName(stage)
       );
     }
   }
@@ -362,11 +387,6 @@ export const platformNameErrors = (file: string, text: string): string[] => {
   const config = parseJsonc(text);
   const staging = field(field(config, "env"), "staging");
   return [
-    ...(field(config, "workers_dev") === false
-      ? []
-      : [
-          `${file}: set workers_dev to false: a platform Worker has no workers.dev address.`,
-        ]),
     ...stageNameErrors(file, worker, "production", config),
     ...(staging === undefined
       ? [`${file}: add env.staging, the staging platform's names.`]

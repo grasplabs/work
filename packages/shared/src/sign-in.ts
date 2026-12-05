@@ -18,12 +18,17 @@ const signInRefusals = [
 ] as const;
 export type SignInRefusal = (typeof signInRefusals)[number];
 
-/** The codes Better Auth itself sends for a sign-in that failed. */
+/**
+ * The codes Better Auth itself sends for a sign-in that failed, its admin
+ * plugin's refusal of someone banned (core's auth/bans.ts) among
+ * them.
+ */
 const betterAuthSignInErrors = [
   "account not linked",
   "state_mismatch",
   "state_not_found",
   "unable to create session",
+  "BANNED_USER",
 ] as const;
 
 /**

@@ -1461,12 +1461,14 @@ const Workspace = ({
   const navigate = useNavigate();
   const core = useCore();
   // Its current version's card picture, taken in the background while it
-  // has none (card-picture.ts).
-  useEffect(() => {
-    if (app.currentVersion !== null) {
-      takeCardPicture(core, app.id, app.currentVersion);
-    }
-  }, [core, app.id, app.currentVersion]);
+  // has none (card-picture.ts); dropped on leaving before it starts.
+  useEffect(
+    () =>
+      app.currentVersion === null
+        ? undefined
+        : takeCardPicture(core, app.id, app.currentVersion),
+    [core, app.id, app.currentVersion]
+  );
   useEffect(() => {
     if (handedOver === undefined) {
       return;

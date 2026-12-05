@@ -25,27 +25,45 @@ import { withAccess } from "./access.ts";
 import { adminHostRedirect } from "./admin-host.ts";
 import { adminMcp, adminMcpPath } from "./admin/mcp.ts";
 import { liveSocket, livePath } from "./live.ts";
+import { scriptNonce, withSecurityHeaders } from "./security-headers.ts";
 
 declare module "@tanstack/react-start" {
   interface Register {
-    server: { requestContext: { staff: Staff; accessToken: string } };
+    server: {
+      requestContext: {
+        staff: Staff;
+        accessToken: string;
+        /** The nonce of this answer's inline scripts (src/security-headers.ts). */
+        nonce: string;
+      };
+    };
   }
 }
 
-const withStaff = withAccess(async (request, staff, accessToken) => {
-  const { pathname } = new URL(request.url);
-  if (pathname === adminMcpPath) {
-    return await adminMcp(request, staff, accessToken, workerEnv);
-  }
-  if (pathname === livePath) {
-    return await liveSocket(request);
-  }
-  return await handler.fetch(request, { context: { staff, accessToken } });
-});
+/** The admin's handler for a staff member, its inline scripts run with `nonce`. */
+const withStaff = (nonce: string) =>
+  withAccess(async (request, staff, accessToken) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === adminMcpPath) {
+      return await adminMcp(request, staff, accessToken, workerEnv);
+    }
+    if (pathname === livePath) {
+      return await liveSocket(request);
+    }
+    return await handler.fetch(request, {
+      context: { staff, accessToken, nonce },
+    });
+  });
 
 export default {
   // Past the Access check, a page may move to the admin's own hostname
-  // (src/admin-host.ts), so nothing about it shows to anyone else.
-  fetch: async (request: Request, env: Env) =>
-    await withStaff(request, env, () => adminHostRedirect(request, env)),
+  // (src/admin-host.ts), so nothing about it shows to anyone else. Every
+  // answer, a refusal too, carries the admin's security headers.
+  fetch: async (request: Request, env: Env) => {
+    const nonce = scriptNonce();
+    const response = await withStaff(nonce)(request, env, () =>
+      adminHostRedirect(request, env)
+    );
+    return withSecurityHeaders(response, new URL(request.url), nonce);
+  },
 } satisfies ExportedHandler<Env>;

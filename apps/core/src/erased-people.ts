@@ -1,10 +1,11 @@
 import { toHex } from "@grasp-os/shared/encoding";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { erasedSubjects, personErasures } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { derivedHmacKey } from "./derived-keys.ts";
+import { hmacKeyFrom } from "./derived-keys.ts";
 
 // Who was erased (GRA-903, person-erasure.ts), by the email that was
 // theirs: their address is gone from `users`, so this is what keeps them
@@ -12,14 +13,19 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // it. Kept apart so sign-in reads it without the erasure itself.
 //
 // The hash is an HMAC under a key derived for this purpose alone from the
-// deployment's auth secret (derived-keys.ts): per deployment, from its
-// secrets, never in the repo, and no use for anything else. Each hash keeps
-// the version of the key it was made with (`emailKeyVersion`).
+// deployment's erasure key (`ERASURE_KEY`), which core holds for nothing
+// else: whoever holds the database alone can't tell whose address a hash
+// is, nor test a guess. Each hash keeps the version of the key it was made
+// with (`emailKeyVersion`); one of an older version matches nothing.
 //
-// Rotating the auth secret changes the key, so no hash made before it
-// matches any more: until a rotation re-keys them, which nothing does yet,
-// every person erased before it can sign in or be invited again under the
-// address that was theirs. A rotation must keep that in mind.
+// The erasure key never rotates: a hash of an address that is gone can't
+// be made again under a new key, so a key that changed would let everyone
+// erased before it in again. Hosted, the deployer derives it from its
+// client key at a generation no rotation raises
+// (apps/deployer/src/deploy/secrets.ts); on-prem, the install sets it once
+// and keeps it. A leak of it together with the database lets the holder
+// test guessed addresses and subjects against the hashes, and replacing it
+// would let every erased person in again: it is kept as the client key is.
 //
 // The hash keeps out an address, not a person: one the company gives to
 // someone else later stays out too, until an admin releases it
@@ -37,8 +43,29 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // to someone else (an Entra object id names one account for good), so no
 // admin releases one.
 
+/** The shortest erasure key core takes, in characters. */
+const erasureKeyMinLength = 32;
+
+/**
+ * The HMAC key for `purpose`, derived (HKDF) from the deployment's erasure
+ * key. Throws while core has none, or one too short to keep a guess out:
+ * nobody erased is let in for want of a key.
+ */
+const erasureHmacKey = async (
+  env: Pick<Env, "ERASURE_KEY">,
+  purpose: string
+): Promise<CryptoKey> => {
+  const secret: unknown = env.ERASURE_KEY;
+  if (typeof secret !== "string" || secret.length < erasureKeyMinLength) {
+    throw new TypeError(
+      `ERASURE_KEY must be at least ${erasureKeyMinLength} characters`
+    );
+  }
+  return await hmacKeyFrom(secret, purpose, ["sign"]);
+};
+
 /** The version of the key emails are hashed with now. */
-export const emailKeyVersion = 1;
+export const emailKeyVersion = 2;
 
 /** What the key is for, by its version: none other derives it. */
 const emailKeyPurpose = `person-erasure.email.v${emailKeyVersion}`;
@@ -56,10 +83,10 @@ export const normalizedEmail = (email: string): string =>
  * gone, never the email itself.
  */
 export const emailHashOf = async (
-  env: Pick<Env, "BETTER_AUTH_SECRET">,
+  env: Pick<Env, "ERASURE_KEY">,
   email: string
 ): Promise<string> => {
-  const key = await derivedHmacKey(env, emailKeyPurpose, ["sign"]);
+  const key = await erasureHmacKey(env, emailKeyPurpose);
   const signed = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -67,6 +94,16 @@ export const emailHashOf = async (
   );
   return toHex(new Uint8Array(signed));
 };
+
+/**
+ * Whether an erasure keeps its address out, as SQL: it has a hash, and
+ * under the key of version `emailKeyVersion`. One released has none, and
+ * one under an older key matches no address hashed now.
+ */
+export const addressKeptOutSql = (): SQL<boolean> =>
+  sql`(${personErasures.emailHash} IS NOT NULL AND ${personErasures.emailKeyVersion} = ${emailKeyVersion})`.mapWith(
+    Boolean
+  );
 
 /** That the person who had the address hashed `hash` was erased, as SQL. */
 export const erasedAddress = (hash: string) =>
@@ -77,7 +114,7 @@ export const erasedAddress = (hash: string) =>
 
 /** Whether the person who had `email` was erased, and it isn't released. */
 export const isErasedEmail = async (
-  env: Pick<Env, "DB" | "BETTER_AUTH_SECRET">,
+  env: Pick<Env, "DB" | "ERASURE_KEY">,
   email: string
 ): Promise<boolean> => {
   const hash = await emailHashOf(env, email);
@@ -95,7 +132,7 @@ export const isErasedEmail = async (
  * normalized. An empty address is nobody's.
  */
 export const erasedEmailsAmong = async (
-  env: Pick<Env, "DB" | "BETTER_AUTH_SECRET">,
+  env: Pick<Env, "DB" | "ERASURE_KEY">,
   emails: readonly string[]
 ): Promise<Set<string>> => {
   const hashes = new Map<string, string>();
@@ -126,7 +163,7 @@ export const erasedEmailsAmong = async (
 };
 
 /** The version of the key sign-in subjects are hashed with now. */
-export const subjectKeyVersion = 1;
+export const subjectKeyVersion = 2;
 
 /** What the subject key is for, by its version: none other derives it. */
 const subjectKeyPurpose = `person-erasure.subject.v${subjectKeyVersion}`;
@@ -170,10 +207,10 @@ export const subjectsOf = (
  * accounts are gone, never the subject itself.
  */
 export const subjectHashOf = async (
-  env: Pick<Env, "BETTER_AUTH_SECRET">,
+  env: Pick<Env, "ERASURE_KEY">,
   subject: string
 ): Promise<string> => {
-  const key = await derivedHmacKey(env, subjectKeyPurpose, ["sign"]);
+  const key = await erasureHmacKey(env, subjectKeyPurpose);
   const signed = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -184,7 +221,7 @@ export const subjectHashOf = async (
 
 /** Whether any of `subjects` named someone who was erased. */
 export const isErasedSubject = async (
-  env: Pick<Env, "DB" | "BETTER_AUTH_SECRET">,
+  env: Pick<Env, "DB" | "ERASURE_KEY">,
   subjects: readonly string[]
 ): Promise<boolean> => {
   if (subjects.length === 0) {

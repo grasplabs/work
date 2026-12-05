@@ -159,6 +159,13 @@ export interface EventSource {
   delivery: { token: string; secret: EventSourceSecret } | null;
   /** What it received lately: for admins; null for anyone else. */
   activity: EventSourceActivity | null;
+  /**
+   * The workflows its live webhook triggers start, each once, in the order
+   * its first trigger on each was made: for admins, who see every workflow
+   * and its triggers; null for anyone else, so nobody learns of a workflow
+   * they have no role in.
+   */
+  workflows: { id: string; name: string }[] | null;
 }
 
 /**
@@ -301,11 +308,6 @@ export interface EventSourcesApi {
    * kept.
    */
   refusals: (id: string) => Promise<EventSourceRefusals[]>;
-  /**
-   * The live webhook triggers on source `id`, each with its workflow, for
-   * an admin, who may see every workflow and its triggers.
-   */
-  triggers: (id: string) => Promise<EventSourceTrigger[]>;
   /**
    * Sends source `id` a test event (`eventSourceTestSchema`), for an
    * admin: listed as a delivery marked a test, and answered with the

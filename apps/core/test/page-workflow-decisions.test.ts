@@ -1281,7 +1281,7 @@ describe(
       const before = { listed: await listed(reviewer) };
       // The reviewer, removed from the organization: asked nothing more.
       const removed = await env.DB.prepare(
-        "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
       )
         .bind(reviewer.userId, Date.now())
         .run();

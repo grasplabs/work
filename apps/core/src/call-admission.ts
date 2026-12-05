@@ -40,12 +40,12 @@ import type { LeasedBuild, Standing } from "./page-delivery.ts";
 // resource request (`authorize`), the build's delivery before the answer
 // (`delivering`), and every check of a call that outlives its request (a
 // stream's relay, a keyed action's answer). The snapshot is the call's
-// alone, never kept past the request that read it. A page's call reads it
-// once its body has arrived (page-calls.ts), so between it and the call's
-// first gate lies only core's own work, of milliseconds, unless the
-// release had to be verified from storage, which can take seconds: then
-// that gate reads again (`rolesAdmitted`), as does one after a caller's
-// own check (an agent's permission).
+// alone, never kept past the call that read it. A page's call reads it
+// as it arrives (page-calls.ts), a streaming action's once its body has,
+// so between it and the call's first gate lies only core's own work, of
+// milliseconds, unless the release had to be verified from storage, which
+// can take seconds: then that gate reads again (`rolesAdmitted`), as does
+// one after a caller's own check (an agent's permission).
 
 /** A call of an App's functions as core admitted it, from one snapshot. */
 export interface AdmittedCall {
@@ -143,6 +143,28 @@ export const callerIn = (
   member: memberFrom(rows.userId, rows.membership, rows.teams),
   guest: rows.guest[0]?.guest === 1,
 });
+
+/**
+ * Who `by`, the person a connection's session says (rpc.ts), is now, as
+ * `rows` read them in the call's own batch: a member with the role and
+ * teams their membership has now, or a guest while they still are one.
+ * Undefined once they are neither, or a staff session's person no longer
+ * is staff, or a member's is: as `sessionPerson` decides it for a
+ * request's cookie (identity.ts), so a call over a connection sees a
+ * membership ended or changed as soon as a request would.
+ */
+export const callerNow = (
+  by: Identity,
+  rows: CallRows
+): Identity | undefined => {
+  const { member, guest } = callerIn(rows);
+  if (by.guest === true) {
+    return guest ? by : undefined;
+  }
+  return member !== undefined && member.staff === by.staff
+    ? { ...by, role: member.role, teams: member.teams }
+    : undefined;
+};
 
 /**
  * The call `rows` read, for `by`, decided as it always was: refused as

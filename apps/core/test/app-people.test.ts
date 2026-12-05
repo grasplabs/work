@@ -3,6 +3,7 @@ import type { FunctionResult } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -12,9 +13,9 @@ import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import {
   appMembers,
-  memberRemovals,
   teamMembers,
   teams,
+  users,
 } from "../src/db/core/schema.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import {
@@ -195,6 +196,14 @@ const member = async (
     createdAt: new Date(),
   });
   return { ...someone, name, email: email ?? someone.email, teams: [team] };
+};
+
+/** Bans `userId` as an admin's removal does, before its batch deletes their membership. */
+const removed = async (userId: string): Promise<void> => {
+  await drizzle(env.DB)
+    .update(users)
+    .set({ banned: true, banReason: "removed", bannedAt: new Date() })
+    .where(eq(users.id, userId));
 };
 
 /** A team of the organization. */
@@ -432,11 +441,7 @@ describe("who calls an App, and its people", { timeout: 120_000 }, () => {
     const ben = await member(`Ben ${unique()}`);
     await share(app, ben);
     const before = answerOf(await call(app, ben, "dir.me"));
-    await drizzle(env.DB).insert(memberRemovals).values({
-      organizationId: "organization",
-      userId: ben.userId,
-      removedAt: new Date(),
-    });
+    await removed(ben.userId);
 
     expect({
       before: typeof before === "object" ? "answered" : before,
@@ -525,11 +530,7 @@ describe("who calls an App, and its people", { timeout: 120_000 }, () => {
       email: `${crypto.randomUUID()}@directory.invalid`,
     });
     const gone = await member(`Gone ${surname}`, { team });
-    await drizzle(env.DB).insert(memberRemovals).values({
-      organizationId: "organization",
-      userId: gone.userId,
-      removedAt: new Date(),
-    });
+    await removed(gone.userId);
     await share(app, cleo);
     await share(app, dirk);
 
@@ -659,9 +660,9 @@ describe("a chat's agent and who calls an App", { timeout: 180_000 }, () => {
     const chat = await chatOf(
       builder.userId,
       codeStep(`export default async (self, env) => {
-        const stream = (text) => new Blob([text]).stream();
-        const me = await env.apps.call(${JSON.stringify(id)}, stream(${JSON.stringify(requestOf(release, "dir.me", {}))}));
-        const search = await env.apps.call(${JSON.stringify(id)}, stream(${JSON.stringify(readRequestOf(peopleReferences.search, { query: "Person", limit: 1 }))}));
+        const parsed = (text) => JSON.parse(text);
+        const me = await env.appsCall({ app: ${JSON.stringify(id)}, request: parsed(${JSON.stringify(requestOf(release, "dir.me", {}))}) });
+        const search = await env.appsCall({ app: ${JSON.stringify(id)}, request: parsed(${JSON.stringify(readRequestOf(peopleReferences.search, { query: "Person", limit: 1 }))}) });
         return { me: me.result, search: search.result };
       };`),
       says("Done.")

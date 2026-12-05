@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import Gateway from "../src/connect.ts";
-import { standInPage } from "./connect-stand-in.ts";
+import { standInBytes, standInPage } from "./connect-stand-in.ts";
 
-// The connect gateway's threat model (GRA-1217), tried here against a
+// The gateway's threat model (GRA-1217), tried here against a
 // stand-in for the clients' dispatch namespace: no dispatch namespace runs
 // locally. That it holds on Cloudflare itself is the GRA-430 run's
 // (scripts/qualify/run.ts, its `gateway` step).
@@ -139,7 +139,11 @@ const functionsIn = (value: unknown, path = "answer"): string[] => {
   if (typeof value !== "object" || value === null || value instanceof Date) {
     return [];
   }
-  return Reflect.ownKeys(value).flatMap((key) =>
+  // A typed array's indices hold numbers: only its symbol keys can hold one.
+  const keys = ArrayBuffer.isView(value)
+    ? Object.getOwnPropertySymbols(value)
+    : Reflect.ownKeys(value);
+  return keys.flatMap((key) =>
     functionsIn(Reflect.get(value, key), `${path}.${String(key)}`)
   );
 };
@@ -153,7 +157,7 @@ const failure = async (work: () => Promise<unknown>): Promise<string> => {
   }
 };
 
-describe("the connect gateway", () => {
+describe("the gateway", () => {
   it("calls every method on the script its props name, whatever the caller passes", async () => {
     const gateway = gatewayFor({ script: own });
     asked.clear();
@@ -240,26 +244,57 @@ describe("the connect gateway", () => {
     });
   });
 
-  it("lets go of connect's answer as it hands it on", async () => {
+  it("lets go of connect's answers and hands them on as connect gave them, bytes included", async () => {
+    // Over real RPC, each answer carries the runtime's own disposer:
+    // wrapped here, it counts how often the gateway lets go of an answer.
+    const given: unknown[] = [];
     let released = 0;
-    const answering = {
-      get: () => ({
-        name: async () =>
-          await Promise.resolve({
-            value: 1,
-            // As the runtime adds to every object an RPC returns.
-            [Symbol.dispose]: () => {
-              released += 1;
-            },
-          }),
-      }),
+    const counted = async (method: string): Promise<unknown> => {
+      const answer: unknown = await call(overRpc.get(own), method);
+      if (typeof answer === "object" && answer !== null) {
+        const dispose: unknown = Reflect.get(answer, Symbol.dispose);
+        // Only the runtime's own disposer is counted: an answer without
+        // one counts nothing.
+        if (typeof dispose === "function") {
+          Reflect.set(answer, Symbol.dispose, () => {
+            released += 1;
+            Reflect.apply(dispose, answer, []);
+          });
+        }
+      }
+      given.push(answer);
+      return answer;
     };
-    const handed = await call(gatewayFor({ script: own }, answering), "name");
+    const methods = ["page", "list", "file", "tarball"];
+    const counting = {
+      get: () =>
+        Object.fromEntries(
+          methods.map((method) => [method, async () => await counted(method)])
+        ),
+    };
+    const gateway = gatewayFor({ script: own }, counting);
 
-    expect({ handed, held: functionsIn(handed), released }).toStrictEqual({
-      handed: { value: 1 },
+    const handed: unknown[] = [];
+    for (const method of methods) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time
+      handed.push(await call(gateway, method));
+    }
+
+    expect({
+      handed,
+      held: handed.flatMap((answer) => functionsIn(answer)),
+      released,
+      copied: handed.filter((answer, at) => answer !== given[at]).length,
+    }).toStrictEqual({
+      handed: [
+        { ...standInPage, at: new Date(standInPage.at) },
+        [standInPage.sources[0], standInPage.sources[0]],
+        { name: "a.pdf", bytes: new Uint8Array(standInBytes) },
+        new Uint8Array(standInBytes),
+      ],
       held: [],
-      released: 1,
+      released: 4,
+      copied: 0,
     });
   });
 

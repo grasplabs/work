@@ -1,6 +1,7 @@
 import { manifestMethod } from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
+  EventManifest,
   Route,
   SyncManifest,
 } from "@grasp-os/runtime/connector";
@@ -273,19 +274,19 @@ export const nativeServer = async (
   });
 
 /**
- * The server for one poll of an event `action` carries
- * (declared-events.ts), in a fresh isolate of `connector`, as
- * `nativeServer` opens one for a call of the action: the egress lets
- * through only the action's routes, with its resource's path segment
- * bound to `resource`, and adds the connection's credential only where a
- * call's would get it. Both close after `timeoutMs`, and it reads answers
- * of `maxBytes` at most.
+ * The server for one poll of an event or a sync (`declared`) its
+ * `action` carries (declared-events.ts), in a fresh isolate of
+ * `connector`, as `nativeServer` opens one for a call of the action: the
+ * egress lets through only the action's routes and a sync's own, with the
+ * action's resource's path segment bound to `resource` in each, and adds
+ * the connection's credential only where a call's would get it. Both
+ * close after `timeoutMs`, and it reads answers of `maxBytes` at most.
  */
 export const eventServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
-  action: ActionManifest,
+  { action, declared }: { action: ActionManifest; declared: EventManifest },
   resource: string | null,
   maxBytes: number,
   timeoutMs: number
@@ -296,7 +297,7 @@ export const eventServer = async (
     connector,
     {
       callId: `event-${crypto.randomUUID()}`,
-      routes: action.routes,
+      routes: [...action.routes, ...(declared.routes ?? [])],
       values:
         action.resource === null || resource === null
           ? {}
@@ -307,9 +308,10 @@ export const eventServer = async (
   );
 
 /**
- * The server for one sync page of `connector` (sync.ts), in a fresh
- * isolate: the egress lets through only the sync's routes, with a
- * `{place}` path segment bound to `place`.
+ * The server for one native sync page of `connector` (sync.ts), in a
+ * fresh isolate: the egress lets through only the sync's routes, with a
+ * `{place}` path segment bound to `place`. GRA-2311 removes it with the
+ * native syncs; a declared sync is polled through `eventServer`.
  */
 export const syncServer = async (
   env: Env,

@@ -7,7 +7,7 @@ import {
   runCode,
   utf8Bytes,
 } from "../../src/code-mode.ts";
-import type { CodeRun } from "../../src/code-mode.ts";
+import type { CodeInput, CodeRun } from "../../src/code-mode.ts";
 
 // Code Mode's executor on plain workerd (scripts/workerd-code-mode.ts):
 // the same `runCode` core runs, with a Worker Loader and a capability of
@@ -17,15 +17,17 @@ import type { CodeRun } from "../../src/code-mode.ts";
 /** Calls the capability took, across every case. */
 let calls = 0;
 
-/** An API the code is given, served here as core serves its APIs (`RunApi`). */
-class Caps {
-  // oxlint-disable-next-line class-methods-use-this -- an API method, called through the run's bridge
-  async double(value: number): Promise<number> {
-    calls += 1;
-    await scheduler.wait(1);
-    return value * 2;
-  }
-}
+/** A capability the code is given, run here as core runs its capabilities. */
+const double = async (read: CodeInput): Promise<number> => {
+  calls += 1;
+  await scheduler.wait(1);
+  const input = "input" in read ? read.input : undefined;
+  const value: unknown =
+    typeof input === "object" && input !== null
+      ? Reflect.get(input, "value")
+      : undefined;
+  return typeof value === "number" ? value * 2 : Number.NaN;
+};
 
 interface Case {
   code: string;
@@ -36,7 +38,7 @@ interface Case {
 
 const cases: Record<string, Case> = {
   complete: {
-    code: "const twice = (env, n) => env.caps.double(n); export default async (self, env, ctx) => ({ self, ctx: Object.keys(ctx), sum: (await Promise.all([twice(env, 1), twice(env, 2)])).reduce((a, b) => a + b, 0) });",
+    code: "const twice = (env, n) => env.capsDouble({ value: n }); export default async (self, env, ctx) => ({ self, ctx: Object.keys(ctx), sum: (await Promise.all([twice(env, 1), twice(env, 2)])).reduce((a, b) => a + b, 0) });",
   },
   network: {
     code: "export default async () => (await fetch('https://example.com')).status;",
@@ -69,7 +71,7 @@ const cases: Record<string, Case> = {
   },
 };
 
-/** One case: how it ended, what the model would read, what streamed. */
+/** One case: how it ended, what the model would read, how many lines it kept. */
 const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
   const cancel = new AbortController();
   if (cancelAfterMs !== undefined) {
@@ -77,18 +79,14 @@ const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
       cancel.abort();
     }, cancelAfterMs);
   }
-  const streamed: string[] = [];
   const started = Date.now();
   const run: CodeRun = await runCode(
     env.LOADER,
     code,
-    { caps: new Caps() },
+    { capsDouble: double },
     {
       signal: cancel.signal,
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      onOutput: (line) => {
-        streamed.push(line);
-      },
     }
   );
   const text = describeRun(run);
@@ -100,7 +98,7 @@ const runCase = async ({ code, timeoutMs, cancelAfterMs }: Case) => {
     ms: Date.now() - started,
     bytes: utf8Bytes(text),
     cut: typeof result === "object" && result !== null && "cut" in result,
-    streamed: streamed.length,
+    logged: run.logs.length,
   };
 };
 

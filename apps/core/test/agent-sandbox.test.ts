@@ -1,8 +1,18 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { codeLimits, utf8Bytes } from "../src/code-mode.ts";
+import { apisFor } from "../src/agent-apis.ts";
+import { callableBy } from "../src/agent-capabilities.ts";
+import {
+  ApiBridge,
+  codeLimits,
+  inputCharsAtOnce,
+  tooMuchAtOnce,
+  utf8Bytes,
+} from "../src/code-mode.ts";
+import type { CodeInput } from "../src/code-mode.ts";
 import {
   chatObjectOf,
   codeResults,
@@ -67,29 +77,36 @@ describe("chat agent sandbox", () => {
     );
   });
 
-  it("gets only its APIs in env, and can't import core's env or entrypoints", async () => {
+  it("has every capability its chat's code may call in its env, and nothing else: not core's env or entrypoints, nor the model's own tools", async () => {
     const result = await runStep(
-      "import { env as imported, exports } from 'cloudflare:workers'; export default async (self, env) => ({ given: Object.keys(env), imported: Object.keys(imported ?? {}), exports: Object.keys(exports ?? {}) });"
+      "import { env as imported, exports } from 'cloudflare:workers'; export default async (self, env) => ({ env: Object.keys(env).sort(), imported: Object.keys(imported ?? {}), exports: Object.keys(exports ?? {}) });"
     );
 
     expect(result).toStrictEqual({
       isError: false,
       text: returnedText({
-        given: ["chat", "connections", "apps", "workflows", "skills", "brain"],
+        // A person's own chat in Grasp, in a turn that builds nothing.
+        env: apisFor(false, false, false)
+          .flatMap(({ capabilities }) =>
+            capabilities
+              .filter((each) => callableBy(each, "code"))
+              .map(({ name }) => name)
+          )
+          .toSorted(),
         imported: [],
         exports: [],
       }),
     });
   });
 
-  it("names the API it doesn't have, and the ones it does", async () => {
+  it("names what it doesn't have, and what it does", async () => {
     const result = await runStep(
-      "export default async (self, env) => await env.mailbox.send('hi');"
+      "export default async (self, env) => await env.mailboxSend({ text: 'hi' });"
     );
 
     expect(result?.isError).toBeTruthy();
     expect(result?.text).toContain(
-      "This chat has no API named env.mailbox. It has: env.chat, env.connections, env.apps, env.workflows, env.skills, env.brain."
+      "This chat has nothing named env.mailboxSend. It has: env.chatInfo, env.chatFiles, env.chatReadFile, env.connectionsList,"
     );
   });
 
@@ -142,7 +159,7 @@ describe("chat agent sandbox", () => {
 
   it("runs a complete module: helpers, null self, its own ctx and parallel calls", async () => {
     const result = await runEnded(
-      "const keys = (value) => Object.keys(value ?? {}); export default async (self, env, ctx) => { const [first, second] = await Promise.all([env.chat.info(), env.chat.info()]); return { self, ctx: keys(ctx), same: first.chatId === second.chatId }; };"
+      "const keys = (value) => Object.keys(value ?? {}); export default async (self, env, ctx) => { const [first, second] = await Promise.all([env.chatInfo(), env.chatInfo()]); return { self, ctx: keys(ctx), same: first.chatId === second.chatId }; };"
     );
 
     expect(result).toStrictEqual({
@@ -245,7 +262,7 @@ describe("chat agent sandbox", () => {
   it("lets no ctx.waitUntil work act through env after its run returned", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async (self, env, ctx) => { ctx.waitUntil((async () => { await scheduler.wait(500); await env.chat.files(); })()); return 'returned'; };"
+        "export default async (self, env, ctx) => { ctx.waitUntil((async () => { await scheduler.wait(500); await env.chatFiles(); })()); return 'returned'; };"
       ),
       says("Done.")
     );
@@ -422,7 +439,7 @@ describe("chat agent sandbox", () => {
     // runner: the cancel ends the run, not the wait.
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await scheduler.wait(5_000); await env.chat.info(); await env.chat.info(); };"
+        "export default async (self, env) => { await scheduler.wait(5_000); await env.chatInfo(); await env.chatInfo(); };"
       )
     );
 
@@ -495,7 +512,7 @@ describe("chat agent sandbox", () => {
   it("stops a run's API calls at the most one run may make, and audits that once", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { let answered = 0; let refused = 0; let message; for (let i = 0; i < 150; i++) { try { await env.chat.info(); answered += 1; } catch (error) { refused += 1; message = String(error.message); } } return { answered, refused, message }; };"
+        "export default async (self, env) => { let answered = 0; let refused = 0; let message; for (let i = 0; i < 150; i++) { try { await env.chatInfo(); answered += 1; } catch (error) { refused += 1; message = String(error.message); } } return { answered, refused, message }; };"
       ),
       says("Done.")
     );
@@ -585,4 +602,97 @@ describe("chat agent sandbox", () => {
       expect(longest).toBeLessThan(codeLimits.outputBytes + 2000);
     }
   );
+});
+
+/** A bridge to one capability that records what it was handed, and answers once `release` is called. */
+const bridged = () => {
+  const handed: CodeInput[] = [];
+  const { promise: released, resolve } = Promise.withResolvers<null>();
+  const release = () => {
+    resolve(null);
+  };
+  const bridge = new ApiBridge({
+    chatInfo: async (read) => {
+      handed.push(read);
+      await released;
+      return "answered";
+    },
+  });
+  return { bridge, handed, release };
+};
+
+/** How `promise` settled: its answer, or the message it was refused with. */
+const settled = async (promise: Promise<unknown>) => {
+  try {
+    return { answered: await promise };
+  } catch (error) {
+    return { refused: error instanceof Error ? error.message : error };
+  }
+};
+
+describe("the bridge a run's code calls through, without the harness", () => {
+  it("hands a capability its input only as JSON it parsed, and says why it didn't parse one", async () => {
+    const { bridge, handed, release } = bridged();
+    release();
+
+    const calls = await Promise.all([
+      settled(bridge.invoke("chatInfo", 42)),
+      settled(bridge.invoke("chatInfo", "{ not json")),
+      settled(bridge.invoke("chatInfo", `${"[".repeat(40)}${"]".repeat(40)}`)),
+      settled(bridge.invoke("chatInfo", '{"note":"[[[[ in text"}')),
+      settled(bridge.invoke("chatInfo", null)),
+      settled(bridge.invoke("mailboxSend", "{}")),
+    ]);
+
+    expect({ calls, handed }).toStrictEqual({
+      calls: [
+        { answered: "answered" },
+        { answered: "answered" },
+        { answered: "answered" },
+        { answered: "answered" },
+        { answered: "answered" },
+        { refused: "That isn't a call of one of this chat's APIs." },
+      ],
+      // The capability refuses each it couldn't read, as any input it
+      // doesn't take (runCapability).
+      handed: [
+        { refused: "it isn't JSON text" },
+        { refused: "it isn't JSON text" },
+        {
+          refused: `its lists and objects nest more than ${isolateArgumentDepth} deep`,
+        },
+        { input: { note: "[[[[ in text" } },
+        { input: undefined },
+      ],
+    });
+  });
+
+  it("refuses input past what its calls may hold at once before reading any of it, and takes more once they answer", async () => {
+    const { bridge, handed, release } = bridged();
+    const half = JSON.stringify({ pad: "x".repeat(inputCharsAtOnce / 2) });
+
+    const first = settled(bridge.invoke("chatInfo", half));
+    const whole = await settled(
+      bridge.invoke("chatInfo", JSON.stringify("x".repeat(inputCharsAtOnce)))
+    );
+    const second = await settled(bridge.invoke("chatInfo", half));
+    const small = settled(bridge.invoke("chatInfo", "{}"));
+    release();
+    const answered = [await first, await small];
+    const after = await settled(bridge.invoke("chatInfo", half));
+
+    expect({
+      whole,
+      second,
+      answered,
+      after,
+      handed: handed.length,
+    }).toStrictEqual({
+      whole: { refused: tooMuchAtOnce },
+      second: { refused: tooMuchAtOnce },
+      answered: [{ answered: "answered" }, { answered: "answered" }],
+      after: { answered: "answered" },
+      handed: 3,
+    });
+  });
 });

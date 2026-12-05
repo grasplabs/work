@@ -243,7 +243,8 @@ export interface WorkflowCtx<
   /**
    * Where outsiders send this run's events, by the alias of an event
    * permission whose contract takes them from outside: for replies to the
-   * run's mail, its reply address (`reply-<token>@<host>`).
+   * run's mail, its reply address: the organization's inbox with `+` and
+   * a token of its own (`acme+r-<token>@joingrasp.email`).
    */
   readonly inbox: Readonly<Record<string, string>>;
   readonly connections: {

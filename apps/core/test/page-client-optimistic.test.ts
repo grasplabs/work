@@ -39,7 +39,7 @@ import {
 
 // Optimistic updates (client-optimistic.ts): a mutation call's update
 // shows on the person's own page at once, over core's results, through
-// the real client, core's function route, its connection and the store.
+// the real client, core's connection and the store.
 // It stays until core's result of each query it changed includes the
 // commit, by the generations the answer and the push name, and goes at
 // once when the mutation fails or access ends. The network between page
@@ -790,10 +790,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       "notes.tell"
     );
     const network = slowNetwork(
-      pageTransport(
-        { ...opened, lease, cookie: member.session, userId: member.userId },
-        member.api.pages
-      )
+      pageTransport({ ...opened, lease }, member.api.pages)
     );
     const client = new GraspClient(network.transport);
     const list = reading(client, secrets, {});
@@ -1057,10 +1054,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
   it("names only the tables the writer may read in what a commit moved, never one it only writes or a cascade reached", async () => {
     const opened = await openedApp(withAudits());
     const { member, lease } = await memberOf(opened);
-    const transport = pageTransport(
-      { ...opened, lease, cookie: member.session, userId: member.userId },
-      member.api.pages
-    );
+    const transport = pageTransport({ ...opened, lease }, member.api.pages);
     const call = async (name: string, args: unknown) => {
       const answer = await transport.call(
         JSON.stringify({
@@ -1116,10 +1110,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     const api = apiOf(opened.release);
     const { member, them, lease } = await memberOf(opened);
     const network = slowNetwork(
-      pageTransport(
-        { ...opened, lease, cookie: member.session, userId: member.userId },
-        member.api.pages
-      )
+      pageTransport({ ...opened, lease }, member.api.pages)
     );
     const { client, list } = await listedOver(opened, network);
     network.holdAnswers();

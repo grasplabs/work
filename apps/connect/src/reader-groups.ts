@@ -1,3 +1,4 @@
+import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -79,6 +80,7 @@ const googlePageSize = 1000;
 const cloudIdentity = readFromProvider({
   name: "Cloud Identity",
   hosts: [cloudIdentityHost],
+  errors: googleErrors,
 });
 
 /**

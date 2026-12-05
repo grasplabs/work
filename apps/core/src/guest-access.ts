@@ -42,8 +42,8 @@ export type GuestRpc = (typeof guestRpc)[number];
 
 /** Core's own routes a guest may call, as their operations name them. */
 export const guestRoutes = [
-  // An App's functions, through the one page-call path (page-calls.ts).
-  "app.functions",
+  // An App's streaming actions (page-calls.ts); its other calls go over
+  // the page's connection (`pages.frame`).
   "app.functions.stream",
   // An App's files and links, as far as its user gets them.
   "app.files",
@@ -72,13 +72,15 @@ export const identifyAppUser = async (
 /**
  * The session behind a connection's cookie and who it is (rpc.ts), a
  * guest's included: what the connection then lets them call is
- * `membersOnly`'s and `openToGuests`' to decide.
+ * `membersOnly`'s and `openToGuests`' to decide. `of`, once the
+ * connection knows whose it was, as `signedInSession` takes it.
  */
 export const connectionSession = async (
   env: Env,
-  headers: Headers
+  headers: Headers,
+  of?: string
 ): Promise<SignedInSession | undefined> =>
-  await signedInSession(env, headers, { guests: true });
+  await signedInSession(env, headers, { guests: true, of });
 
 /** `check` as a `SessionCheck`, its `forget` kept. */
 const checked = (

@@ -11,6 +11,7 @@ import {
   testAdminCallSecret,
   testAuthSecret,
   testCapabilityKey,
+  testErasureKey,
   testTokenKey,
 } from "./e2e/people.ts";
 import {
@@ -372,6 +373,7 @@ export default defineConfig({
         devVar("ROUTER_SECRET", coreRouterSecret),
         devVar("BETTER_AUTH_SECRET", testAuthSecret),
         devVar("ADMIN_CALL_SECRET", testAdminCallSecret),
+        devVar("ERASURE_KEY", testErasureKey),
         ...Object.entries(localSignIn(origin, idpOrigin)).map(([name, value]) =>
           devVar(
             name,

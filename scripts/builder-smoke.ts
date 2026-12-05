@@ -104,7 +104,7 @@ const containerAnswer = async (): Promise<Response> => {
       services: [
         {
           binding: "BUILDER",
-          service: platformWorkerName("connect-gateway", stage ?? "staging"),
+          service: platformWorkerName("gateway", stage ?? "staging"),
           entrypoint: "Builder",
           props: { organization: "grasp-smoke" },
           remote: true,

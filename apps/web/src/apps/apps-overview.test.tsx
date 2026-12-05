@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { appPicturePath } from "@grasp-os/shared/apps";
 import type { App, AppOverview } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -18,6 +19,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { navigation, readAheadFor } from "../navigation.ts";
 import { AppsOverview } from "./apps-overview.tsx";
 
 // The Apps page as people read it, from the Apps core lists
@@ -154,7 +156,11 @@ const shown = async (
     routeTree: rootRoute.addChildren([appRoute]),
     history: createMemoryHistory(),
     context: { core },
+    // The app's own: a touched card's App is read (navigation.ts), once
+    // the shell knows a member is signed in.
+    ...navigation,
   });
+  readAheadFor(router, { staff: false });
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -391,7 +397,7 @@ describe(AppsOverview, () => {
 
   it("shows the picture core keeps of an App in its window, and its quiet line once that won't load", async () => {
     const invoices = overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
-      picture: "/api/app-pictures/invoices/3",
+      picture: appPicturePath("invoices", 3, "pic-1"),
     });
     await shown([
       invoices,
@@ -403,7 +409,7 @@ describe(AppsOverview, () => {
     }).toStrictEqual({
       pictured: {
         runs: null,
-        picture: "/api/app-pictures/invoices/3",
+        picture: appPicturePath("invoices", 3, "pic-1"),
         says: null,
       },
       none: { runs: null, picture: null, says: "No preview yet" },

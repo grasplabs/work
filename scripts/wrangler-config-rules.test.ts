@@ -15,6 +15,7 @@ const file = "apps/example/wrangler.jsonc";
 const compliant = `{
   // A Worker.
   "name": "example",
+  "workers_dev": false,
   "preview_urls": false,
   "observability": {
     "redact_query_string": true,
@@ -29,6 +30,7 @@ const compliant = `{
 const configWith = (changes: Record<string, unknown>): string =>
   JSON.stringify({
     name: "example",
+    workers_dev: false,
     preview_urls: false,
     observability: {
       redact_query_string: true,
@@ -68,6 +70,29 @@ describe("wrangler config rules", () => {
       missing: [`${file}: set preview_urls to false.`],
       on: [`${file}: set preview_urls to false.`],
       envOn: [`${file} (env staging): set preview_urls to false.`],
+      envOff: [],
+    });
+  });
+
+  it("refuse a config without workers_dev false, and an env that turns its workers.dev address on", () => {
+    expect({
+      missing: wranglerConfigErrors(
+        file,
+        configWith({ workers_dev: undefined })
+      ),
+      on: wranglerConfigErrors(file, configWith({ workers_dev: true })),
+      envOn: wranglerConfigErrors(
+        file,
+        configWith({ env: { staging: { workers_dev: true } } })
+      ),
+      envOff: wranglerConfigErrors(
+        file,
+        configWith({ env: { staging: { workers_dev: false } } })
+      ),
+    }).toStrictEqual({
+      missing: [`${file}: set workers_dev to false.`],
+      on: [`${file}: set workers_dev to false.`],
+      envOn: [`${file} (env staging): set workers_dev to false.`],
       envOff: [],
     });
   });
@@ -245,17 +270,17 @@ const secret = (name: string) => [
 
 const gatewayFile = "apps/gateway/wrangler.jsonc";
 
-/** A connect gateway config in both stages, with `routing` (`routes` or `route`) in production. */
+/** A gateway config in both stages, with `routing` (`routes` or `route`) in production. */
 const gateway = (routing?: object) =>
   JSON.stringify({
-    name: "grasp-connect-gateway",
+    name: "grasp-gateway",
     workers_dev: false,
     vars: { STAGE: "production" },
     observability: tracing(0.1),
     ...routing,
     env: {
       staging: {
-        name: "grasp-connect-gateway-staging",
+        name: "grasp-gateway-staging",
         vars: { STAGE: "staging" },
         observability: tracing(1),
       },
@@ -369,7 +394,7 @@ describe("platform names", () => {
         send_email: [{ name: "MAIL", allowed_sender_addresses: production }],
         env: {
           staging: {
-            name: "grasp-connect-gateway-staging",
+            name: "grasp-gateway-staging",
             vars: { STAGE: "staging" },
             observability: tracing(1),
             send_email: [{ name: "MAIL", allowed_sender_addresses: staging }],
@@ -400,7 +425,7 @@ describe("platform names", () => {
         r2_buckets: [{ binding: "PACKAGES", ...production }],
         env: {
           staging: {
-            name: "grasp-connect-gateway-staging",
+            name: "grasp-gateway-staging",
             vars: { STAGE: "staging" },
             observability: tracing(1),
             r2_buckets: [{ binding: "PACKAGES", ...staging }],
@@ -431,6 +456,46 @@ describe("platform names", () => {
     });
   });
 
+  it("refuse a gateway whose package builder runs in a container application named otherwise than the names module names it", () => {
+    const naming = (production: string, staging: string) =>
+      JSON.stringify({
+        ...JSON.parse(gateway()),
+        containers: [{ name: production, class_name: "BuilderInstance" }],
+        env: {
+          staging: {
+            name: "grasp-gateway-staging",
+            vars: { STAGE: "staging" },
+            observability: tracing(1),
+            containers: [{ name: staging, class_name: "BuilderInstance" }],
+          },
+        },
+      });
+    expect({
+      own: platformNameErrors(
+        gatewayFile,
+        naming("grasp-package-builder", "grasp-package-builder-staging")
+      ),
+      swapped: platformNameErrors(
+        gatewayFile,
+        naming("grasp-package-builder-staging", "grasp-package-builder")
+      ),
+      afterTheWorker: platformNameErrors(
+        gatewayFile,
+        naming("grasp-gateway-builder", "grasp-gateway-builder-staging")
+      ),
+    }).toStrictEqual({
+      own: [],
+      swapped: [
+        `${gatewayFile}: the container application of BuilderInstance is grasp-package-builder-staging, not grasp-package-builder.`,
+        `${gatewayFile} (env staging): the container application of BuilderInstance is grasp-package-builder, not grasp-package-builder-staging.`,
+      ],
+      afterTheWorker: [
+        `${gatewayFile}: the container application of BuilderInstance is grasp-gateway-builder, not grasp-package-builder.`,
+        `${gatewayFile} (env staging): the container application of BuilderInstance is grasp-gateway-builder-staging, not grasp-package-builder-staging.`,
+      ],
+    });
+  });
+
   it("refuse a staging gateway that leaves out the Durable Object bindings and containers the top level declares", () => {
     const declaring = (staging: object) =>
       JSON.stringify({
@@ -438,10 +503,12 @@ describe("platform names", () => {
         durable_objects: {
           bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
         },
-        containers: [{ class_name: "BuilderInstance" }],
+        containers: [
+          { name: "grasp-package-builder", class_name: "BuilderInstance" },
+        ],
         env: {
           staging: {
-            name: "grasp-connect-gateway-staging",
+            name: "grasp-gateway-staging",
             vars: { STAGE: "staging" },
             observability: tracing(1),
             ...staging,
@@ -455,7 +522,12 @@ describe("platform names", () => {
           durable_objects: {
             bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
           },
-          containers: [{ class_name: "BuilderInstance" }],
+          containers: [
+            {
+              name: "grasp-package-builder-staging",
+              class_name: "BuilderInstance",
+            },
+          ],
         })
       ),
       inherited: platformNameErrors(gatewayFile, declaring({})),
@@ -686,15 +758,13 @@ describe("the deployer's callers", () => {
     ]);
   });
 
-  it("refuse a platform Worker binding another stage's Workers, or one with a workers.dev address", () => {
+  it("refuse a platform Worker binding another stage's Workers", () => {
     const crossed = JSON.stringify({
       ...JSON.parse(router()),
-      workers_dev: true,
       services: [{ binding: "BOUND", service: "grasp-deployer-staging" }],
     });
     expect(platformNameErrors(routerFile, crossed)).toStrictEqual([
-      `${routerFile}: set workers_dev to false: a platform Worker has no workers.dev address.`,
-      `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-connect-gateway.`,
+      `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-gateway.`,
     ]);
   });
 });
@@ -765,7 +835,7 @@ describe("the admin's bindings", () => {
             { binding: "DEPLOYER", service: "grasp-deployer" },
             {
               binding: "ROUTER",
-              service: "grasp-connect-gateway",
+              service: "grasp-gateway",
               entrypoint: "MailControl",
             },
           ],

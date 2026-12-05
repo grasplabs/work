@@ -199,7 +199,7 @@ describe("the Brain's events", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => (await env.connections.call("MAIL", "mail.search", { query: "invoice" })).output;`
+        `export default async (self, env) => (await env.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "invoice" } })).output;`
       ),
       says("Found it.")
     );

@@ -94,13 +94,13 @@ const Page = () => {
   );
   return (
     <ChatThread
+      held={new Set()}
       chatId="chat"
       loaded
       messages={now.messages}
       onRetry={() => {
         // Not asked again here.
       }}
-      output={null}
       partial={now.partial}
       pending={now.pending}
       running={now.running}

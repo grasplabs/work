@@ -65,8 +65,9 @@ declare module "vite-plus/test" {
  * host of each client's own (`sample-host`, given with the key, and
  * `sample-company`, named by the token response), one named
  * `composio`, whose contracts must never be served, `sample-unreached`
- * (`withUnreachedTool`), an app that declares events (`sample-deals`), and
- * `sample-relay` (`withRelayConnector`).
+ * (`withUnreachedTool`), an app that declares events (`sample-deals`),
+ * `sample-relay` (`withRelayConnector`), and Pipedrive, generated from its
+ * OpenAPI spec, with a sync of its deals.
  */
 export const testConnectorsFile = path.join(
   import.meta.dirname,
@@ -347,6 +348,7 @@ const setup = async (project: TestProject): Promise<void> => {
     ),
     path.join(import.meta.dirname, "fixtures/composio-named-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-deals/connector.ts"),
+    path.join(import.meta.dirname, "fixtures/pipedrive/connector.ts"),
   ];
   await buildConnectors(
     recording === undefined || entries.includes(recording)

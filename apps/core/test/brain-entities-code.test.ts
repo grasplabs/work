@@ -64,7 +64,7 @@ import { askedModel, jsonWorkflowAppsOf } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { makeLive } from "./live-version.ts";
 import { mailConnection } from "./mail-connection.ts";
-import { runQuarterHourTasks } from "./maintenance.ts";
+import { runDailyTasks } from "./maintenance.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
@@ -1478,7 +1478,7 @@ describe(
       });
       const kept = await memoriesKeptBy(runId);
       const day = 24 * 60 * 60 * 1000;
-      await runQuarterHourTasks({}, new Date(Date.now() + 31 * day));
+      await runDailyTasks({}, new Date(Date.now() + 31 * day));
 
       expect({
         kept: kept > 0,

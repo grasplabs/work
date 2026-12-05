@@ -49,7 +49,7 @@ export const signOf = ({
 /**
  * The name of the file Grasp reads now: while it works on a code step
  * (`working`), the last of the chat's files that step's code read
- * (`env.chat.readFile`, a call the chat shows), by its name as the question
+ * (`env.chatReadFile`, a call the chat shows), by its name as the question
  * that carried it shows it. None while it does anything else, or while
  * the step read no file.
  */

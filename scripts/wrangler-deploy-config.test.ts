@@ -58,7 +58,7 @@ const outcome = async (running: Promise<string>): Promise<string> => {
 };
 
 describe("a Worker's config as it deploys", () => {
-  it("deploys a config with no placeholder as it is, looking nothing up: the connect gateway's", async () => {
+  it("deploys a config with no placeholder as it is, looking nothing up: the gateway's", async () => {
     const gateway = readFileSync("apps/gateway/wrangler.jsonc", "utf-8");
     const { asked, lookups } = account();
 

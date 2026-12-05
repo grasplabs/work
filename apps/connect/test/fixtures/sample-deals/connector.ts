@@ -5,13 +5,16 @@
  * won in one pipeline, read through `pipelines.deals.list`, a read held
  * to one pipeline as a permission can be. Built on the SDK as a release's
  * connector is, for connect's event tests to listen for
- * (test/declared-events.test.ts).
+ * (test/declared-events.test.ts). And a sync held to one pipeline, which
+ * reads a change feed of its own, for connect's egress to hold to its
+ * place whatever the sync's code sends (test/declared-syncs.test.ts).
  */
 import {
   auth,
   defineConnector,
   event,
   page,
+  sync,
   tool,
   v,
 } from "@grasp-os/sdk/connector";
@@ -211,6 +214,16 @@ const pollWon = async (
   };
 };
 
+/** What the pipeline's sync answers: each path it read, and how that went. */
+const Probe = v.object({ id: v.string(), status: v.number().integer() });
+
+/**
+ * A checkpoint of the pipeline's sync that names requests: connect's
+ * egress test's, each a path, fetched as it is, or `POST <path>`, sent
+ * past the SDK's `api`, as code that skips it could.
+ */
+const Probes = v.object({ probe: v.array(v.string()) });
+
 const wonPayload = v.object({
   id: v.number().integer(),
   title: v.string(),
@@ -293,6 +306,45 @@ export default defineConnector({
       payload: wonPayload,
       poll: async ({ cursor, args }, api) =>
         await pollWon(cursor, args.pipeline, api),
+    }),
+    "pipeline.deals": sync({
+      description: "A pipeline's deals, read through its change feed",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/changes"],
+      record: Probe,
+      read: async ({ checkpoint, args: { place } }, api) => {
+        if (checkpoint === null) {
+          await api.get("/pipelines/{pipeline}/changes", {
+            path: { pipeline: place },
+          });
+          return {
+            records: [
+              { id: `/api/v2/pipelines/${place}/changes`, status: 200 },
+            ],
+            checkpoint: "read",
+            hasMore: false,
+          };
+        }
+        const checked = Probes["~standard"].validate(JSON.parse(checkpoint));
+        if (checked.issues !== undefined) {
+          throw new Error("Not a probe");
+        }
+        const records = await Promise.all(
+          checked.value.probe.map(async (probe) => {
+            const [method, path] = probe.startsWith("POST ")
+              ? ["POST", probe.slice("POST ".length)]
+              : ["GET", probe];
+            const response = await fetch(
+              `https://${sampleDealsHost}${path}`,
+              method === "POST" ? { method, body: "{}" } : {}
+            );
+            await response.body?.cancel();
+            return { id: probe, status: response.status };
+          })
+        );
+        return { records, checkpoint: "probed", hasMore: false };
+      },
     }),
   },
 });

@@ -68,7 +68,7 @@ const returnPathOf = (pathname: string, searchStr: string): string => {
 export const Route = createFileRoute("/_shell")({
   // Before any page's loader, so each runs for someone signed in, with
   // their identity in its context.
-  beforeLoad: async ({ context: { core }, location }) => {
+  beforeLoad: async ({ context: { core, readAhead }, location }) => {
     // Asked of core once, then known (shellStatus): no round trip before
     // each page's own reads. Whether the onboarding is behind the company
     // is asked beside it, not after it: one round trip fewer before every
@@ -101,6 +101,8 @@ export const Route = createFileRoute("/_shell")({
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/guest", replace: true });
     }
+    // Before any of the shell's links: whether they read ahead.
+    readAhead?.(identity);
     // Until the company's onboarding is behind it, no page of the platform
     // opens: its admins go to the onboarding, everyone else waits.
     const held = heldWhileOnboarding({

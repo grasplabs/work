@@ -522,6 +522,7 @@ export const wanted = {
     "BETTER_AUTH_SECRET",
     "CAPABILITY_SIGNING_KEY",
     "ADMIN_CALL_SECRET",
+    "ERASURE_KEY",
   ],
   connect: [
     "CAPABILITY_SIGNING_KEY",

@@ -25,11 +25,7 @@ import type {
   TriggerSummary,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
-import {
-  maxFailedStarts,
-  nextScheduledRun,
-  workflowErrors,
-} from "@grasp-os/shared/workflows";
+import { maxFailedStarts, nextScheduledRun } from "@grasp-os/shared/workflows";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -51,16 +47,12 @@ import {
   triggerSchedules,
   workflowResources,
 } from "./db/core/schema.ts";
-import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
+import { inList, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
 import { revokedWith, triggerRequests } from "./permissions.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { acceptedInput, pinned } from "./workflow-starts.ts";
-import {
-  addressTaken,
-  randomEmailAddress,
-  requireFreeAddresses,
-} from "./workflows/email-addresses.ts";
+import { randomEmailAddress } from "./workflows/email-addresses.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 
 // Independent triggers (platform specification 15, 24): each a resource of
@@ -135,18 +127,15 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   the event, RFC 6901) with literal defaults, never an expression.
 //   Its events start runs as workflows/connector-triggers.ts says.
 // - An email trigger taking mail meant for another, or mailed by anyone
-//   who learned its ID: its address is the name its builder chose, as an
-//   App's is, or else `trigger-` and 128 random bits of its own
-//   (`randomEmailAddress`), never derived from its ID (which builders,
-//   admins, staff and the audit log see), shown only to whoever may see
-//   the trigger; a random one is never audited or logged. Either way it
-//   is one workflow's: Apps and triggers take addresses from one
-//   namespace, first come, checked in the statement that takes one
-//   (workflows/email-addresses.ts).
-//   A chosen name can be guessed, as an App's can: anyone may mail it,
-//   and its mail is held to the same ingress as any other. It is never
-//   changed: deleting the trigger gives it up, and making another is how
-//   it changes. Its input is a fixed mapping as a connector trigger's is.
+//   who learned its ID or guessed its name: its address is always `t-`
+//   and 128 random bits of its own (`randomEmailAddress`), never derived
+//   from its ID (which builders, admins, staff and the audit log see) or
+//   from the name its builder gave it, which is only its label; shown
+//   only to whoever may see the trigger, never audited or logged. It is
+//   one trigger's (its unique index), and never changed while the trigger
+//   lives, so forwarding rules to it keep working: deleting the trigger
+//   gives it up, and making another is how it changes. Its input is a
+//   fixed mapping as a connector trigger's is.
 //   Its mail starts runs as workflows/inbound-email.ts says.
 // - A webhook trigger started by an outside system nobody approved: it
 //   starts on the events of one event source (event-sources.ts), which
@@ -168,6 +157,8 @@ interface KindFields {
   connectionResource: string | null;
   inputMapping: string | null;
   eventSourceId: string | null;
+  /** An email trigger's name, its label. */
+  label: string | null;
 }
 
 const noKindFields: KindFields = {
@@ -181,6 +172,7 @@ const noKindFields: KindFields = {
   connectionResource: null,
   inputMapping: null,
   eventSourceId: null,
+  label: null,
 };
 
 const invalid = (issue: string) =>
@@ -349,12 +341,16 @@ const kindFieldsOf = async (
     return await connectorFieldsOf(env, config, principal);
   }
   if (kind === "email") {
-    const { input } = workflowResourceErrors.parse(
+    const { input, name } = workflowResourceErrors.parse(
       "workflow.resource_invalid",
       emailTriggerConfigSchema,
       config
     );
-    return { ...noKindFields, inputMapping: canonicalJson(input) };
+    return {
+      ...noKindFields,
+      inputMapping: canonicalJson(input),
+      label: name ?? null,
+    };
   }
   if (kind === "webhook") {
     return await webhookFieldsOf(env, config);
@@ -382,18 +378,6 @@ const kindFieldsOf = async (
   };
 };
 
-/**
- * The name an email trigger's builder chose for its address in `config`
- * (checked by `kindFieldsOf` already), if they chose one.
- */
-const chosenAddressOf = (
-  kind: TriggerKind,
-  config: unknown
-): string | undefined =>
-  kind === "email"
-    ? emailTriggerConfigSchema.safeParse(config).data?.address
-    : undefined;
-
 /** A trigger, as its registry answers it. */
 export interface TriggerResource {
   id: TriggerId;
@@ -420,24 +404,11 @@ const entry = (
 });
 
 /**
- * Why creating a trigger (at the address `chosen`, if one was) failed with
- * `error`, as its creator is told: its address taken, over the cap, its
- * workflow gone, or `error` itself.
+ * Why creating a trigger failed with `error`, as its creator is told: over
+ * the cap, its workflow gone, or `error` itself.
  */
-const creationRefusal = async (
-  env: Env,
-  error: unknown,
-  chosen: string | undefined
-): Promise<unknown> => {
-  // A new row's only unique column that can collide is its address.
-  if (chosen !== undefined && isUniqueViolation(error)) {
-    return workflowErrors.create("workflow.email_taken", { address: chosen });
-  }
+const creationRefusal = (error: unknown): unknown => {
   if (notNullFailed(error, "trigger_resources.id")) {
-    if (chosen !== undefined) {
-      // Taken meanwhile answers as taken; over the cap otherwise.
-      await requireFreeAddresses(env, [chosen]);
-    }
     return workflowResourceErrors.create("workflow.trigger_limit");
   }
   if (notNullFailed(error, "trigger_resources.workflow_resource_id")) {
@@ -504,10 +475,6 @@ export const createTriggerResource = async (
     version,
     by.userId
   );
-  const chosen = chosenAddressOf(kind, config);
-  if (chosen !== undefined) {
-    await requireFreeAddresses(env, [chosen]);
-  }
   const id = triggerIdSchema.parse(crypto.randomUUID());
   const configHash = await sha256Hex(canonicalJson(config));
   const cap = quotaLimits(env).triggerResourcesPerPerson;
@@ -531,18 +498,16 @@ export const createTriggerResource = async (
   );
   const batch = auditedBatch(env, db, [
     db.insert(triggerResources).values({
-      // Only while `by` is under the cap, counted in this statement, and
-      // a chosen address is still free, an App's or a trigger's
-      // (email-addresses.ts): otherwise NULL, which fails the batch. The
-      // address's unique index is a backstop.
+      // Only while `by` is under the cap, counted in this statement:
+      // otherwise NULL, which fails the batch.
       id: sql`(SELECT ${id} WHERE (SELECT COUNT(*) FROM trigger_resources
-        WHERE owner_id = ${by.userId} AND deleted_at IS NULL) < ${cap}
-        ${chosen === undefined ? sql`` : sql`AND NOT ${addressTaken([chosen])}`})`,
+        WHERE owner_id = ${by.userId} AND deleted_at IS NULL) < ${cap})`,
       ownerId: by.userId,
       kind,
       enabled: true,
       createdAt: now,
-      emailAddress: kind === "email" ? (chosen ?? randomEmailAddress()) : null,
+      // Always one of its own, never its name (email-addresses.ts).
+      emailAddress: kind === "email" ? randomEmailAddress() : null,
       // Only while the workflow is live: otherwise NULL, which fails the
       // batch, so a deletion and a new trigger never both land.
       workflowResourceId: sql`(SELECT id FROM workflow_resources
@@ -572,9 +537,8 @@ export const createTriggerResource = async (
         kind,
         workflowId: workflow.id,
         configHash,
-        // A name chosen is no secret, as an App's address isn't; a random
-        // address is never audited.
-        ...(chosen === undefined ? {} : { address: chosen }),
+        // Its name is no secret; its address is never audited.
+        ...(fields.label === null ? {} : { name: fields.label }),
       })
     ),
     // Asked for as it lands, so the trigger never waits on a request
@@ -585,7 +549,7 @@ export const createTriggerResource = async (
   try {
     await batch;
   } catch (error) {
-    throw await creationRefusal(env, error, chosen);
+    throw creationRefusal(error);
   }
   return {
     id,
@@ -916,6 +880,7 @@ interface TriggerRow {
   connectionResource: string | null;
   inputMapping: string | null;
   eventSourceId: string | null;
+  label: string | null;
   sourceName: string | null;
   sourceDeletedAt: Date | null;
   nextAt: Date | null;
@@ -979,7 +944,10 @@ const configOf = (row: TriggerRow): Json | null => {
   if (row.kind === "email") {
     return row.inputMapping === null
       ? null
-      : { input: keptJson(row.inputMapping) };
+      : {
+          input: keptJson(row.inputMapping),
+          ...(row.label === null ? {} : { name: row.label }),
+        };
   }
   if (row.kind === "schedule") {
     return scheduleConfigOf(row);
@@ -1110,6 +1078,7 @@ const triggersWhere = async (
       connectionResource: triggerResources.connectionResource,
       inputMapping: triggerResources.inputMapping,
       eventSourceId: triggerResources.eventSourceId,
+      label: triggerResources.label,
       sourceName: eventSources.name,
       sourceDeletedAt: eventSources.deletedAt,
       nextAt: triggerSchedules.nextAt,
@@ -1207,9 +1176,10 @@ export const triggerSummaries = async (
 };
 
 /**
- * The live webhook triggers on event source `sourceId`, oldest first, each
- * with the workflow it starts: every one, as only an admin sees them,
- * so whoever calls decides who asks (workflows/source-deliveries.ts).
+ * The live webhook triggers of live workflows on event source `sourceId`,
+ * oldest first, each with the workflow it starts: every one, as only an
+ * admin sees them, so whoever calls decides who asks
+ * (`sendTestEvent`, workflows/source-events.ts).
  */
 export const triggersOnSource = async (
   env: Env,
@@ -1225,7 +1195,9 @@ export const triggersOnSource = async (
       workflowName: workflowResources.name,
     })
     .from(triggerResources)
-    // A workflow a live trigger starts is live: it can't be deleted first.
+    // A trigger that can't start its workflow (disabled, or not yet
+    // granted) doesn't keep it from being deleted, and stays: it names a
+    // deleted workflow nowhere.
     .innerJoin(
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
@@ -1234,7 +1206,8 @@ export const triggersOnSource = async (
       and(
         eq(triggerResources.kind, "webhook"),
         eq(triggerResources.eventSourceId, sourceId),
-        isNull(triggerResources.deletedAt)
+        isNull(triggerResources.deletedAt),
+        isNull(workflowResources.deletedAt)
       )
     )
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))

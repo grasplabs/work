@@ -5,7 +5,7 @@ import type { DirectoryProvider } from "@grasp-os/shared/directory";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { connections, connectionTokens } from "../src/db/schema.ts";
 import {
@@ -245,6 +245,21 @@ const read = async (connectionId: string, cursor: string | null = null) =>
 /** An answer of HTTP `code`, as a provider's error. */
 const answeredWith = (code: number) => () =>
   Response.json({ error: { code: "x" } }, { status: code });
+
+/** Google's 403, for `reason`, as its directory gives it. */
+const googleForbidden =
+  (reason: string, headers: Record<string, string> = {}) =>
+  () =>
+    Response.json(
+      {
+        error: {
+          code: 403,
+          message: "Forbidden",
+          errors: [{ domain: "usageLimits", reason }],
+        },
+      },
+      { status: 403, headers }
+    );
 
 const readDeleted = async (connectionId: string) =>
   await exports.default.readDeletedDirectoryUsers({
@@ -1192,28 +1207,104 @@ describe("a directory read", () => {
     });
   });
 
-  it("says a 403 that asks to wait is throttling, not a refusal, and the next read waits without asking", async () => {
+  it("says Google's 403 that asks to wait, or whose reason is a rate limit or a quota used up for now, is throttling, not a refusal, and the next read waits without asking until the pause is over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const connectionId = await connectDirectory(
       someone("admin"),
       "google-directory"
     );
-    directories.answer = () =>
+    /** A read Google answers so, then the next, and what each sent. */
+    const readTwice = async (answer: () => Response) => {
+      const sent = internet.sent.length;
+      directories.answer = answer;
+      const first = await codeOf(read(connectionId));
+      directories.answer = undefined;
+      const sentFirst = internet.sent.length - sent;
+      const next = await codeOf(read(connectionId));
+      return {
+        first,
+        sentFirst,
+        next,
+        sentNext: internet.sent.length - sent - sentFirst,
+      };
+    };
+    const refused = await readTwice(googleForbidden("forbidden"));
+    // A quota no wait mends, such as a full Drive: still a refusal.
+    const storageFull = await readTwice(
+      googleForbidden("storageQuotaExceeded")
+    );
+    // Google's usual rate limit: its reason alone, no `retry-after`.
+    const rateLimited = await readTwice(googleForbidden("rateLimitExceeded"));
+    // It named no wait: the connection waits a minute.
+    vi.setSystemTime(Date.now() + 60_000);
+    const askedToWait = await readTwice(
+      googleForbidden("forbidden", { "retry-after": "30" })
+    );
+    vi.setSystemTime(Date.now() + 30_000);
+    const afterPause = await readTwice(
+      googleForbidden("userRateLimitExceeded")
+    );
+    // A quota used up for now, with no `retry-after` either: the Cloud
+    // project's daily cap, the Admin SDK's concurrent requests, and a rate
+    // quota the newer APIs name only in their `ErrorInfo`. Each waits the
+    // minute out.
+    vi.setSystemTime(Date.now() + 60_000);
+    const dailyCap = await readTwice(googleForbidden("dailyLimitExceeded"));
+    vi.setSystemTime(Date.now() + 60_000);
+    const concurrent = await readTwice(googleForbidden("quotaExceeded"));
+    vi.setSystemTime(Date.now() + 60_000);
+    const rateQuota = await readTwice(() =>
       Response.json(
-        { error: { code: 403, message: "Rate limit exceeded" } },
-        { status: 403, headers: { "retry-after": "30" } }
-      );
-    const rateLimited = await codeOf(read(connectionId));
-    directories.answer = undefined;
-    const sent = internet.sent.length;
-    const next = await codeOf(read(connectionId));
-    expect({
-      rateLimited,
-      next,
-      sentAfter: internet.sent.length - sent,
-    }).toStrictEqual({
-      rateLimited: "directory.throttled",
+        {
+          error: {
+            code: 403,
+            message: "Quota exceeded",
+            status: "PERMISSION_DENIED",
+            details: [
+              {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                reason: "RATE_LIMIT_EXCEEDED",
+                domain: "googleapis.com",
+              },
+            ],
+          },
+        },
+        { status: 403 }
+      )
+    );
+    const throttled = {
+      first: "directory.throttled",
+      sentFirst: 1,
       next: "directory.throttled",
-      sentAfter: 0,
+      sentNext: 0,
+    };
+    const notAdmin = {
+      first: "directory.not_admin",
+      sentFirst: 1,
+      next: "ok",
+      sentNext: 1,
+    };
+    expect({
+      refused,
+      storageFull,
+      rateLimited,
+      askedToWait,
+      afterPause,
+      dailyCap,
+      concurrent,
+      rateQuota,
+    }).toStrictEqual({
+      refused: notAdmin,
+      storageFull: notAdmin,
+      rateLimited: throttled,
+      askedToWait: throttled,
+      afterPause: throttled,
+      dailyCap: throttled,
+      concurrent: throttled,
+      rateQuota: throttled,
     });
   });
 });

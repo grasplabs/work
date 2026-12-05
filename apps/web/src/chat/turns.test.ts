@@ -1,7 +1,7 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { describe, expect, it } from "vite-plus/test";
 
-import { shortTime, turnsOf, workedFor } from "./turns.ts";
+import { turnsOf, workedFor } from "./turns.ts";
 
 // How long Grasp worked on each question, from when it was asked to its
 // last answer (turns.ts).
@@ -73,19 +73,5 @@ describe("how long Grasp worked", () => {
       asked(3, "2026-10-08T09:10:00.000Z"),
     ];
     expect(workedFor(turnsOf(messages)).size).toBe(0);
-  });
-
-  it("says a time short as #2503 does: tenths under ten seconds, then whole seconds, then minutes", () => {
-    expect(
-      [800, 5000, 9940, 9960, 14_200, 125_000, 261_000].map(shortTime)
-    ).toStrictEqual([
-      { minutes: 0, seconds: 0.8, tenths: true },
-      { minutes: 0, seconds: 5, tenths: true },
-      { minutes: 0, seconds: 9.9, tenths: true },
-      { minutes: 0, seconds: 10, tenths: false },
-      { minutes: 0, seconds: 14, tenths: false },
-      { minutes: 2, seconds: 5, tenths: false },
-      { minutes: 4, seconds: 21, tenths: false },
-    ]);
   });
 });

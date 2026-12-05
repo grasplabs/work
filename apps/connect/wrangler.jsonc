@@ -73,11 +73,19 @@
   // The client's clock for connect: its cleanup and rotation on its own
   // alarm (src/clock.ts), as no cron can run them: drops OAuth and Composio
   // flows nobody finished, deletes at Composio what earlier tries couldn't,
-  // and seals what a rotated key sealed again.
+  // and seals what a rotated key sealed again. And each sync source's index
+  // (src/sync-index.ts): the ids and hashes of what core has of it, and
+  // where its streams read on from.
   "durable_objects": {
-    "bindings": [{ "name": "CLOCK", "class_name": "Clock" }],
+    "bindings": [
+      { "name": "CLOCK", "class_name": "Clock" },
+      { "name": "SYNC_INDEX", "class_name": "SyncIndex" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Clock"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Clock"] },
+    { "tag": "v2", "new_sqlite_classes": ["SyncIndex"] },
+  ],
   // The running version's ID, which connect names to core (`version`): how
   // the admin reads which version a connect in a Workers for Platforms
   // namespace runs, whose versions Cloudflare's API doesn't list.

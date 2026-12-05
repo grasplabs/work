@@ -296,6 +296,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // Our own embedding model's objects (core's src/embedder.ts).
   "EMBEDDER",
   "ENTRA_CLIENT_SECRET",
+  // What keeps erased people out is keyed from (core's src/erased-people.ts).
+  "ERASURE_KEY",
   "FILES",
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
@@ -308,8 +310,10 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // A lower live-read budget, which tests set (core's src/app.ts).
   "LIVE_READ_LIMITS",
   "LOADER",
-  // Who core's mail is from (core's src/mail.ts).
+  // Who core's mail is from, and the address it receives mail at (core's
+  // src/mail.ts).
   "MAIL_FROM",
+  "MAIL_INBOX",
   "MICROSOFT_CLIENT_ID",
   "MICROSOFT_CLIENT_SECRET",
   // The directory's Entra app (connect's providers.ts).
@@ -347,6 +351,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // The platform's statistics (core's src/statistics.ts), next to its permissions.
   "STATISTICS",
   "STATISTICS_READ_LIMITS",
+  // Each sync source's index (connect's src/sync-index.ts).
+  "SYNC_INDEX",
   // The client's own Teams bot (connect's src/channels.ts).
   "TEAMS_BOT_ID",
   "TEAMS_BOT_SECRET",
