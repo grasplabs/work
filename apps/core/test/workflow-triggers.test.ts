@@ -232,6 +232,41 @@ describe("an independent workflow's triggers over /rpc", () => {
     }).toStrictEqual({ tries: [refused, refused], listed: [trigger] });
   });
 
+  it("go with their workflow in its listing, the enabled ones, to whoever manages them", async () => {
+    const { owner, workflow, trigger } = await ownerWithTrigger();
+    const [user, admin] = await Promise.all([
+      personApi("user"),
+      personApi("admin"),
+    ]);
+    await owner.api.workflowResources.members.add(workflow, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    const disabled = await nightlyTrigger(owner, workflow);
+    await owner.api.workflowResources.triggers.setEnabled(disabled.id, false);
+
+    const listedTo = async ({ api }: Person) => {
+      const listed = await api.workflowResources.list();
+      return listed.find(({ id }) => id === workflow)?.triggers;
+    };
+    const enabled = {
+      kind: "schedule",
+      config: nightly,
+      nextAt: trigger.nextAt,
+      source: null,
+      stopped: false,
+      start: "requested",
+      events: null,
+    };
+
+    expect({
+      owner: await listedTo(owner),
+      admin: await listedTo(admin),
+      user: await listedTo(user),
+    }).toStrictEqual({ owner: [enabled], admin: [enabled], user: null });
+  });
+
   it("are disabled and deleted by the workflow's other builders and admins, but enabled again only by their owner", async () => {
     const { owner, workflow, trigger } = await ownerWithTrigger();
     const [coBuilder, admin] = await Promise.all([
