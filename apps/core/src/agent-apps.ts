@@ -15,13 +15,10 @@ import {
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { App, AppFiles, AppVersion } from "@grasp-os/shared/apps";
 import { businessProcesses } from "@grasp-os/shared/business-processes";
-import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
-import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { memberRoleSchema } from "@grasp-os/shared/subject-members";
-import { z } from "zod";
 
-import { defineCapability, jsonTextWithin } from "./agent-capabilities.ts";
+import { defineCapability } from "./agent-capabilities.ts";
 import { asPerson, readDenied } from "./agent-person.ts";
 import {
   admitEffect,
@@ -31,7 +28,7 @@ import {
   RunApi,
 } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
-import { callAppFunction } from "./app-functions.ts";
+import { callAppFunction, readFunctionRequest } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
 import {
   heldOnceAnswered,
@@ -66,11 +63,6 @@ const functionCallMs = 30_000;
 const actionFor = (kind: string): "read" | "write" =>
   kind === "query" ? "read" : "write";
 
-/** The kind a request names, read only for the permission it needs. */
-const requestKindSchema = z.looseObject({
-  reference: z.looseObject({ kind: z.enum(["query", "mutation", "action"]) }),
-});
-
 /**
  * Marks the chat of `scope` (private-reads.ts) before an App's answer is
  * handed over when the App may read through a person's own connection
@@ -102,21 +94,6 @@ const markIfReadsPrivate = async (
   ) {
     await markPrivateRead(env, scope, "connection");
   }
-};
-
-/**
- * A call's request as the JSON text an App's function reads: refused past
- * what a page's call may send (`functionRequestMaxBytes`), as it is
- * measured, before any of its text is made.
- */
-const requestTextOf = (request: unknown): string => {
-  const text = jsonTextWithin(request ?? null, functionRequestMaxBytes);
-  if (text === undefined) {
-    throw functionErrors.create("contract.input_too_large", {
-      maxBytes: functionRequestMaxBytes,
-    });
-  }
-  return text;
 };
 
 /** `ids` in a fixed order. */
@@ -192,8 +169,9 @@ export class AppsApi extends RunApi {
   /**
    * Calls a public function of App `app` for the chat's person (spec 32.6):
    * `request` is the call, `{ reference, args, idempotencyKey? }`, plain
-   * JSON data its capability checked as it crossed (agent-capabilities.ts),
-   * bounded in bytes as JSON text, as a page's call is. Needs the agent's
+   * JSON data parsed from the text the code sent (code-mode.ts
+   * `ApiBridge`), written again and read as every call of an App's
+   * function is (`readFunctionRequest`: bounded in bytes as a page's call is). Needs the agent's
    * permission on the App: `read` for a query, `write` for a mutation or an
    * action, checked once the run's check passed and before the request's
    * text is made or its kind read (either action), again for its kind once
@@ -229,14 +207,13 @@ export class AppsApi extends RunApi {
           parentSession === undefined ? undefined : scope.runId,
           deadline,
           async () => {
-            const text = requestTextOf(request);
-            try {
-              ({
-                reference: { kind },
-              } = requestKindSchema.parse(JSON.parse(text)));
-            } catch {
-              throw functionErrors.create("contract.invalid_request");
-            }
+            // Its text as every caller of an App's function sends it,
+            // bounded and read as each call is (`readFunctionRequest`):
+            // `request` is plain JSON data, parsed from bounded text.
+            const text = JSON.stringify(request ?? null);
+            ({
+              reference: { kind },
+            } = readFunctionRequest(text));
             const action = actionFor(kind);
             // The `allowed` check above passed, so the App's ID is valid.
             const appId = appIdSchema.parse(app);
@@ -493,17 +470,17 @@ export const appsApi: AgentApi = {
         app: appParameter,
         request: obj(
           {
-            reference: obj(
-              {
-                name: str({ minLength: 1 }),
-                kind: oneOf(["query", "mutation", "action"]),
-              },
-              { open: true }
-            ),
+            reference: obj({
+              name: str({ minLength: 1, maxLength: 256 }),
+              kind: oneOf(["query", "mutation", "action"]),
+            }),
             args: opt(unknown()),
-            idempotencyKey: opt(str({ minLength: 1 })),
+            idempotencyKey: opt(str()),
           },
-          { open: true }
+          {
+            description:
+              "The call, as an App's function reads it (app-functions.ts `readFunctionRequest`).",
+          }
         ),
       }),
       returns: union([

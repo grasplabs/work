@@ -67,44 +67,14 @@ describe("chat agent sandbox", () => {
     );
   });
 
-  it("gets only its capabilities in env, and can't import core's env or entrypoints", async () => {
+  it("can't import core's env or entrypoints, nor reach the model's own tools", async () => {
     const result = await runStep(
-      "import { env as imported, exports } from 'cloudflare:workers'; export default async (self, env) => ({ given: Object.keys(env), imported: Object.keys(imported ?? {}), exports: Object.keys(exports ?? {}) });"
+      "import { env as imported, exports } from 'cloudflare:workers'; export default async (self, env) => ({ tools: ['searchBrain', 'readFile', 'addTable'].filter((name) => { try { return env[name] !== undefined; } catch { return false; } }), imported: Object.keys(imported ?? {}), exports: Object.keys(exports ?? {}) });"
     );
 
     expect(result).toStrictEqual({
       isError: false,
-      text: returnedText({
-        given: [
-          "chatInfo",
-          "chatFiles",
-          "chatReadFile",
-          "connectionsList",
-          "connectionsSearch",
-          "connectionsDescribe",
-          "connectionsAvailable",
-          "requestConnection",
-          "connectionsCall",
-          "appsList",
-          "appsFiles",
-          "appsCall",
-          "appsVersions",
-          "workflowsAskable",
-          "workflowsOffer",
-          "workflowsIndependent",
-          "workflowsIndependentRuns",
-          "workflowsStart",
-          "skillsSelect",
-          "skillsRead",
-          "brainRecall",
-          "brainWhoKnows",
-          "brainFindEntities",
-          "brainGetEntity",
-          "brainGaps",
-        ],
-        imported: [],
-        exports: [],
-      }),
+      text: returnedText({ tools: [], imported: [], exports: [] }),
     });
   });
 

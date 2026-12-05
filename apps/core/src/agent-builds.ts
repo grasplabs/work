@@ -44,8 +44,7 @@ import { diagnosticCategories } from "@grasp-os/shared/diagnostics";
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { Draft } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { isExpectedError, issuesOf, messageOf } from "@grasp-os/shared/errors";
-import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
+import { isExpectedError, messageOf } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
@@ -56,7 +55,7 @@ import type { Permission } from "@grasp-os/shared/permissions";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { z } from "zod";
 
-import { defineCapability, jsonTextWithin } from "./agent-capabilities.ts";
+import { defineCapability } from "./agent-capabilities.ts";
 import type {
   Capability,
   CapabilityCall,
@@ -117,7 +116,6 @@ import { resolveDependencies } from "./packages/resolve.ts";
 import { countedRequest } from "./pages-rpc.ts";
 import { requireResourceRole } from "./permission-resources.ts";
 import { requestPermission } from "./permissions.ts";
-import { isPlainData } from "./plain-data.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { draftSealFailures } from "./preview-reports.ts";
@@ -1193,16 +1191,11 @@ const maxCalls = 20;
 /** Most of a `calls` list's calls under way at once. */
 const callsAtOnce = 4;
 
-/** What `calls` takes: each call's function path and its input. */
-const callsSchema = z
-  .array(
-    z.strictObject({
-      method: z.string().min(1).max(512),
-      args: z.unknown().optional(),
-    })
-  )
-  .min(1)
-  .max(maxCalls);
+/** One call of a `calls` list: its function's path and its input. */
+interface ListedCall {
+  method: string;
+  args?: unknown;
+}
 
 /**
  * Where a call of a `calls` list may start its function, by its place in
@@ -1649,27 +1642,14 @@ export class BuildApi extends RunApi {
    * every call listed before it and before any listed after it
    * (`callOrder`). Each call's answer, in the order listed; rejected as
    * the first call in that order that threw (`failedList`), after which
-   * no call starts and none that waited on it runs its function. A list
-   * that isn't one (past {@link maxCalls}, an item that names no
-   * function) is refused as a malformed `call` is: audited, once the
-   * run's check passed.
+   * no call starts and none that waited on it runs its function. The
+   * list is as its capability checked it: 1 to {@link maxCalls} calls,
+   * each naming a function.
    */
-  async calls(app: unknown, calls: unknown): Promise<DraftCall[]> {
-    const parsed = callsSchema.safeParse(calls);
-    if (!parsed.success) {
-      return await this.#build(
-        "build.calls",
-        // oxlint-disable-next-line require-await -- refused as it starts
-        async (): Promise<DraftCall[]> => {
-          throw appErrors.create("app.invalid", {
-            issues: issuesOf(parsed.error),
-          });
-        },
-        undefined,
-        app
-      );
-    }
-    const listed = parsed.data;
+  async calls(
+    app: unknown,
+    listed: readonly ListedCall[]
+  ): Promise<DraftCall[]> {
     const order = callOrder(listed.length);
     const answers: DraftCall[] = [];
     const failures: { at: number; error: unknown }[] = [];
@@ -1723,19 +1703,10 @@ export class BuildApi extends RunApi {
         // Counted as the person's request, as each of a page's calls is
         // (chats-rpc.ts), before anything of the draft is read: a loop of
         // the agent's spends their budget too, a refused call included.
+        // `args` is plain JSON data, parsed from the text the code sent
+        // (code-mode.ts `ApiBridge`); its text is bounded as every call's
+        // request is, as the preview reads it (`readFunctionRequest`).
         await countedRequest(this.env, by, id);
-        // Within what a page's call may send, as its text is measured,
-        // before any of it is made.
-        if (jsonTextWithin(args ?? {}, functionRequestMaxBytes) === undefined) {
-          throw functionErrors.create("contract.input_too_large", {
-            maxBytes: functionRequestMaxBytes,
-          });
-        }
-        if (!isPlainData(args ?? {})) {
-          throw appErrors.create("app.invalid", {
-            issues: ["A function's path and its input, as plain data."],
-          });
-        }
         let run: DraftRun;
         // The run its answer came from, once loaded: a refusal of it too.
         let loaded: DraftRun | undefined;
@@ -1913,6 +1884,7 @@ const previewAnswer = union([
 const previewCall = {
   method: str({
     minLength: 1,
+    maxLength: 512,
     description: "A public function's path, such as `notes.create`.",
   }),
   args: opt(unknown({ description: "Its input object." })),
@@ -2792,9 +2764,7 @@ systems only through its connections.`,
       description: `Makes up to ${maxCalls} \`env.buildCall\`s in one go, each as \`env.buildCall\` makes it: queries side by side, at most ${callsAtOnce} under way, and each mutation or action only after every call listed before it, and before any listed after it, so the store changes in the order listed and a query reads what came before it. Each call's answer, in the order listed; rejected as the first call in that order that threw: its \`code\`, a \`message\` that names the call, and \`details\` with \`call\` (its place in the list, from 0), \`method\` and \`answers\` (those of the calls before it, whose changes stay). Use it to try several functions, or to add example records, at once.`,
       parameters: obj({
         app: appParameter,
-        // No `maxItems`: a longer list is refused by the method, recorded
-        // against the App under `build.calls`, as the audit log reads it.
-        calls: arr(obj(previewCall)),
+        calls: arr(obj(previewCall), { minItems: 1, maxItems: maxCalls }),
       }),
       returns: arr(previewAnswer),
       run: async ({ env, scope }, { app, calls }) =>

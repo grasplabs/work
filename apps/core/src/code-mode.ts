@@ -1,10 +1,10 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import { requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { redact } from "@grasp-os/shared/redact";
-import { rpcCopyNodeBounds } from "@grasp-os/shared/rpc-accounting";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
@@ -14,7 +14,6 @@ import { z } from "zod";
 
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import { browserMessageSize } from "./rpc-target.ts";
 import { holdRunSession } from "./run-sessions.ts";
 import {
   capability,
@@ -68,6 +67,8 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
  */
 export const codeLimits = {
   sourceChars: platformLimits.codeModeSourceCharacters,
+  /** Characters of one capability call's input, as its JSON text. */
+  inputChars: platformLimits.codeModeInputCharacters,
   subRequests: platformLimits.codeModeHostCalls,
   /** CPU time of one run, which the runtime (or the sandbox host) ends past it. */
   cpuMs: platformLimits.codeModeCpuMs,
@@ -189,6 +190,7 @@ const has = Reflect.has;
 const get = Reflect.get;
 const stringify = JSON.stringify;
 const toText = String;
+const inputChars = ${platformLimits.codeModeInputCharacters};
 const ProxyOf = Proxy;
 const ErrorOf = Error;
 const tooLarge = {};
@@ -413,8 +415,11 @@ class Harness extends WorkerEntrypoint {
 
   // Calls the function \`verify\` found with the capabilities as the call
   // passes them: each a function of one argument, its input, that goes to
-  // core through \`bridge\`, by its name. What the code may call is what
-  // core runs for the run.
+  // core through \`bridge\`, by its name, as its JSON text, written with
+  // the \`stringify\` taken before the code loaded (as pi's code mode
+  // sends a tool's arguments): plain JSON data whatever the code passes,
+  // never a value of its own. Core bounds and parses it again. What the
+  // code may call is what core runs for the run.
   async run(output, names, bridge) {
     out = output;
     const env = create(null);
@@ -422,7 +427,22 @@ class Harness extends WorkerEntrypoint {
       const name = names[index];
       if (typeof name === "string") {
         define(env, name, {
-          value: async (input) => await bridge.invoke(name, input),
+          value: async (input) => {
+            let text;
+            try {
+              text = stringify(input);
+            } catch {
+              throw new ErrorOf(
+                "env." + name + " takes JSON data: text, numbers, true or false, null, lists and objects, none of them holding itself."
+              );
+            }
+            if (typeof text === "string" && text.length > inputChars) {
+              throw new ErrorOf(
+                "env." + name + "'s input is more than " + inputChars + " characters of JSON: send less at once."
+              );
+            }
+            return await bridge.invoke(name, typeof text === "string" ? text : null);
+          },
           enumerable: true,
         });
       }
@@ -589,17 +609,45 @@ export type RunApis = Readonly<
 >;
 
 /**
- * What the bridge's method takes, bounded as each call arrives: as deep
- * and big as one message of an on-prem sandbox session makes it
- * (sandbox-session.ts), wherever the run goes.
+ * What the bridge's method takes, bounded as each call arrives: a
+ * capability's name and its input's JSON text, no more than
+ * {@link codeLimits}' `inputChars` of it, whatever the harness checked.
  */
 const BridgeTarget = boundedRpcTarget({
   depth: isolateArgumentDepth,
-  size: browserMessageSize,
-  // As many values as one message of a session may hold: a call over
-  // workerd's RPC has no accountant counting them as it is read.
-  nodes: rpcCopyNodeBounds.maxMessageNodes,
+  size: codeLimits.inputChars + 1024,
 });
+
+/**
+ * Whether JSON text `text` nests deeper than `depth` lists and objects:
+ * read from the text in one pass, before it is parsed, so a value no
+ * reader of ours may walk (a call's carries no more than one message of a
+ * session: `isolateArgumentDepth`) is refused without being made.
+ */
+const nestsPast = (text: string, depth: number): boolean => {
+  let level = 0;
+  let quoted = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    if (quoted) {
+      if (char === "\\") {
+        at += 1;
+      } else if (char === '"') {
+        quoted = false;
+      }
+    } else if (char === '"') {
+      quoted = true;
+    } else if (char === "[" || char === "{") {
+      level += 1;
+      if (level > depth) {
+        return true;
+      }
+    } else if (char === "]" || char === "}") {
+      level -= 1;
+    }
+  }
+  return false;
+};
 
 /**
  * The one capability a run reaches its APIs through: a call of the
@@ -616,13 +664,24 @@ class ApiBridge extends BridgeTarget {
     this.#apis = apis;
   }
 
-  async invoke(name: unknown, input: unknown): Promise<unknown> {
+  async invoke(name: unknown, text: unknown): Promise<unknown> {
     const run =
       typeof name === "string" && Object.hasOwn(this.#apis, name)
         ? this.#apis[name]
         : undefined;
-    if (run === undefined) {
+    if (run === undefined || (text !== null && typeof text !== "string")) {
       throw new TypeError("That isn't a call of one of this chat's APIs.");
+    }
+    // One string, bounded above in characters and here in depth: its
+    // parsed value is plain JSON data no deeper than a call may be.
+    if (text !== null && nestsPast(text, isolateArgumentDepth)) {
+      throw requestErrors.create("request.too_deep");
+    }
+    let input: unknown;
+    try {
+      input = text === null ? undefined : JSON.parse(text);
+    } catch {
+      throw new TypeError("That input isn't JSON.");
     }
     const answer: unknown = await run(input);
     return answer;

@@ -16,14 +16,6 @@ export interface ValueBounds {
    * could carry is within a size as large as that message.
    */
   readonly size: number;
-  /**
-   * The most values it may hold, holes in a list counted, where the size
-   * alone lets a small message stand for many of them (a list of millions
-   * of holes is a few bytes): what Cap'n Web's accountant holds a message
-   * to as it reads one (rpc-accounting.ts `rpcCopyNodeBounds`), for a
-   * transport that has no accountant. None: as many as the size allows.
-   */
-  readonly nodes?: number;
 }
 
 /**
@@ -233,8 +225,6 @@ const ownSize = (value: unknown): number => {
 interface Walk {
   readonly pending: { value: unknown; level: number }[];
   size: number;
-  /** Values queued so far, the first ones included. */
-  nodes: number;
 }
 
 /**
@@ -255,11 +245,6 @@ const queueHeld = (
       return false;
     }
     walk.size += keySize;
-    walk.nodes += 1;
-    if (bounds.nodes !== undefined && walk.nodes > bounds.nodes) {
-      passed = "size";
-      return false;
-    }
     walk.pending.push({ value: held, level: level + 1 });
     // Each value waiting counts at least one toward the size.
     if (walk.size + walk.pending.length > bounds.size) {
@@ -286,7 +271,6 @@ export const passedBound = (
   const walk: Walk = {
     pending: values.map((value) => ({ value, level: 1 })),
     size: 0,
-    nodes: values.length,
   };
   while (walk.pending.length > 0) {
     const next = walk.pending.pop();

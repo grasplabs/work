@@ -16,6 +16,7 @@ import { agentApis } from "../src/agent-apis.ts";
 import { callableBy } from "../src/agent-capabilities.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
+import { codeLimits } from "../src/code-mode.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
@@ -178,23 +179,68 @@ describe("chat agent", () => {
     });
   });
 
-  it("refuses input that isn't JSON data, as any refused call: counted, recorded under the capability's name, and saying where", async () => {
+  it("sends a capability its input as JSON text: refuses a value JSON can't write, and one past its bound, before anything runs", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { const tried = async (input) => { try { return await env.chatInfo(input); } catch (error) { return error.message; } }; return [await tried({ bytes: new Uint8Array(1000) }), await tried({ at: new Date(0) }), await tried({ list: [{ deep: new Map() }] })]; };"
+        `export default async (self, env) => {
+          const tried = async (input) => { try { await env.chatInfo(input); return "answered"; } catch (error) { return error.message; } };
+          const cycle = {}; cycle.self = cycle;
+          return [await tried({ count: 1n }), await tried(cycle), await tried({ pad: "x".repeat(${codeLimits.inputChars}) })];
+        };`
       ),
       says("Refused.")
     );
 
-    await ask("Send bytes.");
+    await ask("Send them.");
+
+    const [result] = await codeResults(stub, chat.id);
+    const notJson =
+      "env.chatInfo takes JSON data: text, numbers, true or false, null, lists and objects, none of them holding itself.";
+    expect(result).toStrictEqual({
+      isError: false,
+      text: returnedText([
+        notJson,
+        notJson,
+        `env.chatInfo's input is more than ${codeLimits.inputChars} characters of JSON: send less at once.`,
+      ]),
+    });
+    // None of them reached core: no call of it was recorded.
+    const events = await allEvents();
+    expect(
+      events.filter(
+        ({ action, actor, detail }) =>
+          action === "agent.call" &&
+          actor.type === "agent" &&
+          actor.onBehalfOf === personId &&
+          detail.method === "chatInfo"
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("reads holes and undefined as JSON does, and records a call its schema refuses under the capability's name", async () => {
+    const { stub, chat, personId, ask } = await newChat(
+      codeStep(
+        `export default async (self, env) => {
+          const tried = async (call) => { try { await call(); return "answered"; } catch (error) { return error.message; } };
+          return [
+            await tried(() => env.chatInfo({ unused: undefined })),
+            await tried(() => env.connectionsSearch({ queries: ["mail", , "lunch"] })),
+          ];
+        };`
+      ),
+      says("Refused.")
+    );
+
+    await ask("Send them.");
 
     const [result] = await codeResults(stub, chat.id);
     expect(result).toStrictEqual({
       isError: false,
       text: returnedText([
-        "chatInfo refused its input:\n- /bytes: not JSON data (text, numbers, true or false, null, lists and objects only)",
-        "chatInfo refused its input:\n- /at: not JSON data (text, numbers, true or false, null, lists and objects only)",
-        "chatInfo refused its input:\n- /list/0/deep: not JSON data (text, numbers, true or false, null, lists and objects only)",
+        // A property set to undefined is left out, as JSON writes it.
+        "answered",
+        // A hole is null, as JSON writes it: no text, so refused.
+        "connectionsSearch refused its input:\n- /queries/1: expected string, got null",
       ]),
     });
     await vi.waitFor(
@@ -205,15 +251,11 @@ describe("chat agent", () => {
             action === "agent.call" &&
             actor.type === "agent" &&
             actor.onBehalfOf === personId &&
-            detail.method === "chatInfo"
+            detail.method === "connectionsSearch"
         );
         expect(
           refused.map(({ detail }) => [detail.outcome, detail.reason])
-        ).toStrictEqual([
-          ["refused", "agent.input_invalid"],
-          ["refused", "agent.input_invalid"],
-          ["refused", "agent.input_invalid"],
-        ]);
+        ).toStrictEqual([["refused", "agent.input_invalid"]]);
       },
       { timeout: 10_000, interval: 50 }
     );

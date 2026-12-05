@@ -192,7 +192,7 @@ const examples = (app: string) =>
  * call of a run may carry, then makes a list longer than a list may be:
  * what each threw, and the cards by title then. The first is refused as
  * the run's call arrives (code-mode.ts `ApiBridge`), before any of its
- * calls runs; the second by the API itself.
+ * calls runs; the second by its capability's schema.
  */
 const failing = (app: string) =>
   `export default async (self, env) => {
@@ -371,9 +371,10 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       outcome,
     });
     expect({
-      // A list longer than a list may be: refused, and recorded as such.
+      // A list longer than a list may be: refused as its input, and
+      // recorded as such, under the capability's name.
       lists: events
-        .filter(({ method }) => method === "build.calls")
+        .filter(({ method }) => method === "buildCalls")
         .map(({ target, outcome }) => ({ target, outcome })),
       first: calls.slice(0, 2),
       // Each call of the list a call of its own, recorded as it ends.
@@ -382,7 +383,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
         .map(({ target, outcome }) => ({ target, outcome }))
         .toSorted((a, b) => a.outcome.localeCompare(b.outcome)),
     }).toStrictEqual({
-      lists: [onApp("refused")],
+      lists: [{ target: null, outcome: "refused" }],
       first: [onApp("failed"), onApp("ok")],
       listed: [
         onApp("failed"),
@@ -403,7 +404,8 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
         // Refused whole as it arrived: none of its calls ran, its card
         // before the deep one added nothing.
         refused: { code: "request.too_deep", names: false },
-        tooMany: "app.invalid",
+        tooMany:
+          "buildCalls refused its input:\n- /calls: expected at most 20 items",
         titles: ["First", "Second"],
       },
       tried: [
