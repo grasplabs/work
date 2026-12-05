@@ -1427,6 +1427,28 @@ describe("a step's held calls", () => {
     });
   });
 
+  it("show a call as core says it went once it no longer waits, whatever was pressed: done, though Decline was pressed as the Inbox sent it", async () => {
+    const page = await shown([issue]);
+    await press("Decline: Create issue");
+    // Connect had it sent already: core says so once it answered.
+    for (const call of page.step.calls) {
+      call.state = "done";
+    }
+    await page.changed();
+
+    expect(statuses()).toStrictEqual(["Create issue: Approved"]);
+  });
+
+  it("show a call its person stopped as declined, once core says so", async () => {
+    const page = await shown([issue]);
+    for (const call of page.step.calls) {
+      call.state = "declined";
+    }
+    await page.changed();
+
+    expect(statuses()).toStrictEqual(["Create issue: Declined"]);
+  });
+
   it("leave focus in the box being typed in when a call comes back to waiting, is decided elsewhere, or its card changes shape", async () => {
     const { step, changed } = await shown([issue, visit]);
     await press("Approve: Create issue");

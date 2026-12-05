@@ -345,8 +345,11 @@ interface StepCall {
   id: string;
   /** The step that held it. */
   step: string;
-  /** How core said it stood when the step was last read. */
-  seen: "waiting" | "decided";
+  /**
+   * How core said it stood when the step was last read: once it no longer
+   * waits, as it went (`done`, `declined`), whatever was pressed.
+   */
+  seen: ChatHeldStep["calls"][number]["state"];
   /** What connect holds of it, while the last read of connect returned it. */
   action?: PendingAction;
   /** What shows of it without its content, once connect gave it. */
@@ -438,6 +441,11 @@ const stepState = (
   choice: Choice | undefined,
   all: boolean
 ): CallState => {
+  // As it went, once core says so: a decline pressed here as the Inbox
+  // sent it shows it sent.
+  if (call.seen === "done" || call.seen === "declined") {
+    return { is: call.seen };
+  }
   if (!holds) {
     if (choice === "approve") {
       return { is: "done" };
@@ -793,7 +801,8 @@ const shapeOf = (calls: readonly CardCall[]): string =>
 /**
  * The step's group after core sent `waits` (`nextGroup`): without any
  * call's content while the step or connect couldn't be read, ended once
- * no step waits.
+ * no step waits, or core sends the last one as it went: every call of it
+ * done or declined.
  */
 const groupAfter = (
   was: Group | undefined,
@@ -807,6 +816,22 @@ const groupAfter = (
   const [found] = step.found;
   if (found === undefined) {
     return was && withoutContent(was, { ended: true, unread: false });
+  }
+  if (
+    found.calls.every(({ state }) => state === "done" || state === "declined")
+  ) {
+    const went = new Map(found.calls.map(({ id, state }) => [id, state]));
+    const group =
+      was?.step === found.step
+        ? {
+            ...was,
+            calls: was.calls.map((call) => ({
+              ...call,
+              seen: went.get(call.id) ?? call.seen,
+            })),
+          }
+        : nextGroup(was, found, undefined, failed);
+    return withoutContent(group, { ended: true, unread: false });
   }
   const actions = waitingOf(waits, "action");
   return nextGroup(
