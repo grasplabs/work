@@ -435,13 +435,26 @@ test("a page runs its build and nothing else: no handler, inline script, data: o
   });
 });
 
-/** The address of the page's module a page's frame names, token and all. */
+/**
+ * The address of a module of its build a page's frame names, in its import
+ * map (what core said of the document besides goes as the start-up script
+ * reads it).
+ */
 const frameEntry = async (page: Page): Promise<string> => {
-  const described = page.frameLocator('iframe[title="App"]').locator("#page");
-  await expect(described).toBeAttached({ timeout: 30_000 });
-  return z
-    .object({ entry: z.string() })
-    .parse(JSON.parse((await described.textContent()) ?? "")).entry;
+  const map = page
+    .frameLocator('iframe[title="App"]')
+    .locator('script[type="importmap"]');
+  await expect(map).toBeAttached({ timeout: 30_000 });
+  const { integrity } = z
+    .object({ integrity: z.record(z.string(), z.string()) })
+    .parse(JSON.parse((await map.textContent()) ?? ""));
+  const module = Object.keys(integrity).find((address) =>
+    new URL(address).pathname.startsWith("/_app/")
+  );
+  if (module === undefined) {
+    throw new Error("The frame names no module of its build.");
+  }
+  return module;
 };
 
 test("a page imports no module but its build's: not another App's, a file's or one past its directory, however escaped", async ({

@@ -64,6 +64,17 @@ test("a builder's workspace takes the picture of the App's published version onc
     await expect(
       page.frameLocator('iframe[aria-hidden="true"]').locator("output")
     ).toHaveText("7 in the picture", pictured);
+    // A page never holds two frames of one App origin: the picture's
+    // address is its own, apart from the draft's preview beside it.
+    const origins = page
+      .frames()
+      .filter((each) => each !== page.mainFrame())
+      .map((each) => new URL(each.url()).origin)
+      .filter((origin) => origin.startsWith("https:"));
+    expect({
+      twice: origins.length - new Set(origins).size,
+      picture: origins.filter((origin) => origin.includes("//picture-")).length,
+    }).toStrictEqual({ twice: 0, picture: 1 });
     const frame = await picture.evaluate((element) => {
       const style = getComputedStyle(element);
       const box = element.getBoundingClientRect();

@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { FrameLocator, Page } from "@playwright/test";
+import type { Frame, FrameLocator, Page } from "@playwright/test";
 
 import { testApp } from "../apps/core/test/app-definitions.ts";
 import { test } from "./csp.ts";
@@ -107,10 +107,13 @@ const readerAt = async (page: Page, by: Person, app: string) => {
     reader.src = address;
     document.body.append(reader);
   }, src);
-  await expect
-    .poll(() => page.frames().some((each) => each.url() === src))
-    .toBeTruthy();
-  const reader = page.frames().find((each) => each.url() === src);
+  // Found by its load: its start-up script takes the spent code from its
+  // address.
+  const isReader = (each: Frame): boolean =>
+    each.url().startsWith(frame.address) &&
+    new URL(each.url()).searchParams.get("load") === "reader";
+  await expect.poll(() => page.frames().some(isReader)).toBeTruthy();
+  const reader = page.frames().find(isReader);
   if (reader === undefined) {
     throw new Error("The reader's frame never opened.");
   }
