@@ -265,14 +265,16 @@ const keptEvidenceReleased = async (env: Env): Promise<Swept> => {
   const ids = JSON.stringify(picked.map(({ runId }) => runId));
   const released = (runId: SQLiteColumn): SQL =>
     sql`${runId} IN (SELECT value FROM json_each(${ids})) AND ${unnamedSql(runId)}`;
-  await db.batch([
+  const deleted = await db.batch([
     db.delete(runBrainVersions).where(released(runBrainVersions.runId)),
     db.delete(runBrainMemories).where(released(runBrainMemories.runId)),
     db.delete(runChatSources).where(released(runChatSources.runId)),
     db.delete(runStateWriters).where(released(runStateWriters.runId)),
     db.delete(keptRunEvidence).where(released(keptRunEvidence.runId)),
   ]);
-  return { done: picked.length, full: picked.length === releasedPerSweep };
+  // What the last statement deleted: the marks, one a run released.
+  const marks = deleted.at(-1)?.meta.changes ?? 0;
+  return { done: marks, full: marks === releasedPerSweep };
 };
 
 /**

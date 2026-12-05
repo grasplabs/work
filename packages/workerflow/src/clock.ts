@@ -192,14 +192,17 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   }
 
   /**
-   * Arms the alarm if nothing is armed, for the earliest time a task is
-   * due: a new clock, or one whose alarm something cleared, catches up
-   * with what's due straight away. An armed alarm is left as it is, so
-   * asking often moves nothing.
+   * Arms the alarm for the earliest time a task is due, if nothing is
+   * armed or it is armed for later: a new clock, one whose alarm
+   * something cleared, or one a release gave a task it has never run
+   * catches up with what's due straight away. It never moves the alarm
+   * later, so asking often moves nothing.
    */
   async ensure(): Promise<void> {
-    if ((await this.ctx.storage.getAlarm()) === null) {
-      await this.#armEarliest();
+    const armed = await this.ctx.storage.getAlarm();
+    const next = this.#nextAlarm(Date.now());
+    if (armed === null || next < armed) {
+      await this.ctx.storage.setAlarm(next);
     }
   }
 

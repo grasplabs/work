@@ -19,6 +19,7 @@ import { dailyReports, dailyRuns } from "./daily-clock.ts";
 // - An alarm delivered a little early finds nothing due and runs nothing.
 // - A run that resolves to a time that isn't one breaks the clock's record
 //   and keeps the task claimed.
+// - A task a release added waits for the alarm armed before it, a day.
 // - A task a release removed stays in the record.
 
 const minuteMs = clockPeriods.minute;
@@ -240,6 +241,44 @@ describe("a clock with daily tasks only", () => {
       failures: 0,
       dueAt: midnightAfter(now),
       runningSince: null,
+    });
+  });
+
+  it("runs a task a release added at its next activation, not when its alarm for tomorrow comes", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    await clock.ensure();
+    await alarm(clock);
+    // The release before had no `second`: the clock has no record of it,
+    // and its alarm is armed for tomorrow, for `first`.
+    await runInDurableObject(clock, (_, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM clock_schedule WHERE name = 'second'"
+      );
+    });
+    await runInDurableObject(clock, (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+    const later = now + 30 * minuteMs;
+    at(later);
+
+    // The new release's first request, or its probe, ensures the clock:
+    // the alarm comes now, and the new task runs.
+    await sameClock().ensure();
+    const armed = await alarmAt(sameClock());
+    await alarm(sameClock());
+    // Asked again, it moves nothing: tomorrow, as before.
+    await sameClock().ensure();
+
+    expect({
+      armed,
+      runs: await runsOf(sameClock()),
+      next: await alarmAt(sameClock()),
+    }).toStrictEqual({
+      armed: later + 1000,
+      runs: { first: 1, second: 1 },
+      next: midnightAfter(now) + 1000,
     });
   });
 
