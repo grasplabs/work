@@ -12,6 +12,7 @@ import { rotateClientSecrets } from "../../deployer/src/deploy/rotation.ts";
 import { importReleases } from "../../deployer/src/releases/import.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
 import { moveTo } from "../../deployer/test/edge.ts";
+import { mockGitHub } from "../../deployer/test/github.ts";
 import { onChannel } from "../../deployer/test/hosting.ts";
 import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { publishRelease } from "../../deployer/test/releases.ts";
@@ -28,6 +29,7 @@ const token = "test-deployer-token-admin-setup-5c1e90";
 const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
+mockGitHub();
 
 const db = adminDatabase(env.DB);
 const staff = { email: "ops@grasp.test" };
@@ -168,7 +170,7 @@ describe("an organization's Setup", () => {
   it("says what needs a look, most pressing first, and what staff did by hand", async () => {
     const acme = await liveClient(emptyAdminSnapshot("Acme"));
     const beta = await publishRelease({ notes: "fix(core): on beta" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     const rolloutId = await onChannel(beta.id, "beta");
     await rotateClientSecrets(db, staff, acme.clientId, new Date());
     await moveTo(env, staff, {
@@ -247,7 +249,7 @@ describe("an organization's Setup", () => {
 
     // A newer release reaches its channel, and the pass deploys it.
     const beta = await publishRelease({ notes: "fix(core): rolled out" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     const rolloutId = await onChannel(beta.id, "beta");
     await moveTo(env, staff, {
       clientId: acme.clientId,
