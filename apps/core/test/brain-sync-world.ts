@@ -499,6 +499,25 @@ export const listFoldersNow = async (connectionId: string): Promise<void> => {
     .run();
 };
 
+/**
+ * `connectionId`'s daily work due at `time` and not before: each place's
+ * relist, and the daily listing of its folders. Otherwise each is due at
+ * a time of day hashed from the connection's ID (`nextRelistAt`), which
+ * is random in tests: anywhere in the next day, so now and then within a
+ * test's first minutes. For a test whose world holds only until the day
+ * is up.
+ */
+export const dailyWorkAt = async (
+  connectionId: string,
+  time: number
+): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE brain_sync_sources SET relist_at = CASE WHEN place = ':places' THEN relist_at ELSE ?1 END, due_at = CASE WHEN place = ':places' THEN ?1 ELSE due_at END WHERE connection_id = ?2"
+  )
+    .bind(time, connectionId)
+    .run();
+};
+
 /** The end of a dropped place's erase: its source deleted (`eraseDroppedPlace`). */
 export const placeGoneStatement = /^delete from "brain_sync_sources"/u;
 
