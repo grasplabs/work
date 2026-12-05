@@ -204,17 +204,6 @@ export const chatListOptionsSchema = z
     /** Only those the person archived (`ChatsApi.archive`); else only the rest. */
     archived: z.boolean().optional(),
     /**
-     * Only those the person filed in this project (`ChatsApi.setProject`).
-     * Any string: one that names no project they are in, malformed or not,
-     * is `project.not_found`, as `setProject` answers it.
-     */
-    project: z.string().optional(),
-    /**
-     * Only those not filed in this project: what the person could add to
-     * it. Checked as `project` is.
-     */
-    notInProject: z.string().optional(),
-    /**
      * Only those after this place in the list (`ChatListPlace`): the next
      * page after a chat the page has. A chat that became active since
      * moved up, out of what comes after, so none comes twice.
@@ -230,8 +219,6 @@ export const chatSearchOptionsSchema = z
   .object({
     /** Only those the person archived, or with `false` only the rest; both when left out. */
     archived: z.boolean().optional(),
-    /** Only those not filed in this project, checked as `ChatListOptions.notInProject` is. */
-    notInProject: z.string().optional(),
   })
   .strict();
 
@@ -832,13 +819,9 @@ export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
 /**
  * What "Make something" started a chat to make, which the chat keeps
- * (`ChatStart.make`): an App or a workflow, and the project what Build it
- * makes goes in, shared with everyone in it.
+ * (`ChatStart.make`): an App or a workflow.
  */
-export const chatMakeSchema = z.strictObject({
-  kind: z.enum(chatPlanKinds),
-  project: z.string().min(1).max(256).optional(),
-});
+export const chatMakeSchema = z.strictObject({ kind: z.enum(chatPlanKinds) });
 export type ChatMake = z.infer<typeof chatMakeSchema>;
 
 /**
@@ -1645,13 +1628,6 @@ export interface ChatsApi {
   /** Brings an archived chat of the person's back into `list`. */
   unarchive: (chatId: string) => Promise<void>;
   /**
-   * Files one of the person's chats in `project`, a project they are in,
-   * or takes it out of the one it is in (`null`). It stays theirs alone:
-   * only they find it there (`list({ project })`), nobody else in the
-   * project. A project they aren't in is `project.not_found`.
-   */
-  setProject: (chatId: string, project: string | null) => Promise<void>;
-  /**
    * Deletes the chat and its messages, rejecting every write its agent
    * holds; refused while its agent works.
    */
@@ -1740,10 +1716,8 @@ export interface ChatsApi {
   ) => Promise<void>;
   /**
    * Build it: makes what the chat's plan `build.plan` lists (an App, a
-   * workflow, or both), owned by the person, in the project the chat was
-   * started with (`ChatSummary.make`, shared with everyone in it), each
-   * once; then asks the chat's agent, in the person's words
-   * (`build.text`), to build them. Only for a builder; a plan the chat
+   * workflow, or both), owned by the person, each once; then asks the
+   * chat's agent, in the person's words (`build.text`), to build them. Only for a builder; a plan the chat
    * doesn't hold, or built already, is refused (`agent.plan_not_found`),
    * and one whose connections aren't all there yet (`unmetNeeds`) is
    * refused (`agent.plan_needs_connection`), with nothing made.

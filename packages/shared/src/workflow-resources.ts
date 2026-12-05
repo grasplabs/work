@@ -1167,16 +1167,10 @@ export type WorkflowActivity =
 
 export interface WorkflowResourcesApi {
   /**
-   * Creates a workflow the caller owns, named `name`; for builders. With
-   * `project`, it is made in that project, shared with everyone in it:
-   * only for a builder of the project, checked before anything is made.
+   * Creates a workflow the caller owns, named `name`; for builders.
    * `title` (`workflowTitleSchema`) is the name people see, if given.
    */
-  create: (
-    name: string,
-    project?: string,
-    title?: string
-  ) => Promise<WorkflowResource>;
+  create: (name: string, title?: string) => Promise<WorkflowResource>;
   /** The workflows the caller has a role in, by name. */
   list: () => Promise<WorkflowResource[]>;
   get: (id: string) => Promise<WorkflowResource>;
