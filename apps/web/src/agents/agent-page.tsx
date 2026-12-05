@@ -50,7 +50,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import type { Session } from "../core.ts";
@@ -80,6 +80,7 @@ import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
 import type { AgentTab } from "./tabs.tsx";
+import { forgetUnsaved } from "./unsaved-instructions.ts";
 import type { UnsavedInstructions } from "./unsaved-instructions.ts";
 
 // One agent's page, for the company's admins, or a person's own agent's,
@@ -262,14 +263,23 @@ const AgentInstructions = ({
   agentId,
   saved,
   unsaved,
+  shown,
 }: {
   agentId: string;
   /** Its file as it is now, null while never written; undefined where core didn't say. */
   saved: InstructionFileText | null | undefined;
   /** What was typed as it was made and couldn't be saved (unsaved-instructions.ts). */
   unsaved: UnsavedInstructions | undefined;
+  /** Whether its tab is the one open: only then has the person seen it. */
+  shown: boolean;
 }) => {
   const { t } = useLingui();
+  // Seen, what was typed is the editor's own draft from here on.
+  useEffect(() => {
+    if (shown && unsaved !== undefined) {
+      forgetUnsaved(agentId);
+    }
+  }, [agentId, shown, unsaved]);
   if (saved === undefined) {
     return (
       <Empty size="sm">
@@ -740,6 +750,7 @@ export const AgentPage = ({
               <AgentInstructions
                 agentId={agent.id}
                 saved={instructions}
+                shown={shownTab === "instructions"}
                 unsaved={unsaved}
               />
             </SectionCard>

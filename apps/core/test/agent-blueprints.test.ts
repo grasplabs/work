@@ -13,7 +13,7 @@ import { mockIdp } from "./idp.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
 
-// `env.build.blueprints` in a chat's code: the blueprints a plan's App may
+// `env.buildBlueprints` in a chat's code: the blueprints a plan's App may
 // start from (`proposePlan`), as its person may start from them. The
 // agent creates no App: Build it makes one from the blueprint the plan
 // names (make.test.ts). These tests start from the ways it can fail: the
@@ -90,7 +90,7 @@ describe(
         codeStep(
           tryEach({
             listed:
-              "(await env.build.blueprints()).map(({ name, version }) => ({ name, version }))",
+              "(await env.buildBlueprints()).map(({ name, version }) => ({ name, version }))",
           })
         ),
         says("Listed."),

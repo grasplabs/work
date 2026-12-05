@@ -190,17 +190,18 @@ const Figures = ({
   ) : null;
 };
 
-/** Reads the runs `filter` lets through. */
-const readRuns = async (
+/**
+ * Reads the runs `filter` lets through. Not async: the loader hands on
+ * `loadFromCore`'s own promise, which a read ahead keeps only while it
+ * loaded (navigation.ts).
+ */
+// oxlint-disable-next-line typescript/promise-function-async -- see above
+const readRuns = (
   core: CoreConnection,
   filter: RunFilter,
   left?: AbortSignal
 ): Promise<Loaded<RunsPage>> =>
-  await loadFromCore(
-    core,
-    async (session) => await listRuns(session, filter),
-    left
-  );
+  loadFromCore(core, async (session) => await listRuns(session, filter), left);
 
 /** The run filter `search` sets: what the log reads. */
 const filterOf = ({ status }: RunsSearch): RunFilter =>

@@ -321,6 +321,28 @@ export const untilConnected = async (
   });
 };
 
+/**
+ * Core as it was before staff rotated the deployment's secrets (the
+ * deployer's `rotateClientSecrets`): under the auth secret it had then,
+ * every secret rotation leaves as it is. `env` is core after the rotation.
+ */
+export const beforeRotation: Env = {
+  ...env,
+  BETTER_AUTH_SECRET: "the-auth-secret-before-staff-rotated-the-secrets",
+};
+
+/**
+ * Whoever signs in as `claims` (a member already) on core as it was before
+ * staff rotated its secrets (`beforeRotation`), and their API there.
+ */
+export const apiBeforeRotation = async (idp: Idp, claims: Claims) => {
+  const session = await signedIn(idp, "microsoft", claims, {
+    coreEnv: beforeRotation,
+  });
+  const { core } = await openRpc(session, { coreEnv: beforeRotation });
+  return { api: core.authenticate() };
+};
+
 /** Who the session behind `cookie` is, on a connection of its own. */
 export const whoami = async (cookie?: string, coreEnv: Env = env) => {
   const { core } = await openRpc(cookie, { coreEnv });

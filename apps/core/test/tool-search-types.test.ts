@@ -86,7 +86,7 @@ describe("a tool's types", () => {
 
     expect(declarationOf(tool).split("\n").slice(4, 13)).toStrictEqual([
       " */",
-      'call(name: "CRM", action: "deals.find", input: {',
+      'connectionsCall(args: { connection: "CRM"; action: "deals.find"; input: {',
       "  /** Where it stands. */",
       '  stage: "open" | "won";',
       "  owner?: string | null;",
@@ -101,7 +101,7 @@ describe("a tool's types", () => {
     const tool = toolOf({ type: "object", additionalProperties: false });
 
     expect(declarationOf(tool).split("\n").at(-1)).toBe(
-      'call(name: "CRM", action: "deals.find", input: {}): Promise<{ output: {} | null; pending: { id: string } | null }>;'
+      'connectionsCall(args: { connection: "CRM"; action: "deals.find"; input: {} }): Promise<{ output: {} | null; pending: { id: string } | null }>;'
     );
   });
 

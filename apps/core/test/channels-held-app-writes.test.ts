@@ -155,7 +155,7 @@ const holdsCalls =
         for (const call of ${JSON.stringify(
           calls.map(({ path, args }) => callOf(release, path, args))
         )}) {
-          answered.push(await env.apps.call(${JSON.stringify(app)}, new Blob([call]).stream()));
+          answered.push(await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(call) }));
         }
         return answered;
       };`
@@ -1092,17 +1092,17 @@ const readsMailThenWrites =
   (app, release) =>
     codeStep(
       `export default async (self, env) => {
-        await env.connections.call("MAIL", "MAIL_READ", { query: "depot" });
-        ${reply ? 'await env.connections.call("MAIL", "MAIL_REPLY", { messageId: "AAMkAD-0042", body: "Thanks!" });' : ""}
-        return await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+        await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } });
+        ${reply ? 'await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: "Thanks!" } });' : ""}
+        return await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
           callOf(release, "notes.create", { title })
-        )}]).stream());
+        )}) });
       };`
     );
 
 /** Code that asks to reply `body` to the mail, which connect holds. */
 const replies = (body: string): string =>
-  `await env.connections.call("MAIL", "MAIL_REPLY", { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} });`;
+  `await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} } });`;
 
 /** Whether `card` warns that the writes on it came after mail was read. */
 const warnsOfMail = (card: PostedCard | undefined): boolean =>
@@ -1166,7 +1166,7 @@ describe("a held write to an App beside mail in Teams", () => {
           `export default async (self, env) => { ${replies("FIRST-WRITE")} return "held"; };`
         ),
         codeStep(
-          `export default async (self, env) => { await env.connections.call("MAIL", "MAIL_READ", { query: "depot" }); ${replies("SECOND-WRITE")} return "held"; };`
+          `export default async (self, env) => { await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } }); ${replies("SECOND-WRITE")} return "held"; };`
         ),
         says("Neither reply was sent.")
       );

@@ -11,6 +11,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
+  apiBeforeRotation,
   auditedDuring,
   entraPerson,
   signIn,
@@ -272,5 +273,31 @@ describe("someone the directory doesn't vouch for", setUpTime, () => {
       members: [],
       users: [],
     });
+  });
+
+  it("isn't made a member again on Teams once staff rotated the deployment's secrets after they were erased", async () => {
+    const oid = crypto.randomUUID();
+    const { admin, provider } = await directoryWith(
+      [directoryUser({ id: oid, displayName: "Joris Smit" })],
+      "Answered.",
+      "Not for you."
+    );
+    const person = teamsPerson(oid);
+    await post(messageFrom(person));
+    const [made] = await usersWith(oid);
+    const userId = made?.userId ?? "";
+    await admin.api.members.remove(userId);
+    const erasing = await apiBeforeRotation(idp, admin.person);
+    await erasing.api.members.erase(userId, "Joris Smit");
+
+    // From here on, core runs under the rotated secrets.
+    await post(messageFrom(person));
+
+    const sent = await sentIn(person.conversation);
+    expect({
+      answers: provider.requests.length,
+      last: sent.at(-1)?.includes("You no longer have access to Grasp"),
+      users: await usersWith(oid),
+    }).toStrictEqual({ answers: 1, last: true, users: [] });
   });
 });

@@ -8,6 +8,7 @@ import { listedOrNone } from "../directory.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { HeldPermissions } from "./connection-list.tsx";
+import { nothingKnown } from "./recommended.ts";
 import type { Known } from "./recommended.ts";
 
 // What the Integrations pages read: the catalog, the connections this
@@ -60,10 +61,11 @@ export const loadIntegrations = async (
 };
 
 /**
- * What Recommended's reasons are read from: the brain's tools and teams,
- * as far as the person may read them; for the company's admins, the
- * suites the kickoff names (the onboarding is theirs); and the apps people
- * asked for. A read that fails gives no reasons, never an error.
+ * What Recommended's reasons are read from: the brain's tools and teams
+ * (`brain.tools`, not the whole Brain), as far as the person may read
+ * them; for the company's admins, the suites the kickoff names (the
+ * onboarding is theirs); and the apps people asked for. A read that fails
+ * gives no reasons, never an error.
  */
 export const knownOf = async (
   core: CoreConnection,
@@ -71,17 +73,17 @@ export const knownOf = async (
   requests: Promise<Loaded<AppRequest[]>>
 ): Promise<Known> => {
   const [brain, onboarding, asked] = await Promise.all([
-    loadFromCore(core, async (session) => await session.brain.read()),
+    loadFromCore(core, async (session) => await session.brain.tools()),
     isAdmin(identity.role)
       ? loadFromCore(core, async (session) => await session.onboarding.view())
       : undefined,
     requests,
   ]);
-  const workspace = brain.state === "ready" ? brain.data : undefined;
+  const { tools, teams } = brain.state === "ready" ? brain.data : nothingKnown;
   return {
     suites: onboarding?.state === "ready" ? onboarding.data.context.suites : [],
-    tools: workspace?.tools ?? [],
-    teams: workspace?.teams ?? [],
+    tools,
+    teams,
     requests: asked.state === "ready" ? asked.data : [],
   };
 };

@@ -4472,6 +4472,13 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.removalsMax)
     ),
   ],
+  // A list of words, the kinds of memory a pack names: the same for everyone.
+  memoryTypes: async () => [
+    await answer(
+      "the kinds of memory",
+      async () => await Promise.resolve(coreBrain.memoryTypes)
+    ),
+  ],
   // A removal of some of one person's own sources, as `removeSource` (above):
   // no reader, alike whether there was anything to remove, and no marker.
   removeOwnSources: async ({ markers }) => {

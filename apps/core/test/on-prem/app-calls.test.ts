@@ -18,7 +18,7 @@ import { mockIdp } from "../idp.ts";
 import { makeLive } from "../live-version.ts";
 import { signedInApi } from "../sign-in.ts";
 
-// `env.apps.call` in a chat's code on-prem: the code runs in a sandbox
+// `env.appsCall` in a chat's code on-prem: the code runs in a sandbox
 // session, and each App function it calls in a child session of the run's,
 // through core's real AppsApi (agent-apps.ts), with `SANDBOX_HOST` bound to
 // the sandbox supervisor this project starts.
@@ -111,7 +111,7 @@ const run = async (
 const allAtOnce = (calls: string[]): string =>
   `export default async (self, env) => {
     const calls = ${JSON.stringify(calls)};
-    const answers = await Promise.all(calls.map((call) => env.apps.call(APP, new Blob([call]).stream())));
+    const answers = await Promise.all(calls.map((call) => env.appsCall({ app: APP, request: JSON.parse(call) })));
     return answers.map((answer) => answer.result);
   };`;
 
@@ -149,7 +149,7 @@ describe("a chat's App calls on-prem", () => {
     // it and 7 more queue, the other 12 find the queue full. Each call's
     // outcome: whether it ran and succeeded, or why it was refused.
     const code = `export default async (self, env) => {
-      const call = (text) => env.apps.call(${JSON.stringify(notes.app)}, new Blob([text]).stream());
+      const call = (text) => env.appsCall({ app: ${JSON.stringify(notes.app)}, request: JSON.parse(text) });
       const first = call(${JSON.stringify(held)});
       await new Promise((resolve) => setTimeout(resolve, 500));
       const settled = await Promise.allSettled([first, ...${JSON.stringify(others)}.map(call)]);

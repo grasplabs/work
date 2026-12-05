@@ -24,7 +24,7 @@ import { tallyFiles, tallyPage } from "./tally-app.ts";
 // preview's one test store, so it reads none of the App's data and
 // changes none (the threat model on GRA-662). The local stack reaches no
 // model, so the draft is written through core's own write, named for the
-// chat as the agent's `env.build.write` leaves it (draft-writes.ts). The
+// chat as the agent's `env.buildWrite` leaves it (draft-writes.ts). The
 // agent's side of it, and what the preview reports back to it, are core's
 // tests (apps/core/test/preview-repairs.test.ts).
 

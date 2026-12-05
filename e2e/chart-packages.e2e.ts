@@ -50,7 +50,7 @@ test("a builder approves the packages the agent asked for, a page draws and coun
     const name = `Totals ${crypto.randomUUID().slice(0, 8)}`;
     const { id: app } = await api.apps.create({ name });
     // Asked for in the App's own chat, by its agent's code
-    // (`env.build.resolveDependencies`): resolved from the npm registry.
+    // (`env.buildResolveDependencies`): resolved from the npm registry.
     const chat = await chatAskingForPackages(api, `Build ${name}`, app);
     const { pending: request } = await api.dependencies.status({ app });
     if (request === null) {

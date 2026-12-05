@@ -1,4 +1,4 @@
-import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
+import { googleDirectoryErrors } from "@grasp-os/connector-google-workspace/errors";
 import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
 import {
   directoryErrors,
@@ -83,7 +83,7 @@ const graphBytes = bytesFromProvider(graphSpec);
 const googleSpec = {
   name: "Google's directory",
   hosts: [googleHost],
-  errors: googleErrors,
+  errors: googleDirectoryErrors,
 };
 const googleDirectory = readFromProvider(googleSpec);
 /** Google's answer as it came: its deleted users are parsed apart from the fetch (`deletedLists`). */
