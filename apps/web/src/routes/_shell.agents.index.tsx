@@ -1,4 +1,3 @@
-import type { AgentSettings, AgentWake } from "@grasp-os/shared/agents";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Button } from "@grasp-os/ui/components/button";
@@ -23,43 +22,21 @@ import { loadFromCore } from "../load-from-core.tsx";
 // the others' is read here. The tab an admin is on is in the address
 // (`?tab=`), so a link or a reload leads back to it.
 
-/** What an admin reads of every agent: its reach, its classes and its wake-ups. */
-export const readManaged = async (session: Session): Promise<ManagedAgents> => {
-  // What each used this month: none when core won't say, and the pages
-  // then show the agents without it. Read beside the agents, not after.
-  const [[agents, reach], [used]] = await Promise.all([
-    Promise.all([
-      session.connections.agents(),
-      session.connections.stephenReach(),
-    ]),
+/**
+ * What an admin reads of every agent: each with its reach, its classes
+ * and its wake-ups (`connections.agents`), with what each used this month
+ * and the company's teams to name an audience by.
+ */
+const readManaged = async (session: Session): Promise<ManagedAgents> => {
+  // What each used this month: none when core won't say, and the page
+  // then shows the agents without it.
+  const [agents, reach, [used]] = await Promise.all([
+    session.connections.agents(),
+    session.connections.stephenReach(),
     Promise.allSettled([session.connections.agentsUsage()]),
   ]);
-  // Each other agent's reach and classes: none for one core won't say
-  // them of.
-  const read = await Promise.allSettled(
-    agents
-      .slice(1)
-      .map(async ({ id }): Promise<[string, AgentSettings]> => [
-        id,
-        await session.connections.agentSettings(id),
-      ])
-  );
-  const settings = read.flatMap((each) =>
-    each.status === "fulfilled" ? [each.value] : []
-  );
-  // Each agent's wake-ups: none for one core won't say them of.
-  const wakes = await Promise.all(
-    agents.map(async ({ id }): Promise<[string, AgentWake[]]> => {
-      const [woken] = await Promise.allSettled([
-        session.connections.agentWakes(id),
-      ]);
-      return [id, woken.status === "fulfilled" ? woken.value : []];
-    })
-  );
   return {
     agents,
-    settings: Object.fromEntries(settings),
-    wakes: Object.fromEntries(wakes),
     usage: Object.fromEntries(
       (used.status === "fulfilled" ? used.value : []).map((usage) => [
         usage.agentId,
