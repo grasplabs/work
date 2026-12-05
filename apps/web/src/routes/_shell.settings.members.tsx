@@ -46,8 +46,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
+import { Skeleton } from "@grasp-os/ui/components/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@grasp-os/ui/components/table";
 import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
+import { useI18n } from "@grasp-os/ui/lib/i18n";
 import {
   CopyIcon,
   EllipsisIcon,
@@ -57,6 +67,7 @@ import {
   SearchIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   font,
@@ -64,6 +75,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { skeletonVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -145,6 +157,40 @@ const styles = stylex.create({
     color: colors.foreground,
   },
   roleText: { margin: 0, color: colors.mutedForeground },
+  // The table while the people are read, drawn as DataTable draws its own
+  // `loading` (packages/ui's data-table.tsx, `Placeholders`): in its box,
+  // each cell's line a line of the table's text tall, at 60% of the
+  // column on its side, the name's a person's (an sm avatar's circle and
+  // two lines).
+  waiting: { display: "grid", width: "100%", minWidth: 0 },
+  waitingLine: {
+    display: "block",
+    height: size.tableTextLine,
+    width: "60%",
+    overflow: "hidden",
+  },
+  waitingEnd: { marginInlineStart: "auto" },
+  waitingPerson: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+  },
+  waitingPersonLines: { display: "grid", minWidth: 0 },
+  waitingPersonLine: {
+    display: "flex",
+    alignItems: "center",
+    height: size.tableTextLine,
+  },
+  waitingPicture: {
+    [skeletonVars.size]: "100%",
+    display: "flex",
+    flexShrink: 0,
+    width: size.avatarSm,
+    height: size.avatarSm,
+  },
+  waitingName: { width: "8rem" },
+  waitingDetail: { width: "11rem", maxWidth: "100%" },
 });
 
 /** How many people a page of the table holds: the rest are a page further. */
@@ -862,15 +908,28 @@ const MembersPage = () => {
 
 /**
  * The people's card while they are read: the card as the loaded one
- * stands (its title waiting, its head's actions in place), the table
- * waiting in its own `loading` with the
- * columns, label and page size it will have (the name's column a
- * person's placeholder), so its head and rows stand where they will.
+ * stands (its title waiting, its head's actions in place), and the table
+ * as DataTable draws itself `loading`, with the columns, label and page
+ * size it will have (the name's column a person's placeholder), so its
+ * head and rows stand where they will. Drawn with Table and Skeleton, not
+ * DataTable: what stands in for a page comes with the app
+ * (apps/web/vite.config.ts), and DataTable, with the table library under
+ * it, is the page's own, loaded with the page.
  */
 const MembersPending = () => {
   const { t } = useLingui();
+  const { dataTable } = useI18n();
   const words = usePeopleWords();
   const narrow = useNarrow();
+  const label = t`Members`;
+  const all = [
+    { id: "name", header: words.name, align: "start" },
+    { id: "since", header: words.since, align: "start" },
+    { id: "role", header: words.role, align: "end" },
+    { id: "actions", header: "", align: "end" },
+  ] as const;
+  // On a phone Since steps aside, as on the loaded table.
+  const columns = narrow ? all.filter(({ id }) => id !== "since") : all;
   return (
     <SettingsGroup
       actions={
@@ -888,22 +947,73 @@ const MembersPending = () => {
       loading
       title=""
     >
-      <DataTable<PersonRow>
-        aria-label={t`Members`}
-        columns={peopleColumns({
-          words,
-          me: "",
-          narrow,
-          onRemoved: () => {
-            // Nobody is removed while the people are read.
-          },
-        })}
-        getRowId={(row) => row.key}
-        loading
-        pageSize={pageSize}
-        rows={[]}
-        unit={{ one: t`person`, other: t`people` }}
-      />
+      <div aria-busy aria-label={label} {...stylex.props(styles.waiting)}>
+        <output {...stylex.props(visuallyHidden)}>
+          {dataTable.loading(t`people`)}
+        </output>
+        <Table aria-label={label}>
+          <TableHeader>
+            <TableRow>
+              {columns.map((column) => (
+                <TableHead
+                  key={column.id}
+                  align={column.align}
+                  column={column.id}
+                >
+                  {column.header}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {Array.from({ length: pageSize }, (_, row) => (
+              <TableRow key={row}>
+                {columns.map((column) => (
+                  <TableCell key={column.id} align={column.align}>
+                    {column.id === "name" ? (
+                      <span
+                        aria-hidden="true"
+                        {...stylex.props(styles.waitingPerson)}
+                      >
+                        <span {...stylex.props(styles.waitingPicture)}>
+                          <Skeleton variant="circular" />
+                        </span>
+                        <span {...stylex.props(styles.waitingPersonLines)}>
+                          <span
+                            {...stylex.props(
+                              styles.waitingPersonLine,
+                              styles.waitingName
+                            )}
+                          >
+                            <Skeleton />
+                          </span>
+                          <span
+                            {...stylex.props(
+                              styles.waitingPersonLine,
+                              styles.waitingDetail
+                            )}
+                          >
+                            <Skeleton />
+                          </span>
+                        </span>
+                      </span>
+                    ) : (
+                      <span
+                        {...stylex.props(
+                          styles.waitingLine,
+                          column.align === "end" && styles.waitingEnd
+                        )}
+                      >
+                        <Skeleton />
+                      </span>
+                    )}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </SettingsGroup>
   );
 };

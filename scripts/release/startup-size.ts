@@ -10,12 +10,17 @@
  * machine: a change that pulls more into core's startup fails its pull
  * request here, and says by how much. startup-time.ts times the whole.
  *
+ * And the JavaScript the app's page loads as it starts, checked against
+ * `pageStartupSizeBudget` the same way: every page waits for it, on every
+ * first visit and after every release.
+ *
  * Usage: vp run release:startup-size <release dir> (the `--out` of release:build)
  */
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { runInNewContext } from "node:vm";
 
-import { moduleKey } from "@grasp-os/shared/release";
+import { assetKey, moduleKey } from "@grasp-os/shared/release";
 import { parseSync } from "oxc-parser";
 import { z } from "zod";
 
@@ -34,6 +39,71 @@ import type { VerifiedRelease } from "./manifest-lib.ts";
  * the pull request.
  */
 export const startupSizeBudget = 6_925_000;
+
+/**
+ * The most JavaScript the app's page may load as it starts, in bytes: it
+ * loaded 2,427,574 once the Members page's skeleton stopped bringing
+ * the data table, with the table library under it (125 KB), into it
+ * (December 2026). About 72 KB above that, under the 125 KB, for the
+ * same reason as core's budget above. Change it here, saying why in the
+ * pull request.
+ */
+export const pageStartupSizeBudget = 2_500_000;
+
+/** The script index.html runs to preload the page's files (apps/web/boot-preload.ts). */
+const bootPreload = /^\/assets\/boot-preload-[\w-]+\.js$/u;
+
+/**
+ * The JavaScript the app's page loads as it starts, in `release`, each
+ * file with its size: what the preload script of `worker`'s static files
+ * (apps/web/boot-preload.ts) asks for at the app's addresses, run as the
+ * page runs it. That is the app's entry and its route tree, with all they
+ * import statically: every route's loader, its checks and what stands in
+ * its place while it loads, fails or isn't found, but no route's page,
+ * which is a file of its own (apps/web/vite.config.ts). A file it asks for
+ * that the release doesn't ship fails.
+ */
+export const pageStartupFiles = (
+  { manifest, blobs }: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] => {
+  const files = new Map(
+    Object.entries(manifest.workers[worker]?.assets?.manifest ?? {})
+  );
+  const scripts = [...files].filter(([name]) => bootPreload.test(name));
+  const [script] = scripts;
+  if (script === undefined || scripts.length > 1) {
+    throw new Error(
+      `${worker} ships ${scripts.length} preload scripts for the page, not one`
+    );
+  }
+  const [scriptName, { hash }] = script;
+  const source = blobs.get(assetKey(hash));
+  if (source === undefined) {
+    throw new Error(`the release lacks ${worker}'s ${scriptName}`);
+  }
+  const asked: string[] = [];
+  runInNewContext(source.toString("utf-8"), {
+    document: {
+      createElement: () => ({}),
+      head: {
+        append: ({ href }: { href?: unknown }) => {
+          asked.push(String(href));
+        },
+      },
+    },
+    location: { pathname: "/" },
+  });
+  return asked.map((name) => {
+    const file = files.get(name);
+    if (file === undefined) {
+      throw new Error(
+        `${scriptName} preloads ${name}, which ${worker} doesn't ship`
+      );
+    }
+    return { name, size: file.size };
+  });
+};
 
 /** The relative modules `source` imports or re-exports statically. */
 const staticImportsOf = (name: string, source: string): string[] => {
@@ -158,6 +228,12 @@ if (import.meta.main) {
   console.info(
     `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, in ${atStartup.length} modules, of ${all.toLocaleString("en")} it ships (budget ${startupSizeBudget.toLocaleString("en")}).`
   );
+  const page = pageStartupFiles(release, "core");
+  const pageSize = page.reduce((sum, file) => sum + file.size, 0);
+  console.info(
+    `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, in ${page.length} files (budget ${pageStartupSizeBudget.toLocaleString("en")}).`
+  );
+  const failures: string[] = [];
   if (size > startupSizeBudget) {
     const largest = atStartup
       .toSorted((a, b) => b.size - a.size)
@@ -166,13 +242,29 @@ if (import.meta.main) {
         ({ name, size: bytes }) =>
           `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
       );
-    throw new Error(
-      [
-        `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${startupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
-        "The largest modules it imports as it starts:",
-        ...largest,
-        "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it.",
-      ].join("\n")
+    failures.push(
+      `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${startupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest modules it imports as it starts:",
+      ...largest,
+      "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it."
     );
+  }
+  if (pageSize > pageStartupSizeBudget) {
+    const largest = page
+      .toSorted((a, b) => b.size - a.size)
+      .slice(0, 5)
+      .map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes`
+      );
+    failures.push(
+      `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, over its budget of ${pageStartupSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest files it loads as it starts:",
+      ...largest,
+      "A route's loader, its checks and what stands in its place (loading, failed, not found) come with the app (apps/web/vite.config.ts): import nothing heavy there. A skeleton draws with Skeleton and plain parts, never with what it stands in for, which comes with the page."
+    );
+  }
+  if (failures.length > 0) {
+    throw new Error(failures.join("\n"));
   }
 }
