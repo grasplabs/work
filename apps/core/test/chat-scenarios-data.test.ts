@@ -73,6 +73,7 @@ import {
   reached,
   watched,
 } from "./teams-door.ts";
+import { newTeam } from "./teams.ts";
 import { person as directPerson } from "./workflow-calls.ts";
 
 // What a chat holds beyond its words, end to end: what it read, which an
@@ -93,12 +94,18 @@ guardNetwork();
 
 const slow = { timeout: 60_000 };
 
-/** A word no other test's sources hold: letters only. */
+/**
+ * A word no other test's sources hold: a fresh UUID's 32 hex digits, each
+ * as a letter (0 as "a" to f as "p"), so two are as unlikely to match, or
+ * to share a long run, as two UUIDs, and every one is as long.
+ */
 const word = () =>
   `zq${crypto
     .randomUUID()
-    .replaceAll(/[^a-f]/gu, "")
-    .slice(0, 12)}`;
+    .replaceAll("-", "")
+    .replaceAll(/./gu, (digit) =>
+      String.fromCodePoint(97 + Number.parseInt(digit, 16))
+    )}`;
 
 /**
  * A chat of `person`'s whose code read `marker` from a source everyone may
@@ -1173,14 +1180,16 @@ export const closed = query({
         text: note,
         readers,
       });
-      // What the Brain learned from a shared connection's record: a memory
-      // drawn from it, for the whole company.
+      // What the Brain kept from a shared connection's record, and a memory
+      // drawn from it, both for the connection's group: its audience is a
+      // team of the person's alone, so they read nothing of another test's
+      // or of an earlier try's. The record is found by its words, so by
+      // meaning too it adds nothing found otherwise.
       const company = await mailConnection([], mailWithSearch, {
-        audience: "everyone",
+        audience: { teamId: await newTeam(person.userId) },
       });
       const owed = `Invoice ${topic} is owed by the supplier`;
-      // Words the question doesn't find: only the memory names the record.
-      const statement = `The supplier's statement lists ${word()} as unpaid`;
+      const statement = `The supplier's statement lists invoice ${topic} as unpaid`;
       const record = `${company.id}/0/${"0".repeat(64)}`;
       await addSource(env, {
         source: { producer: "connected", id: record },
@@ -1190,7 +1199,7 @@ export const closed = query({
       });
       await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addMemories({
         change: crypto.randomUUID(),
-        access: { kind: "audience", group: "company" },
+        access: { kind: "audience", group: `connection:${company.id}` },
         entities: [
           { key: "c", kind: "customer", names: [`Supplier ${topic}`] },
         ],
@@ -1223,7 +1232,6 @@ export const closed = query({
         const { evidence, memories } = recalledSchema.parse(returned);
         return {
           readFrom: readFrom?.toSorted(),
-          // The record itself isn't recalled: only the memory names it.
           evidence: evidence
             .map(({ source, text: said }) => `${source.split(":")[0]}: ${said}`)
             .toSorted(),
@@ -1239,7 +1247,11 @@ export const closed = query({
           `what the Brain kept from connection ${company.id}`,
           `what the Brain kept from connection ${mailbox.id}`,
         ].toSorted(),
-        evidence: [`capture: ${mail}`, `upload: ${note}`],
+        evidence: [
+          `capture: ${mail}`,
+          `connected: ${statement}`,
+          `upload: ${note}`,
+        ],
         memories: [owed],
       };
       // Recalled before the question, and searched by the model.
@@ -1329,11 +1341,12 @@ export const known = action({
       });
       const { chat, ask: question } = await chats.newChat();
 
-      // A question that names nothing the Brain knows: the recall before
-      // it hands over none of the memory, so the chat has read nothing
-      // from outside yet and the App's action runs rather than wait for
-      // the person (private-reads.ts).
-      await question("Look it up.");
+      // A question of no word: the recall before it finds nothing by any
+      // way (packages/brain-next recall.ts `findOf`), the record's meaning
+      // included, embedded or not, so the chat has read nothing from
+      // outside yet and the App's action runs rather than wait for the
+      // person (private-reads.ts).
+      await question("?");
 
       const known: unknown = expect.objectContaining({
         result: { ok: true, value: [statement] },

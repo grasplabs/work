@@ -199,7 +199,7 @@ export const connectorConnection = async (
  * calls as `plan` says (then sends mail), and tells what it did. The
  * chat's agent may use it (`agentMayUse`). A shared one is for nobody,
  * as one no admin chose an audience for (connection-audiences.ts), unless
- * `audience` is everyone in the company.
+ * `audience` is everyone in the company or one team.
  */
 export const mailConnection = async (
   plan: MailAnswer[] = [],
@@ -213,8 +213,8 @@ export const mailConnection = async (
     provider?: string;
     /** The person whose own connection it is: none for a shared one. */
     owner?: string;
-    /** A shared one's audience: nobody until a test chooses, or everyone. */
-    audience?: "everyone" | "nobody";
+    /** A shared one's audience: nobody until a test chooses, everyone, or a team. */
+    audience?: "everyone" | "nobody" | { teamId: string };
   } = {}
 ) => {
   const name = `mail-${crypto.randomUUID()}`;
@@ -237,11 +237,11 @@ export const mailConnection = async (
     )
     .run();
   await agentMayUse(id);
-  if (owner === undefined && audience === "everyone") {
+  if (owner === undefined && audience !== "nobody") {
     await env.DB.prepare(
-      "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test-admin', ?)"
+      "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, ?, 'test-admin', ?)"
     )
-      .bind(id, now)
+      .bind(id, audience === "everyone" ? null : audience.teamId, now)
       .run();
   }
   await providers().fetch(mailControlUrl(name), {
