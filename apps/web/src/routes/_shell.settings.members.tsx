@@ -22,6 +22,8 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { DataTable } from "@grasp-os/ui/components/data-table";
 import type { DataTableColumn } from "@grasp-os/ui/components/data-table";
+import { DataTableSkeleton } from "@grasp-os/ui/components/data-table-skeleton";
+import type { DataTableSkeletonColumn } from "@grasp-os/ui/components/data-table-skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,7 +59,13 @@ import {
   SearchIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -69,7 +77,6 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PersonCell } from "../frame/person-cell.tsx";
-import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
 import { roleLabel } from "../labels.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { DirectoryReads } from "../settings/directory-reads.tsx";
@@ -80,6 +87,7 @@ import {
   InvitationActions,
   InviteButton,
 } from "../settings/invitations.tsx";
+import { InviteTrigger } from "../settings/invite-trigger.tsx";
 import { MemberSuspension } from "../settings/member-suspension.tsx";
 import { roleItems, roleLines } from "../settings/roles.ts";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
@@ -109,6 +117,20 @@ const styles = stylex.create({
   // the Roles mark and Invite it still fits the card's line (its actions
   // never shrink).
   search: { width: "176px" },
+  // The search's empty frame while the people are read: an Input's height,
+  // corner and hairline edge, its icon where it will be.
+  searchWait: {
+    boxSizing: "border-box",
+    display: "flex",
+    alignItems: "center",
+    width: "176px",
+    height: size.controlSm,
+    paddingInlineStart: space["3"],
+    borderRadius: `min(${radius.base}, calc(${size.controlSm} / 2))`,
+    cornerShape: radius.shape,
+    boxShadow: `inset 0 0 0 1px ${colors.input}`,
+    color: colors.mutedForeground,
+  },
   rowEnd: { display: "flex", alignItems: "center", gap: space["1"] },
   // A suspended member: their face and name, and why under them.
   person: { display: "flex", flexDirection: "column", gap: space["1"] },
@@ -511,6 +533,26 @@ const stateOf = (row: PersonRow, words: PeopleWords): string => {
     : words.erased;
 };
 
+/**
+ * The people's columns as the table names them, which its loading state
+ * draws too: who, since when, and their role with what can be done.
+ */
+const peopleHeads = (words: PeopleWords) =>
+  ({
+    // While the people are read, a person's box: their circle, name and email.
+    name: { id: "name", header: words.name, skeleton: "person" },
+    since: { id: "since", header: words.since },
+    role: { id: "role", header: words.role, align: "end" },
+    actions: { id: "actions", header: "", align: "end" },
+  }) as const satisfies Record<string, DataTableSkeletonColumn>;
+
+/** Below the phone's width, Since steps aside so Name and Role fit. */
+const shownAt = <Column extends { id: string }>(
+  columns: readonly Column[],
+  narrow: boolean
+): Column[] =>
+  narrow ? columns.filter((column) => column.id !== "since") : [...columns];
+
 /** The people's columns: who, since when, and their role with what can be done. */
 const peopleColumns = ({
   words,
@@ -525,12 +567,10 @@ const peopleColumns = ({
   /** Once a member is removed, and their row with what had the focus in it. */
   onRemoved: () => void;
 }): DataTableColumn<PersonRow>[] => {
+  const heads = peopleHeads(words);
   const columns: DataTableColumn<PersonRow>[] = [
     {
-      id: "name",
-      header: words.name,
-      // While the people are read, a person's box: their circle, name and email.
-      skeleton: "person",
+      ...heads.name,
       value: (row) => `${row.name} ${row.email} ${stateOf(row, words)}`,
       cell: (row) => {
         const date = formatDate(row.at);
@@ -563,8 +603,7 @@ const peopleColumns = ({
       },
     },
     {
-      id: "since",
-      header: words.since,
+      ...heads.since,
       value: (row) => row.at,
       cell: (row) => {
         const date = formatDate(row.at);
@@ -591,9 +630,7 @@ const peopleColumns = ({
       },
     },
     {
-      id: "role",
-      header: words.role,
-      align: "end",
+      ...heads.role,
       control: true,
       value: (row) => (row.kind === "guest" ? words.guest : roleOf(row)),
       cell: (row) => {
@@ -640,9 +677,7 @@ const peopleColumns = ({
       },
     },
     {
-      id: "actions",
-      header: "",
-      align: "end",
+      ...heads.actions,
       control: true,
       value: () => "",
       cell: (row) => {
@@ -668,7 +703,7 @@ const peopleColumns = ({
       },
     },
   ];
-  return narrow ? columns.filter((column) => column.id !== "since") : columns;
+  return shownAt(columns, narrow);
 };
 
 /**
@@ -842,14 +877,44 @@ const MembersPage = () => {
 };
 
 /**
- * The people's card while they are read: a settings group of person-sized
- * rows, as every Settings page waits (frame/skeletons/settings.tsx). Not
- * the table itself: what stands in for a page comes with the app
- * (apps/web/vite.config.ts), and the table is the page's own.
+ * The people's card while they are read: the card as the loaded one
+ * stands (its title waiting, its head's actions in place), and the table
+ * as it waits for its rows (DataTableSkeleton, DataTable's own loading
+ * state), with the columns, label and page size it will have, so its head
+ * and rows stand where they will. Not DataTable itself: what stands in for
+ * a page comes with the app (apps/web/vite.config.ts), and DataTable, with
+ * the table library under it, is the page's own.
  */
-const MembersPending = () => (
-  <PageSkeletonSettings sections={[{ rows: 10, variant: "items" }]} />
-);
+const MembersPending = () => {
+  const { t } = useLingui();
+  const words = usePeopleWords();
+  const narrow = useNarrow();
+  return (
+    <SettingsGroup
+      actions={
+        // Roles stands as it will, and Invite as its button: its dialog
+        // comes with the page. The search waits as its field's empty frame.
+        <>
+          <RolesButton />
+          <div aria-hidden="true" {...stylex.props(styles.searchWait)}>
+            <Icon icon={SearchIcon} />
+          </div>
+          <InviteTrigger />
+        </>
+      }
+      flush
+      loading
+      title=""
+    >
+      <DataTableSkeleton
+        aria-label={t`Members`}
+        columns={shownAt(Object.values(peopleHeads(words)), narrow)}
+        pageSize={pageSize}
+        unit={{ one: t`person`, other: t`people` }}
+      />
+    </SettingsGroup>
+  );
+};
 
 export const Route = createFileRoute("/_shell/settings/members")({
   pendingComponent: MembersPending,
