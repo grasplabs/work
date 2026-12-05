@@ -209,6 +209,13 @@ const idsAfter = (prefix: string, nodes: Iterable<string>): string[] =>
     node.startsWith(prefix) ? [node.slice(prefix.length)] : []
   );
 
+/** The Apps among `nodes`: those of an App's shape. */
+const appsAmong = (nodes: Iterable<string>): AppId[] =>
+  [...nodes].flatMap((node) => {
+    const app = appIdSchema.safeParse(node);
+    return isAppNode(node) && app.success ? [app.data] : [];
+  });
+
 /** Adds `value` to the set of `at` in `map`. */
 const note = (
   map: Map<string, Set<string>>,
@@ -239,27 +246,96 @@ interface Walked {
   known: Map<string, boolean>;
 }
 
+/** A permission as the graph reads it: who holds it, on what, to do what. */
+type GraphGrant = Pick<
+  typeof permissions.$inferSelect,
+  "subjectType" | "subjectId" | "objectType" | "objectId" | "actions"
+>;
+
 /**
- * The edges of one level of the graph, from and to `frontier` (its Apps
- * and its workflows), as `reachedThroughCalls` follows them: each `from`
- * may hold the data of `to`. By node of the frontier: each node's are
- * those it alone would have found.
+ * The edges one grant makes, once given: each `from` may hold the data of
+ * `to`. The graph's one definition, for the walk (`edgesOf`) and for what
+ * a grant about to land widens (`appsHolding`).
+ */
+const edgesOfGrant = ({
+  subjectType,
+  subjectId,
+  objectType,
+  objectId,
+  actions,
+}: GraphGrant): Edges => {
+  if (objectType === "app") {
+    // `call`, a workflow's on one of an App's functions: what the
+    // workflow sends lands in the App's data (the App holds the
+    // workflow's), and the function's answer comes back (the workflow
+    // holds the App's).
+    if (subjectType !== "workflow") {
+      return [];
+    }
+    const [appAt, workflowAt] = [appNode(objectId), workflowNode(subjectId)];
+    return [
+      { from: appAt, to: workflowAt },
+      { from: workflowAt, to: appAt },
+    ];
+  }
+  if (objectType !== "workflow") {
+    return [];
+  }
+  const granted = actionsSchema.parse(JSON.parse(actions));
+  const to = workflowNode(objectId);
+  if (subjectType === "trigger") {
+    // `start`: what started the run goes into it. A trigger holds
+    // nothing of the workflow's.
+    return granted.includes("start")
+      ? [{ from: to, to: triggerNode(subjectId) }]
+      : [];
+  }
+  if (subjectType !== "app" && subjectType !== "workflow") {
+    return [];
+  }
+  const holder =
+    subjectType === "app" ? appNode(subjectId) : workflowNode(subjectId);
+  // Which way each action carries data, holder `from` holding `to`'s:
+  // - any grant at all: the holder holds the workflow's data, as main
+  //   always counted it (a grant of `send` alone brings nothing back,
+  //   but loosening an existing sharing protection is not this rule's
+  //   to do);
+  // - `start`: the arguments go into the run (the workflow holds the
+  //   starter's data), and what the run returns comes back;
+  // - `read`: following its runs brings their output in;
+  // - `send`: an event goes into its runs (the workflow holds the
+  //   sender's).
+  return [
+    ...(granted.length > 0 ? [{ from: holder, to }] : []),
+    ...(granted.includes("start") || granted.includes("send")
+      ? [{ from: to, to: holder }]
+      : []),
+  ];
+};
+
+/**
+ * The edges of one level of the graph, from and to `frontier` (its Apps,
+ * workflows and triggers), every grant ever given (`edgesOfGrant`): each
+ * `from` may hold the data of `to`. By node of the frontier: each node's
+ * are those it alone would have found.
  */
 const edgesOf = async (
   env: Env,
-  frontier: { apps: AppId[]; workflows: string[] }
+  frontier: { apps: AppId[]; workflows: string[]; triggers?: string[] }
 ): Promise<Map<string, Edges>> => {
-  const { apps: frontierApps, workflows } = frontier;
-  // Grants ever given on an independent workflow, to an App or to another
-  // workflow, either end in the frontier; and to a trigger, to start a
-  // workflow of the frontier.
-  const run = await drizzle(env.DB)
-    .select({
-      type: permissions.subjectType,
-      subject: permissions.subjectId,
-      workflow: permissions.objectId,
-      actions: permissions.actions,
-    })
+  const { apps: frontierApps, workflows, triggers = [] } = frontier;
+  const db = drizzle(env.DB);
+  const grant = {
+    subjectType: permissions.subjectType,
+    subjectId: permissions.subjectId,
+    objectType: permissions.objectType,
+    objectId: permissions.objectId,
+    actions: permissions.actions,
+  };
+  // Grants ever given on an independent workflow, to an App, another
+  // workflow or a trigger, either end in the frontier.
+  const run = await db
+    .select(grant)
     .from(permissions)
     .where(
       and(
@@ -275,6 +351,10 @@ const edgesOf = async (
             inList(permissions.subjectId, workflows)
           ),
           and(
+            eq(permissions.subjectType, "trigger"),
+            inList(permissions.subjectId, triggers)
+          ),
+          and(
             inArray(permissions.subjectType, ["app", "workflow", "trigger"]),
             inList(permissions.objectId, workflows)
           )
@@ -283,8 +363,8 @@ const edgesOf = async (
     );
   // Grants ever given to a workflow to call an App's functions, either
   // end in the frontier.
-  const calls = await drizzle(env.DB)
-    .select({ workflow: permissions.subjectId, app: permissions.objectId })
+  const calls = await db
+    .select(grant)
     .from(permissions)
     .where(
       and(
@@ -298,60 +378,17 @@ const edgesOf = async (
       )
     );
   const found = new Map<string, Edges>(
-    [...frontierApps, ...workflows.map(workflowNode)].map((node) => [node, []])
+    [
+      ...frontierApps,
+      ...workflows.map(workflowNode),
+      ...triggers.map(triggerNode),
+    ].map((node) => [node, []])
   );
-  const link = (
-    of: string[],
-    ...edges: { from: string; to: string }[]
-  ): void => {
-    for (const key of of) {
-      found.get(key)?.push(...edges);
+  for (const row of [...run, ...calls]) {
+    for (const edge of edgesOfGrant(row)) {
+      found.get(edge.from)?.push(edge);
+      found.get(edge.to)?.push(edge);
     }
-  };
-  for (const { type, subject, workflow, actions } of run) {
-    const granted = actionsSchema.parse(JSON.parse(actions));
-    if (type === "trigger") {
-      // `start`: what started the run goes into it. A trigger holds
-      // nothing of the workflow's.
-      if (granted.includes("start")) {
-        link([workflowNode(workflow)], {
-          from: workflowNode(workflow),
-          to: triggerNode(subject),
-        });
-      }
-      continue;
-    }
-    const isApp = type === "app";
-    const holder = isApp ? appNode(subject) : workflowNode(subject);
-    const to = workflowNode(workflow);
-    const of = [isApp ? subject : workflowNode(subject), to];
-    // Which way each action carries data, holder `from` holding `to`'s:
-    // - any grant at all: the holder holds the workflow's data, as main
-    //   always counted it (a grant of `send` alone brings nothing back,
-    //   but loosening an existing sharing protection is not this rule's
-    //   to do);
-    // - `start`: the arguments go into the run (the workflow holds the
-    //   starter's data), and what the run returns comes back;
-    // - `read`: following its runs brings their output in;
-    // - `send`: an event goes into its runs (the workflow holds the
-    //   sender's).
-    if (granted.length > 0) {
-      link(of, { from: holder, to });
-    }
-    if (granted.includes("start") || granted.includes("send")) {
-      link(of, { from: to, to: holder });
-    }
-  }
-  for (const { workflow, app } of calls) {
-    // `call`: what the workflow sends lands in the App's data (the App
-    // holds the workflow's), and the function's answer comes back (the
-    // workflow holds the App's).
-    const [appAt, workflowAt] = [appNode(app), workflowNode(workflow)];
-    link(
-      [app, workflowAt],
-      { from: appAt, to: workflowAt },
-      { from: workflowAt, to: appAt }
-    );
   }
   return found;
 };
@@ -375,11 +412,8 @@ const edgesThrough = async (
     const found = await edgesOf(env, {
       // An ID an edge names that isn't an App's shape can't be one: it
       // doesn't resolve (`walk`), and has no edges of its own. Nor has a
-      // trigger: it only ever starts a workflow.
-      apps: missing.filter(isAppNode).flatMap((id) => {
-        const app = appIdSchema.safeParse(id);
-        return app.success ? [app.data] : [];
-      }),
+      // trigger here: it holds nothing of what it starts.
+      apps: appsAmong(missing),
       workflows: idsAfter(workflowPrefix, missing),
     });
     for (const node of missing) {
@@ -531,6 +565,60 @@ const reachedThroughCalls = async (
     }
   }
   return reach;
+};
+
+/** A permission's subject as a node, by its type: none for an agent's. */
+const subjectNodeOf: Partial<Record<string, (id: string) => string>> = {
+  app: appNode,
+  ...nodeOf,
+};
+
+/**
+ * The Apps that may hold what `grant`'s subject holds once the grant
+ * lands, itself if an App: every App whose walk (`reachedThroughCalls`)
+ * would reach the subject, through every grant ever given and `grant`
+ * itself (`edgesOfGrant`). So every App a grant widens: whatever is new
+ * reaches it only through the subject. An agent's reaches none.
+ *
+ * The same graph walked back from the subject, a level at a time (two
+ * queries each), to its end. No caps: it runs as an admin grants, not on
+ * everyone's calls, and an App it left out would stay open to code Grasp
+ * didn't serve (data-policy.ts). Like the walk, it follows a grant
+ * revoked since: a revoked link carries nothing granted after it, so this
+ * may name an App more than it needs to, never one less, and an admin
+ * classifies that one again. One graph, not a second one of active
+ * grants to drift from it.
+ */
+export const appsHolding = async (
+  env: Env,
+  grant: GraphGrant
+): Promise<AppId[]> => {
+  const subject = subjectNodeOf[grant.subjectType]?.(grant.subjectId);
+  if (subject === undefined) {
+    return [];
+  }
+  const granting = edgesOfGrant(grant);
+  const holding = new Set([subject]);
+  let frontier = [subject];
+  while (frontier.length > 0) {
+    // oxlint-disable-next-line no-await-in-loop -- one level at a time
+    const found = await edgesOf(env, {
+      apps: appsAmong(frontier),
+      workflows: idsAfter(workflowPrefix, frontier),
+      triggers: idsAfter(triggerPrefix, frontier),
+    });
+    const next: string[] = [];
+    for (const node of frontier) {
+      for (const { from, to } of [...(found.get(node) ?? []), ...granting]) {
+        if (to === node && !holding.has(from)) {
+          holding.add(from);
+          next.push(from);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return appsAmong(holding);
 };
 
 /**

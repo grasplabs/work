@@ -5,7 +5,7 @@ import type {
   AuditEntry,
 } from "@grasp-os/shared/audit";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import { appIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";
+import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, PermissionId, TriggerId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -56,6 +56,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { revocationsOf, tellKept } from "./access-revocations.ts";
+import { appsHolding } from "./app-provenance.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -1320,6 +1321,7 @@ export const grantPermission = async (
     reviewedApp === undefined
       ? undefined
       : sql`(SELECT ${apps.currentVersion} FROM ${apps} WHERE ${apps.id} = ${reviewedApp}) IS ${version}`;
+  const widened = await appsHolding(env, found);
   const [[granted], , reached] = await auditedBatch(env, db, [
     db
       .update(permissions)
@@ -1351,29 +1353,14 @@ export const grantPermission = async (
     ...(found.objectType === "workflow"
       ? [workflowGenerationMoved(db, found.objectId, storedEvent(event.id))]
       : []),
-    // More access for an App is more for every App that reaches it
-    // through workflows: their data, if an admin had said it may go to
-    // code Grasp didn't serve, is sensitive again, and their data policy
-    // moves on (data-policy.ts). More for a workflow is
-    // more for every App that starts it, or a workflow that binds it.
-    ...(isApp
-      ? widenedByGrant(
-          db,
-          by,
-          { type: "app", appId: appIdSchema.parse(found.subjectId) },
-          storedEvent(event.id),
-          { permission: found.id }
-        )
-      : []),
-    ...(found.subjectType === "workflow"
-      ? widenedByGrant(
-          db,
-          by,
-          { type: "workflow", workflowId: found.subjectId },
-          storedEvent(event.id),
-          { permission: found.id }
-        )
-      : []),
+    // More access for an App, a workflow or a trigger is more for every
+    // App that may hold its data: their data, if an admin had said it may
+    // go to code Grasp didn't serve, is sensitive again, and their data
+    // policy moves on (data-policy.ts).
+    ...widenedByGrant(db, by, widened, storedEvent(event.id), {
+      grantedTo: found.subjectId,
+      permission: found.id,
+    }),
   ]);
   if (!granted) {
     await requireStillAdmin(env, by);
