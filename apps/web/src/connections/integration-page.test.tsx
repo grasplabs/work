@@ -318,7 +318,7 @@ const coreAsks: {
   answers: number;
 } = { sent: [], answers: 0 };
 
-/** What core asked of `sent` at once, and what only after an answer came back. */
+/** What the pages asked of core at once, and what only after core had answered something. */
 const sendings = () => ({
   atOnce: coreAsks.sent
     .filter(({ afterAnswers }) => afterAnswers === 0)
@@ -792,18 +792,34 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
-  it("sends the reads of an admin's page of a connector at once, its tools to block with them", async () => {
+  it("sends the reads of an admin's page of a connector or a suite at once, its tools to block with them", async () => {
     await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
-
-    expect(sendings().atOnce).toStrictEqual([
-      "apps.list",
-      "connections.catalog",
-      "connections.catalogTools",
-      "connections.connectorTools",
-      "connections.list",
-      "permissions.list",
-      "workflows.byConnection",
+    const connector = sendings().atOnce;
+    unmounted();
+    await shown("/connectors/native:microsoft", [
+      mailbox("support@example.com", "active"),
     ]);
+
+    expect({ connector, suite: sendings().atOnce }).toStrictEqual({
+      connector: [
+        "apps.list",
+        "connections.catalog",
+        "connections.catalogTools",
+        "connections.connectorTools",
+        "connections.list",
+        "permissions.list",
+        "workflows.byConnection",
+      ],
+      suite: [
+        "apps.list",
+        "connections.catalog",
+        "connections.catalogTools",
+        "connections.list",
+        "connections.suiteTools",
+        "permissions.list",
+        "workflows.byConnection",
+      ],
+    });
   });
 
   it("disconnects nothing back from a sign-in that made a new connection beside a stopped one, and says it is connected again", async () => {
