@@ -422,6 +422,18 @@ const spendAll = (budget: RequestBudget, count: number): boolean => {
 };
 
 /**
+ * Whether a turn that failed with `error` keeps its read, under way or
+ * about to start, to go on with once its vendor's wait is over: on a
+ * paused connection, or one its vendor rate limited this turn, which
+ * paused it. It keeps where the read stood at the turn's start, proved
+ * then, and nothing of this turn, unproved. An outage (503) starts the
+ * read over, as any other failure does.
+ */
+const keepsReading = (error: unknown): boolean =>
+  pausedWait(error) !== undefined ||
+  (error instanceof SourceError && error.throttled && error.status !== 503);
+
+/**
  * Reads the groups of the personal suite connections that are due, the
  * longest untried first, each turn going on from where the last stopped,
  * within the `requests` and the D1 `queries` the caller gives the whole run
@@ -549,11 +561,8 @@ export const readReaderGroups = async (
           : {}),
         ...errorFields(error),
       });
-      // A paused connection keeps the read, under way or about to start,
-      // to go on with once its vendor's wait is over.
       set = {
-        readerGroupsReading:
-          pausedWait(error) === undefined ? null : (reading ?? null),
+        readerGroupsReading: keepsReading(error) ? (reading ?? null) : null,
         readerGroupsTriedAt: new Date(),
       };
     }

@@ -436,23 +436,21 @@ const errorJsonOf = async (response: Response): Promise<unknown> => {
 };
 
 /**
- * What a provider's answer fails a read with, if it isn't the content
- * asked for. A throttled answer (a 429 or 503, or what the connector's
- * `isThrottled` names a rate limit) says how long to wait, and one that
- * asks every caller to wait pauses the connection (`pausedFor`); a gone
- * cursor (410, or a status of `resyncStatuses`) starts the source over; a
- * 403 that refuses the service itself says so (`isServiceOff`).
+ * What a provider's error answer fails a read with: a throttled answer (a
+ * 429 or 503, or what the connector's `isThrottled` names a rate limit)
+ * says how long to wait, and one that asks every caller to wait pauses
+ * the connection (`pausedFor`); a 403 that refuses the service itself
+ * says so (`isServiceOff`). Also one part of a batch answer, with its own
+ * status and body (Gmail's: google-events.ts), read by the same rule.
  */
-const failureOf = async (
-  { name, resyncStatuses = [], errors }: ProviderSpec,
+export const errorFailureOf = async (
+  { name, errors }: ProviderSpec,
   access: ProviderAccess,
   response: Response
-): Promise<SourceError | undefined> => {
+): Promise<SourceError> => {
   const { status } = response;
   const code =
-    errors === undefined || response.ok
-      ? undefined
-      : errors.code(await errorJsonOf(response));
+    errors === undefined ? undefined : errors.code(await errorJsonOf(response));
   const rateLimited = errors?.isThrottled?.(status, code) === true;
   // Told before throttling: a service not switched on that also asks to
   // wait keeps its hour between tries (events.ts `failedWait`).
@@ -473,21 +471,33 @@ const failureOf = async (
       serviceOff,
     });
   }
-  if (status === 410 || resyncStatuses.includes(status)) {
-    return new SourceError(`${name} no longer has the cursor`, {
-      resync: true,
-      status,
-    });
-  }
-  if (response.ok) {
-    return undefined;
-  }
   return new SourceError(
     serviceOff
       ? `The service isn't switched on for Grasp at ${name}`
       : `${name} answered ${status}`,
     { status, serviceOff }
   );
+};
+
+/**
+ * What a provider's answer fails a read with, if it isn't the content
+ * asked for: a gone cursor (410, or a status of `resyncStatuses`) starts
+ * the source over; any other error answer is read by `errorFailureOf`.
+ */
+const failureOf = async (
+  spec: ProviderSpec,
+  access: ProviderAccess,
+  response: Response
+): Promise<SourceError | undefined> => {
+  const { status } = response;
+  const { name, resyncStatuses = [] } = spec;
+  if (status === 410 || resyncStatuses.includes(status)) {
+    return new SourceError(`${name} no longer has the cursor`, {
+      resync: true,
+      status,
+    });
+  }
+  return response.ok ? undefined : await errorFailureOf(spec, access, response);
 };
 
 /**

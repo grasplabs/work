@@ -7,6 +7,9 @@
  *   from each connector package's entry, nothing reaches the runtime's App
  *   or workflow code, React, TanStack or the design system's packages.
  * - Each of the runtime's folders imports only its own files and common's.
+ * - A connector's module connect's own Worker imports (the readers' error
+ *   rules, `@grasp-os/connector-google-workspace/errors`) runs nothing of
+ *   the SDK or Zod: connect's Worker loads neither of a connector's.
  *
  * It walks the imports a module runs, read with oxc's parser: static
  * imports, re-exports and `import()`. Type-only ones don't count:
@@ -33,6 +36,9 @@ const notForConnectors = new Set(["app", "workflow"]);
 const forbiddenPackage =
   /^(?:react|react-dom)(?:\/|$)|^@tanstack\/|^@grasp-os\/(?:app-kit|ui)(?:\/|$)/u;
 
+/** What a connector's module connect's Worker imports never runs: the SDK and Zod. */
+const notForConnect = /^(?:@grasp-os\/sdk|zod)(?:\/|$)/u;
+
 /** The entries of the runtime connect imports, by their export keys. */
 const connectorEntries = ["./connector", "./connector/mail-addresses"];
 
@@ -58,7 +64,11 @@ const stringLiteral = /^(?<quote>["'`])(?<value>[^"'`$]*)\k<quote>$/u;
 const suffixes = [".ts", ".tsx", ".js", "/index.ts", "/index.tsx", "/index.js"];
 
 export interface Violation {
-  rule: "connector-entry" | "connector-package" | "runtime-folders";
+  rule:
+    | "connector-entry"
+    | "connector-package"
+    | "runtime-folders"
+    | "connect-connector-module";
   /** What reaches it: repo-relative files from the entry, then the module. */
   chain: string[];
 }
@@ -370,7 +380,30 @@ export const runtimeBoundaryViolations = (root: string): Violation[] => {
         })
     );
 
-  return [...fromEntry, ...fromConnectors, ...fromFolders];
+  const forbidsInConnect = (reached: Reached): boolean =>
+    notForConnect.test(
+      "file" in reached ? (ownerOf(reached.file)?.name ?? "") : reached.external
+    );
+  const connectSource = path.join(root, "apps/connect/src");
+  const fromConnect = sourcesUnder(connectSource)
+    .filter((file) => !declarationFile.test(file))
+    .flatMap((file) =>
+      importsOf(file)
+        .filter((specifier) => specifier.startsWith("@grasp-os/connector-"))
+        .flatMap((specifier) => resolve(file, specifier))
+        .flatMap((reached) =>
+          "file" in reached
+            ? reach(reached.file, forbidsInConnect)
+                .filter((walked) => forbidsInConnect(walked.reached))
+                .map(({ chain }): Violation => ({
+                  rule: "connect-connector-module",
+                  chain: [label({ file }), ...chain],
+                }))
+            : []
+        )
+    );
+
+  return [...fromEntry, ...fromConnectors, ...fromFolders, ...fromConnect];
 };
 
 /** What each rule holds, for the report. */
@@ -381,6 +414,8 @@ const rules: Record<Violation["rule"], string> = {
     "A connector reaches no App or workflow code, React, TanStack or design system",
   "runtime-folders":
     "A runtime folder imports only its own files and common's, and common none of the others'",
+  "connect-connector-module":
+    "A connector's module connect's own Worker imports runs nothing of the SDK or Zod",
 };
 
 if (import.meta.main) {

@@ -8,7 +8,8 @@ import { runtimeBoundaryViolations } from "./check-runtime-boundary.ts";
 
 // A small workspace (testdata/runtime-boundary) of the shape the check
 // reads: the runtime in its folders (app, workflow, connector, common),
-// the SDK and one connector. Each test copies it and changes one file.
+// the SDK, one connector, and connect, whose Worker imports the
+// connector's error rules. Each test copies it and changes one file.
 // What the connector entry reaches, the connector reaches too, through the
 // SDK.
 
@@ -175,6 +176,53 @@ describe(runtimeBoundaryViolations, () => {
         ],
       },
     ]);
+  });
+
+  it("refuses the SDK a connector's module connect's Worker imports runs, through its own file too", () => {
+    expect(
+      violationsWith({
+        "packages/connectors/sample/src/errors.js":
+          'export { codes as sampleErrors } from "./codes.js";\n',
+        "packages/connectors/sample/src/codes.js":
+          'import { v } from "@grasp-os/sdk/connector";\nexport const codes = { v };\n',
+      })
+    ).toStrictEqual([
+      {
+        rule: "connect-connector-module",
+        chain: [
+          "apps/connect/src/reader.js",
+          "packages/connectors/sample/src/errors.js",
+          "packages/connectors/sample/src/codes.js",
+          "packages/sdk/src/connector.js",
+        ],
+      },
+    ]);
+  });
+
+  it("refuses Zod a connector's module connect's Worker imports runs, and lets a type-only import of the SDK through", () => {
+    expect(
+      violationsWith({
+        "packages/connectors/sample/src/errors.js":
+          'import { z } from "zod";\nexport const sampleErrors = { code: z.string() };\n',
+      })
+    ).toStrictEqual([
+      {
+        rule: "connect-connector-module",
+        chain: [
+          "apps/connect/src/reader.js",
+          "packages/connectors/sample/src/errors.js",
+          "zod",
+        ],
+      },
+    ]);
+    expect(
+      violationsWith({
+        "packages/connectors/sample/src/errors.ts":
+          'import type { VendorErrors } from "@grasp-os/sdk/connector";\nexport const sampleErrors: VendorErrors = {};\n',
+        "packages/connectors/sample/src/errors.js":
+          'export * from "./errors.ts";\n',
+      })
+    ).toStrictEqual([]);
   });
 
   it.each([

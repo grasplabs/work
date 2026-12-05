@@ -4,7 +4,8 @@
  * each) and each shared drive's changes, in the order they came, served
  * in the shapes Google's APIs document. A history ID or page token is a
  * position in that order. A test adds mail
- * and changes, deletes a message, or has Gmail forget old history.
+ * and changes, deletes a message, has Gmail refuse a message's read, or
+ * has Gmail forget old history.
  */
 
 type Item = Record<string, unknown>;
@@ -63,6 +64,8 @@ export const googleEventsFake = () => {
   const mailboxes = new Map<string, { records: Item[][]; forgotten: number }>();
   const drives = new Map<string, Item[]>();
   const deleted = new Set<string>();
+  /** Gmail's refusal of a message's read, by its ID, while it refuses it. */
+  const refusals = new Map<string, () => Response>();
   const mailboxOf = (address: string) => {
     let mailbox = mailboxes.get(address);
     if (mailbox === undefined) {
@@ -131,6 +134,10 @@ export const googleEventsFake = () => {
       });
     }
     const id = /^messages\/(?<id>[^/]+)$/u.exec(found.rest)?.groups?.id;
+    const refusal = refusals.get(String(id));
+    if (refusal !== undefined) {
+      return refusal();
+    }
     const message = messages.find((each) => each.id === id);
     if (message === undefined || deleted.has(String(id))) {
       return notFound();
@@ -217,6 +224,14 @@ export const googleEventsFake = () => {
     /** A message deleted for good. */
     remove: (id: string): void => {
       deleted.add(id);
+    },
+    /** Gmail answers a read of message `id` so, or, without one, as it is again. */
+    refuse: (id: string, answer?: () => Response): void => {
+      if (answer === undefined) {
+        refusals.delete(id);
+      } else {
+        refusals.set(id, answer);
+      }
     },
     /** Gmail no longer keeps `address`'s history so far. */
     forget: (address: string): void => {

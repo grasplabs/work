@@ -1,5 +1,6 @@
 // Connect's own Worker imports this module, so it may import types only:
-// nothing of the SDK or the runtime at run time.
+// nothing of the SDK or the runtime at run time (`vp run
+// check:runtime-boundary` refuses the SDK and Zod).
 import type { VendorErrors } from "@grasp-os/sdk/connector";
 
 // How Google's error answers read, alone: nothing here is imported at run

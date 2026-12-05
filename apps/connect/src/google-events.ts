@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import {
   SourceError,
+  errorFailureOf,
   isSince,
   newSince,
   postToProvider,
@@ -249,10 +250,20 @@ const mailEventsOf = async (
       if (part.status === 404) {
         continue;
       }
+      // A part's error is read as a whole answer's is: a rate limit, by
+      // its status or its reason, pauses the connection (its part has no
+      // headers, so a minute), as its batch went to Gmail's own host.
+      if (part.status >= 400 && part.status <= 599) {
+        // oxlint-disable-next-line no-await-in-loop -- the read fails at its first failed part
+        throw await errorFailureOf(
+          googleSpec,
+          access,
+          new Response(part.body, { status: part.status })
+        );
+      }
       if (part.status !== 200) {
         throw new SourceError(`Gmail answered ${part.status} in a batch`, {
           status: part.status,
-          ...(part.status === 429 ? { retryAfterMs: 60_000 } : {}),
         });
       }
       events.push(mailEventOf(mailbox, providerJson("Gmail", part.body)));
