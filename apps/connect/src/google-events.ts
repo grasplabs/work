@@ -54,8 +54,10 @@ const googleSpec = {
   hosts: [gmailHost, apisHost],
   // Gmail answers a history ID it no longer keeps with a 404.
   resyncStatuses: [404],
-  // Its rate limits and an API not switched on in the Cloud project of
-  // the deployment's Google OAuth client, as the connector tells them.
+  // Its rate limits, an API not switched on in the Cloud project of the
+  // deployment's Google OAuth client, and a service the company's
+  // Workspace admins switched off for Grasp (Drive's or Gmail's
+  // `domainPolicy`), as the connector tells them.
   errors: googleErrors,
 };
 const google = readFromProvider(googleSpec);

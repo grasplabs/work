@@ -250,6 +250,13 @@ export class SourceError extends Error {
    * tried again hourly, primed or not (events.ts).
    */
   readonly serviceOff: boolean;
+  /**
+   * The provider refused the service because the company's own settings
+   * there switched it off for Grasp (its connector's `isOrgBlocked`): no
+   * connection fixes that either, so the source is held as a service not
+   * switched on is (`serviceOff`), and only the words differ.
+   */
+  readonly orgBlocked: boolean;
 
   constructor(
     message: string,
@@ -261,6 +268,7 @@ export class SourceError extends Error {
       throttled?: boolean;
       spent?: boolean;
       serviceOff?: boolean;
+      orgBlocked?: boolean;
     } = {}
   ) {
     super(message);
@@ -272,6 +280,17 @@ export class SourceError extends Error {
       options.throttled ?? (options.status === 429 || options.status === 503);
     this.spent = options.spent ?? false;
     this.serviceOff = options.serviceOff ?? false;
+    this.orgBlocked = options.orgBlocked ?? false;
+  }
+
+  /**
+   * Whether no connection fixes the failure: a service not switched on for
+   * Grasp (`serviceOff`), or one the company's own settings switched off
+   * (`orgBlocked`). Such a source is never refused, and waits an hour at
+   * least between tries (events.ts).
+   */
+  get noConnectionFixes(): boolean {
+    return this.serviceOff || this.orgBlocked;
   }
 }
 
@@ -399,12 +418,15 @@ interface ProviderSpec {
    * takes an answer as the connector's own calls do: the code an answer's
    * JSON names, whether that answer is a rate limit (`isThrottled`), and
    * whether a 403 refuses the service itself, one not switched on for the
-   * deployment's OAuth client in its Cloud project (`isServiceOff`).
+   * deployment's OAuth client in its Cloud project (`isServiceOff`), and
+   * whether it refuses a service the company's own settings at the
+   * provider switched off for Grasp (`isOrgBlocked`).
    */
   errors?: {
     code: (body: unknown) => string | undefined;
     isThrottled?: (status: number, code: string | undefined) => boolean;
     isServiceOff?: (status: number, code: string | undefined) => boolean;
+    isOrgBlocked?: (status: number, code: string | undefined) => boolean;
   };
 }
 
@@ -440,7 +462,8 @@ const errorJsonOf = async (response: Response): Promise<unknown> => {
  * 429 or 503, or what the connector's `isThrottled` names a rate limit)
  * says how long to wait, and one that asks every caller to wait pauses
  * the connection (`pausedFor`); a 403 that refuses the service itself
- * says so (`isServiceOff`). Also one part of a batch answer, with its own
+ * says so (`isServiceOff`), as does one the company's own settings refuse
+ * it with (`isOrgBlocked`). Also one part of a batch answer, with its own
  * status and body (Gmail's: google-events.ts), read by the same rule.
  */
 export const errorFailureOf = async (
@@ -456,6 +479,10 @@ export const errorFailureOf = async (
   // wait keeps its hour between tries (events.ts `failedWait`).
   const serviceOff =
     status === 403 && errors?.isServiceOff?.(status, code) === true;
+  const orgBlocked =
+    status === 403 &&
+    !serviceOff &&
+    errors?.isOrgBlocked?.(status, code) === true;
   const paused =
     (await pausedFor(name, access, response, rateLimited)) !== undefined;
   if (status === 429 || status === 503 || rateLimited || paused) {
@@ -469,14 +496,16 @@ export const errorFailureOf = async (
       status,
       throttled: true,
       serviceOff,
+      orgBlocked,
     });
   }
-  return new SourceError(
-    serviceOff
-      ? `The service isn't switched on for Grasp at ${name}`
-      : `${name} answered ${status}`,
-    { status, serviceOff }
-  );
+  let message = `${name} answered ${status}`;
+  if (serviceOff) {
+    message = `The service isn't switched on for Grasp at ${name}`;
+  } else if (orgBlocked) {
+    message = `The company's settings at ${name} switched the service off for Grasp`;
+  }
+  return new SourceError(message, { status, serviceOff, orgBlocked });
 };
 
 /**

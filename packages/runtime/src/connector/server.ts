@@ -73,7 +73,10 @@ export interface ToolChange {
  * is the provider refusing the connection's access, which connecting
  * again may fix; `service_off` is the provider refusing a whole service
  * to the app Grasp connects with (an API not switched on for it), which
- * no connection fixes (`VendorErrors.isServiceOff`). `restart` is a
+ * no connection fixes (`VendorErrors.isServiceOff`); `org_blocked` is the
+ * company's own settings at the provider refusing Grasp a service, which
+ * no connection fixes either: whoever manages the provider at the company
+ * does (`VendorErrors.isOrgBlocked`). `restart` is a
  * sync's read's alone (event.ts `sync`): its checkpoint can never be read
  * again (the vendor expired its change token), so its caller starts a new
  * listing from null. Anywhere else it says only that the call failed
@@ -87,6 +90,7 @@ export type ToolErrorCode =
   | "unavailable"
   | "access_denied"
   | "service_off"
+  | "org_blocked"
   | "not_found"
   | "failed"
   | "too_large"

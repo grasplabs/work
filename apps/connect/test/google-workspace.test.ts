@@ -2186,6 +2186,13 @@ const keptOf = async ({ id }: Connection) => {
   return { tokens: tokens.length, owed: owed.map(({ reason }) => reason) };
 };
 
+/** The IDs a list tool's output lists, in its order. */
+const idsOf = (output: unknown): string[] =>
+  z
+    .object({ items: z.array(z.object({ id: z.string() })) })
+    .parse(output)
+    .items.map(({ id }) => id);
+
 /** What a refused tool said: its code, and the reason it passed on. */
 const refusalOf = (output: unknown) => {
   const { error } = z
@@ -2280,6 +2287,60 @@ describe("the Google Workspace connector, refused by Google", () => {
       listed: { code: "service_off", reason: "SERVICE_DISABLED" },
       written: { code: "access_denied", reason: "quotaExceeded" },
       afterLimit: { code: "ok" },
+      status: "active",
+      tokens: 1,
+      owed: [],
+      marked: [],
+    });
+  });
+
+  it("answers Drive switched off by the company's Workspace settings as such, with Google's reason, while the same connection goes on reading Gmail and Calendar", async () => {
+    const connection = await connected();
+    // Drive's answer when the customer's Workspace admins switched Drive
+    // apps off: the company's setting, not Grasp's, nor the grant's.
+    google.failNext(403, {
+      error: {
+        code: 403,
+        message: "The domain administrators have disabled Drive apps.",
+        errors: [
+          {
+            domain: "global",
+            reason: "domainPolicy",
+            message: "The domain administrators have disabled Drive apps.",
+          },
+        ],
+      },
+    });
+    const listed = await toolError(
+      call(connection, "drive.files.list", { driveId: financeDrive })
+    );
+    const mail = await outputOf(
+      call(connection, "gmail.users.messages.list", {
+        userId: invoices,
+        maxResults: 2,
+      })
+    );
+    const events = await outputOf(
+      call(connection, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        timeMin: "2026-09-28T00:00:00Z",
+        timeMax: "2026-10-05T00:00:00Z",
+      })
+    );
+    const audited = await audit.events();
+    expect({
+      listed: refusalOf(listed),
+      mail: idsOf(mail),
+      events: idsOf(events),
+      status: await statusOf(connection),
+      ...(await keptOf(connection)),
+      marked: audited.filter(
+        ({ action }) => action === "connection.needs_reauth"
+      ),
+    }).toStrictEqual({
+      listed: { code: "org_blocked", reason: "domainPolicy" },
+      mail: [messageId(invoices, 1), messageId(invoices, 2)],
+      events: [eventId(teamCalendar, 1)],
       status: "active",
       tokens: 1,
       owed: [],

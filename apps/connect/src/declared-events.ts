@@ -221,9 +221,11 @@ const pollFailure = (error: unknown): unknown => {
       status: 403,
     });
   }
-  // A service not switched on for Grasp: the connector's `service_off`.
+  // A service not switched on for Grasp: the connector's `service_off`;
+  // one the company's own settings switched off: its `org_blocked`.
   return new SourceError(`The poll failed (${code})`, {
     serviceOff: isRecord(data) && data.code === "service_off",
+    orgBlocked: isRecord(data) && data.code === "org_blocked",
   });
 };
 
