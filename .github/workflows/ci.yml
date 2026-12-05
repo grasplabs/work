@@ -103,12 +103,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Saves what its setup missed (a changed lockfile, a new Vite+), for
-      # this branch's next run: static runs on every event but a push, where
-      # release saves. One part saves, so two don't pack the same files.
+      # Saves what its setup missed (a changed lockfile, a new Vite+, a new
+      # oxc.wasm or tsrs.wasm pin), for this branch's next run: static runs
+      # on every event but a push, where release saves. One part saves, so
+      # two don't pack the same files. No part runs the compiler: only the
+      # part that saves restores its WebAssembly, to save a pin it missed.
       - uses: ./.github/actions/setup
         with:
           save: ${{ matrix.part == 'main' }}
+          wasm: ${{ matrix.part == 'main' }}
       - if: matrix.part == 'main'
         run: vp fmt --check
       - if: matrix.part == 'main'
@@ -151,8 +154,10 @@ jobs:
           # most of a 9 s checkout.
           fetch-depth: 0
           filter: blob:none
+      # No compiler runs here: no oxc.wasm or tsrs.wasm.
       - uses: ./.github/actions/setup
-      - run: vp run check:migrations
+        with:
+          wasm: false
       # The squash commit on main is the title, the description and a
       # Co-authored-by trailer for each co-author of the PR's commits, its
       # authors among them: none may credit an AI tool
@@ -166,38 +171,67 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-      - run: vp run check:secrets
-      - run: vp run check:docs
-      - run: vp run check:product-name
-      - run: vp run check:wrangler-configs
-      - run: vp run check:vite-plus-oxc
-      - run: vp run check:runtime-boundary
-      - run: vp run check:snowball
-      # packages/ui against Damsko at its pinned commit, fetched from
-      # GitHub (scripts/ui-sync.ts).
-      - run: vp run check:ui
-      # packages/app-kit against the registry's files it pins by hash, but
-      # for its listed changes; no network (scripts/app-kit-sync.ts).
-      - run: vp run check:app-kit
-      # The kit's changelog names the surface report committed beside it
-      # (scripts/check-kit-changelog.ts); release, below, checks that the
-      # report is the one the build writes.
-      - run: vp run check:kit-changelog
-      # drizzle-kit exits 0 when it can't load a schema, saying why on
-      # stderr alone; it writes nothing there when it works. So a
-      # generator that says anything there fails the job, or the snapshot
-      # check after it would pass on a schema nobody read. Its stderr goes
-      # to the log as it comes, whether it then exits 0 or not.
+      # The repo's checks, at once: each only reads, and each is the root
+      # package.json's script, run by `node --run` (Vite+ would add about a
+      # second to each). One after another they took about 20 s (December
+      # 2026). Each one's output is printed whole once all have ended, and
+      # any that failed fails the step.
+      #   check:ui: packages/ui against Damsko at its pinned commit, fetched
+      #     from GitHub (scripts/ui-sync.ts).
+      #   check:app-kit: packages/app-kit against the registry's files it
+      #     pins by hash, but for its listed changes; no network
+      #     (scripts/app-kit-sync.ts).
+      #   check:kit-changelog: the kit's changelog names the surface report
+      #     committed beside it (scripts/check-kit-changelog.ts); release,
+      #     below, checks that the report is the one the build writes.
       - run: |
-          vp run -r typegen
-          vp run -r db:generate 2> >(tee "$RUNNER_TEMP/db-generate.err" >&2)
-          # The tee may still be writing: the check reads it whole.
-          wait $!
+          checks=(check:migrations check:secrets check:docs check:product-name
+            check:wrangler-configs check:vite-plus-oxc check:runtime-boundary
+            check:snowball check:ui check:app-kit check:kit-changelog)
+          pids=()
+          for check in "${checks[@]}"; do
+            node --run "$check" > "$RUNNER_TEMP/$check.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for i in "${!checks[@]}"; do
+            check=${checks[$i]}
+            if wait "${pids[$i]}"; then
+              echo "::group::$check passed"
+            else
+              failed=1
+              echo "::error::$check failed (its output follows)."
+              echo "::group::$check failed"
+            fi
+            cat "$RUNNER_TEMP/$check.log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      # The generators, at once: each writes only its own files (Worker
+      # types and generated modules, migrations, catalogs). drizzle-kit
+      # exits 0 when it can't load a schema, saying why on stderr alone; it
+      # writes nothing there when it works. So a generator that says
+      # anything there fails the job, or the snapshot check after it would
+      # pass on a schema nobody read.
+      - run: |
+          vp run -r typegen > "$RUNNER_TEMP/typegen.log" 2>&1 &
+          typegen=$!
+          vp run -r db:generate > "$RUNNER_TEMP/db-generate.log" 2> "$RUNNER_TEMP/db-generate.err" &
+          db=$!
+          vp run -r i18n:extract > "$RUNNER_TEMP/i18n-extract.log" 2>&1 &
+          i18n=$!
+          failed=0
+          wait "$typegen" || { failed=1; echo "::error::typegen failed (below)."; }
+          wait "$db" || { failed=1; echo "::error::db:generate failed (below)."; }
+          wait "$i18n" || { failed=1; echo "::error::i18n:extract failed (below)."; }
+          cat "$RUNNER_TEMP/typegen.log" "$RUNNER_TEMP/db-generate.log"
+          cat "$RUNNER_TEMP/db-generate.err" >&2
+          cat "$RUNNER_TEMP/i18n-extract.log"
           if [ -s "$RUNNER_TEMP/db-generate.err" ]; then
             echo "::error::A generator wrote to stderr (above)."
-            exit 1
+            failed=1
           fi
-          vp run -r i18n:extract
+          exit "$failed"
       - run: git diff --exit-code && test -z "$(git status --porcelain)"
 
   # `vp test` in shards, a runner each: unsharded, one passing run reached
@@ -988,7 +1022,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The image's build runs no compiler: no oxc.wasm or tsrs.wasm.
       - uses: ./.github/actions/setup
+        with:
+          wasm: false
       - run: vp exec node packages/builder/image.ts
       - run: docker build --file packages/builder/Dockerfile --tag grasp-package-builder packages/builder/image
       - name: Run the container
