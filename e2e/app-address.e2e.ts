@@ -18,7 +18,7 @@ import { origin } from "./stack.ts";
 // - The frame reaches Grasp's own address.
 // - A frame whose cookie is gone stays broken.
 // - What an App kept stays for the next person who opens it in the same
-//   browser.
+//   browser, a frame closed while it forgot included.
 // - An App's short link (`/<link>`) no longer opens it.
 // - An install's admin can't tell from their browser whether its Apps'
 //   address is reached (on its own premises, there is no router of ours).
@@ -216,6 +216,69 @@ test("what an App kept in a browser never reaches the next person who opens it t
   await page.goto(`/${link}`);
   await expect(page).toHaveURL(new RegExp(`/apps/${app}$`, "u"));
   const theirs = await shown(page.frameLocator('iframe[title="App"]'));
+
+  await expect(theirs.getByRole("status", { name: "Kept" })).toHaveText(
+    "nothing"
+  );
+});
+
+test("a frame closed before it finished forgetting what the last person kept leaves its address unentered, and the next open forgets it all the same", async ({
+  pageOf,
+}) => {
+  const { colleague, user } = peopleIn("appPage");
+  const app = await keeperOf(colleague);
+  const { core, api } = apiOf(colleague);
+  try {
+    await api.apps.members.add(app, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+  } finally {
+    core[Symbol.dispose]();
+  }
+  const page = await pageOf(colleague);
+  const published = await publishedOn(page, app);
+  await published.getByRole("button", { name: "Keep" }).click();
+  await expect(published.getByRole("status", { name: "Kept" })).not.toHaveText(
+    "nothing"
+  );
+  const address = new URL(
+    page
+      .frames()
+      .find((each) => each.url().includes("/_grasp/open"))
+      ?.url() ?? ""
+  ).origin;
+
+  // Someone else in this browser. Their frame is closed after it began
+  // entering, before it finished forgetting: it never says it is done.
+  await signInTo(page.context(), user);
+  await page.route("**/_grasp/entered", async (route) => {
+    await route.abort();
+  });
+  await page.goto(`/apps/${app}/full`);
+  await expect(
+    page.getByText("This page couldn't open. Try again.", { exact: true })
+  ).toBeVisible({ timeout: 30_000 });
+  await page.unroute("**/_grasp/entered");
+  // What it hadn't got to yet is still at the address.
+  await page.evaluate((check) => {
+    const reader = document.createElement("iframe");
+    reader.src = check;
+    document.body.append(reader);
+  }, `${address}/_grasp/check`);
+  await expect
+    .poll(() => page.frames().some((each) => each.url().startsWith(address)))
+    .toBeTruthy();
+  await page
+    .frames()
+    .find((each) => each.url().startsWith(address))
+    ?.evaluate(() => {
+      localStorage.setItem("kept", "left over");
+    });
+
+  // Their next open isn't entered, so it forgets before the App runs.
+  const theirs = await publishedOn(page, app);
 
   await expect(theirs.getByRole("status", { name: "Kept" })).toHaveText(
     "nothing"
