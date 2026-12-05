@@ -209,10 +209,15 @@ const theirShares = (
   guest: boolean
 ): ShareRow[] =>
   rows.filter(({ memberType, memberId }) => {
-    if (guest) {
-      return memberType === "person" && memberId === by.userId;
+    if (memberType === "person") {
+      return memberId === by.userId;
     }
-    return memberType !== "team" || by.teams.some(({ id }) => id === memberId);
+    // A guest's only as a person; any other kind of row is nobody's.
+    return (
+      !guest &&
+      memberType === "team" &&
+      by.teams.some(({ id }) => id === memberId)
+    );
   });
 
 /**

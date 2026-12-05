@@ -214,16 +214,6 @@ export const chatListOptionsSchema = z
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
 
-/** Which of the person's chats `ChatsApi.search` looks through. */
-export const chatSearchOptionsSchema = z
-  .object({
-    /** Only those the person archived, or with `false` only the rest; both when left out. */
-    archived: z.boolean().optional(),
-  })
-  .strict();
-
-export type ChatSearchOptions = z.infer<typeof chatSearchOptionsSchema>;
-
 /**
  * Where a search was found in what was said in a chat: the words just
  * before it, what matched as it was said, and the words after it; cut
@@ -1571,13 +1561,9 @@ export interface ChatsApi {
    * or what was said in them, the most recently active first: at most a
    * page's worth. Never anyone else's. Archived chats are found too, each
    * marked `archived`: archiving only takes a chat out of `list`, and
-   * search is how the person finds one to bring back. `options` narrows
-   * what it looks through before it takes its most.
+   * search is how the person finds one to bring back.
    */
-  search: (
-    query: string,
-    options?: ChatSearchOptions
-  ) => Promise<ChatSearchHit[]>;
+  search: (query: string) => Promise<ChatSearchHit[]>;
   /**
    * One of the person's chats, as `list` gives it, however long ago it was
    * active: for a chat past the end of the list. Not theirs, or not there,

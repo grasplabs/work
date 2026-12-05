@@ -169,7 +169,7 @@ export const rpcParamNames: ParamNames = {
     "remove": ["chatId"],
     "removeFile": ["chatId","fileId"],
     "rename": ["chatId","title"],
-    "search": ["query","options"],
+    "search": ["query"],
     "send": ["chatId","question"],
     "sendNow": ["chatId"],
     "summary": ["chatId"],

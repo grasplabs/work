@@ -82,15 +82,10 @@ export interface ChatPages {
   failure?: string;
   /** Reads the next page, once: none while one is read, or when there is no more. */
   readMore: () => void;
-  /**
-   * Reads the list again from the start, keeping what it shows until it
-   * comes; from nothing, `fresh`.
-   */
-  reload: (fresh?: boolean) => void;
+  /** Reads the list again from the start, keeping what it shows until it comes. */
+  reload: () => void;
   /** Tries the read that failed again, as it was asked. */
   retry: () => void;
-  /** Takes chat `id` out of what it shows, as one taken out of the list. */
-  drop: (id: string) => void;
 }
 
 /** The person's chats as `options` names them (`ChatsApi.list`), a page at a time. */
@@ -137,11 +132,10 @@ export const useChatPages = (
   ): Promise<void> => {
     keep(asked, from, await pageAfter(core, options, kept));
   };
-  /** Reads on from `kept`, what the list shows kept until it comes unless `fresh`. */
+  /** Reads on from `kept`, what the list shows kept until it comes. */
   const readOn = (
     kept: readonly ChatSummary[],
-    from: "start" | "more",
-    fresh = false
+    from: "start" | "more"
   ): void => {
     const asked = read.asked + 1;
     const {
@@ -152,7 +146,7 @@ export const useChatPages = (
     } = read;
     setRead({
       ...rest,
-      ...(fresh || shown === undefined ? {} : { chats: shown }),
+      ...(shown === undefined ? {} : { chats: shown }),
       asked,
       loading: true,
     });
@@ -164,8 +158,8 @@ export const useChatPages = (
       readOn(shown, "more");
     }
   };
-  const reload = (fresh = false): void => {
-    readOn([], "start", fresh);
+  const reload = (): void => {
+    readOn([], "start");
   };
   return {
     ...(read.chats === undefined ? {} : { chats: read.chats }),
@@ -180,13 +174,6 @@ export const useChatPages = (
       } else {
         reload();
       }
-    },
-    drop: (id) => {
-      setRead((now) =>
-        now.chats === undefined
-          ? now
-          : { ...now, chats: now.chats.filter((chat) => chat.id !== id) }
-      );
     },
   };
 };

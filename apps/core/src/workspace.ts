@@ -9,7 +9,6 @@ import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
   ChatListUpdate,
-  ChatSearchOptions,
   ChatMake,
   ChatSearchHit,
   ChatSearchSnippet,
@@ -241,15 +240,6 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
 
-/**
- * Which of a person's chats a read narrows to: those archived, or with
- * `false` the rest (both when left out).
- */
-const narrowedTo = ({ archived }: ChatSearchOptions) => {
-  const shelved = archived === true ? isNotNull(chats.archivedAt) : undefined;
-  return archived === false ? isNull(chats.archivedAt) : shelved;
-};
-
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
 export class Workspace extends CoreObject {
   readonly #db = drizzle(this.ctx.storage);
@@ -365,14 +355,8 @@ export class Workspace extends CoreObject {
    * one only in a title. One found only with what was said carries where
    * it was said, as the chat's own object reads it (`#saidAround`).
    * Refused (`agent.search_unavailable`) where the index can't be made.
-   * Only among those `options` names (`narrowedTo`), before the most is
-   * taken.
    */
-  async searchChats(
-    personId: string,
-    query: string,
-    options: ChatSearchOptions = {}
-  ): Promise<ChatSearchHit[]> {
+  async searchChats(personId: string, query: string): Promise<ChatSearchHit[]> {
     const words = searchWordsOf(query);
     if (words.length === 0) {
       return [];
@@ -383,7 +367,7 @@ export class Workspace extends CoreObject {
     const rows = this.#db
       .select(summaryColumns)
       .from(chats)
-      .where(and(shownInGrasp(personId), narrowedTo(options)))
+      .where(shownInGrasp(personId))
       .orderBy(desc(chats.lastAt), desc(chats.id))
       .all();
     const saying = words.map((word) => this.#search.saying(word));
@@ -1174,7 +1158,7 @@ export class Workspace extends CoreObject {
       .where(
         and(
           shownInGrasp(personId),
-          narrowedTo({ archived }),
+          archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
           before === undefined
             ? undefined
             : sql`(${chats.lastAt}, ${chats.id}) < (${Date.parse(before.lastAt)}, ${before.id})`

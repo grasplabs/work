@@ -3,7 +3,6 @@ import { actorOf } from "@grasp-os/shared/audit";
 import {
   chatMentionsSchema,
   chatListOptionsSchema,
-  chatSearchOptionsSchema,
   chatRatingReasonMax,
   chatStartSchema,
   chatTitleSchema,
@@ -20,7 +19,6 @@ import type {
   ChatQuestion,
   ChatRating,
   ChatSearchHit,
-  ChatSearchOptions,
   ChatStart,
   ChatsApi,
   ChatHeldAnswer,
@@ -416,21 +414,16 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
-  async search(
-    query: string,
-    options?: ChatSearchOptions
-  ): Promise<ChatSearchHit[]> {
+  async search(query: string): Promise<ChatSearchHit[]> {
     return await withPerson(this.#check, async (person) => {
-      const parsed = chatSearchOptionsSchema.safeParse(options ?? {});
-      if (typeof query !== "string" || !parsed.success) {
+      if (typeof query !== "string") {
         throw agentErrors.create("agent.invalid_request");
       }
       // Only the signed-in person's own object, and only their chats in it:
       // nobody searches another person's, an admin no more than anyone.
       return await this.#chatsOf(person.userId).searchChats(
         person.userId,
-        query,
-        parsed.data
+        query
       );
     });
   }
