@@ -1,6 +1,9 @@
 import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { roleErrors } from "@grasp-os/shared/roles";
-import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
+import type {
+  ListedTrigger,
+  WorkflowTrigger,
+} from "@grasp-os/shared/workflow-triggers";
 import type { WorkflowSummary } from "@grasp-os/shared/workflows";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -36,7 +39,12 @@ const workflow = (
 interface Core {
   overview: () => Promise<WorkflowSummary[]>;
   resources?: () => Promise<
-    { id: string; process: string | null; paused: boolean }[]
+    {
+      id: string;
+      process: string | null;
+      paused: boolean;
+      triggers?: ListedTrigger[] | null;
+    }[]
   >;
 }
 
@@ -50,19 +58,20 @@ const connectionTo = (
     await read(session as never),
 });
 
-const overviewOf = async (core: Core) =>
+const overviewOf = async (core: Core, admin = false) =>
   await readOverview(
     connectionTo({
       workflows: { overview: core.overview },
       workflowResources: {
         list: core.resources ?? (async () => await Promise.resolve([])),
       },
-    })
+    }),
+    { admin }
   );
 
 /** The rows read, as `name: phase`, in the page's order. */
-const phasesOf = async (core: Core): Promise<string[]> => {
-  const read = await overviewOf(core);
+const phasesOf = async (core: Core, admin = false): Promise<string[]> => {
+  const read = await overviewOf(core, admin);
   return read.state === "ready"
     ? read.data.map((row) => `${row.name}: ${row.phase}`)
     : [read.state];
@@ -148,6 +157,18 @@ describe(workflowBlock, () => {
   });
 });
 
+/** An enabled email trigger as a workflow's listing carries it, allowed, changed by `change`. */
+const enabled = (change: Partial<ListedTrigger>): ListedTrigger => ({
+  kind: "email",
+  config: null,
+  nextAt: null,
+  source: null,
+  stopped: false,
+  start: "active",
+  events: null,
+  ...change,
+});
+
 describe("the Workflows page's rows", () => {
   it("stand by phase, what needs the reader first, each phase as core listed it", async () => {
     const rows = await phasesOf({
@@ -193,6 +214,7 @@ describe("the Workflows page's rows", () => {
         phase: "building",
         paused: true,
         blocked: null,
+        triggers: null,
         role: null,
         process: "o2c",
         owner: "Ada Lovelace",
@@ -208,6 +230,7 @@ describe("the Workflows page's rows", () => {
         phase: "building",
         paused: false,
         blocked: null,
+        triggers: null,
         role: null,
         process: null,
         owner: null,
@@ -218,6 +241,96 @@ describe("the Workflows page's rows", () => {
         lastRun: null,
       },
     ]);
+  });
+
+  it("carry what starts each, and stand blocked where none of it can, needing an admin reading them where a trigger waits for one", async () => {
+    const core: Core = {
+      overview: async () =>
+        await Promise.resolve([
+          workflow("Archive"),
+          workflow("Intake"),
+          workflow("Ledger"),
+          workflow("Refunds"),
+        ]),
+      resources: async () =>
+        await Promise.resolve([
+          {
+            id: "id-Archive",
+            process: null,
+            paused: false,
+            triggers: [
+              enabled({
+                kind: "schedule",
+                nextAt: "2030-01-07T08:00:00.000Z",
+              }),
+            ],
+          },
+          {
+            id: "id-Intake",
+            process: null,
+            paused: false,
+            triggers: [
+              enabled({ start: "revoked" }),
+              enabled({ config: { name: "intake" }, start: "requested" }),
+            ],
+          },
+          { id: "id-Ledger", process: null, paused: false, triggers: [] },
+          { id: "id-Refunds", process: null, paused: false, triggers: null },
+        ]),
+    };
+
+    const read = await overviewOf(core, true);
+
+    expect({
+      rows:
+        read.state === "ready"
+          ? read.data.map(({ name, phase, blocked, triggers }) => ({
+              name,
+              phase,
+              blocked,
+              triggers,
+            }))
+          : read.state,
+      toUser: await phasesOf(core),
+    }).toStrictEqual({
+      rows: [
+        {
+          name: "Intake",
+          phase: "needsYou",
+          blocked: { kind: "email", why: "waiting" },
+          triggers: [
+            { kind: "email", name: null, nextAt: null, blocked: "refused" },
+            {
+              kind: "email",
+              name: "intake",
+              nextAt: null,
+              blocked: "waiting",
+            },
+          ],
+        },
+        {
+          name: "Archive",
+          phase: "running",
+          blocked: null,
+          triggers: [
+            {
+              kind: "schedule",
+              name: null,
+              nextAt: "2030-01-07T08:00:00.000Z",
+              blocked: null,
+            },
+          ],
+        },
+        { name: "Ledger", phase: "running", blocked: null, triggers: [] },
+        { name: "Refunds", phase: "running", blocked: null, triggers: null },
+      ],
+      toUser: [
+        "Archive: running",
+        "Ledger: running",
+        "Refunds: running",
+        "Intake: building",
+      ],
+    });
   });
 
   it("are none for a role core lists no workflows", async () => {
