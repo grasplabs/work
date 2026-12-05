@@ -7,7 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@grasp-os/ui/components/select";
-import { FolderIcon, Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
+import { Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
@@ -20,8 +20,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 // Whom something is shared with, as #2503's Share access drew it, on
-// Damsko's parts: the add row on top (who, from the people, teams and
-// projects the page offers; the role to give; Add), then each member with
+// Damsko's parts: the add row on top (who, from the people and teams the
+// page offers; the role to give; Add), then each member with
 // their role at the row's end, a quiet Select whose last choice takes them
 // away. Damsko's own share dialog (blocks/share-dialog-01) is a whole
 // Dialog: this is the list it holds, for Sharing's settings and Share's
@@ -33,7 +33,7 @@ export interface ShareCandidate {
   /** What `onAdd` receives; a member's own id once added. */
   id: string;
   name: string;
-  kind: "person" | "team" | "project";
+  kind: "person" | "team";
   /** A quiet second line, typed into too: a namesake's hint, "Guest". */
   note?: string;
 }
@@ -43,7 +43,7 @@ export interface ShareMember {
   id: string;
   name: string;
   note?: string;
-  kind: "person" | "group" | "project";
+  kind: "person" | "group";
   /** Their level: one of the levels' values; none for the owner. */
   level?: string;
   /** The owner: says the owner's word in place of a level, and can't be changed or taken away here. */
@@ -98,7 +98,7 @@ const styles = stylex.create({
     columnGap: space[3],
     minHeight: size.controlLg,
   },
-  // A team's or a project's face: its icon in a round the size of a small avatar.
+  // A team's face: its icon in a round the size of a small avatar.
   tile: {
     display: "inline-flex",
     alignItems: "center",
@@ -143,7 +143,7 @@ const styles = stylex.create({
 // A choice in a row's levels that is not a level: it takes the member away.
 const REMOVE = "\u0000remove";
 
-/** A member's face: a person's initials, a team's or a project's icon. */
+/** A member's face: a person's initials, or a team's icon. */
 const Face = ({ kind, name }: { kind: ShareMember["kind"]; name: string }) =>
   kind === "person" ? (
     <Avatar decorative name={name} size="sm">
@@ -151,13 +151,13 @@ const Face = ({ kind, name }: { kind: ShareMember["kind"]; name: string }) =>
     </Avatar>
   ) : (
     <span aria-hidden="true" {...stylex.props(styles.tile)}>
-      <Icon icon={kind === "group" ? UsersIcon : FolderIcon} />
+      <Icon icon={UsersIcon} />
     </span>
   );
 
 /**
  * A candidate's face in the list and in its chip: an Avatar, which the
- * chip draws at its own line's size; a team's or a project's icon in it.
+ * chip draws at its own line's size; a team's icon in it.
  * The decision's people picker draws its people and teams with it too.
  */
 export const choiceFace = (
@@ -165,9 +165,7 @@ export const choiceFace = (
 ) => (
   <Avatar decorative name={candidate.name} size="xs">
     <AvatarFallback>
-      {candidate.kind === "person" ? undefined : (
-        <Icon icon={candidate.kind === "team" ? UsersIcon : FolderIcon} />
-      )}
+      {candidate.kind === "person" ? undefined : <Icon icon={UsersIcon} />}
     </AvatarFallback>
   </Avatar>
 );
@@ -208,7 +206,7 @@ const AddRow = ({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const has = new Set(members.map(({ id }) => id));
-  const find = findLabel ?? t`Add people, teams or projects`;
+  const find = findLabel ?? t`Add people or teams`;
   const hasAccess = t`Has access`;
   const add = async (): Promise<void> => {
     setBusy(true);
@@ -355,7 +353,7 @@ export const ShareAccess = ({
   listLabel: string;
   /** Said under the add row when adding failed. */
   failedLabel: string;
-  /** The add row's field, its name and its placeholder. @default "Add people, teams or projects" */
+  /** The add row's field, its name and its placeholder. @default "Add people or teams" */
   findLabel?: string;
   /** What the owner's row says in place of a level ("Owner"). */
   ownerLabel?: string;

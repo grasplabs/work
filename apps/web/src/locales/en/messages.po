@@ -187,10 +187,6 @@ msgstr "{app}: run of {workflowId}"
 msgid "{app}'s tools"
 msgstr "{app}'s tools"
 
-#: src/projects/project-counts.tsx
-msgid "{apps, plural, one {# App} other {# Apps}}"
-msgstr "{apps, plural, one {# App} other {# Apps}}"
-
 #: src/chat/chat-window.tsx
 msgid "{archivedCount, plural, one {# chat} other {# chats}}"
 msgstr "{archivedCount, plural, one {# chat} other {# chats}}"
@@ -295,10 +291,6 @@ msgstr "{connection}, {resource}"
 #: src/inbox/outcome-details.tsx
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
-
-#: src/projects/project-counts.tsx
-msgid "{connections, plural, one {# connection} other {# connections}}"
-msgstr "{connections, plural, one {# connection} other {# connections}}"
 
 #: src/brain/brain-atlas.ts
 msgid "{conversations, plural, one {# conversation} other {# conversations}}"
@@ -685,7 +677,6 @@ msgid "{failed, plural, one {# failed} other {# failed}}"
 msgstr "{failed, plural, one {# failed} other {# failed}}"
 
 #: src/frame/ui-words.tsx
-#: src/projects/project-view.tsx
 msgid "{failed} failed"
 msgstr "{failed} failed"
 
@@ -982,19 +973,10 @@ msgstr "{more, plural, one {and # more} other {and # more}}"
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Show # more run} other {Show # more runs}}"
 
-#: src/projects/project-view.tsx
-msgctxt "connections the person can't see"
-msgid "{more} more"
-msgstr "{more} more"
-
 #: src/chat/approval-parts.tsx
 msgctxt "values only in Details"
 msgid "{more} more"
 msgstr "{more} more"
-
-#: src/projects/project-view.tsx
-msgid "{name} · {count}"
-msgstr "{name} · {count}"
 
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
@@ -1025,10 +1007,6 @@ msgstr "{name} (old)"
 #: src/workflows/start-run.tsx
 msgid "{name} (optional)"
 msgstr "{name} (optional)"
-
-#: src/projects/project-people.tsx
-msgid "{name} (team)"
-msgstr "{name} (team)"
 
 #: src/frame/ui-words.tsx
 msgid "{name} {value}"
@@ -1315,10 +1293,6 @@ msgstr "{people, plural, one {{team}: # person} other {{team}: # people}}"
 msgid "{people, plural, one {# person} other {# people}}"
 msgstr "{people, plural, one {# person} other {# people}}"
 
-#: src/projects/file-item-dialog.tsx
-msgid "{people, plural, one {Also give the # person in {projectName} access?} other {Also give the # people in {projectName} access?}}"
-msgstr "{people, plural, one {Also give the # person in {projectName} access?} other {Also give the # people in {projectName} access?}}"
-
 #: src/connections/recommended-apps.tsx
 msgid "{people, plural, one {Asked for by # person} other {Asked for by # people}}"
 msgstr "{people, plural, one {Asked for by # person} other {Asked for by # people}}"
@@ -1451,14 +1425,6 @@ msgstr "{runs, plural, one {# done} other {# done}}"
 #: src/workflows/workflow-rows.tsx
 msgid "{runs, plural, one {# of yours done} other {# of yours done}}"
 msgstr "{runs, plural, one {# of yours done} other {# of yours done}}"
-
-#: src/projects/project-view.tsx
-msgid "{runs} done this week"
-msgstr "{runs} done this week"
-
-#: src/projects/project-view.tsx
-msgid "{runs} of yours done this week"
-msgstr "{runs} of yours done this week"
 
 #: src/agents/agent-overview.tsx
 msgid "{runsAt}, {zone}"
@@ -1826,10 +1792,6 @@ msgstr "{waiting, plural, one {# workflow needs you} other {# workflows need you
 msgid "{waiting, plural, one {It uses # new kind of access. An admin approves that once.} other {It uses # new kinds of access. An admin approves those once.}}"
 msgstr "{waiting, plural, one {It uses # new kind of access. An admin approves that once.} other {It uses # new kinds of access. An admin approves those once.}}"
 
-#: src/projects/project-view.tsx
-msgid "{waiting} waiting"
-msgstr "{waiting} waiting"
-
 #: src/connections/integrations-band.tsx
 msgid "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
 msgstr "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
@@ -1877,10 +1839,6 @@ msgstr "{work, plural, one {# piece of work} other {# pieces of work}}"
 #: src/settings/ai-spend.tsx
 msgid "{workflow} in {app}"
 msgstr "{workflow} in {app}"
-
-#: src/projects/project-counts.tsx
-msgid "{workflows, plural, one {# workflow} other {# workflows}}"
-msgstr "{workflows, plural, one {# workflow} other {# workflows}}"
 
 #. Who answered, in an exported chat.
 #: src/chat/chat-markdown.ts
@@ -2089,10 +2047,6 @@ msgstr "A person approves"
 #: src/pages/page-files.ts
 msgid "A preview keeps no files."
 msgstr "A preview keeps no files."
-
-#: src/projects/project-dialog.tsx
-msgid "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
-msgstr "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -2402,12 +2356,6 @@ msgctxt "a panel section's action"
 msgid "Add"
 msgstr "Add"
 
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-chats.tsx
-msgctxt "put in a project"
-msgid "Add"
-msgstr "Add"
-
 #: src/agents/agent-apps-card.tsx
 #: src/agents/setup/apps-step.tsx
 msgid "Add {appName}"
@@ -2424,10 +2372,6 @@ msgstr "Add {name}"
 #: src/activity/audit-event.tsx
 msgid "Add {section}"
 msgstr "Add {section}"
-
-#: src/projects/project-chats.tsx
-msgid "Add a chat"
-msgstr "Add a chat"
 
 #: src/inbox/decision-card.tsx
 msgid "Add a comment"
@@ -2550,8 +2494,8 @@ msgid "Add people by email address, or share a staff list."
 msgstr "Add people by email address, or share a staff list."
 
 #: src/drafts/share-access.tsx
-msgid "Add people, teams or projects"
-msgstr "Add people, teams or projects"
+msgid "Add people or teams"
+msgstr "Add people or teams"
 
 #: src/apps/test-data.tsx
 msgid "Add realistic test data to the App, a few records for each table, so I can try it."
@@ -2584,10 +2528,6 @@ msgstr "Add the connector"
 #: src/workflows/workflow-triggers.tsx
 msgid "Add the trigger"
 msgstr "Add the trigger"
-
-#: src/projects/file-item-dialog.tsx
-msgid "Add to {projectName}"
-msgstr "Add to {projectName}"
 
 #: src/frame/ui-words.tsx
 msgid "Add to message"
@@ -2692,13 +2632,8 @@ msgid "Added to the team's skills."
 msgstr "Added to the team's skills."
 
 #: src/apps/app-webhooks.tsx
-#: src/projects/file-item-dialog.tsx
 msgid "Adding"
 msgstr "Adding"
-
-#: src/projects/file-item-dialog.tsx
-msgid "Adding an app or workflow shares it with nobody. Only those it is shared with see it here."
-msgstr "Adding an app or workflow shares it with nobody. Only those it is shared with see it here."
 
 #: src/apps/app-webhooks.tsx
 #: src/drafts/share-with-team.tsx
@@ -3345,10 +3280,6 @@ msgstr "App {app}"
 msgid "App not found"
 msgstr "App not found"
 
-#: src/projects/file-item-dialog.tsx
-msgid "App or workflow"
-msgstr "App or workflow"
-
 #: src/frame/person-menu.tsx
 #: src/interview/frame.tsx
 #: src/onboarding/calm-frame.tsx
@@ -3502,8 +3433,6 @@ msgstr "Approving it replaces the team {team}'s own skill {name} for its members
 #: src/apps/apps-overview.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-view.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.apps.index.tsx
@@ -3638,10 +3567,6 @@ msgstr "Ask"
 msgid "Ask {0}"
 msgstr "Ask {0}"
 
-#: src/projects/project-view.tsx
-msgid "Ask {owner} to reconnect it."
-msgstr "Ask {owner} to reconnect it."
-
 #: src/connections/revocations-by-hand.tsx
 msgid "Ask {owner} to remove Grasp at {link}."
 msgstr "Ask {owner} to remove Grasp at {link}."
@@ -3649,10 +3574,6 @@ msgstr "Ask {owner} to remove Grasp at {link}."
 #: src/connections/revocations-by-hand.tsx
 msgid "Ask {owner} to remove Grasp's access in {app}'s settings for connected apps."
 msgstr "Ask {owner} to remove Grasp's access in {app}'s settings for connected apps."
-
-#: src/projects/project-view.tsx
-msgid "Ask {owner} to set this project up."
-msgstr "Ask {owner} to set this project up."
 
 #: src/chat/thread.tsx
 msgid "Ask again"
@@ -4084,10 +4005,6 @@ msgstr "Breadcrumb"
 msgid "Brief you"
 msgstr "Brief you"
 
-#: src/projects/project-dialog.tsx
-msgid "Briefcase"
-msgstr "Briefcase"
-
 #: src/agents/agent-templates.ts
 msgid "Briefing desk"
 msgstr "Briefing desk"
@@ -4269,8 +4186,6 @@ msgstr "Can't be shown right now."
 #: src/link-confirmation.tsx
 #: src/onboarding/people-add.tsx
 #: src/onboarding/place-picker.tsx
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-dialog.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
@@ -4396,10 +4311,6 @@ msgstr "Change it later:"
 #: src/frame/ui-words.tsx
 msgid "Change picture"
 msgstr "Change picture"
-
-#: src/projects/project-dialog.tsx
-msgid "Change project"
-msgstr "Change project"
 
 #: src/interview/summary.tsx
 msgid "Change something"
@@ -4608,10 +4519,6 @@ msgstr "Changing"
 msgid "Changing the App's definition"
 msgstr "Changing the App's definition"
 
-#: src/projects/project-dialog.tsx
-msgid "Chart"
-msgstr "Chart"
-
 #: src/agents/agent-templates.ts
 msgid "Chase unpaid invoices"
 msgstr "Chase unpaid invoices"
@@ -4668,7 +4575,6 @@ msgstr "Chat name"
 
 #: src/chat/chat-window.tsx
 #: src/frame/app-sidebar.tsx
-#: src/projects/project-view.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -4958,7 +4864,6 @@ msgstr "Cliffs"
 #: src/frame/top-error.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/campaign/campaign-page.tsx
-#: src/projects/project-chats.tsx
 #: src/settings/erasures.tsx
 #: src/workflows/start-run.tsx
 msgid "Close"
@@ -5033,10 +4938,6 @@ msgstr "Code of {file}"
 #: src/inbox/report-viewer.tsx
 msgid "Code of {name}"
 msgstr "Code of {name}"
-
-#: src/projects/project-dialog.tsx
-msgid "Coins"
-msgstr "Coins"
 
 #: src/settings/interviews.tsx
 msgid "Colleagues talked"
@@ -5375,7 +5276,6 @@ msgid "Connection trigger for {workflow} ({event})"
 msgstr "Connection trigger for {workflow} ({event})"
 
 #: src/brain/brain.ts
-#: src/projects/project-view.tsx
 msgid "Connections"
 msgstr "Connections"
 
@@ -5700,7 +5600,6 @@ msgid "Could not upload {name}."
 msgstr "Could not upload {name}."
 
 #: src/agents/agent-page.tsx
-#: src/projects/project-view.tsx
 msgid "Couldn't delete"
 msgstr "Couldn't delete"
 
@@ -6061,7 +5960,6 @@ msgstr "Definition"
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
 #: src/chat/sidebar-chats.tsx
-#: src/projects/project-view.tsx
 #: src/settings/ai-providers.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
@@ -6092,10 +5990,6 @@ msgstr "Delete “{title}”?"
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
 
-#: src/projects/project-view.tsx
-msgid "Delete {projectName}?"
-msgstr "Delete {projectName}?"
-
 #: src/onboarding/forget-kickoff.tsx
 msgid "Delete conversation"
 msgstr "Delete conversation"
@@ -6119,10 +6013,6 @@ msgstr "Delete key"
 #: src/interview/closed.tsx
 msgid "Delete my interview"
 msgstr "Delete my interview"
-
-#: src/projects/project-view.tsx
-msgid "Delete project"
-msgstr "Delete project"
 
 #: src/settings/ai-providers.tsx
 msgid "Delete the {label} key?"
@@ -6223,7 +6113,6 @@ msgid "Deleted. What the Brain kept of it is being removed."
 msgstr "Deleted. What the Brain kept of it is being removed."
 
 #: src/apps/app-remove.tsx
-#: src/projects/project-view.tsx
 #: src/settings/ai-providers.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/teams.tsx
@@ -7440,21 +7329,9 @@ msgstr "Everyone found"
 msgid "Everyone in {0}"
 msgstr "Everyone in {0}"
 
-#: src/drafts/sharing.tsx
-msgid "Everyone in {project}"
-msgstr "Everyone in {project}"
-
 #: src/connections/connection-audience.tsx
 msgid "Everyone in {team} will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
 msgstr "Everyone in {team} will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
-
-#: src/drafts/sharing.tsx
-msgid "Everyone in a project you aren’t in"
-msgstr "Everyone in a project you aren’t in"
-
-#: src/projects/project-view.tsx
-msgid "Everyone in it · {shownRole}"
-msgstr "Everyone in it · {shownRole}"
 
 #: src/agents/new-agent.tsx
 #: src/connections/connection-audience.tsx
@@ -7894,17 +7771,9 @@ msgctxt "kind of app"
 msgid "Finance and accounting"
 msgstr "Finance and accounting"
 
-#: src/projects/project-chats.tsx
-msgid "Find a chat"
-msgstr "Find a chat"
-
 #: src/apps/app-data.tsx
 msgid "Find a record by its ID"
 msgstr "Find a record by its ID"
-
-#: src/projects/file-item-dialog.tsx
-msgid "Find an app or workflow"
-msgstr "Find an app or workflow"
 
 #: src/agents/agent-templates.ts
 msgid "Find every invoice more than 14 days past its due date."
@@ -8011,10 +7880,6 @@ msgstr "Fixing a problem…"
 msgid "Float over the page"
 msgstr "Float over the page"
 
-#: src/projects/project-dialog.tsx
-msgid "Folder"
-msgstr "Folder"
-
 #: src/settings/erasures.tsx
 msgid "Follow"
 msgstr "Follow"
@@ -8102,10 +7967,6 @@ msgstr "For example Customer service"
 #: src/connections/request-app-dialog.tsx
 msgid "For example Personio or Twinfield"
 msgstr "For example Personio or Twinfield"
-
-#: src/projects/project-dialog.tsx
-msgid "For example Sell & get paid"
-msgstr "For example Sell & get paid"
 
 #: src/connections/request-app-dialog.tsx
 msgid "For example: read new hires and prepare their first day"
@@ -8496,10 +8357,6 @@ msgstr "Grasp can be reached"
 #: src/error-words.ts
 msgid "Grasp can no longer read your company directory. An admin needs to connect it again."
 msgstr "Grasp can no longer read your company directory. An admin needs to connect it again."
-
-#: src/projects/project-view.tsx
-msgid "Grasp can no longer use {name}"
-msgstr "Grasp can no longer use {name}"
 
 #: src/core-dropped-error.ts
 #: src/core.ts
@@ -9352,10 +9209,6 @@ msgstr "I’m erasing your teams from your Brain. It isn’t finished yet, and I
 msgid "I’m ready"
 msgstr "I’m ready"
 
-#: src/projects/project-dialog.tsx
-msgid "Icon"
-msgstr "Icon"
-
 #: src/people/people-apart.ts
 msgid "ID …{end}"
 msgstr "ID …{end}"
@@ -9647,7 +9500,6 @@ msgstr "Interviews finished on each day, in the teams whose numbers show."
 msgid "Interviews finished, day by day"
 msgstr "Interviews finished, day by day"
 
-#: src/projects/project-view.tsx
 #: src/settings/invitations.tsx
 msgid "Invite"
 msgstr "Invite"
@@ -9849,10 +9701,6 @@ msgstr "It isn't set up to answer the person its schedule works for."
 msgid "It isn’t shared with anyone."
 msgstr "It isn’t shared with anyone."
 
-#: src/projects/project-view.tsx
-msgid "It isn’t shared with the project, so nobody loses access. It isn’t deleted."
-msgstr "It isn’t shared with the project, so nobody loses access. It isn’t deleted."
-
 #: src/brain/gap-actions.tsx
 msgid "It leaves the open questions, with no answer, and nobody is asked about it any more. It can't be opened again."
 msgstr "It leaves the open questions, with no answer, and nobody is asked about it any more. It can't be opened again."
@@ -9925,10 +9773,6 @@ msgstr "It stays here for you to read. You can still delete it."
 #: src/workflows/run-page.tsx
 msgid "It stopped here"
 msgstr "It stopped here"
-
-#: src/projects/project-view.tsx
-msgid "It stops being shared with everyone in the project: {who} lose access, unless it is shared with them another way. It isn’t deleted."
-msgstr "It stops being shared with everyone in the project: {who} lose access, unless it is shared with them another way. It isn’t deleted."
 
 #: src/apps/release-controls.tsx
 msgid "It stops running at once, calls already running included, and can never run again. It is kept, and its revocation is recorded with your reason."
@@ -10021,14 +9865,6 @@ msgstr "Its address is made when you add it: {address}, with a code nobody can g
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
 msgstr "Its answer was lost: nobody can tell whether it took effect."
-
-#: src/projects/project-view.tsx
-msgid "Its apps and workflows aren’t deleted, and nothing in it is shared with the project, so nobody loses access."
-msgstr "Its apps and workflows aren’t deleted, and nothing in it is shared with the project, so nobody loses access."
-
-#: src/projects/project-view.tsx
-msgid "Its apps and workflows aren’t deleted, but they stop being shared with everyone in it: {who} lose access to them, unless they are shared with them another way."
-msgstr "Its apps and workflows aren’t deleted, but they stop being shared with everyone in it: {who} lose access to them, unless they are shared with them another way."
 
 #: src/agents/agent-apps-card.tsx
 msgid "Its apps couldn't be loaded. Reload the page."
@@ -10403,10 +10239,6 @@ msgctxt "a workflow's"
 msgid "Last run"
 msgstr "Last run"
 
-#: src/projects/project-view.tsx
-msgid "Last run {since}"
-msgstr "Last run {since}"
-
 #: src/agents/agents-overview.tsx
 msgid "Last run failed"
 msgstr "Last run failed"
@@ -10650,10 +10482,6 @@ msgstr "Light or dark"
 #: src/brain/atlas-overlays.tsx
 msgid "Light up the dots"
 msgstr "Light up the dots"
-
-#: src/projects/project-dialog.tsx
-msgid "Lightbulb"
-msgstr "Lightbulb"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Lime"
@@ -11073,10 +10901,6 @@ msgstr "Make a new secret"
 msgid "Make a new secret for {name}?"
 msgstr "Make a new secret for {name}?"
 
-#: src/projects/project-view.tsx
-msgid "Make a workflow"
-msgstr "Make a workflow"
-
 #: src/routes/_shell.settings.members.tsx
 msgid "Make admin"
 msgstr "Make admin"
@@ -11089,10 +10913,6 @@ msgstr "Make agent"
 #: src/agents/agents-overview.tsx
 msgid "Make an agent of your own. Only you see it."
 msgstr "Make an agent of your own. Only you see it."
-
-#: src/projects/project-view.tsx
-msgid "Make an App"
-msgstr "Make an App"
 
 #: src/make/make-ideas.tsx
 msgid "Make an App from the {name} blueprint: {description}"
@@ -11110,12 +10930,7 @@ msgstr "Make it"
 msgid "Make one for a job, such as chasing unpaid invoices."
 msgstr "Make one for a job, such as chasing unpaid invoices."
 
-#: src/projects/project-dialog.tsx
-msgid "Make project"
-msgstr "Make project"
-
 #: src/make/make-link.tsx
-#: src/projects/project-view.tsx
 msgid "Make something"
 msgstr "Make something"
 
@@ -11444,10 +11259,6 @@ msgstr "More for {label}"
 msgid "More for {name}"
 msgstr "More for {name}"
 
-#: src/projects/project-view.tsx
-msgid "More for {title}"
-msgstr "More for {title}"
-
 #: src/chat/chat-more.tsx
 msgid "More for this chat"
 msgstr "More for this chat"
@@ -11566,7 +11377,6 @@ msgstr "My version of the App didn't start. Find out why and fix it:"
 #: src/apps/app-settings.tsx
 #: src/apps/field-editor.tsx
 #: src/connections/add-connector.tsx
-#: src/projects/project-dialog.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/add-connection/words.ts
@@ -11763,11 +11573,6 @@ msgstr "New message"
 msgid "New option"
 msgstr "New option"
 
-#: src/projects/project-dialog.tsx
-#: src/routes/_shell.projects.index.tsx
-msgid "New project"
-msgstr "New project"
-
 #: src/apps/app-data-model.tsx
 msgid "New table"
 msgstr "New table"
@@ -11932,10 +11737,6 @@ msgstr "No apps match your search"
 msgid "No Apps yet"
 msgstr "No Apps yet"
 
-#: src/projects/project-view.tsx
-msgid "No Apps yet, such as a debtor overview."
-msgstr "No Apps yet, such as a debtor overview."
-
 #: src/chat/chat-window.tsx
 msgid "No archived chats."
 msgstr "No archived chats."
@@ -11957,7 +11758,6 @@ msgid "No changes are kept for this record."
 msgstr "No changes are kept for this record."
 
 #: src/chat/chat-window.tsx
-#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "No chat has that."
 
@@ -12144,10 +11944,6 @@ msgstr "No page yet"
 msgid "No preview yet"
 msgstr "No preview yet"
 
-#: src/routes/_shell.projects.index.tsx
-msgid "No projects yet"
-msgstr "No projects yet"
-
 #: src/settings/ai-providers.tsx
 msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
 msgstr "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
@@ -12185,7 +11981,6 @@ msgstr "No run started from it lately."
 msgid "No runs match these filters."
 msgstr "No runs match these filters."
 
-#: src/projects/project-view.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "No runs yet"
 msgstr "No runs yet"
@@ -12283,10 +12078,6 @@ msgstr "No workflow yet"
 #: src/workflows/workflow-rows.tsx
 msgid "No workflows yet"
 msgstr "No workflows yet"
-
-#: src/projects/project-view.tsx
-msgid "No workflows yet, such as booking invoices."
-msgstr "No workflows yet, such as booking invoices."
 
 #: src/activity/audit-event.tsx
 msgid "No: it was changed, or doesn't link to the event before it."
@@ -12429,10 +12220,6 @@ msgstr "None live"
 msgid "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
 msgstr "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
 
-#: src/projects/project-view.tsx
-msgid "None of your chats are in this project yet."
-msgstr "None of your chats are in this project yet."
-
 #: src/error-words.ts
 msgid "None of your connected AI providers offers this model."
 msgstr "None of your connected AI providers offers this model."
@@ -12471,8 +12258,6 @@ msgid "Not a PNG, JPEG or WebP picture"
 msgstr "Not a PNG, JPEG or WebP picture"
 
 #: src/agents/agent-documents.tsx
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-people.tsx
 msgid "Not added"
 msgstr "Not added"
 
@@ -12729,10 +12514,6 @@ msgstr "Not served"
 msgid "Not set"
 msgstr "Not set"
 
-#: src/projects/project-view.tsx
-msgid "Not shared with the project"
-msgstr "Not shared with the project"
-
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Not shared yet"
@@ -12765,11 +12546,6 @@ msgstr "Not starting"
 #: src/workflows/stop-run.tsx
 msgid "Not stopped"
 msgstr "Not stopped"
-
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
-msgid "Not taken out"
-msgstr "Not taken out"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "Not the same in {team}"
@@ -12889,10 +12665,6 @@ msgstr "Nothing is sent or changed on {connection} until you approve it, with ex
 #: src/interview/start.tsx
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Nothing is shared until you’ve reviewed and approved it."
-
-#: src/projects/project-people.tsx
-msgid "Nothing is shared with the project, so they lose no access."
-msgstr "Nothing is shared with the project, so they lose no access."
 
 #: src/guest-sign-in.tsx
 msgid "Nothing is shared with you yet"
@@ -13322,10 +13094,6 @@ msgstr "Only"
 msgid "Only {accounts}"
 msgstr "Only {accounts}"
 
-#: src/projects/project-view.tsx
-msgid "Only {owner} so far."
-msgstr "Only {owner} so far."
-
 #: src/inbox/item-detail.tsx
 msgid "Only {person} can say whether it happened."
 msgstr "Only {person} can say whether it happened."
@@ -13494,10 +13262,6 @@ msgstr "Only you see it. Tell Grasp in the chat what to change, then share it wi
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Only you see this"
-
-#: src/projects/project-view.tsx
-msgid "Only you so far."
-msgstr "Only you so far."
 
 #: src/apps/apps-overview.tsx
 #: src/brain/activity-page.tsx
@@ -13784,11 +13548,6 @@ msgstr "Other files"
 msgid "Other teams"
 msgstr "Other teams"
 
-#: src/projects/project-people-names.ts
-msgctxt "the rest of a list of people"
-msgid "others"
-msgstr "others"
-
 #: src/workflows/workflow-diagram.tsx
 msgid "Otherwise"
 msgstr "Otherwise"
@@ -13827,10 +13586,6 @@ msgstr "Outside Grasp"
 msgid "Over"
 msgstr "Over"
 
-#: src/projects/project-view.tsx
-msgid "Overview"
-msgstr "Overview"
-
 #: src/interview/words.ts
 msgid "Own list or tool"
 msgstr "Own list or tool"
@@ -13849,12 +13604,6 @@ msgstr "Owned by you"
 
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
-msgid "Owner"
-msgstr "Owner"
-
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
-msgctxt "a project's owner"
 msgid "Owner"
 msgstr "Owner"
 
@@ -14051,7 +13800,6 @@ msgstr "Pause Stephen outside Grasp?"
 #: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/interview/start.tsx
-#: src/projects/project-view.tsx
 #: src/settings/stephen-card.tsx
 msgid "Paused"
 msgstr "Paused"
@@ -14108,9 +13856,6 @@ msgstr "people"
 #: src/chat/mentions.tsx
 #: src/onboarding/leads-step.tsx
 #: src/people/people-teams-picker.tsx
-#: src/projects/project-dialog.tsx
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/workflows/start-run.tsx
 msgid "People"
@@ -14454,17 +14199,6 @@ msgstr "Profile"
 #: src/settings/interviews.tsx
 msgid "Progress"
 msgstr "Progress"
-
-#: src/projects/project-view.tsx
-#: src/routes/_shell.projects.$projectId.tsx
-msgid "Project"
-msgstr "Project"
-
-#: src/projects/project-view.tsx
-#: src/routes/_shell.projects.$projectId.tsx
-#: src/routes/_shell.projects.index.tsx
-msgid "Projects"
-msgstr "Projects"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
@@ -14904,14 +14638,6 @@ msgctxt "setup"
 msgid "Recommended"
 msgstr "Recommended"
 
-#: src/projects/project-view.tsx
-msgid "Reconnect"
-msgstr "Reconnect"
-
-#: src/projects/project-view.tsx
-msgid "Reconnect it so the Apps and workflows that use it work again."
-msgstr "Reconnect it so the Apps and workflows that use it work again."
-
 #: src/chat/composer.tsx
 msgid "Reconnecting to Grasp…"
 msgstr "Reconnecting to Grasp…"
@@ -15042,11 +14768,6 @@ msgstr "Remove"
 
 #: src/frame/ui-words.tsx
 msgctxt "take a badge away"
-msgid "Remove"
-msgstr "Remove"
-
-#: src/projects/project-view.tsx
-msgctxt "take out of a project"
 msgid "Remove"
 msgstr "Remove"
 
@@ -15609,10 +15330,6 @@ msgctxt "business process"
 msgid "Risk-to-Compliance"
 msgstr "Risk-to-Compliance"
 
-#: src/projects/project-dialog.tsx
-msgid "Rocket"
-msgstr "Rocket"
-
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/invitations.tsx
 msgid "Role"
@@ -15943,7 +15660,6 @@ msgstr "Sand"
 #: src/brain/skills-page.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/company-step.tsx
-#: src/projects/project-dialog.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/instruction-file.tsx
 #: src/settings/interview-links.tsx
@@ -16191,10 +15907,6 @@ msgstr "Search models"
 #: src/onboarding/leads-step.tsx
 msgid "Search people"
 msgstr "Search people"
-
-#: src/projects/project-people.tsx
-msgid "Search people and teams"
-msgstr "Search people and teams"
 
 #: src/people/people-teams-picker.tsx
 #: src/workflows/start-run.tsx
@@ -16567,7 +16279,6 @@ msgstr "Setting up {name}…"
 #: src/connections/app/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
-#: src/projects/project-view.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.settings.tsx
 #: src/routes/_shell.settings.workspace.tsx
@@ -16821,8 +16532,6 @@ msgstr "Show less"
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
 msgid "Show more"
 msgstr "Show more"
 
@@ -16853,10 +16562,6 @@ msgstr "Show or hide the sidebar"
 #: src/frame/ui-words.tsx
 msgid "Show password"
 msgstr "Show password"
-
-#: src/projects/file-item-dialog.tsx
-msgid "Show the apps and workflows"
-msgstr "Show the apps and workflows"
 
 #: src/frame/ui-words.tsx
 msgid "Show the choices"
@@ -17407,10 +17112,6 @@ msgstr "Sources disagree"
 msgid "Sources you may read"
 msgstr "Sources you may read"
 
-#: src/projects/project-dialog.tsx
-msgid "Sparkles"
-msgstr "Sparkles"
-
 #: src/frame/ui-words.tsx
 msgctxt "the other voice's turn"
 msgid "Speaking"
@@ -17901,21 +17602,9 @@ msgstr "Tablet"
 msgid "Take {app} off"
 msgstr "Take {app} off"
 
-#: src/projects/project-people.tsx
-msgid "Take {gone} out of {projectName}?"
-msgstr "Take {gone} out of {projectName}?"
-
 #: src/apps/app-integrations.tsx
 msgid "Take {integrationName} off {appName}"
 msgstr "Take {integrationName} off {appName}"
-
-#: src/projects/project-view.tsx
-msgid "Take {itemName} out of {projectName}?"
-msgstr "Take {itemName} out of {projectName}?"
-
-#: src/projects/project-view.tsx
-msgid "Take {itemName} out of the project"
-msgstr "Take {itemName} out of the project"
 
 #: src/agents/agent-share.tsx
 msgid "Take {name} on for the company"
@@ -17945,12 +17634,6 @@ msgstr "Take off {name}"
 msgid "Take on"
 msgstr "Take on"
 
-#: src/projects/project-chats.tsx
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
-msgid "Take out"
-msgstr "Take out"
-
 #: src/workflows/definition-editor.tsx
 msgid "Take theirs"
 msgstr "Take theirs"
@@ -17970,11 +17653,6 @@ msgstr "Taking a step"
 #: src/connections/connect-dialog.tsx
 msgid "Taking long? Try again"
 msgstr "Taking long? Try again"
-
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
-msgid "Taking out"
-msgstr "Taking out"
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
@@ -17996,10 +17674,6 @@ msgstr "Talked about in {source}"
 #: src/interview/composer.tsx
 msgid "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
 msgstr "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
-
-#: src/projects/project-dialog.tsx
-msgid "Target"
-msgstr "Target"
 
 #: src/brain/brain.ts
 msgid "Target design agreed"
@@ -18257,10 +17931,6 @@ msgstr "That didn’t work. You can see what happened at the top."
 #: src/frame/ui-words.tsx
 msgid "That file is empty."
 msgstr "That file is empty."
-
-#: src/projects/file-item-dialog.tsx
-msgid "That is {who}."
-msgstr "That is {who}."
 
 #: src/error-words.ts
 msgid "That is as long as the interview can run today. Come back tomorrow to go on."
@@ -18959,10 +18629,6 @@ msgstr "The one the person asking picks"
 msgid "The organization's own admins connect its AI provider here."
 msgstr "The organization's own admins connect its AI provider here."
 
-#: src/projects/project-view.tsx
-msgid "the owner"
-msgstr "the owner"
-
 #: src/chat/chat-body.tsx
 msgid "The packages are approved. Carry on."
 msgstr "The packages are approved. Carry on."
@@ -19340,10 +19006,6 @@ msgstr "They don't answer in chats or Teams for now. You can still set them up a
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
 msgstr "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
 
-#: src/projects/project-people.tsx
-msgid "They lose access to what is shared with everyone in the project, unless it is also shared with them another way. Their open pages of it stop within seconds."
-msgstr "They lose access to what is shared with everyone in the project, unless it is also shared with them another way. Their open pages of it stop within seconds."
-
 #: src/apps/app-workspace.tsx
 msgid "They see it once you share it with them."
 msgstr "They see it once you share it with them."
@@ -19623,10 +19285,6 @@ msgstr "This App needed too much computing power and was stopped. Tell the perso
 #: src/error-words.ts
 msgid "This App no longer exists, or it isn't shared with you."
 msgstr "This App no longer exists, or it isn't shared with you."
-
-#: src/error-words.ts
-msgid "This App or workflow no longer exists, or you can't open it."
-msgstr "This App or workflow no longer exists, or you can't open it."
 
 #: src/error-words.ts
 msgid "This App ran into a problem. Tell the person who built it."
@@ -20197,20 +19855,12 @@ msgid "This person is no longer on the list."
 msgstr "This person is no longer on the list."
 
 #: src/error-words.ts
-msgid "This person or team can't be added to the project."
-msgstr "This person or team can't be added to the project."
-
-#: src/error-words.ts
 msgid "This plan is no longer here, or it was already built."
 msgstr "This plan is no longer here, or it was already built."
 
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
-
-#: src/error-words.ts
-msgid "This project no longer exists, or it isn't shared with you."
-msgstr "This project no longer exists, or it isn't shared with you."
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."
@@ -21494,10 +21144,6 @@ msgctxt "kind of tool"
 msgid "View"
 msgstr "View"
 
-#: src/projects/project-view.tsx
-msgid "View all"
-msgstr "View all"
-
 #: src/connections/permissions/permission-choice.tsx
 msgid "View and change"
 msgstr "View and change"
@@ -22068,11 +21714,6 @@ msgstr "What it is bound to has changed since the binding was approved. Bind it 
 
 #: src/agents/agent-form.tsx
 #: src/agents/setup/job-step.tsx
-msgid "What it is for"
-msgstr "What it is for"
-
-#: src/projects/project-dialog.tsx
-msgctxt "a project"
 msgid "What it is for"
 msgstr "What it is for"
 
@@ -22691,7 +22332,6 @@ msgid "Who sees which rows"
 msgstr "Who sees which rows"
 
 #: src/drafts/sharing.tsx
-#: src/projects/project-people.tsx
 msgid "Who to share with couldn't be read. Try again in a moment."
 msgstr "Who to share with couldn't be read. Try again in a moment."
 
@@ -22884,8 +22524,6 @@ msgstr "workflow.json"
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/inbox/report-view.tsx
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-view.tsx
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.index.tsx
@@ -22982,10 +22620,6 @@ msgstr "Workspace"
 msgctxt "settings group"
 msgid "Workspace"
 msgstr "Workspace"
-
-#: src/projects/project-dialog.tsx
-msgid "Wrench"
-msgstr "Wrench"
 
 #: src/connections/app/words.ts
 #: src/connections/permissions/action-list.tsx
@@ -23263,10 +22897,6 @@ msgstr "You don't have permission to do this."
 msgid "You have access to other parts of this service, not this one, so nothing was read."
 msgstr "You have access to other parts of this service, not this one, so nothing was read."
 
-#: src/projects/project-chats.tsx
-msgid "You have no chats to add."
-msgstr "You have no chats to add."
-
 #: src/workflows/workflow-triggers.tsx
 msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
 msgstr "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
@@ -23478,11 +23108,6 @@ msgstr "Your changes were only partly published. Publish again to finish."
 #: src/inbox/items.ts
 msgid "Your chat's agent asked to start this workflow for you. Nothing runs until you confirm it, with exactly the input shown."
 msgstr "Your chat's agent asked to start this workflow for you. Nothing runs until you confirm it, with exactly the input shown."
-
-#: src/projects/project-chats.tsx
-#: src/projects/project-view.tsx
-msgid "Your chats"
-msgstr "Your chats"
 
 #: src/interview/guide.tsx
 msgid "your company"

@@ -1,6 +1,6 @@
-import { chatListPage, listOrder } from "@grasp-os/shared/chat";
+import { chatListPage } from "@grasp-os/shared/chat";
 import type { ChatListOptions, ChatSummary } from "@grasp-os/shared/chat";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { failureText } from "../error-words.ts";
@@ -8,19 +8,12 @@ import { useCore } from "../use-core.ts";
 import type { MoreChatsState } from "./more-chats.tsx";
 
 // A list of the person's chats read from core a page at a time
-// (`chats.list`), not followed: the archived ones, those filed in a
-// project, the chats to add to one. Read again from the start each time
-// it is asked to (`reload`), as once something in it changed; the next
-// page as the person scrolls to its end (`readMore`). A new first page the
-// page reads itself (a route's loader, read again after a change) is read
-// on from, through as far as the person had read, so they keep their
-// place and nothing that moved into what they had read is missed; past a
-// few pages read, from that first page alone. A read that failed is tried
-// again as it was asked (`retry`): from the start, or the next page. The
-// latest read only: one that comes late for an earlier read is dropped.
-
-/** Most chats read again after a new first page to keep the person's place; past it, the first page alone. */
-const keptPlaceMost = chatListPage * 4;
+// (`chats.list`), not followed: the archived ones. Read again from the
+// start each time it is asked to (`reload`), as once something in it
+// changed; the next page as the person scrolls to its end (`readMore`). A
+// read that failed is tried again as it was asked (`retry`): from the
+// start, or the next page. The latest read only: one that comes late for
+// an earlier read is dropped.
 
 interface Read {
   /** The chats read, in the list's order; none before the first page. */
@@ -34,32 +27,10 @@ interface Read {
   failedFrom?: "start" | "more";
   /** Counts each read up, so one that comes late is dropped. */
   asked: number;
-  /** The first page given, which a new one is read on from. */
-  first?: readonly ChatSummary[];
-  /**
-   * After a new first page, the read on from it (`kept`) through the last
-   * chat the person had read, as read `asked` (`useChatPages`).
-   */
-  refill?: {
-    kept: readonly ChatSummary[];
-    through: ChatSummary;
-    asked: number;
-  };
 }
 
-/** What a read of pages gave: the chats and whether more come, or why it couldn't be read. */
-type PagesRead = Awaited<ReturnType<typeof pagesAfter>>;
-
-/** A list from its `first` page, past every read `asked` before it. */
-const fromFirst = (
-  first: readonly ChatSummary[] | undefined,
-  asked = 0
-): Read => ({
-  ...(first === undefined ? {} : { chats: [...first], first }),
-  more: first?.length === chatListPage,
-  loading: false,
-  asked,
-});
+/** What a read of a page gave: the chats and whether more come, or why it couldn't be read. */
+type PagesRead = Awaited<ReturnType<typeof pageAfter>>;
 
 /** The page of the person's chats `options` names after `after`, or why it couldn't be read. */
 const pageOf = async (
@@ -86,40 +57,21 @@ const pageOf = async (
   }
 };
 
-/**
- * `kept` with the pages after it read on: one, or as many as it takes to
- * reach `through`'s place in the list; or why one couldn't be read.
- */
-const pagesAfter = async (
+/** `kept` with the page after it read on, or why it couldn't be read. */
+const pageAfter = async (
   core: CoreConnection,
   options: Omit<ChatListOptions, "before">,
-  kept: readonly ChatSummary[],
-  through?: ChatSummary
+  kept: readonly ChatSummary[]
 ): Promise<{ chats: ChatSummary[]; more: boolean } | { failure: string }> => {
-  const chats = [...kept];
-  const ids = new Set(chats.map(({ id }) => id));
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- each page after the last
-    const result = await pageOf(core, options, chats.at(-1));
-    if ("failure" in result) {
-      return result;
-    }
-    for (const chat of result.page) {
-      if (!ids.has(chat.id)) {
-        ids.add(chat.id);
-        chats.push(chat);
-      }
-    }
-    const more = result.page.length === chatListPage;
-    const last = chats.at(-1);
-    const reached =
-      through === undefined ||
-      last === undefined ||
-      listOrder(last, through) >= 0;
-    if (!more || reached) {
-      return { chats, more };
-    }
+  const result = await pageOf(core, options, kept.at(-1));
+  if ("failure" in result) {
+    return result;
   }
+  const ids = new Set(kept.map(({ id }) => id));
+  return {
+    chats: [...kept, ...result.page.filter(({ id }) => !ids.has(id))],
+    more: result.page.length === chatListPage,
+  };
 };
 
 /** The person's chats as `options` names them, a page at a time. */
@@ -141,22 +93,16 @@ export interface ChatPages {
   drop: (id: string) => void;
 }
 
-/**
- * The person's chats as `options` names them (`ChatsApi.list`), a page at
- * a time; from `first` when the page has its first page already, and on
- * from a new one each time it gives one.
- */
+/** The person's chats as `options` names them (`ChatsApi.list`), a page at a time. */
 export const useChatPages = (
-  options: Omit<ChatListOptions, "before">,
-  first?: readonly ChatSummary[]
+  options: Omit<ChatListOptions, "before">
 ): ChatPages => {
   const core = useCore();
-  const [read, setRead] = useState<Read>(() => fromFirst(first));
-  /**
-   * Reads on from `kept` (from the start when it is empty), through
-   * `through` when given, into the read asked as `asked`, and keeps what
-   * came, or why it couldn't (`from`).
-   */
+  const [read, setRead] = useState<Read>({
+    more: false,
+    loading: false,
+    asked: 0,
+  });
   /** Keeps what read `asked` gave (`from` the start or the next page), unless a later read was asked. */
   const keep = (
     asked: number,
@@ -168,16 +114,14 @@ export const useChatPages = (
         return now;
       }
       if ("failure" in result) {
-        const { refill: _refill, ...rest } = now;
         return {
-          ...rest,
+          ...now,
           loading: false,
           failure: result.failure,
           failedFrom: from,
         };
       }
       return {
-        ...(now.first === undefined ? {} : { first: now.first }),
         asked,
         chats: result.chats,
         more: result.more,
@@ -191,7 +135,7 @@ export const useChatPages = (
     kept: readonly ChatSummary[],
     from: "start" | "more"
   ): Promise<void> => {
-    keep(asked, from, await pagesAfter(core, options, kept));
+    keep(asked, from, await pageAfter(core, options, kept));
   };
   /** Reads on from `kept`, what the list shows kept until it comes unless `fresh`. */
   const readOn = (
@@ -204,7 +148,6 @@ export const useChatPages = (
       chats: shown,
       failure: _failure,
       failedFrom: _from,
-      refill: _refill,
       ...rest
     } = read;
     setRead({
@@ -215,46 +158,6 @@ export const useChatPages = (
     });
     void readInto(asked, kept, from);
   };
-  // A new first page: read on from it through the last chat the person
-  // had read (below), or from it alone when they had read only it, or more
-  // than `keptPlaceMost`.
-  if (first !== undefined && first !== read.first) {
-    const loaded = read.chats ?? [];
-    const last = loaded.at(-1);
-    const { failure: _failure, failedFrom: _from, ...rest } = read;
-    setRead(
-      first.length < chatListPage ||
-        loaded.length <= chatListPage ||
-        loaded.length > keptPlaceMost ||
-        last === undefined
-        ? fromFirst(first, read.asked + 1)
-        : {
-            ...rest,
-            first,
-            refill: { kept: first, through: last, asked: read.asked + 1 },
-            asked: read.asked + 1,
-            loading: true,
-          }
-    );
-  }
-  const readThrough = useEffectEvent(
-    async (kept: readonly ChatSummary[], through: ChatSummary) =>
-      await pagesAfter(core, options, kept, through)
-  );
-  const settle = useEffectEvent(keep);
-  // Each read on through, once, as it was asked.
-  const { refill } = read;
-  useEffect(() => {
-    if (refill !== undefined) {
-      void (async () => {
-        settle(
-          refill.asked,
-          "start",
-          await readThrough(refill.kept, refill.through)
-        );
-      })();
-    }
-  }, [refill]);
   const readMore = (): void => {
     const shown = read.chats ?? [];
     if (read.more && !read.loading && shown.length > 0) {

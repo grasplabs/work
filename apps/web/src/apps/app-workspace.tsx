@@ -277,7 +277,6 @@ const MoreMenu = ({
                 replace
                 search={(held) => ({
                   view: held.view,
-                  project: held.project,
                   width: held.width,
                   env: "live",
                 })}
@@ -626,7 +625,6 @@ const TeamViewBar = ({ app }: { app: string }) => {
             replace
             search={(held) => ({
               view: held.view,
-              project: held.project,
               width: held.width,
               env: undefined,
             })}
@@ -1434,7 +1432,7 @@ const Archived = ({
 /** Where the workspace is, as its address says (`/apps/$app`'s search). */
 interface WorkspaceAt {
   app: ViewedApp;
-  /** The way back: the Apps, or the project it was opened from. */
+  /** The way back: the Apps. */
   back: Crumb;
   view: WorkspaceView;
   /** Draft or Live (`?env=live`): what Preview, Code and Data show. */

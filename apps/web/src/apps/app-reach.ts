@@ -3,8 +3,8 @@ import type { SubjectMember } from "@grasp-os/shared/subject-members";
 
 // How the person reaches an App, for the Apps page's three tabs: their own
 // (they made it or answer for it), shared with them by name, or the
-// company's (shared with a team or project of theirs, or open to them as an
-// admin, who manages every App).
+// company's (shared with a team of theirs, or open to them as an admin,
+// who manages every App).
 
 export type AppReach = "mine" | "shared" | "company";
 
