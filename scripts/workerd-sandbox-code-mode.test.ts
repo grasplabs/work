@@ -19,7 +19,7 @@ const runSchema = z.object({
   status: z.string(),
   text: z.string(),
   ms: z.number(),
-  streamed: z.array(z.string()),
+  logged: z.array(z.string()),
   calls: z.number(),
   runtime: z.object({ runtime: z.string(), cpuLimit: z.string() }),
 });
@@ -62,11 +62,11 @@ describe("a Code Mode run on the on-prem sandbox", () => {
     return Date.now() - started;
   };
 
-  it("runs the code with the chat's APIs, streaming what it logs, and records the CPU limit as enforced", async () => {
+  it("runs the code with the chat's APIs, keeping what it logs, and records the CPU limit as enforced", async () => {
     const outcome = await run("complete");
     expect(outcome).toMatchObject({
       status: "completed",
-      streamed: ["working"],
+      logged: ["working"],
       calls: 2,
       runtime: { runtime: "workerd", cpuLimit: "enforced" },
     });

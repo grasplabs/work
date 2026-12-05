@@ -17,7 +17,6 @@ import type { OutsideTextNote } from "./outside-text.ts";
 import { holdRunSession } from "./run-sessions.ts";
 import {
   capability,
-  functionCapability,
   runInSession,
   sandboxVerdictOf,
 } from "./sandbox-session.ts";
@@ -75,9 +74,8 @@ export const codeLimits = {
   timeoutMs: platformLimits.codeModeWallMs,
   /**
    * Most UTF-8 bytes of output a run may have, shared by what it logs (as
-   * it streams to the chat and as the model reads it), what it returns
-   * and its error: one budget, so a flood of one leaves no room unbounded
-   * for the others.
+   * the model reads it), what it returns and its error: one budget, so a
+   * flood of one leaves no room unbounded for the others.
    */
   outputBytes: platformLimits.codeModeOutputBytes,
   /** Of {@link outputBytes}, kept for how the run ended, whatever it logged. */
@@ -196,7 +194,6 @@ const ErrorOf = Error;
 const tooLarge = {};
 const undescribable = "(an error that can't be described)";
 const then = bind(Promise.prototype.then);
-const resolve = Promise.resolve.bind(Promise);
 const create = Object.create;
 const define = Object.defineProperty;
 
@@ -295,19 +292,7 @@ const describe = (error) => {
 // (a setter on \`Array.prototype[0]\` fires on an array's [[Set]]).
 let logsJson = "";
 let logCount = 0;
-// Each line also goes to the host as it is written (\`out\`, core's own
-// callback, which the code never sees), in order, one after another
-// (\`sent\`), and all of them before a call returns.
 let left = room;
-let out;
-let sent = resolve();
-const delivered = async () => {
-  try {
-    await sent;
-  } catch {
-    // A line the host didn't take is still in the outcome's logs.
-  }
-};
 const write = (...parts) => {
   if (left <= 0 || logCount >= lines) {
     cut = true;
@@ -325,12 +310,6 @@ const write = (...parts) => {
     const quoted = stringify(line);
     logsJson = logCount === 0 ? quoted : logsJson + "," + quoted;
     logCount += 1;
-    if (out !== undefined) {
-      const send = out;
-      const next = () => send(line);
-      // After the line before, however that went.
-      sent = then(sent, next, next);
-    }
   }
 };
 
@@ -360,8 +339,7 @@ for (const level of ["log", "info", "warn", "error", "debug"]) {
 let code;
 
 // Runs the code's function with \`raw\` as its env, once \`verify\` found it.
-const runWith = async (own, raw, output) => {
-  out = output;
+const runWith = async (own, raw) => {
   if (code === undefined) {
     return outcome(false, false, "error", exportNeeded);
   }
@@ -383,32 +361,25 @@ const runWith = async (own, raw, output) => {
     const ctx = freeze({ waitUntil: (promise) => own.waitUntil(promise) });
     const value = await code(null, env, ctx);
     const result = value === undefined ? undefined : returned(value);
-    await delivered();
     return outcome(true, true, "result", result);
   } catch (error) {
-    await delivered();
     return outcome(false, true, "error", describe(error));
   }
 };
 
 // Every outcome is returned, never thrown: a call that rejects was ended
 // by the runtime, so the code can't choose how its run ends. The call
-// brings core's output callback and the bridge: a stub works only in the
-// call that brought it.
+// brings the bridge: a stub works only in the call that brought it.
 class Harness extends WorkerEntrypoint {
-  async verify(output) {
-    out = output;
+  async verify() {
     try {
       const { default: found } = await import("code.js");
       if (typeof found !== "function") {
-        await delivered();
         return outcome(false, false, "error", exportNeeded);
       }
       code = found;
-      await delivered();
       return outcome(true, true);
     } catch (error) {
-      await delivered();
       return outcome(false, false, "error", describe(error));
     }
   }
@@ -419,9 +390,8 @@ class Harness extends WorkerEntrypoint {
   // the \`stringify\` taken before the code loaded (as pi's code mode
   // sends a tool's arguments): plain JSON data whatever the code passes,
   // never a value of its own. Core bounds and parses it again. What the
-  // code may call is what core runs for the run.
-  async run(output, names, bridge) {
-    out = output;
+  // code may call is what core runs for the run. Its outcome.
+  async run(names, bridge) {
     const env = create(null);
     for (let index = 0; index < names.length; index += 1) {
       const name = names[index];
@@ -451,17 +421,17 @@ class Harness extends WorkerEntrypoint {
         });
       }
     }
-    return await runWith(this.ctx, env, output);
+    return await runWith(this.ctx, env);
   }
 
   // On-prem, one call in a sandbox session (sandbox-session.ts): verify,
   // then run. Both outcomes, as JSON.
-  async session(output, names, bridge) {
-    const verified = await this.verify(output);
+  async session(names, bridge) {
+    const verified = await this.verify();
     if (code === undefined) {
       return "[" + stringify(verified) + ",null]";
     }
-    const ran = await this.run(output, names, bridge);
+    const ran = await this.run(names, bridge);
     return "[" + stringify(verified) + "," + stringify(ran) + "]";
   }
 }
@@ -523,12 +493,8 @@ export interface CodeRun {
  * checked, not trusted.
  */
 interface Harness extends WorkerEntrypoint {
-  verify: (output: (line: unknown) => void) => Promise<string>;
-  run: (
-    output: (line: unknown) => void,
-    names: readonly string[],
-    bridge: ApiBridge
-  ) => Promise<string>;
+  verify: () => Promise<string>;
+  run: (names: readonly string[], bridge: ApiBridge) => Promise<string>;
 }
 
 /**
@@ -719,8 +685,7 @@ const answerOf = (
 const loaderCalls = (
   loader: WorkerLoader,
   code: string,
-  apis: RunApis,
-  stream: (line: unknown) => void
+  apis: RunApis
 ): HarnessCalls => {
   const worker = loader.load({
     ...sandbox,
@@ -730,9 +695,8 @@ const loaderCalls = (
   });
   const entry = worker.getEntrypoint<Harness>();
   return {
-    verify: async () => await entry.verify(stream),
-    run: async () =>
-      await entry.run(stream, Object.keys(apis), new ApiBridge(apis)),
+    verify: async () => await entry.verify(),
+    run: async () => await entry.run(Object.keys(apis), new ApiBridge(apis)),
   };
 };
 
@@ -741,7 +705,6 @@ const sessionCalls = (
   host: Fetcher,
   code: string,
   apis: RunApis,
-  stream: (line: unknown) => void,
   {
     timeoutMs,
     signal,
@@ -765,7 +728,6 @@ const sessionCalls = (
         entrypoint: "default",
         method: "session",
         args: [
-          { capability: functionCapability(stream) },
           { value: Object.keys(apis) },
           { capability: capability(new ApiBridge(apis), ["invoke"]) },
         ],
@@ -821,13 +783,12 @@ const harnessCalls = (
     sessionKey?: string;
   },
   code: string,
-  apis: RunApis,
-  stream: (line: unknown) => void
+  apis: RunApis
 ): HarnessCalls => {
   const host = where.sandbox?.();
   return host === undefined
-    ? loaderCalls(where.loader, code, apis, stream)
-    : sessionCalls(host, code, apis, stream, where);
+    ? loaderCalls(where.loader, code, apis)
+    : sessionCalls(host, code, apis, where);
 };
 
 const ended = (status: CodeRunStatus, error: string): CodeRun => ({
@@ -882,11 +843,6 @@ export interface RunOptions {
   /** Its wall-clock limit ({@link codeTimeoutMs}). */
   timeoutMs?: number;
   /**
-   * Gets each line the code logs as it is written, until the run ends:
-   * a line after that is dropped, whenever the isolate sends it.
-   */
-  onOutput?: (line: string) => void;
-  /**
    * The sandbox supervisor the run goes to on-prem, or undefined where it
    * runs in a Loader isolate of core's own (`sessionHost`, which refuses
    * where neither may run it: the run then ends as `crashed`). On-prem,
@@ -918,21 +874,12 @@ export const runCode = async (
   {
     signal,
     timeoutMs = codeLimits.timeoutMs,
-    onOutput,
     sandbox: sandboxOf,
     owner,
     sessionKey,
   }: RunOptions = {}
 ): Promise<CodeRun> => {
   const limit = deadline(timeoutMs, signal);
-  let over = false;
-  // What the isolate streams is checked like what it returns: a string,
-  // no longer than a line may be, and only while the run is open.
-  const stream = (line: unknown): void => {
-    if (!over && typeof line === "string" && line.length <= room) {
-      onOutput?.(line);
-    }
-  };
   // The phase it is in, for a failure the runtime throws: a module that
   // doesn't compile fails as it loads, before `run` is ever called.
   let phase: "load" | "run" = "load";
@@ -954,8 +901,7 @@ export const runCode = async (
         ...(sessionKey === undefined ? {} : { sessionKey }),
       },
       code,
-      apis,
-      stream
+      apis
     );
     const verified = parsed(
       await Promise.race([calls.verify(), whenAborted(limit.signal)])
@@ -1020,7 +966,6 @@ export const runCode = async (
     }
     return ended(phase === "load" ? "load_failed" : "crashed", message);
   } finally {
-    over = true;
     limit.clear();
     // A run given up on is answered only once its session has asked the
     // supervisor to free its process: past the answer, the request that

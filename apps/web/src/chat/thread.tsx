@@ -3,10 +3,8 @@ import type {
   ChatAsked,
   ChatCode,
   ChatMessage,
-  ChatOutput,
   ChatPartial,
   ChatQueued,
-  ChatReasoning,
   ChatToolCall,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
@@ -35,23 +33,10 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningTrigger,
-} from "@grasp-os/ui/components/reasoning";
 import { Separator } from "@grasp-os/ui/components/separator";
-import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  Trace,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-} from "@grasp-os/ui/components/trace";
-import { Icon, MessageCircleIcon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
+import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -64,15 +49,14 @@ import {
   useEffectEvent,
   useId,
   useRef,
-  useState,
 } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { ThinkingOf } from "../brain/thinking/play.ts";
-import { formatList, formatTime } from "../format.ts";
+import { formatDuration, formatList, formatTime } from "../format.ts";
 import { useAdmin } from "../use-admin.ts";
 import { AnswerSteps } from "./answer-steps.tsx";
-import type { AnswerStep } from "./answer-steps.tsx";
+import type { AnswerStep, AnswerWork, StepKind } from "./answer-steps.tsx";
 import {
   SeeInBrain,
   useAnswerThinking,
@@ -86,6 +70,7 @@ import type { ThreadBuild } from "./build-progress.tsx";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { answerStatusOf, stepFinished, stepStatusOf } from "./chat-states.ts";
+import type { StepStatus } from "./chat-states.ts";
 import { modelName } from "./composer.tsx";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
 import { CutOff } from "./cut-off.tsx";
@@ -97,7 +82,7 @@ import { SavedMemoryLine } from "./saved-memory.tsx";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
 import type { SourceName } from "./sources.tsx";
-import { shortTime, turnsOf, workedFor } from "./turns.ts";
+import { turnsOf, workedFor } from "./turns.ts";
 import { newLineRow, OpenAtNewLine } from "./unread.ts";
 
 /**
@@ -115,10 +100,9 @@ const ThinkingCard = lazy(async () => {
 // reader's place when they scroll up, offers Jump to latest, and gives a
 // question just sent the room under it for its answer). Each turn is a
 // Message: the person's question in their bubble; Grasp's answer as plain
-// words, with what the model thought (Reasoning), the steps it took as
-// one line that opens over them (answer-steps.tsx: each tool call and
-// code step a line, opening to what went in and came back), and the
-// answer's Markdown
+// words, with all its work as one line that opens over them ("Thought for
+// 6 seconds", answer-steps.tsx: what the model thought, each step it took
+// and what it asked, in plain words), and the answer's Markdown
 // (MessageResponse, which paces it while it is written). While Grasp works
 // and has shown nothing yet, one working line says what it does; once
 // steps arrive, the chain's line does, so there is only ever one working
@@ -184,12 +168,6 @@ const styles = stylex.create({
   },
   // When an answer was given, beside its actions.
   beside: { alignSelf: "center" },
-  // How long Grasp worked, a step after the line's words.
-  took: {
-    marginInlineStart: space["2"],
-    color: colors.mutedForeground,
-    fontVariantNumeric: "tabular-nums",
-  },
 });
 
 /** A text a tool call was given, by its field; an ellipsis while none has arrived. */
@@ -203,20 +181,6 @@ const definitionTools: ReadonlySet<string> = new Set(definitionToolNames);
 
 /** The tools that read Grasp's docs. */
 const docsTools: ReadonlySet<string> = new Set(["searchDocs", "readDocs"]);
-
-/** What kind of step each of Grasp's tools is, for the answer's one line; any other is a tool. */
-const toolKinds: Readonly<Record<string, AnswerStep["kind"]>> = {
-  readFile: "read",
-  readDocs: "read",
-  writeFile: "write",
-  editFile: "write",
-  createApp: "write",
-  editWorkflow: "write",
-  remember: "remember",
-  searchFiles: "search",
-  searchBrain: "search",
-  searchDocs: "search",
-};
 
 /** The paths of the files a call writes (`files`, by path), as far as they came. */
 const pathsOf = (input: Record<string, unknown>): string[] => {
@@ -252,11 +216,47 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     const path = fieldOf(input, "path");
     return done ? t`Read ${path} in the docs` : t`Reading ${path} in the docs`;
   };
+  /** What a search of the brain looked for. */
+  const brainLineOf = (input: Record<string, unknown>, done: boolean) => {
+    // The search Grasp makes before it answers names a `query`, the
+    // question as asked (core's `recallStepOf`): said as such, not in the
+    // person's words again.
+    if (typeof input.query === "string" && !("question" in input)) {
+      return done
+        ? t`Searched the brain for your question`
+        : t`Searching the brain for your question`;
+    }
+    // The model's own search; no words yet, the line goes without.
+    const query =
+      typeof input.question === "string" && input.question !== ""
+        ? input.question
+        : undefined;
+    if (query === undefined) {
+      return done ? t`Searched the brain` : t`Searching the brain`;
+    }
+    return done
+      ? t`Searched the brain for ${query}`
+      : t`Searching the brain for ${query}`;
+  };
+  /** What a call of a tool that names nothing of its own did. */
+  const plainLineOf = (tool: string, done: boolean): string => {
+    switch (tool) {
+      case "editWorkflow": {
+        return done ? t`Edited a workflow` : t`Editing a workflow`;
+      }
+      case "remember": {
+        return done ? t`Saved to memory` : t`Saving to memory`;
+      }
+      // A tool's own name is code: a person reads that a step was taken.
+      default: {
+        return done ? t`Took a step` : t`Taking a step`;
+      }
+    }
+  };
   const lineOf = ({ tool, input }: ChatToolCall, done: boolean): string => {
     const name = fieldOf(input, "name");
     const path = fieldOf(input, "path");
     const text = fieldOf(input, "text");
-    const query = fieldOf(input, "question");
     const binding = fieldOf(input, "binding");
     switch (tool) {
       case "createApp": {
@@ -277,26 +277,19 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           : t`Searching the App's files for ${text}`;
       }
       case "searchBrain": {
-        return done
-          ? t`Searched the brain for ${query}`
-          : t`Searching the brain for ${query}`;
+        return brainLineOf(input, done);
       }
       case "requestConnection": {
         return done
           ? t`Asked to connect ${binding}`
           : t`Asking to connect ${binding}`;
       }
-      case "editWorkflow": {
-        return done ? t`Edited a workflow` : t`Editing a workflow`;
-      }
-      case "remember": {
-        return done ? t`Saved to memory` : t`Saving to memory`;
-      }
       default: {
-        return done ? t`Used ${tool}` : t`Using ${tool}`;
+        return plainLineOf(tool, done);
       }
     }
   };
+
   return (call, done) => {
     if (docsTools.has(call.tool)) {
       return docsLineOf(call, done);
@@ -335,22 +328,112 @@ interface StepContext {
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
   recovered: ReadonlySet<string>;
-  /** What the running code step has logged so far. */
-  output: ChatOutput | null;
+  /** The steps whose calls wait for the person's OK, by their call's ID. */
+  held: ReadonlySet<string>;
+  /** The calls of the chat's code, oldest first, each under the code step that made it. */
+  tools: readonly ChatToolEvent[];
   /** Whether the agent is working on the chat now. */
   running: boolean;
 }
 
-/** An answer's steps, from what it called and ran. */
+/** What kind of step each of Grasp's tools is, for its mark; any other is a tool. */
+const toolKinds: Readonly<Record<string, StepKind>> = {
+  readFile: "read",
+  readDocs: "read",
+  writeFile: "write",
+  editFile: "write",
+  createApp: "write",
+  editWorkflow: "write",
+  remember: "remember",
+  requestConnection: "connect",
+  searchFiles: "search",
+  searchBrain: "search",
+  searchDocs: "search",
+};
+
+/**
+ * How each call of the chat's code ended, as its line says it. A held call
+ * (`pending`) is recorded once, as it was held, and never again as it is
+ * decided: it waits only while its step still holds calls for the person
+ * (`held`), and is done with once the step no longer does.
+ */
+const callStatusOf = (
+  outcome: ChatToolEvent["outcome"],
+  held: boolean
+): StepStatus => {
+  if (outcome === "pending") {
+    return held ? "waiting" : "done";
+  }
+  return outcome === "ok" ? "done" : outcome;
+};
+
+/** What kind of step each of the code's APIs is, for its mark; any other is a tool. */
+const apiKinds: Readonly<Record<string, StepKind>> = {
+  connections: "connect",
+  brain: "search",
+  chat: "read",
+};
+
+/**
+ * A call of the chat's code, as a step under the code step that made it:
+ * what it used, by its API, in plain words; what core recorded of it
+ * (identifiers and counts, never content) as its data.
+ */
+const useCallStep = (): ((
+  call: ChatToolEvent,
+  held: boolean
+) => AnswerStep) => {
+  const { t } = useLingui();
+  const wordsOf = (api: string): string => {
+    switch (api) {
+      case "connections": {
+        return t`Used a connection`;
+      }
+      case "brain": {
+        return t`Looked in the brain`;
+      }
+      case "chat": {
+        return t`Looked at this chat`;
+      }
+      case "apps": {
+        return t`Used an App`;
+      }
+      case "workflows": {
+        return t`Used a workflow`;
+      }
+      default: {
+        return t`Took a step`;
+      }
+    }
+  };
+  return ({ id, method, target, summary, outcome, reason }, held) => {
+    const [api] = method.split(".");
+    const words = wordsOf(api ?? "");
+    return {
+      id: `call-${id}`,
+      kind: (api === undefined ? undefined : apiKinds[api]) ?? "tool",
+      label: words,
+      active: words,
+      status: callStatusOf(outcome, held),
+      input: JSON.stringify({ method, target, summary, reason }, null, 2),
+      from: "tool",
+      result: undefined,
+      calls: [],
+    };
+  };
+};
+
+/** An answer's steps, from what it called and ran: each reply's own, in order. */
 const useAnswerSteps = (): ((
   replies: readonly Stepped[],
   writing: readonly boolean[],
   context: StepContext
-) => AnswerStep[]) => {
+) => AnswerStep[][]) => {
   const { t } = useLingui();
   const summary = useToolSummary();
+  const callStep = useCallStep();
   return (replies, writing, context) =>
-    replies.flatMap((reply, at) =>
+    replies.map((reply, at) =>
       stepsOf(reply).map((step): AnswerStep => {
         const callId =
           step.kind === "tool" ? step.call.callId : step.code.callId;
@@ -360,9 +443,12 @@ const useAnswerSteps = (): ((
           writing: writing[at] ?? false,
           running: context.running,
           recovered: context.recovered.has(callId),
+          held: context.held.has(callId),
         });
-        // A step that never finished reads as it went: "Searching the brain", stopped.
-        const finished = stepFinished(status);
+        // A step that never finished reads as it went: "Searching the brain",
+        // stopped; one that failed or waits for the person, as what it did.
+        const finished =
+          stepFinished(status) || status === "failed" || status === "waiting";
         if (step.kind === "tool") {
           return {
             id: callId,
@@ -373,13 +459,12 @@ const useAnswerSteps = (): ((
             input: JSON.stringify(step.call.input, null, 2),
             from: "tool",
             result: result?.text,
+            calls: [],
           };
         }
-        const logged =
-          context.output?.callId === callId ? context.output.text : undefined;
         return {
           id: callId,
-          kind: "tool",
+          kind: "code",
           label: finished ? t`Ran a code step` : t`Running a code step`,
           active:
             status === "writing"
@@ -389,7 +474,9 @@ const useAnswerSteps = (): ((
           input: step.code.code,
           from: "code",
           result: result?.text,
-          ...(result === undefined && logged !== undefined ? { logged } : {}),
+          calls: context.tools
+            .filter((call) => call.callId === callId)
+            .map((call) => callStep(call, context.held.has(callId))),
         };
       })
     );
@@ -445,85 +532,6 @@ const useWorkingLabel = (): ((
   };
 };
 
-/** The kinds of step, in the order the answer's one line names them. */
-const kindOrder: readonly AnswerStep["kind"][] = [
-  "search",
-  "read",
-  "write",
-  "remember",
-  "tool",
-];
-
-/**
- * What an answer's steps came to, in a line, as #2503 says it: each kind
- * of step that ran, done or failed ("Searched once and ran 1 tool"), then
- * how many failed.
- */
-const useStepsSummary = (): ((steps: readonly AnswerStep[]) => string) => {
-  const { t, i18n } = useLingui();
-  // Each a part of the line, joined with the others: "searched once and ran 1 tool".
-  const partOf = (kind: AnswerStep["kind"], count: number): string =>
-    ({
-      search: t`${plural(count, { one: "searched once", other: "searched # times" })}`,
-      read: t`${plural(count, { one: "read # file", other: "read # files" })}`,
-      write: t`${plural(count, { one: "changed # file", other: "changed # files" })}`,
-      remember: t`${plural(count, { one: "saved # memory", other: "saved # memories" })}`,
-      tool: t`${plural(count, { one: "ran # tool", other: "ran # tools" })}`,
-    })[kind];
-  return (steps) => {
-    const ran = steps.filter(
-      ({ status }) => stepFinished(status) || status === "failed"
-    );
-    const parts = kindOrder.flatMap((kind) => {
-      const count = ran.filter((step) => step.kind === kind).length;
-      return count === 0 ? [] : [partOf(kind, count)];
-    });
-    if (parts.length === 0) {
-      return t`No steps yet`;
-    }
-    const joined = formatList(parts);
-    const line = `${joined.charAt(0).toLocaleUpperCase(i18n.locale)}${joined.slice(1)}`;
-    const failedCount = steps.filter(
-      ({ status }) => status === "failed"
-    ).length;
-    if (failedCount === 0) {
-      return line;
-    }
-    const failed = t`${plural(failedCount, { one: "# step failed", other: "# steps failed" })}`;
-    return t({
-      message: `${line}; ${failed}`,
-      comment:
-        "What an answer's steps came to, then how many failed: Read 2 files; 1 step failed.",
-    });
-  };
-};
-
-/** A length of time in milliseconds, said short as #2503 says it: "5.0s", "21s", "4m 05s". */
-const useSaidShort = (): ((ms: number) => string) => {
-  const { t, i18n } = useLingui();
-  return (ms) => {
-    const { minutes, seconds, tenths } = shortTime(ms);
-    if (minutes > 0) {
-      const rest = String(seconds).padStart(2, "0");
-      return t({
-        message: `${minutes}m ${rest}s`,
-        comment: "A length of time, said short: 4 minutes and 05 seconds.",
-      });
-    }
-    const rest = tenths
-      ? new Intl.NumberFormat(i18n.locale, {
-          minimumFractionDigits: 1,
-          maximumFractionDigits: 1,
-        }).format(seconds)
-      : String(seconds);
-    return t({
-      message: `${rest}s`,
-      comment:
-        "A length of time, said short: 21 seconds, or 5.0 seconds (to a tenth under ten).",
-    });
-  };
-};
-
 /**
  * The codes that mean no model can be reached until an AI provider is
  * connected: models not set up at all, or none connected yet.
@@ -545,26 +553,17 @@ const KeyFailed = () => (
   </Link>
 );
 
-/** What the questions the agent asked were about, under the answer that asked them. */
-const AskedLine = ({ asked }: { asked: ChatAsked }) => {
+/** What the questions a reply asked were about, in a line, among the answer's steps. */
+const useAskedWords = (): ((asked: ChatAsked) => string) => {
   const { t } = useLingui();
-  const topics = asked.questions.flatMap(({ header }) => header ?? []);
-  const count = asked.questions.length;
-  const list = formatList(topics);
-  return (
-    <Trace>
-      <TraceLine>
-        <TraceIcon>
-          <Icon icon={MessageCircleIcon} />
-        </TraceIcon>
-        <TraceTitle>
-          {topics.length === count
-            ? t`Asked you about ${list}`
-            : t`${plural(count, { one: "Asked you a question", other: "Asked you # questions" })}`}
-        </TraceTitle>
-      </TraceLine>
-    </Trace>
-  );
+  return (asked) => {
+    const topics = asked.questions.flatMap(({ header }) => header ?? []);
+    const count = asked.questions.length;
+    const list = formatList(topics);
+    return topics.length === count
+      ? t`Asked you about ${list}`
+      : t`${plural(count, { one: "Asked you a question", other: "Asked you # questions" })}`;
+  };
 };
 
 /** One answer of Grasp's in the thread: what it stood on while it worked. */
@@ -583,6 +582,12 @@ interface AnswerTurn {
    * its own: it is where the thread goes, as a question's row is.
    */
   again?: true;
+  /**
+   * What waits for the person (`ChatThread`'s `forYou`), when this answer
+   * is the thread's last: in the answer, a block of it like its words, at
+   * the answer's own rhythm, not a row's room and its unseen actions away.
+   */
+  forYou?: ReactNode;
 }
 
 /** One row of the thread. */
@@ -1121,68 +1126,43 @@ interface AnswerContext extends StepContext {
   sources: ReactNode;
 }
 
-/** What follows a stored reply: the questions it asked, and the plan it proposed. */
+/** What follows a stored reply: the plan it proposed. */
 const AnswerAfter = ({
   reply,
   context,
 }: {
   reply: Answer;
   context: AnswerContext;
-}) => (
-  <>
-    {reply.asked === undefined ? null : <AskedLine asked={reply.asked} />}
-    {reply.planned === undefined ? null : (
-      <ThreadPlan
-        build={context.build}
-        chatId={context.chatId}
-        plan={reply.planned}
-        waiting={context.waiting === reply.planned.callId}
-      />
-    )}
-  </>
-);
+}) =>
+  reply.planned === undefined ? null : (
+    <ThreadPlan
+      build={context.build}
+      chatId={context.chatId}
+      plan={reply.planned}
+      waiting={context.waiting === reply.planned.callId}
+    />
+  );
 
 /**
- * What the model thought for an answer, all its replies' together, and for
- * how long: only once no round being written has thought, as that one
- * isn't timed until it is saved (`timed`).
+ * How long the model thought for an answer, all its replies' together:
+ * only once no round being written has thought, as that one isn't timed
+ * until it is saved.
  */
-const thoughtOf = (
+const thoughtSecondsOf = (
   replies: readonly Answer[],
   partial: ChatPartial | null
-): {
-  thoughts: string | undefined;
-  seconds: number | undefined;
-  timed: boolean;
-} => {
-  const reasoning: ChatReasoning[] = [
-    ...replies.flatMap(({ reasoning: thought }) =>
-      thought === undefined ? [] : [thought]
-    ),
-    ...(partial === null || partial.reasoning === ""
-      ? []
-      : [{ text: partial.reasoning, ms: null }]),
-  ];
-  const thoughts = reasoning
-    .map(({ text }) => text)
-    .join("\n\n")
-    .trim();
+): number | undefined => {
   let ms: number | undefined;
-  for (const thought of reasoning) {
-    if (thought.ms !== null) {
-      ms = (ms ?? 0) + thought.ms;
+  for (const { reasoning } of replies) {
+    if (reasoning !== undefined && reasoning.ms !== null) {
+      ms = (ms ?? 0) + reasoning.ms;
     }
   }
   const timed = partial === null || partial.reasoning === "";
-  return {
-    thoughts: thoughts === "" ? undefined : thoughts,
-    // At least a second, once it was timed.
-    seconds:
-      ms === undefined || !timed
-        ? undefined
-        : Math.max(1, Math.round(ms / 1000)),
-    timed,
-  };
+  // At least a second, once it was timed.
+  return ms === undefined || !timed
+    ? undefined
+    : Math.max(1, Math.round(ms / 1000));
 };
 
 /** How an answer ended, when it did not simply finish: cut off, or with no provider to call. */
@@ -1238,67 +1218,25 @@ const AnswerEnding = ({
   </>
 );
 
-/** What an answer holds: its steps, what they did, its words, and how it ended. */
+/** What an answer holds under its one line: what its steps saved, its words, and how it ended. */
 const AnswerBody = ({
   turn,
   context,
-  steps,
   ending,
   status,
 }: {
   turn: AnswerTurn;
   context: AnswerContext;
-  steps: AnswerStep[];
   ending: Ending;
   status: MessageStatus;
 }) => {
-  const { t } = useLingui();
-  const saidShort = useSaidShort();
-  const summary = useStepsSummary();
-  const { replies, partial, live } = turn;
+  const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
   const text = [...replies.map((reply) => reply.text), partial?.text ?? ""]
     .filter((words) => words.trim() !== "")
     .join("\n\n");
-  const firstId = replies[0]?.id;
-  const workedMs =
-    firstId === undefined ? undefined : context.worked.get(firstId);
-  // The chain's line says what Grasp does once steps show, or between two
-  // replies; while words arrive, they say it themselves.
-  const activity =
-    steps.length > 0 || (live && (context.checking || partial === null));
-  // What Grasp does next is work, never a second "Thinking": the thought's
-  // own line has said that.
-  const working =
-    !context.checking &&
-    !context.modelWaits &&
-    (context.doing ?? "thinking") === "thinking"
-      ? t`Working on it`
-      : context.workingLabel;
-  // Done: what the steps came to, and how long Grasp worked, quieter.
-  const line: ReactNode = (
-    <>
-      {summary(steps)}
-      {workedMs === undefined ? null : (
-        <>
-          {/* The space a screen reader says; the eye has the gap. */}
-          <span {...stylex.props(visuallyHidden)}> </span>
-          <span {...stylex.props(styles.took)}>{saidShort(workedMs)}</span>
-        </>
-      )}
-    </>
-  );
   return (
     <div {...stylex.props(styles.stack)}>
-      {activity ? (
-        <AnswerSteps
-          line={line}
-          live={live}
-          sourceNames={context.sourceNames}
-          steps={steps}
-          workingLabel={working}
-        />
-      ) : null}
       {stepped.flatMap((reply) =>
         reply.tools.flatMap(({ callId }) => {
           const saved = context.results.get(callId)?.saved;
@@ -1327,6 +1265,124 @@ const AnswerBody = ({
         <AnswerAfter context={context} key={reply.id} reply={reply} />
       ))}
     </div>
+  );
+};
+
+/** The reply being written still thinks: its thoughts come, nothing else yet. */
+const stillThinks = (partial: ChatPartial | null): boolean =>
+  partial !== null &&
+  partial.reasoning.trim() !== "" &&
+  partial.text.trim() === "" &&
+  partial.code.length === 0 &&
+  partial.tools.length === 0;
+
+/**
+ * How long Grasp worked on the question, written short ("6s"): from its
+ * first reply's work, else how long it thought, where that alone is known.
+ */
+const workedTime = (
+  replies: AnswerTurn["replies"],
+  context: AnswerContext,
+  thoughtSeconds: number | undefined
+): string | undefined => {
+  const firstId = replies[0]?.id;
+  const workedMs =
+    firstId === undefined ? undefined : context.worked.get(firstId);
+  const seconds =
+    workedMs === undefined
+      ? thoughtSeconds
+      : Math.max(1, Math.round(workedMs / 1000));
+  return seconds === undefined
+    ? undefined
+    : formatDuration(seconds * 1000, "narrow");
+};
+
+/**
+ * An answer's one line: "Thought for 6s",
+ * how long Grasp worked on the question (or thought, where that alone is
+ * known), with what it thought, did and asked inside. While Grasp works,
+ * what it does now, in the shimmer: Thinking, or the step at work.
+ */
+const AnswerLine = ({
+  turn,
+  context,
+  steps,
+  thinking,
+}: {
+  turn: AnswerTurn;
+  context: AnswerContext;
+  /** Each reply's steps, the one being written last (`useAnswerSteps`). */
+  steps: readonly AnswerStep[][];
+  thinking: boolean;
+}) => {
+  const { t } = useLingui();
+  const askedWords = useAskedWords();
+  const { replies, partial, live } = turn;
+  // Each reply's work as it happened: what it thought, its steps, what it asked.
+  const rounds = [
+    ...replies.map((reply) => ({
+      thought: reply.reasoning?.text ?? "",
+      asked: reply.asked,
+    })),
+    ...(partial === null
+      ? []
+      : [{ thought: partial.reasoning, asked: undefined }]),
+  ];
+  const work: AnswerWork[] = rounds.flatMap(({ thought, asked }, at) => [
+    ...(thought.trim() === ""
+      ? []
+      : [
+          {
+            kind: "thought" as const,
+            text: thought,
+            streaming: partial !== null && at === rounds.length - 1,
+          },
+        ]),
+    ...(steps[at] ?? []).map((step) => ({ kind: "step" as const, step })),
+    ...(asked === undefined
+      ? []
+      : [{ kind: "asked" as const, words: askedWords(asked) }]),
+  ]);
+  const time = workedTime(replies, context, thoughtSecondsOf(replies, partial));
+  // Grasp works with nothing else to show for it: it thinks, checks, waits
+  // on its model, or is between two replies. While its words arrive, they
+  // say it themselves.
+  const busy =
+    live &&
+    (thinking ||
+      stillThinks(partial) ||
+      context.checking ||
+      context.modelWaits ||
+      partial === null);
+  if (work.length === 0 && !busy) {
+    return null;
+  }
+  // What Grasp does next is work, never a second "Thinking", once it has
+  // thought: the shimmer says what it does now.
+  const working =
+    !thinking &&
+    !stillThinks(partial) &&
+    !context.checking &&
+    !context.modelWaits &&
+    (context.doing ?? "thinking") === "thinking"
+      ? t`Working on it`
+      : context.workingLabel;
+  return (
+    <AnswerSteps
+      line={
+        time === undefined
+          ? t({ message: "Thought", context: "the model thought first" })
+          : t({
+              message: `Thought for ${time}`,
+              comment:
+                "The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).",
+            })
+      }
+      live={busy}
+      sourceNames={context.sourceNames}
+      work={work}
+      workingLabel={working}
+    />
   );
 };
 
@@ -1364,65 +1420,6 @@ const answerStateOf = (
       providerMissing,
     }),
   };
-};
-
-/** The reply being written still thinks: its thoughts come, nothing else yet. */
-const stillThinks = (partial: ChatPartial | null): boolean =>
-  partial !== null &&
-  partial.reasoning.trim() !== "" &&
-  partial.text.trim() === "" &&
-  partial.code.length === 0 &&
-  partial.tools.length === 0;
-
-/**
- * What the model thought for an answer, under Thinking while it thinks
- * (`workingLabel` before anything else shows), then how long. Done
- * thinking but not yet `timed`: no duration, nor Reasoning's own count of
- * its last round alone.
- */
-const Thoughts = ({
-  thoughts,
-  seconds,
-  timed,
-  streaming,
-  workingLabel,
-}: {
-  thoughts: string;
-  seconds: number | undefined;
-  timed: boolean;
-  streaming: boolean;
-  workingLabel: string | undefined;
-}) => {
-  const { t } = useLingui();
-  let line = workingLabel;
-  if (line === undefined && !streaming && !timed) {
-    line = t({ message: "Thought", context: "the model thought first" });
-  }
-  return (
-    <Reasoning
-      {...(seconds === undefined ? {} : { duration: seconds })}
-      isStreaming={streaming}
-    >
-      <ReasoningTrigger>{line}</ReasoningTrigger>
-      <ReasoningContent>{thoughts}</ReasoningContent>
-    </Reasoning>
-  );
-};
-
-/**
- * Whether the thought's line shows, as #2503's: once the model thought
- * here it has its line for good; an answer read back has one only where
- * its thinking was timed.
- */
-const useThoughtShown = (
-  thinks: boolean,
-  seconds: number | undefined
-): boolean => {
-  const [began, setBegan] = useState(thinks);
-  if (thinks && !began) {
-    setBegan(true);
-  }
-  return began || seconds !== undefined;
 };
 
 /**
@@ -1529,11 +1526,10 @@ const AnswerRow = ({
   const writing = stepped.map(
     (_, at) => partial !== null && at === stepped.length - 1
   );
-  const steps = answerSteps(stepped, writing, context);
-  const thought = thoughtOf(replies, partial);
+  const stepsByReply = answerSteps(stepped, writing, context);
   const { words, last, ending, status } = answerStateOf(
     turn,
-    steps,
+    stepsByReply.flat(),
     context.checking,
     admin
   );
@@ -1541,29 +1537,20 @@ const AnswerRow = ({
   const retry = context.onRetry;
   const { onContinue } = context;
   const thinking = status === "thinking";
-  const thinksNow = thinking || stillThinks(partial);
-  const thoughtShown = useThoughtShown(thinksNow, thought.seconds);
   return (
     <Message aria-label="Grasp" status={status}>
       <MessageContent>
-        {thought.thoughts === undefined || !thoughtShown ? null : (
-          <Thoughts
-            seconds={thought.seconds}
-            streaming={thinksNow}
-            thoughts={thought.thoughts}
-            timed={thought.timed}
-            workingLabel={thinking ? context.workingLabel : undefined}
-          />
-        )}
-        {thinking && thought.thoughts === undefined ? (
-          <Shimmer>{context.workingLabel}</Shimmer>
-        ) : null}
+        <AnswerLine
+          context={context}
+          steps={stepsByReply}
+          thinking={thinking}
+          turn={turn}
+        />
         {thinking ? null : (
           <AnswerBody
             context={context}
             ending={ending}
             status={status}
-            steps={steps}
             turn={turn}
           />
         )}
@@ -1574,6 +1561,7 @@ const AnswerRow = ({
             onContinue={onContinue}
           />
         ) : null}
+        {turn.forYou}
         <AnswerFoot
           at={last?.at}
           copyText={status === "error" ? "" : copyText}
@@ -1602,6 +1590,21 @@ const answersAbove = (
   running: boolean,
   pending: PendingQuestion | undefined
 ): boolean => running && (pending === undefined || pending.queues);
+
+/**
+ * `items` with what waits for the person in the last answer, where the
+ * thread's last messages are one; else a row of its own after them.
+ */
+const withForYou = (items: Row[], forYou: ReactNode): Row[] => {
+  if (forYou === undefined || forYou === null) {
+    return items;
+  }
+  const at = items.findLastIndex(({ kind }) => kind !== "after");
+  const last = items[at];
+  return last?.kind === "answer"
+    ? items.with(at, { ...last, forYou })
+    : [...items, { kind: "after", id: "for-you", children: forYou }];
+};
 
 /** What the thread shows after its messages, as a row, if anything. */
 const afterRow = (children: ReactNode): Row | undefined =>
@@ -1781,7 +1784,6 @@ export const ChatThread = ({
   chatId,
   loaded,
   messages,
-  output,
   partial,
   running,
   queued = noQueued,
@@ -1799,7 +1801,9 @@ export const ChatThread = ({
   sources,
   pending,
   sourceNames,
+  held,
   older,
+  forYou,
   children,
 }: {
   /** The chat, whose answers' sources core is asked for. */
@@ -1807,8 +1811,6 @@ export const ChatThread = ({
   /** Whether core has sent the chat yet: until then, it is loading. */
   loaded: boolean;
   messages: readonly ChatMessage[];
-  /** What the running code step has logged so far; `null` while none runs. */
-  output: ChatOutput | null;
   partial: ChatPartial | null;
   /** Whether the agent is working on the chat now. */
   running: boolean;
@@ -1869,9 +1871,13 @@ export const ChatThread = ({
   pending?: PendingQuestion | undefined;
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
+  /** The steps whose calls wait for the person's OK, by their call's ID (`ChatHeldStep`). */
+  held: ReadonlySet<string>;
   /** The chat's earlier messages, while it has some the thread hasn't. */
   older?: ThreadOlder | undefined;
-  /** Shown after the messages, in the thread: what is held, why it stopped. */
+  /** What waits for the person: in the last answer, else after the messages. */
+  forYou?: ReactNode;
+  /** Shown after the messages, in the thread: why it stopped. */
   children?: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -1961,7 +1967,8 @@ export const ChatThread = ({
       results,
       sourceNames,
       recovered,
-      output,
+      held,
+      tools,
       running,
       doing: turn.live ? doing : undefined,
       workingLabel,
@@ -1989,15 +1996,18 @@ export const ChatThread = ({
     text,
     onSendNow: running && index === queued.length - 1 ? onSendNow : undefined,
   }));
-  const items = withLast(
-    withNewLine(withDayLines(rows), newLineBefore),
-    pending,
-    { running, partial: shown },
-    waitingRows,
-    // Continue under the answer it cut off, else after the thread.
-    afterRow(
-      withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
-    )
+  const items = withForYou(
+    withLast(
+      withNewLine(withDayLines(rows), newLineBefore),
+      pending,
+      { running, partial: shown },
+      waitingRows,
+      // Continue under the answer it cut off, else after the thread.
+      afterRow(
+        withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
+      )
+    ),
+    forYou
   );
   const column: { style?: LayoutStyle } = compact
     ? {}
