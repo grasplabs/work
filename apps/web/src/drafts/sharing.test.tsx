@@ -67,7 +67,6 @@ const candidates: ShareCandidates = {
     { id: "user-bo", name: "Bo" },
   ],
   teams: [{ id: "team-sales", name: "Sales" }],
-  projects: [],
 };
 
 /** Core's App members, kept as builders change them, and each change asked. */
@@ -209,7 +208,7 @@ const button = (name: string, within: ParentNode = document) =>
 /** The picker's field. */
 const field = (): HTMLInputElement | null =>
   document.querySelector<HTMLInputElement>(
-    "input[aria-label='Add people, teams or projects']"
+    "input[aria-label='Add people or teams']"
   );
 
 /** Opens the picker's list, as the person does by typing in its field. */
@@ -314,7 +313,6 @@ describe("Sharing an App or a workflow", () => {
         { id: "user-bo", name: "Bo" },
       ],
       teams: [],
-      projects: [],
     });
     await shown(session, app("builder"));
 
@@ -360,7 +358,6 @@ describe("Sharing an App or a workflow", () => {
           { id: "user-bo", name: "Bo" },
         ],
         teams: [],
-        projects: [],
       }
     );
     // Core refuses a builder an App that holds a source (GRA-2235).

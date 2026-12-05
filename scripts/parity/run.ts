@@ -259,7 +259,7 @@ const ensureDevVars = (): void => {
   const capability = secret();
   writeFileSync(
     coreVars,
-    `ROUTER_SECRET=${secret()}\nBETTER_AUTH_SECRET=${secret()}\nADMIN_CALL_SECRET=${secret()}\nCAPABILITY_SIGNING_KEY=${capability}\n`,
+    `ROUTER_SECRET=${secret()}\nBETTER_AUTH_SECRET=${secret()}\nADMIN_CALL_SECRET=${secret()}\nCAPABILITY_SIGNING_KEY=${capability}\nERASURE_KEY=${secret()}\n`,
     { flag: "wx", mode: 0o600 }
   );
   writeFileSync(connectVars, `CAPABILITY_SIGNING_KEY=${capability}\n`, {

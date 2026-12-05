@@ -393,8 +393,8 @@ describe("connecting an account", () => {
 });
 
 describe("connecting an account in relay mode", () => {
-  const hostedOrigin = "https://acme.ongrasp.app";
-  const relayOrigin = "https://auth.ongrasp.app";
+  const hostedOrigin = "https://acme.joingrasp.app";
+  const relayOrigin = "https://auth.joingrasp.app";
   const relayEnv = withSignIn({
     origin: hostedOrigin,
     callbackOrigin: relayOrigin,
@@ -486,6 +486,13 @@ describe("the catalog", () => {
         description: null,
         group: "Email and calendar",
         auth: "managed",
+      },
+      // Connect's sample app that signs in with a login (login-apps.test.ts).
+      {
+        entry: "native:sample-login",
+        description: null,
+        group: "Other",
+        auth: "key",
       },
       {
         entry: "connector:linear",
@@ -877,6 +884,7 @@ describe("offering catalog entries", () => {
       admin: [
         "microsoft:true",
         "google:false",
+        "sample-login:true",
         "linear:true",
         "notion:true",
         "sentry:true",
@@ -891,6 +899,7 @@ describe("offering catalog entries", () => {
       ],
       anna: [
         "native:microsoft",
+        "native:sample-login",
         "connector:linear",
         "connector:notion",
         "connector:sentry",
@@ -993,6 +1002,7 @@ describe("offering catalog entries", () => {
     await expect(listed(anna.connections)).resolves.toStrictEqual([
       "native:microsoft",
       "native:google",
+      "native:sample-login",
       "connector:linear",
       "connector:notion",
       "connector:sentry",

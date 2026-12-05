@@ -1,13 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
-import { appIdSchema } from "@grasp-os/shared/ids";
+import { appIdSchema, triggerIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pageLimits,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { pageLimits } from "@grasp-os/shared/pages";
 import type { PageBundle } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
@@ -18,10 +12,13 @@ import { loadRelease } from "../src/app-releases.ts";
 import { findApp } from "../src/apps.ts";
 import { callMaxNested } from "../src/call-limits.ts";
 import { classifyOutput } from "../src/data-policy-rpc.ts";
+import { policyOf } from "../src/data-policy.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { createTriggerResource } from "../src/trigger-resources.ts";
+import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
-import { commitApp } from "./apps.ts";
+import { commitApp, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import {
@@ -32,14 +29,16 @@ import {
   modulePartsOf,
 } from "./page-frames.ts";
 import { calledAs, person as actingAs } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
   openRpc,
   outcome,
-  routed,
   signedInApi,
+  unique,
 } from "./sign-in.ts";
+import { webhookConfig } from "./source-config.ts";
+import { definitionOf } from "./workflow-calls.ts";
+import { publishDefinition } from "./workflow-publishing.ts";
 
 // Whether an App's data reaches code, taken from the side of the code that
 // wants it. A page core built and leased gets it with nobody's approval,
@@ -49,11 +48,12 @@ import {
 // call; and code core didn't serve (no lease of core's, a forged or
 // borrowed one), refused while the App's data
 // is `sensitive`, until an admin classifies it `ordinary`, which a grant
-// to the App takes back. The sample App runs for real, sealed as each
+// to the App, or to a workflow, App or trigger whose data it may hold,
+// takes back. The sample App runs for real, sealed as each
 // version becomes current, and what it holds stands for a client's data.
-// A page calls its functions through core's function route under its
-// frame's lease (app-function-route.ts) and follows them live over its
-// connection (`watchQuery`), as the page relays both.
+// A page calls its functions and follows them live over its frame on the
+// page's connection, opened with the frame's lease (`pages.frame`), as the
+// page relays both.
 
 const idp = mockIdp();
 
@@ -320,8 +320,8 @@ const requestFor = async (
 
 /**
  * What `person`'s page gets calling `contractId` of `app` as the build
- * `lease` names (none: no lease of core's), through core's function
- * route as the page relays it: the function's result, or the refusal's
+ * `lease` names (none: no lease of core's), over a frame on their
+ * connection as the page relays it: the function's result, or the refusal's
  * code thrown, as the page rejects it.
  */
 const called = async (
@@ -339,29 +339,16 @@ const called = async (
     /**
      * The idempotency key a page's session client sends every mutation
      * and action with: an action under one runs in its own invocation
-     * (app-function-route.ts), checked before it runs and before its
+     * (page-calls.ts), checked before it runs and before its
      * answer as an unkeyed call is.
      */
     key?: string;
   } = {}
 ): Promise<unknown> => {
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: person.session,
-      [pagePersonHeader]: person.userId,
-      ...(lease === undefined ? {} : { [pageLeaseHeader]: lease }),
-    },
-    body: await requestFor(app, contractId, input, key),
-  });
-  const answer: unknown = await response.json();
-  if (response.ok) {
-    return z.object({ result: z.unknown() }).parse(answer).result;
-  }
-  const { code, message } = errorPayloadSchema.parse(answer);
-  throw Object.assign(new Error(message), { code });
+  const answer: unknown = await person.api.pages
+    .frame(app, lease ?? "")
+    .call(await requestFor(app, contractId, input, key));
+  return z.object({ result: z.unknown() }).parse(answer).result;
 };
 
 /** What the App holds, as its page gets it. */
@@ -487,6 +474,52 @@ const failureOf = async (
     };
   }
 };
+
+/** A workflow of `builder`'s, published with no steps: its ID. */
+const workflowOf = async (builder: Person) => {
+  const by = await builder.api.whoami();
+  const workflow = await createWorkflowResource(env, by, `reach-${unique()}`);
+  await publishDefinition(env, by, workflow.id, definitionOf({ steps: [] }));
+  return workflow.id;
+};
+
+/** Grants App `app` `actions` on workflow `workflow`, as an admin does. */
+const onWorkflow = async (
+  builder: Person,
+  app: string,
+  workflow: Awaited<ReturnType<typeof workflowOf>>,
+  actions: string[]
+): Promise<void> => {
+  await requestGranted(idp, builder, {
+    subject: { type: "app", appId: appIdSchema.parse(app) },
+    object: { type: "workflow", workflowId: workflow },
+    actions,
+    binding: `WORKFLOW_${unique().toUpperCase()}`,
+  });
+};
+
+/**
+ * What each of `apps`' data is now, and what code core didn't serve gets
+ * calling it: what the gate (and the link route) decides on.
+ */
+const gatedNow = async (person: Person, apps: readonly string[]) =>
+  await Promise.all(
+    apps.map(async (app) => {
+      const { output } = await policyOf(env, appIdSchema.parse(app));
+      return [output, await outcome(called(person, app))];
+    })
+  );
+
+/** The Apps `events` classify `sensitive` again, by App ID, with what was granted. */
+const classifiedIn = (events: Awaited<ReturnType<typeof auditedDuring>>) =>
+  events
+    .filter(({ action }) => action === "app.output.classified")
+    .map(({ target, detail }) => ({
+      app: target?.id ?? "",
+      grantedTo: detail.grantedTo,
+      permission: detail.permission,
+    }))
+    .toSorted((one, other) => one.app.localeCompare(other.app));
 
 /** Runs `run` with the clock stopped, which `advance` moves on. */
 const atStoppedClock = async <T>(
@@ -1316,6 +1349,138 @@ describe("page delivery", { timeout: 60_000 }, () => {
           },
         },
       ],
+    });
+  });
+
+  it("makes ordinary data sensitive again for each App following or sending to a workflow granted more, and for no App apart", async () => {
+    const admin = await personApi("admin");
+    const builder = await personApi("builder");
+    const workflow = await workflowOf(builder);
+    // One follows the workflow's runs, one sends them events: neither
+    // starts it. Apart starts another workflow.
+    const [reader, sender, apart] = await Promise.all([
+      sampleApp(builder),
+      sampleApp(builder),
+      sampleApp(builder),
+    ]);
+    await onWorkflow(builder, reader, workflow, ["read"]);
+    await onWorkflow(builder, sender, workflow, ["send"]);
+    await onWorkflow(builder, apart, await workflowOf(builder), ["start"]);
+    await Promise.all(
+      [reader, sender, apart].map(async (app) => {
+        await classifyAs(admin, app, "ordinary");
+      })
+    );
+
+    let permission = "";
+    const events = await auditedDuring(async () => {
+      permission = await requestGranted(idp, builder, {
+        subject: { type: "workflow", workflowId: workflow },
+        object: { type: "platform" },
+        actions: ["brain"],
+        binding: "BRAIN",
+      });
+    });
+
+    expect({
+      gated: await gatedNow(builder, [reader, sender, apart]),
+      classified: classifiedIn(events),
+    }).toStrictEqual({
+      gated: [
+        ["sensitive", "page.unreviewed"],
+        ["sensitive", "page.unreviewed"],
+        ["ordinary", "ok"],
+      ],
+      classified: [reader, sender]
+        .map((app) => ({ app, grantedTo: workflow, permission }))
+        .toSorted((one, other) => one.app.localeCompare(other.app)),
+    });
+  });
+
+  it("makes ordinary data sensitive again for each App starting a workflow an App granted more starts, and leaves one sensitive already as it is", async () => {
+    const admin = await personApi("admin");
+    const builder = await personApi("builder");
+    const workflow = await workflowOf(builder);
+    // All three start the workflow: what the granted App reads goes into
+    // its runs, and their results come back to the others.
+    const [granted, beside, sensitive] = await Promise.all([
+      sampleApp(builder),
+      sampleApp(builder),
+      sampleApp(builder),
+    ]);
+    for (const app of [granted, beside, sensitive]) {
+      // oxlint-disable-next-line no-await-in-loop -- one grant at a time
+      await onWorkflow(builder, app, workflow, ["start"]);
+    }
+    await Promise.all(
+      [granted, beside].map(async (app) => {
+        await classifyAs(admin, app, "ordinary");
+      })
+    );
+    const before = await admin.api.dataPolicy.read(sensitive);
+
+    let permission = "";
+    const events = await auditedDuring(async () => {
+      permission = await requestGranted(idp, builder, {
+        subject: { type: "app", appId: granted },
+        object: { type: "platform" },
+        actions: ["statistics"],
+        binding: "LEDGER",
+      });
+    });
+    const after = await admin.api.dataPolicy.read(sensitive);
+
+    expect({
+      gated: await gatedNow(builder, [granted, beside, sensitive]),
+      classified: classifiedIn(events),
+      // A classification read before the grant no longer lands.
+      sensitiveMoved: after.generation > before.generation,
+    }).toStrictEqual({
+      gated: [
+        ["sensitive", "page.unreviewed"],
+        ["sensitive", "page.unreviewed"],
+        ["sensitive", "page.unreviewed"],
+      ],
+      classified: [granted, beside]
+        .map((app) => ({ app, grantedTo: granted, permission }))
+        .toSorted((one, other) => one.app.localeCompare(other.app)),
+      sensitiveMoved: true,
+    });
+  });
+
+  it("makes ordinary data sensitive again for each App starting a workflow once a trigger may start it", async () => {
+    const admin = await personApi("admin");
+    const builder = await personApi("builder");
+    const workflow = await workflowOf(builder);
+    const app = await sampleApp(builder);
+    await onWorkflow(builder, app, workflow, ["start"]);
+    await classifyAs(admin, app, "ordinary");
+    // A webhook's trigger: what anyone outside posts goes into its runs.
+    const trigger = await createTriggerResource(
+      env,
+      await builder.api.whoami(),
+      { kind: "webhook", workflowId: workflow, config: await webhookConfig() }
+    );
+
+    let permission = "";
+    const events = await auditedDuring(async () => {
+      permission = await requestGranted(idp, builder, {
+        subject: {
+          type: "trigger",
+          triggerId: triggerIdSchema.parse(trigger.id),
+        },
+        object: { type: "workflow", workflowId: workflow },
+        actions: ["start"],
+        binding: `START_${unique().toUpperCase()}`,
+      });
+    });
+
+    expect({
+      gated: await gatedNow(builder, [app]),
+      classified: classifiedIn(events),
+    }).toStrictEqual({
+      gated: [["sensitive", "page.unreviewed"]],
+      classified: [{ app, grantedTo: trigger.id, permission }],
     });
   });
 

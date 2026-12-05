@@ -1,8 +1,6 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
-import { functionErrors } from "@grasp-os/shared/functions";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { redact } from "@grasp-os/shared/redact";
@@ -10,32 +8,29 @@ import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import { unseenShown, unseenShownIn } from "@grasp-os/shared/unseen-shown";
-import { RpcPromise, RpcStub } from "capnweb";
 import type { WorkerEntrypoint } from "cloudflare:workers";
 import { z } from "zod";
 
-import { requestReadMs } from "./app-requests.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import { browserMessageSize } from "./rpc-target.ts";
 import { holdRunSession } from "./run-sessions.ts";
 import {
   capability,
-  functionCapability,
   runInSession,
   sandboxVerdictOf,
 } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
 
-// Code Mode: the agent acts by writing code against typed APIs, and the
+// Code Mode: the agent acts by writing code against its capabilities
+// (agent-capabilities.ts), and the
 // code runs here, in a Dynamic Worker of its own, locked down like App code
 // (sandbox.ts): no network (`globalOutbound: null`), no importable env or
 // exports (`disallow_importable_env`), a CPU limit per run of its own
 // (`codeLimits`), and on top a cap on its calls out. It has no Cache API
 // (a cache shared between runs would let one chat hand data to another),
 // and an empty env: its one way out is the capability its run is handed
-// (`ApiBridge`), which calls the run's APIs where they are served, in the
+// (`ApiBridge`), which calls the run's capabilities where they run, in the
 // chat's own object that runs the turn (agent-scope.ts `RunApi`), as pi's
 // code mode hands its remote sandbox one function back into the session.
 // Never a raw binding, nor a stub into that object, whose every call
@@ -46,8 +41,9 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 //
 // The code is a complete ES module whose default export is an async
 // function of `(self, env, ctx)`: `self` is null (no originating-session
-// capability is offered in this release), `env` holds its APIs, each
-// method a call through the capability, and `ctx` is the run's own, with
+// capability is offered in this release), `env` holds its capabilities by
+// name, each a function of one object argument, its input, called through
+// the bridge, and `ctx` is the run's own, with
 // nothing of core's in it. Two modules load: the harness, which core
 // wrote, and the code. The harness's `verify` imports the code, so what
 // its module does as it loads (it is untrusted too) runs under the same
@@ -69,15 +65,16 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
  */
 export const codeLimits = {
   sourceChars: platformLimits.codeModeSourceCharacters,
+  /** Characters of one capability call's input, as its JSON text. */
+  inputChars: platformLimits.codeModeInputCharacters,
   subRequests: platformLimits.codeModeHostCalls,
   /** CPU time of one run, which the runtime (or the sandbox host) ends past it. */
   cpuMs: platformLimits.codeModeCpuMs,
   timeoutMs: platformLimits.codeModeWallMs,
   /**
    * Most UTF-8 bytes of output a run may have, shared by what it logs (as
-   * it streams to the chat and as the model reads it), what it returns
-   * and its error: one budget, so a flood of one leaves no room unbounded
-   * for the others.
+   * the model reads it), what it returns and its error: one budget, so a
+   * flood of one leaves no room unbounded for the others.
    */
   outputBytes: platformLimits.codeModeOutputBytes,
   /** Of {@link outputBytes}, kept for how the run ended, whatever it logged. */
@@ -190,32 +187,14 @@ const has = Reflect.has;
 const get = Reflect.get;
 const stringify = JSON.stringify;
 const toText = String;
+const inputChars = ${platformLimits.codeModeInputCharacters};
 const ProxyOf = Proxy;
 const ErrorOf = Error;
 const tooLarge = {};
 const undescribable = "(an error that can't be described)";
 const then = bind(Promise.prototype.then);
-const resolve = Promise.resolve.bind(Promise);
 const create = Object.create;
 const define = Object.defineProperty;
-const isPrototypeOf = bind(Object.prototype.isPrototypeOf);
-const streamPrototype = ReadableStream.prototype;
-const getReader = bind(ReadableStream.prototype.getReader);
-const readChunk = bind(ReadableStreamDefaultReader.prototype.read);
-const cancelReader = bind(ReadableStreamDefaultReader.prototype.cancel);
-const BytesOf = Uint8Array;
-const setBytes = bind(Uint8Array.prototype.set);
-const push = bind(Array.prototype.push);
-// The most of a stream an API call carries: a call of an App's function's
-// own bound, and one byte more, for the API to refuse it as too large.
-const streamBytes = ${functionRequestMaxBytes} + 1;
-// How long it gives a stream to arrive in full, as the API does.
-const readMs = ${requestReadMs};
-const later = setTimeout;
-const clearLater = clearTimeout;
-const PromiseOf = Promise;
-const race = Promise.race.bind(Promise);
-const pastTimeMark = {};
 
 Object.defineProperty(globalThis, "caches", { value: undefined });
 
@@ -306,75 +285,13 @@ const describe = (error) => {
   }
 };
 
-// A stream's bytes, no more than streamBytes of them: the rest is
-// left unread, and the stream cancelled.
-// Within as long as the API itself gives a request to arrive: past it,
-// the stream is cancelled and the call refused as the API refuses it.
-// What it answers says whether it did.
-const bytesOf = async (stream) => {
-  const reader = getReader(stream);
-  const chunks = [];
-  let total = 0;
-  let unfinished = false;
-  let timer;
-  const pastTime = new PromiseOf((settle) => {
-    timer = later(() => settle(pastTimeMark), readMs);
-  });
-  try {
-    while (total < streamBytes) {
-      const read = await race([readChunk(reader), pastTime]);
-      if (read === pastTimeMark) {
-        unfinished = true;
-        break;
-      }
-      const { done, value } = read;
-      if (done) {
-        break;
-      }
-      if (typeof value !== "object" || value === null || !isPrototypeOf(BytesOf.prototype, value)) {
-        throw new ErrorOf("A stream an API takes carries bytes only.");
-      }
-      push(chunks, value);
-      total += value.byteLength;
-    }
-  } finally {
-    clearLater(timer);
-    // Not waited for: a stream that never ends may never finish cancelling.
-    then(cancelReader(reader), undefined, () => undefined);
-  }
-  if (unfinished) {
-    return { unfinished };
-  }
-  const bytes = new BytesOf(total < streamBytes ? total : streamBytes);
-  let at = 0;
-  for (let index = 0; index < chunks.length && at < bytes.length; index += 1) {
-    const chunk = chunks[index];
-    const room = bytes.length - at;
-    setBytes(bytes, chunk.byteLength > room ? chunk.subarray(0, room) : chunk, at);
-    at += chunk.byteLength > room ? room : chunk.byteLength;
-  }
-  return { bytes };
-};
-
 // What the code logs, as it loads and as it runs: one run per isolate.
 // Kept as the JSON of its lines, built from strings only: no array or
 // object of the harness's that a prototype the code changed could reach
 // (a setter on \`Array.prototype[0]\` fires on an array's [[Set]]).
 let logsJson = "";
 let logCount = 0;
-// Each line also goes to the host as it is written (\`out\`, core's own
-// callback, which the code never sees), in order, one after another
-// (\`sent\`), and all of them before a call returns.
 let left = room;
-let out;
-let sent = resolve();
-const delivered = async () => {
-  try {
-    await sent;
-  } catch {
-    // A line the host didn't take is still in the outcome's logs.
-  }
-};
 const write = (...parts) => {
   if (left <= 0 || logCount >= lines) {
     cut = true;
@@ -392,12 +309,6 @@ const write = (...parts) => {
     const quoted = stringify(line);
     logsJson = logCount === 0 ? quoted : logsJson + "," + quoted;
     logCount += 1;
-    if (out !== undefined) {
-      const send = out;
-      const next = () => send(line);
-      // After the line before, however that went.
-      sent = then(sent, next, next);
-    }
   }
 };
 
@@ -427,8 +338,7 @@ for (const level of ["log", "info", "warn", "error", "debug"]) {
 let code;
 
 // Runs the code's function with \`raw\` as its env, once \`verify\` found it.
-const runWith = async (own, raw, output) => {
-  out = output;
+const runWith = async (own, raw) => {
   if (code === undefined) {
     return outcome(false, false, "error", exportNeeded);
   }
@@ -438,8 +348,8 @@ const runWith = async (own, raw, output) => {
       get(target, name) {
         if (typeof name === "string" && name !== "then" && !has(target, name)) {
           throw new ErrorOf(
-            "This chat has no API named env." + name + ". It has: " +
-              (given.length === 0 ? "none" : join(map(given, (api) => "env." + api), ", ")) + "."
+            "This chat has nothing named env." + name + ". It has: " +
+              (given.length === 0 ? "nothing" : join(map(given, (each) => "env." + each), ", ")) + "."
           );
         }
         return get(target, name);
@@ -450,88 +360,77 @@ const runWith = async (own, raw, output) => {
     const ctx = freeze({ waitUntil: (promise) => own.waitUntil(promise) });
     const value = await code(null, env, ctx);
     const result = value === undefined ? undefined : returned(value);
-    await delivered();
     return outcome(true, true, "result", result);
   } catch (error) {
-    await delivered();
     return outcome(false, true, "error", describe(error));
   }
 };
 
 // Every outcome is returned, never thrown: a call that rejects was ended
 // by the runtime, so the code can't choose how its run ends. The call
-// brings core's output callback and the bridge: a stub works only in the
-// call that brought it.
+// brings the bridge: a stub works only in the call that brought it.
 class Harness extends WorkerEntrypoint {
-  async verify(output) {
-    out = output;
+  async verify() {
     try {
       const { default: found } = await import("code.js");
       if (typeof found !== "function") {
-        await delivered();
         return outcome(false, false, "error", exportNeeded);
       }
       code = found;
-      await delivered();
       return outcome(true, true);
     } catch (error) {
-      await delivered();
       return outcome(false, false, "error", describe(error));
     }
   }
 
-  // Calls the function \`verify\` found with the APIs as the call passes
-  // them. Each API is a proxy whose methods go to core through
-  // \`bridge\`, by the API's name: what the code may call is what the
-  // API core serves for the run answers. Its outcome.
-  async run(output, names, bridge) {
-    out = output;
-    const apis = create(null);
+  // Calls the function \`verify\` found with the capabilities as the call
+  // passes them: each a function of one argument, its input, that goes to
+  // core through \`bridge\`, by its name, as its JSON text, written with
+  // the \`stringify\` taken before the code loaded (as pi's code mode
+  // sends a tool's arguments): plain JSON data whatever the code passes,
+  // never a value of its own. Core bounds and parses it again. What the
+  // code may call is what core runs for the run. Its outcome.
+  async run(names, bridge) {
+    const env = create(null);
     for (let index = 0; index < names.length; index += 1) {
       const name = names[index];
       if (typeof name === "string") {
-        const api = new ProxyOf(create(null), {
-          get(target, method) {
-            if (typeof method !== "string" || method === "then") {
-              return undefined;
+        define(env, name, {
+          value: async (input) => {
+            let text;
+            try {
+              text = stringify(input);
+            } catch {}
+            // Refused: what JSON can't write (a BigInt, a value holding
+            // itself), and a whole input it writes as nothing (a function);
+            // no input at all is the call's to read.
+            if (typeof text !== "string" && input !== undefined) {
+              throw new ErrorOf(
+                "env." + name + " takes JSON data: text, numbers, true or false, null, lists and objects, none of them holding itself."
+              );
             }
-            return async (...args) => {
-              // A stream (an App call's request) crosses as its bytes, read
-              // here no further than such a request may be: the bridge
-              // takes no stream.
-              const streamed = [];
-              let unfinished = false;
-              for (let at = 0; at < args.length; at += 1) {
-                const arg = args[at];
-                if (typeof arg === "object" && arg !== null && isPrototypeOf(streamPrototype, arg)) {
-                  const read = await bytesOf(arg);
-                  if (read.unfinished) {
-                    unfinished = true;
-                    args[at] = new BytesOf(0);
-                  } else {
-                    args[at] = read.bytes;
-                  }
-                  push(streamed, at);
-                }
-              }
-              return await bridge.invoke(name, method, args, streamed, unfinished);
-            };
+            if (typeof text === "string" && text.length > inputChars) {
+              throw new ErrorOf(
+                "env." + name + "'s input is more than " + inputChars + " characters of JSON: send less at once."
+              );
+            }
+            return await bridge.invoke(name, typeof text === "string" ? text : null);
           },
+          enumerable: true,
         });
-        define(apis, name, { value: api, enumerable: true });
       }
     }
-    return await runWith(this.ctx, apis, output);
+    return await runWith(this.ctx, env);
   }
 
   // On-prem, one call in a sandbox session (sandbox-session.ts): verify,
   // then run. Both outcomes, as JSON.
-  async session(output, names, bridge) {
-    const verified = await this.verify(output);
+  async session(names, bridge) {
+    const verified = await this.verify();
     if (code === undefined) {
       return "[" + stringify(verified) + ",null]";
     }
-    const ran = await this.run(output, names, bridge);
+    const ran = await this.run(names, bridge);
     return "[" + stringify(verified) + "," + stringify(ran) + "]";
   }
 }
@@ -593,12 +492,8 @@ export interface CodeRun {
  * checked, not trusted.
  */
 interface Harness extends WorkerEntrypoint {
-  verify: (output: (line: unknown) => void) => Promise<string>;
-  run: (
-    output: (line: unknown) => void,
-    names: readonly string[],
-    bridge: ApiBridge
-  ) => Promise<string>;
+  verify: () => Promise<string>;
+  run: (names: readonly string[], bridge: ApiBridge) => Promise<string>;
 }
 
 /**
@@ -677,153 +572,136 @@ interface HarnessCalls {
   ended?: () => Promise<void>;
 }
 
-/** A method name the code may call on an API: never one every object has. */
-const apiMethod = /^[a-zA-Z][a-zA-Z0-9_]{0,99}$/u;
+/**
+ * A call's input, as the bridge read its JSON text: the value, or why it
+ * isn't one (in words for the code that sent it, never quoting it).
+ */
+export type CodeInput = { input: unknown } | { refused: string };
 
 /**
- * Whether `name` is one a stub or any object answers itself (`then`,
- * `dup`, `hasOwnProperty`, ...), never an API's: read from the classes, so
- * a name either gains is refused too.
+ * A run's capabilities by name, as core runs them for it (agent.ts
+ * `runOpen`): each takes its input as the bridge read it, and refuses one
+ * it couldn't read as it refuses any input it doesn't take.
  */
-const notApiMethod = (name: string): boolean =>
-  name in Object.prototype ||
-  name in RpcPromise.prototype ||
-  name in RpcStub.prototype ||
-  name === "connect" ||
-  name === "dispose";
-
-/** The one argument a stream may be passed as: an App call's request. */
-const streamArguments: Readonly<Record<string, number>> = {
-  "apps.call": 1,
-};
+export type RunApis = Readonly<
+  Record<string, (read: CodeInput) => Promise<unknown>>
+>;
 
 /**
- * `args` with each argument `streamed` names, the bytes of a stream the
- * code passed (as the harness read it, no further than an App call's
- * request may be), a stream again: what the API takes. Only bytes become
- * one, and only where the API takes a stream (`streamArguments`); the
- * bridge itself takes no stream. A stream that didn't arrive in time
- * (`unfinished`) is one that fails as the API's own wait for it would
- * (`function.deadline_exceeded`), so the API refuses and records it.
+ * What the bridge's method takes, bounded as each call arrives: a
+ * capability's name and its input's JSON text, no more than
+ * {@link codeLimits}' `inputChars` of it, whatever the harness checked.
  */
-const asStreams = (
-  call: string,
-  args: unknown[],
-  streamed: unknown,
-  unfinished: boolean
-): unknown[] => {
-  const allowed = Object.hasOwn(streamArguments, call)
-    ? streamArguments[call]
-    : undefined;
-  if (
-    !Array.isArray(streamed) ||
-    !streamed.every(
-      (at: unknown): at is number =>
-        typeof at === "number" &&
-        at === allowed &&
-        args[at] instanceof Uint8Array
-    )
-  ) {
-    throw new TypeError("That isn't a call of one of this chat's APIs.");
-  }
-  return args.map((arg, at) => {
-    if (!streamed.includes(at) || !(arg instanceof Uint8Array)) {
-      return arg;
-    }
-    return unfinished
-      ? new ReadableStream({
-          start: (controller) => {
-            controller.error(
-              functionErrors.create("function.deadline_exceeded")
-            );
-          },
-        })
-      : new Blob([arg]).stream();
-  });
-};
-
-/** A run's APIs by name (agent-scope.ts `RunApi`), as core serves them for it. */
-export type RunApis = Readonly<Record<string, object>>;
+const BridgeTarget = boundedRpcTarget({
+  depth: isolateArgumentDepth,
+  size: codeLimits.inputChars + 1024,
+});
 
 /**
- * Whether `method` is one of `api`'s own methods: its class's, never one
- * every object has, nor a field it keeps.
+ * Whether JSON text `text` nests deeper than `depth` lists and objects:
+ * read from the text in one pass, before it is parsed, so a value no
+ * reader of ours may walk (a call's carries no more than one message of a
+ * session: `isolateArgumentDepth`) is refused without being made.
  */
-const ownMethod = (api: object, method: string): boolean => {
-  for (
-    let proto: unknown = Object.getPrototypeOf(api);
-    typeof proto === "object" && proto !== null && proto !== Object.prototype;
-    proto = Object.getPrototypeOf(proto)
-  ) {
-    if (
-      Object.hasOwn(proto, method) &&
-      typeof Reflect.get(proto, method) === "function"
-    ) {
-      return true;
+const nestsPast = (text: string, depth: number): boolean => {
+  let level = 0;
+  let quoted = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    if (quoted) {
+      if (char === "\\") {
+        at += 1;
+      } else if (char === '"') {
+        quoted = false;
+      }
+    } else if (char === '"') {
+      quoted = true;
+    } else if (char === "[" || char === "{") {
+      level += 1;
+      if (level > depth) {
+        return true;
+      }
+    } else if (char === "]" || char === "}") {
+      level -= 1;
     }
   }
   return false;
 };
 
 /**
- * What the bridge's method takes, bounded as each call arrives: as deep
- * and big as one message of an on-prem sandbox session makes it
- * (sandbox-session.ts), wherever the run goes.
+ * `text` read as a call's input: JSON no deeper than a call's may be
+ * (`isolateArgumentDepth`, checked before it is parsed), or none at all
+ * for `null`.
  */
-const BridgeTarget = boundedRpcTarget({
-  depth: isolateArgumentDepth,
-  size: browserMessageSize,
-});
+const codeInputOf = (text: unknown): CodeInput => {
+  if (text === null) {
+    return { input: undefined };
+  }
+  if (typeof text !== "string") {
+    return { refused: "it isn't JSON text" };
+  }
+  if (nestsPast(text, isolateArgumentDepth)) {
+    return {
+      refused: `its lists and objects nest more than ${isolateArgumentDepth} deep`,
+    };
+  }
+  try {
+    return { input: JSON.parse(text) };
+  } catch {
+    return { refused: "it isn't JSON text" };
+  }
+};
 
 /**
- * The one capability a run reaches its APIs through: a call of `method`
- * on the API named `api`, as core serves it for the run, which answers
- * only while the run is open. Its calls run where the bridge was made, in
- * the chat's object, as the run's own: never a request into that object.
+ * Most characters of input a run's calls may hold at once, as JSON text:
+ * one call's most. What a call parses is held until it answers, at worst
+ * about 30 MB for this much text, so many calls at once could fill the
+ * chat's object's memory; past it a call is refused before it is parsed,
+ * and holds nothing. Refused, never queued: a queued call would still hold
+ * its text.
  */
-class ApiBridge extends BridgeTarget {
+export const inputCharsAtOnce = codeLimits.inputChars;
+
+/** What a call past {@link inputCharsAtOnce} is refused with. */
+export const tooMuchAtOnce =
+  "Too much input at once: send fewer or smaller calls, each once the ones before it have answered.";
+
+/**
+ * The one capability a run reaches its APIs through: a call of the
+ * capability named `name`, with its input's JSON text, as core runs it
+ * for the run, which answers only while the run is open. Its calls run
+ * where the bridge was made, in the chat's object, as the run's own: never
+ * a request into that object.
+ */
+export class ApiBridge extends BridgeTarget {
   readonly #apis: RunApis;
+  /** Characters of input its calls hold now, until each answers. */
+  #held = 0;
 
   constructor(apis: RunApis) {
     super();
     this.#apis = apis;
   }
 
-  async invoke(
-    api: unknown,
-    method: unknown,
-    args: unknown,
-    streamed: unknown = [],
-    unfinished: unknown = false
-  ): Promise<unknown> {
-    const target =
-      typeof api === "string" && Object.hasOwn(this.#apis, api)
-        ? this.#apis[api]
+  async invoke(name: unknown, text: unknown): Promise<unknown> {
+    const run =
+      typeof name === "string" && Object.hasOwn(this.#apis, name)
+        ? this.#apis[name]
         : undefined;
-    if (
-      target === undefined ||
-      typeof method !== "string" ||
-      !apiMethod.test(method) ||
-      notApiMethod(method) ||
-      !Array.isArray(args)
-    ) {
+    if (run === undefined) {
       throw new TypeError("That isn't a call of one of this chat's APIs.");
     }
-    if (!ownMethod(target, method)) {
-      throw new TypeError(`env.${String(api)} has no method ${method}.`);
+    const chars = typeof text === "string" ? text.length : 0;
+    if (this.#held + chars > inputCharsAtOnce) {
+      throw new RangeError(tooMuchAtOnce);
     }
-    const request = asStreams(
-      `${String(api)}.${method}`,
-      args,
-      streamed,
-      unfinished === true
-    );
-    const fn: unknown = Reflect.get(target, method);
-    if (typeof fn !== "function") {
-      throw new TypeError(`env.${String(api)} has no method ${method}.`);
+    this.#held += chars;
+    try {
+      const answer: unknown = await run(codeInputOf(text));
+      return answer;
+    } finally {
+      this.#held -= chars;
     }
-    const answer: unknown = await Reflect.apply(fn, target, request);
-    return answer;
   }
 }
 
@@ -854,8 +732,7 @@ const answerOf = (
 const loaderCalls = (
   loader: WorkerLoader,
   code: string,
-  apis: RunApis,
-  stream: (line: unknown) => void
+  apis: RunApis
 ): HarnessCalls => {
   const worker = loader.load({
     ...sandbox,
@@ -865,9 +742,8 @@ const loaderCalls = (
   });
   const entry = worker.getEntrypoint<Harness>();
   return {
-    verify: async () => await entry.verify(stream),
-    run: async () =>
-      await entry.run(stream, Object.keys(apis), new ApiBridge(apis)),
+    verify: async () => await entry.verify(),
+    run: async () => await entry.run(Object.keys(apis), new ApiBridge(apis)),
   };
 };
 
@@ -876,7 +752,6 @@ const sessionCalls = (
   host: Fetcher,
   code: string,
   apis: RunApis,
-  stream: (line: unknown) => void,
   {
     timeoutMs,
     signal,
@@ -900,7 +775,6 @@ const sessionCalls = (
         entrypoint: "default",
         method: "session",
         args: [
-          { capability: functionCapability(stream) },
           { value: Object.keys(apis) },
           { capability: capability(new ApiBridge(apis), ["invoke"]) },
         ],
@@ -956,13 +830,12 @@ const harnessCalls = (
     sessionKey?: string;
   },
   code: string,
-  apis: RunApis,
-  stream: (line: unknown) => void
+  apis: RunApis
 ): HarnessCalls => {
   const host = where.sandbox?.();
   return host === undefined
-    ? loaderCalls(where.loader, code, apis, stream)
-    : sessionCalls(host, code, apis, stream, where);
+    ? loaderCalls(where.loader, code, apis)
+    : sessionCalls(host, code, apis, where);
 };
 
 const ended = (status: CodeRunStatus, error: string): CodeRun => ({
@@ -1017,11 +890,6 @@ export interface RunOptions {
   /** Its wall-clock limit ({@link codeTimeoutMs}). */
   timeoutMs?: number;
   /**
-   * Gets each line the code logs as it is written, until the run ends:
-   * a line after that is dropped, whenever the isolate sends it.
-   */
-  onOutput?: (line: string) => void;
-  /**
    * The sandbox supervisor the run goes to on-prem, or undefined where it
    * runs in a Loader isolate of core's own (`sessionHost`, which refuses
    * where neither may run it: the run then ends as `crashed`). On-prem,
@@ -1041,7 +909,8 @@ export interface RunOptions {
 /**
  * Runs `code`, an ES module whose default export is an async function of
  * `(self, env, ctx)`, in a fresh locked isolate whose only way out is
- * `apis`, its env, each reached through the run's bridge (`ApiBridge`). Never throws: every way a run can end is a {@link CodeRunStatus}.
+ * `apis`, its env, each reached through the run's bridge (`ApiBridge`).
+ * Never throws: every way a run can end is a {@link CodeRunStatus}.
  * The wall-clock limit is set before the isolate is asked to load the
  * code, and covers loading it, its module's own code and the call.
  */
@@ -1052,21 +921,12 @@ export const runCode = async (
   {
     signal,
     timeoutMs = codeLimits.timeoutMs,
-    onOutput,
     sandbox: sandboxOf,
     owner,
     sessionKey,
   }: RunOptions = {}
 ): Promise<CodeRun> => {
   const limit = deadline(timeoutMs, signal);
-  let over = false;
-  // What the isolate streams is checked like what it returns: a string,
-  // no longer than a line may be, and only while the run is open.
-  const stream = (line: unknown): void => {
-    if (!over && typeof line === "string" && line.length <= room) {
-      onOutput?.(line);
-    }
-  };
   // The phase it is in, for a failure the runtime throws: a module that
   // doesn't compile fails as it loads, before `run` is ever called.
   let phase: "load" | "run" = "load";
@@ -1088,8 +948,7 @@ export const runCode = async (
         ...(sessionKey === undefined ? {} : { sessionKey }),
       },
       code,
-      apis,
-      stream
+      apis
     );
     const verified = parsed(
       await Promise.race([calls.verify(), whenAborted(limit.signal)])
@@ -1154,7 +1013,6 @@ export const runCode = async (
     }
     return ended(phase === "load" ? "load_failed" : "crashed", message);
   } finally {
-    over = true;
     limit.clear();
     // A run given up on is answered only once its session has asked the
     // supervisor to free its process: past the answer, the request that
@@ -1342,7 +1200,9 @@ const cutForJson = (text: string, bytes: number): string => {
  * What a run returned, as a JSON value with every text in it shown as
  * the model reads it (unseen-shown.ts): the value its JSON text is, or
  * the text itself when it is none (a value the isolate could only
- * describe, such as a function) or one too deep to walk or write back.
+ * describe, such as a function, or `[redacted]`). `text` comes from
+ * `redact`, which hands on no JSON nested past its bound
+ * (`jsonMaxDepth`), so walking and writing it back fit the stack.
  */
 const returnedValue = (text: string): unknown => {
   try {

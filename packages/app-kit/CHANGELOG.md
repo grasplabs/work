@@ -11,6 +11,22 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A mutation's call can show its result at once
+
+Surface: d399e97d6c031117
+
+- Nothing to change: a mutation's options take `optimisticUpdate` beside `signal` and `idempotencyKey`, typed by `MutationOptions`, `OptimisticUpdate` and `OptimisticLocalStore` from `@grasp-os/sdk/react`. `await add({ title })` → `await add({ title }, { optimisticUpdate: (localStore) => localStore.setQuery(api.tasks.list, { done: false }, [task, ...open]) })`.
+- Behaviour: what `useQuery` and `usePaginatedQuery` show includes the updates of mutations still in flight, until Grasp's results include each commit or the mutation fails; `client.query()` still answers Grasp's own result. An action's call refuses `optimisticUpdate`.
+- Behaviour: a page's mutations with an optimistic update are sent in the order made, each once the one before has answered; their updates show at once all the same. Mutations without one go at once, as before. One cancelled while it waits is never sent, and its update goes at once. An update gets a copy of the arguments as sent, each time it runs.
+- Behaviour: a `DataTable` cell whose edit the row shows at once (an optimistic update) closes its editor and stays usable while it saves, with no spinner. A cell whose row doesn't show the edit yet waits with a spinner as before. Only the cell's latest edit's outcome shows. A failed save shows its reason under the cell and the cell's value again; it no longer opens the editor or moves focus, and the editor, once the person opens it, starts with what was typed.
+
+## An App no longer reaches an outside API by its URL
+
+Surface: 2ec69407c8f6df86
+
+- A connection of the HTTP contract goes: `httpContract`, `HttpContract`, `HttpAnswer`, `HttpRequestInit` and `HttpClient` are gone, and `"http.request@1"` is no contract. An App that called an outside API with `fetch` declares a connector's contract instead and calls its actions: `permission.connection("billing", { contract: httpContract, actions: ["get"] })` with `await ctx.connections.billing.fetch("/v1/invoices")` → `permission.connection("billing", { contract: "composio.stripe@1", actions: ["STRIPE_LIST_INVOICES"] })` with `await ctx.connections.billing.STRIPE_LIST_INVOICES({})`, of a connection an admin made to that connector.
+- Behaviour: Grasp has no HTTP connections any more. An App published before this release that calls `fetch` is refused as a permission that isn't bound (`permission.unavailable`) until it is published again without it.
+
 ## A page no longer shows elsewhere in Grasp
 
 Surface: 7ec6ed2a71e804a7

@@ -1,10 +1,9 @@
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import { chatToolEventsKept } from "@grasp-os/shared/chat";
-import type { ChatOutput, ChatToolEvent } from "@grasp-os/shared/chat";
+import type { ChatToolEvent } from "@grasp-os/shared/chat";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
-import { redact } from "@grasp-os/shared/redact";
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -12,7 +11,7 @@ import { z } from "zod";
 import type { CodeRunAdmission, CodeRunCall } from "./agent-scope.ts";
 import { toolCallSchema, toolEventOf } from "./chat-tool-events.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
-import { codeLimits, cutMarker, cutToBytes, utf8Bytes } from "./code-mode.ts";
+import { codeLimits } from "./code-mode.ts";
 import type { OutsideRead, codeRuntime } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import {
@@ -35,10 +34,9 @@ import type { OutsideTextNote } from "./outside-text.ts";
 // by, only while it is open and has calls left (in memory, so a restart
 // ends every run, its record saying `interrupted`); its record, as
 // evidence of what ran and how it ended; the calls it made, as the chat
-// shows them; the step's output as it is logged, shown only once a read of
-// revocations begun after it arrived finds none; and what the chat and
-// each run read from, which the chat's provenance and its withheld runs
-// rest on (chat-session.ts `#withheldRuns`).
+// shows them; and what the chat and each run read from, which the chat's
+// provenance and its withheld runs rest on (chat-session.ts
+// `#withheldRuns`).
 
 /**
  * Most ended runs an object remembers, code runs and tool calls alike
@@ -118,118 +116,6 @@ export interface MemoryUsed {
 export const memoryUseOf = (source: string): MemoryUsed | undefined =>
   brainMemoryOf(source, brainMemoryPrefix);
 
-/**
- * Lines a chat's code step has logged, as core keeps them for its
- * watchers: every line received (counted, and bounded, by core itself),
- * how many of them are shown, and the text shown, redacted over all of it
- * and cut at the output budget. A line is shown only once a read of
- * revocations that began after it arrived found none, so nothing logged
- * after a revocation is ever shown. Kept until the step's result is stored.
- */
-export interface RunOutput {
-  runId: string;
-  callId: string;
-  agentId: string;
-  lines: string[];
-  rawBytes: number;
-  shown: number;
-  text: string;
-  /** When the last read of revocations began; 0 before the first. */
-  checkedAt: number;
-  checking: boolean;
-  /** The read of revocations under way, to join (`checkNow`). */
-  check: Promise<void> | undefined;
-  /** The run is closing: a read now only looks for revocations. */
-  closing: boolean;
-  timer: ReturnType<typeof setTimeout> | undefined;
-  /** The run ended: no more lines, what is shown stays until its result. */
-  ended: boolean;
-  /**
-   * How many lines there were once core cut what the run sent (a line cut
-   * to the bytes left, or lines past the most it takes); `undefined` while
-   * nothing was cut. What is shown up to there ends with the cut marker.
-   */
-  cutAt: number | undefined;
-}
-
-/** Most raw bytes of lines core takes from one run, whatever it sends. */
-export const maxRawOutputBytes = 2 * codeLimits.outputBytes;
-
-/** The least time between two reads of revocations for one run's output. */
-export const outputCheckMs = 1000;
-
-/**
- * Lines as a watcher sees them: redacted as a whole, and cut at the budget
- * or where core cut what the run sent (`cut`), with the marker saying so.
- */
-export const shownText = (lines: readonly string[], cut: boolean): string => {
-  const text = redact(lines.join("\n"));
-  const room = codeLimits.outputBytes - codeLimits.diagnosticBytes;
-  if (!cut && utf8Bytes(text) <= room) {
-    return text;
-  }
-  return `${cutToBytes(text, room - utf8Bytes(cutMarker))}${cutMarker}`;
-};
-
-/**
- * Takes `line` into `output`, as a run logged it: counted and bounded
- * here, whatever the isolate claims. A line past the bytes left keeps
- * what fits, never half a character, and nothing after it is taken; past
- * the most lines a run may log, nothing more is. `false` once cut.
- */
-export const takeLine = (output: RunOutput, line: string): boolean => {
-  if (output.cutAt !== undefined) {
-    return false;
-  }
-  if (output.lines.length >= codeLimits.logLines) {
-    output.cutAt = output.lines.length;
-    return true;
-  }
-  const left = maxRawOutputBytes - output.rawBytes;
-  const bytes = utf8Bytes(line);
-  const kept = bytes <= left ? line : cutToBytes(line, left);
-  output.lines.push(kept);
-  output.rawBytes += bytes <= left ? bytes : utf8Bytes(kept);
-  if (bytes > left) {
-    output.cutAt = output.lines.length;
-  }
-  return true;
-};
-
-/** A new output of run `runId` for code step `callId` of agent `agentId`. */
-export const newOutput = (
-  runId: string,
-  callId: string,
-  agentId: string
-): RunOutput => ({
-  runId,
-  callId,
-  agentId,
-  lines: [],
-  rawBytes: 0,
-  shown: 0,
-  text: "",
-  checkedAt: 0,
-  checking: false,
-  check: undefined,
-  closing: false,
-  timer: undefined,
-  ended: false,
-  cutAt: undefined,
-});
-
-/**
- * The running step's output as watchers see it, without its bookkeeping:
- * none while nothing of it shows yet (a step that logged nothing, or a
- * line held for its revocation read), so a page draws no empty output.
- */
-export const outputOf = (
-  output: { callId: string; text: string } | undefined
-): ChatOutput | null =>
-  output === undefined || output.text === ""
-    ? null
-    : { callId: output.callId, text: output.text };
-
 /** Where the chat keeps what it read that its writes are traced to (`keepRead`). */
 const traceKey = "trace";
 
@@ -244,6 +130,13 @@ const mailReadKey = "mail-read";
 const mailedKey = "mailed";
 
 const mailedSchema = z.array(z.string());
+
+/**
+ * Where the chat keeps, for good, that one of its runs read from outside
+ * (`readOutside`). Kept apart from the runs' own records, which are
+ * pruned, while the model still carries what it read.
+ */
+const outsideReadKey = "outside-read";
 
 /**
  * Where the chat keeps the calls its latest code run had held for its
@@ -272,9 +165,6 @@ export class ChatCodeRuns {
    * unlogged.
    */
   readonly #leases = new Map<string, CodeRunLease>();
-
-  /** What the code step running now has logged, for one run; none once it closes. */
-  output: RunOutput | undefined;
 
   /**
    * What each turn's runs gathered for it, by turn, while it runs: the
@@ -442,8 +332,7 @@ export class ChatCodeRuns {
   /**
    * Closes run `runId` as it ended (`status`), unless a revocation closed
    * it first: that is how it ended, whatever its code did after. Records
-   * it, and returns how it ended. No more of its output is taken or
-   * shown; what is shown stays until its result is stored.
+   * it, and returns how it ended.
    */
   close(runId: string, status: CodeRunStatus): CodeRunStatus {
     const lease = this.#leases.get(runId);
@@ -453,12 +342,6 @@ export class ChatCodeRuns {
         : status;
     if (lease === undefined || !("closed" in lease)) {
       this.#closeLease(runId, "ended");
-    }
-    const { output } = this;
-    if (output?.runId === runId) {
-      output.ended = true;
-      clearTimeout(output.timer);
-      output.timer = undefined;
     }
     this.#db
       .update(codeRuns)
@@ -471,8 +354,7 @@ export class ChatCodeRuns {
   /**
    * Closes open run `runId` because a permission of its agent was revoked
    * after it opened: none of its calls or writes is admitted from then
-   * on, and what it logged goes unshown. `false` when it was closed
-   * already.
+   * on. `false` when it was closed already.
    */
   revoke(runId: string): boolean {
     const lease = this.#leases.get(runId);
@@ -482,7 +364,6 @@ export class ChatCodeRuns {
     this.#closeLease(runId, "revoked");
     // The call that found the revocation records it: later calls aren't.
     this.#leases.set(runId, { closed: "revoked", reported: true });
-    this.dropOutput(runId);
     return true;
   }
 
@@ -493,17 +374,6 @@ export class ChatCodeRuns {
       .set({ status: "revoked" })
       .where(and(eq(codeRuns.id, runId), eq(codeRuns.status, ended)))
       .run();
-  }
-
-  /** Drops run `runId`'s output, shown or not. `true` when there was one. */
-  dropOutput(runId: string): boolean {
-    const { output } = this;
-    if (output?.runId !== runId) {
-      return false;
-    }
-    clearTimeout(output.timer);
-    this.output = undefined;
-    return true;
   }
 
   /**
@@ -650,7 +520,20 @@ export class ChatCodeRuns {
       )
       .onConflictDoNothing()
       .run();
+    if (reads.some((source) => outsideReadOf(source) !== undefined)) {
+      this.#storage.kv.put(outsideReadKey, true);
+    }
     return reads.flatMap((source) => memoryUseOf(source) ?? []);
+  }
+
+  /**
+   * Whether a run of the chat ever handed over what it read from outside:
+   * anything a run's result names in its `readFrom` (a connection's
+   * answer, or its words an App's answer or the Brain carried), as it was
+   * recorded (`recordRunReads`, `noteOutsideText`). For good.
+   */
+  readOutside(): boolean {
+    return this.#storage.kv.get(outsideReadKey) === true;
   }
 
   /**
@@ -811,6 +694,9 @@ export class ChatCodeRuns {
       .get();
     if (row === undefined) {
       return false;
+    }
+    if (told.length > 0) {
+      this.#storage.kv.put(outsideReadKey, true);
     }
     const noted = row.outsideText ?? [];
     const keys = new Set(

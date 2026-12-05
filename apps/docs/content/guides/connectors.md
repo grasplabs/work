@@ -102,9 +102,9 @@ Each call loads the connector anew, so `tools` may give a tool as a getter, `get
 
 `returns` is optional. With it, the answer is checked against it and typed by it, and one that doesn't fit fails the call. Fields it doesn't name are left out, so a field the vendor adds never breaks a call: name only what the connector reads. Without it, the answer is `unknown`: the JSON, or the text when the answer isn't JSON. Either way, the tool's own `returns` checks what the handler makes of it.
 
-A vendor whose error answers aren't `{ error: { code } }`, or that refuses a request as not valid with another status than 400 or 422, or answers a rate limit with another status than 429, says so in the connector's `errors`: `code(body)` reads the code a caller sees, `isThrottled(status, code)` says which other answer is a rate limit, and `invalid` lists the statuses that refuse a request as not valid.
+A vendor whose error answers aren't `{ error: { code } }`, or that refuses a request as not valid with another status than 400 or 422, answers a rate limit with another status than 429, or refuses a whole service to the app Grasp connects with, says so in the connector's `errors`: `code(body)` reads the code a caller sees, `isThrottled(status, code)` says which other answer is a rate limit, `isServiceOff(status, code)` says which 401 or 403 refuses a whole service to the app Grasp connects with (an API the vendor has switched off for it), and `invalid` lists the statuses that refuse a request as not valid. A 401 or 403 fails a call as `access_denied`, which may ask its person to connect again; one `isServiceOff` names fails it as `service_off`, which no connection fixes, so nobody is asked to.
 
-A call sends at most one write, as its last request: a write sent while another request is still out is refused, and once the write is sent, any other request is refused. That's how connect can tell a caller whether nothing was done.
+A call sends at most one write, as its last request: a write sent while another request is still out is refused, and once the write is sent, any other request is refused. That's how connect can tell a caller whether nothing was done. Connect's egress holds every request of the call to the same rule, `fetch` too. Once a call's write went out, the call ends with its outcome unknown, whatever it answers, if it sends anything after its write, answers before its write is back, or says it did nothing, or that it was refused access, though its vendor didn't refuse the write with a `429` or a `403`. A request connect holds back fails the call as one that did nothing, so it can be tried again: one connect couldn't check just now, and a write sent while another request of the call is still out, which code that always overlaps them meets every time.
 
 `api` takes more than JSON:
 
@@ -474,6 +474,8 @@ When the vendor refuses a session with a `401`, connect logs in once more, howev
 
 A login's connections are shared ones, made by an admin: the account it names has no address that would prove it a person's own. As with an API key, the admin gives each [host template](#hosts-set-per-connection)'s host with the fields, and may reach the connection through the company network: the login and every call then go to the address the admin gave.
 
+An admin connects a native app that signs in with a login on its page in Grasp's Connectors, which shows one input per field, labelled with the field's name as `fields` declares it, untranslated: the account in the clear, every other field hidden. Name the fields as the admin should read them, such as `userName` and `password`. Grasp doesn't list such an app yet when its connector declares a host template: the form doesn't ask for a template's host.
+
 ### A suite's sign-in
 
 A vendor whose accounts belong to a company's own tenant (a directory, a workspace domain) can say what pins the sign-in to it, and more, in the same `auth.oauth2`. Pinning works only for a provider the deployment has a tenant for: today Grasp has one for `microsoft` (the Entra tenant ID) and `google` (the hosted domain), from the deployment's sign-in, and for no other provider. Microsoft 365's and Google Workspace's connectors declare their own, and their clients are their entries in `APP_OAUTH_CLIENTS`, as an app's are. A connector whose sign-in declares a `tenant` makes its provider a suite: Grasp tells which providers of a release are suites by these declarations.
@@ -584,7 +586,7 @@ You write the cases; a recording run fills in each call:
 
 - `tool` and `args`: a tool that only reads, and what it's called with. A recording run changes nothing at the vendor, so tools that write aren't recorded. The arguments are kept as you wrote them, so call by an id: a case whose arguments hold personal data isn't recorded.
 - `cursor`: for a list, the argument the next page's start goes in. The run follows `next` until the vendor's last page, at most 10 pages. A list recorded on one page proves nothing of its paging and is refused, so pick arguments that list a few pages.
-- `error`: for a call the vendor refuses, the kind it must fail with, as the vendor's docs say its answer means: `invalid`, `access_denied`, `not_found`, `conflict`, `throttled`, `unavailable` or `failed`. A vendor that answers its rate limit with a 403 is `throttled`, not `access_denied`.
+- `error`: for a call the vendor refuses, the kind it must fail with, as the vendor's docs say its answer means: `invalid`, `access_denied`, `service_off`, `not_found`, `conflict`, `throttled`, `unavailable` or `failed`. A vendor that answers its rate limit with a 403 is `throttled`, not `access_denied`.
 - `personal`: the fields whose values are personal data, wherever they are. Name them narrowly: every string under a field of that name is replaced, a pipeline's `name` as much as a person's. Leave out a field of digits alone, such as a postcode: its digits are replaced wherever they show, in a date too.
 - `secret`: the fields whose values are secrets other than the connection's own, such as a webhook's signing secret or a signed download URL. Leave it out when there are none. A tool whose call reaches a host the connector doesn't declare, such as a download's signed URL, isn't recorded.
 
@@ -620,8 +622,8 @@ An event is what a workflow can start on, such as a deal won or an item added. A
 
 `event` declares one event:
 
-- `description`: what happened, for whoever picks an event.
-- `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built.
+- `description`: what happened, in a short English sentence, such as "A deal is won". A builder picks the event by it when they add a trigger, and the trigger keeps it as it was then, so its row and an admin's request show those words.
+- `action`: one of the connector's own read-only tools, which carries the event. Only a workflow's trigger whose permission allows that tool hears the event, as it could read what the event says with it. A poll sends only that tool's requests, and the connection's credential goes where that tool's calls get it. An event carried by a write, or by a tool the connector doesn't have, isn't built. A trigger keeps the tool its event had when it was made: a release that gives the event another tool, or drops the event, leaves that trigger hearing nothing, and its row says it no longer listens until someone adds it again.
 - `args`: its arguments, in `v`'s words, as a strict object, such as a filter. Optional. When the tool has a `resource`, the event requires it too, as a string argument, so a permission held to one board holds every poll of the event to it. A poll is sent that resource only: any other argument must be optional, and an event that requires one isn't built.
 - `payload`: what each occurrence says, a strict object that spells out every field: no free-form `v.json()`. Keep it small: enough to tell what happened and name the record, which a run reads in full with the tools. An occurrence's data is at most 16 KiB of JSON.
 - `poll`: one poll, as `({ cursor, args }, api)`. It answers `{ events, cursor, hasMore }`, and `truncated: true` when it goes on from later than its cursor, skipping what happened in between (the vendor no longer has it).
@@ -752,4 +754,169 @@ It goes into the connector's `events` under its name, lowercase words such as `i
 
 ## Syncs
 
-A connector can also declare `syncs` (with `sync`: records kept in step with the vendor's, a page at a time from a checkpoint). They are declared and typed only, and their routes are checked against the connector's hosts. A route of theirs may not deliver to people (`GET /api/chat.postMessage`), since they run on their own and it would on every run. Connect doesn't serve them yet.
+A sync keeps the records of one kind in step with the vendor's, such as a board's items or a CRM's deals, a page at a time from a checkpoint. A connector declares it with `sync`, in its `events` beside its events, and serves it as it serves them: `events/list` lists it, marked as a sync (`_meta["grasp-os/sync"]: true`), and `events/poll` reads one page of it. Connect reads a sync a page at a time, as it polls an event, and tells apart what changed by each record's hash: a record it read before, unchanged, isn't passed on again. A page's changed records and deleted IDs are passed on together, and its next page is read only once they were taken. A workflow's trigger can't start on a sync yet.
+
+`sync` declares one sync:
+
+- `description`: what it keeps, for whoever reads the connector's manifest.
+- `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: its permission is the sync's, a read sends that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
+- `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as its only path parameter (`{board}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. Where the tool has none, they name no parameter, and nothing ties them to what the tool reads: they are any reads on the connector's hosts, which its manifest shows whoever reviews or approves the connector, so declare only what the sync reads. A read sends the tool's routes and these, and nothing else. A route that writes, or that names another parameter than the place's, isn't built.
+- `place`: which of the tool's resources it reads, such as a board, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one board holds every page to it. A read gets it as `args.place`. A sync takes no other argument: it reads all of its place.
+- `record`: what each record is, a strict object that spells out every field, with the vendor's own ID as its required string `id`. A record is at most 16 KiB of JSON, and its `id` at most 512 characters.
+- `read`: one page, as `({ checkpoint, mode, args }, api)`. It answers `{ records, deleted, checkpoint, hasMore }`.
+
+Whoever reads the sync chooses its `mode`; the connector never switches it. A `listing` reads every record there is: the first page from a `null` checkpoint (unlike an event, whose `null` cursor starts from now), each next one from the checkpoint the one before answered, while it answers `hasMore`. The checkpoint the listing's last page answers, without `hasMore`, is where its `changes` go on from: take it from when the listing began, before its first page, so that nothing changed while it went on is missed. `changes` reads what changed since a checkpoint: the records changed, and in `deleted` the IDs of those gone. A listing names nothing in `deleted`, as it says what there is, and changes never start from `null`: a sync starts with a listing. Reading a record again changes nothing, so a vendor that lists "since a time" and lists that very time again needs no memory of what it read at that time, and its checkpoint stays small.
+
+A checkpoint is a string of at most 4 KiB that only the connector reads; name in it which mode it is of. A checkpoint the read can't go on from throws a `ToolError` with the code `restart`, and whoever reads the sync then starts a new listing from `null`: one the vendor can never read again, such as a change token it has expired, and one the read can't parse or doesn't recognise as one mode's whole checkpoint, such as one an older version of the sync wrote, or an empty or mixed one. A whole checkpoint of the other mode is the caller's mistake, not a reason to start over: the read throws a plain error, failing the page. `restart` means something only where a listing can start over: thrown by the first page of a listing, read from `null`, by an event's poll or by a tool, it is passed on as an ordinary failure. Whoever reads the sync counts the restarts and backs off between them. A listing whose page leads back to a checkpoint it already reached fails the sync's source, as it would never end. So does a second `restart` before a page of changes was read since the first, as when the checkpoint a listing ends with expires before the changes are read from it; from then on the sync starts over only hourly until a page of changes is read. A page answers at most 100 records and 100 deleted IDs, and `hasMore` with a checkpoint other than the one it read from, as one that says more from where it already was could never get anywhere.
+
+What a page answers is checked against what its sync declares by the connector's own server. A record that doesn't fit, such as one its `record` doesn't take or one over 16 KiB, is left out alone, as is a deleted ID that isn't one: the page's other records and its checkpoint are kept, so one record the connector can't pass on never stops the sync. The page counts every record it left out (`_meta["grasp-os/dropped"]`) and names those whose ID it could read (`_meta["grasp-os/dropped-ids"]`), as the record's own `id` reads it. Whoever reads the sync keeps each named record as it has it, and never deletes it, not even at the end of a listing that didn't list it. What else it does depends on the mode:
+
+- In a listing, a page that left out more records than it names left out one nobody can tell, such as one without an `id`. The reader keeps "this listing left out a record it couldn't name" beside its checkpoint until the listing ends, and that end deletes nothing.
+- In changes, any record left out, named or not, and any deleted entry that isn't an ID, may leave the reader's records stale past the new checkpoint, which never reads that change again. The reader applies the page and schedules a new listing.
+
+Only the connector's own server checks each record against its `record`; connect checks a page's shape, IDs and sizes, and whoever keeps the records checks each against the sync's declared record again before the Brain keeps it.
+
+A page says one thing of each record. Of two records with one ID, the last is the one it says. A record it both answers and names in `deleted` is left out of both, as which one is so can't be told, and named as left out, which in changes means a new listing. A vendor's feed that may name one item twice in a page, changed and then gone, is folded by ID first, its last entry winning, as `changed` below does. Anything else that isn't what the sync declares, such as a missing checkpoint or more than 100 records, fails the page, and the next read goes on from the same checkpoint. A vendor's rate limit, its refusal of the connection's access, and its being unavailable fail a page as they fail an event's poll.
+
+```ts items-sync.ts
+import { sync, ToolError, v } from "@grasp-os/sdk/connector";
+import type { Api, Infer, SyncPage } from "@grasp-os/sdk/connector";
+
+const Item = v.object({ id: v.string(), title: v.string() });
+
+/** A page of a board's items, and the token of the next, if any. */
+const Items = v.object({ items: v.array(Item), next: v.string().nullable() });
+
+/**
+ * A page of a board's changes since a token: each item changed, as it is
+ * now, or null once it is gone; the token they go on from; and whether
+ * more are waiting.
+ */
+const Changes = v.object({
+  changes: v.array(v.object({ id: v.string(), item: Item.nullable() })),
+  token: v.string(),
+  more: v.boolean(),
+});
+
+/**
+ * Where a read goes on from: a listing's next page and the change token
+ * taken when it began, or the change token its changes go on from. Each
+ * is one mode's whole checkpoint; an empty or mixed one is neither.
+ */
+const Position = v.union(
+  v.object({ listing: v.object({ page: v.string(), token: v.string() }) }),
+  v.object({ changes: v.string() })
+);
+type Position = Infer<typeof Position>;
+
+/**
+ * The position `checkpoint` names. One it can't read, or doesn't recognise
+ * as one mode's whole checkpoint, starts over.
+ */
+const positionOf = (checkpoint: string): Position => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(checkpoint);
+  } catch {
+    parsed = undefined;
+  }
+  const checked = Position["~standard"].validate(parsed);
+  if (checked.issues !== undefined) {
+    throw new ToolError("Not a checkpoint of this sync", { code: "restart" });
+  }
+  return checked.value;
+};
+
+/** A page of a board's listing, from where `position` left off. */
+const listed = async (
+  api: Api,
+  board: string,
+  position: Position | null
+): Promise<SyncPage<typeof Item>> => {
+  // A checkpoint of changes, read as a listing's: the caller asked wrong.
+  if (position !== null && !("listing" in position)) {
+    throw new Error("Not a listing's checkpoint");
+  }
+  // Taken before the first page, so changes made while it goes on are read.
+  const token =
+    position?.listing.token ??
+    (
+      await api.get("/v1/boards/{board}/changes/latest", {
+        path: { board },
+        returns: v.object({ token: v.string() }),
+      })
+    ).token;
+  const { items, next } = await api.get("/v1/boards/{board}/items", {
+    path: { board },
+    query: { page: position?.listing.page },
+    returns: Items,
+  });
+  return {
+    records: items,
+    checkpoint: JSON.stringify(
+      next === null ? { changes: token } : { listing: { page: next, token } }
+    ),
+    hasMore: next !== null,
+  };
+};
+
+/** A page of a board's changes since `token`. */
+const changed = async (
+  api: Api,
+  board: string,
+  token: string
+): Promise<SyncPage<typeof Item>> => {
+  try {
+    const page = await api.get("/v1/boards/{board}/changes", {
+      path: { board },
+      query: { token },
+      returns: Changes,
+    });
+    // One item per ID, as it last stood: changed and then gone is gone.
+    const latest = new Map(page.changes.map(({ id, item }) => [id, item]));
+    return {
+      records: [...latest.values()].flatMap((item) =>
+        item === null ? [] : [item]
+      ),
+      deleted: [...latest].flatMap(([id, item]) => (item === null ? [id] : [])),
+      checkpoint: JSON.stringify({ changes: page.token }),
+      hasMore: page.more,
+    };
+  } catch (error) {
+    // The vendor answers `resyncRequired` for a token too old to read.
+    if (error instanceof ToolError && error.reason === "resyncRequired") {
+      throw new ToolError("The board's changes from there are gone", {
+        code: "restart",
+      });
+    }
+    throw error;
+  }
+};
+
+/**
+ * A board's items, read through `items.list`, held to its `board`, and
+ * through the board's change feed, which `items.list` doesn't read.
+ */
+export const items = sync({
+  description: "A board's items",
+  action: "items.list",
+  place: v.string().segment(),
+  routes: [
+    "GET /v1/boards/{board}/changes/latest",
+    "GET /v1/boards/{board}/changes",
+  ],
+  record: Item,
+  read: async ({ checkpoint, mode, args }, api) => {
+    const position = checkpoint === null ? null : positionOf(checkpoint);
+    if (mode === "listing") {
+      return await listed(api, args.place, position);
+    }
+    if (position === null || !("changes" in position)) {
+      throw new Error("Not a checkpoint of changes");
+    }
+    return await changed(api, args.place, position.changes);
+  },
+});
+```
+
+It goes into the connector's `events` under its name, beside its events: `events: { "item.added": added, items }`.

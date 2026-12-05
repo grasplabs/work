@@ -34,13 +34,14 @@ import { z } from "zod";
 
 import { sealedPages } from "./app-releases.ts";
 import { appFor, findVersion, getApp, listApps, usableApp } from "./apps.ts";
+import { readCall } from "./call-admission.ts";
 import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
 import { isStub } from "./page-callbacks.ts";
 import type { PageCallback } from "./page-callbacks.ts";
+import { buildOf, pageCall } from "./page-calls.ts";
 import {
   deliveryOf,
-  deliveryAt,
   delivering,
   readLease,
   leaseFor,
@@ -49,10 +50,15 @@ import {
 } from "./page-delivery.ts";
 import type { LeasedBuild, PageLease } from "./page-delivery.ts";
 import { frameAccess, stageSealedFrame } from "./page-frame.ts";
-import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
+import {
+  QuerySubscriptions,
+  hasRoleNow,
+  pageReads,
+} from "./query-subscriptions.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { auditStaffRoute } from "./staff-audit.ts";
 import { Subscription } from "./subscription.ts";
 import {
   confirmPageDecision,
@@ -134,10 +140,12 @@ export const admitted = async (
 };
 
 /**
- * Counts a call of a draft's preview as a request of the person's
- * (`admitted`), for an App whose role core has checked already.
+ * Counts one request of the person's of App `app`'s pages (`admitted`),
+ * for an App whose role core checks already, or checks beside it: a
+ * page's call (`PageFrameRpc.call`), a call of a draft's preview.
+ * `page.rate_limited` past what one person's pages of an App may ask.
  */
-export const admitPreviewCall = async (
+export const countedRequest = async (
   env: Env,
   by: Pick<Identity, "userId">,
   app: AppId
@@ -320,31 +328,6 @@ const followVersion = (
     release();
     await Promise.resolve();
   });
-};
-
-/**
- * Whether `by` has a role in `app` now, for a live query's gate before
- * each push (query-subscriptions.ts): false when refused, while a failure
- * nobody expected (the database away for a moment) is thrown, so the gate
- * refuses as one to try again, never as a lost role, which would sign
- * the page out of the App. `by` is the gate's own reading of the
- * session, and the gate keeps the answer for a second.
- */
-const hasRoleNow = async (
-  env: Env,
-  by: Identity,
-  app: AppId,
-  role: "user" | "builder"
-): Promise<boolean> => {
-  try {
-    await usableApp(env, by, app, role);
-    return true;
-  } catch (error) {
-    if (isExpectedError(error)) {
-      return false;
-    }
-    throw error;
-  }
 };
 
 /**
@@ -638,6 +621,45 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
     );
   }
 
+  /**
+   * One call of the App's functions (page-calls.ts): `request` as the
+   * page's client wrote it. The connection's session (read again once its
+   * reading is a few seconds old), what the call is admitted on
+   * (call-admission.ts) and its count against the person's requests of
+   * the App's pages (`countedRequest`) are read together, and nothing of
+   * the call runs until all three pass. A staff member's call is in the
+   * client's audit log by its App, as each is made (staff-audit.ts).
+   */
+  async call(request: string): Promise<unknown> {
+    this.#open();
+    const { env, app, lease, check, userId } = this.#connection;
+    const [by, rows] = await Promise.all([
+      this.#person(),
+      readCall(env, userId, app, buildOf(lease)),
+      countedRequest(env, { userId }, app),
+    ]);
+    await auditStaffRoute(env, by, "app.functions", { app });
+    // Counted and audited, as a request that can't be read always was.
+    if (
+      typeof request !== "string" ||
+      request.length > functionRequestMaxBytes
+    ) {
+      throw pageErrors.create("page.invalid");
+    }
+    return await pageCall(env, {
+      by,
+      rows,
+      lease,
+      request,
+      // Read anew, its membership with it, never the reading the call
+      // began on: what a keyed action's answer is checked against.
+      current: async () => {
+        check.forget?.();
+        return await check();
+      },
+    });
+  }
+
   async watchQuery(
     request: string,
     onSnapshot: (snapshot: QuerySnapshotPush) => void
@@ -715,20 +737,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     // A frame's live queries, pushed as the frame's person.
     this.#queries = new QuerySubscriptions(
       env,
-      pageReads(env, open("pages.frame"), async (by, app, lease) => {
-        // A draft's preview is its builder's alone, and reaches none of
-        // the App's data, so nothing else is read for it.
-        if (lease?.kind === "draft") {
-          return (await hasRoleNow(env, by, app, "builder")) ? "open" : "role";
-        }
-        if (!(await hasRoleNow(env, by, app, "user"))) {
-          return "role";
-        }
-        return await deliveryAt(env, by, app, lease?.build, {
-          operation: "watchQuery",
-          stage: "push",
-        });
-      })
+      pageReads(env, open("pages.frame"))
     );
   }
 

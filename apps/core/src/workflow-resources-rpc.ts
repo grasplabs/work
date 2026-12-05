@@ -7,6 +7,7 @@ import type {
   AppWorkflowBinding,
   CatalogContractEntry,
   ListedWorkflowBindingApproval,
+  ListedWorkflowResource,
   PendingWorkflowBindings,
   WorkflowActivity,
   WorkflowBindingApproval,
@@ -27,10 +28,10 @@ import type {
 import { listAppWorkflowBindings } from "./app-workflow-bindings.ts";
 import { askableFor } from "./channels/askable-workflows.ts";
 import { EventSourcesRpc } from "./event-sources-rpc.ts";
-import { makeInProject } from "./projects.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
+import { enabledTriggersOf } from "./trigger-resources.ts";
 import {
   listWorkflowBindings,
   pendingWorkflowBindings,
@@ -119,31 +120,23 @@ export class WorkflowResourcesRpc
     return this.#sources;
   }
 
-  async create(
-    name: string,
-    project?: string,
-    title?: string
-  ): Promise<WorkflowResource> {
+  async create(name: string, title?: string): Promise<WorkflowResource> {
     return await withPerson(
       this.#check,
       async (person) =>
-        await makeInProject(
-          this.#env,
-          person,
-          project,
-          "workflow",
-          async () =>
-            await createWorkflowResource(this.#env, person, name, title),
-          ({ id }) => id
-        )
+        await createWorkflowResource(this.#env, person, name, title)
     );
   }
 
-  async list(): Promise<WorkflowResource[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await listWorkflowResources(this.#env, person)
-    );
+  async list(): Promise<ListedWorkflowResource[]> {
+    return await withPerson(this.#check, async (person) => {
+      const workflows = await listWorkflowResources(this.#env, person);
+      const triggers = await enabledTriggersOf(this.#env, workflows);
+      return workflows.map((workflow) => ({
+        ...workflow,
+        triggers: triggers.get(workflow.id) ?? null,
+      }));
+    });
   }
 
   async get(id: string): Promise<WorkflowResource> {

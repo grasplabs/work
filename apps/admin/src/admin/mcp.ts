@@ -8,9 +8,22 @@
  *   (src/access.ts): the admin verifies the Access JWT itself, and
  *   without one, or with one Access never issued, for another application
  *   or naming no person (a service token), nothing here runs. An MCP
- *   client signs in through Access's Managed OAuth, which hands the
- *   admin the same Access JWT as a browser's sign-in: there is no other
- *   credential, no token the admin keeps, and no key to leak.
+ *   client signs in through Access's Managed OAuth to the MCP's own
+ *   Access application, on `/mcp` alone (`CF_ACCESS_MCP_AUD`), and
+ *   holds the opaque OAuth access token Access issues for it; on each
+ *   request Access turns that into the application's JWT, which is all
+ *   the admin sees. Managed OAuth is on for that application alone, and
+ *   stays off on the pages' one. There is no other credential, no token
+ *   the admin keeps, and no key to leak.
+ * - What that sign-in can do elsewhere. Nothing but read what the MCP
+ *   shows: the admin takes its JWT on `/mcp` alone, never on a page, a
+ *   server function or the live socket, and the deployer takes it for
+ *   the grid read alone, never another read or an act
+ *   (`@grasp-os/shared/deployer/access-token`, `staffOfToken`). So an
+ *   outside MCP host, its logs or a staff member's bot holding the
+ *   access token can ask what the MCP answers, and change nothing. Nor
+ *   does `/mcp` take a JWT of the pages' application (a browser's, or
+ *   one from `cloudflared access`), whose holder can act.
  * - A cross-site request riding a staff member's Access cookie. Only
  *   `POST /mcp` with a JSON body and no `Origin` is let past the admin's
  *   CSRF rule (`isMcpRequest`, src/access.ts): a browser sends `Origin`
@@ -58,6 +71,7 @@ import {
 } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
+import type { Staff } from "@grasp-os/shared/deployer/access-token";
 import { log } from "@grasp-os/shared/log";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -68,7 +82,6 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import type { Staff } from "../access-token.ts";
 import { adminCaller } from "../clients/admin-call.ts";
 import { clientAdmins } from "../clients/admin.ts";
 import type { AdminReadOptions } from "../clients/admin.ts";
@@ -239,7 +252,7 @@ const serverFor = (
     }
     // Recorded before anything is read, so a call that fails is still an
     // audited attempt.
-    await audit(adminDatabase(env.DB), staff, {
+    await audit(adminDatabase(env.ADMIN_DB), staff, {
       action: "admin.mcp.call",
       target: name,
       detail: auditedArguments(input),
@@ -267,7 +280,6 @@ const plain = (
     status,
     headers: {
       "content-type": "text/plain; charset=utf-8",
-      "cache-control": "no-store",
       ...headers,
     },
   });
@@ -324,7 +336,7 @@ export const adminMcp = async (
         id: null,
         error: { code: -32_600, message: "Send one message a request." },
       },
-      { status: 400, headers: { "cache-control": "no-store" } }
+      { status: 400 }
     );
   }
   if (callsTool(read.body)) {

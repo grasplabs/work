@@ -2,12 +2,6 @@ import type { FunctionReference, ReferenceKind } from "@grasp-os/runtime/app";
 import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
 import type { ClientTransport } from "@grasp-os/runtime/host";
 import type { GraspError } from "@grasp-os/runtime/page";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -24,13 +18,12 @@ import type { Idp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import type { apiOf } from "./notes-client-app.ts";
 import { notesFiles as files } from "./notes-client-app.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { routed, signedInApi } from "./sign-in.ts";
+import { openRpc, signedInApi } from "./sign-in.ts";
 
 // What the session client's tests share (page-client*.test.ts): a Notes
-// App's page opened, the page's transport to core's real
-// function route and connection, and how a test reads what a live query
-// shows or what a raw subscription was pushed.
+// App's page opened, the page's transport to core over its real
+// connection, and how a test reads what a live query shows or what a raw
+// subscription was pushed.
 
 /**
  * The IdP the running file signs its people in through. A worker
@@ -88,67 +81,65 @@ export type Pages = Opened["pages"];
 
 /**
  * What the page does with a call the frame sends (apps/web's
- * page-host.ts): posts it to core's function route under the page's
- * lease, naming the person it was opened for, answers core's answer, and
- * rejects a refusal with its code; and
- * follows a query over its connection to core (`watchQuery`), the
- * callback's disposal telling the client core let go of it.
+ * page-host.ts): sends it over the frame's way to its App on the page's
+ * connection, opened with the page's lease, answers core's answer, and
+ * rejects a refusal with its code; and follows a query over that
+ * connection (`watchQuery`), the callback's disposal telling the client
+ * core let go of it. A call whose connection broke under it rejects with
+ * no code, as an answer lost; given `connectAgain`, the next call goes
+ * over the connection it makes, as the page connects again with the
+ * browser's cookie (apps/web core-connection.ts).
  */
 export const pageTransport = (
-  {
-    app,
-    lease,
-    cookie,
-    userId,
-  }: Pick<Opened, "app" | "lease" | "cookie" | "userId">,
-  pages: Pages
-): ClientTransport => ({
-  watch: async (request, onSnapshot, onLost) => {
-    const callback = Object.assign(
-      (push: unknown): void => {
-        onSnapshot(push);
-      },
-      { [Symbol.dispose]: onLost }
-    );
-    const subscription = await pages
-      .frame(app, lease)
-      .watchQuery(request, callback);
-    return {
-      release: () => {
-        // oxlint-disable-next-line promise/prefer-await-to-then -- not awaited here
-        void subscription.release().catch(() => {
-          // Gone with the connection.
-        });
-      },
-    };
-  },
-  call: async (request) => {
-    const response = await routed(`${appFunctionPath}/${app}`, {
-      method: "POST",
-      headers: {
-        origin: clientOrigin,
-        "content-type": "application/json",
-        cookie,
-        [pageLeaseHeader]: lease,
-        [pagePersonHeader]: userId,
-      },
-      body: request,
-    });
-    const answer: unknown = await response.json();
-    if (response.ok) {
-      return answer;
-    }
-    const payload = errorPayloadSchema.parse(answer);
-    // As the page does: of a refusal's details, how long to wait.
-    const retryAfterMs = payload.details?.retryAfterMs;
-    throw Object.assign(new Error(payload.message), {
-      code: payload.code,
-      ...(typeof retryAfterMs === "number"
-        ? { details: { retryAfterMs } }
-        : {}),
-    });
-  },
-});
+  { app, lease }: Pick<Opened, "app" | "lease">,
+  pages: Pages,
+  connectAgain?: () => Promise<{ readonly pages: Pages }>
+): ClientTransport => {
+  let connection = pages;
+  let broken = false;
+  // The frame's one way to its App on the connection, as the page holds it.
+  let frame: ReturnType<Pages["frame"]> | undefined;
+  return {
+    watch: async (request, onSnapshot, onLost) => {
+      const callback = Object.assign(
+        (push: unknown): void => {
+          onSnapshot(push);
+        },
+        { [Symbol.dispose]: onLost }
+      );
+      const subscription = await pages
+        .frame(app, lease)
+        .watchQuery(request, callback);
+      return {
+        release: () => {
+          // oxlint-disable-next-line promise/prefer-await-to-then -- not awaited here
+          void subscription.release().catch(() => {
+            // Gone with the connection.
+          });
+        },
+      };
+    },
+    call: async (request) => {
+      if (broken && connectAgain !== undefined) {
+        broken = false;
+        ({ pages: connection } = await connectAgain());
+        frame = undefined;
+      }
+      frame ??= connection.frame(app, lease);
+      try {
+        return await frame.call(request);
+      } catch (error) {
+        // Cap'n Web fails a call whose connection broke with no code.
+        const code: unknown =
+          typeof error === "object" && error !== null
+            ? Reflect.get(error, "code")
+            : undefined;
+        broken ||= typeof code !== "string";
+        throw error;
+      }
+    },
+  };
+};
 
 /** The network between page and core, which can drop answers on the way back. */
 const network = (transport: ClientTransport) => {
@@ -197,7 +188,12 @@ export const clientFor = (
         userId: opened.admin.userId,
       }
     : opened;
-  const net = network(pageTransport(seat, pages));
+  const net = network(
+    pageTransport(seat, pages, async () => {
+      const { core } = await openRpc(seat.cookie);
+      return { pages: core.authenticate().pages };
+    })
+  );
   return { client: new GraspClient(net.transport), net };
 };
 
@@ -212,7 +208,8 @@ export const titles = async (
 
 /**
  * What a component reading a query sees, as `useQuery` subscribes:
- * the shared entry's snapshot, as it is now.
+ * the shared entry's view (core's result, with any optimistic update on
+ * top), as it is now, and every view it was told of (`seen`).
  */
 export const reading = (
   client: GraspClient,
@@ -223,15 +220,22 @@ export const reading = (
   const entry = internals.entry(reference, args);
   // Every failure it showed, however briefly.
   const failures: GraspError[] = [];
+  const seen: unknown[] = [];
   const stop = internals.subscribe(entry, () => {
     // `useSyncExternalStore` reads the snapshot again; the test reads it
     // when it looks.
-    const { error } = entry.snapshot;
+    const { error } = entry.view;
     if (error !== undefined) {
       failures.push(error);
     }
+    seen.push(entry.view.value);
   });
-  return { stop, now: () => entry.snapshot, failures: () => failures };
+  return {
+    stop,
+    now: () => entry.view,
+    failures: () => failures,
+    seen: () => seen,
+  };
 };
 
 /**

@@ -4,18 +4,20 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { appKey, askedApps } from "../src/admin/integrations-asked.ts";
 import { adminMcp, servedTools } from "../src/admin/mcp.ts";
 import { organizationsOf } from "../src/admin/views.ts";
 import { fetchClientAdmins } from "../src/clients/org-functions.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { auditEvents, clients } from "../src/db/schema.ts";
-import { accessJwt, mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
+import { auditEvents } from "../src/db/schema.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot } from "./snapshots.ts";
 import { longStream } from "./streamed-body.ts";
 
 // The admin's MCP (GRA-656), from its threat model: only a staff member
@@ -25,11 +27,22 @@ import { longStream } from "./streamed-body.ts";
 // tool only reads, and its numbers are the pages'.
 
 const token = "test-deployer-token-admin-mcp-4e19a7";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
+/**
+ * A JWT as Access issues it to `email` for the MCP's own application,
+ * which an outside MCP client signs in to, changed as `signing` says.
+ */
+const mcpJwt = async (
+  email: string,
+  signing: Parameters<typeof accessJwt>[1] = {}
+): Promise<string> =>
+  await accessJwt(email, { ...signing, application: "mcp" });
+
 const db = adminDatabase(env.DB);
+const adminDb = adminOwnDatabase(env.ADMIN_DB);
 const origin = "https://ops.grasp.test";
 const staff = { email: "ops@grasp.test" };
 
@@ -116,7 +129,7 @@ const listedSchema = z.object({
 /** What a staff member's MCP client gets for `body`: the JSON-RPC result. */
 const asStaff = async (body: unknown, email = staff.email) => {
   const response = await post(body, {
-    "cf-access-jwt-assertion": await accessJwt(email),
+    "cf-access-jwt-assertion": await mcpJwt(email),
   });
   const answer = answerSchema.parse(await response.json());
   return { status: response.status, answer };
@@ -127,7 +140,7 @@ const byText = (a: string, b: string) => a.localeCompare(b);
 
 /** The audit log's `admin.mcp.call` events. */
 const mcpCalls = async () => {
-  const rows = await db
+  const rows = await adminDb
     .select({
       actor: auditEvents.actor,
       target: auditEvents.target,
@@ -163,7 +176,7 @@ describe("the admin's MCP", () => {
       .update(clients)
       .set({ status: "offboarded" })
       .where(ne(clients.status, "offboarded"));
-    await db
+    await adminDb
       .delete(auditEvents)
       .where(and(eq(auditEvents.action, "admin.mcp.call")));
   });
@@ -180,7 +193,7 @@ describe("the admin's MCP", () => {
       return response.status;
     };
     const jwt = async (claims: Parameters<typeof accessJwt>[1]) =>
-      await accessJwt(staff.email, claims);
+      await mcpJwt(staff.email, claims);
 
     expect({
       none: await statusOf({}),
@@ -188,6 +201,10 @@ describe("the admin's MCP", () => {
         "cf-access-jwt-assertion": await jwt({
           claims: { aud: ["another-app"] },
         }),
+      }),
+      // A browser's sign-in to the admin's pages isn't the MCP's.
+      pagesApplication: await statusOf({
+        "cf-access-jwt-assertion": await accessJwt(staff.email),
       }),
       otherTeam: await statusOf({
         "cf-access-jwt-assertion": await jwt({
@@ -206,7 +223,7 @@ describe("the admin's MCP", () => {
       }),
       // A browser sends Origin on every POST; a page elsewhere can't call.
       crossSite: await statusOf({
-        "cf-access-jwt-assertion": await accessJwt(staff.email),
+        "cf-access-jwt-assertion": await mcpJwt(staff.email),
         origin: "https://attacker.example",
       }),
       readers: acme.core.adminReaders,
@@ -214,6 +231,7 @@ describe("the admin's MCP", () => {
     }).toStrictEqual({
       none: 403,
       otherApplication: 403,
+      pagesApplication: 403,
       otherTeam: 403,
       expired: 403,
       forged: 403,
@@ -406,7 +424,7 @@ describe("the admin's MCP", () => {
         body: JSON.stringify(rpc("tools/list")),
       });
 
-    const jwt = await accessJwt(staff.email);
+    const jwt = await mcpJwt(staff.email);
     const first = await adminMcp(call(), staff, jwt, limited);
     const second = await adminMcp(call(), staff, jwt, limited);
     const listed = await adminMcp(listing(), staff, jwt, limited);
@@ -438,7 +456,7 @@ describe("the admin's MCP", () => {
       id,
     }));
     const response = await post(batch, {
-      "cf-access-jwt-assertion": await accessJwt(staff.email),
+      "cf-access-jwt-assertion": await mcpJwt(staff.email),
     });
     expect({
       status: response.status,
@@ -458,7 +476,7 @@ describe("the admin's MCP", () => {
       headers: {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
-        "cf-access-jwt-assertion": await accessJwt(staff.email),
+        "cf-access-jwt-assertion": await mcpJwt(staff.email),
       },
       body,
     });
@@ -589,7 +607,7 @@ describe("the admin's MCP", () => {
   });
 
   it("serves no standing stream or session: only POST", async () => {
-    const jwt = await accessJwt(staff.email);
+    const jwt = await mcpJwt(staff.email);
     const statuses = await Promise.all(
       ["GET", "DELETE"].map(async (method) => {
         const response = await exports.default.fetch(`${origin}/mcp`, {

@@ -141,10 +141,9 @@ const requestItems = async (
   if (!admin) {
     return { items: [] };
   }
-  const [requests, listed] = await Promise.all([
-    permissions.list(undefined, "requested"),
-    apps.list(),
-  ]);
+  const requests = await permissions.list(undefined, "requested");
+  // What a grant would approve, read only when a request waits.
+  const listed = requests.length === 0 ? [] : await apps.list();
   const current = new Map(listed.map((app) => [app.id, app.currentVersion]));
   return {
     items: requests.map((request) => ({
@@ -177,11 +176,9 @@ const notificationItems = async (
   /** The account `connection` is of, while the person may see it. */
   const accountOf = (connection: string): StoppedEventsItem["account"] => {
     const listed = connectionsById.get(connection);
-    // An HTTP connection, or one to a connector made from a URL, listens
-    // for no events: never one of these.
-    return listed === undefined ||
-      listed.source === "http" ||
-      listed.source === "connector"
+    // A connection to a connector made from a URL listens for no events:
+    // never one of these.
+    return listed === undefined || listed.source === "connector"
       ? null
       : {
           name: listed.accountName,
@@ -275,25 +272,21 @@ const connectionItems = async (
   { connections }: WaitingSources,
   { person, forMe }: Reader
 ): Promise<PartRead> => {
-  const [listed, catalog] = await Promise.all([
-    connections.list(),
-    connections.catalog(),
-  ]);
+  const listed = await connections.list();
+  // What a connection's entry is called and whether it is offered, read
+  // only when one waits to be signed in to again.
+  const catalog = listed.some(({ status }) => status === "needs_reauth")
+    ? await connections.catalog()
+    : { entries: [] };
   const entries = new Map(
     catalog.entries.map((entry) => [`${entry.source}:${entry.id}`, entry])
   );
   return {
     items: listed.flatMap((connection): WaitingItem[] => {
       const entry = entries.get(`${connection.source}:${connection.provider}`);
-      const { source } = connection;
-      // An HTTP connection is never signed in again: its admin approves
-      // another (`canSignInAgain` says so too).
-      if (source === "http") {
-        return [];
-      }
       const waits =
         connection.status === "needs_reauth" &&
-        canSignInAgain(connection, entry?.offered ?? false, person);
+        canSignInAgain(connection, entry, person);
       return waits
         ? [
             {
@@ -307,7 +300,7 @@ const connectionItems = async (
               verdicts: [],
               connection,
               integration: {
-                source,
+                source: connection.source,
                 id: connection.provider,
                 // The catalog alone has its name: its ID stands in.
                 name: entry?.name ?? connection.provider,

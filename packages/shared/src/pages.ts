@@ -265,14 +265,36 @@ const startMsMax = 10 * 60 * 1000;
 const startMs = z.int().min(0).max(startMsMax).optional();
 
 /**
+ * Why a preview's frame started: the preview opened (`opened`); the frame
+ * it had couldn't take a build in place, as it was of another version of
+ * the App (`version`), on a kit file its import map doesn't name (`kit`),
+ * past what one frame takes (`full`), or the frame answered that it
+ * can't go on (`frame`); the person started it again (`retried`) or
+ * reset its test data (`reset`); or the start before failed and a newer
+ * write came (`failed`).
+ */
+export const previewStartReasons = [
+  "opened",
+  "version",
+  "kit",
+  "full",
+  "frame",
+  "retried",
+  "reset",
+  "failed",
+] as const;
+export type PreviewStartReason = (typeof previewStartReasons)[number];
+
+/**
  * How a preview's frame started, as the page measured it, for core's log
- * line (`apps.preview.started`): how long it took to be opened, to say it
- * listens, and to have rendered, from the start; how many modules it
- * loads; whether its open waited for a build, as none was kept (`cold`); and how
- * it ended, `running` or why it failed. Numbers and a word, nothing of
- * the person's or the App's.
+ * line (`apps.preview.started`): why it started (`why`); how long it took
+ * to be opened, to say it listens, and to have rendered, from the start;
+ * how many modules it loads; whether its open waited for a build, as none
+ * was kept (`cold`); and how it ended, `running` or why it failed. Numbers
+ * and words, nothing of the person's or the App's.
  */
 export const previewStartSchema = z.strictObject({
+  why: z.enum(previewStartReasons),
   outcome: z.string().regex(/^[a-z-]{1,32}$/u),
   openMs: startMs,
   readyMs: startMs,
@@ -400,7 +422,19 @@ export const liveReadLimitsOf = (
  */
 export interface QuerySnapshotPush {
   revision: number;
-  result: unknown;
+  /**
+   * Left out when the read found what the page has already, after the
+   * person's own write: the push only says it was read again, at
+   * `generations`.
+   */
+  result?: unknown;
+  /**
+   * A result's: the generation of each table its read saw. A mutation's
+   * answer names the generations its commit moved tables to; a push read
+   * at or past them includes it (the page's optimistic updates,
+   * client-optimistic.ts).
+   */
+  generations?: Record<string, number>;
 }
 
 /**
@@ -448,6 +482,14 @@ export interface SubscriptionApi {
 export interface PageFrameApi {
   /** Whether the frame's build gets the App's data now. */
   delivery: () => Promise<PageDelivery>;
+  /**
+   * Calls one of the App's public functions (spec 32.6): `request` is the
+   * call as the page's client writes it (its reference, input and
+   * idempotency key, as JSON text), run on what the frame's lease names
+   * as the person. Answers core's `{ result }` whatever the function
+   * answered; rejects with core's refusal of the call itself.
+   */
+  call: (request: string) => Promise<unknown>;
   /**
    * What the trusted host decision UI shows the person before they
    * confirm the page's answer to the decision `decision` of one of the

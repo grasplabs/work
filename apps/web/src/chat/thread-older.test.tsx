@@ -74,6 +74,7 @@ const Thread = () => {
   );
   return (
     <ChatThread
+      held={new Set()}
       chatId="chat"
       loaded
       messages={messages}
@@ -81,7 +82,6 @@ const Thread = () => {
       onRetry={() => {
         // Not asked again here.
       }}
-      output={null}
       partial={null}
       running={false}
       sourceNames={new Map()}

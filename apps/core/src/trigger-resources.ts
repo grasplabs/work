@@ -1,15 +1,18 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import type { ConnectionEvent } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { EventSourceTrigger } from "@grasp-os/shared/event-sources";
-import { triggerIdSchema } from "@grasp-os/shared/ids";
+import { connectionIdSchema, triggerIdSchema } from "@grasp-os/shared/ids";
 import type { TriggerId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionStatusSchema } from "@grasp-os/shared/permissions";
 import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import {
   connectorTriggerConfigSchema,
   emailTriggerConfigSchema,
@@ -18,16 +21,13 @@ import {
   workflowTriggerCreateSchema,
 } from "@grasp-os/shared/workflow-triggers";
 import type {
+  ListedTrigger,
   TriggerKind,
   TriggerSource,
   TriggerSummary,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
-import {
-  maxFailedStarts,
-  nextScheduledRun,
-  workflowErrors,
-} from "@grasp-os/shared/workflows";
+import { maxFailedStarts, nextScheduledRun } from "@grasp-os/shared/workflows";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -49,16 +49,12 @@ import {
   triggerSchedules,
   workflowResources,
 } from "./db/core/schema.ts";
-import { inList, isUniqueViolation, notNullFailed } from "./db/d1.ts";
+import { inList, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
 import { revokedWith, triggerRequests } from "./permissions.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { acceptedInput, pinned } from "./workflow-starts.ts";
-import {
-  addressTaken,
-  randomEmailAddress,
-  requireFreeAddresses,
-} from "./workflows/email-addresses.ts";
+import { randomEmailAddress } from "./workflows/email-addresses.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 
 // Independent triggers (platform specification 15, 24): each a resource of
@@ -111,7 +107,16 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   triggers.ts says.
 // - A connector trigger hearing a connection its creator may not use: the
 //   connection must exist and not be disconnected as it is created, and a
-//   personal one must be its creator's own, whom its runs act for.
+//   personal one must be its creator's own, whom its runs act for. Listing
+//   a connection's events for a new trigger checks the same, in the same
+//   order (`listConnectionEvents`), and refuses a connection one may not
+//   use as one that doesn't exist, so it reveals none.
+// - A trigger that no longer hears its event, still shown as granted: a
+//   release of its connector changed the event's read action or whether
+//   it takes a part of the connection, or dropped the event. Listing
+//   triggers compares what each keeps with what its connection reports
+//   now (`eventChanged`), never stored; a connection connect didn't
+//   answer for is never said to have changed.
 // - A connector trigger hearing more than its event, or an event its
 //   connection doesn't report. Its event must be one the connection
 //   reports as connect says (`ConnectApi.connectionEvents`), naming a
@@ -124,18 +129,15 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   the event, RFC 6901) with literal defaults, never an expression.
 //   Its events start runs as workflows/connector-triggers.ts says.
 // - An email trigger taking mail meant for another, or mailed by anyone
-//   who learned its ID: its address is the name its builder chose, as an
-//   App's is, or else `trigger-` and 128 random bits of its own
-//   (`randomEmailAddress`), never derived from its ID (which builders,
-//   admins, staff and the audit log see), shown only to whoever may see
-//   the trigger; a random one is never audited or logged. Either way it
-//   is one workflow's: Apps and triggers take addresses from one
-//   namespace, first come, checked in the statement that takes one
-//   (workflows/email-addresses.ts).
-//   A chosen name can be guessed, as an App's can: anyone may mail it,
-//   and its mail is held to the same ingress as any other. It is never
-//   changed: deleting the trigger gives it up, and making another is how
-//   it changes. Its input is a fixed mapping as a connector trigger's is.
+//   who learned its ID or guessed its name: its address is always `t-`
+//   and 128 random bits of its own (`randomEmailAddress`), never derived
+//   from its ID (which builders, admins, staff and the audit log see) or
+//   from the name its builder gave it, which is only its label; shown
+//   only to whoever may see the trigger, never audited or logged. It is
+//   one trigger's (its unique index), and never changed while the trigger
+//   lives, so forwarding rules to it keep working: deleting the trigger
+//   gives it up, and making another is how it changes. Its input is a
+//   fixed mapping as a connector trigger's is.
 //   Its mail starts runs as workflows/inbound-email.ts says.
 // - A webhook trigger started by an outside system nobody approved: it
 //   starts on the events of one event source (event-sources.ts), which
@@ -157,6 +159,8 @@ interface KindFields {
   connectionResource: string | null;
   inputMapping: string | null;
   eventSourceId: string | null;
+  /** An email trigger's name, its label. */
+  label: string | null;
 }
 
 const noKindFields: KindFields = {
@@ -170,6 +174,7 @@ const noKindFields: KindFields = {
   connectionResource: null,
   inputMapping: null,
   eventSourceId: null,
+  label: null,
 };
 
 const invalid = (issue: string) =>
@@ -218,12 +223,48 @@ const scheduleInputFor = async (
 };
 
 /**
+ * Checks that `principal` may have a connector trigger hear connection
+ * `connectionId`: it exists in connect, isn't disconnected, and, if
+ * personal, is their own, whom the trigger's runs act for. One that
+ * doesn't exist is refused as one they may not use, so the refusal says
+ * nothing of connections they can't see. Creating a connector trigger
+ * and listing a connection's events for one (`listConnectionEvents`)
+ * both check it here, so the list never offers what creation refuses.
+ */
+const requireUsableConnection = async (
+  env: Env,
+  connectionId: string,
+  principal: string
+): Promise<void> => {
+  const [owner] = await env.CONNECT.connectionOwners([connectionId]);
+  if (
+    owner === undefined ||
+    owner.status === "disconnected" ||
+    (owner.ownerUserId !== null && owner.ownerUserId !== principal)
+  ) {
+    throw invalid(
+      "config.connection: Not a connection you may use: it must be connected, and a personal one your own."
+    );
+  }
+};
+
+/**
+ * Whether a trigger naming `part` of its connection (null: the whole of
+ * it) fits an event taking one as `resource` says, as connect listens
+ * (`mayListen` in connect's events.ts): a part exactly where the event
+ * takes one.
+ */
+const fitsPart = (
+  resource: ConnectionEvent["resource"],
+  part: string | null
+): boolean => (part === null ? resource !== "required" : resource !== "none");
+
+/**
  * A connector trigger's fields, from `config`, checked: its connection
- * must exist in connect and not be disconnected, and, if personal, be
- * `principal`'s own, whom its runs act for; its event must be one the
- * connection reports, naming a part of the connection exactly where the
- * event takes one. It keeps the event's read action and description as
- * the connection reports them.
+ * must be one `principal` may use (`requireUsableConnection`); its event
+ * must be one the connection reports, naming a part of the connection
+ * exactly where the event takes one. It keeps the event's read action and
+ * description as the connection reports them.
  */
 const connectorFieldsOf = async (
   env: Env,
@@ -235,29 +276,17 @@ const connectorFieldsOf = async (
     connectorTriggerConfigSchema,
     config
   );
-  const [owner] = await env.CONNECT.connectionOwners([connection.connectionId]);
-  if (
-    owner === undefined ||
-    owner.status === "disconnected" ||
-    (owner.ownerUserId !== null && owner.ownerUserId !== principal)
-  ) {
-    throw invalid(
-      "config.connection: Not a connection you may use: it must be connected, and a personal one your own."
-    );
-  }
+  await requireUsableConnection(env, connection.connectionId, principal);
   const reported = await env.CONNECT.connectionEvents(connection.connectionId);
   const heard = reported.find(({ type }) => type === event);
   if (heard === undefined) {
     throw invalid("config.event: Not an event this connection reports.");
   }
-  if (heard.resource === "none" && connection.resource !== undefined) {
+  if (!fitsPart(heard.resource, connection.resource ?? null)) {
     throw invalid(
-      "config.connection.resource: This event is of the whole connection: name no part of it."
-    );
-  }
-  if (heard.resource === "required" && connection.resource === undefined) {
-    throw invalid(
-      "config.connection.resource: This event needs a part of the connection, such as a mailbox or a drive."
+      heard.resource === "none"
+        ? "config.connection.resource: This event is of the whole connection: name no part of it."
+        : "config.connection.resource: This event needs a part of the connection, such as a mailbox or a drive."
     );
   }
   return {
@@ -314,12 +343,16 @@ const kindFieldsOf = async (
     return await connectorFieldsOf(env, config, principal);
   }
   if (kind === "email") {
-    const { input } = workflowResourceErrors.parse(
+    const { input, name } = workflowResourceErrors.parse(
       "workflow.resource_invalid",
       emailTriggerConfigSchema,
       config
     );
-    return { ...noKindFields, inputMapping: canonicalJson(input) };
+    return {
+      ...noKindFields,
+      inputMapping: canonicalJson(input),
+      label: name ?? null,
+    };
   }
   if (kind === "webhook") {
     return await webhookFieldsOf(env, config);
@@ -347,18 +380,6 @@ const kindFieldsOf = async (
   };
 };
 
-/**
- * The name an email trigger's builder chose for its address in `config`
- * (checked by `kindFieldsOf` already), if they chose one.
- */
-const chosenAddressOf = (
-  kind: TriggerKind,
-  config: unknown
-): string | undefined =>
-  kind === "email"
-    ? emailTriggerConfigSchema.safeParse(config).data?.address
-    : undefined;
-
 /** A trigger, as its registry answers it. */
 export interface TriggerResource {
   id: TriggerId;
@@ -385,30 +406,37 @@ const entry = (
 });
 
 /**
- * Why creating a trigger (at the address `chosen`, if one was) failed with
- * `error`, as its creator is told: its address taken, over the cap, its
- * workflow gone, or `error` itself.
+ * Why creating a trigger failed with `error`, as its creator is told: over
+ * the cap, its workflow gone, or `error` itself.
  */
-const creationRefusal = async (
-  env: Env,
-  error: unknown,
-  chosen: string | undefined
-): Promise<unknown> => {
-  // A new row's only unique column that can collide is its address.
-  if (chosen !== undefined && isUniqueViolation(error)) {
-    return workflowErrors.create("workflow.email_taken", { address: chosen });
-  }
+const creationRefusal = (error: unknown): unknown => {
   if (notNullFailed(error, "trigger_resources.id")) {
-    if (chosen !== undefined) {
-      // Taken meanwhile answers as taken; over the cap otherwise.
-      await requireFreeAddresses(env, [chosen]);
-    }
     return workflowResourceErrors.create("workflow.trigger_limit");
   }
   if (notNullFailed(error, "trigger_resources.workflow_resource_id")) {
     return workflowResourceErrors.create("workflow.resource_unavailable");
   }
   return error;
+};
+
+/**
+ * Workflow `workflowId`, with the version a trigger would start, if `by`
+ * builds it: creating a trigger and listing a connection's events for one
+ * both check it here, after `requireBuilder`, so neither offers what
+ * the other refuses. One never published has no
+ * version to start (`workflow.version_not_found`).
+ */
+const requireTriggerWorkflow = async (
+  env: Env,
+  by: Acting,
+  workflowId: unknown
+) => {
+  const workflow = await requireWorkflowRole(env, by, workflowId, "builder");
+  const version = workflow.currentVersion;
+  if (version === null) {
+    throw workflowResourceErrors.create("workflow.version_not_found");
+  }
+  return { workflow, version };
 };
 
 /**
@@ -436,11 +464,11 @@ export const createTriggerResource = async (
     workflowTriggerCreateSchema,
     input
   );
-  const workflow = await requireWorkflowRole(env, by, workflowId, "builder");
-  const version = workflow.currentVersion;
-  if (version === null) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
-  }
+  const { workflow, version } = await requireTriggerWorkflow(
+    env,
+    by,
+    workflowId
+  );
   const fields = await kindFieldsOf(
     env,
     kind,
@@ -449,10 +477,6 @@ export const createTriggerResource = async (
     version,
     by.userId
   );
-  const chosen = chosenAddressOf(kind, config);
-  if (chosen !== undefined) {
-    await requireFreeAddresses(env, [chosen]);
-  }
   const id = triggerIdSchema.parse(crypto.randomUUID());
   const configHash = await sha256Hex(canonicalJson(config));
   const cap = quotaLimits(env).triggerResourcesPerPerson;
@@ -476,18 +500,16 @@ export const createTriggerResource = async (
   );
   const batch = auditedBatch(env, db, [
     db.insert(triggerResources).values({
-      // Only while `by` is under the cap, counted in this statement, and
-      // a chosen address is still free, an App's or a trigger's
-      // (email-addresses.ts): otherwise NULL, which fails the batch. The
-      // address's unique index is a backstop.
+      // Only while `by` is under the cap, counted in this statement:
+      // otherwise NULL, which fails the batch.
       id: sql`(SELECT ${id} WHERE (SELECT COUNT(*) FROM trigger_resources
-        WHERE owner_id = ${by.userId} AND deleted_at IS NULL) < ${cap}
-        ${chosen === undefined ? sql`` : sql`AND NOT ${addressTaken([chosen])}`})`,
+        WHERE owner_id = ${by.userId} AND deleted_at IS NULL) < ${cap})`,
       ownerId: by.userId,
       kind,
       enabled: true,
       createdAt: now,
-      emailAddress: kind === "email" ? (chosen ?? randomEmailAddress()) : null,
+      // Always one of its own, never its name (email-addresses.ts).
+      emailAddress: kind === "email" ? randomEmailAddress() : null,
       // Only while the workflow is live: otherwise NULL, which fails the
       // batch, so a deletion and a new trigger never both land.
       workflowResourceId: sql`(SELECT id FROM workflow_resources
@@ -517,9 +539,8 @@ export const createTriggerResource = async (
         kind,
         workflowId: workflow.id,
         configHash,
-        // A name chosen is no secret, as an App's address isn't; a random
-        // address is never audited.
-        ...(chosen === undefined ? {} : { address: chosen }),
+        // Its name is no secret; its address is never audited.
+        ...(fields.label === null ? {} : { name: fields.label }),
       })
     ),
     // Asked for as it lands, so the trigger never waits on a request
@@ -530,7 +551,7 @@ export const createTriggerResource = async (
   try {
     await batch;
   } catch (error) {
-    throw await creationRefusal(env, error, chosen);
+    throw creationRefusal(error);
   }
   return {
     id,
@@ -540,6 +561,31 @@ export const createTriggerResource = async (
     principal: by.userId,
     enabled: true,
   };
+};
+
+/**
+ * The events connection `connectionId` reports, for `by` to create a
+ * connector trigger of workflow `workflowId` on: checked as creating one
+ * is, in the same order and by the same code (`requireTriggerWorkflow`,
+ * `requireUsableConnection`),
+ * so it lists exactly what `by` could create a trigger for, and refuses
+ * a connection they may not use as one that doesn't exist.
+ */
+export const listConnectionEvents = async (
+  env: Env,
+  by: Acting,
+  workflowId: unknown,
+  connectionId: unknown
+): Promise<ConnectionEvent[]> => {
+  requireBuilder(by);
+  await requireTriggerWorkflow(env, by, workflowId);
+  const connection = workflowResourceErrors.parse(
+    "workflow.resource_invalid",
+    connectionIdSchema,
+    connectionId
+  );
+  await requireUsableConnection(env, connection, by.userId);
+  return await env.CONNECT.connectionEvents(connection);
 };
 
 /**
@@ -836,6 +882,7 @@ interface TriggerRow {
   connectionResource: string | null;
   inputMapping: string | null;
   eventSourceId: string | null;
+  label: string | null;
   sourceName: string | null;
   sourceDeletedAt: Date | null;
   nextAt: Date | null;
@@ -899,7 +946,10 @@ const configOf = (row: TriggerRow): Json | null => {
   if (row.kind === "email") {
     return row.inputMapping === null
       ? null
-      : { input: keptJson(row.inputMapping) };
+      : {
+          input: keptJson(row.inputMapping),
+          ...(row.label === null ? {} : { name: row.label }),
+        };
   }
   if (row.kind === "schedule") {
     return scheduleConfigOf(row);
@@ -912,17 +962,11 @@ const configOf = (row: TriggerRow): Json | null => {
     : { source: row.eventSourceId, type: row.eventType };
 };
 
-const viewOf = (row: TriggerRow): WorkflowTrigger => ({
-  id: row.id,
+/** What a workflow's listing carries of a trigger (`ListedTrigger`). */
+const listedOf = (row: TriggerRow): ListedTrigger => ({
   kind: row.kind,
-  owner: row.owner,
-  workflowId: row.workflowId,
-  principal: row.principal,
-  enabled: row.enabled,
-  createdAt: row.createdAt.toISOString(),
   config: configOf(row),
   nextAt: row.kind === "schedule" ? (row.nextAt?.toISOString() ?? null) : null,
-  address: row.emailAddress,
   source: sourceOf(row),
   // Stopped by its own failing starts (workflows/schedule-triggers.ts):
   // no next time, after `maxFailedStarts` in a row.
@@ -932,8 +976,20 @@ const viewOf = (row: TriggerRow): WorkflowTrigger => ({
     (row.failedStarts ?? 0) >= maxFailedStarts,
   start: permissionStatusSchema.nullable().parse(row.start),
   events: permissionStatusSchema.nullable().parse(row.events),
+});
+
+const viewOf = (row: TriggerRow, eventChanged: boolean): WorkflowTrigger => ({
+  ...listedOf(row),
+  id: row.id,
+  owner: row.owner,
+  workflowId: row.workflowId,
+  principal: row.principal,
+  enabled: row.enabled,
+  createdAt: row.createdAt.toISOString(),
+  address: row.emailAddress,
   eventAction: row.eventAction,
   eventDescription: row.eventDescription,
+  eventChanged,
 });
 
 /**
@@ -978,12 +1034,38 @@ const eventsStatusSql = heldStatusSql(
   sql` AND ${permissions.resource} IS ${triggerResources.connectionResource}`
 );
 
-/** The live triggers `where` finds, oldest first. */
-const triggersWhere = async (
+/**
+ * The events each of `connectionIds` reports now, by connection, as
+ * connect lists them (`ConnectApi.connectionEvents`), one call each, side
+ * by side: none for one connect didn't answer for, so a trigger on it is
+ * never said to hear nothing because connect couldn't say.
+ */
+const reportedEvents = async (
+  env: Env,
+  connectionIds: readonly string[]
+): Promise<Map<string, ConnectionEvent[]>> => {
+  const read = await Promise.all(
+    [...new Set(connectionIds)].map(async (id) => {
+      try {
+        return [[id, await env.CONNECT.connectionEvents(id)] as const];
+      } catch (error) {
+        log.warn("trigger.connection_events_unread", {
+          connection: id,
+          ...errorFields(error),
+        });
+        return [];
+      }
+    })
+  );
+  return new Map(read.flat());
+};
+
+/** The rows of the live triggers `where` finds, oldest first. */
+const triggerRowsWhere = async (
   env: Env,
   where: SQL | undefined
-): Promise<WorkflowTrigger[]> => {
-  const rows = await drizzle(env.DB)
+): Promise<TriggerRow[]> =>
+  await drizzle(env.DB)
     .select({
       id: triggerResources.id,
       kind: triggerResources.kind,
@@ -1003,6 +1085,7 @@ const triggersWhere = async (
       connectionResource: triggerResources.connectionResource,
       inputMapping: triggerResources.inputMapping,
       eventSourceId: triggerResources.eventSourceId,
+      label: triggerResources.label,
       sourceName: eventSources.name,
       sourceDeletedAt: eventSources.deletedAt,
       nextAt: triggerSchedules.nextAt,
@@ -1019,7 +1102,32 @@ const triggersWhere = async (
     .where(and(isNull(triggerResources.deletedAt), where))
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
     .all();
-  return rows.map(viewOf);
+
+/** The live triggers `where` finds, oldest first. */
+const triggersWhere = async (
+  env: Env,
+  where: SQL | undefined
+): Promise<WorkflowTrigger[]> => {
+  const rows = await triggerRowsWhere(env, where);
+  const reported = await reportedEvents(
+    env,
+    rows.flatMap(({ kind, connectionId }) =>
+      kind === "connector" && connectionId !== null ? [connectionId] : []
+    )
+  );
+  return rows.map((row) => {
+    const events =
+      row.connectionId === null ? undefined : reported.get(row.connectionId);
+    const heard = events?.find(({ type }) => type === row.eventType);
+    return viewOf(
+      row,
+      // Unknown, as connect didn't answer, is never said to be changed.
+      events !== undefined &&
+        (heard === undefined ||
+          heard.action !== row.eventAction ||
+          !fitsPart(heard.resource, row.connectionResource))
+    );
+  });
 };
 
 /**
@@ -1082,9 +1190,10 @@ export const triggerSummaries = async (
 };
 
 /**
- * The live webhook triggers on event source `sourceId`, oldest first, each
- * with the workflow it starts: every one, as only an admin sees them,
- * so whoever calls decides who asks (workflows/source-deliveries.ts).
+ * The live webhook triggers of live workflows on event source `sourceId`,
+ * oldest first, each with the workflow it starts: every one, as only an
+ * admin sees them, so whoever calls decides who asks
+ * (`sendTestEvent`, workflows/source-events.ts).
  */
 export const triggersOnSource = async (
   env: Env,
@@ -1100,7 +1209,9 @@ export const triggersOnSource = async (
       workflowName: workflowResources.name,
     })
     .from(triggerResources)
-    // A workflow a live trigger starts is live: it can't be deleted first.
+    // A trigger that can't start its workflow (disabled, or not yet
+    // granted) doesn't keep it from being deleted, and stays: it names a
+    // deleted workflow nowhere.
     .innerJoin(
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
@@ -1109,7 +1220,8 @@ export const triggersOnSource = async (
       and(
         eq(triggerResources.kind, "webhook"),
         eq(triggerResources.eventSourceId, sourceId),
-        isNull(triggerResources.deletedAt)
+        isNull(triggerResources.deletedAt),
+        isNull(workflowResources.deletedAt)
       )
     )
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
@@ -1135,6 +1247,41 @@ export const workflowTrigger = async (
     throw unavailable();
   }
   return view;
+};
+
+/**
+ * The enabled triggers of each of `workflows` (as listed to a reader, with
+ * the reader's `role`) whose triggers the reader manages, oldest first, by
+ * workflow, as their listing carries them
+ * (`ListedWorkflowResource.triggers`), in one read. A reader manages them
+ * where they build the workflow, as an admin builds every one: whom
+ * `listWorkflowTriggers` lists all of them to. A workflow they don't
+ * manage has no entry; one they do with no enabled trigger, an empty list.
+ */
+export const enabledTriggersOf = async (
+  env: Env,
+  workflows: readonly Pick<WorkflowResource, "id" | "role">[]
+): Promise<Map<string, ListedTrigger[]>> => {
+  const managed = workflows.flatMap(({ id, role }) =>
+    role === "builder" ? [id] : []
+  );
+  if (managed.length === 0) {
+    return new Map();
+  }
+  const rows = await triggerRowsWhere(
+    env,
+    and(
+      inList(triggerResources.workflowResourceId, managed),
+      eq(triggerResources.enabled, true)
+    )
+  );
+  const listed = new Map(
+    managed.map((id): [string, ListedTrigger[]] => [id, []])
+  );
+  for (const row of rows) {
+    listed.get(row.workflowId)?.push(listedOf(row));
+  }
+  return listed;
 };
 
 /**

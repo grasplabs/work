@@ -2,13 +2,18 @@
  * The admin's own check of Cloudflare Access (threat model R19, CO1, CO5).
  * Access stands in front of the admin, but the Worker trusts nothing it
  * hasn't verified itself: every request must carry an Access JWT signed by
- * the team's keys, for the admin's application, or it is refused.
+ * the team's keys, for the admin's application at its path, or it is
+ * refused. `/mcp` has an application of its own, which outside MCP
+ * clients sign in to: its tokens are taken there alone, and every other
+ * path takes only the pages' application's, so an outside MCP client's
+ * sign-in can't call a server function, open a page or a live socket.
  */
 import "@tanstack/react-start/server-only";
+import { devStaff, staffOfToken } from "@grasp-os/shared/deployer/access-token";
+import type { AccessEnv, Staff } from "@grasp-os/shared/deployer/access-token";
 import { loopbackHosts } from "@grasp-os/shared/router";
 
-import { devStaff, staffOfToken } from "./access-token.ts";
-import type { AccessEnv, Staff } from "./access-token.ts";
+import { adminMcpPath } from "./admin/mcp.ts";
 
 const assertionHeader = "cf-access-jwt-assertion";
 
@@ -21,9 +26,6 @@ const safeMethods: ReadonlySet<string> = new Set(["GET", "HEAD"]);
  */
 const serverFunctionBase = "/_serverFn/";
 
-/** Where the admin's MCP is served (src/admin/mcp.ts). */
-const mcpPath = "/mcp";
-
 /**
  * Whether a request is an MCP client's call of the admin's MCP: a POST to
  * its path with a JSON body and no `Origin`. MCP clients send no `Origin`,
@@ -32,7 +34,7 @@ const mcpPath = "/mcp";
  * admin keeps its `Origin` and takes the rule below.
  */
 const isMcpRequest = (request: Request, url: URL): boolean =>
-  url.pathname === mcpPath &&
+  url.pathname === adminMcpPath &&
   request.method === "POST" &&
   request.headers.get("origin") === null &&
   (request.headers.get("content-type") ?? "")
@@ -61,11 +63,7 @@ const isForgeable = (request: Request): boolean => {
   );
 };
 
-const forbidden = (): Response =>
-  new Response("Forbidden", {
-    status: 403,
-    headers: { "cache-control": "no-store" },
-  });
+const forbidden = (): Response => new Response("Forbidden", { status: 403 });
 
 /**
  * Wraps the admin's handler so it runs only for a verified staff member,
@@ -100,7 +98,9 @@ export const withAccess =
       return forbidden();
     }
     const token = request.headers.get(assertionHeader) ?? "";
-    const staff = await staffOfToken(token, env);
+    const application =
+      new URL(request.url).pathname === adminMcpPath ? "mcp" : "pages";
+    const staff = await staffOfToken(token, env, [application]);
     if (staff === null) {
       return forbidden();
     }

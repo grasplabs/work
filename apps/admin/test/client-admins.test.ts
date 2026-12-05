@@ -2,30 +2,33 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { clientGrid } from "../../deployer/src/clients/grid.ts";
+import { act, adminDatabase } from "../../deployer/src/db/act.ts";
+import { clients } from "../../deployer/src/db/schema.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import type { CoreState } from "../../deployer/test/cloudflare-api-kit.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
+  emptyAdminSnapshot,
+  emptyAdminSummary,
+} from "../../deployer/test/snapshots.ts";
 import { adminCaller } from "../src/clients/admin-call.ts";
 import { clientAdmins, defaultAdminReadOptions } from "../src/clients/admin.ts";
-import type { ClientAdmin } from "../src/clients/admin.ts";
+import type { ListedAdmin } from "../src/clients/admin.ts";
 import { commandFn } from "../src/clients/command-functions.ts";
-import { clientGrid } from "../src/clients/grid.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
   fetchClientSummaries,
 } from "../src/clients/org-functions.ts";
 import { clientSummaries } from "../src/clients/summary.ts";
-import { act, adminDatabase } from "../src/db/act.ts";
-import { clients } from "../src/db/schema.ts";
 import { deployer } from "../src/deployer.ts";
-import { mockAccess } from "./access.ts";
-import type { CoreState } from "./cloudflare-api-kit.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
-import { emptyAdminSnapshot, emptyAdminSummary } from "./snapshots.ts";
 
 const token = "test-deployer-token-admins-5c1e70";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 
@@ -77,9 +80,9 @@ const liveClient = async (releaseId: string, order = "") => {
 
 /** Client `clientId`'s entry in `read`. */
 const entryOf = (
-  read: ClientAdmin[],
+  read: ListedAdmin[],
   clientId: string
-): ClientAdmin | undefined => read.find(({ client }) => client.id === clientId);
+): ListedAdmin | undefined => read.find(({ client }) => client.id === clientId);
 
 /** Every active client's core, as the admin calls them in one request. */
 const callers = async () =>

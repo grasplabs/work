@@ -17,6 +17,7 @@ import { workspace } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { connectionSession } from "./guest-access.ts";
 import { mailSends } from "./mail.ts";
+import { isOwnOrigin } from "./own-origin.ts";
 import { recheckFrameSchema } from "./person-connections.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
@@ -122,20 +123,6 @@ const signInOptions = (env: Env): SignInOption[] => {
     : [];
 };
 
-/**
- * Browsers send cookies with a WebSocket upgrade from any site and apply no
- * CORS to it, so without this check any page could open a signed-in
- * connection in the person's name (cross-site WebSocket hijacking). The
- * `Origin` a browser sends can't be forged by a page, so it must be exactly
- * the deployment's own origin from its config; a missing one is refused too.
- * The request's own URL is no guide: the router forwards it to core's
- * workers.dev address. Without sign-in config (local development) nobody can
- * have a session, and the page's own origin is accepted.
- */
-export const isOwnOrigin = (request: Request, env: Env): boolean =>
-  request.headers.get("Origin") ===
-  (signInConfig(env)?.origin ?? new URL(request.url).origin);
-
 /** Who the connection signed in as, and how to tell they still are. */
 interface ConnectionSession {
   env: Env;
@@ -234,8 +221,13 @@ const sessionApi = (
     sessionRecheckMs,
     async (): Promise<Identity> => {
       // A guest's too: each namespace answers them as nobody but for
-      // what guest-access.ts opens to them (session-rpc.ts).
-      const signedIn = await connectionSession(env, headers);
+      // what guest-access.ts opens to them (session-rpc.ts). Whose it
+      // was is known, so their membership is read beside the session.
+      const signedIn = await connectionSession(
+        env,
+        headers,
+        connectedAs.userId
+      );
       const identity = signedIn?.person;
       if (identity?.userId !== connectedAs.userId) {
         // After the refusal is on its way to the client.

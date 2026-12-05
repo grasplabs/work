@@ -757,6 +757,48 @@ export const Route = createFileRoute("/")({ component: Desk });
     expect(frame.integrity).toStrictEqual(expected);
   });
 
+  it("hashes a module at an open once when it imports none of the App's others, which is then served as stored, and twice when it does", async () => {
+    const { builder, app } = await published();
+    const bundle = await builder.api.pages.open(app);
+    const frame = await loadFrame(bundle);
+    if (frame === null) {
+      throw new Error("An opened page has a frame");
+    }
+    const query = new URL(frame.page.entry).search;
+    const appModules = Object.entries(frame.modules).filter(([name]) =>
+      name.startsWith("app~")
+    );
+    // Served with the frame's token in an import of the App's others.
+    const rewritten = appModules.filter(([, code]) => code.includes(query));
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const hashes = vi
+      .spyOn(crypto.subtle, "digest")
+      .mockImplementation(
+        async (algorithm, data) => await digest(algorithm, data)
+      );
+    let sha384Hashes: number;
+    try {
+      // The frame opened again: its document checks every module.
+      const document = await frameDocument(bundle);
+      await document.text();
+      sha384Hashes = hashes.mock.calls.filter(
+        ([algorithm]) =>
+          (typeof algorithm === "string" ? algorithm : algorithm.name) ===
+          "SHA-384"
+      ).length;
+    } finally {
+      hashes.mockRestore();
+    }
+    expect({
+      // Both kinds are in the App, so both are counted.
+      both: rewritten.length > 0 && rewritten.length < appModules.length,
+      sha384: sha384Hashes,
+    }).toStrictEqual({
+      both: true,
+      sha384: appModules.length + rewritten.length,
+    });
+  });
+
   it("refuses a staged module changed in R2, and stages it again from the sealed bytes at the next open", async () => {
     const { builder, app } = await published();
     const bundle = await builder.api.pages.open(app);
@@ -1029,15 +1071,21 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("publishes the unchanged draft of an outdated version, sealing the same source, and no other unchanged draft", async () => {
+  it("says its draft's read that an outdated version is live, publishes the unchanged draft of it, sealing the same source, and no other unchanged draft", async () => {
     const { builder, app, id } = await published(withHello);
     const subject = { kind: "app", id: app } as const;
     const publishUnchanged = async () => {
       const { revision } = await builder.api.drafts.get(subject);
       return await builder.api.drafts.publish(subject, revision);
     };
+    const outdated = async (): Promise<boolean> => {
+      const { liveOutdated } = await builder.api.drafts.get(subject);
+      return liveOutdated;
+    };
     const current = await failure(publishUnchanged);
+    const currentRead = await outdated();
     await sealInOlderFormat(id);
+    const outdatedRead = await outdated();
 
     const republished = await publishUnchanged();
     const frame = await loadFrame(await builder.api.pages.open(app));
@@ -1048,18 +1096,24 @@ export const Route = createFileRoute("/")({ component: Desk });
 
     expect({
       current,
+      currentRead,
+      outdatedRead,
       version: republished.version,
       files: after,
       // Its frame is served, and every module it loads.
       opens:
         frame !== null && !Object.values(frame.modules).includes("Not found"),
       again: await failure(publishUnchanged),
+      againRead: await outdated(),
     }).toStrictEqual({
       current: "draft.empty",
+      currentRead: false,
+      outdatedRead: true,
       version: 2,
       files: before,
       opens: true,
       again: "draft.empty",
+      againRead: false,
     });
   });
 

@@ -145,7 +145,9 @@ export const TestDataEmptied = ({
   const { t } = useLingui();
   const read = useCoreRead(
     `${app}/${revision}/${reads}`,
-    async (session) => await session.apps.preview.testDataEmptied(app)
+    async (session) => await session.apps.preview.testDataEmptied(app),
+    // The last read stays while the next is read: nothing blinks away.
+    app
   );
   const [closed, setClosed] = useState<string>();
   const emptied: Emptied | null | undefined =

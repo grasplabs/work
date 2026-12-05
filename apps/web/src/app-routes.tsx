@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { CoreConnection } from "./core-connection.ts";
 import { NotFound } from "./frame/page-states.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
+import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
 import { RouteError } from "./route-error.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
@@ -16,20 +17,36 @@ import { routeTree } from "./routeTree.gen.ts";
 // and every App frame. When the person's session ends, the frames stop and
 // the page loads again: the shell finds
 // nobody signed in, and sends them to sign in and back to where they were.
+// Whether the company's onboarding is behind it is asked as it opens only
+// where the page the tab opened on asks it at once (the shell's pages and
+// the wait): every call of Grasp's staff is in the client's audit log.
 const core = new CoreConnection({
   onSessionEnded: () => {
     window.location.reload();
   },
+  asksOnboarding: () =>
+    // oxlint-disable-next-line no-use-before-define -- asked as the connection opens, once the router is made
+    router
+      .matchRoutes(window.location.pathname)
+      .some(({ routeId }) => routeId === "/_shell" || routeId === "/waiting"),
 });
 
 // Every route shows a failure the same way, and reports a fault of the
 // page's own to core (route-error.tsx), the root route included: the
 // boundary around the whole app. What isn't there shows the same
 // not-found, and each page under the shell its skeleton while it loads
-// (frame/page-states.tsx).
+// (frame/page-states.tsx). Pages are read as a link is pointed at, once
+// the shell knows who is signed in (`readAhead`), and a slow one shows its
+// skeleton soon (navigation.ts).
 const router = createRouter({
   routeTree,
-  context: { core },
+  context: {
+    core,
+    readAhead: (identity) => {
+      readAheadFor(router, identity);
+    },
+  },
+  ...navigation,
   // The page's card scrolls on its own (frame/app-frame.tsx), so a new
   // page starts at the top of it, not only of the window.
   scrollToTopSelectors: ['[data-slot="app-shell-page"]'],
@@ -41,6 +58,8 @@ const router = createRouter({
  * The pattern of the route the page is on (such as `/apps/$app`), never
  * its URL: what main.tsx reports an uncaught error with.
  */
+keepNoFailedPreload(router);
+
 export const routePattern = (): string | undefined =>
   router.state.matches.at(-1)?.fullPath;
 

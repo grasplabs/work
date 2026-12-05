@@ -1,0 +1,26 @@
+// How a Grasp Cloud client's core is reached, never over the public
+// internet (GRA-283), two ways:
+// - The admin's calls to an organization (the snapshot, summary,
+//   onboarding, kickoff, commands, AI status, the Brain, a staff question,
+//   the grid's health): through the router, over the admin's service
+//   binding to it (`routedCore`), as everyone's request reaches a core.
+//   The router finds the core by the client's hostname and adds the router
+//   secret itself; the request signs with the client's admin call secret
+//   where core asks for it.
+// - The deployer's own checks of a core (the smoke check and probe before
+//   the hostname is in the router's map, drift): its script in the
+//   clients' dispatch namespace, through the deployer's own binding of it
+//   (`DISPATCHER`, the namespace the router binds, `coreAddressOf`), with
+//   the router secret it derives.
+//
+// On-prem cores aren't reached this way: an install calls out to Grasp
+// (GRA-1291), so what it is sent arrives by another way than a
+// `CoreAddress`.
+
+/** Where a client's core answers, and how to send it a request. */
+export interface CoreAddress {
+  /** The origin a request's URL names: the client's hostname. */
+  readonly origin: string;
+  /** Sends a request to that core alone: through the router, or the dispatch namespace. */
+  readonly fetch: typeof fetch;
+}

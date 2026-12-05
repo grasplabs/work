@@ -109,7 +109,7 @@ test("a builder makes an App from what they want done, shares it with their team
     .getByRole("button", { name: "Manage" })
     .click();
   const sharing = page.getByRole("dialog", { name: `Share ${appPlanned}` });
-  await sharing.getByLabel("Add people, teams or projects").click();
+  await sharing.getByLabel("Add people or teams").click();
   await page
     .getByRole("option", { name: "Person" })
     .filter({ hasText: userIdEnd })
@@ -165,13 +165,20 @@ test("a builder makes an App from what they want done, shares it with their team
   await appPage.getByRole("button", { name: "Add contact" }).click();
   await expect(contacts).toHaveText(["Grace Hopper"], built);
 
-  // Shared, with nothing changed since, the workspace is what the team
-  // sees: its Data shows its builder the contact they added, a row of its
-  // table's grid, and none of the preview's.
+  // Shared, with nothing changed since, the workspace is still its
+  // builder's version: its Data shows the preview's test data, the
+  // contact they added there, a row of its table's grid.
   await page
     .getByRole("navigation", { name: /s workspace$/u })
     .getByRole("link", { name: "Data" })
     .click();
+  await expect(
+    page.getByRole("rowheader", { name: "Ada Lovelace" })
+  ).toBeVisible(built);
+  // What the team sees is one step away: its real records, the contact
+  // the person it is shared with added, and none of the preview's.
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "See what your team sees" }).click();
   await expect(
     page.getByRole("rowheader", { name: "Grace Hopper" })
   ).toBeVisible(built);

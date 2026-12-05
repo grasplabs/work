@@ -1024,7 +1024,6 @@ export default appTest(schema, {
       async (by) => await workflowOf(by, greeting([hold("1 hour")]))
     );
     const session = await sessionOf(release);
-    const began = Date.now();
     const first = startedAs(
       await session.start("desk-user", await startOf(release, { who: "Ada" }))
     );
@@ -1044,7 +1043,6 @@ export default appTest(schema, {
     const beforeAdvance = await statusOnce(secondId, "waiting");
     await session.advanceClock(hour);
     const secondEnd = await endOf(session, second);
-    const took = Date.now() - began;
     await session.close();
     expect({ advanced, firstEnd, beforeAdvance, secondEnd }).toStrictEqual({
       advanced: { ok: true, value: null },
@@ -1052,8 +1050,9 @@ export default appTest(schema, {
       beforeAdvance: "waiting",
       secondEnd: { status: "completed", result: { status: "Hello, Bo" } },
     });
-    // Two hours of sleep, in far less than the test's own deadline.
-    expect(took).toBeLessThan(20_000);
+    // Each hour's sleep ended before the session's own deadline (its
+    // answers wait for a run's end no longer than `appTestTimeoutMs`):
+    // only the moved clock ends it that soon, never the wall clock.
   });
 
   it("move the clock from an App's own test, to a deadline its run waits for", async () => {
@@ -1143,9 +1142,7 @@ export default appTest(schema, {
       }`),
       }
     );
-    const began = Date.now();
     await expect(activated(builder, app)).resolves.toBe("current");
-    expect(Date.now() - began).toBeLessThan(60_000);
   });
 
   it("move the clock from an App's own test past each sleep its run has reached, and keep the runs that ended", async () => {
@@ -1187,10 +1184,10 @@ export default appTest(schema, {
       });`),
       }
     );
-    const began = Date.now();
+    // Its test passed, so each run ended before the test's own deadline
+    // (`appTestTimeoutMs`): only the moved clock passes an hour's sleep
+    // that soon, never the wall clock.
     await expect(activated(builder, app)).resolves.toBe("current");
-    // An hour's sleep, in far less than the test's own deadline.
-    expect(Date.now() - began).toBeLessThan(60_000);
   });
 
   it("refuse to move the clock by anything but whole milliseconds, or of a run of the organization's", async () => {

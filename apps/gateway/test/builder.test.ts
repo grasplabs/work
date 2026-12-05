@@ -1,12 +1,14 @@
+import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { Builder } from "../src/builder.ts";
 
 // The gateway's package builder (src/builder.ts), from outside its
 // container, which no test runs: the ways in it refuses, and the package
 // store its container fetches from. The ways it can fail, tried here:
-// 1. Something but a build or types request, or a caller the admin didn't
-//    bind (no organization), reaches the builder's container; or one
-//    organization floods it past its rate.
+// 1. Something but a build or types request, or a caller the deployer
+//    didn't bind (no organization), reaches the builder's container.
 // 2. The store serves a tarball that isn't the version the build asked
 //    for: one whose bytes don't match the integrity named, one kept for
 //    another package under the same integrity, or one a path that isn't a
@@ -16,6 +18,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 // 4. A failure of the bucket, which may pass, becomes a refusal kept for
 //    good; or a cold tarball reaches the builder only once it is saved,
 //    so the builder's progress rule cuts a large one.
+// 5. A container lost before it answers is a failure of the gateway's
+//    rather than the builder unavailable, or its log names no organization.
+// 6. A container outlives its answer, or is stopped before its answer has
+//    been read from it to its end.
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -54,9 +60,86 @@ const statusOf = async (answer: Promise<Response>): Promise<number> => {
   return status;
 };
 
+/**
+ * A stand-in for the platform's container, its builder answering a build
+ * with `build`, each call it takes listed; `destroyed` settles when it is
+ * first destroyed, which ends its answer where it is, as a destroyed
+ * container's does.
+ */
+const standIn = (build: () => Promise<Response>) => {
+  const calls: string[] = [];
+  const { promise: destroyed, resolve } = Promise.withResolvers<boolean>();
+  const stopped = new AbortController();
+  return {
+    calls,
+    destroyed,
+    running: false,
+    images: { builder: "image" },
+    interceptOutboundHttp: async () => {
+      await Promise.resolve();
+    },
+    start: () => {
+      calls.push("start");
+    },
+    destroy: async () => {
+      calls.push("destroy");
+      stopped.abort(new Error("The container was destroyed."));
+      resolve(true);
+      await Promise.resolve();
+    },
+    getTcpPort: () => ({
+      fetch: async (url: string | Request) => {
+        const { pathname } = new URL(url instanceof Request ? url.url : url);
+        calls.push(pathname === "/health" ? "health" : "build");
+        if (pathname === "/health") {
+          return new Response("ok");
+        }
+        const answer = await build();
+        const ended = new TransformStream<Uint8Array, Uint8Array>({
+          start: (controller) => {
+            stopped.signal.addEventListener("abort", () => {
+              controller.error(stopped.signal.reason);
+            });
+          },
+        });
+        return new Response(answer.body?.pipeThrough(ended) ?? null, answer);
+      },
+    }),
+  };
+};
+
+/** `container` as builder object `name`'s, asked one build: its answer's status, body as `read` reads it, and log header. */
+const askedWith = async (
+  name: string,
+  container: object,
+  read = async (answer: Response): Promise<string> => await answer.text()
+) => {
+  const builders = env.BUILDERS;
+  if (builders === undefined) {
+    throw new Error("No BUILDERS namespace in the tests");
+  }
+  const stub = builders.get(builders.idFromName(name));
+  return await runInDurableObject(stub, async (instance, state) => {
+    Object.defineProperty(state, "container", { value: container });
+    const answer = await instance.fetch(
+      new Request("http://builder/build", {
+        method: "POST",
+        headers: { "x-grasp-organization": "acme" },
+        body: "{}",
+      })
+    );
+    return {
+      status: answer.status,
+      body: await read(answer),
+      header: answer.headers.get("x-builder-log"),
+    };
+  });
+};
+
 describe("the gateway's package builder", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   describe("its way in", () => {
@@ -74,43 +157,56 @@ describe("the gateway's package builder", () => {
       ).resolves.toStrictEqual([404, 404, 404]);
     });
 
-    it("takes them only from an organization the admin bound, for an App", async () => {
+    it("takes them only from an organization the deployer bound, and refuses a body by its stated size", async () => {
       const unbound = exports.Builder({ props: {} });
       const build = { method: "POST", body: "{}" };
-
-      await expect(
-        Promise.all([
-          statusOf(unbound.fetch("http://builder/build", build)),
-          statusOf(builder.fetch("http://builder/build", build)),
-        ])
-      ).resolves.toStrictEqual([403, 400]);
-    });
-
-    it("holds one organization to its rate while another passes, and refuses a body by its stated size", async () => {
-      const flood = exports.Builder({ props: { organization: "flood" } });
-      const other = exports.Builder({ props: { organization: "other" } });
-      const build = { method: "POST", body: "{}" };
-      // One after another, counted in order.
-      const statuses = [
-        await statusOf(flood.fetch("http://builder/build", build)),
-        await statusOf(flood.fetch("http://builder/build", build)),
-        await statusOf(flood.fetch("http://builder/build", build)),
-        await statusOf(other.fetch("http://builder/build", build)),
-      ];
       // Its stated length past the limit: refused by that, not by reading.
-      const large = await other.fetch("http://builder/build", {
+      const large = await builder.fetch("http://builder/build", {
         method: "POST",
-        headers: {
-          "content-length": String(5 * 1024 * 1024),
-          "x-grasp-app": "app",
-        },
+        headers: { "content-length": String(5 * 1024 * 1024) },
         body: "{}",
       });
 
-      expect({ statuses, large: large.status }).toStrictEqual({
-        statuses: [400, 400, 429, 400],
-        large: 413,
+      // Bound, it reaches a builder: none starts in the tests, so it is
+      // unavailable, never a failure of the gateway's.
+      const bound = await builder.fetch("http://builder/build", build);
+
+      expect({
+        unbound: await statusOf(unbound.fetch("http://builder/build", build)),
+        large: large.status,
+        bound: bound.status,
+      }).toStrictEqual({ unbound: 403, large: 413, bound: 503 });
+    });
+
+    it("answers a builder object that fails (reset under its request) as unavailable", async () => {
+      const ctx = createExecutionContext();
+      Object.defineProperty(ctx, "props", { value: { organization: "acme" } });
+      const builders = env.BUILDERS;
+      if (builders === undefined) {
+        throw new Error("No BUILDERS namespace in the tests");
+      }
+      // The tests' namespace, its objects' fetch failing as a reset one's does.
+      const failing = new Proxy(builders, {
+        get: (target, key): unknown =>
+          key === "get"
+            ? () => ({
+                fetch: async () => {
+                  await Promise.resolve();
+                  throw new Error("The Durable Object was reset.");
+                },
+              })
+            : Reflect.get(target, key),
       });
+      const entry = new Builder(ctx, {
+        BUILDERS: failing,
+        DURABLE_OBJECT_JURISDICTION: "none",
+      });
+      const answer = await entry.fetch(
+        new Request("http://builder/build", { method: "POST", body: "{}" })
+      );
+
+      expect(answer.status).toBe(503);
+      await expect(answer.json()).resolves.toStrictEqual({ unavailable: true });
     });
   });
 
@@ -122,7 +218,10 @@ describe("the gateway's package builder", () => {
         headers: { "x-integrity": integrity },
       });
 
-      expect(served.status).toBe(200);
+      expect({
+        status: served.status,
+        length: served.headers.get("x-length"),
+      }).toStrictEqual({ status: 200, length: String(bytes.byteLength) });
       await expect(served.text()).resolves.toBe("left-pad 1.3.0");
     });
 
@@ -216,8 +315,15 @@ describe("the gateway's package builder", () => {
         await expect(packages().head(key)).resolves.not.toBeNull();
       });
 
-      expect({ status: served.status, received }).toStrictEqual({
+      // Its length stated where the builder reads it, as the runtime
+      // sends a streamed body chunked.
+      expect({
+        status: served.status,
+        length: served.headers.get("x-length"),
+        received,
+      }).toStrictEqual({
         status: 200,
+        length: String(whole.byteLength),
         received: whole.byteLength,
       });
     });
@@ -417,6 +523,151 @@ describe("the gateway's package builder", () => {
         Array.from({ length: paths.length + 3 }, () => 403)
       );
       expect(fetched).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("its container", () => {
+    it("starts a container for one build, passes its answer on and destroys it once, its log logged with the organization", async () => {
+      const info = vi.spyOn(console, "info");
+      const container = standIn(
+        async () =>
+          await Promise.resolve(
+            Response.json(
+              { ok: true },
+              {
+                headers: {
+                  "x-builder-log": JSON.stringify({
+                    level: "info",
+                    event: "builder.built",
+                    ms: 12,
+                    outcome: "built",
+                  }),
+                },
+              }
+            )
+          )
+      );
+      const answer = await askedWith("built", container);
+
+      expect(answer).toStrictEqual({
+        status: 200,
+        body: JSON.stringify({ ok: true }),
+        header: null,
+      });
+      await container.destroyed;
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
+      ]);
+      expect(info.mock.calls).toStrictEqual([
+        [
+          expect.objectContaining({
+            event: "builder.built",
+            ms: 12,
+            outcome: "built",
+            organization: "acme",
+          }),
+        ],
+      ]);
+    });
+
+    it("answers a container lost before it answers as the builder unavailable, logged once, and destroys it", async () => {
+      const logged = vi.spyOn(console, "error");
+      // Its port closed mid-request, as a container that stopped.
+      const container = standIn(async () => {
+        await Promise.resolve();
+        throw new Error("Container port connection closed unexpectedly.");
+      });
+      const answer = await askedWith("lost", container);
+
+      expect(answer).toStrictEqual({
+        status: 503,
+        body: JSON.stringify({ unavailable: true }),
+        header: null,
+      });
+      expect(logged.mock.calls).toStrictEqual([
+        [
+          expect.objectContaining({
+            event: "gateway.builder_lost",
+            step: "request",
+            organization: "acme",
+          }),
+        ],
+      ]);
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
+      ]);
+    });
+
+    it("destroys the container only once its answer has been read from it to its end, a slow reader getting all of it", async () => {
+      const { readable, writable } = new TransformStream<Uint8Array>();
+      const builder = writable.getWriter();
+      const container = standIn(
+        async () => await Promise.resolve(new Response(readable))
+      );
+      // The gateway's timers, if it had any, from the request on.
+      vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
+      const answer = await askedWith("slow", container, async (passed) => {
+        const reader = passed.body
+          ?.pipeThrough(new TextDecoderStream())
+          .getReader();
+        const sent = builder.write(new TextEncoder().encode("half "));
+        const first = await reader?.read();
+        let text = first?.value ?? "";
+        await sent;
+        // Half read, the rest not yet sent, a minute passes: a destroy
+        // made now, or on a timer, would end the answer here.
+        await vi.advanceTimersByTimeAsync(60_000);
+        await builder.write(new TextEncoder().encode("and the rest"));
+        await builder.close();
+        for (;;) {
+          // oxlint-disable-next-line no-await-in-loop -- to its end
+          const next = await reader?.read();
+          if (next === undefined || next.done) {
+            break;
+          }
+          text += next.value;
+        }
+        return text;
+      });
+      await container.destroyed;
+
+      expect(answer.body).toBe("half and the rest");
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
+      ]);
+    });
+
+    it("destroys the container once when its answer's reader cancels it part-way", async () => {
+      const { readable, writable } = new TransformStream<Uint8Array>();
+      const builder = writable.getWriter();
+      const container = standIn(
+        async () => await Promise.resolve(new Response(readable))
+      );
+      await askedWith("cancelled", container, async (passed) => {
+        const reader = passed.body?.getReader();
+        const sent = builder.write(new TextEncoder().encode("half"));
+        await reader?.read();
+        await sent;
+        await reader?.cancel();
+        return "";
+      });
+      await container.destroyed;
+
+      expect(container.calls).toStrictEqual([
+        "start",
+        "health",
+        "build",
+        "destroy",
+      ]);
     });
   });
 });

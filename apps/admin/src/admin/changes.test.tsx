@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { emptyAdminSnapshot } from "../../../deployer/test/snapshots.ts";
 import {
   act,
   answeredAdmin,
@@ -11,7 +12,6 @@ import {
   settle,
   until,
 } from "../../test/app.tsx";
-import { emptyAdminSnapshot } from "../../test/snapshots.ts";
 import { notThroughWords } from "../use-action.ts";
 import type { AnsweredAdmin } from "./org-reads.ts";
 import { freshMs } from "./org-reads.ts";

@@ -19,12 +19,6 @@ import sampleKeyFixtures from "../../connect/test/fixtures/sample-key/fixtures.j
 import { graphEventsFake } from "../../connect/test/graph-events-fake.ts";
 import { npmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
 import { osvFake } from "../../connect/test/osv-fake.ts";
-import {
-  outsideApiFake,
-  outsideApiInsideOrigin,
-  outsideApiOrigin,
-  outsideApiSlowMs,
-} from "../../connect/test/outside-api-fake.ts";
 import { acmeTenant, clients } from "../../connect/test/provider-config.ts";
 import { aiProvidersFake, unplannedHeader } from "./ai-providers-fake.ts";
 import { botConnectorFake } from "./bot-connector-fake.ts";
@@ -34,9 +28,11 @@ import {
   linearConsentUrl,
   linearOrigins,
   linearToolErrorUrl,
+  linearVersionsUrl,
 } from "./linear-service.ts";
 import { mailServerScript } from "./mail-server.ts";
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
+import { sampleLoginControlUrl, sampleLoginFake } from "./sample-login-fake.ts";
 import { sampleSyncControlUrl, sampleSyncFake } from "./sample-sync-fake.ts";
 import { stephenGoogleFake } from "./stephen-google-fake.ts";
 import { stephenGraphFake } from "./stephen-graph-fake.ts";
@@ -354,6 +350,30 @@ export const slackApp = {
 } as const;
 
 /**
+ * Who a Slack member is, as the fake Slack's `users.info` answers for them
+ * unless a test said otherwise (`slackPeopleUrl`): one of the company's
+ * own people, by their name and the address Slack confirmed for them.
+ */
+export const slackPerson = (userId: string) => ({
+  id: userId,
+  name: "ada",
+  real_name: `Ada ${userId}`,
+  is_email_confirmed: true,
+  profile: {
+    real_name: `Ada ${userId}`,
+    display_name: "Ada",
+    email: `${userId.toLowerCase()}@acme.test`,
+  },
+});
+
+/**
+ * Where tests say what the fake Slack's `users.info` answers for a member:
+ * POST `{ id, user }`, Slack's user object, or `user: null` for Slack to
+ * answer it with an error.
+ */
+export const slackPeopleUrl = "https://slack-control.test/people";
+
+/**
  * Where tests read what reached Slack's Web API, in order: each call's
  * method, its form or JSON fields, and whether it carried the bot's token.
  */
@@ -374,13 +394,6 @@ export const webhookReceiverOrigin = "https://hooks.acme-receiver.test";
 export const webhookReceivedUrl = "https://webhook-control.test/received";
 
 /**
- * Where tests read what reached the outside API an admin approves as an
- * HTTP connection (connect's test/outside-api-fake.ts), in order: each
- * request's URL, method, headers and body.
- */
-export const httpApiReceivedUrl = "https://http-api-control.test/received";
-
-/**
  * Where tests remove the bot from a conversation, as uninstalling its app
  * does: POST `{ conversation }`; the Bot Connector refuses its posts there
  * with 403 from then on.
@@ -396,6 +409,15 @@ export const botConnectorUninstallUrl =
  */
 export const botConnectorFailOnceUrl =
   "https://bot-connector-control.test/fail-once";
+
+/**
+ * Where tests make Teams throttle posts: POST `{ conversation, holding }`;
+ * the Bot Connector answers 429 to every post in that conversation whose
+ * body holds `holding` from then on, until DELETE with the same body lets
+ * them through again.
+ */
+export const botConnectorThrottleUrl =
+  "https://bot-connector-control.test/throttle";
 
 /**
  * Where tests make Teams slow on one post: POST `{ conversation, holding }`
@@ -616,6 +638,7 @@ const stephenGoogle = (${stephenGoogleFake.toString()})();
 const driveSync = (${driveSyncFake.toString()})();
 const sampleSync = (${sampleSyncFake.toString()})();
 const sampleDeals = (${sampleDealsFake.toString()})();
+const sampleLogin = (${sampleLoginFake.toString()})();
 const recorded = (${fixtureVendor.toString()})(${JSON.stringify(recordedExchanges)});
 const graphSent = [];
 const graphLosing = new Map();
@@ -666,13 +689,9 @@ const webhookAnswer = async (request, url) => {
   }
   return new Response(null, { status: 200 });
 };
-/** The outside API, and the DNS answers for its names. */
-const outsideApi = (${outsideApiFake.toString()})(${JSON.stringify({
-  origin: outsideApiOrigin,
-  insideOrigin: outsideApiInsideOrigin,
-  slowMs: outsideApiSlowMs,
-})});
 const slackCalls = [];
+const slackPerson = ${slackPerson.toString()};
+const slackPeople = new Map();
 /** Slack's Web API, as far as the door's adapter calls it. */
 const slackAnswer = async (request, url) => {
   const method = url.pathname.slice("/api/".length);
@@ -691,6 +710,10 @@ const slackAnswer = async (request, url) => {
   }
   if (method === "chat.postMessage") {
     return Response.json({ ok: true, channel: fields.channel, ts: String(Date.now() / 1000) });
+  }
+  if (method === "users.info") {
+    const user = slackPeople.has(fields.user) ? slackPeople.get(fields.user) : slackPerson(fields.user);
+    return Response.json(user === null ? { ok: false, error: "user_not_found" } : { ok: true, user });
   }
   return Response.json({ ok: true });
 };
@@ -847,7 +870,7 @@ const handler = {
   async served(request, env, url) {
     // Linear's MCP server, run in Node (test/linear-service.ts), at a
     // public address as its names resolve.
-    if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}].includes(url.href)) {
+    if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}, ${JSON.stringify(linearVersionsUrl)}].includes(url.href)) {
       return await env.LINEAR.fetch(request);
     }
     if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify(linearOrigins.map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {
@@ -1083,13 +1106,7 @@ const handler = {
     }
     if (url.hostname === "cloudflare-dns.com") {
       // Any other name doesn't exist (NXDOMAIN).
-      return outsideApi.dns(url) ?? Response.json({ Status: 3 });
-    }
-    if (url.origin === ${JSON.stringify(outsideApiOrigin)}) {
-      return await outsideApi.answer(request, url);
-    }
-    if (url.href === ${JSON.stringify(httpApiReceivedUrl)}) {
-      return Response.json(outsideApi.calls);
+      return Response.json({ Status: 3 });
     }
     if (url.origin === ${JSON.stringify(webhookReceiverOrigin)}) {
       return await webhookAnswer(request, url);
@@ -1102,6 +1119,11 @@ const handler = {
     }
     if (url.href === ${JSON.stringify(slackPostedUrl)}) {
       return Response.json(slackCalls);
+    }
+    if (url.href === ${JSON.stringify(slackPeopleUrl)}) {
+      const { id, user } = await request.json();
+      slackPeople.set(id, user);
+      return new Response(null, { status: 204 });
     }
     const fromMicrosoft = await botConnector.answer(request);
     if (fromMicrosoft !== undefined) {
@@ -1125,6 +1147,15 @@ const handler = {
     if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorFailOnceUrl)}) {
       const { conversation, holding, status } = await request.json();
       botConnector.failOnce(conversation, holding, status);
+      return new Response(null, { status: 204 });
+    }
+    if (url.href === ${JSON.stringify(botConnectorThrottleUrl)} && (request.method === "POST" || request.method === "DELETE")) {
+      const { conversation, holding } = await request.json();
+      if (request.method === "POST") {
+        botConnector.throttle(conversation, holding);
+      } else {
+        botConnector.unthrottle(conversation, holding);
+      }
       return new Response(null, { status: 204 });
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(botConnectorHoldUrl)}) {
@@ -1162,6 +1193,13 @@ const handler = {
     const fromSampleDeals = sampleDeals.answer(request, url);
     if (fromSampleDeals !== undefined) {
       return fromSampleDeals;
+    }
+    if (url.origin + url.pathname === ${JSON.stringify(sampleLoginControlUrl)}) {
+      return await sampleLogin.control(request);
+    }
+    const fromSampleLogin = await sampleLogin.answer(request, url);
+    if (fromSampleLogin !== undefined) {
+      return fromSampleLogin;
     }
     if (url.href === ${JSON.stringify(recordedControlUrl)}) {
       return Response.json(recorded.received);

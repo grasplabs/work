@@ -72,7 +72,6 @@ import type {
   TenantKind,
 } from "./sign-in.ts";
 import type { Sync } from "./sync.ts";
-import { isDeliveringPath } from "./tool-rules.ts";
 
 // How a connector is written (@grasp-os/sdk/connector): its tools, each one
 // route of the vendor's API with `v` for its arguments and what it
@@ -329,46 +328,6 @@ const methodOf = (route: string): string => route.split(" ", 1)[0] ?? "";
 export const page = <const Item extends AnySchema>(item: Item) =>
   v.object({ items: v.array(item), next: v.string().nullable() });
 
-/** A checkpoint a sync keeps between reads. */
-export type Checkpoint = Readonly<
-  Record<string, string | number | boolean | null>
->;
-
-/**
- * A sync, as `sync` declares it and `defineConnector` takes it: the
- * routes it reads, so far. Its own types stay where it is declared, as a
- * tool's do (`ConnectorTool`).
- */
-export interface ConnectorReader {
-  readonly routes: readonly `GET ${string}`[];
-}
-
-/**
- * Records kept in step with the vendor's: one page at a time from a
- * checkpoint. Declared and typed here; connect reads it from Phase 4 of
- * the connector layer on.
- */
-export interface SyncDeclaration<Model extends AnySchema> {
-  model: Model;
-  id: (record: Infer<Model>) => string;
-  mode: "incremental" | "full";
-  routes: readonly `GET ${string}`[];
-  handler: (
-    checkpoint: Checkpoint | null,
-    api: Api
-  ) => Promise<{
-    upserts: InferInput<Model>[];
-    deletes: string[];
-    checkpoint: Checkpoint;
-    more: boolean;
-  }>;
-}
-
-/** A sync (`SyncDeclaration`). */
-export const sync = <const Model extends AnySchema>(
-  declaration: SyncDeclaration<Model>
-): ConnectorReader => ({ routes: declaration.routes });
-
 /** How a person signs in to the vendor, as connect runs it. */
 export interface ConnectorAuth {
   readonly signIn: DistributiveOmit<SignInInput, "name">;
@@ -610,9 +569,11 @@ interface DeclarationBase {
   name: string;
   /** Its vendor's name, as people read it: `Acme CRM`. */
   title: string;
-  /** What a workflow can start on, by name (`event`). */
+  /**
+   * What a workflow can start on (`event`), and the records kept in step
+   * with the vendor's (`sync`), by name.
+   */
   events?: Readonly<Record<string, ConnectorEvent>>;
-  syncs?: Readonly<Record<string, ConnectorReader>>;
   catalog?: CatalogDeclaration;
 }
 
@@ -676,7 +637,6 @@ interface McpConnectorDeclaration extends DeclarationBase {
   errors?: never;
   tools?: never;
   events?: never;
-  syncs?: never;
 }
 
 export type ConnectorDeclaration =
@@ -1230,23 +1190,7 @@ const serveDeclared = (
     errors,
     tools = {},
     events = {},
-    syncs = {},
   } = declaration;
-  for (const { routes } of Object.values(syncs)) {
-    for (const route of routes) {
-      const { method, path } = routeOf(route, hosts, base);
-      if (method !== "GET") {
-        throw new Error(`"${route}": a sync only reads, by GET`);
-      }
-      // Delivery only, as a sync's manifest is checked: never or change words
-      // would refuse real reads (a drive item's permissions, a start token).
-      if (isDeliveringPath(path)) {
-        throw new Error(
-          `"${route}": a sync runs on its own, so its path may not deliver to people`
-        );
-      }
-    }
-  }
   // An MCP server's sign-in is its own, sent by connect's MCP client: no
   // credential of a connection goes through the egress.
   const credentialHosts =
@@ -1298,7 +1242,7 @@ const serveDeclared = (
       : undefined;
     if (read === undefined || !read.readOnly) {
       throw new Error(
-        `${eventName}: an event is carried by one of the connector's own read-only tools, which ${each.action} isn't`
+        `${eventName}: ${each.kind === "sync" ? "a sync" : "an event"} is carried by one of the connector's own read-only tools, which ${each.action} isn't`
       );
     }
     return each.serve(eventName, {
@@ -1348,9 +1292,8 @@ const serveDeclared = (
 /**
  * A connector: its manifest, and the MCP server connect runs it as. Throws
  * if a tool breaks the connector contract (a route to a host it doesn't
- * list, args that aren't strict, a scope its sign-in doesn't ask for), a
- * sync reads a route off its hosts or one whose path delivers to people,
- * or an event isn't carried by one of its own read-only tools.
+ * list, args that aren't strict, a scope its sign-in doesn't ask for), or
+ * an event or a sync isn't carried by one of its own read-only tools.
  */
 export const defineConnector = (
   declaration: ConnectorDeclaration

@@ -6,9 +6,9 @@ import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type {
   ModelEffort,
-  ModelEfforts,
   ModelErrorCode,
   ModelWait,
+  OfferedModels,
 } from "./models.ts";
 import type { PageBundle } from "./pages.ts";
 import type { Role } from "./roles.ts";
@@ -204,17 +204,6 @@ export const chatListOptionsSchema = z
     /** Only those the person archived (`ChatsApi.archive`); else only the rest. */
     archived: z.boolean().optional(),
     /**
-     * Only those the person filed in this project (`ChatsApi.setProject`).
-     * Any string: one that names no project they are in, malformed or not,
-     * is `project.not_found`, as `setProject` answers it.
-     */
-    project: z.string().optional(),
-    /**
-     * Only those not filed in this project: what the person could add to
-     * it. Checked as `project` is.
-     */
-    notInProject: z.string().optional(),
-    /**
      * Only those after this place in the list (`ChatListPlace`): the next
      * page after a chat the page has. A chat that became active since
      * moved up, out of what comes after, so none comes twice.
@@ -224,18 +213,6 @@ export const chatListOptionsSchema = z
   .strict();
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
-
-/** Which of the person's chats `ChatsApi.search` looks through. */
-export const chatSearchOptionsSchema = z
-  .object({
-    /** Only those the person archived, or with `false` only the rest; both when left out. */
-    archived: z.boolean().optional(),
-    /** Only those not filed in this project, checked as `ChatListOptions.notInProject` is. */
-    notInProject: z.string().optional(),
-  })
-  .strict();
-
-export type ChatSearchOptions = z.infer<typeof chatSearchOptionsSchema>;
 
 /**
  * Where a search was found in what was said in a chat: the words just
@@ -261,7 +238,7 @@ export interface ChatSearchHit {
 // Files attached to a question: the person attaches each to the chat
 // (`ChatsApi.attachFile`), core reads its text then, with Knowledge's
 // extractor, and the question that names it (`ChatQuestion.files`) carries
-// it. Its agent reads the text as data (`env.chat.readFile`), never as its
+// it. Its agent reads the text as data (`env.chatReadFile`), never as its
 // instructions. Only the text is kept, with the chat, and goes with it.
 // A picture (a pasted screenshot) is kept whole instead, told by its
 // bytes, never its name: the model sees it with the question, where it
@@ -832,13 +809,9 @@ export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
 /**
  * What "Make something" started a chat to make, which the chat keeps
- * (`ChatStart.make`): an App or a workflow, and the project what Build it
- * makes goes in, shared with everyone in it.
+ * (`ChatStart.make`): an App or a workflow.
  */
-export const chatMakeSchema = z.strictObject({
-  kind: z.enum(chatPlanKinds),
-  project: z.string().min(1).max(256).optional(),
-});
+export const chatMakeSchema = z.strictObject({ kind: z.enum(chatPlanKinds) });
 export type ChatMake = z.infer<typeof chatMakeSchema>;
 
 /**
@@ -949,7 +922,7 @@ export interface ChatBuild {
   plan: string;
   /** What the person said, in their words: their message in the chat. */
   text: string;
-  /** One of `ChatsApi.models()`, as a question names it. */
+  /** One of `ChatsApi.offered()`'s models, as a question names it. */
   model: string;
   effort?: ModelEffort;
 }
@@ -1153,49 +1126,6 @@ export const applyPartial = (
 };
 
 /**
- * What the code step running now has logged so far, as the chat shows it
- * before the step's result: redacted, and cut where it passed the run's
- * output budget. `callId` is the code step (`ChatCode.callId`).
- */
-export interface ChatOutput {
-  callId: string;
-  text: string;
-}
-
-/**
- * What the running step's output gained since the watcher's last update:
- * the length of what the watcher has that stays (`from`; 0 starts it
- * afresh, as for another step) and what follows it.
- */
-export interface ChatOutputUpdate {
-  callId: string;
-  from: number;
-  text: string;
-}
-
-/**
- * The running step's output, as the watcher had it (`shown`), with an
- * update's change applied (none when the update leaves it out); `null`
- * while no step runs.
- */
-export const applyOutput = (
-  shown: ChatOutput | null,
-  update: ChatOutputUpdate | null | undefined
-): ChatOutput | null => {
-  if (update === undefined) {
-    return shown;
-  }
-  if (update === null) {
-    return null;
-  }
-  const kept = shown?.callId === update.callId ? shown.text : "";
-  return {
-    callId: update.callId,
-    text: extended(kept, update.from, update.text),
-  };
-};
-
-/**
  * How one call of the chat's code ended: done, held for the person to
  * confirm (a connection's side effect), refused (an expected error: no
  * permission, an unknown ID, a run that had ended), or failed.
@@ -1369,12 +1299,6 @@ export interface ChatUpdate {
    */
   partial: ChatPartialUpdate | null;
   /**
-   * What the code step running now logged since (`applyOutput`); `null`
-   * while none runs, and left out when it didn't change. Its result
-   * replaces it once stored.
-   */
-  output?: ChatOutputUpdate | null;
-  /**
    * The calls the chat's code made since the last update, oldest first;
    * in a watch's first update, every one the chat keeps (the latest
    * {@link chatToolEventsKept}), which a page merges by ID. Left out when
@@ -1476,11 +1400,11 @@ export interface ChatQuestion {
    */
   key?: string;
   text: string;
-  /** One of `ChatsApi.models()`. */
+  /** One of `ChatsApi.offered()`'s models. */
   model: string;
   /**
    * How hard the model thinks before it answers: one of the levels
-   * `ChatsApi.efforts()` lists for `model`; without one, its default
+   * `ChatsApi.offered()` lists for `model`; without one, its default
    * there. A level the model doesn't take becomes the next one up that it
    * does, or its highest when it has none above; a model that doesn't
    * think ignores it.
@@ -1558,7 +1482,8 @@ export interface ChatSubscriptionApi {
 
 /**
  * A write to an App the chat's agent asked for after the chat used
- * something only its person may read, held until that person confirms
+ * something only its person may read, or read from outside (core's
+ * private-reads.ts), held until that person confirms
  * or declines it (`ChatWaitingKinds.appWrite`). `request` is the call exactly as
  * it would run; confirming names its `requestHash`.
  */
@@ -1619,21 +1544,12 @@ export interface ChatHeldAnswer {
 }
 
 export interface ChatsApi {
-  /** The models a question may name, the default first. */
-  models: () => Promise<string[]>;
   /**
-   * The efforts a question may name with each of `models()`, and the one
-   * it gets naming none: no levels for a model that doesn't think, so
-   * none is offered for it.
+   * The models a question may name, the default first, with the efforts
+   * it may name with each and the one it gets naming none: no levels for
+   * a model that doesn't think, so none is offered for it.
    */
-  efforts: () => Promise<Record<string, ModelEfforts>>;
-  /**
-   * What people call each of `models()`: its provider's own name for it
-   * ("Claude Sonnet 4.5"), for any member, since only admins read the
-   * providers' catalog. A model the organization named itself, on its
-   * OpenAI-compatible endpoint, is called what the organization named it.
-   */
-  names: () => Promise<Record<string, string>>;
+  offered: () => Promise<OfferedModels>;
   /**
    * A page of the person's chats (`chatListPage`), in `listOrder`: those
    * in their list, or with `{ archived: true }` those they archived; from
@@ -1646,13 +1562,9 @@ export interface ChatsApi {
    * or what was said in them, the most recently active first: at most a
    * page's worth. Never anyone else's. Archived chats are found too, each
    * marked `archived`: archiving only takes a chat out of `list`, and
-   * search is how the person finds one to bring back. `options` narrows
-   * what it looks through before it takes its most.
+   * search is how the person finds one to bring back.
    */
-  search: (
-    query: string,
-    options?: ChatSearchOptions
-  ) => Promise<ChatSearchHit[]>;
+  search: (query: string) => Promise<ChatSearchHit[]>;
   /**
    * One of the person's chats, as `list` gives it, however long ago it was
    * active: for a chat past the end of the list. Not theirs, or not there,
@@ -1693,13 +1605,6 @@ export interface ChatsApi {
   archive: (chatId: string) => Promise<void>;
   /** Brings an archived chat of the person's back into `list`. */
   unarchive: (chatId: string) => Promise<void>;
-  /**
-   * Files one of the person's chats in `project`, a project they are in,
-   * or takes it out of the one it is in (`null`). It stays theirs alone:
-   * only they find it there (`list({ project })`), nobody else in the
-   * project. A project they aren't in is `project.not_found`.
-   */
-  setProject: (chatId: string, project: string | null) => Promise<void>;
   /**
    * Deletes the chat and its messages, rejecting every write its agent
    * holds; refused while its agent works.
@@ -1789,10 +1694,8 @@ export interface ChatsApi {
   ) => Promise<void>;
   /**
    * Build it: makes what the chat's plan `build.plan` lists (an App, a
-   * workflow, or both), owned by the person, in the project the chat was
-   * started with (`ChatSummary.make`, shared with everyone in it), each
-   * once; then asks the chat's agent, in the person's words
-   * (`build.text`), to build them. Only for a builder; a plan the chat
+   * workflow, or both), owned by the person, each once; then asks the
+   * chat's agent, in the person's words (`build.text`), to build them. Only for a builder; a plan the chat
    * doesn't hold, or built already, is refused (`agent.plan_not_found`),
    * and one whose connections aren't all there yet (`unmetNeeds`) is
    * refused (`agent.plan_needs_connection`), with nothing made.

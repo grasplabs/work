@@ -23,7 +23,7 @@ export const fixOf = (
   if (lapsed === undefined) {
     return "none";
   }
-  if (canReconnect(lapsed, integration.offered, identity)) {
+  if (canReconnect(lapsed, integration, identity)) {
     return "sign-in";
   }
   return isAdmin(identity.role) ? "reconnect" : "none";

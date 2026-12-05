@@ -1,8 +1,6 @@
 import {
   appModuleName,
-  callRuntimeSource,
   compilerVersion,
-  serverInstanceVersion,
   kitModuleName,
   serverRunner,
   serverEntryPath,
@@ -20,34 +18,26 @@ import {
   serverLogMaxLines,
   serverLogMaxMessage,
 } from "@grasp-os/shared/function-limits";
-import type { AppId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
-import { log } from "@grasp-os/shared/log";
 import type { ServerLog } from "@grasp-os/shared/pages";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { boundedRpcTarget } from "@grasp-os/shared/rpc-target";
-import { sharedRun } from "@grasp-os/shared/shared-runs";
-import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import {
   isolateArgumentDepth,
   commitMaxInputBytes,
 } from "@grasp-os/shared/stores";
 import { waitUntil } from "cloudflare:workers";
 import type { RpcTarget } from "cloudflare:workers";
-import { and, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { callTimeoutMs } from "./app-call-timeout.ts";
 import type { Release } from "./app-releases.ts";
-import { buildCachePrefix, inOrder, throughCache } from "./build-cache.ts";
+import { inOrder } from "./build-cache.ts";
+import { callMain, callModule, callModules } from "./call-modules.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
-import { sdkReleaseManifests } from "./db/core/schema.ts";
 import { IsolateLostError } from "./function-host.ts";
 import type { HostedApp, Runner } from "./function-host.ts";
-import { hostJsonModule, hostJsonSource } from "./host-json.ts";
-import { platformRunner } from "./platform-sandbox.ts";
 import {
   capability,
   runInSession,
@@ -58,41 +48,108 @@ import { sandbox } from "./sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
-// 16, 32.6): the App's server code runs in one isolate per App and server
-// code (its modules and the SDK sealed with them, whatever its pages),
-// which the Loader keeps under the App's name and that code's hash. Every
-// call of it shares that isolate, whoever makes it, one after another and
-// at once: a live release's, a draft's preview's, the agent's own calls of
-// the draft, an App's tests'. Cloudflare bills each Dynamic Worker it
-// starts unnamed, and each name a day: so a build used all day is one a
-// day, not one a call, and a draft change of its pages alone none. Each
-// call holds nothing but its own channel to core's function host
-// (function-host.ts), which decides everything the call may do. Threat
-// model, and how each is closed:
+// 16, 32.6): the App's server code runs in one isolate per App, kind and
+// server code (its modules and the SDK sealed with them, whatever its
+// pages), which the Loader keeps under that name and that code's hash.
+// The kind is what the code runs for: the live release, a draft's preview
+// (the agent's own calls of the draft too) or one run of a suite of the
+// App's tests, each run an isolate of its own. The
+// isolate imports the code once, as any server does, and every call of
+// that kind shares it, whoever makes it, one after another and at once.
+// Cloudflare bills each Dynamic Worker it starts unnamed, and each name a
+// day: so a build used all day is one a day, not one a call, and a draft
+// change of its pages alone none. Each call holds nothing but its own
+// channel to core's function host (function-host.ts), which decides
+// everything the call may do. Threat model, and how each is closed:
 //
 // - App code keeps something of one caller's for another's call. Who
 //   calls, what they may read and write (row rules, access checks), the
 //   call's budget of host calls, its transaction and what it staged are
 //   core's, per invocation, never the isolate's: the isolate learns who
-//   calls only by asking over the call's channel. Module state is each
-//   call's own: the App's server code, its packages and the SDK sealed
-//   with it are evaluated afresh for every call (`instanceModule`, the
-//   compiler's `buildServerInstance`), nested calls too, so a cache, a
-//   map or a pool of randomness one call fills no other call finds.
+//   calls only by asking over the call's channel, and core checks every
+//   read and write against that caller whatever App code holds.
+// - Accepted, not closed: what crosses between calls of one App and one
+//   kind. The App's modules are loaded once, so the next call finds,
+//   whoever makes it, whatever the App's own code, its packages' and the
+//   sealed SDK's, whether its builders mean it or not, leaves in:
+//   - module state (a cache, a map), and its own classes and the sealed
+//     SDK's (`AppError.prototype`);
+//   - every own property of `globalThis`, a platform global a module
+//     replaced as it loaded included;
+//   - what a module set up as it loaded: an accessor it put on a built-in,
+//     with the state its functions close over, or a library's own objects;
+//   - the `Symbol.for` registry;
+//   - V8's stack-trace settings (`Error.prepareStackTrace`,
+//     `Error.stackTraceLimit`), kept assignable for packages that read
+//     stack frames, as module state is: a hook only code installs; data
+//     merged into an error's instance can set the limit (later calls lose
+//     their stack frames, never data).
+//   Only the App's own calls of the same kind meet so, and its builders
+//   see all of its data anyway; the server-functions guide says to keep
+//   no person's data there.
+// - What never crosses: another App's or organisation's calls (below),
+//   another kind's (a live release's, a preview's and the tests' isolates
+//   are named apart, so fixture data and unpublished code never share
+//   module state or globals with the App's people), and core's
+//   enforcement per call (above).
 // - App code keeps a channel: one kept past its call is refused by the
 //   host (`function.ended`, function-channel.ts). Used from another call
 //   while its own still runs, only workerd stops it: its binding of a
 //   request's I/O to that request refuses the use.
-// - Accepted, not closed: what any of the App's code writes to what every
-//   call shares, the isolate's globals and built-in objects, the next call
-//   finds: the App's own code, and its packages' and the sealed SDK's,
-//   whether its builders mean it or not. A package that keeps a singleton
-//   there (`globalThis.__cache ??= new Map()`; the SDK's zod keeps its
-//   config and registry so) carries what one call put in it to the next,
-//   whoever makes it; one that wraps a built-in as it loads wraps it again
-//   on every call. Only the App's own calls meet so, and its builders see
-//   all of its data anyway; freezing them breaks packages that patch them.
-//   An App's tests' fixture reads and its live data meet only so too.
+// - A package replaces `JSON.stringify` as its module loads (in a call it
+//   can't: below): core's modules in the isolate take it before any App
+//   module loads (call-modules.ts), so how every answer is read doesn't
+//   change. App code that tampers on purpose can forge only its own
+//   answers, which core checks again (below).
+// - A call changes a built-in object for the calls after it: App code
+//   that deep-merges outside input (text a person sent, a webhook's
+//   payload: `{"__proto__": …}`, `{"constructor": {"prototype": …}}`), or
+//   a package that patches `Array.prototype` the first time it's used.
+//   Before any call runs, once every module of the App has loaded, these
+//   are frozen (the runtime's hardening.ts, Endo's Hardened JavaScript;
+//   call-modules.ts): every built-in Hardened JavaScript knows, every
+//   value the platform puts on the global as it was before the App's
+//   modules loaded (workerd's Web APIs, `Intl`, `console`, `crypto`, the
+//   timers) and the objects one property away from them
+//   (`crypto.subtle`), the iterators only a Web API's instance makes (a
+//   `Headers`', a stream's), and `node:async_hooks`.
+//   The change fails that call with a TypeError, and every later call
+//   finds them as they were: a frozen object can't be changed, and what
+//   freezes them is taken before any App module loads, so neither input
+//   nor a module keeps them from freezing. A module can make the freezing
+//   fail, and its isolate's start with it (a stack-trace hook that
+//   throws): in live alone, should its code tell the live isolate from
+//   the sealed one, as App code that sets out to can by other means too,
+//   harming only its own App. A package that patches a built-in as its
+//   module loads keeps working, its patch frozen with the rest; a call's
+//   failed patch can leave the package's own setup half done, which is
+//   the package's. Not frozen: what crosses by design (above). Data
+//   merged into a plain object, an array or a Web API's reaches none of
+//   it; merged into an instance of the App's own class or the SDK's
+//   (`AppError`), it reaches that class, as on any server, and into an
+//   error's, the stack-trace limit. Were any of it
+//   changed, it could give wrong results from the
+//   App's own checks, or make the App fail for its users, never change
+//   who core says is calling, core's row rules and permissions, or
+//   another App's or organisation's calls (what crosses back is data,
+//   read again by `settledSchema`, and a platform error's code counts
+//   only when the host raised it in that call). The run module reads an
+//   error's `code` and `details` only where they are its own, so nothing
+//   a module planted on `Object.prototype` as it loaded rides on a
+//   platform error. Measured on local workerd: no difference a typical
+//   call shows end to end (a query that reads and answers a list, a
+//   mutation, an `AppError`); making an `Error` takes about a
+//   microsecond more (Hardened JavaScript's constructor records its
+//   stack twice); an isolate's start about 11 ms more, for the module's
+//   86 KB. The guide says never to deep-merge
+//   parsed or outside data, and that built-ins are fixed once the App
+//   has loaded.
+// - An App module fails as it loads in the live isolate: the Loader would
+//   keep that start's failure under its name for every call. The isolate
+//   its registration is read in as it is sealed loads the same modules
+//   first and freezes the built-ins the same way once the App has loaded
+//   (call-modules.ts), so what fails here fails there, and the App is
+//   refused before it is ever made live.
 // - One call's time, randomness or console reaches another's: each call
 //   gets its own through the async context it runs in (the runtime's
 //   call-runtime.ts, `nodejs_als`), which core's modules put in place
@@ -138,30 +195,13 @@ import { sessionHost } from "./sandboxed.ts";
 //   function's own answer comes back as bounded JSON text, so nothing
 //   depends on how RPC carries errors, and App code can't send core a
 //   value larger than any answer may be.
+//
+// On-prem each call runs in a sandbox session, a process of its own
+// (sandbox-session.ts), which imports the code for that call alone: what
+// one call keeps outside a function there no other call finds.
 
 /** The module that runs one function in its isolate. */
 const runModule = "grasp-function.js";
-
-/**
- * The release's server code as one module that evaluates it afresh for
- * each call (the compiler's `buildServerInstance`).
- */
-const instanceModule = "grasp-server-instance.js";
-
-/** The call runtime, as the release's compiler built it (`callRuntimeSource`). */
-const callRuntimeModule = "grasp-call-runtime.js";
-
-/**
- * The module that puts each call's own clock, randomness and console in
- * place (the runtime's call-runtime.ts): the run module's first import,
- * so it loads before any App module does.
- */
-const callModule = "grasp-call.js";
-
-const callMain = `import { installCallRuntime } from ${JSON.stringify(callRuntimeModule)};
-
-export const runCall = installCallRuntime();
-`;
 
 /** The longest answer, in characters, an isolate hands back as text. */
 const answerMaxLength = functionResultMaxBytes;
@@ -173,10 +213,21 @@ const answerMaxLength = functionResultMaxBytes;
  * with what the call wrote. Everything in the isolate is untrusted, this
  * module too: core checks all of it again.
  */
-const runMain = `import { runCall } from ${JSON.stringify(callModule)};
+const runMain = `import { hardenBuiltIns, runCall, jsonAnswer, stringify } from ${JSON.stringify(callModule)};
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { instantiate } from ${JSON.stringify(instanceModule)};
-import { jsonAnswer } from ${JSON.stringify(hostJsonModule)};
+import { runFunction } from ${JSON.stringify(kitModuleName(serverRunner))};
+import registered from ${JSON.stringify(appModuleName(serverEntryPath))};
+
+// Every module has loaded, the App's and its packages': JavaScript's
+// built-ins are frozen before any call runs (call-modules.ts).
+hardenBuiltIns();
+
+// An error's \`code\` or \`details\`, only where it is its own: never what
+// App code planted on \`Object.prototype\`, which every object would show.
+const own = (error, key) =>
+  typeof error === "object" && error !== null && Object.hasOwn(error, key)
+    ? error[key]
+    : undefined;
 
 const rebuilt = (settled) => {
   if (settled.ok) {
@@ -184,11 +235,13 @@ const rebuilt = (settled) => {
   }
   const error = new Error(settled.error.message);
   error.name = settled.error.name;
-  if (settled.error.code !== undefined) {
-    error.code = settled.error.code;
+  const code = own(settled.error, "code");
+  if (code !== undefined) {
+    error.code = code;
   }
-  if (settled.error.details !== undefined) {
-    error.details = settled.error.details;
+  const details = own(settled.error, "details");
+  if (details !== undefined) {
+    error.details = details;
   }
   throw error;
 };
@@ -207,13 +260,15 @@ const bounded = (value, max) =>
 
 const failed = (error) => {
   try {
-    const details = error?.details === undefined ? undefined : JSON.stringify(error.details);
+    const code = own(error, "code");
+    const given = own(error, "details");
+    const details = given === undefined ? undefined : stringify(given);
     return {
       ok: false,
       error: {
         name: bounded(error?.name, 100) ?? "Error",
         message: bounded(error?.message, ${appErrorMessageMaxLength + 1}) ?? "",
-        ...(typeof error?.code === "string" ? { code: error.code.slice(0, 200) } : {}),
+        ...(typeof code === "string" ? { code: code.slice(0, 200) } : {}),
         ...(typeof details === "string" && details.length <= ${appErrorDetailsMaxBytes}
           ? { details }
           : details === undefined ? {} : { details: "null", detailsTooLarge: true }),
@@ -224,7 +279,7 @@ const failed = (error) => {
   }
 };
 
-const answered = async ({ registered, runFunction }, path, args, remote) => {
+const answered = async (path, args, remote) => {
   let value;
   try {
     value = await runFunction(registered, path, args, channelOf(remote));
@@ -254,16 +309,7 @@ const answered = async ({ registered, runFunction }, path, args, remote) => {
 export class Run extends WorkerEntrypoint {
   async run(path, args, remote, start) {
     try {
-      // The App's server code evaluated afresh for this call alone, so
-      // nothing another call left in its module state reaches this one;
-      // before the call's own clock and randomness are in place, as an
-      // isolate of its own evaluated it before its call: what it does as
-      // it loads draws on the platform's, and what it writes is no call's.
-      let instance;
-      await instantiate((registered, runFunction) => {
-        instance = { registered, runFunction };
-      });
-      const { answer, lines } = await runCall(start, async () => await answered(instance, path, args, remote));
+      const { answer, lines } = await runCall(start, async () => await answered(path, args, remote));
       return { ...answer, lines };
     } catch (error) {
       return { ...failed(error), lines: [] };
@@ -557,21 +603,22 @@ const functionSandbox = {
 } satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
 
 /**
- * A digest of the modules core adds to every isolate (the run module, the
- * call module, the host's JSON reader) and of the call runtime, which the
- * release's compiler (`compilerVersion`) names: made once an isolate first
- * needs it, as none of it changes before core does (two first calls at
- * once make the same one).
+ * A digest of the modules core adds to every isolate (the run module and
+ * the call module) and of the call runtime, which the release's compiler
+ * (`compilerVersion`) names: made once an isolate first needs it, as none
+ * of it changes before core does (two first calls at once make the same
+ * one).
  */
 let runModulesDigest: string | undefined;
 
-/** An App's server code as its isolate runs it: its hash, and its instance's module. */
-export interface ServerCode {
-  /** Of the release's server modules and the SDK sealed with them. */
-  readonly hash: string;
-  /** What evaluates all of it afresh for each call (`instanceModule`). */
-  readonly instance: string;
-}
+/**
+ * What an App's server code runs for, which its isolate is named by, so
+ * no two share module state or globals: the live release, a draft's
+ * preview (the agent's own calls of it too), or one run of a suite of the
+ * App's tests, by its random ID (app-tests.ts), so no run depends on what
+ * an earlier one left.
+ */
+export type IsolateKind = "live" | "preview" | `tests:${string}`;
 
 /**
  * The deployment an isolate's name starts with: on Cloudflare, the client
@@ -594,163 +641,49 @@ const deploymentOf = (
   return env.CLIENT_ID;
 };
 
+/** Each release's server code's hash, by its modules, frozen once hashed. */
+const serverHashes = new WeakMap<object, string>();
+
+/** The hash of `release`'s server code: its modules and the SDK sealed with them. */
+const serverHashOf = async (
+  release: Pick<Release, "modules" | "sdk">
+): Promise<string> => {
+  const known = serverHashes.get(release.modules);
+  if (known !== undefined) {
+    return known;
+  }
+  Object.freeze(release.modules);
+  Object.freeze(release.sdk);
+  const hash = await sha256Hex(
+    JSON.stringify([inOrder(release.modules), inOrder(release.sdk)])
+  );
+  serverHashes.set(release.modules, hash);
+  return hash;
+};
+
 /**
  * The isolate the Loader keeps (`quietLoader`'s `kept`) for App `app`'s
- * server code `server`: its name, the deployment's (`deploymentOf`) and
- * the App's; its content hash, the server code's and core's modules'
- * digest (`runModulesDigest`), to which `kept` adds the settings and the
- * wrapper.
+ * server code `release`, run for `kind`: its name, the deployment's
+ * (`deploymentOf`), the App's and the kind's; its content hash, the server
+ * code's and core's modules' digest (`runModulesDigest`), to which `kept`
+ * adds the settings and the wrapper.
  */
 const isolateOf = async (
   env: Pick<Env, "CLIENT_ID" | "RUNTIME_PROFILE">,
   app: string,
-  server: ServerCode
+  kind: IsolateKind,
+  release: Pick<Release, "modules" | "sdk">
 ): Promise<{ name: string; contentHash: string }> => {
   if (runModulesDigest === undefined) {
     const digest = await sha256Hex(
-      JSON.stringify([compilerVersion, callMain, runMain, hostJsonSource()])
+      JSON.stringify([compilerVersion, callMain, runMain])
     );
     runModulesDigest = digest.slice(0, 24);
   }
   return {
-    name: `app-functions:${deploymentOf(env)}:${app}`,
-    contentHash: `${server.hash}:${runModulesDigest}`,
+    name: `app-functions:${deploymentOf(env)}:${app}:${kind}`,
+    contentHash: `${await serverHashOf(release)}:${runModulesDigest}`,
   };
-};
-
-/** Each release's server code's hash, by its modules, frozen once hashed. */
-const serverHashes = new WeakMap<object, string>();
-
-/**
- * Server code as each core isolate keeps it, by its hash, the most
- * recently used last: what a cold isolate's start reads, in memory, so
- * never read from storage as the Loader starts it; a build refused, so a
- * call is answered at once rather than build it again.
- */
-const instances = new Map<string, { instance: string } | { refused: true }>();
-
-/** The most bytes of instances one core isolate keeps, of its 128 MB. */
-const instancesMaxBytes = 16 * 1024 * 1024;
-
-/** The builds of server instances running now in this isolate, by hash. */
-const building = new Map<
-  string,
-  SharedRun<{ instance: string } | { refused: true }>
->();
-
-/** The longest a build of a server instance takes before it is taken for abandoned. */
-const instanceBuildMs = 90_000;
-
-const instanceBuildSchema = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), code: z.string() }),
-  z.object({ ok: z.literal(false), refusals: z.array(z.string()) }),
-]);
-
-/** What the build cache keeps of a build: its code, or that it was refused. */
-const keptBuildSchema = z.union([
-  z.strictObject({ instance: z.string() }),
-  z.strictObject({ refused: z.literal(true) }),
-]);
-
-/** Keeps `built` under `hash` as the most recently used, within the bound in bytes. */
-const keepInstance = (
-  hash: string,
-  built: { instance: string } | { refused: true }
-): void => {
-  instances.delete(hash);
-  instances.set(hash, built);
-  let bytes = 0;
-  for (const kept of instances.values()) {
-    bytes += "instance" in kept ? kept.instance.length : 0;
-  }
-  for (const [oldest, kept] of instances) {
-    if (bytes <= instancesMaxBytes || oldest === hash) {
-      break;
-    }
-    bytes -= "instance" in kept ? kept.instance.length : 0;
-    instances.delete(oldest);
-  }
-};
-
-/** Builds `release`'s server instance in the package builder: its code, or refused. */
-const builtInstance = async (
-  env: Env,
-  release: Pick<Release, "modules" | "sdk">,
-  app: string
-): Promise<{ instance: string } | { refused: true }> => {
-  const started = Date.now();
-  // The package builder's entry (packages/compiler/src/packages/worker.ts
-  // `serverInstance`), as package builds reach it: wherever the builder
-  // runs, this goes with it.
-  const answer = instanceBuildSchema.parse(
-    await platformRunner(env, app).run("package-builder", "serverInstance", [
-      { ...release.modules, ...release.sdk },
-      {
-        app: appModuleName(serverEntryPath),
-        runner: kitModuleName(serverRunner),
-      },
-    ])
-  );
-  if (!answer.ok) {
-    // How many, never what: its messages quote the App's code.
-    log.error("app.server_instance_refused", {
-      app,
-      refusals: answer.refusals.length,
-    });
-    return { refused: true };
-  }
-  log.info("app.server_instance_built", {
-    app,
-    ms: Date.now() - started,
-    bytes: answer.code.length,
-  });
-  return { instance: answer.code };
-};
-
-/**
- * `release`'s server code, App `app`'s (`ServerCode`): its instance built
- * once per server code and per version of what builds it
- * (`serverInstanceVersion`) by the package builder, from the modules the
- * release sealed (never its source), kept in the build cache and in
- * memory, so a release sealed before needs nothing of its own, and a
- * platform release that changes neither builds nothing again. Built when
- * its first call asks for it, which waits for it, once per server code:
- * not as it is sealed, as making a version current never waits on a build
- * (saved-builds.test.ts), and a build left running behind a seal outlives
- * the request that sealed it. A build refused (the
- * release's modules don't bundle, which sealing rules out) is kept as
- * refused: every call fails at once with it, until new server code.
- */
-export const serverCodeOf = async (
-  env: Env,
-  release: Pick<Release, "modules" | "sdk">,
-  app: string
-): Promise<ServerCode> => {
-  let hash = serverHashes.get(release.modules);
-  if (hash === undefined) {
-    Object.freeze(release.modules);
-    Object.freeze(release.sdk);
-    hash = await sha256Hex(
-      JSON.stringify([inOrder(release.modules), inOrder(release.sdk)])
-    );
-    serverHashes.set(release.modules, hash);
-  }
-  const serverHash = hash;
-  const built =
-    instances.get(serverHash) ??
-    (await sharedRun(building, serverHash, instanceBuildMs, async () => {
-      const key = `${buildCachePrefix}server-instance/${await serverInstanceVersion(env.ASSETS)}/${serverHash}.json`;
-      const { text } = await throughCache(env, key, async () => ({
-        text: JSON.stringify(await builtInstance(env, release, app)),
-        cache: true,
-      }));
-      return keptBuildSchema.parse(JSON.parse(text));
-    }));
-  keepInstance(serverHash, built);
-  if (!("instance" in built)) {
-    throw new Error("The App's server code didn't build");
-  }
-  return { hash: serverHash, instance: built.instance };
 };
 
 /**
@@ -771,11 +704,13 @@ const serverLogsOf = (given: unknown, method: string): ServerLog[] => {
 };
 
 /**
- * The runner of the server code `server` gives: every call in the one
- * isolate the Loader keeps for it (`isolateOf`), which evaluates it afresh
- * for each call, core's own modules beside it, with no network and an
- * empty env. On-prem it runs in a sandbox session (sandbox-session.ts),
- * its process killed past the CPU time Cloudflare's runtime would give it.
+ * The runner of `release`: every call in the one isolate the Loader keeps
+ * for its server code and `kind` (`isolateOf`), which imports the
+ * release's verified modules and the SDK modules sealed with it (never
+ * the SDK the host serves now) once, core's own modules beside them, with
+ * no network and an empty env. On-prem it runs in a sandbox session
+ * (sandbox-session.ts), its process killed past the CPU time Cloudflare's
+ * runtime would give it.
  */
 export const releaseRunner =
   (
@@ -789,13 +724,14 @@ export const releaseRunner =
       | "RUNTIME_PROFILE"
       | "APP_CALL_TIMEOUT_MS"
     >,
-    /** The release's server code (`serverCodeOf`). */
-    server: () => Promise<ServerCode>,
+    release: Pick<Release, "modules" | "sdk">,
     /**
      * Whose release it is: the App, whose isolates are named by it, and
      * which the sandbox caps per owner.
      */
     owner: string,
+    /** What it runs for, whose isolate it runs in (`IsolateKind`). */
+    kind: IsolateKind,
     /**
      * Takes what a call of `path` wrote with `console`, if given
      * (a draft's preview, for the next check of it). None by default: a
@@ -804,17 +740,15 @@ export const releaseRunner =
     logs?: (path: string, lines: ServerLog[]) => Promise<void>
   ): Runner =>
   async (path, args, channel, signal, call, start) => {
-    // Read before the Loader is asked: what it reads to start the isolate
-    // is in memory, so can't fail there, where the Loader would keep the
-    // failure under the isolate's name for every later call. A failed read
-    // fails this call alone.
-    const serverCode = await server();
+    // Read before the Loader is asked, where the Loader would keep a
+    // failure under the isolate's name for every later call: a failed read
+    // fails this call alone. The App's modules can still fail as they load,
+    // which sealing refuses (call-modules.ts). The platform's modules
+    // last: no App module takes one's name.
     const modules: Record<string, string> = {
-      [instanceModule]: serverCode.instance,
-      // The host's reading of what App code answers (host-json.ts).
-      [hostJsonModule]: hostJsonSource(),
-      [callRuntimeModule]: await callRuntimeSource(env.ASSETS),
-      [callModule]: callMain,
+      ...release.modules,
+      ...release.sdk,
+      ...(await callModules(env.ASSETS)),
       [runModule]: runMain,
     };
     const isolateChannel = new IsolateChannel(channel);
@@ -824,7 +758,7 @@ export const releaseRunner =
     const host = sessionHost(env);
     let answered: unknown;
     if (host === undefined) {
-      const { name, contentHash } = await isolateOf(env, owner, serverCode);
+      const { name, contentHash } = await isolateOf(env, owner, kind, release);
       const entrypoint = quietLoader(env.LOADER)
         .kept(
           name,
@@ -927,19 +861,18 @@ export const releaseRunner =
     return data.answer === "json" ? parsed(data.text) : undefined;
   };
 
-/** `release` as the function host runs it, a call's lines going to `logs`, if given. */
+/**
+ * `release` as the function host runs it for `kind`, a call's lines going
+ * to `logs`, if given.
+ */
 export const hostedRelease = (
   env: Env,
   release: Release,
+  kind: IsolateKind,
   logs?: (path: string, lines: ServerLog[]) => Promise<void>
 ): HostedApp => ({
   manifest: release.app,
-  run: releaseRunner(
-    env,
-    async () => await serverCodeOf(env, release, release.manifest.resourceId),
-    release.manifest.resourceId,
-    logs
-  ),
+  run: releaseRunner(env, release, release.manifest.resourceId, kind, logs),
 });
 
 /** Every call of a store a release without tables doesn't have. */
@@ -968,27 +901,3 @@ export const noStore = (): OpenStore => ({
     await Promise.reject(fileErrors.create("file.unavailable"));
   },
 });
-
-/** Refuses with `version.revoked` once release `version` of `app` is revoked. */
-export const requireNotRevoked = async (
-  env: Env,
-  app: AppId,
-  version: number
-): Promise<void> => {
-  const row = await drizzle(env.DB)
-    .select({ revokedAt: sdkReleaseManifests.revokedAt })
-    .from(sdkReleaseManifests)
-    .where(
-      and(
-        eq(sdkReleaseManifests.appId, app),
-        eq(sdkReleaseManifests.version, version)
-      )
-    )
-    .get();
-  if (row === undefined) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  if (row.revokedAt !== null) {
-    throw versionErrors.create("version.revoked");
-  }
-};

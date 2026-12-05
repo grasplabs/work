@@ -645,10 +645,6 @@ describe("the App's permissions in a function's context", () => {
       contract: "composio.tools@1",
       actions: ["send-mail", "LIST_ROWS"],
     });
-    const billing = permission.connection("billing", {
-      contract: "http.request@1",
-      actions: ["get"],
-    });
     const reach = server.action({
       args: {},
       handler: async (ctx) => {
@@ -659,7 +655,6 @@ describe("the App's permissions in a function's context", () => {
         return {
           connections: shapeOf(connections),
           tools: shapeOf(connections.tools),
-          billing: shapeOf(connections.billing),
           grasp: shapeOf(grasp),
           statistics: shapeOf(grasp.statistics),
           inherited: ["constructor", "toString", "__proto__", "call"].map(
@@ -671,7 +666,7 @@ describe("the App's permissions in a function's context", () => {
     const registered = notes(
       {
         permissions: {
-          connections: [tools, billing],
+          connections: [tools],
           grasp: permission.grasp(),
         },
       },
@@ -681,9 +676,8 @@ describe("the App's permissions in a function's context", () => {
     await expect(
       runFunction(registered, "notes.reach", {}, channel)
     ).resolves.toStrictEqual({
-      connections: { own: ["tools", "billing"], prototype: null, frozen: true },
+      connections: { own: ["tools"], prototype: null, frozen: true },
       tools: { own: ["sendMail", "LIST_ROWS"], prototype: null, frozen: true },
-      billing: { own: ["fetch"], prototype: null, frozen: true },
       grasp: { own: ["statistics"], prototype: null, frozen: true },
       statistics: { own: ["read"], prototype: null, frozen: true },
       inherited: ["undefined", "undefined", "undefined", "undefined"],

@@ -43,9 +43,16 @@ const categories: ReadonlySet<unknown> = new Set(errorCategories);
 const isCategory = (value: unknown): value is ErrorCategory =>
   categories.has(value);
 
-/** What one call through the transport settled as. */
+/**
+ * What one call through the transport settled as: a mutation's value
+ * with the generations its commit moved tables to (`generations`).
+ */
 export type Settled =
-  | { readonly kind: "value"; readonly value: unknown }
+  | {
+      readonly kind: "value";
+      readonly value: unknown;
+      readonly generations?: Readonly<Record<string, number>>;
+    }
   | { readonly kind: "failed"; readonly error: GraspError }
   | { readonly kind: "lost" };
 
@@ -75,8 +82,29 @@ const fromPayload = (payload: unknown): GraspError | undefined => {
 };
 
 /**
+ * Generations as core sends them, by table (`Committed.generations`,
+ * `QuerySnapshotPush.generations`); none for anything else.
+ */
+export const generationsOf = (
+  value: unknown
+): Readonly<Record<string, number>> | undefined => {
+  if (!isPlainObject(value)) {
+    return undefined;
+  }
+  const generations: Record<string, number> = {};
+  for (const [table, generation] of Object.entries(value)) {
+    if (typeof generation !== "number" || generation < 0) {
+      return undefined;
+    }
+    generations[table] = generation;
+  }
+  return generations;
+};
+
+/**
  * What core answered a call (`{ result }`): its value or its
- * failure; anything else is read as a lost response.
+ * failure, a mutation's value with what its commit moved
+ * (`generations`); anything else is read as a lost response.
  */
 export const readAnswer = (answer: unknown): Settled => {
   const result = isPlainObject(answer) ? answer.result : undefined;
@@ -84,7 +112,12 @@ export const readAnswer = (answer: unknown): Settled => {
     return { kind: "lost" };
   }
   if (result.ok === true && "value" in result) {
-    return { kind: "value", value: result.value };
+    const generations = isPlainObject(answer)
+      ? generationsOf(answer.generations)
+      : undefined;
+    return generations === undefined
+      ? { kind: "value", value: result.value }
+      : { kind: "value", value: result.value, generations };
   }
   const error = result.ok === false ? fromPayload(result.error) : undefined;
   return error === undefined ? { kind: "lost" } : { kind: "failed", error };

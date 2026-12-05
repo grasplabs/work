@@ -9,6 +9,7 @@ import type {
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -30,7 +31,7 @@ import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
 // sign-in, through their routes, against core faked: they never disconnect
 // anything by themselves. Back with the new connection beside a stopped one, back from a
 // sign-in refused or cancelled, or opened from a crafted link, nothing is
-// disconnected; the success page says "again" where a stopped connection
+// disconnected; the success toast says "again" where a stopped connection
 // stands beside the new one, read from what the page lists; and the
 // stopped row says it can be disconnected now, to an admin alone, whose
 // press opens the Disconnect question, which says what goes with it. A
@@ -38,7 +39,8 @@ import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
 // choices are each connection's, in the page's "What Grasp may do" card
 // (GRA-2383): picked in the card's head, chosen by group or by tool,
 // every read allowed in one press, and, for its admin, blocked over every
-// connection from the head's entry set apart.
+// connection from the head's entry set apart. Each page sends its reads
+// at once, and Recommended reads of the Brain only its tools and teams.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -286,6 +288,9 @@ const person = (change: Partial<Identity> = {}): Identity => ({
 
 let root: Root | undefined;
 
+/** Goes to `href` in the page drawn last, as a link does. */
+let goTo: ((href: string) => Promise<void>) | undefined;
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -301,6 +306,37 @@ const settled = async (): Promise<void> => {
 const notHere = async (): Promise<never> => {
   await Promise.resolve();
   throw new Error("Not in this test");
+};
+
+/**
+ * Everything the pages asked of core, in the order it went out, each with
+ * how many answers core had given before it: none, for what a page sends
+ * at once.
+ */
+const coreAsks: {
+  sent: { asked: string; afterAnswers: number }[];
+  answers: number;
+} = { sent: [], answers: 0 };
+
+/** What the pages asked of core at once, and what only after core had answered something. */
+const sendings = () => ({
+  atOnce: coreAsks.sent
+    .filter(({ afterAnswers }) => afterAnswers === 0)
+    .map(({ asked }) => asked)
+    .toSorted(),
+  later: coreAsks.sent
+    .filter(({ afterAnswers }) => afterAnswers > 0)
+    .map(({ asked }) => asked)
+    .toSorted(),
+});
+
+/**
+ * The Brain's tools and teams, as core gives them: the company's
+ * documents name HubSpot, in the Sales team's.
+ */
+const brainTools = {
+  tools: [{ name: "HubSpot", teamIds: ["t-sales"] }],
+  teams: [{ id: "t-sales", name: "Sales" }],
 };
 
 /**
@@ -378,6 +414,7 @@ const coreOf = (
       allowReadTools: async (
         connectionId: string
       ): Promise<{ allowed: number }> => {
+        await choiceAsks.saving;
         choiceAsks.allows.push(connectionId);
         const reads = chosenTools().filter(
           ({ readOnly, blocked, classOff, choice }) =>
@@ -386,7 +423,7 @@ const coreOf = (
         for (const { name } of reads) {
           choiceAsks.choices.set(name, "read");
         }
-        return await Promise.resolve({ allowed: reads.length });
+        return { allowed: reads.length };
       },
       disconnect: async (id: string): Promise<{ revoked: boolean }> => {
         disconnected.push(id);
@@ -400,15 +437,28 @@ const coreOf = (
     workflows: { byConnection: async () => await Promise.resolve([]) },
     permissions: { list: async () => await Promise.resolve([]) },
     apps: { list: async () => await Promise.resolve([]) },
+    brain: { tools: async () => await Promise.resolve(brainTools) },
   };
-  // What the test gives, else refused.
+  // What the test gives, else refused; each ask noted as it goes out.
   const session = new Proxy(known, {
     get: (target, name) => {
       const part: unknown = Reflect.get(target, name);
       return new Proxy(typeof part === "object" && part !== null ? part : {}, {
         get: (methods, method) => {
           const given: unknown = Reflect.get(methods, method);
-          return given ?? notHere;
+          return async (...args: unknown[]): Promise<unknown> => {
+            coreAsks.sent.push({
+              asked: `${String(name)}.${String(method)}`,
+              afterAnswers: coreAsks.answers,
+            });
+            try {
+              return typeof given === "function"
+                ? await Reflect.apply(given, methods, args)
+                : await notHere();
+            } finally {
+              coreAsks.answers += 1;
+            }
+          };
         },
       });
     },
@@ -481,11 +531,19 @@ const shown = async (
         <SidebarProvider>
           <RouterProvider router={router} />
         </SidebarProvider>
+        {/* The frame's too: where the page says a connection is made. */}
+        <Toaster />
       </I18nProvider>
     );
     await router.load();
   });
   await settled();
+  goTo = async (href) => {
+    await act(async () => {
+      await router.navigate({ href });
+    });
+    await settled();
+  };
   return disconnected;
 };
 
@@ -515,12 +573,21 @@ const rows = (): string[] =>
 const notice =
   "A connection that works has taken its place, so this one can be disconnected now.";
 
+/** What the toast in front says first: a flow's success, say. */
+const toastTitle = (): string | undefined =>
+  document.querySelector(
+    '[data-slot="toast"]:not([inert]) [data-slot="toast-title"]'
+  )?.textContent ?? undefined;
+
 /** Unmounts what a test drew, for it to draw the page anew. */
 const unmounted = (): void => {
   act(() => {
+    // Damsko's toasts are the app's one queue: none carried to the next test.
+    toast.dismiss();
     root?.unmount();
   });
   root = undefined;
+  goTo = undefined;
   document.body.innerHTML = "";
   toolAsks.blocks = [];
   toolAsks.reads = 0;
@@ -536,6 +603,8 @@ const unmounted = (): void => {
   choiceAsks.held = Promise.resolve();
   choiceAsks.audiences = [];
   catalogOrder.linear = undefined;
+  coreAsks.sent = [];
+  coreAsks.answers = 0;
 };
 
 /** What a reader hears of `element`: its text, leaving out what is hidden from them. */
@@ -555,6 +624,10 @@ const card = (): Element | undefined =>
   [...document.querySelectorAll("section h2")]
     .find((heading) => heading.textContent === "What Grasp may do")
     ?.closest("section") ?? undefined;
+
+/** The card's title row: its title, and what its head names or picks. */
+const cardHead = (): string | undefined =>
+  card()?.querySelector('[data-slot="section-header"]')?.textContent;
 
 /** The card's notices above its groups. */
 const notes = (): string[] =>
@@ -693,13 +766,69 @@ describe("the Connectors pages, back from a sign-in", () => {
     }).toStrictEqual({ app: true, said: true, searched: false });
   });
 
+  it("recommends the apps the company's documents name from the Brain's tools and teams alone, with every read of the list sent at once", async () => {
+    await shown("/connectors", []);
+
+    expect({
+      recommended: [
+        ...document.querySelectorAll('ul[aria-label="Recommended"] li'),
+      ].map((tile) => wordsOf(tile)),
+      sent: sendings(),
+    }).toStrictEqual({
+      recommended: ["HubSpotIn Sales documents"],
+      // An admin's: the suites the kickoff names, and what to revoke by hand.
+      sent: {
+        atOnce: [
+          "brain.tools",
+          "connections.appRequests",
+          "connections.catalog",
+          "connections.list",
+          "connections.revocationsByHand",
+          "onboarding.view",
+          "workflows.byConnection",
+        ],
+        later: [],
+      },
+    });
+  });
+
+  it("sends the reads of an admin's page of a connector or a suite at once, its tools to block with them", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
+    const connector = sendings().atOnce;
+    unmounted();
+    await shown("/connectors/native:microsoft", [
+      mailbox("support@example.com", "active"),
+    ]);
+
+    expect({ connector, suite: sendings().atOnce }).toStrictEqual({
+      connector: [
+        "apps.list",
+        "connections.catalog",
+        "connections.catalogTools",
+        "connections.connectorTools",
+        "connections.list",
+        "permissions.list",
+        "workflows.byConnection",
+      ],
+      suite: [
+        "apps.list",
+        "connections.catalog",
+        "connections.catalogTools",
+        "connections.list",
+        "connections.suiteTools",
+        "permissions.list",
+        "workflows.byConnection",
+      ],
+    });
+  });
+
   it("disconnects nothing back from a sign-in that made a new connection beside a stopped one, and says it is connected again", async () => {
     const disconnected = await shown(
       "/connectors/composio:hubspot?connection=c-new",
       [made, stopped]
     );
     const page = {
-      title: document.querySelector('[role="dialog"] h2')?.textContent,
+      title: toastTitle(),
       stoppedRow: rows()
         .find((each) => each.includes("Stopped working"))
         ?.includes(notice),
@@ -712,7 +841,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       disconnected,
       page,
       listed,
-      listTitle: document.querySelector('[role="dialog"] h2')?.textContent,
+      listTitle: toastTitle(),
     }).toStrictEqual({
       disconnected: [],
       page: {
@@ -796,7 +925,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       [made, stopped]
     );
     unmounted();
-    // The stopped one's own ID: no success page for a connection that doesn't work.
+    // The stopped one's own ID: no success toast for a connection that doesn't work.
     const stoppedId = await shown(
       "/connectors/composio:hubspot?connection=c-stopped",
       [made, stopped]
@@ -805,8 +934,8 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({
       named,
       stoppedId,
-      dialog: document.querySelector('[role="dialog"]'),
-    }).toStrictEqual({ named: [], stoppedId: [], dialog: null });
+      toast: toastTitle(),
+    }).toStrictEqual({ named: [], stoppedId: [], toast: undefined });
   });
 
   it("says a stopped row can go only beside a connection that works, and only to whoever may disconnect it", async () => {
@@ -888,7 +1017,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       person({ role: "user" })
     );
     const before = notes();
-    const head = card()?.querySelector("p")?.textContent;
+    const head = cardHead();
     await press(button("Allow the 1 tool that only reads"));
 
     expect({
@@ -899,7 +1028,8 @@ describe("the Connectors pages, back from a sign-in", () => {
       after: notes(),
       issues: wordsOf(control("What Grasp may do: Issues") ?? document.body),
     }).toStrictEqual({
-      head: "ada@example.com · Only you",
+      // The account row above names the one connection: no line repeats it.
+      head: "What Grasp may do",
       before: [
         "Nothing here can be used in chats yet: every tool stays on Never until you allow it.Allow the 1 tool that only reads",
         "Some tools aren't available yet: your company hasn't turned on the kind of access they need.",
@@ -911,6 +1041,16 @@ describe("the Connectors pages, back from a sign-in", () => {
       // The tool whose kind is off is left out of its group's choice.
       issues: "Read",
     });
+  });
+
+  it("names whose tools the card shows to a member who sees the company's account beside their own", async () => {
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [ownLinear, sharedLinear],
+      person({ role: "user" })
+    );
+
+    expect(cardHead()).toBe("What Grasp may doada@example.com · Only you");
   });
 
   it("sets a group's tools in one change, and a read of a person's own connection to Read or Never alone", async () => {
@@ -1055,6 +1195,75 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect({ issues: issues(), sets: choiceAsks.sets.length }).toStrictEqual({
       issues: "Write",
       sets: 1,
+    });
+  });
+
+  it("shows a change saved on a connection left for the list and come back to while it saved, never the choices read before it landed", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [ownLinear]);
+    const save = Promise.withResolvers<null>();
+    choiceAsks.saving = save.promise;
+    const issues = () =>
+      wordsOf(control("What Grasp may do: Issues") ?? document.body);
+    await pick("What Grasp may do: Issues", "Write");
+    await goTo?.("/connectors/");
+    await goTo?.(`/connectors/connector:${linear.id}`);
+    const back = card() === undefined ? "no card" : "card";
+    await act(async () => {
+      save.resolve(null);
+      await save.promise;
+    });
+    await settled();
+
+    expect({
+      back,
+      issues: issues(),
+      sets: choiceAsks.sets.length,
+    }).toStrictEqual({ back: "card", issues: "Write", sets: 1 });
+  });
+
+  it("keeps a connection's Allow still while its own change is on its way, whatever another connection's change does", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [
+      ownLinear,
+      sharedLinear,
+    ]);
+    const allow = "Allow the 1 tool that only reads";
+    const still = () => button(allow)?.hasAttribute("disabled");
+    const own = Promise.withResolvers<null>();
+    const shared = Promise.withResolvers<null>();
+    choiceAsks.saving = own.promise;
+    await press(button(allow));
+    const allowing = still();
+    await pick("Connection shown", "acme · For the company");
+    choiceAsks.saving = shared.promise;
+    await pick("What Grasp may do: Issues", "Write");
+    await pick("Connection shown", "ada@example.com · Only you");
+    const both = still();
+    // The shared connection's change is made and read again first.
+    await act(async () => {
+      shared.resolve(null);
+      await shared.promise;
+    });
+    await settled();
+    const sharedDone = still();
+    await act(async () => {
+      own.resolve(null);
+      await own.promise;
+    });
+    await settled();
+
+    expect({
+      allowing,
+      both,
+      sharedDone,
+      after: button(allow),
+      allows: choiceAsks.allows,
+    }).toStrictEqual({
+      allowing: true,
+      both: true,
+      sharedDone: true,
+      // Read again once allowed: nothing left to allow.
+      after: undefined,
+      allows: ["c-linear"],
     });
   });
 
@@ -1218,7 +1427,7 @@ describe("the Connectors pages, back from a sign-in", () => {
       after: { switches: switches(), lines: toolLines() },
     }).toStrictEqual({
       picker: [
-        "acme · For the company",
+        "Allowed tools",
         "Block toolsFor every connection, a person's own too",
       ],
       before: {

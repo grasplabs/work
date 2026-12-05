@@ -9,5 +9,6 @@
       "vite-plus/client"
     ]
   },
-  "include": ["src", "test", "worker-configuration.d.ts", "*.ts"]
+  // The tests have their own (test/tsconfig.json).
+  "include": ["src", "worker-configuration.d.ts", "*.ts"]
 }

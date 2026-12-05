@@ -8,9 +8,10 @@ import type {
 
 import { publishApp } from "../apps/core/test/app-definitions.ts";
 import { countingPage } from "../apps/core/test/counting-page.ts";
+import { contactsApp } from "./contacts-app.ts";
 import { test } from "./csp.ts";
 import { writeDraft } from "./draft-writes.ts";
-import { modelScripts } from "./model-scripts.ts";
+import { contactsChanged, modelScripts } from "./model-scripts.ts";
 import { emptyChat } from "./new-chats.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import { tallyFiles, tallyPage } from "./tally-app.ts";
@@ -23,7 +24,7 @@ import { tallyFiles, tallyPage } from "./tally-app.ts";
 // preview's one test store, so it reads none of the App's data and
 // changes none (the threat model on GRA-662). The local stack reaches no
 // model, so the draft is written through core's own write, named for the
-// chat as the agent's `env.build.write` leaves it (draft-writes.ts). The
+// chat as the agent's `env.buildWrite` leaves it (draft-writes.ts). The
 // agent's side of it, and what the preview reports back to it, are core's
 // tests (apps/core/test/preview-repairs.test.ts).
 
@@ -157,12 +158,11 @@ test("an App's own chat writes its page and server code, and its workspace previ
     ).toBeVisible();
 
     // A version published elsewhere, from another tab: the App shows, as
-    // the team sees it while nothing is changed over it.
+    // its builders' version, which nothing is changed over yet.
     await publishApp(api, app.id, tallyFiles("in the App"));
-    const published = page
-      .getByRole("region", { name: `${name}, as your team sees it` })
-      .frameLocator("iframe");
-    await expect(published.getByRole("status")).toHaveText("0 in the App", {
+    const preview = page.getByRole("region", { name: `${name}, your version` });
+    const frame = preview.frameLocator("iframe");
+    await expect(frame.getByRole("status")).toHaveText("0 in the App", {
       timeout: 30_000,
     });
 
@@ -173,14 +173,12 @@ test("an App's own chat writes its page and server code, and its workspace previ
       timeout: 30_000,
     });
 
-    // The page the agent wrote runs in the preview, on a store of its own.
-    const preview = page.getByRole("region", { name: `${name}, your version` });
-    // Only its builder sees it: Publish is on, once the
-    // turn's check of the draft is done.
+    // The page the agent wrote comes into that frame, on a store of its
+    // own. Only its builder sees it: Publish is on, once the turn's check
+    // of the draft is done.
     await expect(
       page.getByRole("button", { name: "Publish", exact: true })
     ).toBeEnabled(afterTurnCheck);
-    const frame = preview.frameLocator("iframe");
     await expect(frame.getByRole("status")).toHaveText("0 in the preview", {
       timeout: 30_000,
     });
@@ -352,9 +350,13 @@ test("an App's open preview takes each write of its draft as core pushes the bui
     await write("Count");
 
     // What the page asks of the App's preview, by method, from the moment
-    // its frame shows.
+    // its frame shows. The frame's start is told to core once it is under
+    // way, without waiting (`started`, page-host.ts), so its report may
+    // pass before the frame shows or after: never counted. Another start
+    // would be a frame opened again, and is.
     const asked: string[] = [];
     let showing = false;
+    let startTold = false;
     const page = await pageOf(builder);
     await page.routeWebSocket("**/rpc", (socket) => {
       const toCore = socket.connectToServer();
@@ -362,7 +364,9 @@ test("an App's open preview takes each write of its draft as core pushes the bui
         const method = /"apps","preview","(?<method>\w+)"/u.exec(
           String(message)
         )?.groups?.method;
-        if (showing && method !== undefined) {
+        if (method === "started" && !startTold) {
+          startTold = true;
+        } else if (showing && method !== undefined) {
           asked.push(method);
         }
         toCore.send(message);
@@ -402,8 +406,8 @@ test("an App's open preview takes each write of its draft as core pushes the bui
     ).toHaveCount(0);
     await expect(frame.getByRole("status")).toHaveText("1 in the App");
 
-    // Of the preview, the page read only what its test data strip shows
-    // after each write: no build asked for, no frame opened again.
+    // Of the preview, the page read only whether a write emptied its test
+    // data, after each write: no build asked for, no frame opened again.
     expect(
       asked.filter((method) => method !== "testDataEmptied")
     ).toStrictEqual([]);
@@ -511,4 +515,85 @@ test("an App's chat closes where the window has no room for it beside the App, w
   await page.keyboard.press("Escape");
   await expect(chat).toBeHidden();
   await expect(app).toBeVisible();
+});
+
+test("a published App's preview takes its chat's first change in place, and each after it, of its page, its server code and its data model: one frame throughout, keeping what its page holds", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("chatPreview");
+  const { core, api } = apiOf(builder);
+  const name = `Contacts ${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    const app = await api.apps.create({ name });
+    // Published, and nothing changed over it yet.
+    await publishApp(api, app.id, contactsApp);
+    await api.apps.setPicture(app.id, 1, cardPicture);
+    const page = await pageOf(builder);
+    await page.goto(`/apps/${app.id}`);
+    // The builder's own version, the frame each change must come into.
+    const preview = page.getByRole("region", { name: `${name}, your version` });
+    const frame = preview.frameLocator("iframe");
+    const field = frame.getByLabel("Contact's name");
+    await expect(field).toBeVisible({ timeout: 30_000 });
+
+    // The frame element and its document, marked: a frame started afresh
+    // is a new document, and a new element a new frame.
+    const element = await preview.locator("iframe").elementHandle();
+    const document = await element?.contentFrame();
+    if (element === null || document === null || document === undefined) {
+      throw new Error("The preview has no frame");
+    }
+    await element.evaluate((node) => {
+      node.dataset.marked = "";
+    });
+    await document.evaluate(() => {
+      Reflect.set(globalThis, "marked", true);
+    });
+    /** Whether the frame is the one marked, its document too. */
+    const sameFrame = async (): Promise<boolean> =>
+      (await element.evaluate(
+        (node) => node.isConnected && Object.hasOwn(node.dataset, "marked")
+      )) &&
+      (await document.evaluate(
+        () => Reflect.get(globalThis, "marked") === true
+      ));
+
+    const chat = page.getByRole("region", { name: "Chat" });
+    // Its page: the button's new words come in, what was typed stays.
+    await field.fill("Ada");
+    await askOnceIdle(chat, modelScripts.changesContacts.opener);
+    await expect(chat.getByText(contactsChanged.page)).toBeVisible({
+      timeout: 30_000,
+    });
+    const add = frame.getByRole("button", { name: "Add this contact" });
+    await expect(add).toBeVisible({ timeout: 10_000 });
+    await expect(field).toHaveValue("Ada");
+    expect(await sameFrame()).toBe(true);
+    await add.click();
+    const contacts = frame
+      .getByRole("list", { name: "Contacts" })
+      .getByRole("listitem");
+    await expect(contacts).toHaveText(["Ada"]);
+
+    // Its server code: the list is read again on the new code.
+    await field.fill("Grace");
+    await askOnceIdle(chat, "Show the names in capitals.");
+    await expect(chat.getByText(contactsChanged.server)).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(contacts).toHaveText(["ADA"], { timeout: 10_000 });
+    await expect(field).toHaveValue("Grace");
+    expect(await sameFrame()).toBe(true);
+
+    // Its data model: the frame takes it as it is, and adds on it.
+    await askOnceIdle(chat, "Give each contact an email.");
+    await expect(chat.getByText(contactsChanged.model)).toBeVisible({
+      timeout: 30_000,
+    });
+    await add.click();
+    await expect(contacts).toHaveText(["ADA", "GRACE"], { timeout: 10_000 });
+    expect(await sameFrame()).toBe(true);
+  } finally {
+    core[Symbol.dispose]();
+  }
 });

@@ -13,6 +13,7 @@ import type {
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import {
   and,
   eq,
@@ -40,15 +41,21 @@ import type { Connection } from "./connections.ts";
 import { connections, connectorEvents, eventSources } from "./db/schema.ts";
 import {
   declaredEventOf,
+  declaredSyncOf,
+  declaredSyncTypes,
   declaredTypeSeparator,
   declaredTypesOf,
   pollDeclared,
   pollTimeoutMs,
   reportsDeclared,
 } from "./declared-events.ts";
+import type { DeclaredEvent } from "./declared-events.ts";
+import { pagePartsMax, readSyncPage } from "./declared-syncs.ts";
+import type { SyncRead } from "./declared-syncs.ts";
 import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,
+  backoffMs,
   maxWaitMs,
   readMaxItems,
   requestBudget,
@@ -65,6 +72,7 @@ import type {
 } from "./event-kinds.ts";
 import { googleEventKinds } from "./google-events.ts";
 import { microsoftEventKinds } from "./graph-events.ts";
+import { readerPauses } from "./pause.ts";
 import { accessTokenFor, pausedWait } from "./tokens.ts";
 
 // Events connections report, which start independent workflows (core's
@@ -98,7 +106,14 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // Besides connect's own types, a release's connector's declared events
 // (declared-events.ts), each polled in a fresh isolate of the connector,
 // held to the event's read action as a call of it is, and its answer
-// checked as outside input.
+// checked as outside input. And its declared syncs, polled where a
+// listener names one, by the same rule, a page a poll, staged in the
+// source's index and kept as `records.changed` (declared-syncs.ts): a
+// sync's source keeps no cursor here, is never primed, and reads its next
+// page only once core took the one before. It is read, as any source,
+// only while the outbox has room for a read (`eventsPerRead`), never less
+// than the most parts a page is written as (declared-syncs.ts
+// `pagePartsMax`), each an event like any other.
 //
 // Reads use the connection's token, which never leaves connect. A read
 // stops once it has `readMaxItems` items (at most a page more); more waits
@@ -109,7 +124,10 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // waits longer after each failure, up to an hour, or as long as the
 // provider asks; a source that failed `failedLimit` times in a row is
 // recorded in the audit log, and, when it was refused access (401, 403,
-// 404), read only daily from then on. A source is read only while the
+// 404), read only daily from then on. One whose service isn't switched on
+// for Grasp (`SourceError.serviceOff`) is recorded as failed, never as
+// refused, and waits an hour at least between tries, also while it is
+// being primed. A source is read only while the
 // outbox has room for all a read can find, so it never holds more than
 // `outboxMax` events: the sources' cursors keep their place meanwhile,
 // and nothing is lost. Events of a connection disconnected before core
@@ -129,13 +147,18 @@ const kinds: Readonly<Record<string, EventKind>> = {
   ...googleEventKinds,
 };
 
+/** That a source's type is a declared sync's, as SQL. */
+const isSyncSql = (): SQL =>
+  sql`${eventSources.type} IN (SELECT value FROM json_each(${JSON.stringify(declaredSyncTypes())}))`;
+
 /**
  * A source that has no position yet and is primed before it is read, as
  * SQL: one of connect's own types that reads on from a position
  * (`EventKind.primed`), or any declared event's (its type has the
- * separator), which a poll from no cursor answers from now.
+ * separator), which a poll from no cursor answers from now; never a
+ * sync's, which keeps no cursor here (declared-syncs.ts).
  */
-const unprimedSql =
+const unprimedSql = (): SQL =>
   and(
     isNull(eventSources.cursor),
     or(
@@ -145,7 +168,10 @@ const unprimedSql =
           kind.primed ? [type] : []
         )
       ),
-      sql`instr(${eventSources.type}, ${declaredTypeSeparator}) > 0`
+      and(
+        sql`instr(${eventSources.type}, ${declaredTypeSeparator}) > 0`,
+        not(isSyncSql())
+      )
     )
   ) ?? sql`0`;
 
@@ -213,10 +239,6 @@ const refusedWaitMs = 24 * 60 * 60_000;
 /** The statuses that say the connection can't read the source. */
 const refusedStatuses = new Set([401, 403, 404]);
 
-/** The wait after `failures` failures in a row: a minute, doubling, to an hour. */
-const backoffMs = (failures: number): number =>
-  Math.min(60_000 * 2 ** Math.max(failures - 1, 0), maxWaitMs);
-
 /**
  * That `source`'s cursor is still the one it was read with, as SQL: every
  * write of a cursor is conditional on it, so a sync never clears or
@@ -229,6 +251,9 @@ const sameCursor = (source: EventSource) =>
       ? isNull(eventSources.cursor)
       : eq(eventSources.cursor, source.cursor)
   );
+
+/** A read's hold on `source` by default, as SQL: its cursor as read. */
+const heldBy = (source: EventSource): SQL => sameCursor(source) ?? sql`0`;
 
 /** A source's key: its connection, type and resource. */
 const keyOf = (connectionId: string, type: string, resource: string): string =>
@@ -262,6 +287,19 @@ const pagesWith =
 type Polled = PollAnswer & { cursor: string };
 
 /**
+ * What a read keeps (`keepRead`): its events, where its source reads on
+ * from (none for a sync's page, whose index keeps it), whether more is
+ * waiting, and what it may have lost.
+ */
+interface Kept {
+  events: ReadEvent[];
+  cursor: string | null;
+  hasMore: boolean;
+  truncated?: boolean;
+  dropped?: number;
+}
+
+/**
  * The poll of `source` from where it stands: its cursor, or none
  * (`PollRequest.cursor`).
  */
@@ -273,7 +311,25 @@ const pollRequestOf = (source: EventSource): PollRequest => ({
 });
 
 /** How connect listens for an event type, and polls its sources. */
-interface Listened {
+type ListenedEvent = ListenedAs & {
+  /** Polls `source`, counted against the sync's `budget`. */
+  poll: (
+    env: Env,
+    source: EventSource,
+    connection: Connection,
+    budget: RequestBudget
+  ) => Promise<PollAnswer>;
+  sync: undefined;
+};
+
+/** How connect listens for a declared sync, whose sources' pages it reads (declared-syncs.ts). */
+type ListenedSync = ListenedAs & { sync: DeclaredEvent };
+
+/** How connect listens for an event type or a sync. */
+type Listened = ListenedEvent | ListenedSync;
+
+/** What an event type and a sync share, as connect listens for them. */
+interface ListenedAs {
   /** The read action whose data its events carry. */
   action: string;
   /** What it says happened, in English. */
@@ -292,16 +348,28 @@ interface Listened {
   reports: (connection: Connection) => boolean;
   /** Whether a permission's `resource` (a part of the connection) is one of its sources. */
   isSource: (resource: string) => boolean;
-  /** Polls `source`, counted against the sync's `budget`. */
-  poll: (
-    env: Env,
-    source: EventSource,
-    connection: Connection,
-    budget: RequestBudget
-  ) => Promise<PollAnswer>;
 }
 
-/** How connect listens for `type`, if it does: one of its own, or a declared event. */
+/**
+ * How connect listens for a declared event or sync, `declared`: by its
+ * read action, its sources a part of the connection exactly where the
+ * action takes one, on a native connection to its own connector.
+ */
+const listenedAsDeclared = (declared: DeclaredEvent): ListenedAs => ({
+  action: declared.declared.action,
+  description: declared.declared.description,
+  resource: declared.action.resource === null ? "none" : "required",
+  // A sync's source is never primed: its listing starts from none.
+  primed: declared.declared.sync !== true,
+  connector: declared.connector.manifest.name,
+  reports: (connection) => reportsDeclared(declared, connection),
+  isSource: () => true,
+});
+
+/**
+ * How connect listens for `type`, if it does: one of its own, a declared
+ * event, or a declared sync.
+ */
 const listenedOf = (type: string): Listened | undefined => {
   const kind = kindOf(type);
   if (kind !== undefined) {
@@ -316,12 +384,14 @@ const listenedOf = (type: string): Listened | undefined => {
         connection.provider === kind.provider &&
         connection.server === kind.server,
       isSource: kind.isResource,
+      sync: undefined,
       poll: async (env, source, connection, budget) => {
         // The token may be refreshed: a request of its own.
         budget.spend();
         const access = {
           token: await accessTokenFor(env, connection.id),
           budget,
+          pauses: readerPauses(env.DB, connection.id),
         };
         return await kind.poll(pollRequestOf(source), {
           connection,
@@ -332,25 +402,22 @@ const listenedOf = (type: string): Listened | undefined => {
     };
   }
   const event = declaredEventOf(type);
-  return event === undefined
-    ? undefined
-    : {
-        action: event.declared.action,
-        description: event.declared.description,
-        resource: event.action.resource === null ? "none" : "required",
-        primed: true,
-        connector: event.connector.manifest.name,
-        reports: (connection) => reportsDeclared(event, connection),
-        isSource: () => true,
-        poll: async (env, source, connection, budget) =>
-          await pollDeclared(
-            env,
-            event,
-            pollRequestOf(source),
-            connection,
-            budget
-          ),
-      };
+  if (event !== undefined) {
+    return {
+      ...listenedAsDeclared(event),
+      sync: undefined,
+      poll: async (env, source, connection, budget) =>
+        await pollDeclared(
+          env,
+          event,
+          pollRequestOf(source),
+          connection,
+          budget
+        ),
+    };
+  }
+  const sync = declaredSyncOf(type);
+  return sync === undefined ? undefined : { ...listenedAsDeclared(sync), sync };
 };
 
 /**
@@ -449,7 +516,14 @@ const sourceEntry = (
   actor: { type: "system" },
   action,
   target: { type: "connection", id: connectionId },
-  detail: { type, ...(resource === "" ? {} : { resource }), ...detail },
+  // As core reads it (`SourceEventDetail`), with the record's own members.
+  detail: {
+    ...({
+      type,
+      ...(resource === "" ? {} : { resource }),
+    } satisfies SourceEventDetail),
+    ...detail,
+  },
 });
 
 /**
@@ -573,7 +647,7 @@ const takeSource = async (
  */
 const pollSource = async (
   env: Env,
-  listened: Listened,
+  listened: ListenedEvent,
   source: EventSource,
   connection: Connection,
   budget: RequestBudget
@@ -604,6 +678,91 @@ const eventIdMaxLength = 200;
  */
 const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
+
+/** What a sync's page tells `keepRead`. */
+type KeptPage = Pick<
+  SyncRead,
+  "provenance" | "changed" | "deleted" | "relist"
+> & {
+  /**
+   * The read's hold on its source, as SQL: its lease, as the read took it.
+   * A sync's source keeps no cursor to tell a read another overtook.
+   */
+  held: SQL;
+};
+
+/**
+ * What a read's audit event counts: its events, or the records a sync's
+ * page changed and deleted.
+ */
+const countsOf = (
+  events: number,
+  sync: KeptPage | undefined
+): Record<string, number> =>
+  sync === undefined
+    ? { count: events }
+    : { count: sync.changed, deleted: sync.deleted };
+
+/**
+ * When the source lost its place, as a page whose changes left a record
+ * out sets it, unless it was lost already.
+ */
+const lostOf = (sync: KeptPage | undefined, at: number) =>
+  sync?.relist === true
+    ? { lostAt: sql`coalesce(${eventSources.lostAt}, ${at})` }
+    : {};
+
+/**
+ * When a read's source is due next, as keeping it sets: at once with more
+ * to read, else in a minute. Not for a sync's page (`sync`), whose source
+ * stays leased until its page is committed (`readSyncSource`).
+ */
+const nextPollOf = (
+  hasMore: boolean,
+  sync: KeptPage | undefined,
+  at: number
+): { pollAt?: Date } =>
+  sync === undefined
+    ? { pollAt: new Date(at + (hasMore ? 0 : pollIntervalMs)) }
+    : {};
+
+/**
+ * That a read still holds its source, as SQL: its cursor as it was read,
+ * or for a sync's page its lease (`KeptPage.held`).
+ */
+const holdOf = (source: EventSource, sync: KeptPage | undefined): SQL =>
+  sync === undefined ? (sameCursor(source) ?? sql`0`) : sync.held;
+
+/**
+ * That a read is still to be kept, as SQL: it still holds its source
+ * (`holdOf`); and for a sync's page, which is committed only if this is
+ * so, its connection's owner's erasure not begun, as its events' own
+ * condition says too.
+ */
+const keptWhere = (
+  source: EventSource,
+  connection: Connection,
+  sync: KeptPage | undefined
+): SQL =>
+  (sync === undefined
+    ? holdOf(source, sync)
+    : and(holdOf(source, sync), not(ownerErased(connection.id)))) ?? sql`0`;
+
+/**
+ * What a read that left `dropped` records out and kept `kept` events sets
+ * `dropping_since` to: when it began, if it left any out; cleared, if it
+ * kept events and left none out; as it was otherwise.
+ */
+const droppingOf = (
+  dropped: number,
+  kept: number,
+  droppingSince: SQL
+): { droppingSince?: SQL | null } => {
+  if (dropped > 0) {
+    return { droppingSince };
+  }
+  return kept > 0 ? { droppingSince: null } : {};
+};
 
 /**
  * What a read found, kept: the events in the outbox, where to read on
@@ -636,15 +795,26 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
  * reads that take the rest still count as new what arrived since the last
  * one that caught up (`newSince`), however long ago that was. An item
  * read twice meanwhile is the same event (the outbox's key, and core's).
+ *
+ * A sync's page (`sync`) keeps no cursor, its checkpoint being its
+ * index's (declared-syncs.ts): its events are its `records.changed`, its
+ * audit event counts the records it changed and deleted and names their
+ * IDs, and one whose changes left a record out has its source list again
+ * (`lost_at`). Its source stays leased.
+ *
+ * Whether it wrote: its writes run only where `keptWhere` holds, in the
+ * same transaction as that is read, so a sync's page is committed only
+ * when they ran.
  */
 const keepRead = async (
   env: Env,
   source: EventSource,
   connection: Connection,
   action: string,
-  found: Polled,
-  readAt: Date
-): Promise<number> => {
+  found: Kept,
+  readAt: Date,
+  sync?: KeptPage
+): Promise<boolean> => {
   const db = drizzle(env.DB);
   const events = await Promise.all(
     found.events.map(async (event) => ({
@@ -658,28 +828,26 @@ const keepRead = async (
   const { dropped = 0 } = found;
   // When the source began leaving records out, as this read leaves it.
   const droppingSince = sql`coalesce(${eventSources.droppingSince}, ${done.getTime()})`;
-  let dropping: { droppingSince?: SQL | null } = {};
-  if (dropped > 0) {
-    dropping = { droppingSince };
-  } else if (events.length > 0) {
-    dropping = { droppingSince: null };
-  }
+  const dropping = droppingOf(dropped, events.length, droppingSince);
   const update = db
     .update(eventSources)
     .set({
       cursor: found.cursor,
       failures: 0,
       ...(found.hasMore ? {} : { readAt }),
-      pollAt: new Date(done.getTime() + (found.hasMore ? 0 : pollIntervalMs)),
+      ...nextPollOf(found.hasMore, sync, done.getTime()),
       updatedAt: done,
       ...dropping,
+      ...lostOf(sync, done.getTime()),
     })
-    .where(sameCursor(source));
+    .where(keptWhere(source, connection, sync))
+    .returning({ id: eventSources.id });
   // Never for a connection whose owner's erasure began: a read that was
   // out as it began keeps nothing of theirs after it (person-erasure.ts).
-  // Only while the read's cursor is kept, read before the update that
-  // moves it: a read another sync overtook keeps nothing, and the sync
-  // that keeps the cursor reads its events again.
+  // Only while the read still holds its source (its cursor, read before
+  // the update that moves it, or a sync's lease): a read another sync
+  // overtook keeps nothing, and the sync that holds it reads its events
+  // again.
   const inserts: BatchItem<"sqlite">[] = events.map((event) =>
     db
       .insert(connectorEvents)
@@ -698,14 +866,14 @@ const keepRead = async (
           })},
           0, ${done.getTime()}, ${done.getTime()}
           WHERE NOT ${ownerErased(connection.id)}
-            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${sameCursor(source) ?? sql`0`})`
+            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${holdOf(source, sync)})`
       )
       .onConflictDoNothing()
   );
   // Read on the source's row as it stood before this read's update.
   const kept = {
     from: eventSources,
-    where: sameCursor(source) ?? sql`0`,
+    where: keptWhere(source, connection, sync),
     ...(dropped > 0
       ? {
           counted: { droppingSince },
@@ -729,12 +897,15 @@ const keepRead = async (
     } else if (truncated) {
       lost = sourceEntry("connection.events.truncated", source);
     }
-    await (lost === undefined
-      ? update
-      : recordEventIf(env, lost, kept, [update]));
-    return 0;
+    if (lost !== undefined) {
+      return await recordEventIf(env, lost, kept, [update]);
+    }
+    const updated = await update;
+    return updated.length > 0;
   }
-  const [first = [], ...rest] = provenanceGroups(events.map(({ id }) => id));
+  const [first = [], ...rest] = provenanceGroups(
+    sync?.provenance ?? events.map(({ id }) => id)
+  );
   const common = {
     actor: { type: "system" },
     target: { type: "connection", id: connection.id },
@@ -747,7 +918,7 @@ const keepRead = async (
   const writes = [...inserts, update];
   // Every event's condition is read before the update moves the cursor:
   // the writes go with the last of them.
-  await recordEventsIf(env, [
+  const [wrote = false] = await recordEventsIf(env, [
     {
       ...kept,
       entry: {
@@ -756,7 +927,7 @@ const keepRead = async (
         provenance: first,
         detail: {
           ...where,
-          count: events.length,
+          ...countsOf(events.length, sync),
           ...(truncated ? { truncated: true } : {}),
           ...(dropped > 0 ? { dropped } : {}),
         },
@@ -775,18 +946,21 @@ const keepRead = async (
       writes: at === rest.length - 1 ? writes : [],
     })),
   ]);
-  return events.length;
+  return wrote;
 };
 
 /**
  * Puts off a source whose connection is paused (`connect.rate_limited`)
  * until the pause ends, with no failure counted: its vendor asked every
- * caller to wait, not this source alone. Whether it was paused.
+ * caller to wait, not this source alone. Only while `held`, the read's
+ * hold on the source (by default its cursor as read). Whether it was
+ * paused.
  */
 const waitedOutPause = async (
   env: Env,
   source: EventSource,
-  error: unknown
+  error: unknown,
+  held: SQL = heldBy(source)
 ): Promise<boolean> => {
   const paused = pausedWait(error);
   if (paused === undefined) {
@@ -795,9 +969,56 @@ const waitedOutPause = async (
   await drizzle(env.DB)
     .update(eventSources)
     .set({ pollAt: new Date(Date.now() + paused.retryAfterMs) })
-    .where(sameCursor(source));
+    .where(held);
   return true;
 };
+
+/**
+ * How long a source waits after its `failures`th failure in a row, not a
+ * refusal: as long as the provider asked, or backing off to `maxWait`;
+ * for a service not switched on for Grasp, an hour at least, primed or
+ * not, as nothing but switching it on changes it.
+ */
+const failedWait = (
+  error: SourceError | undefined,
+  failures: number,
+  maxWait: number
+): number => {
+  // The provider's own wait as it gave it; only a computed one is capped.
+  const wait = error?.retryAfterMs ?? Math.min(backoffMs(failures), maxWait);
+  return error?.serviceOff === true ? Math.max(wait, maxWaitMs) : wait;
+};
+
+/**
+ * How many times in a row `source` failed with this failure: one more,
+ * or `failedLimit` at least for one that fails it outright.
+ */
+const failuresAfter = (
+  source: EventSource,
+  error: SourceError | undefined
+): number =>
+  error?.failsSource === true
+    ? Math.max(source.failures + 1, failedLimit)
+    : source.failures + 1;
+
+/**
+ * What the audit log records of a source's failures in a row, beside its
+ * type and part (`sourceEntry`): the status it last failed with, and that
+ * the service isn't switched on for Grasp, so the inbox says no change to
+ * the connection helps (core's connector-source-notices.ts reads it as
+ * `SourceEventDetail`). Never so of a refusal (`failRead`).
+ */
+const failedDetail = (
+  sourceError: SourceError | undefined,
+  failures: number
+): Pick<SourceEventDetail, "serviceOff"> & {
+  status?: number;
+  failures: number;
+} => ({
+  ...(sourceError?.status === undefined ? {} : { status: sourceError.status }),
+  failures,
+  ...(sourceError?.serviceOff === true ? { serviceOff: true } : {}),
+});
 
 /**
  * A read that failed, or whose result couldn't be kept: the source waits
@@ -806,29 +1027,36 @@ const waitedOutPause = async (
  * `failedLimit`th failure in a row is recorded in the audit log, once: as
  * refused when the provider refused access, and the source is read only
  * daily for as long as it is; as failed for any other reason, and it goes
- * on being tried. Recorded only if the failure is counted: a read that
- * outlived its lease, its source read on by another sync since, counts
- * nothing (`sameCursor`) and so records nothing.
+ * on being tried. A service not switched on for Grasp (`serviceOff`) is
+ * never refused, and waits an hour at least, primed or not: nothing but
+ * switching it on changes it. A source that failed outright
+ * (`failsSource`) counts as failed `failedLimit` times at least, so the
+ * audit log says so now unless it already has. Recorded only if the
+ * failure is counted, while `held`, the read's hold on the source: by
+ * default its cursor as read, so a read that outlived its lease, its
+ * source read on by another sync since, counts nothing and so records
+ * nothing; for a sync, whose source keeps no cursor, the read's lease.
+ * Whether it was counted, as its own write says.
  */
 const failRead = async (
   env: Env,
   source: EventSource,
   error: unknown,
-  maxWait = maxWaitMs
-): Promise<void> => {
+  maxWait = maxWaitMs,
+  held: SQL = heldBy(source)
+): Promise<boolean> => {
   const db = drizzle(env.DB);
-  const failures = source.failures + 1;
   const sourceError = error instanceof SourceError ? error : undefined;
+  const failures = failuresAfter(source, sourceError);
   const refused =
+    sourceError?.serviceOff !== true &&
     sourceError?.status !== undefined &&
+    !sourceError.throttled &&
     refusedStatuses.has(sourceError.status) &&
     failures >= failedLimit;
-  // The provider's own wait as it gave it; only a computed one is capped.
-  let wait =
-    sourceError?.retryAfterMs ?? Math.min(backoffMs(failures), maxWait);
-  if (refused) {
-    wait = refusedWaitMs;
-  }
+  const wait = refused
+    ? refusedWaitMs
+    : failedWait(sourceError, failures, maxWait);
   log.warn("events.read_failed", {
     type: source.type,
     failures,
@@ -847,26 +1075,23 @@ const failRead = async (
         : {}),
       updatedAt: new Date(),
     })
-    .where(sameCursor(source));
+    .where(held)
+    .returning({ id: eventSources.id });
   if (failures === failedLimit) {
-    await recordEventIf(
+    return await recordEventIf(
       env,
       sourceEntry(
         refused ? "connection.events.refused" : "connection.events.failed",
         source,
-        {
-          ...(sourceError?.status === undefined
-            ? {}
-            : { status: sourceError.status }),
-          failures,
-        }
+        // The cause of this, the last of the failures, is what it carries.
+        failedDetail(sourceError, failures)
       ),
-      { from: eventSources, where: sameCursor(source) ?? sql`0` },
+      { from: eventSources, where: held },
       [update]
     );
-    return;
   }
-  await update;
+  const counted = await update;
+  return counted.length > 0;
 };
 
 /**
@@ -877,7 +1102,7 @@ const failRead = async (
  */
 const readSource = async (
   env: Env,
-  listened: Listened,
+  listened: ListenedEvent,
   source: EventSource,
   connection: Connection,
   room: number,
@@ -898,7 +1123,7 @@ const readSource = async (
         .where(eq(eventSources.id, source.id));
       return null;
     }
-    return await keepRead(
+    await keepRead(
       env,
       source,
       connection,
@@ -906,6 +1131,7 @@ const readSource = async (
       found,
       new Date(now)
     );
+    return found.events.length;
   } catch (error) {
     if (error instanceof SourceError && error.spent) {
       // Not the source's failure: read again by the next sync.
@@ -922,6 +1148,158 @@ const readSource = async (
     return 0;
   }
 };
+
+/**
+ * Reads the next page of one sync source that is due (declared-syncs.ts),
+ * keeps it, and commits it once its keeping wrote: how many events it
+ * kept, or `null` when the sync's budget ran out (the source is left as
+ * it was, due, for a later sync; its staged page is replaced by the
+ * next). The caller reads it only while the outbox has room for a read
+ * (`eventsPerRead`), never less than its largest page (`pagePartsMax`).
+ * The source stays leased until the commit, and is then due as the page
+ * says: at once with more to read, else in a minute. A page staged for
+ * nothing (the index refused it, or the connection's owner's erasure
+ * began) keeps nothing; one whose keeping wrote nothing (the source
+ * dropped, the erasure begun since) is never committed, the source left
+ * leased. A listing that ends having seen nothing while the index holds
+ * records (`empty`) is a failed read: nothing is deleted, and the next
+ * read takes the listing's last page again, from the same checkpoint. Its
+ * last page committed, a listing that began because the source lost its
+ * place gives it back (`lost_at`). A failure is counted only while the
+ * read still holds its lease: one that outlived it counts nothing.
+ */
+const readSyncSource = async (
+  env: Env,
+  listened: ListenedSync,
+  source: EventSource,
+  connection: Connection,
+  budget: RequestBudget
+): Promise<number | null> => {
+  const db = drizzle(env.DB);
+  const now = Date.now();
+  if (!(await takeSource(env.DB, source, now))) {
+    return 0;
+  }
+  // The source as this read leased it: no other read's lease is undone.
+  const leased =
+    and(
+      eq(eventSources.id, source.id),
+      eq(eventSources.pollAt, new Date(now + readLeaseMs))
+    ) ?? sql`0`;
+  const dueAgain = db
+    .update(eventSources)
+    .set({ pollAt: source.pollAt })
+    .where(leased);
+  try {
+    const read = await readSyncPage(
+      env,
+      listened.sync,
+      source,
+      connection,
+      budget,
+      now + readLeaseMs
+    );
+    if ("restart" in read) {
+      // The restart mark moves only once the failure is counted. A mark
+      // that didn't move is the read's own trouble, not a failure to count
+      // again: the next restart is answered the same (declared-syncs.ts).
+      if (await failRead(env, source, read.restart, maxWaitMs, leased)) {
+        await read.mark?.().catch((error: unknown) => {
+          log.error("events.sync_restart_unmarked", {
+            type: source.type,
+            ...errorFields(error),
+          });
+        });
+      }
+      return 0;
+    }
+    if ("notStaged" in read) {
+      log.warn("events.sync_page_refused", {
+        type: source.type,
+        outcome: read.notStaged,
+      });
+      if (read.notStaged !== "erased") {
+        await dueAgain;
+      }
+      return 0;
+    }
+    const wrote = await keepRead(
+      env,
+      source,
+      connection,
+      listened.action,
+      {
+        events: read.events,
+        cursor: null,
+        hasMore: read.hasMore,
+        dropped: read.dropped,
+      },
+      new Date(now),
+      { ...read, held: leased }
+    );
+    if (!wrote) {
+      return 0;
+    }
+    const outcome = await read.commit();
+    if (outcome === "empty") {
+      await failRead(
+        env,
+        source,
+        new SourceError(
+          "The listing saw no record, though the source had some"
+        ),
+        maxWaitMs,
+        leased
+      );
+      return read.events.length;
+    }
+    if (outcome !== "committed") {
+      log.warn("events.sync_commit_refused", { type: source.type, outcome });
+    }
+    const committed = outcome === "committed";
+    await db
+      .update(eventSources)
+      .set({
+        pollAt: new Date(
+          Date.now() + (committed && !read.hasMore ? pollIntervalMs : 0)
+        ),
+        ...(committed && read.ends && source.lostAt !== null
+          ? {
+              lostAt: sql`CASE WHEN ${eventSources.lostAt} = ${source.lostAt.getTime()} THEN NULL ELSE ${eventSources.lostAt} END`,
+            }
+          : {}),
+      })
+      .where(leased);
+    return read.events.length;
+  } catch (error) {
+    if (error instanceof SourceError && error.spent) {
+      await dueAgain;
+      return null;
+    }
+    if (await waitedOutPause(env, source, error, leased)) {
+      return 0;
+    }
+    await failRead(env, source, error, maxWaitMs, leased);
+    return 0;
+  }
+};
+
+/**
+ * Reads one source that is due as its kind is read: a sync's a page
+ * (`readSyncSource`), any other's as far as `room` allows
+ * (`readSource`). How many events it kept, or `null` to stop reading.
+ */
+const readDue = async (
+  env: Env,
+  listened: Listened,
+  source: EventSource,
+  connection: Connection,
+  room: number,
+  budget: RequestBudget
+): Promise<number | null> =>
+  listened.sync === undefined
+    ? await readSource(env, listened, source, connection, room, budget)
+    : await readSyncSource(env, listened, source, connection, budget);
 
 /** Most sources one sync primes. */
 const primesPerSync = 25;
@@ -950,13 +1328,14 @@ export const primeMaxWaitMs = 5 * 60_000;
  *
  * Such a provider can't replay what arrived before its position was
  * taken. So a prime that fails is tried again after at most
- * `primeMaxWaitMs` (a refusal still waits daily, as a read does), and one
+ * `primeMaxWaitMs` (a refusal still waits daily, and a service not
+ * switched on for Grasp hourly, as a read does), and one
  * that succeeds after failing records the gap, how long the source went
  * without a position, as `connection.events.primed_late`.
  */
 const primeSource = async (
   env: Env,
-  listened: Listened,
+  listened: ListenedEvent,
   source: EventSource,
   connection: Connection,
   budget: RequestBudget
@@ -1019,11 +1398,13 @@ const primeSource = async (
  * A read's events at most: `readMaxItems` items and a page past them, of
  * no more than 50 (the page size connect asks providers for); a Gmail
  * read takes exactly `readMaxItems` at most. A read that still found
- * more than the room left would keep nothing (`readSource`).
+ * more than the room left would keep nothing (`readSource`). A sync's
+ * page takes at most `pagePartsMax`, fewer, so one is never read and
+ * staged for nothing.
  */
-const eventsPerRead = readMaxItems + 50;
+const eventsPerRead = Math.max(readMaxItems + 50, pagePartsMax);
 
-/** The events the outbox holds, up to `outboxMax`. */
+/** What the outbox holds, up to `outboxMax`. */
 const outboxHeld = async (db: D1Database): Promise<number> => {
   const row = await db
     .prepare(
@@ -1075,7 +1456,9 @@ type Places = Record<"prime" | "read", number>;
  * longest due `places.read` of the rest. None this sync `polled` already,
  * and none of a connector whose polls took their share of it (`spent`):
  * those keep their place for the next sync, and give the places of this
- * one to the sources due after them.
+ * one to the sources due after them. Nor a sync's source with a page core
+ * hasn't taken yet: its pages reach core one at a time, in order
+ * (declared-syncs.ts).
  */
 const dueSources = async (
   db: D1Database,
@@ -1089,7 +1472,10 @@ const dueSources = async (
   const prefixes = spent.map((name) => `${name}${declaredTypeSeparator}`);
   const eligible = sql`substr(${eventSources.type}, 1, instr(${eventSources.type}, ${declaredTypeSeparator}))
     NOT IN (SELECT value FROM json_each(${JSON.stringify(prefixes)}))
-    AND ${eventSources.id} NOT IN (SELECT value FROM json_each(${JSON.stringify(polled)}))`;
+    AND ${eventSources.id} NOT IN (SELECT value FROM json_each(${JSON.stringify(polled)}))
+    AND NOT (${isSyncSql()} AND ${eventSources.id} IN (
+      SELECT json_extract(${connectorEvents.key}, '$[0]') FROM ${connectorEvents}
+    ))`;
   const dueOf = async (
     where: SQL | undefined,
     limit: number,
@@ -1109,11 +1495,11 @@ const dueSources = async (
   };
   return [
     ...(await dueOf(
-      and(unprimedSql, eq(connections.status, "active")),
+      and(unprimedSql(), eq(connections.status, "active")),
       places.prime,
       "prime"
     )),
-    ...(reading ? await dueOf(not(unprimedSql), places.read, "read") : []),
+    ...(reading ? await dueOf(not(unprimedSql()), places.read, "read") : []),
   ].toSorted(
     (one, other) => one.source.pollAt.getTime() - other.source.pollAt.getTime()
   );
@@ -1176,7 +1562,11 @@ const pollDue = async (
           .update(eventSources)
           .set({ pollAt: new Date(Date.now() + inactiveWaitMs) })
           .where(eq(eventSources.id, source.id));
-      } else if (listened.primed && source.cursor === null) {
+      } else if (
+        listened.sync === undefined &&
+        listened.primed &&
+        source.cursor === null
+      ) {
         if (
           // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
           !(await primeSource(env, listened, source, connection, budget))
@@ -1189,7 +1579,7 @@ const pollDue = async (
         log.info("events.budget_spent", { left: budget.left });
       } else if (reading) {
         // oxlint-disable-next-line no-await-in-loop -- sources in turn, bounded
-        const kept = await readSource(
+        const kept = await readDue(
           env,
           listened,
           source,

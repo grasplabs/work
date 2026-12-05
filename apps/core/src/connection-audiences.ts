@@ -1,4 +1,4 @@
-import { actorOf } from "@grasp-os/shared/audit";
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import {
   brainConnectionIdSchema,
   connectionAudienceSchema,
@@ -17,10 +17,12 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import { revocationsOf, tellKept } from "./access-revocations.ts";
 import {
   appendAuditEvent,
   auditedBatch,
-  outboxedIfChanged,
+  outboxedEventWhere,
+  storedEvent,
 } from "./audit-outbox.ts";
 import {
   brainSyncSources,
@@ -374,6 +376,29 @@ const requireOpenable = async (
 };
 
 /**
+ * The statement, for the batch of a change that takes a shared connection
+ * from anyone (its audience narrowed, or gone with an erasure or a
+ * disconnect: shared-reads.ts), that keeps a revocation for everyone of
+ * every App once `landed` (that the change's write changed a row) holds
+ * when it runs: an App that may have read the connection, itself or
+ * through what it reaches (app-provenance.ts), is refused from then on to
+ * those the change leaves out, and their open pages look again at once
+ * (access-revocations.ts). Every App, one row expanded later, as what
+ * reached the connection is decided in memory; such a change is an
+ * admin's, and rare. Returns the rows kept, for `tellKept`.
+ */
+export const audienceRevocations = (db: DrizzleD1Database, landed: SQL) =>
+  revocationsOf(db, undefined, null, landed);
+
+/**
+ * That a change of audience from `held` to `wanted` took the connection
+ * from anyone (from everyone's or a team's to less) and landed: its event
+ * `eventId` stored.
+ */
+const takenFrom = (held: Held, wanted: Held, eventId: string): SQL =>
+  held !== undefined && wanted !== null ? storedEvent(eventId) : sql`0`;
+
+/**
  * Chooses who may use the shared connection `connectionId`, in their own
  * chat, through an App that holds it and in the Brain: one team,
  * everyone, or nobody (`audience`). Admins only. One audit event a
@@ -460,15 +485,18 @@ export const setConnectionAudience = async (
         confirmed.data
       );
     }
-    const event = outboxedIfChanged(db, {
-      actor: actorOf(identity),
-      action: "brain.connection_audience.changed",
-      target: { type: "connection", id: id.data },
-      detail: {
-        ...audienceDetail(held, "from"),
-        ...audienceDetail(wanted, ""),
+    const event = createAuditEvent(
+      {
+        actor: actorOf(identity),
+        action: "brain.connection_audience.changed",
+        target: { type: "connection", id: id.data },
+        detail: {
+          ...audienceDetail(held, "from"),
+          ...audienceDetail(wanted, ""),
+        },
       },
-    });
+      "core"
+    );
     const thisRow = eq(connectionAudiences.connectionId, id.data);
     const asRead = and(
       thisRow,
@@ -492,6 +520,16 @@ export const setConnectionAudience = async (
         .where(and(asRead, openable(id.data)));
     }
     // oxlint-disable-next-line no-await-in-loop -- again only after another change
-    await auditedBatch(env, db, [write, event]);
+    const changed = await auditedBatch(env, db, [
+      write,
+      outboxedEventWhere(db, event, sql`changes() > 0`),
+      audienceRevocations(db, takenFrom(held, wanted, event.id)),
+    ]);
+    // Landed: told, and done, whatever another change does meanwhile.
+    if (changed[0].meta.changes > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- once, then out
+      await tellKept(env, changed[2]);
+      return;
+    }
   }
 };

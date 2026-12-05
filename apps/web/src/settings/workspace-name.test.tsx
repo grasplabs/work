@@ -31,6 +31,7 @@ const fakeOrganization = (first: string, refuses = false) => {
     timeZone: "UTC",
     dataRegion: "eu",
     signInDomains: [],
+    inbox: null,
     logo: null,
   };
   const asked: string[] = [];
@@ -105,6 +106,7 @@ const shown = async (
             timeZone: "UTC",
             dataRegion: "eu",
             signInDomains: [],
+            inbox: null,
             logo: null,
           }}
         />

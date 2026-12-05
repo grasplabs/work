@@ -9,10 +9,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-15",
   "compatibility_flags": ["nodejs_compat"],
-  // The router reaches core on its workers.dev address, where every request
-  // must carry the router secret. Preview URLs stay off: each would serve an
+  // No address of its own: the router reaches core through the clients'
+  // dispatch namespace alone. Preview URLs stay off: each would serve an
   // uploaded version of core, older ones included, at an address of its own.
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
   // Durable Objects bundle their Drizzle migrations as text, and the Grasp
   // skills (skills/) and the App kit's changelog (src/kit-changes.ts) ship
@@ -73,6 +73,10 @@
   // BETTER_AUTH_SECRET signs session cookies
   // and encrypts sign-in state. CAPABILITY_SIGNING_KEY is shared with
   // connect: core signs the capability every call to connect carries.
+  // ERASURE_KEY keys the hashes that keep erased people out
+  // (src/erased-people.ts): unlike the others it never rotates, so it is
+  // set once, hosted by the deployer and on-prem by the install, and never
+  // replaced.
   //
   // What the admin's calls are signed from, ADMIN_CALL_SECRET
   // (src/console-signed.ts), is not listed here either: the admin gives it
@@ -92,18 +96,27 @@
   // `model.no_provider`.
   //
   // So is `PLATFORM_CHANGE` (src/platform-updates.ts): who made this
-  // version, and what they changed, which the clock records in the audit log
-  // once per version.
+  // version, and what they changed, which core records in the audit log
+  // once per version, the first time an isolate sees it.
   //
   // And who the mail core sends is from, `MAIL_FROM` (src/mail.ts): a
   // name and an address on a sending domain, hosted the stage's one sender
   // the gateway sends from. Without it core sends no mail, and each mail
   // it means to send fails, saying why.
   //
+  // And the one address the organization receives mail at, `MAIL_INBOX`
+  // (src/mail.ts, text): hosted, its client id at the stage's inbound mail
+  // domain (`acme@joingrasp.email`), which the router sorts its mail to it
+  // by; on-prem, the address the install's own mail server hands core mail
+  // for, signed, at /platform/mail (@grasp-os/shared/mail-ingress). Mail
+  // for an email trigger or a run's reply adds `+` and a tag
+  // (`acme+invoices@joingrasp.email`). Without it core takes no mail, and
+  // the app says inbound mail isn't set up.
+  //
   // And the runtime profile, `RUNTIME_PROFILE` (src/code-mode.ts): only
   // `cloudflare` makes Code Mode's run record claim the CPU limit as
   // enforced. Not a var here, which local dev and tests read too: the admin
-  // sets it on every client deploy (apps/admin/src/deploy/core-config.ts). Plain workerd
+  // sets it on every client deploy (apps/deployer/src/deploy/core-config.ts). Plain workerd
   // and on-prem say `workerd` (scripts/workerd-smoke-config.ts).
   //
   // Local dev reads none of these from .dev.vars (Wrangler loads only the
@@ -115,6 +128,7 @@
       "ROUTER_SECRET",
       "BETTER_AUTH_SECRET",
       "CAPABILITY_SIGNING_KEY",
+      "ERASURE_KEY",
     ],
   },
   "durable_objects": {
@@ -219,7 +233,7 @@
     },
     // The embedding model's files (@grasp-os/embed), each under its hash:
     // the admin's deploy copies in the files the release names
-    // (apps/admin/src/deploy/model-files.ts), and the embedder reads and
+    // (apps/deployer/src/deploy/model-files.ts), and the embedder reads and
     // checks them. Model files only, never client data.
     {
       "binding": "MODEL_FILES",
@@ -231,12 +245,13 @@
   // `MAIL_FROM`. Hosted, the admin binds `EMAIL` to the gateway's `Mail`
   // entrypoint instead (apps/gateway). On-prem binds it to a service of its
   // own that takes the same message, or leaves it unbound, and core then
-  // sends nothing (src/mail.ts). Mail in comes from Email Routing: a catch-all rule for the
-  // deployment's mail domain that sends every message to this Worker's
-  // `email` handler (src/workflows/inbound-email.ts), set up with the
-  // domain, outside this file.
+  // sends nothing (src/mail.ts). Mail in comes to the organization's inbox
+  // (`MAIL_INBOX`, below): hosted, through the router's mail sorter, which
+  // posts each message, signed, to core's raw-mail ingress
+  // (src/mail-ingress.ts); on-prem, from whatever the install's mail
+  // server posts there the same way.
   "send_email": [{ "name": "EMAIL" }],
-  // The running version's ID, which the clock records once per version to
+  // The running version's ID, which core records once per version to
   // audit platform updates (src/platform-updates.ts).
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "services": [{ "binding": "CONNECT", "service": "grasp-os-connect" }],

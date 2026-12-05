@@ -1,13 +1,26 @@
+import { log } from "@grasp-os/shared/log";
 import { DurableObject } from "cloudflare:workers";
+import { z } from "zod";
 
 import { packagesHost } from "./package-store.ts";
 
-// One container of the package builder (builder.ts): started on the image
-// the deploy built (`images.builder`, pinned by digest), 1 vCPU and 2 GiB,
-// with no internet, its one way out `packagesHost`, routed to the package
-// store. It keeps running five minutes after its last request, so an
-// editing session's builds find it warm, and starts again on a newer
-// image after a deploy, at a moment it serves nothing.
+// One build of the package builder (builder.ts): an object of its own,
+// which starts a fresh container for its one request (the deploy's image,
+// no internet, its one way out the package store) and passes the
+// builder's answer on as it streams, its log record (a header) logged with
+// the organization. A container that doesn't start, or is lost before it
+// answers, is the builder unavailable (503).
+//
+// The container is destroyed once its answer has settled: read to its
+// end, failed, or cancelled by its reader once the answer has begun (the
+// builder sends it only when the build is done). A container that is lost
+// is destroyed as it is answered unavailable. That is one call (the
+// Container API's `destroy()`), with no timer: if it fails, or the object
+// is reset before it is made, Cloudflare stops the container shortly
+// after its object becomes inactive (measured: about 26 s), as it would
+// with no call. A build that doesn't answer is bounded by the builder's
+// own `buildMs` (five minutes), behind it by the platform's own cap on an
+// object's pending work (15 minutes).
 
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
@@ -15,98 +28,111 @@ const builderPort = 8080;
 /** One container: what every graph measured builds in, with room (findings: package-builds-container-test). */
 const instance = { vcpu: 1, memoryMib: 2048, diskMb: 4000 };
 
-/** How long a container keeps running after its last request. */
-const inactivityMs = 5 * 60 * 1000;
+/** The builder's log record, as its answer's `x-builder-log` header carries it (packages/builder's `logHeader`). */
+const recordSchema = z
+  .object({ level: z.enum(["info", "warn", "error"]), event: z.string() })
+  .catchall(z.union([z.string(), z.number()]));
 
-const refused = (status: number, error: string): Response =>
-  Response.json({ error }, { status });
+/** `container` stopped at once; if that fails, the platform stops it once its object is inactive. */
+const destroyed = async (container: Container | undefined): Promise<void> => {
+  try {
+    await container?.destroy();
+  } catch {
+    // Left to the platform.
+  }
+};
+
+/** Whether the builder behind `port` answers its health check. */
+const serving = async (port: Fetcher): Promise<boolean> => {
+  try {
+    const health = await port.fetch("http://container/health", {
+      signal: AbortSignal.timeout(1000),
+    });
+    return health.ok;
+  } catch {
+    return false;
+  }
+};
 
 export class BuilderInstance extends DurableObject {
-  #starting: Promise<void> | undefined;
-  /** Requests the container is serving now: it never starts again under one. */
-  #serving = 0;
-
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-    // A container still running from before this object restarted keeps
-    // its timeout, which a restart drops.
-    if (ctx.container?.running === true) {
-      void ctx.blockConcurrencyWhile(async () => {
-        await ctx.container?.setInactivityTimeout(inactivityMs);
-      });
-    }
-  }
-
-  /** A request for the builder, once its container serves. */
+  /** One build: a fresh container, the builder's answer passed on as it streams. */
   override async fetch(request: Request): Promise<Response> {
     const { container } = this.ctx;
-    if (container === undefined) {
-      return refused(500, "The builder has no container.");
-    }
-    this.#starting ??= this.#startedOnce(container);
-    await this.#starting;
-    const { pathname } = new URL(request.url);
-    this.#serving += 1;
+    const organization = request.headers.get("x-grasp-organization") ?? "";
+    const asked = Date.now();
+    let step = "start";
     try {
-      return await container
-        .getTcpPort(builderPort)
-        .fetch(new Request(`http://container${pathname}`, request));
-    } finally {
-      this.#serving -= 1;
-    }
-  }
-
-  /** `#started`, shared by the requests that wait for it, then forgotten. */
-  async #startedOnce(container: Container): Promise<void> {
-    try {
-      await this.#started(container);
-    } finally {
-      this.#starting = undefined;
-    }
-  }
-
-  /** The container running on the deploy's image, started if it isn't, and serving. */
-  async #started(container: Container): Promise<void> {
-    const image = container.images.builder ?? "";
-    const startedOn = await this.ctx.storage.get<string>("image");
-    // The image it started on, while it serves or still has the newest:
-    // a newer one waits for a moment it serves nothing.
-    if (container.running && (startedOn === image || this.#serving > 0)) {
-      return;
-    }
-    if (container.running) {
-      // An image from before the last deploy: started again on the new one.
-      await container.destroy();
-    }
-    await container.interceptOutboundHttp(
-      packagesHost,
-      this.ctx.exports.PackageStore
-    );
-    container.start({
-      image,
-      instance,
-      enableInternet: false,
-      env: { PACKAGES_URL: `http://${packagesHost}` },
-    });
-    await this.ctx.storage.put("image", image);
-    await container.setInactivityTimeout(inactivityMs);
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- until it serves
-        const health = await container
-          .getTcpPort(builderPort)
-          .fetch("http://container/health", {
-            signal: AbortSignal.timeout(1000),
-          });
-        if (health.ok) {
-          return;
-        }
-      } catch {
-        // Not serving yet.
+      if (container === undefined) {
+        throw new Error("The builder has no container.");
       }
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await scheduler.wait(200);
+      await container.interceptOutboundHttp(
+        packagesHost,
+        this.ctx.exports.PackageStore
+      );
+      container.start({
+        image: container.images.builder ?? "",
+        instance,
+        enableInternet: false,
+        env: { PACKAGES_URL: `http://${packagesHost}` },
+      });
+      // `start` returns before the builder listens: ready once it answers.
+      const port = container.getTcpPort(builderPort);
+      // oxlint-disable-next-line no-await-in-loop -- until it serves
+      for (let tries = 0; !(await serving(port)); tries += 1) {
+        if (tries >= 300) {
+          throw new Error("The builder's container didn't start serving.");
+        }
+        // oxlint-disable-next-line no-await-in-loop -- until it serves
+        await scheduler.wait(100);
+      }
+      step = "request";
+      const answer = await port.fetch(
+        new Request(`http://container${new URL(request.url).pathname}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: request.body,
+        })
+      );
+      let header: unknown = null;
+      try {
+        header = JSON.parse(answer.headers.get("x-builder-log") ?? "null");
+      } catch {
+        // No record: nothing to log.
+      }
+      const record = recordSchema.safeParse(header);
+      if (record.success) {
+        const { level, event, ...fields } = record.data;
+        log[level](event, {
+          ...fields,
+          organization,
+          startMs: Date.now() - asked - Number(fields.ms ?? 0),
+        });
+      }
+      // Passed on as it streams; the container destroyed once the answer
+      // has been read from it to its end, or the stream has failed or
+      // been cancelled.
+      const { readable, writable } = new TransformStream<Uint8Array>();
+      const passed = new Response(readable, answer);
+      passed.headers.delete("x-builder-log");
+      void (async () => {
+        try {
+          await (answer.body === null
+            ? writable.close()
+            : answer.body.pipeTo(writable));
+        } catch {
+          // Failed or cancelled: the reader sees it.
+        }
+        await destroyed(container);
+      })();
+      return passed;
+    } catch {
+      log.error("gateway.builder_lost", {
+        step,
+        ms: Date.now() - asked,
+        organization,
+      });
+      void destroyed(container);
+      return Response.json({ unavailable: true }, { status: 503 });
     }
-    throw new Error("The builder's container didn't start serving");
   }
 }

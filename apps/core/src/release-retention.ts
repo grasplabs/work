@@ -17,6 +17,8 @@ import {
   outboxedIfChanged,
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { sweptBoth } from "./cleanup.ts";
+import type { Swept } from "./cleanup.ts";
 import {
   apps,
   sdkArtifactRefs,
@@ -501,7 +503,7 @@ const deleteRelease = async (
  * deleted, with their artifacts, and then the artifacts nothing
  * references.
  */
-export const sweepReleases = async (env: Env, now: Date): Promise<void> => {
+export const sweepReleases = async (env: Env, now: Date): Promise<Swept> => {
   const db = drizzle(env.DB);
   await db
     .delete(sdkReleasePins)
@@ -519,6 +521,7 @@ export const sweepReleases = async (env: Env, now: Date): Promise<void> => {
     .from(sdkReleaseManifests)
     .where(sql`NOT ${referenced(now)}`)
     .limit(sweepBatch);
+  let went = 0;
   for (const { app, version } of due) {
     try {
       // One after the other, each checked again as it is deleted.
@@ -531,6 +534,7 @@ export const sweepReleases = async (env: Env, now: Date): Promise<void> => {
         now
       );
       if (deleted) {
+        went += 1;
         log.info("release.deleted", { app, version });
       }
     } catch (error) {
@@ -541,5 +545,8 @@ export const sweepReleases = async (env: Env, now: Date): Promise<void> => {
       });
     }
   }
-  await sweepArtifacts(env, now);
+  return sweptBoth(
+    { done: went, full: due.length === sweepBatch },
+    await sweepArtifacts(env, now)
+  );
 };

@@ -47,13 +47,9 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
-import { HttpConnectionItem } from "../connections/http-connections.tsx";
 import { IntegrationRow } from "../connections/integration-row.tsx";
-import {
-  httpConnectionsOf,
-  integrationsOf,
-} from "../connections/integrations.ts";
-import type { HttpListed, Integration } from "../connections/integrations.ts";
+import { integrationsOf } from "../connections/integrations.ts";
+import type { Integration } from "../connections/integrations.ts";
 import { timeoutMs, withTimeout } from "../core.ts";
 import type { Session } from "../core.ts";
 import { readPeople } from "../directory.ts";
@@ -232,14 +228,6 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: `repeat(auto-fill, minmax(min(${INTEGRATION_MIN}, 100%), 1fr))`,
     columnGap: space[10],
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-  },
-  list: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space[3],
     margin: 0,
     padding: 0,
     listStyle: "none",
@@ -530,15 +518,11 @@ const GeneralForm = ({
   const nameOf = (member: SubjectMember): string =>
     member.name ??
     (member.type === "person" ? personName(member.id) : member.id);
-  // Whom it may be made for: a person or team it is shared with, never a
-  // project's row.
+  // Whom it may be made for: a person or team it is shared with.
   const current = app.audience === null ? nobody : refValue(app.audience);
-  const audienceMembers = members.flatMap((member) =>
-    member.type === "project" ? [] : [{ ...member, type: member.type }]
-  );
   const audiences = [
     { value: nobody, label: t`Nobody in particular` },
-    ...audienceMembers.map((member) => ({
+    ...members.map((member) => ({
       value: refValue(member),
       label: nameOf(member),
     })),
@@ -636,7 +620,7 @@ const GeneralForm = ({
                     if (typeof value !== "string") {
                       return;
                     }
-                    const member = audienceMembers.find(
+                    const member = members.find(
                       (each) => refValue(each) === value
                     );
                     change({
@@ -784,21 +768,19 @@ const catalogOrNone = async (
 /**
  * The integrations the App uses: those of the connections it asked to use
  * or may use now (its permissions), each with only those connections, so
- * its state is the App's, not the viewer's; and the HTTP connections it
- * uses, which no integration lists (`http`). A connection the App holds
+ * its state is the App's, not the viewer's. A connection the App holds
  * that the viewer can't see (someone else's personal one, or one since
  * disconnected) isn't listed: core has no read of it for them.
  */
 const readUsed = async (
   session: Session,
   app: string
-): Promise<{ integrations: Integration[]; http: HttpListed[] }> => {
+): Promise<Integration[]> => {
   const [permissions, connections, catalog] = await Promise.all([
     session.permissions.list({ type: "app", appId: app }),
     session.connections.list(),
     // Only for names: a catalog slow to answer, or refused, leaves the
-    // integrations by their IDs, and the HTTP connections, which no entry
-    // lists, as they are.
+    // integrations by their IDs.
     catalogOrNone(session),
   ]);
   const used = new Set<string>(
@@ -808,16 +790,12 @@ const readUsed = async (
         : []
     )
   );
-  const integrations = integrationsOf(catalog ?? [], connections)
+  return integrationsOf(catalog ?? [], connections)
     .map((integration) => ({
       ...integration,
       connections: integration.connections.filter(({ id }) => used.has(id)),
     }))
     .filter(({ connections: held }) => held.length > 0);
-  const http = httpConnectionsOf(connections).filter(({ connection }) =>
-    used.has(connection.id)
-  );
-  return { integrations, http };
 };
 
 const readDeclared = async (session: Session, app: string) => {
@@ -878,40 +856,23 @@ const Connections = ({
           <Trans>Connected accounts in use</Trans>
         </Heading>
         <Read notedAbove read={used}>
-          {({ integrations, http }) =>
-            integrations.length === 0 && http.length === 0 ? (
+          {(integrations) =>
+            integrations.length === 0 ? (
               <Text size="sm" color="muted">
                 <Trans>This App doesn&apos;t use a connection yet.</Trans>
               </Text>
             ) : (
-              <>
-                {integrations.length === 0 ? null : (
-                  <div>
-                    <ul {...stylex.props(styles.integrations)}>
-                      {integrations.map((integration) => (
-                        <IntegrationRow
-                          identity={identity}
-                          integration={integration}
-                          key={integration.key}
-                        />
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {http.length === 0 ? null : (
-                  <ul {...stylex.props(styles.list)}>
-                    {http.map((listed) => (
-                      // Revoked from Integrations, never from an App.
-                      <HttpConnectionItem
-                        heading="h4"
-                        key={listed.connection.id}
-                        listed={listed}
-                        manages={false}
-                      />
-                    ))}
-                  </ul>
-                )}
-              </>
+              <div>
+                <ul {...stylex.props(styles.integrations)}>
+                  {integrations.map((integration) => (
+                    <IntegrationRow
+                      identity={identity}
+                      integration={integration}
+                      key={integration.key}
+                    />
+                  ))}
+                </ul>
+              </div>
             )
           }
         </Read>
@@ -1004,7 +965,6 @@ const SectionLink = ({
         search={(held) => ({
           chat: held.chat,
           env: held.env,
-          project: held.project,
           view: "settings",
           section,
         })}

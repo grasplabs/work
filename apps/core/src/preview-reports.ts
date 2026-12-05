@@ -10,7 +10,7 @@ import type { ServerLog } from "@grasp-os/shared/pages";
 // its page reported (uncaught errors,
 // unhandled rejections, `console.error` calls); core adds what the draft's
 // server code failed with on the page's calls. The agent's own calls
-// (`env.build.call`) answer it directly and add nothing here. Next to the
+// (`env.buildCall`) answer it directly and add nothing here. Next to the
 // problems, what the draft's server code wrote with `console`, on anyone's
 // calls (release-runner.ts): for the agent to read, failing nothing.
 //

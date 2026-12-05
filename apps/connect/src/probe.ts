@@ -2,6 +2,9 @@ import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
 
+import { callWritesNamespace } from "./call-writes.ts";
+import { syncIndexNamespace } from "./sync-index.ts";
+
 // Connect's half of the admin's provisioning probe (core's
 // src/provision-probe.ts, which asks it over the service binding): whether
 // each of connect's private bindings answers a no-op, so the admin routes
@@ -62,13 +65,36 @@ const loader = (env: Env) => async () => {
   }
 };
 
+/**
+ * The sync sources' indexes' no-op (sync-index.ts): an object's ID in
+ * connect's jurisdiction, made but never used, as core asks its own
+ * namespaces (core's src/provision-probe.ts). A namespace the deploy didn't
+ * bind, or can't restrict to the EU, throws here.
+ */
+const syncIndexes = (env: Env) => async () => {
+  syncIndexNamespace(env).idFromName("platform/probe");
+  await Promise.resolve();
+};
+
+/**
+ * The runs' objects' no-op (call-writes.ts), as the sync indexes': a
+ * namespace that fails here would, unprobed, hold back every write of every
+ * call.
+ */
+const callWrites = (env: Env) => async () => {
+  callWritesNamespace(env).idFromName("platform/probe");
+  await Promise.resolve();
+};
+
 /** Each of connect's private bindings, by name: whether it answered its no-op. */
 export const probeBindings = async (
   env: Env
 ): Promise<Record<string, boolean>> => {
-  const [db, load] = await Promise.all([
+  const [db, load, indexes, writes] = await Promise.all([
     answers("DB", async () => await env.DB.prepare("SELECT 1").first()),
     answers("LOADER", loader(env)),
+    answers("SYNC_INDEX", syncIndexes(env)),
+    answers("CALL_WRITES", callWrites(env)),
   ]);
-  return { DB: db, LOADER: load };
+  return { DB: db, LOADER: load, SYNC_INDEX: indexes, CALL_WRITES: writes };
 };

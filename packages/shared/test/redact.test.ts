@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { redact, redactJson } from "../src/redact.ts";
+import {
+  jsonMaxDepth,
+  jsonTextsInTexts,
+  redact,
+  redactJson,
+} from "../src/redact.ts";
 import { redact as redactBefore } from "./redact-before.ts";
 
 // Credentials in what an outside system or code wrote, redacted before it
@@ -14,6 +19,30 @@ import { redact as redactBefore } from "./redact-before.ts";
  */
 const withLogin = (host: string, rest: string): string =>
   `https://${["user", "secret"].join(":")}@${host}${rest}`;
+
+/** `inner` inside `depth` lists. */
+const inLists = (depth: number, inner: string): string =>
+  `${"[".repeat(depth)}${inner}${"]".repeat(depth)}`;
+
+// A credential's whole value, a list: only reading by values redacts all
+// of it, the rules over text stop at its bracket. With its object and its
+// list, two levels deeper than the lists around it.
+const login = '{"password":[1]}';
+const loginRedacted = '{"password":"[redacted]"}';
+/** A text redacted whole. */
+const redactedWhole = "[redacted]";
+
+/** `text` held `times` times, one in another, as the note of an object. */
+const asNotes = (times: number, text: string): string =>
+  times === 0 ? text : asNotes(times - 1, JSON.stringify({ note: text }));
+
+/** `char` as JSON writes it by its code: `\u` and four hex digits. */
+const unicodeEscape = (char: string): string =>
+  `\\u${(char.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`;
+
+/** `redact(text)` from under `frames` calls of its own. */
+const redactUnder = (frames: number, text: string): string =>
+  frames === 0 ? redact(text) : redactUnder(frames - 1, text);
 
 describe("redacting credentials", () => {
   it("redacts a signed URL's signature, and nothing else of the URL", () => {
@@ -506,6 +535,67 @@ describe("redacting JSON text by its values", () => {
       '"',
       "[redacted]",
     ]);
+  });
+
+  it("reads JSON by its values as deep as its bound, redacts one level deeper whole, and counts no bracket inside a string", () => {
+    // Brackets, braces and escaped quotes in a string, and an escaped
+    // backslash before its closing quote: none of them nests. It opens
+    // with a letter, so it isn't read as JSON in turn.
+    const noisy = `"x${String.raw`[{\"`.repeat(jsonMaxDepth)}${String.raw`\\"`}`;
+    expect([
+      redact(inLists(jsonMaxDepth - 2, login)),
+      redact(inLists(jsonMaxDepth - 1, login)),
+      redact(inLists(jsonMaxDepth - 2, `${login},${noisy}`)),
+    ]).toStrictEqual([
+      inLists(jsonMaxDepth - 2, loginRedacted),
+      "[redacted]",
+      inLists(jsonMaxDepth - 2, `${loginRedacted},${noisy}`),
+    ]);
+  });
+
+  it("reads JSON held in a string within the depth the text holding it leaves, and redacts one level deeper whole", () => {
+    expect([
+      // 256 inside 256: the two fit.
+      redact(inLists(256, JSON.stringify(inLists(254, login)))),
+      // 257 inside 256: one past.
+      redact(inLists(256, JSON.stringify(inLists(255, login)))),
+    ]).toStrictEqual([
+      inLists(256, JSON.stringify(inLists(254, loginRedacted))),
+      inLists(256, '"[redacted]"'),
+    ]);
+  });
+
+  it("reads as many texts held one in another as its limit, each by its values, and redacts one further whole", () => {
+    expect([
+      redact(asNotes(jsonTextsInTexts, login)),
+      redact(asNotes(jsonTextsInTexts + 1, login)),
+    ]).toStrictEqual([
+      asNotes(jsonTextsInTexts, loginRedacted),
+      asNotes(jsonTextsInTexts + 1, redactedWhole),
+    ]);
+  });
+
+  it("redacts texts held in texts in time and memory in proportion to them, the same however much stack is left", () => {
+    // A credential at the bottom of texts held as strings, each nothing
+    // deep, their escapes written `\u005c` and `\u0022`: five characters
+    // more a level, which writing back as `\\` and `\"` would double at
+    // every level above. In the order a failure shows first by length,
+    // before the counts that ran out of memory or stack.
+    for (const levels of [5, 20, 30, 160, 400]) {
+      let text = '"password: hunter2"';
+      for (let level = 0; level < levels; level += 1) {
+        text = `"${text.replaceAll("\\", unicodeEscape("\\")).replaceAll('"', unicodeEscape('"'))}"`;
+      }
+      const redacted = [0, 2000, 5000].map((frames) =>
+        redactUnder(frames, text)
+      );
+      expect({
+        levels,
+        leaked: redacted.some((each) => each.includes("hunter2")),
+        within: redacted.every((each) => each.length <= text.length),
+        same: new Set(redacted).size,
+      }).toStrictEqual({ levels, leaked: false, within: true, same: 1 });
+    }
   });
 
   it("redacts a megabyte of JSON in one pass, every value in it", () => {

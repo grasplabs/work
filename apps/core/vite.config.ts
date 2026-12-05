@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
@@ -11,7 +10,7 @@ import { oxcParseTestConfig } from "../../packages/runtime/oxc-parse-test-config
 import { testComposioKey } from "../connect/test/provider-config.ts";
 import { digestModuleOf, testBlueprintsModule } from "./build-blueprints.ts";
 import { buildSteps, lastBuildStep } from "./build-steps.ts";
-import { connectBundle } from "./test/build-connect.ts";
+import { connectBundle, connectModules } from "./test/build-connect.ts";
 import { testVersionModule } from "./test/compiler-version.ts";
 import {
   connectClient,
@@ -30,7 +29,7 @@ import {
 } from "./test/connect-providers.ts";
 import { linearService } from "./test/linear-service.ts";
 import { shippedModelPlugin } from "./test/shipped-model-plugin.ts";
-import { testSignIn } from "./test/sign-in-config.ts";
+import { testInbox, testSignIn } from "./test/sign-in-config.ts";
 import { testAssets } from "./test/test-run.ts";
 import { withNoBackgroundCompile } from "./workerd-v8-flags.ts";
 
@@ -83,7 +82,6 @@ export const pageTests = [
   "test/brain-entities-code.test.ts",
   "test/brain-writes-code.test.ts",
   "test/resource-connectors*.test.ts",
-  "test/http-connections.test.ts",
   "test/sealed-workflow-starts*.test.ts",
   "test/definition-export.test.ts",
   "test/workflow-query-subscriptions.test.ts",
@@ -296,6 +294,7 @@ export const coreProject = (
             BETTER_AUTH_SECRET: "test-better-auth-secret-of-32-chars-or-more",
             ADMIN_CALL_SECRET: "test-admin-call-secret-of-32-chars-or-more",
             CAPABILITY_SIGNING_KEY: capabilitySigningKey,
+            ERASURE_KEY: "test-erasure-key-of-32-chars-or-more",
             ...testSignIn,
             // The client's Teams bot, so its door is open
             // (src/channels/door.ts).
@@ -314,6 +313,8 @@ export const coreProject = (
               name: "Stephen at Grasp",
               address: "onboarding@mail.grasp.test",
             },
+            // The address the organization receives mail at (src/mail.ts).
+            MAIL_INBOX: testInbox,
             // workerd doesn't implement Durable Object jurisdictions.
             DURABLE_OBJECT_JURISDICTION: "none",
             // Plain workerd: no CPU limit on Code Mode's isolates.
@@ -357,13 +358,13 @@ export const coreProject = (
           // global setup into this run's own directory.
           assets: { directory: testAssets },
           // The real connect Worker behind the CONNECT service binding,
-          // bundled by the global setup. Given as a script: a `scriptPath`
-          // fails to start in the test pool.
+          // bundled by the global setup. Given as its modules, read here: a
+          // `scriptPath` fails to start in the test pool.
           workers: [
             {
               name: "grasp-os-connect",
-              modules: true,
-              script: readFileSync(connectBundle, "utf-8"),
+              modulesRoot: connectBundle,
+              modules: connectModules(connectBundle),
               compatibilityDate: "2026-09-15",
               compatibilityFlags: [
                 "nodejs_compat",
@@ -410,9 +411,13 @@ export const coreProject = (
                 ELEVENLABS_API_KEY: platformElevenLabsKey,
               },
               d1Databases: { DB: "grasp-os-connect" },
-              // Its clock (connect's src/clock.ts).
+              // Its clock (connect's src/clock.ts), each sync source's index
+              // (connect's src/sync-index.ts), and the writes of each run of
+              // a connector that can write (connect's src/call-writes.ts).
               durableObjects: {
                 CLOCK: { className: "Clock", useSQLite: true },
+                SYNC_INDEX: { className: "SyncIndex", useSQLite: true },
+                CALL_WRITES: { className: "CallWrites", useSQLite: true },
               },
               // Its native connectors, each loaded into an isolate of its
               // own per call (connect's src/connectors.ts), as deployed.
@@ -488,7 +493,6 @@ export default {
       "test/stephen-real-model.test.ts",
       "build-blueprints.test.ts",
       "build-seal-code.test.ts",
-      "host-json.bundle.test.ts",
       "dev-shortcuts.bundle.test.ts",
     ],
   }),

@@ -1,4 +1,8 @@
 import { brainOf } from "@grasp-os/brain-next/contract";
+import {
+  triggerIdSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -27,6 +31,7 @@ import {
   revokePermission,
 } from "../src/permissions.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { createTriggerResource } from "../src/trigger-resources.ts";
 import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { workflowDraft } from "../src/workflow-editor.ts";
@@ -44,9 +49,10 @@ import {
 } from "../src/workflows/candidate-runs.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { allEvents } from "./audit-events.ts";
-import { runQuarterHourTasks } from "./maintenance.ts";
+import { runDailyTasks } from "./maintenance.ts";
 import { person } from "./sealed-apps.ts";
 import { outcome, unique } from "./sign-in.ts";
+import { webhookConfig } from "./source-config.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a workflow keeps between its runs once what a run read to keep it
@@ -706,7 +712,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     await ended(ada, workflow.id, runId);
     const read = await evidenceOf(runId);
     const past = new Date(Date.now() + 31 * day);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
     const keptPast = await evidenceOf(runId);
     // The workflow's grant to read the Brain revoked: what its run read is
     // the company's still, so is the copy.
@@ -720,7 +726,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     });
     const afterErasure = await keptFor(ada, workflow.id);
     await resetWorkflowState(env, ada, workflow.id);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
 
     expect({
       read: read > 0,
@@ -839,7 +845,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     );
     // Its run past its details, its evidence kept for the key.
     const past = new Date(Date.now() + 31 * day);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
     await eraseSource(env, {
       source,
       readers: { kind: "none" },
@@ -852,7 +858,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
         ...env,
         DB: evidenceHeld(env.DB, async () => {
           await resetWorkflowState(env, ada, workflow.id);
-          await runQuarterHourTasks({}, new Date(past.getTime() + 15 * 60_000));
+          await runDailyTasks({}, new Date(past.getTime() + 15 * 60_000));
         }),
       },
       ada,
@@ -1051,6 +1057,98 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     });
   });
 
+  it("hands only how a run ended to its person's Brain when a webhook's run set the state its chain of runs carried on, however many runs back", async () => {
+    const { admin, ada } = await people();
+    const word = `ledger${unique().replaceAll(/\W/gu, "")}`;
+    const workflow = await keepingWorkflow(ada, admin, recalling);
+    const trigger = await createTriggerResource(env, ada, {
+      kind: "webhook",
+      workflowId: workflow.id,
+      config: await webhookConfig(),
+    });
+    const asked = await requestPermission(
+      env,
+      ada,
+      {
+        subject: {
+          type: "trigger",
+          triggerId: triggerIdSchema.parse(trigger.id),
+        },
+        object: {
+          type: "workflow",
+          workflowId: workflowResourceIdSchema.parse(workflow.id),
+        },
+        actions: ["start"],
+        binding: `START_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
+      } satisfies PermissionRequest,
+      rolesOf(ada)
+    );
+    await grantPermission(env, admin, asked.id, { version: null });
+    // What a webhook's body said, kept by the trigger's run: it reads
+    // nothing in the Brain.
+    const { runId: fed } = await startWorkflow(
+      env,
+      { type: "trigger", triggerId: trigger.id },
+      workflow.id,
+      {
+        expected: 1,
+        args: {
+          entity: unique(),
+          ask: word,
+          keep: false,
+          carry: true,
+          hold: false,
+        },
+        key: unique(),
+      }
+    );
+    if (fed === null) {
+      throw new Error("The start admitted no run");
+    }
+    await ended(ada, workflow.id, fed);
+    // Three of Ada's runs, each carrying on the state the one before kept.
+    const carriers: string[] = [];
+    for (const added of [" (b)", " (c)", " (d)"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after another
+      const runId = await started(ada, workflow.id, {
+        entity: unique(),
+        ask: added,
+        keep: false,
+        carry: true,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- each ends first
+      await ended(ada, workflow.id, runId);
+      carriers.push(runId);
+    }
+    const returned = await Promise.all(
+      carriers.map(async (runId) => {
+        const run = await resourceRunFor(env, ada, workflow.id, runId);
+        return JSON.stringify(run.result).includes(word);
+      })
+    );
+    await drainAuditOutboxes(env);
+    await relayHandOvers(env);
+    await workBrain(env, new Date(Date.now() + 60_000), producersOf(env));
+    const kept = await Promise.all(
+      carriers.map(async (runId) => {
+        const version = await readSourceVersionAs(env, ada.userId, {
+          source: { producer: "run", id: runId },
+          version: 1,
+        });
+        return version?.text;
+      })
+    );
+
+    expect({ returned, kept }).toStrictEqual({
+      returned: [true, true, true],
+      kept: [
+        "Workflow run completed.",
+        "Workflow run completed.",
+        "Workflow run completed.",
+      ],
+    });
+  });
+
   it("reads a key's writer and the runs whose state it started from in one snapshot with their evidence: releases landing as the state is read show nothing erased", async () => {
     const { admin, ada } = await people();
     const word = `ledger${unique().replaceAll(/\W/gu, "")}`;
@@ -1078,7 +1176,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
       })
     );
     const past = new Date(Date.now() + 31 * day);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
     await eraseSource(env, {
       source,
       readers: { kind: "none" },
@@ -1091,8 +1189,8 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
         ...env,
         DB: evidenceHeld(env.DB, async () => {
           await resetWorkflowState(env, ada, workflow.id);
-          await runQuarterHourTasks({}, new Date(past.getTime() + 15 * 60_000));
-          await runQuarterHourTasks({}, new Date(past.getTime() + 30 * 60_000));
+          await runDailyTasks({}, new Date(past.getTime() + 15 * 60_000));
+          await runDailyTasks({}, new Date(past.getTime() + 30 * 60_000));
         }),
       },
       ada,
@@ -1127,7 +1225,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     await ended(ada, workflow.id, carrier);
     const read = await evidenceOf(reader);
     const past = new Date(Date.now() + 31 * day);
-    await runQuarterHourTasks({}, past);
+    await runDailyTasks({}, past);
     const keptPast = await evidenceOf(reader);
     await eraseSource(env, {
       source,
@@ -1145,8 +1243,8 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     );
     await resetWorkflowState(env, ada, workflow.id);
     // The later run's release first, then its writer's, a sweep each.
-    await runQuarterHourTasks({}, past);
-    await runQuarterHourTasks({}, new Date(past.getTime() + 15 * 60 * 1000));
+    await runDailyTasks({}, past);
+    await runDailyTasks({}, new Date(past.getTime() + 15 * 60 * 1000));
 
     expect({
       read: read > 0,
@@ -1229,8 +1327,8 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
 
     // The test run goes after its week, then the reader past its 30 days.
     await sweepCandidateRuns(env, past);
-    await runQuarterHourTasks({}, past);
-    await runQuarterHourTasks({}, new Date(past.getTime() + 15 * 60 * 1000));
+    await runDailyTasks({}, past);
+    await runDailyTasks({}, new Date(past.getTime() + 15 * 60 * 1000));
 
     expect({
       read: read > 0,
@@ -1272,7 +1370,7 @@ describe("what a workflow keeps of what its run read", setUpTime, () => {
     const past = Date.now() + 31 * day;
     for (let sweep = 0; sweep < 3; sweep += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one sweep after another
-      await runQuarterHourTasks({}, new Date(past + sweep * 15 * 60_000));
+      await runDailyTasks({}, new Date(past + sweep * 15 * 60_000));
     }
     const ids = [first, ...carriers];
     const kept = await env.DB.prepare(

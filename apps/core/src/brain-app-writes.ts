@@ -41,7 +41,7 @@ import type { InvocationOrigin } from "./resource-adapter.ts";
 //   workflow's step what its run was started with. Each is refused by
 //   name. A guest's call never reaches the Brain: the Brain reads and
 //   writes for members only, and an App that holds the Brain takes no
-//   guests (app-provenance.ts `holdsAnySource`).
+//   guests (app-provenance.ts `heldBy`).
 // - The person it is for uses the App now, as `requireAppRole` decides
 //   from their membership read now, never the call's own roles.
 // - Every table of the version the call runs on (never the App's current
@@ -56,8 +56,13 @@ import type { InvocationOrigin } from "./resource-adapter.ts";
 // - Everything the App can reach is everyone's in the company: no
 //   personal connection, no team's part of the Brain, no other App
 //   (app-provenance.ts `holdingsOf`, one walk of the graph for all of it
-//   and the person's role). A grant counts
-//   once given, revoked or not: the App may still hold what it read.
+//   and the person's role), and nothing anyone outside the company could
+//   write to it (`outside`: an email address's or a webhook's trigger, an
+//   event binding that takes events from outside, a guest it or an App
+//   it reaches was ever shared with, the share ended or not): a memory
+//   is recalled into every chat
+//   as the company's own words. A grant counts once given, revoked or
+//   not: the App may still hold what it read.
 //   What the walk can't place refuses too, in words of its own: it need
 //   not last.
 //
@@ -251,6 +256,15 @@ const writeRefusal = async (
   }
   if (reach !== undefined) {
     return functionErrors.create("permission.brain_write_reach", { reach });
+  }
+  // `sources.outside` holds an App ever shared with a guest besides what
+  // anyone outside writes to (app-provenance.ts `guestsIn`); `Held.outside`
+  // doesn't, as the guest rule leaves guests out. A move onto `heldBy`
+  // must read `held.guest` too (brain-writes-code.test.ts holds it).
+  if (sources.outside.length > 0) {
+    return functionErrors.create("permission.brain_write_reach", {
+      reach: "outside",
+    });
   }
   if (otherApps.length > 0) {
     return functionErrors.create("permission.brain_write_reach", {

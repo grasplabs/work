@@ -39,7 +39,7 @@ import {
 } from "vite-plus/test";
 
 import { withSessionOn } from "../test-core.ts";
-import { WaitingForYou } from "./waiting-for-you.tsx";
+import { useWaitingForYou } from "./waiting-for-you.tsx";
 
 // The calls one step of the chat's code holds for its person, as core
 // sends them with the chat and takes their decisions over RPC, faked:
@@ -202,10 +202,44 @@ const note: HeldAppCall = {
  * the start if `running`, and as each of `runs` says since. `tabs`: how
  * many tabs show the chat.
  */
+/**
+ * One tab's cards, where its thread draws them: in its last answer, or,
+ * once `moves` says so, a row of their own after it, as the thread moves
+ * them when a question is sent meanwhile.
+ */
+const Tab = ({
+  waits,
+  running,
+  onConfirmed,
+  moves,
+}: {
+  waits: ChatWaits | undefined;
+  running: boolean;
+  onConfirmed: () => void;
+  moves: ((there: boolean) => void)[];
+}) => {
+  const [there, setThere] = useState(false);
+  useEffect(() => {
+    moves.push(setThere);
+  }, [moves]);
+  const cards = useWaitingForYou({
+    chatId: "chat-1",
+    onApproved: () => {
+      // No packages here.
+    },
+    onConfirmed,
+    running,
+    sourceNames: new Map(),
+    waits,
+  });
+  return there ? <div>{cards}</div> : <article>{cards}</article>;
+};
+
 const Page = ({
   first,
   sends,
   runs,
+  moves,
   onConfirmed,
   running: from,
   tabs,
@@ -213,6 +247,7 @@ const Page = ({
   first: ChatWaits | undefined;
   sends: ((waits: ChatWaits) => void)[];
   runs: ((on: boolean) => void)[];
+  moves: ((there: boolean) => void)[];
   onConfirmed: () => void;
   running: boolean;
   tabs: number;
@@ -229,14 +264,10 @@ const Page = ({
       <input aria-label="Ask Grasp" />
       {Array.from({ length: tabs }, (_, tab) => (
         <section aria-label={`Tab ${tab + 1}`} key={tab}>
-          <WaitingForYou
-            chatId="chat-1"
-            onApproved={() => {
-              // No packages here.
-            }}
+          <Tab
+            moves={moves}
             onConfirmed={onConfirmed}
             running={running}
-            sourceNames={new Map()}
             waits={waits}
           />
         </section>
@@ -348,6 +379,7 @@ const shown = async (
   };
   const sends: ((waits: ChatWaits) => void)[] = [];
   const runs: ((on: boolean) => void)[] = [];
+  const moves: ((there: boolean) => void)[] = [];
   /**
    * What waits changed: core sends it to every tab, inside the press or
    * the test's step that changed it (`act`).
@@ -426,6 +458,7 @@ const shown = async (
             carriedOn.push("chat-1");
           }}
           running={running}
+          moves={moves}
           runs={runs}
           sends={sends}
           tabs={tabs}
@@ -471,6 +504,15 @@ const shown = async (
     },
     begin: () => {
       ended = false;
+    },
+    /** The thread draws the cards elsewhere: a row of their own after its last answer. */
+    move: async () => {
+      act(() => {
+        for (const set of moves) {
+          set(true);
+        }
+      });
+      await settled();
     },
     /** The chat's turn starts (`true`) or ends. */
     run: async (on: boolean) => {
@@ -1012,6 +1054,17 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ unknown: 1, privately: false });
   });
 
+  it("say why a write to an App waits: the chat read private information or what other people wrote", async () => {
+    await shown([], { apps: [note] });
+
+    expect({
+      why: pageText().includes(
+        "This chat has read private information or something other people wrote. Check every value before you approve it."
+      ),
+      sharing: pageText().includes("this could share it with others"),
+    }).toStrictEqual({ why: true, sharing: false });
+  });
+
   it("approve every waiting call with one decision, each for the input it was shown", async () => {
     const { decides } = await shown([issue, visit, email]);
     await press("Approve all");
@@ -1043,6 +1096,25 @@ describe("a step's held calls", () => {
       waits: true,
       others: "Approve",
     });
+  });
+
+  it("keep a press, and how core then takes it, when the thread draws the card elsewhere meanwhile", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const { move } = await shown([issue, visit], {
+      answer: async () => await promise,
+    });
+    await press("Approve: Create issue");
+    // A question sent meanwhile: the card moves from the answer to a row of its own.
+    await move();
+    const moved = document.querySelector("output")?.getAttribute("aria-label");
+    resolve([{ id: issue.id, outcome: "refused", reason: "connect.too_late" }]);
+    await settled();
+
+    expect({
+      moved,
+      // Core's answer reaches the card where it is now.
+      back: button(/^Approve: Create issue/u).textContent,
+    }).toStrictEqual({ moved: "Create issue: Approved", back: "Approve" });
   });
 
   it("put a call core refused back to waiting, with core's reason, which a read's older reason for it doesn't replace", async () => {

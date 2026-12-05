@@ -17,7 +17,7 @@
     }
   ],
   "compatibilityDate": "2026-09-15",
-  "coreConfigShape": 2,
+  "coreConfigShape": 3,
   "createdAt": "2026-01-01T00:00:00.000Z",
   "manifestVersion": 1,
   "modelFiles": [
@@ -51,6 +51,16 @@
         {
           "class_name": "Clock",
           "name": "CLOCK",
+          "type": "durable_object_namespace"
+        },
+        {
+          "class_name": "SyncIndex",
+          "name": "SYNC_INDEX",
+          "type": "durable_object_namespace"
+        },
+        {
+          "class_name": "CallWrites",
+          "name": "CALL_WRITES",
           "type": "durable_object_namespace"
         },
         {
@@ -92,6 +102,18 @@
             "Clock"
           ],
           "tag": "v1"
+        },
+        {
+          "new_sqlite_classes": [
+            "SyncIndex"
+          ],
+          "tag": "v2"
+        },
+        {
+          "new_sqlite_classes": [
+            "CallWrites"
+          ],
+          "tag": "v3"
         }
       ],
       "keepVars": true,
@@ -423,9 +445,10 @@
       "requiredSecrets": [
         "ROUTER_SECRET",
         "BETTER_AUTH_SECRET",
-        "CAPABILITY_SIGNING_KEY"
+        "CAPABILITY_SIGNING_KEY",
+        "ERASURE_KEY"
       ],
-      "workersDev": true
+      "workersDev": false
     }
   },
   "wranglerVersion": "0.0.0-fixture"

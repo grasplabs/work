@@ -75,7 +75,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // (source-readers.ts): forgotten with their accounts.
   "core.sign_in_addresses": { erased: "identity" },
   "core.members": { erased: "removal" },
-  "core.member_removals": { kept: "keeps someone removed out" },
   "core.person_erasures": {
     kept: "the erasure's own record, by ID, with the name they had; a guest has none, and their address is never kept",
   },
@@ -84,6 +83,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "keeps someone erased out, as keyed hashes of their sign-in subjects",
   },
   "core.channel_accounts": { erased: "channels" },
+  // The links they used go. One sent to their account they didn't use
+  // (replaced, expired) keeps the platform's name for them and a keyed
+  // hash of their address, never the address, until the sweep deletes it
+  // a day after it stopped working (channels/accounts.ts).
   "core.channel_links": { erased: "channels" },
   "core.channel_conversations": { erased: "channels" },
   // Which object holds each of their chat app conversations
@@ -142,9 +145,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.app_integrations": { company: "integrations they added" },
   "core.access_revocations": { kept: "revocations still to tell a host" },
   "core.app_members": { company: "who has a role in an App" },
-  "core.projects": { company: "projects they made" },
-  "core.project_members": { company: "who is in a project" },
-  "core.project_items": { company: "what they filed in a project" },
   "core.blueprints": { company: "blueprints they marked" },
   // A version's picture (app-pictures.ts) is the company's, as its code is:
   // a screenshot of what the preview showed, which can hold people's names.
@@ -154,8 +154,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // An App draft's seals (draft-seals.ts) are derived from it: its code
   // sealed, kept in R2 rather than a table, the company's as the draft is.
   // They go with the App (its preview's discard, app-removal.ts) and 30
-  // days after they were last read (the build cache's sweep); an
-  // organisation's deletion deletes its bucket.
+  // to 31 days after they were last read (the build cache's daily sweep);
+  // an organisation's deletion deletes its bucket.
   // An App's or a workflow's draft in its own object (draft-store.ts),
   // the company's; erased with the App or workflow, never with a person.
   "draftStore.draft": { company: "drafts of Apps and workflows they wrote" },
@@ -280,6 +280,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.kept_run_evidence": noPerson,
   "core.brain_default_reads": {
     none: "which App or workflow read the Brain by default: its subject is one of those, by id, never a person",
+  },
+  "core.brain_outside_reads": {
+    none: "which App or workflow the Brain handed what it kept of a connection: its subject is one of those, by id, never a person",
   },
   "core.run_state_writers": {
     none: "which runs a run started from the kept state of: its writer is a run, by id, never a person",
@@ -789,6 +792,8 @@ export const reviewedPersonColumns: Readonly<
   "core.blueprints": ["marked_by"],
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
+  // An App or a workflow, never a person (`brain_outside_reads` above).
+  "core.brain_outside_reads": ["subject_id", "subject_type"],
   "core.brain_gap_states": ["answered_by"],
   "core.brain_run_sources": ["person_id"],
   "core.brain_uploads": ["uploaded_by"],
@@ -796,7 +801,7 @@ export const reviewedPersonColumns: Readonly<
   "core.channel_accounts": ["platform_user_id", "user_id"],
   "core.channel_conversations": ["user_id"],
   "core.channel_threads": ["user_id"],
-  "core.channel_links": ["platform_user_id", "used_by"],
+  "core.channel_links": ["email_hash", "platform_user_id", "used_by"],
   "core.chat_audiences": ["members"],
   "core.chat_workflow_offers": ["user_id"],
   "core.connection_brain_audiences": ["changed_by"],
@@ -814,10 +819,8 @@ export const reviewedPersonColumns: Readonly<
   "core.hidden_connectors": ["hidden_by"],
   "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
-  "core.member_removals": ["user_id"],
-  // `suspended_by` names what suspended the member (the directory's read),
-  // never a person; the row goes with the removal erasure needs first.
-  "core.members": ["suspended_by", "user_id"],
+  // The row goes with the removal erasure needs first.
+  "core.members": ["user_id"],
   "core.notifications": ["person_id"],
   "core.permissions": [
     "granted_by",
@@ -833,12 +836,10 @@ export const reviewedPersonColumns: Readonly<
     "requested_by",
     "user_id",
   ],
-  "core.project_items": ["added_by"],
-  "core.project_members": ["added_by", "member_id", "member_type"],
-  "core.projects": ["owner_id"],
   "core.resource_run_mail_calls": ["recipients", "senders"],
   "core.run_chat_sources": ["person_id"],
-  "core.sessions": ["user_agent", "user_id"],
+  // `impersonated_by`: Better Auth's admin plugin's, never set here.
+  "core.sessions": ["impersonated_by", "user_agent", "user_id"],
   "core.shared_mailbox_pointers": ["changed_by"],
   "core.sso_providers": ["user_id"],
   "core.stephen_places": ["changed_by"],

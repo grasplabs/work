@@ -8,7 +8,11 @@ import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { ReadScope } from "@grasp-os/shared/store-queries";
 import type { ReadRequest } from "@grasp-os/shared/store-reads";
-import { committedSchema, dataErrors } from "@grasp-os/shared/stores";
+import {
+  committedSchema,
+  dataErrors,
+  heldSchema,
+} from "@grasp-os/shared/stores";
 import type {
   ClaimInput,
   Claimed,
@@ -17,6 +21,7 @@ import type {
   StagedWrites,
   StoredRecord,
 } from "@grasp-os/shared/stores";
+import { submissionErrors } from "@grasp-os/shared/submissions";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -78,11 +83,11 @@ import type {
 //   its records are never stuck (erasure, GRA-335).
 // - A store is deleted while something still relies on it: the store's
 //   own object refuses (`data.store_in_use`) while any receipt not yet
-//   expired refers to it, which an attempt in flight, a retry to come, a
-//   live workflow run or an outbox entry still owed keeps. The check and
-//   the deletion mark are one transaction in the object, so no claim lands
-//   in between, and every call after the mark is refused there, whatever
-//   core's inventory says.
+//   expired refers to it, which a retry to come, a live workflow run or an
+//   outbox entry still owed keeps. The check and the deletion mark are one
+//   transaction in the object, so no commit lands in between, and every
+//   call after the mark is refused there, whatever core's inventory says:
+//   an attempt still running commits nothing.
 // - A store is deleted under a sealed release that may still run on it (a
 //   current version, one of its last kept releases, a pinned run, an open
 //   page's lease): refused (`data.store_bound`) while any release its App
@@ -176,15 +181,21 @@ const readResultSchema = z.strictObject({
 /** A claim's answer, as JSON text over RPC (data-store.ts). */
 const claimedSchema = z.union([
   z.strictObject({
-    held: z.strictObject({ receiptId: z.string(), fence: z.number().int() }),
+    held: heldSchema,
     startedAt: z.number().int(),
     seed: z.string(),
   }),
-  z.strictObject({ outcome: committedSchema, startedAt: z.number().int() }),
+  z.strictObject({ outcome: committedSchema }),
 ]);
 
-const claimedOf = (answered: string): Claimed =>
-  claimedSchema.parse(JSON.parse(answered));
+const claimedOf = (answered: string): Claimed => {
+  const claimed = claimedSchema.safeParse(JSON.parse(answered));
+  // As `commit`'s answer: one in a store's form from a release before.
+  if (!claimed.success) {
+    throw submissionErrors.create("submission.expired");
+  }
+  return claimed.data;
+};
 
 /** A page of a record's history, as JSON text over RPC (data-store.ts). */
 const historyOf = (answered: string): RecordChangePage => {
@@ -612,11 +623,24 @@ const storeClient = (
       await callObject(
         async () => await stubOf().get(storeId, table, recordId)
       ),
-    claim: async (claim) => claimedOf(await stub.claim({ ...claim, storeId })),
-    commit: async (commit) =>
-      committedSchema.parse(
-        JSON.parse(await stub.commit({ ...commit, storeId }))
+    // A read, but for binding a store nothing used yet: safe to make twice.
+    claim: async (claim) =>
+      claimedOf(
+        await callObject(
+          async () => await stubOf().claim({ ...claim, storeId })
+        )
       ),
+    commit: async (commit) => {
+      const committed = committedSchema.safeParse(
+        JSON.parse(await stub.commit({ ...commit, storeId }))
+      );
+      // A store on the release before answered in its own form: whether
+      // the change was made can't be told, as of an expired receipt.
+      if (!committed.success) {
+        throw submissionErrors.create("submission.expired");
+      }
+      return committed.data;
+    },
     read: async (scope, request, staged) =>
       readResultOf(
         await callObject(

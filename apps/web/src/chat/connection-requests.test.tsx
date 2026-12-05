@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { useAnswersPause } from "../answer-pause.tsx";
 import { withSessionOn } from "../test-core.ts";
 import { ConnectionRequests } from "./connection-requests.tsx";
-import { WaitingForYou } from "./waiting-for-you.tsx";
+import { useWaitingForYou } from "./waiting-for-you.tsx";
 
 // The connections a chat's agent asked to use, as core sends them with
 // the chat (`ChatWaitingKinds.connection`), and its decisions as the page
@@ -127,39 +127,39 @@ const Probe = ({ requests }: { requests: unknown }) => {
 /** Everything that waits under the chat's answer, the requests among it, and the probe. */
 const Waiting = () => {
   const requests = useSent();
+  const waiting = useWaitingForYou({
+    chatId: "chat-1",
+    onApproved: () => {
+      // No packages here.
+    },
+    onConfirmed: () => {
+      // No held writes here.
+    },
+    running: false,
+    sourceNames: new Map(),
+    waits:
+      requests === undefined
+        ? undefined
+        : {
+            at: 1,
+            // Nothing else waits beside them.
+            waiting:
+              "found" in requests
+                ? requests.found.map((item) => ({
+                    kind: "connection" as const,
+                    item,
+                  }))
+                : [],
+            more: {},
+            refused:
+              "refused" in requests
+                ? [{ kind: "connection", stop: requests.refused }]
+                : [],
+          },
+  });
   return (
     <>
-      <WaitingForYou
-        chatId="chat-1"
-        onApproved={() => {
-          // No packages here.
-        }}
-        onConfirmed={() => {
-          // No held writes here.
-        }}
-        running={false}
-        sourceNames={new Map()}
-        waits={
-          requests === undefined
-            ? undefined
-            : {
-                at: 1,
-                // Nothing else waits beside them.
-                waiting:
-                  "found" in requests
-                    ? requests.found.map((item) => ({
-                        kind: "connection" as const,
-                        item,
-                      }))
-                    : [],
-                more: {},
-                refused:
-                  "refused" in requests
-                    ? [{ kind: "connection", stop: requests.refused }]
-                    : [],
-              }
-        }
-      />
+      {waiting}
       <Probe requests={requests} />
     </>
   );

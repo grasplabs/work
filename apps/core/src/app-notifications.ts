@@ -37,6 +37,7 @@ import {
   unreadableTeamsBy,
 } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
+import { requireNotRevoked } from "./app-releases.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, mayAct, organizationId } from "./auth/auth.ts";
 import { appUserOf } from "./auth/identity.ts";
@@ -52,7 +53,6 @@ import {
 import { inList } from "./db/d1.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
-import { requireNotRevoked } from "./release-runner.ts";
 import { requireAgentAllowed, requireLive } from "./workflow-start-intents.ts";
 import type { CallingAgent } from "./workflow-start-intents.ts";
 

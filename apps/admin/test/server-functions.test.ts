@@ -4,6 +4,19 @@ import { and, eq, ne, or } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { act, adminDatabase } from "../../deployer/src/db/act.ts";
+import {
+  auditEvents,
+  channels,
+  clients,
+} from "../../deployer/src/db/schema.ts";
+import { setMaintenanceWindow } from "../../deployer/src/rollout/channels.ts";
+import { adminWorkflows } from "../../deployer/src/workflow-runs.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { releaseToEdge } from "../../deployer/test/edge.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { ended, followAdminRuns } from "../../deployer/test/runs.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import {
   applySettingsFn,
   rotateSecretsFn,
@@ -15,20 +28,11 @@ import {
   setChannelFn,
   setWindowFn,
 } from "../src/admin/deployer-acts.ts";
-import { act, adminDatabase } from "../src/db/act.ts";
-import { auditEvents, channels, clients } from "../src/db/schema.ts";
-import { setMaintenanceWindow } from "../src/rollout/channels.ts";
-import { adminWorkflows } from "../src/workflow-runs.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { releaseToEdge } from "./edge.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { ended, followAdminRuns } from "./runs.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 
 const token = "test-deployer-token-functions-6a2f90";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 

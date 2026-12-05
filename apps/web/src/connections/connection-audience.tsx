@@ -278,33 +278,26 @@ const widens = (now: ConnectionAudience, next: ConnectionAudience): boolean =>
 
 /**
  * Whether the Brain may hold something of `connection` to erase: open to
- * someone, or kept before (`keepsReads`), and no erasure under way. Never
- * of an outside API, whose answers it never keeps.
+ * someone, or kept before (`keepsReads`), and no erasure under way.
  */
 const erasable = (
   connection: ListedConnection,
   audience: ConnectionAudience,
-  erasing: boolean,
-  outsideApi: boolean
+  erasing: boolean
 ): boolean =>
-  !outsideApi &&
-  !erasing &&
-  (audience.kind !== "nobody" || connection.keepsReads === true);
+  !erasing && (audience.kind !== "nobody" || connection.keepsReads === true);
 
 /** Asks before `next` is chosen for `label`: what it shows, and to whom. */
 const WidenDialog = ({
   label,
   next,
   teams,
-  outsideApi,
   onConfirm,
   onCancel,
 }: {
   label: string;
   next: ConnectionAudience;
   teams: Team[];
-  /** An outside API (`AudienceChoice`): said as only Apps use it. */
-  outsideApi: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) => {
@@ -325,26 +318,7 @@ const WidenDialog = ({
             <Trans>Let them use {label}?</Trans>
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {outsideApi && next.kind === "everyone" ? (
-              <Trans>
-                Apps that use {label}, with its credential, can then be shared
-                with everyone in the company. Choose a team if not everyone
-                should have this.
-              </Trans>
-            ) : null}
-            {outsideApi && next.kind === "team" && team !== undefined ? (
-              <Trans>
-                Apps that use {label}, with its credential, can then be shared
-                with everyone in {team}.
-              </Trans>
-            ) : null}
-            {outsideApi && next.kind === "team" && team === undefined ? (
-              <Trans>
-                Apps that use {label}, with its credential, can then be shared
-                with everyone in this team.
-              </Trans>
-            ) : null}
-            {!outsideApi && next.kind === "everyone" ? (
+            {next.kind === "everyone" ? (
               <Trans>
                 Everyone in the company will be able to use {label} in their own
                 chats, with everything it reaches, whatever their own
@@ -356,7 +330,7 @@ const WidenDialog = ({
                 everyone should have this.
               </Trans>
             ) : null}
-            {!outsideApi && next.kind === "team" && team !== undefined ? (
+            {next.kind === "team" && team !== undefined ? (
               <Trans>
                 Everyone in {team} will be able to use {label} in their own
                 chats, with everything it reaches, whatever their own
@@ -367,7 +341,7 @@ const WidenDialog = ({
                 have each person connect their own.
               </Trans>
             ) : null}
-            {!outsideApi && next.kind === "team" && team === undefined ? (
+            {next.kind === "team" && team === undefined ? (
               <Trans>
                 Everyone in this team will be able to use {label} in their own
                 chats, with everything it reaches, whatever their own
@@ -488,24 +462,17 @@ const EraseKept = ({
  * was kept. `onChanged` once a change or an erase was asked for, whether
  * it went through or was refused, so the audiences are read again; its
  * own error stays on the card meanwhile.
- * An outside API (`outsideApi`, an HTTP connection) is called only by
- * Apps and workflows, with the one credential an admin gave it, never in
- * a chat, and the Brain keeps nothing it answers (its server names no
- * items, connect's call.ts `keepOf`): its audience is said as such, with
- * nothing kept to erase and no places to pick.
  */
 export const AudienceChoice = ({
   connection,
   label,
   audiences,
   onChanged,
-  outsideApi = false,
 }: {
   connection: ListedConnection;
   label: string;
   audiences: AudiencesRead;
   onChanged: () => void;
-  outsideApi?: boolean;
 }) => {
   const { t } = useLingui();
   const { busy, failure, change } = useChange();
@@ -568,7 +535,7 @@ export const AudienceChoice = ({
     <section>
       <SectionHeader
         actions={
-          erasable(connection, audience, erasing, outsideApi) ? (
+          erasable(connection, audience, erasing) ? (
             <EraseKept
               connection={connection}
               label={label}
@@ -588,9 +555,7 @@ export const AudienceChoice = ({
               <FieldLabel>{t`Open to`}</FieldLabel>
               <span {...stylex.props(styles.mark)}>
                 <InfoTip>
-                  {outsideApi
-                    ? t`Who Apps that use ${label}, with its credential, may be shared with is decided inside Grasp: choose a team if not everyone should have it. An App's owner and admins can still open Apps that use it, whatever you choose.`
-                    : t`Who may use ${label} in their own chats, be given Apps that use it, and find in the Brain what came from it is decided inside Grasp, not by the permissions in ${label}: choose a team if not everyone should have it. Their chats reach everything ${label} reaches: to open only part of it, connect an account that reaches only that part, or have each person connect their own. An App's owner and admins can still open Apps that use it, whatever you choose.`}
+                  {t`Who may use ${label} in their own chats, be given Apps that use it, and find in the Brain what came from it is decided inside Grasp, not by the permissions in ${label}: choose a team if not everyone should have it. Their chats reach everything ${label} reaches: to open only part of it, connect an account that reaches only that part, or have each person connect their own. An App's owner and admins can still open Apps that use it, whatever you choose.`}
                 </InfoTip>
               </span>
             </div>
@@ -621,7 +586,7 @@ export const AudienceChoice = ({
         {failure === undefined ? null : (
           <RowAlert variant="destructive">{failure}</RowAlert>
         )}
-        {!outsideApi && connection.status === "needs_reauth" ? (
+        {connection.status === "needs_reauth" ? (
           <RowAlert variant="warning">
             {t`Nobody can find what the Brain kept from ${label} until someone signs in again. None of it is erased.`}
           </RowAlert>
@@ -650,19 +615,16 @@ export const AudienceChoice = ({
           onConfirm={() => {
             choose(asked.next, asked.from, true);
           }}
-          outsideApi={outsideApi}
           teams={teams}
         />
       )}
-      {outsideApi ? null : (
-        <SyncPlaces
-          audience={audience}
-          connection={connection}
-          label={label}
-          onAudienceStale={onChanged}
-          team={teamNameOf(audience, teams)}
-        />
-      )}
+      <SyncPlaces
+        audience={audience}
+        connection={connection}
+        label={label}
+        onAudienceStale={onChanged}
+        team={teamNameOf(audience, teams)}
+      />
     </section>
   );
 };

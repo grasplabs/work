@@ -4,31 +4,31 @@ import { and, eq, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
-  promoteReleaseFn,
-  resumeRolloutFn,
-} from "../src/admin/deployer-acts.ts";
-import {
   auditEvents,
   channels,
   clientDeploys,
   clients,
   rollouts,
-} from "../src/db/schema.ts";
-import { RELEASE_LIST_LIMIT } from "../src/releases/queries.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { promote, releaseToEdge } from "./edge.ts";
-import { db, staff } from "./hosting.ts";
+} from "../../deployer/src/db/schema.ts";
+import { RELEASE_LIST_LIMIT } from "../../deployer/src/releases/queries.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
+import { db, staff } from "../../deployer/test/hosting.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
+  promoteReleaseFn,
+  resumeRolloutFn,
+} from "../src/admin/deployer-acts.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
 import { platformPage } from "./platform-page.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
 
 // The release channels on the Platform page (src/admin/channel-parts.tsx),
 // rendered by the admin's entry, and the changes its buttons send.
 
 const token = "test-deployer-token-channel-pages-7a2d41";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
 

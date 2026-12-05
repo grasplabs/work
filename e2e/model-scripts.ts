@@ -17,7 +17,7 @@ import { z } from "zod";
 
 import { withoutDefinition } from "../apps/core/test/app-definitions.ts";
 import type { Answer } from "../apps/core/test/provider-streams.ts";
-import { contactsApp } from "./contacts-app.ts";
+import { contactsApp, contactsPage, contactsServer } from "./contacts-app.ts";
 import { invoiceApproval } from "./invoice-approval.ts";
 import { tallyFiles, tallyPage, tallyServer } from "./tally-app.ts";
 
@@ -126,6 +126,13 @@ export const appPlanned = "Sales contacts";
 
 /** What the agent says once it wrote the contact list (`buildsApp`). */
 export const appReady = "Your contact list is ready to try in the preview.";
+
+/** What the agent says once it made each change of `changesContacts`. */
+export const contactsChanged = {
+  page: "The button now says Add this contact.",
+  server: "The list now shows each name in capitals.",
+  model: "Each contact can have an email now.",
+} as const;
 
 /** What the agent says once it drew the approval (`drawsApproval`). */
 export const approvalDrawn =
@@ -301,15 +308,15 @@ export const modelScripts = {
     replies: [
       calls("asklinear", "executeCode", {
         code: `export default async (self, env) => {
-  const all = await env.connections.available();
+  const all = await env.connectionsAvailable();
   const linear = all.find((each) => each.actions.includes("list_issues"));
-  return await env.connections.request({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });
+  return await env.requestConnection({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });
 };`,
       }),
       says(linearAsked),
       calls("listlinear", "executeCode", {
         code: `export default async (self, env) => {
-  const { output } = await env.connections.call("LINEAR", "list_issues", { limit: 1 });
+  const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } });
   return output;
 };`,
       }),
@@ -328,19 +335,19 @@ export const modelScripts = {
     replies: [
       calls("askoffice", "executeCode", {
         code: `export default async (self, env) => {
-  const all = await env.connections.available();
+  const all = await env.connectionsAvailable();
   const office = all.find((each) => each.scope === "personal" && each.actions.includes("me.todo.lists.tasks.create"));
-  return await env.connections.request({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
+  return await env.requestConnection({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
 };`,
       }),
       says(reviewAsked),
       {
         ...calls("addreview", "executeCode", {
           code: `export default async (self, env) => {
-  const office = (await env.connections.list()).find((each) => each.name === "OFFICE");
+  const office = (await env.connectionsList()).find((each) => each.name === "OFFICE");
   const mailbox = office.account;
-  const event = await env.connections.call("OFFICE", "users.events.create", { mailbox, ...${JSON.stringify(reviewEvent)} });
-  const task = await env.connections.call("OFFICE", "me.todo.lists.tasks.create", { list: "tasks", ...${JSON.stringify(reviewTask)} });
+  const event = await env.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox, ...${JSON.stringify(reviewEvent)} } });
+  const task = await env.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
   return [event.pending?.id ?? null, task.pending?.id ?? null];
 };`,
         }),
@@ -406,14 +413,14 @@ export const modelScripts = {
       (said) =>
         calls("askpackages", "executeCode", {
           code: `export default async (self, env) => {
-  const request = await env.build.resolveDependencies(${JSON.stringify(readIn(said, ownApp))}, {
+  const request = await env.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...{
     purpose: "Draw and count the totals.",
     dependencies: [
       { name: "react-minimal-pie-chart", range: "8.4.0" },
       { name: "lodash", range: "4.18.1" },
       { name: "date-fns", range: "4.4.0" },
     ],
-  });
+  } });
   return request.id;
 };`,
         }),
@@ -529,6 +536,37 @@ export const modelScripts = {
           files: codeOf(contactsApp),
         }),
       says(appReady),
+    ],
+  },
+  /**
+   * A published contact list (contacts-app.ts) changed in its own chat,
+   * a turn for each kind of change: its page (the button's words), its
+   * server code (the names in capitals) and its data model (a field
+   * more), each of which its open preview takes in place.
+   */
+  changesContacts: {
+    opener: "Say Add this contact on the button.",
+    replies: [
+      (said) =>
+        calls("contactsp1", "writeFile", {
+          app: readIn(said, ownApp),
+          files: { "src/routes/index.tsx": contactsPage("Add this contact") },
+        }),
+      says(contactsChanged.page),
+      (said) =>
+        calls("contactss1", "writeFile", {
+          app: readIn(said, ownApp),
+          files: { "server/contacts.ts": contactsServer(true) },
+        }),
+      says(contactsChanged.server),
+      (said) =>
+        calls("contactsm1", "addField", {
+          app: readIn(said, ownApp),
+          table: "contacts",
+          name: "email",
+          type: "v.string().max(200).optional()",
+        }),
+      says(contactsChanged.model),
     ],
   },
   /**

@@ -513,7 +513,8 @@ describe("the mail outbox", () => {
     expect({
       link: link.startsWith(`${clientOrigin}/interview#`),
       secret: secret.length,
-      html: sent?.html?.includes(`<a href="${link}">`),
+      // The link is the button's whole href; its characters need no escaping.
+      html: sent?.html?.includes(`<a href="${link}" `),
       inLogs: logs.includes(secret),
       inAudit: JSON.stringify(audited).includes(secret),
       // The retry was logged: the logs were looked at, not empty.

@@ -30,6 +30,16 @@ msgstr "(vorher {before})"
 msgid "{0, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
 msgstr "{0, plural, =0 {Niemand mit diesem Namen gefunden} one {# Person gefunden} other {# Personen gefunden}}"
 
+#. placeholder {0}: teams.length
+#: src/onboarding/plan-story.tsx
+msgid "{0, plural, one {{names} follows later, on a day you plan with Grasp’s team.} other {{names} follow later, on a day you plan with Grasp’s team.}}"
+msgstr "{0, plural, one {{names} folgt später, an einem Tag, den du mit dem Grasp-Team planst.} other {{names} folgen später, an einem Tag, den du mit dem Grasp-Team planst.}}"
+
+#. placeholder {0}: teams.length
+#: src/onboarding/plan-story.tsx
+msgid "{0, plural, one {{names} follows on {on}.} other {{names} follow on {on}.}}"
+msgstr "{0, plural, one {{names} folgt am {on}.} other {{names} folgen am {on}.}}"
+
 #. placeholder {0}: people.length
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {# found} other {# found}}"
@@ -44,6 +54,11 @@ msgstr "{0, plural, one {# Aussage daraus geht mit.} other {# Aussagen daraus ge
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {Not on the list yet} other {# addresses not on the list yet}}"
 msgstr "{0, plural, one {Noch nicht auf der Liste} other {# Adressen noch nicht auf der Liste}}"
+
+#. placeholder {0}: rounds.leadCount
+#: src/onboarding/plan-story.tsx
+msgid "{0, plural, one {your team lead} other {the # team leads}}"
+msgstr "{0, plural, one {deine Teamleitung} other {die # Teamleitungen}}"
 
 #. placeholder {0}: team.name
 #. placeholder {1}: formatList(ledBy)
@@ -148,11 +163,15 @@ msgstr "{allTaking} von {all} nehmen teil"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} von {questions} Fragen"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connect-dialog.tsx
+msgid "{app} didn't accept these sign-in details. Check them and try again."
+msgstr "{app} hat diese Anmeldedaten nicht angenommen. Prüfen Sie sie und versuchen Sie es erneut."
+
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} ist verbunden"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected again"
 msgstr "{app} ist wieder verbunden"
 
@@ -171,10 +190,6 @@ msgstr "{app}: Lauf von {workflowId}"
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "{app}'s tools"
 msgstr "Die Tools von {app}"
-
-#: src/projects/project-counts.tsx
-msgid "{apps, plural, one {# App} other {# Apps}}"
-msgstr "{apps, plural, one {# App} other {# Apps}}"
 
 #: src/chat/chat-window.tsx
 msgid "{archivedCount, plural, one {# chat} other {# chats}}"
@@ -280,10 +295,6 @@ msgstr "{connection}, {resource}"
 #: src/inbox/outcome-details.tsx
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
-
-#: src/projects/project-counts.tsx
-msgid "{connections, plural, one {# connection} other {# connections}}"
-msgstr "{connections, plural, one {# Verbindung} other {# Verbindungen}}"
 
 #: src/brain/brain-atlas.ts
 msgid "{conversations, plural, one {# conversation} other {# conversations}}"
@@ -506,10 +517,6 @@ msgstr "{count, plural, one {Hat dir eine Frage gestellt} other {Hat dir # Frage
 msgid "{count, plural, one {Back to the question} other {Back to the # questions}}"
 msgstr "{count, plural, one {Zurück zur Frage} other {Zurück zu den # Fragen}}"
 
-#: src/chat/thread.tsx
-msgid "{count, plural, one {changed # file} other {changed # files}}"
-msgstr "{count, plural, one {# Datei geändert} other {# Dateien geändert}}"
-
 #: src/activity/pending.tsx
 msgid "{count, plural, one {Company Brain, read only. This App can recall what everyone in the company may read and what the team {teamNames} may read, as far as the person it works for is in that team, and look up the entities and memories everyone in the company may read. Only people in that team can use it, its owner and admins too. It can never write to the Brain. Every read is recorded} other {Company Brain, read only. This App can recall what everyone in the company may read and what the teams {teamNames} may read, as far as the person it works for is in them, and look up the entities and memories everyone in the company may read. Only people in all of them can use it, its owner and admins too. It can never write to the Brain. Every read is recorded}}"
 msgstr "{count, plural, one {Company Brain, nur lesen. Diese App kann abrufen, was alle im Unternehmen lesen dürfen und was das Team {teamNames} lesen darf, soweit die Person, für die sie arbeitet, in diesem Team ist, und die Entitäten und Erinnerungen nachschlagen, die alle im Unternehmen lesen dürfen. Nur Personen in diesem Team können sie nutzen, auch ihr Eigentümer und Admins. Sie kann nie ins Brain schreiben. Jeder Lesezugriff wird protokolliert} other {Company Brain, nur lesen. Diese App kann abrufen, was alle im Unternehmen lesen dürfen und was die Teams {teamNames} lesen dürfen, soweit die Person, für die sie arbeitet, in ihnen ist, und die Entitäten und Erinnerungen nachschlagen, die alle im Unternehmen lesen dürfen. Nur Personen in all diesen Teams können sie nutzen, auch ihr Eigentümer und Admins. Sie kann nie ins Brain schreiben. Jeder Lesezugriff wird protokolliert}}"
@@ -534,25 +541,9 @@ msgstr "{count, plural, one {# Ereignis ausgelassen, das nicht zum Konnektor der
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Eine Webseite auf {where} öffnen} other {Webseiten auf {where} öffnen}}"
 
-#: src/chat/thread.tsx
-msgid "{count, plural, one {ran # tool} other {ran # tools}}"
-msgstr "{count, plural, one {# Werkzeug ausgeführt} other {# Werkzeuge ausgeführt}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {read # file} other {read # files}}"
-msgstr "{count, plural, one {# Datei gelesen} other {# Dateien gelesen}}"
-
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
 msgstr "{count, plural, one {Lese # Workflow} other {Lese # Workflows}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {saved # memory} other {saved # memories}}"
-msgstr "{count, plural, one {# Erinnerung gespeichert} other {# Erinnerungen gespeichert}}"
-
-#: src/chat/thread.tsx
-msgid "{count, plural, one {searched once} other {searched # times}}"
-msgstr "{count, plural, one {einmal gesucht} other {# Mal gesucht}}"
 
 #: src/settings/interview-teams.tsx
 msgid "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
@@ -690,13 +681,8 @@ msgid "{failed, plural, one {# failed} other {# failed}}"
 msgstr "{failed, plural, one {# fehlgeschlagen} other {# fehlgeschlagen}}"
 
 #: src/frame/ui-words.tsx
-#: src/projects/project-view.tsx
 msgid "{failed} failed"
 msgstr "{failed} fehlgeschlagen"
-
-#: src/chat/thread.tsx
-msgid "{failedCount, plural, one {# step failed} other {# steps failed}}"
-msgstr "{failedCount, plural, one {# Schritt fehlgeschlagen} other {# Schritte fehlgeschlagen}}"
 
 #: src/apps/data-model-changes.tsx
 msgid "{field} in {table} needs a change in code before this can be published."
@@ -874,6 +860,14 @@ msgstr "{label}:"
 msgid "{label}. {summary}"
 msgstr "{label}. {summary}"
 
+#: src/onboarding/plan-story.tsx
+msgid "{leadCount, plural, one {{when}, {who} gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} each get a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+msgstr "{leadCount, plural, one {{when} bekommt {who} einen Link für ein kurzes Gespräch mit mir über den Arbeitstag, die genutzten Tools und wohin die Zeit geht.} other {{when} bekommen {who} je einen Link für ein kurzes Gespräch mit mir über ihren Arbeitstag, die genutzten Tools und wohin ihre Zeit geht.}}"
+
+#: src/onboarding/plan-story.tsx
+msgid "{leadCount, plural, one {{when}, {who} goes first, with a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, {who} go first, each with a link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+msgstr "{leadCount, plural, one {{when} ist {who} als Erstes dran, mit einem Link für ein kurzes Gespräch mit mir über den Arbeitstag, die genutzten Tools und wohin die Zeit geht.} other {{when} sind {who} als Erste dran, jeweils mit einem Link für ein kurzes Gespräch mit mir über ihren Arbeitstag, die genutzten Tools und wohin ihre Zeit geht.}}"
+
 #: src/settings/interviews.tsx
 msgid "{leads, plural, one {# team lead hasn’t talked} other {# team leads haven’t talked}}"
 msgstr "{leads, plural, one {# Teamleitung hat noch nicht gesprochen} other {# Teamleitungen haben noch nicht gesprochen}}"
@@ -885,11 +879,6 @@ msgstr "{leadsTalked} von {leads}"
 #: src/settings/interviews.tsx
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Jede Teamleitung hat gesprochen} one {# muss noch sprechen} other {# müssen noch sprechen}}"
-
-#. What an answer's steps came to, then how many failed: Read 2 files; 1 step failed.
-#: src/chat/thread.tsx
-msgid "{line}; {failed}"
-msgstr "{line}; {failed}"
 
 #: src/apps/app-code.tsx
 msgid "{lines, plural, one {# line, read only} other {# lines, read only}}"
@@ -955,11 +944,6 @@ msgstr "{minutes, plural, one {# Minute} other {# Minuten}}"
 msgid "{minutes, plural, one {Saved # min ago} other {Saved # min ago}}"
 msgstr "{minutes, plural, one {Vor # Min. gespeichert} other {Vor # Min. gespeichert}}"
 
-#. A length of time, said short: 4 minutes and 05 seconds.
-#: src/chat/thread.tsx
-msgid "{minutes}m {rest}s"
-msgstr "{minutes} Min. {rest} Sek."
-
 #: src/interview/start.tsx
 msgid "{minutesLeft, plural, one {Your answers are saved and the clock is paused. You have # minute left, and you can pick up where you left off anytime until {closes}.} other {Your answers are saved and the clock is paused. You have # minutes left, and you can pick up where you left off anytime until {closes}.}}"
 msgstr "{minutesLeft, plural, one {Deine Antworten sind gespeichert und die Uhr ist pausiert. Du hast noch # Minute und kannst bis {closes} jederzeit weitermachen.} other {Deine Antworten sind gespeichert und die Uhr ist pausiert. Du hast noch # Minuten und kannst bis {closes} jederzeit weitermachen.}}"
@@ -993,19 +977,10 @@ msgstr "{more, plural, one {und # weiteres} other {und # weitere}}"
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {# weiteren Lauf zeigen} other {# weitere Läufe zeigen}}"
 
-#: src/projects/project-view.tsx
-msgctxt "connections the person can't see"
-msgid "{more} more"
-msgstr "{more} weitere"
-
 #: src/chat/approval-parts.tsx
 msgctxt "values only in Details"
 msgid "{more} more"
 msgstr "{more} weitere"
-
-#: src/projects/project-view.tsx
-msgid "{name} · {count}"
-msgstr "{name} · {count}"
 
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
@@ -1036,10 +1011,6 @@ msgstr "{name} (veraltet)"
 #: src/workflows/start-run.tsx
 msgid "{name} (optional)"
 msgstr "{name} (optional)"
-
-#: src/projects/project-people.tsx
-msgid "{name} (team)"
-msgstr "{name} (Team)"
 
 #: src/frame/ui-words.tsx
 msgid "{name} {value}"
@@ -1097,7 +1068,6 @@ msgstr "{name} ist gelöscht."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} ist eingeladen, aber noch nicht interviewt."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} ist live"
@@ -1282,9 +1252,13 @@ msgstr "{open, plural, one {# offene Frage} other {# offene Fragen}}"
 msgid "{open} still open"
 msgstr "{open} noch offen"
 
-#: src/connections/http-connections.tsx
-msgid "{origin} · {methods} under {paths} · sent in {header} · added {added}"
-msgstr "{origin} · {methods} unter {paths} · gesendet in {header} · hinzugefügt am {added}"
+#: src/onboarding/plan-story.tsx
+msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
+msgstr "{others, plural, one {{when} bekommt die eine teilnehmende Person einen Link für ein kurzes Gespräch mit mir über den Arbeitstag, die genutzten Tools und wohin die Zeit geht.} other {{when} bekommen alle # Teilnehmenden einen eigenen Link für ein kurzes Gespräch mit mir über ihren Arbeitstag, die genutzten Tools und wohin ihre Zeit geht.}}"
+
+#: src/onboarding/plan-story.tsx
+msgid "{others, plural, one {Then the one other person gets their link as soon as their lead has talked with me, and can do the chat whenever it suits them.} other {Then the other # people get their own link as soon as their lead has talked with me, and can do the chat whenever it suits them.}}"
+msgstr "{others, plural, one {Danach bekommt die eine weitere Person ihren Link, sobald ihre Teamleitung mit mir gesprochen hat, und kann das Gespräch führen, wann es passt.} other {Danach bekommen die anderen # Personen ihren eigenen Link, sobald ihre Teamleitung mit mir gesprochen hat, und können das Gespräch führen, wann es ihnen passt.}}"
 
 #: src/apps/release-controls.tsx
 msgid "{others} hold the same code, also live or able to run, and are revoked with it."
@@ -1322,10 +1296,6 @@ msgstr "{people, plural, one {{team}: # Person} other {{team}: # Personen}}"
 #: src/onboarding/plan-story.tsx
 msgid "{people, plural, one {# person} other {# people}}"
 msgstr "{people, plural, one {# Person} other {# Personen}}"
-
-#: src/projects/file-item-dialog.tsx
-msgid "{people, plural, one {Also give the # person in {projectName} access?} other {Also give the # people in {projectName} access?}}"
-msgstr "{people, plural, one {Auch der # Person in {projectName} Zugriff geben?} other {Auch den # Personen in {projectName} Zugriff geben?}}"
 
 #: src/connections/recommended-apps.tsx
 msgid "{people, plural, one {Asked for by # person} other {Asked for by # people}}"
@@ -1420,11 +1390,6 @@ msgstr "{rest, plural, one {# weitere Person} other {# weitere Personen}}"
 msgid "{rest, plural, one {# second} other {# seconds}}"
 msgstr "{rest, plural, one {# Sekunde} other {# Sekunden}}"
 
-#. A length of time, said short: 21 seconds, or 5.0 seconds (to a tenth under ten).
-#: src/chat/thread.tsx
-msgid "{rest}s"
-msgstr "{rest} Sek."
-
 #: src/brain/work-knowledge.tsx
 msgid "{rests} · {role}, {team} · week {week}"
 msgstr "{rests} · {role}, {team} · Woche {week}"
@@ -1464,14 +1429,6 @@ msgstr "{runs, plural, one {# erledigt} other {# erledigt}}"
 #: src/workflows/workflow-rows.tsx
 msgid "{runs, plural, one {# of yours done} other {# of yours done}}"
 msgstr "{runs, plural, one {# von Ihren erledigt} other {# von Ihren erledigt}}"
-
-#: src/projects/project-view.tsx
-msgid "{runs} done this week"
-msgstr "{runs} diese Woche erledigt"
-
-#: src/projects/project-view.tsx
-msgid "{runs} of yours done this week"
-msgstr "{runs} Ihrer Läufe diese Woche erledigt"
 
 #: src/agents/agent-overview.tsx
 msgid "{runsAt}, {zone}"
@@ -1839,10 +1796,6 @@ msgstr "{waiting, plural, one {# Workflow braucht Sie} other {# Workflows brauch
 msgid "{waiting, plural, one {It uses # new kind of access. An admin approves that once.} other {It uses # new kinds of access. An admin approves those once.}}"
 msgstr "{waiting, plural, one {Es nutzt # neue Art von Zugriff. Ein Admin genehmigt das einmal.} other {Es nutzt # neue Arten von Zugriff. Ein Admin genehmigt diese einmal.}}"
 
-#: src/projects/project-view.tsx
-msgid "{waiting} waiting"
-msgstr "{waiting} warten"
-
 #: src/connections/integrations-band.tsx
 msgid "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
 msgstr "{waits, plural, one {# App wartet auf einen Admin} other {# Apps warten auf einen Admin}}"
@@ -1858,6 +1811,10 @@ msgstr "{what}, {place} von {total}"
 #: src/apps/draft-changes.tsx
 msgid "{what}, as {binding} in its code: {actions}"
 msgstr "{what}, als {binding} im Code: {actions}"
+
+#: src/onboarding/plan-story.tsx
+msgid "{when}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
+msgstr "{when} sind zuerst die Teamleitungen dran. Sie bekommen einen Link für ein kurzes Gespräch mit mir über ihren Arbeitstag, die genutzten Tools und wohin ihre Zeit geht."
 
 #: src/connections/connection-list.tsx
 msgid "{who} consented to this before connecting it"
@@ -1886,10 +1843,6 @@ msgstr "{work, plural, one {# Arbeit} other {# Arbeiten}}"
 #: src/settings/ai-spend.tsx
 msgid "{workflow} in {app}"
 msgstr "{workflow} in {app}"
-
-#: src/projects/project-counts.tsx
-msgid "{workflows, plural, one {# workflow} other {# workflows}}"
-msgstr "{workflows, plural, one {# Workflow} other {# Workflows}}"
 
 #. Who answered, in an exported chat.
 #: src/chat/chat-markdown.ts
@@ -1920,10 +1873,6 @@ msgstr "2 Bestandsaufnahme"
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "Noch 5 Minuten"
-
-#: src/connections/http-connections.tsx
-msgid "A bearer token"
-msgstr "Ein Bearer-Token"
 
 #: src/connections/connection-tools.tsx
 msgid "A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it."
@@ -1972,6 +1921,10 @@ msgstr "Nur eine Verbindung"
 #: src/activity/audit-words.ts
 msgid "A connection refused to say what changed"
 msgstr "Eine Verbindung hat verweigert zu sagen, was sich geändert hat"
+
+#: src/activity/audit-words.ts
+msgid "A connection sent only part of what changed, so some changes may have been missed"
+msgstr "Eine Verbindung hat nur einen Teil der Änderungen gesendet, daher wurden möglicherweise einige verpasst"
 
 #: src/connections/connection-list.tsx
 msgid "A connection that works has taken its place, so this one can be disconnected now."
@@ -2058,14 +2011,6 @@ msgstr "Ein Modellaufruf wurde abgelehnt"
 msgid "A new advisory affects the packages of {name}"
 msgstr "Ein neuer Sicherheitshinweis betrifft die Pakete von {name}"
 
-#: src/workflows/trigger-description.ts
-msgid "A new file in Google Drive"
-msgstr "Eine neue Datei in Google Drive"
-
-#: src/workflows/trigger-description.ts
-msgid "A new file in Microsoft 365"
-msgstr "Eine neue Datei in Microsoft 365"
-
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
 msgstr "Ein neuer Datensatz beginnt mit"
@@ -2106,10 +2051,6 @@ msgstr "Eine Person gibt frei"
 #: src/pages/page-files.ts
 msgid "A preview keeps no files."
 msgstr "Eine Vorschau behält keine Dateien."
-
-#: src/projects/project-dialog.tsx
-msgid "A project groups apps and workflows for a process, a team or a goal. Putting something in it shares it with nobody."
-msgstr "Ein Projekt bündelt Apps und Workflows für einen Prozess, ein Team oder ein Ziel. Was darin liegt, wird mit niemandem geteilt."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -2154,10 +2095,6 @@ msgstr "Ein Zeitplan"
 #: src/error-words.ts
 msgid "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff."
 msgstr "Ein Zeitplan arbeitet im Namen der Person, die er nennt: Wählen Sie jemanden aus dieser Organisation, nicht jemanden aus dem Grasp-Team."
-
-#: src/connections/http-connections.tsx
-msgid "A secret in a header"
-msgstr "Ein Geheimnis in einem Header"
 
 #: src/agents/agent-templates.ts
 msgid "A short answer, then its sources."
@@ -2278,6 +2215,10 @@ msgstr "Zu Tools"
 #: src/onboarding/plan-story.tsx
 msgid "About two weeks later we wrap up, once I’ve heard from almost everyone."
 msgstr "Etwa zwei Wochen später schließen wir ab, sobald ich fast alle gehört habe."
+
+#: src/onboarding/plan-story.tsx
+msgid "About two weeks later we wrap up, once I’ve heard from each of them."
+msgstr "Etwa zwei Wochen später schließen wir ab, wenn ich mit allen gesprochen habe."
 
 #: src/activity/audit-log.tsx
 msgid "About, by ID"
@@ -2405,7 +2346,6 @@ msgstr "Lass uns doch jetzt anfangen"
 #: src/agents/setup/apps-step.tsx
 #: src/apps/indexes-view.tsx
 #: src/chat/composer.tsx
-#: src/connections/http-connections.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/share-with-team.tsx
 #: src/onboarding/leads-step.tsx
@@ -2417,12 +2357,6 @@ msgstr "Hinzufügen"
 
 #: src/activity/audit-event.tsx
 msgctxt "a panel section's action"
-msgid "Add"
-msgstr "Hinzufügen"
-
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-chats.tsx
-msgctxt "put in a project"
 msgid "Add"
 msgstr "Hinzufügen"
 
@@ -2442,10 +2376,6 @@ msgstr "{name} hinzufügen"
 #: src/activity/audit-event.tsx
 msgid "Add {section}"
 msgstr "{section} hinzufügen"
-
-#: src/projects/project-chats.tsx
-msgid "Add a chat"
-msgstr "Chat hinzufügen"
 
 #: src/inbox/decision-card.tsx
 msgid "Add a comment"
@@ -2517,10 +2447,6 @@ msgctxt "apps that can still be connected"
 msgid "Add an app"
 msgstr "App hinzufügen"
 
-#: src/connections/http-connections.tsx
-msgid "Add an HTTP connection"
-msgstr "HTTP-Verbindung hinzufügen"
-
 #: src/apps/indexes-view.tsx
 msgid "Add an index"
 msgstr "Index hinzufügen"
@@ -2554,10 +2480,6 @@ msgstr "Dateien hinzufügen"
 msgid "Add files or photos"
 msgstr "Dateien oder Fotos hinzufügen"
 
-#: src/connections/http-connections.tsx
-msgid "Add HTTP connection"
-msgstr "HTTP-Verbindung hinzufügen"
-
 #: src/apps/indexes-view.tsx
 msgid "Add index"
 msgstr "Index hinzufügen"
@@ -2576,8 +2498,8 @@ msgid "Add people by email address, or share a staff list."
 msgstr "Fügen Sie Personen per E-Mail-Adresse hinzu oder teilen Sie eine Mitarbeiterliste."
 
 #: src/drafts/share-access.tsx
-msgid "Add people, teams or projects"
-msgstr "Personen, Teams oder Projekte hinzufügen"
+msgid "Add people or teams"
+msgstr "Personen oder Teams hinzufügen"
 
 #: src/apps/test-data.tsx
 msgid "Add realistic test data to the App, a few records for each table, so I can try it."
@@ -2603,10 +2525,6 @@ msgstr "Adresse von {name} hinzufügen"
 msgid "Add the apps it works in."
 msgstr "Fügen Sie die Apps hinzu, in denen er arbeitet."
 
-#: src/connections/http-connections.tsx
-msgid "Add the connection"
-msgstr "Verbindung hinzufügen"
-
 #: src/connections/add-connector.tsx
 msgid "Add the connector"
 msgstr "Connector hinzufügen"
@@ -2614,10 +2532,6 @@ msgstr "Connector hinzufügen"
 #: src/workflows/workflow-triggers.tsx
 msgid "Add the trigger"
 msgstr "Auslöser hinzufügen"
-
-#: src/projects/file-item-dialog.tsx
-msgid "Add to {projectName}"
-msgstr "Zu {projectName} hinzufügen"
 
 #: src/frame/ui-words.tsx
 msgid "Add to message"
@@ -2697,10 +2611,6 @@ msgstr "Von Hand hinzugefügt"
 msgid "Added from its instructions"
 msgstr "Aus seinen Anweisungen hinzugefügt"
 
-#: src/connections/http-connections.tsx
-msgid "Added on"
-msgstr "Hinzugefügt am"
-
 #: src/activity/audit-words.ts
 msgid "Added records to the Brain"
 msgstr "Dem Brain Einträge hinzugefügt"
@@ -2726,13 +2636,8 @@ msgid "Added to the team's skills."
 msgstr "Zu den Skills des Teams hinzugefügt."
 
 #: src/apps/app-webhooks.tsx
-#: src/projects/file-item-dialog.tsx
 msgid "Adding"
 msgstr "Wird hinzugefügt"
-
-#: src/projects/file-item-dialog.tsx
-msgid "Adding an app or workflow shares it with nobody. Only those it is shared with see it here."
-msgstr "Eine App oder einen Workflow hinzuzufügen teilt sie mit niemandem. Hier sehen sie nur die, mit denen sie geteilt sind."
 
 #: src/apps/app-webhooks.tsx
 #: src/drafts/share-with-team.tsx
@@ -2749,10 +2654,6 @@ msgstr "Adresse gespeichert."
 #: src/settings/interview-links.tsx
 msgid "Address saved. Their link is on its way."
 msgstr "Adresse gespeichert. Der Link ist unterwegs."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Address, the part before the @"
-msgstr "Adresse, der Teil vor dem @"
 
 #: src/apps/app-webhooks.tsx
 msgid "Addresses"
@@ -2795,6 +2696,10 @@ msgstr "Sicherheitshinweis"
 msgctxt "a change's new side"
 msgid "After"
 msgstr "Nachher"
+
+#: src/drafts/share-with-team.tsx
+msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+msgstr "Nach einem Grasp-Update lässt sich die Version Ihres Teams nicht mehr öffnen. Wenn Sie sie unverändert erneut veröffentlichen, ist sie wieder da."
 
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
@@ -2927,10 +2832,6 @@ msgstr "Erlauben und verbinden"
 msgid "Allow and sign in"
 msgstr "Erlauben und anmelden"
 
-#: src/connections/http-connections.tsx
-msgid "Allow at least one method."
-msgstr "Erlauben Sie mindestens eine Methode."
-
 #: src/apps/field-editor.tsx
 msgid "Allow decimals"
 msgstr "Dezimalzahlen erlauben"
@@ -2939,6 +2840,10 @@ msgstr "Dezimalzahlen erlauben"
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Erlauben"
+
+#: src/connections/connection-tools.tsx
+msgid "Allowed tools"
+msgstr "Erlaubte Tools"
 
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
@@ -3379,10 +3284,6 @@ msgstr "App {app}"
 msgid "App not found"
 msgstr "App nicht gefunden"
 
-#: src/projects/file-item-dialog.tsx
-msgid "App or workflow"
-msgstr "App oder Workflow"
-
 #: src/frame/person-menu.tsx
 #: src/interview/frame.tsx
 #: src/onboarding/calm-frame.tsx
@@ -3536,8 +3437,6 @@ msgstr "Mit der Freigabe ersetzt er den eigenen Skill {name} des Teams {team} f�
 #: src/apps/apps-overview.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-view.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.apps.index.tsx
@@ -3565,18 +3464,6 @@ msgstr "Apps, in denen er arbeitet"
 #: src/routes/guest.tsx
 msgid "Apps shared with you"
 msgstr "Mit dir geteilte Apps"
-
-#: src/connections/connection-audience.tsx
-msgid "Apps that use {label}, with its credential, can then be shared with everyone in {team}."
-msgstr "Apps, die {label} mit den hinterlegten Zugangsdaten nutzen, können dann mit allen in {team} geteilt werden."
-
-#: src/connections/connection-audience.tsx
-msgid "Apps that use {label}, with its credential, can then be shared with everyone in the company. Choose a team if not everyone should have this."
-msgstr "Apps, die {label} mit den hinterlegten Zugangsdaten nutzen, können dann mit allen in der Firma geteilt werden. Wählen Sie ein Team, wenn nicht alle das haben sollen."
-
-#: src/connections/connection-audience.tsx
-msgid "Apps that use {label}, with its credential, can then be shared with everyone in this team."
-msgstr "Apps, die {label} mit den hinterlegten Zugangsdaten nutzen, können dann mit allen in diesem Team geteilt werden."
 
 #: src/apps/apps-overview.tsx
 msgid "Apps you build or answer for stand here."
@@ -3657,6 +3544,10 @@ msgstr "Wie es der Code der App festlegt"
 msgid "As the company has it"
 msgstr "Wie im Unternehmen"
 
+#: src/onboarding/team-step.tsx
+msgid "As you may have heard, we’re working with Grasp to map out where we as an organization can work smarter with AI. Above all, we want to see where too much time now goes into manual work, retyping and recurring chores, so we can automate those things and have more time left for the work that really matters."
+msgstr "Wie ihr vielleicht schon gehört habt, arbeiten wir gemeinsam mit Grasp daran herauszufinden, wo wir als Organisation mit KI smarter arbeiten können. Vor allem wollen wir sehen, wo heute unnötig viel Zeit in Handarbeit, Abtippen und wiederkehrende Aufgaben fließt, damit wir diese Dinge automatisieren können und mehr Zeit für die Arbeit bleibt, auf die es wirklich ankommt."
+
 #: src/settings/ai-providers.tsx
 msgid "As your endpoint names it, such as llama-3.3-70b"
 msgstr "So, wie Ihr Endpunkt es nennt, etwa llama-3.3-70b"
@@ -3680,10 +3571,6 @@ msgstr "Fragen"
 msgid "Ask {0}"
 msgstr "{0} fragen"
 
-#: src/projects/project-view.tsx
-msgid "Ask {owner} to reconnect it."
-msgstr "Bitten Sie {owner}, die Verbindung wiederherzustellen."
-
 #: src/connections/revocations-by-hand.tsx
 msgid "Ask {owner} to remove Grasp at {link}."
 msgstr "Bitten Sie {owner}, Grasp unter {link} zu entfernen."
@@ -3691,10 +3578,6 @@ msgstr "Bitten Sie {owner}, Grasp unter {link} zu entfernen."
 #: src/connections/revocations-by-hand.tsx
 msgid "Ask {owner} to remove Grasp's access in {app}'s settings for connected apps."
 msgstr "Bitten Sie {owner}, den Zugriff von Grasp in den Einstellungen für verbundene Apps von {app} zu entfernen."
-
-#: src/projects/project-view.tsx
-msgid "Ask {owner} to set this project up."
-msgstr "Bitten Sie {owner}, dieses Projekt einzurichten."
 
 #: src/chat/thread.tsx
 msgid "Ask again"
@@ -3905,10 +3788,6 @@ msgstr "Assistent"
 msgid "At"
 msgstr "Um"
 
-#: src/connections/http-connections.tsx
-msgid "At least {shortest} characters. Grasp keeps it sealed and never shows it again, not even to you. To change it, add another connection and revoke this one."
-msgstr "Mindestens {shortest} Zeichen. Grasp hält es versiegelt und zeigt es nie wieder, auch Ihnen nicht. Um es zu ändern, fügen Sie eine weitere Verbindung hinzu und widerrufen diese."
-
 #: src/apps/resource-bindings.tsx
 msgid "At most {tokens} tokens an answer"
 msgstr "Höchstens {tokens} Tokens pro Antwort"
@@ -4042,10 +3921,6 @@ msgstr "Berlin"
 msgid "Billing"
 msgstr "Abrechnung"
 
-#: src/connections/http-connections.tsx
-msgid "Billing API"
-msgstr "Abrechnungs-API"
-
 #: src/settings/billing-card.tsx
 msgid "Billing email"
 msgstr "Rechnungs-E-Mail"
@@ -4133,10 +4008,6 @@ msgstr "Brotkrümelnavigation"
 #: src/agents/agent-templates.ts
 msgid "Brief you"
 msgstr "Sie vorbereiten"
-
-#: src/projects/project-dialog.tsx
-msgid "Briefcase"
-msgstr "Aktenkoffer"
 
 #: src/agents/agent-templates.ts
 msgid "Briefing desk"
@@ -4311,7 +4182,6 @@ msgstr "Kann gerade nicht angezeigt werden."
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
 #: src/connections/add-connector.tsx
-#: src/connections/http-connections.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
@@ -4320,8 +4190,6 @@ msgstr "Kann gerade nicht angezeigt werden."
 #: src/link-confirmation.tsx
 #: src/onboarding/people-add.tsx
 #: src/onboarding/place-picker.tsx
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-dialog.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
@@ -4447,10 +4315,6 @@ msgstr "Später ändern:"
 #: src/frame/ui-words.tsx
 msgid "Change picture"
 msgstr "Bild ändern"
-
-#: src/projects/project-dialog.tsx
-msgid "Change project"
-msgstr "Projekt ändern"
 
 #: src/interview/summary.tsx
 msgid "Change something"
@@ -4659,10 +4523,6 @@ msgstr "Wird geändert"
 msgid "Changing the App's definition"
 msgstr "Ändert die Definition der App"
 
-#: src/projects/project-dialog.tsx
-msgid "Chart"
-msgstr "Diagramm"
-
 #: src/agents/agent-templates.ts
 msgid "Chase unpaid invoices"
 msgstr "Offene Rechnungen nachverfolgen"
@@ -4719,7 +4579,6 @@ msgstr "Name des Chats"
 
 #: src/chat/chat-window.tsx
 #: src/frame/app-sidebar.tsx
-#: src/projects/project-view.tsx
 msgid "Chats"
 msgstr "Chats"
 
@@ -4868,6 +4727,10 @@ msgstr "App wählen"
 msgid "Choose an app again"
 msgstr "Erneut eine App wählen"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Choose an event."
+msgstr "Wählen Sie ein Ereignis."
+
 #: src/error-words.ts
 msgid "Choose an image of at most 4096 by 4096 pixels."
 msgstr "Wählen Sie ein Bild mit höchstens 4096 × 4096 Pixeln."
@@ -4999,14 +4862,12 @@ msgstr "Klippen"
 
 #: src/brain/forget.tsx
 #: src/connections/app/words.ts
-#: src/connections/connected-dialog.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/frame/panels/head.tsx
 #: src/frame/top-error.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/campaign/campaign-page.tsx
-#: src/projects/project-chats.tsx
 #: src/settings/erasures.tsx
 #: src/workflows/start-run.tsx
 msgid "Close"
@@ -5081,10 +4942,6 @@ msgstr "Code von {file}"
 #: src/inbox/report-viewer.tsx
 msgid "Code of {name}"
 msgstr "Code von {name}"
-
-#: src/projects/project-dialog.tsx
-msgid "Coins"
-msgstr "Münzen"
 
 #: src/settings/interviews.tsx
 msgid "Colleagues talked"
@@ -5419,11 +5276,10 @@ msgid "Connection trigger"
 msgstr "Verbindungsauslöser"
 
 #: src/activity/pending.tsx
-msgid "Connection trigger for {workflow}"
-msgstr "Verbindungsauslöser für {workflow}"
+msgid "Connection trigger for {workflow} ({event})"
+msgstr "Verbindungsauslöser für {workflow} ({event})"
 
 #: src/brain/brain.ts
-#: src/projects/project-view.tsx
 msgid "Connections"
 msgstr "Verbindungen"
 
@@ -5457,6 +5313,10 @@ msgstr "Konnektoren, die sie braucht"
 #: src/connections/integration-item.tsx
 msgid "Connects with a key"
 msgstr "Verbindet mit einem Schlüssel"
+
+#: src/connections/integration-item.tsx
+msgid "Connects with sign-in details"
+msgstr "Verbindet mit Anmeldedaten"
 
 #: src/connections/connection-list.tsx
 msgid "Consent"
@@ -5618,6 +5478,10 @@ msgstr "Link kopieren"
 msgid "Copy table"
 msgstr "Tabelle kopieren"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Copy the address"
+msgstr "Adresse kopieren"
+
 #: src/chat/thread.tsx
 msgid "Copy the answer"
 msgstr "Antwort kopieren"
@@ -5744,7 +5608,6 @@ msgid "Could not upload {name}."
 msgstr "{name} konnte nicht hochgeladen werden."
 
 #: src/agents/agent-page.tsx
-#: src/projects/project-view.tsx
 msgid "Couldn't delete"
 msgstr "Löschen fehlgeschlagen"
 
@@ -5779,10 +5642,6 @@ msgstr "Konnte nicht aktualisiert werden. Das ist vielleicht nicht mehr aktuell.
 #: src/agents/agent-documents.tsx
 msgid "Couldn't remove"
 msgstr "Entfernen fehlgeschlagen"
-
-#: src/connections/http-connections.tsx
-msgid "Couldn't revoke"
-msgstr "Widerruf fehlgeschlagen"
 
 #: src/frame/ui-words.tsx
 msgid "Couldn't save. Try again."
@@ -5847,10 +5706,6 @@ msgstr "App {name} erstellt"
 #: src/chat/thread.tsx
 msgid "Creating the App {name}"
 msgstr "App {name} wird erstellt"
-
-#: src/connections/http-connections.tsx
-msgid "Credential"
-msgstr "Zugangsdaten"
 
 #: src/chat/package-requests.tsx
 msgctxt "an advisory's severity"
@@ -6113,7 +5968,6 @@ msgstr "Definition"
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
 #: src/chat/sidebar-chats.tsx
-#: src/projects/project-view.tsx
 #: src/settings/ai-providers.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
@@ -6144,10 +5998,6 @@ msgstr "„{title}“ löschen?"
 msgid "Delete {name}?"
 msgstr "{name} löschen?"
 
-#: src/projects/project-view.tsx
-msgid "Delete {projectName}?"
-msgstr "{projectName} löschen?"
-
 #: src/onboarding/forget-kickoff.tsx
 msgid "Delete conversation"
 msgstr "Gespräch löschen"
@@ -6171,10 +6021,6 @@ msgstr "Schlüssel löschen"
 #: src/interview/closed.tsx
 msgid "Delete my interview"
 msgstr "Mein Interview löschen"
-
-#: src/projects/project-view.tsx
-msgid "Delete project"
-msgstr "Projekt löschen"
 
 #: src/settings/ai-providers.tsx
 msgid "Delete the {label} key?"
@@ -6275,7 +6121,6 @@ msgid "Deleted. What the Brain kept of it is being removed."
 msgstr "Gelöscht. Was das Gehirn davon behalten hat, wird gerade entfernt."
 
 #: src/apps/app-remove.tsx
-#: src/projects/project-view.tsx
 #: src/settings/ai-providers.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/teams.tsx
@@ -6643,10 +6488,6 @@ msgstr "Erledigt hier Dinge für Personen"
 msgid "Does things for people in {name}"
 msgstr "Erledigt Dinge für Personen in {name}"
 
-#: src/connections/http-connections.tsx
-msgid "Doesn't work now"
-msgstr "Funktioniert gerade nicht"
-
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
 msgid "Domain"
@@ -6903,10 +6744,6 @@ msgstr "Dauer"
 msgid "Dusk"
 msgstr "Dämmerung"
 
-#: src/connections/http-connections.tsx
-msgid "Each allows everything under it; / allows all paths."
-msgstr "Jeder erlaubt alles darunter; / erlaubt alle Pfade."
-
 #: src/settings/erasures.tsx
 msgid "Each area is erased on its own. One that fails is tried again until it is done, even after you close this."
 msgstr "Jeder Bereich wird für sich gelöscht. Schlägt einer fehl, wird er erneut versucht, bis er erledigt ist, auch nachdem Sie dies schließen."
@@ -6918,10 +6755,6 @@ msgstr "Jede so, wie das Unternehmen sie hat, oder für weniger Personen. Nie f�
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
 msgstr "Jede Rechnung an Ihre Rechnungs-E-Mail"
-
-#: src/connections/http-connections.tsx
-msgid "Each path prefix starts with /, on its own line, with no query or dot segments."
-msgstr "Jedes Pfadpräfix beginnt mit /, steht in einer eigenen Zeile und hat keine Query und keine Punktsegmente."
 
 #: src/connections/add-connector.tsx
 msgid "Each person who connects it types their own key, which goes in this header."
@@ -7504,21 +7337,9 @@ msgstr "Alle Gefundenen"
 msgid "Everyone in {0}"
 msgstr "Alle in {0}"
 
-#: src/drafts/sharing.tsx
-msgid "Everyone in {project}"
-msgstr "Alle in {project}"
-
 #: src/connections/connection-audience.tsx
 msgid "Everyone in {team} will be able to use {label} in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
 msgstr "Alle in {team} können {label} in ihren eigenen Chats nutzen, mit allem, was es erreicht, unabhängig von ihren eigenen Berechtigungen dort, damit Dinge ändern, sobald sie jede Änderung bestätigen, Apps erhalten, die es nutzen, und im Brain finden, was daraus kam, auch das, was vorher gespeichert wurde. Um nur einen Teil davon zu öffnen, verbinden Sie ein Konto, das nur diesen Teil erreicht, oder lassen Sie jede Person ihr eigenes verbinden."
-
-#: src/drafts/sharing.tsx
-msgid "Everyone in a project you aren’t in"
-msgstr "Alle in einem Projekt, in dem Sie nicht sind"
-
-#: src/projects/project-view.tsx
-msgid "Everyone in it · {shownRole}"
-msgstr "Alle darin · {shownRole}"
 
 #: src/agents/new-agent.tsx
 #: src/connections/connection-audience.tsx
@@ -7749,6 +7570,7 @@ msgctxt "a step's state"
 msgid "failed"
 msgstr "fehlgeschlagen"
 
+#: src/chat/answer-steps.tsx
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
@@ -7957,17 +7779,9 @@ msgctxt "kind of app"
 msgid "Finance and accounting"
 msgstr "Finanzen und Buchhaltung"
 
-#: src/projects/project-chats.tsx
-msgid "Find a chat"
-msgstr "Einen Chat finden"
-
 #: src/apps/app-data.tsx
 msgid "Find a record by its ID"
 msgstr "Datensatz nach ID suchen"
-
-#: src/projects/file-item-dialog.tsx
-msgid "Find an app or workflow"
-msgstr "Eine App oder einen Workflow finden"
 
 #: src/agents/agent-templates.ts
 msgid "Find every invoice more than 14 days past its due date."
@@ -8074,10 +7888,6 @@ msgstr "Ein Problem wird behoben…"
 msgid "Float over the page"
 msgstr "Über der Seite schweben lassen"
 
-#: src/projects/project-dialog.tsx
-msgid "Folder"
-msgstr "Ordner"
-
 #: src/settings/erasures.tsx
 msgid "Follow"
 msgstr "Verfolgen"
@@ -8166,10 +7976,6 @@ msgstr "Zum Beispiel Kundenservice"
 msgid "For example Personio or Twinfield"
 msgstr "Zum Beispiel Personio oder Twinfield"
 
-#: src/projects/project-dialog.tsx
-msgid "For example Sell & get paid"
-msgstr "Zum Beispiel Verkaufen & bezahlt werden"
-
 #: src/connections/request-app-dialog.tsx
 msgid "For example: read new hires and prepare their first day"
 msgstr "Zum Beispiel: neue Mitarbeitende lesen und ihren ersten Tag vorbereiten"
@@ -8183,9 +7989,12 @@ msgid "For schedules and the times Grasp shows"
 msgstr "Für Zeitpläne und die Uhrzeiten, die Grasp anzeigt"
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "For the company"
 msgstr "Für die Firma"
+
+#: src/connections/connected-toast.tsx
+msgid "For the company. You choose who may use it."
+msgstr "Für die Firma. Sie wählen, wer es nutzen darf."
 
 #: src/brain/skills-page.tsx
 msgid "For the team {team}"
@@ -8331,6 +8140,11 @@ msgstr "Aus Ihrem Interview, Version {version}"
 msgid "Fuji"
 msgstr "Fuji"
 
+#: src/chat/answer-steps.tsx
+msgctxt "a step's error with its trace"
+msgid "Full error"
+msgstr "Vollständiger Fehler"
+
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Vollbild"
@@ -8401,10 +8215,6 @@ msgstr "Wert angeben"
 #: src/agents/agent-apps-card.tsx
 msgid "Give back"
 msgstr "Zurückgeben"
-
-#: src/connections/http-connections.tsx
-msgid "Give it a name of at most {longest} characters."
-msgstr "Geben Sie ihr einen Namen mit höchstens {longest} Zeichen."
 
 #: src/connections/add-connector.tsx
 msgid "Give it a name of at most 80 characters."
@@ -8556,10 +8366,6 @@ msgstr "Grasp ist erreichbar"
 msgid "Grasp can no longer read your company directory. An admin needs to connect it again."
 msgstr "Grasp kann das Verzeichnis Ihres Unternehmens nicht mehr lesen. Ein Admin muss es erneut verbinden."
 
-#: src/projects/project-view.tsx
-msgid "Grasp can no longer use {name}"
-msgstr "Grasp kann {name} nicht mehr verwenden"
-
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -8697,6 +8503,14 @@ msgstr "Grasp konnte diesen Chat eine Zeit lang nicht erreichen, deshalb wurde d
 msgid "Grasp couldn’t read the list of accounts deleted in your directory, so nobody was suspended for them. Grasp tries again at the next daily read."
 msgstr "Grasp konnte die Liste der in Ihrem Verzeichnis gelöschten Konten nicht lesen, deshalb wurde niemand ihretwegen gesperrt. Grasp versucht es beim nächsten täglichen Abgleich erneut."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Grasp couldn't read this connection's events just now."
+msgstr "Grasp konnte die Ereignisse dieser Verbindung gerade nicht lesen."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Grasp couldn't read your connections just now. Close this and try again in a moment."
+msgstr "Grasp konnte Ihre Verbindungen gerade nicht lesen. Schließen Sie dieses Fenster und versuchen Sie es gleich noch einmal."
+
 #: src/error-words.ts
 msgid "Grasp couldn't record this change just now, so nothing changed. Try again in a moment."
 msgstr "Grasp konnte diese Änderung gerade nicht festhalten, deshalb wurde nichts geändert. Versuchen Sie es gleich noch einmal."
@@ -8806,6 +8620,10 @@ msgstr "Grasp bewahrt es versiegelt auf und zeigt es nie wieder an."
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp bewahrt keine Kopie davon auf, geben Sie sie also vollständig ein."
 
+#: src/connections/connect-dialog.tsx
+msgid "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."
+msgstr "Grasp bewahrt diese Anmeldedaten versiegelt auf, nutzt sie nur, um sich bei {app} anzumelden, und zeigt sie nie wieder an."
+
 #: src/settings/chat-accounts.tsx
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 msgstr "Grasp bewahrt auf, was Sie Stephen in einer Chat-App schreiben, damit er der Unterhaltung folgen und daraus lernen kann."
@@ -8821,14 +8639,6 @@ msgstr "Grasp weiß über diese Arbeit noch nichts in eigenen Worten."
 #: src/inbox/item-detail.tsx
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
 msgstr "Grasp lässt es noch einmal senden, genau wie zuvor, und ein Lauf, der darauf wartet, sendet es jetzt erneut. Nichts wird rückgängig gemacht: Wenn es auf {connection} doch wirksam wurde, wird es zweimal wirksam."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may read and write in {app}, only for what you allow."
-msgstr "Grasp darf in {app} lesen und schreiben, nur für das, was Sie erlauben."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may use {app} only through the tools you allowed."
-msgstr "Grasp darf {app} nur über die Werkzeuge nutzen, die Sie erlaubt haben."
 
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
@@ -8857,10 +8667,6 @@ msgstr "Grasp trägt sie in die Mitarbeiterliste ein und schickt den Link dorthi
 #: src/settings/interview-links.tsx
 msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
 msgstr "Grasp trägt sie in die Mitarbeiterliste ein. Grasp versendet hier keine E-Mails, den Link bekommen sie also von Ihnen."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp reaches it at {address}, inside your network."
-msgstr "Grasp erreicht es unter {address}, in Ihrem Netzwerk."
 
 #. {address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.
 #: src/connections/connect-dialog.tsx
@@ -9080,7 +8886,6 @@ msgid "He stops answering everywhere outside Grasp, and says so once to whoever 
 msgstr "Er antwortet nirgends mehr außerhalb von Grasp und sagt das jedem, der schreibt, einmal. Der Chat von Grasp funktioniert weiter."
 
 #: src/connections/add-connector.tsx
-#: src/connections/http-connections.tsx
 msgid "Header name"
 msgstr "Header-Name"
 
@@ -9350,14 +9155,6 @@ msgctxt "kind of app"
 msgid "HR"
 msgstr "HR"
 
-#: src/connections/http-connections.tsx
-msgid "HTTP connections"
-msgstr "HTTP-Verbindungen"
-
-#: src/connections/http-connections.tsx
-msgid "https:// and a public host name, with nothing after it."
-msgstr "https:// und ein öffentlicher Hostname, ohne etwas danach."
-
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "Diesen Tag kann ich nicht planen. Geben Sie einen wie {example} ein, vom {earliest} bis zum {latest}."
@@ -9424,13 +9221,17 @@ msgstr "Ich lösche Ihre Teams aus Ihrem Brain. Das ist noch nicht fertig, und i
 msgid "I’m ready"
 msgstr "Ich bin bereit"
 
-#: src/projects/project-dialog.tsx
-msgid "Icon"
-msgstr "Symbol"
-
 #: src/people/people-apart.ts
 msgid "ID …{end}"
 msgstr "ID …{end}"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the mailbox or drive (optional)"
+msgstr "ID des Postfachs oder Laufwerks (optional)"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the place where it happens"
+msgstr "ID des Ortes, an dem es passiert"
 
 #: src/make/make-ideas.tsx
 msgid "Ideas to start from"
@@ -9595,6 +9396,10 @@ msgstr "Posteingang"
 msgid "Inbox sorter"
 msgstr "Posteingangs-Sortierer"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Incoming email isn't set up for this organization, so no email reaches it."
+msgstr "Eingehende E-Mail ist für diese Organisation nicht eingerichtet, daher kommt keine E-Mail an."
+
 #: src/settings/sections.ts
 msgid "Incoming events"
 msgstr "Eingehende Events"
@@ -9707,8 +9512,7 @@ msgstr "Abgeschlossene Interviews pro Tag, in den Teams, deren Zahlen sichtbar s
 msgid "Interviews finished, day by day"
 msgstr "Abgeschlossene Interviews, Tag für Tag"
 
-#: src/projects/project-view.tsx
-#: src/settings/invitations.tsx
+#: src/settings/invite-trigger.tsx
 msgid "Invite"
 msgstr "Einladen"
 
@@ -9754,6 +9558,10 @@ msgstr "Hat jemanden eingeladen"
 #: src/agents/setup/name-step.tsx
 msgid "Invoice chaser"
 msgstr "Rechnungsjäger"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Invoices"
+msgstr "Rechnungen"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
@@ -9840,10 +9648,6 @@ msgstr "Am {when} nicht gelaufen"
 msgid "It doesn't pass yet: what to fix is below."
 msgstr "Es besteht die Prüfung noch nicht: Was zu beheben ist, steht unten."
 
-#: src/connections/http-connections.tsx
-msgid "It doesn't work now. An admin can revoke it and add it again with a new credential."
-msgstr "Sie funktioniert gerade nicht. Ein Admin kann sie widerrufen und mit neuen Zugangsdaten erneut hinzufügen."
-
 #: src/inbox/item-detail.tsx
 msgid "It happened"
 msgstr "Es ist geschehen"
@@ -9908,10 +9712,6 @@ msgstr "Er ist nicht für die Person eingerichtet, für die sein Zeitplan arbeit
 #: src/drafts/sharing.tsx
 msgid "It isn’t shared with anyone."
 msgstr "Es ist mit niemandem geteilt."
-
-#: src/projects/project-view.tsx
-msgid "It isn’t shared with the project, so nobody loses access. It isn’t deleted."
-msgstr "Es ist nicht mit dem Projekt geteilt, also verliert niemand den Zugriff. Es wird nicht gelöscht."
 
 #: src/brain/gap-actions.tsx
 msgid "It leaves the open questions, with no answer, and nobody is asked about it any more. It can't be opened again."
@@ -9985,10 +9785,6 @@ msgstr "Es bleibt hier, damit du es lesen kannst. Du kannst es weiterhin lösche
 #: src/workflows/run-page.tsx
 msgid "It stopped here"
 msgstr "Hier ist er stehen geblieben"
-
-#: src/projects/project-view.tsx
-msgid "It stops being shared with everyone in the project: {who} lose access, unless it is shared with them another way. It isn’t deleted."
-msgstr "Es wird nicht mehr mit allen im Projekt geteilt: {who} verlieren den Zugriff, sofern es nicht anders mit ihnen geteilt ist. Es wird nicht gelöscht."
 
 #: src/apps/release-controls.tsx
 msgid "It stops running at once, calls already running included, and can never run again. It is kept, and its revocation is recorded with your reason."
@@ -10074,17 +9870,13 @@ msgstr "Der Zugang ist abgelaufen. Melde dich erneut an, damit es weiter funktio
 msgid "Its account is out of credit."
 msgstr "Das Guthaben des Kontos ist aufgebraucht."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Its address is made when you add it: {address}, with a code nobody can guess."
+msgstr "Seine Adresse entsteht beim Hinzufügen: {address}, mit einem Code, den niemand erraten kann."
+
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
 msgstr "Die Antwort ging verloren: Niemand weiß, ob es gewirkt hat."
-
-#: src/projects/project-view.tsx
-msgid "Its apps and workflows aren’t deleted, and nothing in it is shared with the project, so nobody loses access."
-msgstr "Seine Apps und Workflows werden nicht gelöscht, und nichts darin ist mit dem Projekt geteilt, also verliert niemand den Zugriff."
-
-#: src/projects/project-view.tsx
-msgid "Its apps and workflows aren’t deleted, but they stop being shared with everyone in it: {who} lose access to them, unless they are shared with them another way."
-msgstr "Seine Apps und Workflows werden nicht gelöscht, aber nicht mehr mit allen darin geteilt: {who} verlieren den Zugriff darauf, sofern sie nicht anders mit ihnen geteilt sind."
 
 #: src/agents/agent-apps-card.tsx
 msgid "Its apps couldn't be loaded. Reload the page."
@@ -10103,10 +9895,6 @@ msgstr "Ihr Code kann nicht gelesen werden"
 msgctxt "why a connector is one of an App's"
 msgid "Its code uses it"
 msgstr "Ihr Code nutzt ihn"
-
-#: src/connections/http-connections.tsx
-msgid "Its credential is deleted, and every App and workflow loses it. Add it again to use it again."
-msgstr "Ihre Zugangsdaten werden gelöscht, und alle Apps und Workflows verlieren sie. Fügen Sie sie erneut hinzu, um sie wieder zu nutzen."
 
 #: src/workflows/resource-params.tsx
 msgid "Its current version has no parameters."
@@ -10252,7 +10040,6 @@ msgstr "Nur für mich"
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Just for you"
 msgstr "Nur für Sie"
 
@@ -10464,10 +10251,6 @@ msgctxt "a workflow's"
 msgid "Last run"
 msgstr "Letzter Lauf"
 
-#: src/projects/project-view.tsx
-msgid "Last run {since}"
-msgstr "Letzter Lauf {since}"
-
 #: src/agents/agents-overview.tsx
 msgid "Last run failed"
 msgstr "Letzter Lauf fehlgeschlagen"
@@ -10558,6 +10341,10 @@ msgstr "Später fortfahren"
 #: src/frame/panels/head.tsx
 msgid "Leave full screen"
 msgstr "Vollbild beenden"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean."
+msgstr "Lassen Sie das Feld leer für das Postfach oder Laufwerk des Kontos selbst. Andernfalls geben Sie die ID des gewünschten Postfachs oder Laufwerks ein."
 
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
@@ -10707,10 +10494,6 @@ msgstr "Hell oder dunkel"
 #: src/brain/atlas-overlays.tsx
 msgid "Light up the dots"
 msgstr "Punkte hervorheben"
-
-#: src/projects/project-dialog.tsx
-msgid "Lightbulb"
-msgstr "Glühbirne"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Lime"
@@ -10871,6 +10654,10 @@ msgid "Live, {named}"
 msgstr "Live, {named}"
 
 #: src/drafts/share-with-team.tsx
+msgid "Live, {named}; can't open"
+msgstr "Live, {named}; lässt sich nicht öffnen"
+
+#: src/drafts/share-with-team.tsx
 msgid "Live, {named}; changes not live yet"
 msgstr "Live, {named}; Änderungen noch nicht live"
 
@@ -10945,6 +10732,7 @@ msgstr "Der Wert wird geladen"
 #: src/frame/ui-words.tsx
 #: src/settings/erasures.tsx
 #: src/settings/section.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Loading…"
 msgstr "Wird geladen…"
 
@@ -10995,6 +10783,14 @@ msgstr "Den von Hand zu entfernenden Zugriff angesehen"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Hat sich die mit einem Team oder allen geteilten Uploads angesehen"
 
+#: src/chat/thread.tsx
+msgid "Looked at this chat"
+msgstr "Diesen Chat angesehen"
+
+#: src/chat/thread.tsx
+msgid "Looked in the brain"
+msgstr "Im Gehirn nachgesehen"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Nachgesehen, ob etwas aus dem Brain gelöscht wurde"
@@ -11021,10 +10817,6 @@ msgstr "Niedrig"
 msgctxt "thinking effort"
 msgid "Low"
 msgstr "Niedrig"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess."
-msgstr "Kleinbuchstaben, Ziffern, Punkte, Bindestriche, Unterstriche und Pluszeichen. Leer lassen für eine eigene zufällige Adresse, die schwerer zu erraten ist."
 
 #: src/apps/app-own-link.tsx
 msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
@@ -11092,10 +10884,6 @@ msgstr "E-Mails, die um etwas bitten."
 msgid "Mailbox"
 msgstr "Postfach"
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Mailbox or drive, if not the account's own"
-msgstr "Postfach oder Laufwerk, falls nicht das eigene des Kontos"
-
 #: src/frame/app-sidebar.tsx
 #: src/frame/ui-words.tsx
 msgid "Main"
@@ -11125,10 +10913,6 @@ msgstr "Neues Geheimnis erzeugen"
 msgid "Make a new secret for {name}?"
 msgstr "Neues Geheimnis für {name} erstellen?"
 
-#: src/projects/project-view.tsx
-msgid "Make a workflow"
-msgstr "Workflow erstellen"
-
 #: src/routes/_shell.settings.members.tsx
 msgid "Make admin"
 msgstr "Zum Admin machen"
@@ -11141,10 +10925,6 @@ msgstr "Agent anlegen"
 #: src/agents/agents-overview.tsx
 msgid "Make an agent of your own. Only you see it."
 msgstr "Erstelle einen eigenen Agenten. Nur du siehst ihn."
-
-#: src/projects/project-view.tsx
-msgid "Make an App"
-msgstr "App erstellen"
 
 #: src/make/make-ideas.tsx
 msgid "Make an App from the {name} blueprint: {description}"
@@ -11162,12 +10942,7 @@ msgstr "Erstellen"
 msgid "Make one for a job, such as chasing unpaid invoices."
 msgstr "Erstellen Sie einen für eine Aufgabe, etwa das Anmahnen offener Rechnungen."
 
-#: src/projects/project-dialog.tsx
-msgid "Make project"
-msgstr "Projekt erstellen"
-
 #: src/make/make-link.tsx
-#: src/projects/project-view.tsx
 msgid "Make something"
 msgstr "Etwas erstellen"
 
@@ -11344,14 +11119,6 @@ msgctxt "a conversation's messages"
 msgid "Messages"
 msgstr "Nachrichten"
 
-#: src/connections/http-connections.tsx
-msgid "Methods"
-msgstr "Methoden"
-
-#: src/connections/http-connections.tsx
-msgid "Methods it allows"
-msgstr "Erlaubte Methoden"
-
 #: src/settings/backdrop-settings.tsx
 #: src/settings/composer-settings.tsx
 msgid "Mint"
@@ -11443,10 +11210,6 @@ msgstr "Mehr zu {header}"
 msgid "More about copies"
 msgstr "Mehr zu Kopien"
 
-#: src/connections/http-connections.tsx
-msgid "More about HTTP connections"
-msgstr "Mehr über HTTP-Verbindungen"
-
 #: src/apps/app-settings.tsx
 msgid "More about its data"
 msgstr "Mehr zu den Daten"
@@ -11507,10 +11270,6 @@ msgstr "Mehr für {label}"
 #: src/settings/event-sources.tsx
 msgid "More for {name}"
 msgstr "Mehr zu {name}"
-
-#: src/projects/project-view.tsx
-msgid "More for {title}"
-msgstr "Mehr zu {title}"
 
 #: src/chat/chat-more.tsx
 msgid "More for this chat"
@@ -11630,8 +11389,6 @@ msgstr "Meine Version der App ist nicht gestartet. Finde heraus, warum, und behe
 #: src/apps/app-settings.tsx
 #: src/apps/field-editor.tsx
 #: src/connections/add-connector.tsx
-#: src/connections/http-connections.tsx
-#: src/projects/project-dialog.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/add-connection/words.ts
@@ -11643,6 +11400,7 @@ msgstr "Meine Version der App ist nicht gestartet. Finde heraus, warum, und behe
 #: src/settings/teams.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -11815,14 +11573,6 @@ msgstr "Neues Feld"
 msgid "New key"
 msgstr "Neuer Schlüssel"
 
-#: src/workflows/trigger-description.ts
-msgid "New mail in Google"
-msgstr "Neue E-Mail in Google"
-
-#: src/workflows/trigger-description.ts
-msgid "New mail in Microsoft 365"
-msgstr "Neue E-Mail in Microsoft 365"
-
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
 msgstr "Neue E-Mails seit dem letzten Lauf."
@@ -11834,11 +11584,6 @@ msgstr "Neue Nachricht"
 #: src/apps/field-editor.tsx
 msgid "New option"
 msgstr "Neue Option"
-
-#: src/projects/project-dialog.tsx
-#: src/routes/_shell.projects.index.tsx
-msgid "New project"
-msgstr "Neues Projekt"
 
 #: src/apps/app-data-model.tsx
 msgid "New table"
@@ -12004,10 +11749,6 @@ msgstr "Keine Apps passen zu Ihrer Suche"
 msgid "No Apps yet"
 msgstr "Noch keine Apps"
 
-#: src/projects/project-view.tsx
-msgid "No Apps yet, such as a debtor overview."
-msgstr "Noch keine Apps, etwa eine Debitorenübersicht."
-
 #: src/chat/chat-window.tsx
 msgid "No archived chats."
 msgstr "Keine archivierten Chats."
@@ -12029,7 +11770,6 @@ msgid "No changes are kept for this record."
 msgstr "Für diesen Datensatz sind keine Änderungen gespeichert."
 
 #: src/chat/chat-window.tsx
-#: src/projects/project-chats.tsx
 msgid "No chat has that."
 msgstr "Kein Chat enthält das."
 
@@ -12216,10 +11956,6 @@ msgstr "Noch keine Seite"
 msgid "No preview yet"
 msgstr "Noch keine Vorschau"
 
-#: src/routes/_shell.projects.index.tsx
-msgid "No projects yet"
-msgstr "Noch keine Projekte"
-
 #: src/settings/ai-providers.tsx
 msgid "No provider of your own is connected: switching to your own keys leaves AI off until you add one."
 msgstr "Kein eigener Anbieter ist verbunden: Wenn Sie auf Ihre eigenen Schlüssel wechseln, bleibt die KI aus, bis Sie einen hinzufügen."
@@ -12257,7 +11993,6 @@ msgstr "In letzter Zeit wurde kein Lauf darüber gestartet."
 msgid "No runs match these filters."
 msgstr "Keine Läufe passen zu diesen Filtern."
 
-#: src/projects/project-view.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "No runs yet"
 msgstr "Noch keine Läufe"
@@ -12287,10 +12022,6 @@ msgstr "Noch kein Stakeholder benannt"
 #: src/workflows/workflow-diagram.tsx
 msgid "No steps to draw: it works out its result in one go."
 msgstr "Keine Schritte zum Zeichnen: Er ermittelt sein Ergebnis in einem Zug."
-
-#: src/chat/thread.tsx
-msgid "No steps yet"
-msgstr "Noch keine Schritte"
 
 #: src/apps/app-data.tsx
 msgid "No tables"
@@ -12359,10 +12090,6 @@ msgstr "Noch kein Workflow"
 #: src/workflows/workflow-rows.tsx
 msgid "No workflows yet"
 msgstr "Noch keine Workflows"
-
-#: src/projects/project-view.tsx
-msgid "No workflows yet, such as booking invoices."
-msgstr "Noch keine Workflows, etwa zum Buchen von Rechnungen."
 
 #: src/activity/audit-event.tsx
 msgid "No: it was changed, or doesn't link to the event before it."
@@ -12475,7 +12202,6 @@ msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Niemand sieht die Datensätze in {table}, auch Sam nicht."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Nobody uses it in chat until you choose who may, and Apps and workflows only through the permissions you grant."
 msgstr "Niemand nutzt es im Chat, bis Sie wählen, wer es darf, und Apps und Workflows nur über die Berechtigungen, die Sie erteilen."
 
@@ -12505,10 +12231,6 @@ msgstr "Keine live"
 #: src/apps/resource-bindings.tsx
 msgid "None of the App's permissions on a connection serves {contract} with every action it declares. Grant one first."
 msgstr "Keine Berechtigung der App für eine Verbindung bedient {contract} mit allen deklarierten Aktionen. Erteile zuerst eine."
-
-#: src/projects/project-view.tsx
-msgid "None of your chats are in this project yet."
-msgstr "Noch keiner Ihrer Chats ist in diesem Projekt."
 
 #: src/error-words.ts
 msgid "None of your connected AI providers offers this model."
@@ -12548,8 +12270,6 @@ msgid "Not a PNG, JPEG or WebP picture"
 msgstr "Kein PNG-, JPEG- oder WebP-Bild"
 
 #: src/agents/agent-documents.tsx
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-people.tsx
 msgid "Not added"
 msgstr "Nicht hinzugefügt"
 
@@ -12710,6 +12430,10 @@ msgstr "Nicht eingeladen: {notInvited}. {sent, plural, one {Die andere Einladung
 msgid "Not listed"
 msgstr "Nicht aufgeführt"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Not listening"
+msgstr "Reagiert nicht"
+
 #: src/drafts/share-with-team.tsx
 msgid "Not live"
 msgstr "Nicht live"
@@ -12802,10 +12526,6 @@ msgstr "Nicht bedient"
 msgid "Not set"
 msgstr "Nicht festgelegt"
 
-#: src/projects/project-view.tsx
-msgid "Not shared with the project"
-msgstr "Nicht mit dem Projekt geteilt"
-
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
 msgstr "Noch nicht geteilt"
@@ -12838,11 +12558,6 @@ msgstr "Startet nicht"
 #: src/workflows/stop-run.tsx
 msgid "Not stopped"
 msgstr "Nicht gestoppt"
-
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
-msgid "Not taken out"
-msgstr "Nicht entfernt"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "Not the same in {team}"
@@ -12962,10 +12677,6 @@ msgstr "Auf {connection} wird nichts gesendet oder geändert, bis Sie es genehmi
 #: src/interview/start.tsx
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Nichts wird geteilt, bevor du es gelesen und freigegeben hast."
-
-#: src/projects/project-people.tsx
-msgid "Nothing is shared with the project, so they lose no access."
-msgstr "Nichts ist mit dem Projekt geteilt, also verlieren sie keinen Zugriff."
 
 #: src/guest-sign-in.tsx
 msgid "Nothing is shared with you yet"
@@ -13243,12 +12954,12 @@ msgid "on {date} at {hour}"
 msgstr "am {date} um {hour}"
 
 #: src/onboarding/plan-story.tsx
-msgid "On {start} at {at}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
-msgstr "Am {start} um {at} sind zuerst die Teamleitungen dran. Sie bekommen einen Link für ein kurzes Gespräch mit mir über ihren Tag, die Tools, die sie nutzen, und wohin ihre Zeit geht."
+msgid "On {start}"
+msgstr "Am {start}"
 
 #: src/onboarding/plan-story.tsx
-msgid "On {start}, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
-msgstr "Am {start} sind zuerst die Teamleitungen dran. Sie bekommen einen Link für ein kurzes Gespräch mit mir über ihren Tag, die Tools, die sie nutzen, und wohin ihre Zeit geht."
+msgid "On {start} at {at}"
+msgstr "Am {start} um {at}"
 
 #: src/settings/audit-chain.tsx
 msgid "On {time}, the chain broke at entry {entry}: nothing from there on is verified. {reason}"
@@ -13290,8 +13001,8 @@ msgid "On each email"
 msgstr "Bei jeder E-Mail"
 
 #: src/workflows/workflow-rows.tsx
-msgid "On each email to {address}"
-msgstr "Bei jeder E-Mail an {address}"
+msgid "On each email to {name}"
+msgstr "Bei jeder E-Mail an {name}"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "what starts a workflow"
@@ -13344,8 +13055,8 @@ msgid "Onboarding interview"
 msgstr "Onboarding-Interview"
 
 #: src/onboarding/plan-story.tsx
-msgid "Once Grasp’s team has planned the day with you, the team leads go first. They get a link for a short chat with me about their day, the tools they use, and where their time goes."
-msgstr "Sobald das Grasp-Team den Tag mit dir geplant hat, sind zuerst die Teamleitungen dran. Sie bekommen einen Link für ein kurzes Gespräch mit mir über ihren Tag, die Tools, die sie nutzen, und wohin ihre Zeit geht."
+msgid "Once Grasp’s team has planned the day with you"
+msgstr "Sobald das Grasp-Team den Tag mit dir geplant hat,"
 
 #: src/apps/app-settings.tsx
 msgid "Once it has a version, it can be copied."
@@ -13394,10 +13105,6 @@ msgstr "Nur"
 #: src/settings/sign-in-settings.tsx
 msgid "Only {accounts}"
 msgstr "Nur {accounts}"
-
-#: src/projects/project-view.tsx
-msgid "Only {owner} so far."
-msgstr "Bisher nur {owner}."
 
 #: src/inbox/item-detail.tsx
 msgid "Only {person} can say whether it happened."
@@ -13539,7 +13246,7 @@ msgid "Only you can read this upload."
 msgstr "Nur du kannst diesen Upload lesen."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "Only you can use it."
 msgstr "Nur Sie können es nutzen."
 
@@ -13567,10 +13274,6 @@ msgstr "Nur Sie sehen sie. Sagen Sie Grasp im Chat, was sich ändern soll, und t
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Nur Sie sehen das"
-
-#: src/projects/project-view.tsx
-msgid "Only you so far."
-msgstr "Bisher nur Sie."
 
 #: src/apps/apps-overview.tsx
 #: src/brain/activity-page.tsx
@@ -13818,10 +13521,6 @@ msgstr "Organisation"
 msgid "Organization name"
 msgstr "Name der Organisation"
 
-#: src/connections/http-connections.tsx
-msgid "Origin"
-msgstr "Origin"
-
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Oslo"
@@ -13861,11 +13560,6 @@ msgstr "Andere Dateien"
 msgid "Other teams"
 msgstr "Andere Teams"
 
-#: src/projects/project-people-names.ts
-msgctxt "the rest of a list of people"
-msgid "others"
-msgstr "weitere"
-
 #: src/workflows/workflow-diagram.tsx
 msgid "Otherwise"
 msgstr "Sonst"
@@ -13896,10 +13590,6 @@ msgstr "Ausgabe"
 msgid "Output cleared"
 msgstr "Ausgabe geleert"
 
-#: src/connections/http-connections.tsx
-msgid "Outside APIs an admin approved, by origin, methods and paths. Apps and workflows call them only with a permission."
-msgstr "Externe APIs, die ein Admin freigegeben hat, nach Origin, Methoden und Pfaden. Apps und Workflows rufen sie nur mit einer Berechtigung auf."
-
 #: src/settings/stephen-card.tsx
 msgid "Outside Grasp"
 msgstr "Außerhalb von Grasp"
@@ -13907,10 +13597,6 @@ msgstr "Außerhalb von Grasp"
 #: src/settings/interviews.tsx
 msgid "Over"
 msgstr "Vorbei"
-
-#: src/projects/project-view.tsx
-msgid "Overview"
-msgstr "Übersicht"
 
 #: src/interview/words.ts
 msgid "Own list or tool"
@@ -13930,12 +13616,6 @@ msgstr "Sie sind verantwortlich"
 
 #: src/workflows/workflow-rows.tsx
 #: src/workflows/workflow-settings.tsx
-msgid "Owner"
-msgstr "Eigentümer"
-
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
-msgctxt "a project's owner"
 msgid "Owner"
 msgstr "Eigentümer"
 
@@ -14102,14 +13782,6 @@ msgstr "Fügen Sie ihre geschäftlichen E-Mail-Adressen ein, so viele Sie möcht
 msgid "Pasted"
 msgstr "Eingefügt"
 
-#: src/connections/http-connections.tsx
-msgid "Path prefixes it allows, one per line"
-msgstr "Erlaubte Pfadpräfixe, eines pro Zeile"
-
-#: src/connections/http-connections.tsx
-msgid "Paths"
-msgstr "Pfade"
-
 #: src/settings/backdrop-settings.tsx
 msgid "Pattern"
 msgstr "Muster"
@@ -14140,7 +13812,6 @@ msgstr "Stephen außerhalb von Grasp pausieren?"
 #: src/agents/agent-page.tsx
 #: src/agents/agents-overview.tsx
 #: src/interview/start.tsx
-#: src/projects/project-view.tsx
 #: src/settings/stephen-card.tsx
 msgid "Paused"
 msgstr "Pausiert"
@@ -14197,9 +13868,6 @@ msgstr "Personen"
 #: src/chat/mentions.tsx
 #: src/onboarding/leads-step.tsx
 #: src/people/people-teams-picker.tsx
-#: src/projects/project-dialog.tsx
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/workflows/start-run.tsx
 msgid "People"
@@ -14544,17 +14212,6 @@ msgstr "Profil"
 msgid "Progress"
 msgstr "Fortschritt"
 
-#: src/projects/project-view.tsx
-#: src/routes/_shell.projects.$projectId.tsx
-msgid "Project"
-msgstr "Projekt"
-
-#: src/projects/project-view.tsx
-#: src/routes/_shell.projects.$projectId.tsx
-#: src/routes/_shell.projects.index.tsx
-msgid "Projects"
-msgstr "Projekte"
-
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
 msgid "Projects"
@@ -14598,10 +14255,6 @@ msgstr "Veröffentlichen"
 #: src/drafts/share-with-team.tsx
 msgid "Publish {name}"
 msgstr "{name} veröffentlichen"
-
-#: src/pages/frame-failure.tsx
-msgid "Publish again"
-msgstr "Erneut veröffentlichen"
 
 #: src/activity/audit-words.ts
 msgid "Published a version"
@@ -14726,7 +14379,6 @@ msgid "Reach others"
 msgstr "Andere erreichen"
 
 #: src/connections/add-connector.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Reached through your company network"
 msgstr "Über das Netzwerk Ihres Unternehmens erreicht"
 
@@ -14998,14 +14650,6 @@ msgctxt "setup"
 msgid "Recommended"
 msgstr "Empfohlen"
 
-#: src/projects/project-view.tsx
-msgid "Reconnect"
-msgstr "Neu verbinden"
-
-#: src/projects/project-view.tsx
-msgid "Reconnect it so the Apps and workflows that use it work again."
-msgstr "Verbinden Sie es neu, damit die Apps und Workflows, die es nutzen, wieder laufen."
-
 #: src/chat/composer.tsx
 msgid "Reconnecting to Grasp…"
 msgstr "Verbindung zu Grasp wird wiederhergestellt…"
@@ -15074,6 +14718,10 @@ msgstr "Wiederholt"
 msgid "Reference for support"
 msgstr "Referenz für den Support"
 
+#: src/chat/answer-steps.tsx
+msgid "Refused"
+msgstr "Abgelehnt"
+
 #: src/frame/ui-words.tsx
 msgid "Reject"
 msgstr "Ablehnen"
@@ -15132,11 +14780,6 @@ msgstr "Entfernen"
 
 #: src/frame/ui-words.tsx
 msgctxt "take a badge away"
-msgid "Remove"
-msgstr "Entfernen"
-
-#: src/projects/project-view.tsx
-msgctxt "take out of a project"
 msgid "Remove"
 msgstr "Entfernen"
 
@@ -15314,6 +14957,10 @@ msgstr "Aus dem Gehirn entfernt"
 #: src/error-words.ts
 msgid "Removed people can't be invited again. If they were erased and their address is now someone else's, an admin can release it in Settings › Members and roles."
 msgstr "Entfernte Personen können nicht erneut eingeladen werden. Wurden sie gelöscht und gehört ihre Adresse jetzt jemand anderem, kann ein Admin sie unter Einstellungen › Mitglieder und Rollen freigeben."
+
+#: src/activity/audit-words.ts
+msgid "Removed the HTTP connections, which Grasp no longer has, with a release"
+msgstr "Die HTTP-Verbindungen, die Grasp nicht mehr hat, mit einem Release entfernt"
 
 #: src/activity/audit-words.ts
 msgid "Removed the organization's logo"
@@ -15606,11 +15253,6 @@ msgstr "Revision {draftRevision} damit"
 msgid "Revoke"
 msgstr "Widerrufen"
 
-#: src/connections/http-connections.tsx
-msgctxt "revoke an HTTP connection"
-msgid "Revoke"
-msgstr "Widerrufen"
-
 #: src/workflows/files-and-apps.tsx
 msgid "Revoke {alias}"
 msgstr "{alias} widerrufen"
@@ -15623,14 +15265,6 @@ msgstr "{alias} widerrufen?"
 msgid "Revoke {holder}'s permission"
 msgstr "Berechtigung von {holder} widerrufen"
 
-#: src/connections/http-connections.tsx
-msgid "Revoke {name}, added {added}"
-msgstr "{name} widerrufen, hinzugefügt am {added}"
-
-#: src/connections/http-connections.tsx
-msgid "Revoke {name}, added {added}?"
-msgstr "{name} widerrufen, hinzugefügt am {added}?"
-
 #: src/apps/resource-bindings.tsx
 msgid "Revoke the binding of {alias}"
 msgstr "Bindung von {alias} widerrufen"
@@ -15638,10 +15272,6 @@ msgstr "Bindung von {alias} widerrufen"
 #: src/apps/resource-bindings.tsx
 msgid "Revoke the binding of {alias}?"
 msgstr "Bindung von {alias} widerrufen?"
-
-#: src/connections/http-connections.tsx
-msgid "Revoke the connection"
-msgstr "Verbindung widerrufen"
 
 #: src/settings/event-sources.tsx
 msgid "Revoke the secret"
@@ -15711,10 +15341,6 @@ msgstr "Ringe"
 msgctxt "business process"
 msgid "Risk-to-Compliance"
 msgstr "Risk-to-Compliance"
-
-#: src/projects/project-dialog.tsx
-msgid "Rocket"
-msgstr "Rakete"
 
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/invitations.tsx
@@ -16046,7 +15672,6 @@ msgstr "Sand"
 #: src/brain/skills-page.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/company-step.tsx
-#: src/projects/project-dialog.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/instruction-file.tsx
 #: src/settings/interview-links.tsx
@@ -16295,10 +15920,6 @@ msgstr "Modelle suchen"
 msgid "Search people"
 msgstr "Personen suchen"
 
-#: src/projects/project-people.tsx
-msgid "Search people and teams"
-msgstr "Personen und Teams suchen"
-
 #: src/people/people-teams-picker.tsx
 #: src/workflows/start-run.tsx
 msgid "Search people, teams and roles"
@@ -16361,8 +15982,16 @@ msgid "Searched the audit trail"
 msgstr "Im Audit-Trail gesucht"
 
 #: src/chat/thread.tsx
+msgid "Searched the brain"
+msgstr "Im Gehirn gesucht"
+
+#: src/chat/thread.tsx
 msgid "Searched the brain for {query}"
 msgstr "Im Gehirn nach {query} gesucht"
+
+#: src/chat/thread.tsx
+msgid "Searched the brain for your question"
+msgstr "Im Gehirn nach Ihrer Frage gesucht"
 
 #: src/chat/thread.tsx
 msgid "Searched the docs for {query}"
@@ -16378,8 +16007,16 @@ msgid "Searching the App's files for {text}"
 msgstr "Suche nach {text} in den Dateien der App"
 
 #: src/chat/thread.tsx
+msgid "Searching the brain"
+msgstr "Suche im Gehirn"
+
+#: src/chat/thread.tsx
 msgid "Searching the brain for {query}"
 msgstr "Suche nach {query} im Gehirn"
+
+#: src/chat/thread.tsx
+msgid "Searching the brain for your question"
+msgstr "Suche im Gehirn nach Ihrer Frage"
 
 #: src/chat/thread.tsx
 msgid "Searching the docs for {query}"
@@ -16388,10 +16025,6 @@ msgstr "Suche nach {query} in der Doku"
 #: src/error-words.ts
 msgid "Searching your chats isn't available right now. Your chats are all still here."
 msgstr "Die Suche in Ihren Chats ist gerade nicht verfügbar. Ihre Chats sind alle noch da."
-
-#: src/connections/http-connections.tsx
-msgid "Secret"
-msgstr "Geheimnis"
 
 #: src/settings/event-sources.tsx
 msgid "Secret revoked"
@@ -16579,10 +16212,6 @@ msgstr "Von der App mitgesendet"
 msgid "Sent by you"
 msgstr "Von Ihnen gesendet"
 
-#: src/connections/http-connections.tsx
-msgid "Sent in <0>{header}</0>, never shown"
-msgstr "Gesendet in <0>{header}</0>, nie angezeigt"
-
 #: src/brain/activity-page.tsx
 msgid "Sent to the {owner} on {day}"
 msgstr "Am {day} an {owner} gesendet"
@@ -16662,7 +16291,6 @@ msgstr "{name} wird eingerichtet…"
 #: src/connections/app/words.ts
 #: src/frame/app-sidebar.tsx
 #: src/frame/person-menu.tsx
-#: src/projects/project-view.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.settings.tsx
 #: src/routes/_shell.settings.workspace.tsx
@@ -16916,8 +16544,6 @@ msgstr "Weniger anzeigen"
 #: src/drafts/draft-history.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/place-picker.tsx
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
 msgid "Show more"
 msgstr "Mehr anzeigen"
 
@@ -16948,10 +16574,6 @@ msgstr "Seitenleiste ein- oder ausblenden"
 #: src/frame/ui-words.tsx
 msgid "Show password"
 msgstr "Passwort anzeigen"
-
-#: src/projects/file-item-dialog.tsx
-msgid "Show the apps and workflows"
-msgstr "Die Apps und Workflows anzeigen"
 
 #: src/frame/ui-words.tsx
 msgid "Show the choices"
@@ -17065,6 +16687,10 @@ msgstr "Mit {label} anmelden"
 #: src/routes/sign-in.tsx
 msgid "Sign in with a code"
 msgstr "Mit einem Code anmelden"
+
+#: src/connections/connect-dialog.tsx
+msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Melden Sie sich mit dem {app}-Konto an, das Grasp nutzen soll. Es wird einmal verbunden, für alle: Ihre Organisation nutzt es über die Berechtigungen, die Sie erteilen."
 
 #: src/sign-in-errors.ts
 msgid "Sign in with your company's account."
@@ -17320,10 +16946,6 @@ msgid "Someone else changed this at the same time. Reload the page, then try aga
 msgstr "Jemand anderes hat das gleichzeitig geändert. Laden Sie die Seite neu und versuchen Sie es dann erneut."
 
 #: src/error-words.ts
-msgid "Someone else changed this connection's tools at the same time. Reload the page, then make your change again."
-msgstr "Jemand anderes hat gleichzeitig die Tools dieser Verbindung geändert. Laden Sie die Seite neu und nehmen Sie Ihre Änderung dann erneut vor."
-
-#: src/error-words.ts
 msgid "Someone else changed who can use this connection. Reload the page, then make your change."
 msgstr "Jemand anderes hat geändert, wer diese Verbindung nutzen kann. Laden Sie die Seite neu und nehmen Sie dann Ihre Änderung vor."
 
@@ -17505,10 +17127,6 @@ msgstr "Quellen widersprechen sich"
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
 msgstr "Quellen, die Sie lesen dürfen"
-
-#: src/projects/project-dialog.tsx
-msgid "Sparkles"
-msgstr "Funken"
 
 #: src/frame/ui-words.tsx
 msgctxt "the other voice's turn"
@@ -18000,21 +17618,9 @@ msgstr "Tablet"
 msgid "Take {app} off"
 msgstr "{app} wegnehmen"
 
-#: src/projects/project-people.tsx
-msgid "Take {gone} out of {projectName}?"
-msgstr "{gone} aus {projectName} entfernen?"
-
 #: src/apps/app-integrations.tsx
 msgid "Take {integrationName} off {appName}"
 msgstr "{integrationName} von {appName} entfernen"
-
-#: src/projects/project-view.tsx
-msgid "Take {itemName} out of {projectName}?"
-msgstr "{itemName} aus {projectName} nehmen?"
-
-#: src/projects/project-view.tsx
-msgid "Take {itemName} out of the project"
-msgstr "{itemName} aus dem Projekt nehmen"
 
 #: src/agents/agent-share.tsx
 msgid "Take {name} on for the company"
@@ -18044,12 +17650,6 @@ msgstr "Aus {name} entfernen"
 msgid "Take on"
 msgstr "Übernehmen"
 
-#: src/projects/project-chats.tsx
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
-msgid "Take out"
-msgstr "Herausnehmen"
-
 #: src/workflows/definition-editor.tsx
 msgid "Take theirs"
 msgstr "Die andere übernehmen"
@@ -18062,14 +17662,13 @@ msgstr "Weggenommen"
 msgid "Takes out"
 msgstr "Entfernt"
 
+#: src/chat/thread.tsx
+msgid "Taking a step"
+msgstr "Macht einen Schritt"
+
 #: src/connections/connect-dialog.tsx
 msgid "Taking long? Try again"
 msgstr "Dauert es lange? Erneut versuchen"
-
-#: src/projects/project-people.tsx
-#: src/projects/project-view.tsx
-msgid "Taking out"
-msgstr "Wird entfernt"
 
 #: src/routes/_shell.connect-microsoft.tsx
 msgid "Taking you to the Microsoft sign-in…"
@@ -18091,10 +17690,6 @@ msgstr "Besprochen in {source}"
 #: src/interview/composer.tsx
 msgid "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
 msgstr "Sprechen funktioniert gerade nicht, deshalb tippen wir jetzt. Drück auf Sprechen, um es noch einmal zu versuchen."
-
-#: src/projects/project-dialog.tsx
-msgid "Target"
-msgstr "Ziel"
 
 #: src/brain/brain.ts
 msgid "Target design agreed"
@@ -18223,6 +17818,10 @@ msgstr "Konditionen"
 msgid "Test"
 msgstr "Testen"
 
+#: src/apps/app-workspace.tsx
+msgid "Test data"
+msgstr "Testdaten"
+
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Testdaten geleert"
@@ -18301,6 +17900,10 @@ msgstr "Danke für das Dokument. Ich lese es durch, bevor ich mit jemandem sprec
 msgid "Thanks for the documents. I’ll review them before talking to anyone."
 msgstr "Danke für die Dokumente. Ich lese sie durch, bevor ich mit jemandem spreche."
 
+#: src/onboarding/team-step.tsx
+msgid "Thanks in advance for thinking along!"
+msgstr "Schon jetzt danke fürs Mitdenken!"
+
 #: src/onboarding/sources-step.tsx
 msgid "Thanks. I’ll only read what you’ve shared with me there."
 msgstr "Danke. Ich lese dort nur, was du mit mir geteilt hast."
@@ -18344,10 +17947,6 @@ msgstr "Das hat nicht geklappt. Oben siehst du, was passiert ist."
 #: src/frame/ui-words.tsx
 msgid "That file is empty."
 msgstr "Diese Datei ist leer."
-
-#: src/projects/file-item-dialog.tsx
-msgid "That is {who}."
-msgstr "Das sind {who}."
 
 #: src/error-words.ts
 msgid "That is as long as the interview can run today. Come back tomorrow to go on."
@@ -18404,6 +18003,10 @@ msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu 2.000 in bis zu 1
 #: src/onboarding/leads-step.tsx
 msgid "That’s more people than I can take: up to 2,000."
 msgstr "Das sind mehr Personen, als ich aufnehmen kann: bis zu 2.000."
+
+#: src/onboarding/team-step.tsx
+msgid "That’s why this week you’ll get a personal link for a conversation with Stephen, Grasp’s AI interviewer. Stephen asks you a few focused questions about your daily work and the things you’d most like to make easier or faster. The conversation takes about 20 minutes, and you can talk or type. Please try to finish the interview within a week of getting the link."
+msgstr "Deshalb bekommst du diese Woche einen persönlichen Link für ein Gespräch mit Stephen, dem KI-Interviewer von Grasp. Stephen stellt dir ein paar gezielte Fragen zu deiner täglichen Arbeit und zu den Dingen, die du am liebsten einfacher oder schneller erledigen würdest. Das Gespräch dauert etwa 20 Minuten, und du kannst sprechen oder tippen. Versuche bitte, das Interview innerhalb einer Woche nach Erhalt des Links abzuschließen."
 
 #: src/frame/ui-words.tsx
 msgid "The {many} did not load"
@@ -18791,10 +18394,6 @@ msgstr "Der Inhalt dieser Zustellung wird nicht mehr aufbewahrt."
 msgid "The conversation with Stephen was cut off. What you said is kept, and it goes on by itself in a moment."
 msgstr "Das Gespräch mit Stephen wurde unterbrochen. Was du gesagt hast, ist gespeichert, und es geht gleich von selbst weiter."
 
-#: src/connections/http-connections.tsx
-msgid "The credential needs a header name (letters, digits and dashes) and a secret of at least {shortest} plain ASCII characters, on one line."
-msgstr "Die Zugangsdaten brauchen einen Header-Namen (Buchstaben, Ziffern und Bindestriche) und ein Geheimnis aus mindestens {shortest} einfachen ASCII-Zeichen, in einer Zeile."
-
 #: src/settings/event-sources.tsx
 msgid "The current secret stops working at once: the sender must sign with the new one, which you see only once."
 msgstr "Das aktuelle Geheimnis funktioniert sofort nicht mehr: Der Absender muss mit dem neuen signieren, das Sie nur einmal sehen."
@@ -19046,14 +18645,6 @@ msgstr "Das Modell, das die fragende Person wählt"
 msgid "The organization's own admins connect its AI provider here."
 msgstr "Die eigenen Admins der Organisation verbinden hier ihren KI-Anbieter."
 
-#: src/connections/http-connections.tsx
-msgid "The origin is https:// and a public host name, with nothing after it: https://api.example.com."
-msgstr "Der Origin ist https:// und ein öffentlicher Hostname, ohne etwas danach: https://api.example.com."
-
-#: src/projects/project-view.tsx
-msgid "the owner"
-msgstr "der Eigentümer"
-
 #: src/chat/chat-body.tsx
 msgid "The packages are approved. Carry on."
 msgstr "Die Pakete sind freigegeben. Mach weiter."
@@ -19166,6 +18757,10 @@ msgstr "Das Geheimnis ist widerrufen: Nichts von dieser Quelle startet einen Wor
 #: src/settings/event-sources.tsx
 msgid "The sender must sign with the new secret, which you see only once."
 msgstr "Der Absender muss mit dem neuen Geheimnis signieren, das Sie nur einmal sehen."
+
+#: src/error-words.ts
+msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
+msgstr "Der Dienst hat geändert, wie er mit Grasp kommuniziert, deshalb wurde nichts ausgeführt. Versuchen Sie es noch einmal."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
@@ -19307,10 +18902,6 @@ msgstr "Der Workflow-Lauf, der dies gefragt hat, ist beendet, daher ist diese En
 msgid "The workflow stopped with an error of its own."
 msgstr "Der Workflow wurde mit einem eigenen Fehler gestoppt."
 
-#: src/settings/event-sources.tsx
-msgid "The workflows couldn't be loaded. Reload the page to try again."
-msgstr "Die Workflows konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen."
-
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Ihre Daten werden noch gelöscht. Versuchen Sie es in einer Minute erneut."
@@ -19347,10 +18938,6 @@ msgstr "Design"
 #: src/workflows/workflow-diagram.tsx
 msgid "Then {task}"
 msgstr "Dann {task}"
-
-#: src/onboarding/plan-story.tsx
-msgid "Then everyone else gets their own link, and can do the chat whenever it suits them."
-msgstr "Danach bekommen alle anderen ihren eigenen Link und führen das Gespräch, wann es ihnen passt."
 
 #: src/onboarding/plan-story.tsx
 msgid "Then I pull it all together, and we walk through the report: where work gets stuck, and what makes the most sense to tackle first."
@@ -19423,6 +19010,10 @@ msgstr "Sie werden überall abgemeldet und können sich nicht wieder anmelden."
 msgid "They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again."
 msgstr "Die Person wird überall abgemeldet, ihre persönlichen Verbindungen werden getrennt, und sie kann sich nicht mehr anmelden."
 
+#: src/onboarding/plan-story.tsx
+msgid "They can do the chat whenever it suits them."
+msgstr "Sie können das Gespräch führen, wann es ihnen passt."
+
 #: src/agents/agents-off.tsx
 msgid "They don't answer in chats or Teams for now. You can still set them up and change them here."
 msgstr "In Chats und in Teams antworten sie vorerst nicht. Einrichten und ändern kannst du sie hier trotzdem."
@@ -19430,10 +19021,6 @@ msgstr "In Chats und in Teams antworten sie vorerst nicht. Einrichten und änder
 #: src/drafts/draft-history.tsx
 msgid "They go, for everyone who builds it. Its history in Settings keeps them, so you can bring them back."
 msgstr "Sie verschwinden, für alle, die daran bauen. Der Verlauf in den Einstellungen behält sie, sodass Sie sie zurückholen können."
-
-#: src/projects/project-people.tsx
-msgid "They lose access to what is shared with everyone in the project, unless it is also shared with them another way. Their open pages of it stop within seconds."
-msgstr "Sie verlieren den Zugriff auf das, was mit allen im Projekt geteilt ist, sofern es nicht auch anders mit ihnen geteilt ist. Ihre offenen Seiten davon schließen sich innerhalb von Sekunden."
 
 #: src/apps/app-workspace.tsx
 msgid "They see it once you share it with them."
@@ -19641,6 +19228,10 @@ msgid "This App can't take this file."
 msgstr "Diese App kann diese Datei nicht annehmen."
 
 #: src/error-words.ts
+msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+msgstr "Diese App kann nicht ins Brain schreiben: Sie kann Daten enthalten, die nicht alle im Unternehmen sehen dürfen oder die von Personen außerhalb des Unternehmens stammen, und alle im Unternehmen lesen das Brain. Um ins Brain zu schreiben, verwenden Sie eine App, die beides nicht enthält."
+
+#: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."
 msgstr "Diese App hat sich geändert, seit Sie sie geöffnet haben. Laden Sie die Seite neu."
 
@@ -19700,6 +19291,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Diese App darf keine Links zu dieser Website öffnen."
 
 #: src/error-words.ts
+msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+msgstr "Diese App behält, was ihr Personen außerhalb des Unternehmens über eine E-Mail-Adresse oder einen Webhook schicken, daher kann sie nicht mit einem Gast geteilt werden. Mit Personen im Unternehmen kann sie weiterhin geteilt werden."
+
+#: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Diese App brauchte zu viel Rechenleistung und wurde gestoppt. Sagen Sie es der Person, die sie gebaut hat."
 
@@ -19708,16 +19303,16 @@ msgid "This App no longer exists, or it isn't shared with you."
 msgstr "Diese App gibt es nicht mehr, oder sie ist nicht mit Ihnen geteilt."
 
 #: src/error-words.ts
-msgid "This App or workflow no longer exists, or you can't open it."
-msgstr "Diese App oder dieser Workflow existiert nicht mehr, oder Sie können sie nicht öffnen."
-
-#: src/error-words.ts
 msgid "This App ran into a problem. Tell the person who built it."
 msgstr "Diese App hatte ein Problem. Sagen Sie es der Person, die sie gebaut hat."
 
 #: src/error-words.ts
 msgid "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
 msgstr "Diese App hatte ein Problem. Versuchen Sie es erneut, und wenn es wieder passiert, sagen Sie es der Person, die sie gebaut hat."
+
+#: src/error-words.ts
+msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
+msgstr "Diese App liest Unternehmensdaten aus einer Verbindung oder dem Brain, daher kann sie nicht mit einem Gast geteilt werden."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
@@ -19812,6 +19407,10 @@ msgid "This chat has become too long. Start a new chat to continue."
 msgstr "Dieser Chat ist zu lang geworden. Starten Sie einen neuen Chat, um weiterzumachen."
 
 #: src/chat/approval-parts.tsx
+msgid "This chat has read private information or something other people wrote. Check every value before you approve it."
+msgstr "Dieser Chat hat private Informationen gelesen oder etwas, das andere geschrieben haben. Prüfen Sie jeden Wert, bevor Sie es freigeben."
+
+#: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Dieser Chat hat private Informationen gelesen, und dies könnte sie mit anderen teilen."
 
@@ -19836,12 +19435,16 @@ msgid "This connection attempt can't be finished. Try connecting again."
 msgstr "Dieser Verbindungsversuch kann nicht abgeschlossen werden. Versuchen Sie erneut, die Verbindung herzustellen."
 
 #: src/error-words.ts
-msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
-msgstr "Diese Verbindung ist eine Weile pausiert, deshalb wurde nichts gesendet. Versuchen Sie es später erneut, oder verbinden Sie sie erneut, wenn das weiterhin passiert."
+msgid "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again."
+msgstr "Diese Verbindung hat sich geändert, während Sie Ihre Änderung vorgenommen haben, daher wurde nichts gespeichert. Laden Sie die Seite neu, um den aktuellen Stand zu sehen, und versuchen Sie es dann erneut."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection has no events that can start a workflow. Choose another connection."
+msgstr "Diese Verbindung hat keine Ereignisse, die einen Workflow starten können. Wählen Sie eine andere Verbindung."
 
 #: src/error-words.ts
-msgid "This connection isn't allowed to do this, so nothing changed. An admin decides what it may do."
-msgstr "Diese Verbindung darf das nicht tun, deshalb wurde nichts geändert. Ein Admin legt fest, was sie tun darf."
+msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
+msgstr "Diese Verbindung ist eine Weile pausiert, deshalb wurde nichts gesendet. Versuchen Sie es später erneut, oder verbinden Sie sie erneut, wenn das weiterhin passiert."
 
 #: src/onboarding/place-picker.tsx
 msgid "This connection needs to be connected again."
@@ -19858,6 +19461,10 @@ msgstr "Diese Verbindung gibt es nicht mehr, oder sie kann hier nicht genutzt we
 #: src/error-words.ts
 msgid "This connection no longer exists. Reload the page."
 msgstr "Diese Verbindung gibt es nicht mehr. Laden Sie die Seite neu."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one."
+msgstr "Diese Verbindung meldet dieses Ereignis nicht mehr so wie beim Hinzufügen des Auslösers, daher reagiert der Auslöser nicht mehr darauf. Wenn die Verbindung das Ereignis noch anbietet, fügen Sie den Auslöser neu hinzu. Löschen Sie danach diesen."
 
 #: src/error-words.ts
 msgid "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again."
@@ -19965,6 +19572,10 @@ msgstr "Diese frühere Version ist nicht mehr verfügbar."
 msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
 msgstr "Diese E-Mail-Adresse gehört bereits zu einem Konto, das sich auf andere Weise anmeldet. Melden Sie sich auf diese Weise an oder fragen Sie einen Admin."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This event happens in one place, such as a shared drive or a pipeline. Enter its ID."
+msgstr "Dieses Ereignis findet an einem bestimmten Ort statt, etwa in einem geteilten Laufwerk oder einer Pipeline. Geben Sie dessen ID ein."
+
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "Dieser Export kann hier nicht wiederhergestellt werden. Eine Wiederherstellung braucht ein leeres Brain, einen Export dieses Unternehmens und keine andere laufende Wiederherstellung."
@@ -20068,6 +19679,10 @@ msgstr "Das wartet nicht mehr auf Sie: Es wurde bereits beantwortet oder ist abg
 #: src/error-words.ts
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Das wartet nicht mehr auf Sie: Es wurde bereits bestätigt oder abgelehnt."
+
+#: src/apps/app-workspace.tsx
+msgid "This is the App's real data. What you change here is real."
+msgstr "Das sind die echten Daten der App. Was Sie hier ändern, ändert sich wirklich."
 
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
@@ -20260,20 +19875,12 @@ msgid "This person is no longer on the list."
 msgstr "Diese Person steht nicht mehr auf der Liste."
 
 #: src/error-words.ts
-msgid "This person or team can't be added to the project."
-msgstr "Diese Person oder dieses Team kann dem Projekt nicht hinzugefügt werden."
-
-#: src/error-words.ts
 msgid "This plan is no longer here, or it was already built."
 msgstr "Dieser Plan ist nicht mehr da, oder er wurde bereits gebaut."
 
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "Dieser Plan braucht eine Verbindung, die noch nicht eingerichtet ist. Verbinden Sie sie und wählen Sie dann Bauen."
-
-#: src/error-words.ts
-msgid "This project no longer exists, or it isn't shared with you."
-msgstr "Dieses Projekt existiert nicht mehr oder wird nicht mit Ihnen geteilt."
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."
@@ -20415,6 +20022,15 @@ msgstr "Dieser Server wurde bereits hinzugefügt."
 #: src/error-words.ts
 msgid "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support."
 msgstr "Dieser Dienst kann noch nicht verbunden werden: Grasp muss ihn erst einrichten. Wenden Sie sich an den Grasp-Support."
+
+#: src/error-words.ts
+#: src/inbox/items.ts
+msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
+msgstr "Dieser Dienst ist für Grasp noch nicht aktiviert, deshalb konnte nichts gelesen werden. Erneutes Verbinden ändert daran nichts. Wenden Sie sich an den Grasp-Support."
+
+#: src/error-words.ts
+msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+msgstr "Dieser Dienst arbeitet auf eine Weise, die Grasp noch nicht unterstützt, deshalb wurde nichts ausgeführt. Erneutes Verbinden hilft nicht: Wenden Sie sich an den Grasp-Support."
 
 #: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."
@@ -20595,20 +20211,12 @@ msgid "This was removed from the Brain, so it can't be added again."
 msgstr "Das wurde aus dem Brain entfernt, deshalb kann es nicht erneut hinzugefügt werden."
 
 #: src/error-words.ts
-msgid "This web address can't be used. Use a public address that starts with https://."
-msgstr "Diese Webadresse kann nicht verwendet werden. Verwenden Sie eine öffentliche Adresse, die mit https:// beginnt."
-
-#: src/error-words.ts
 msgid "This webhook no longer exists."
 msgstr "Diesen Webhook gibt es nicht mehr."
 
 #: src/brain/activity-page.tsx
 msgid "This week"
 msgstr "Diese Woche"
-
-#: src/onboarding/team-step.tsx
-msgid "This week you’ll get a short personal link to talk with Stephen, Grasp’s AI interviewer. It takes 20 minutes at most, by voice or by typing."
-msgstr "Diese Woche erhalten Sie einen kurzen persönlichen Link, um mit Stephen zu sprechen, dem KI-Interviewer von Grasp. Es dauert höchstens 20 Minuten, per Sprache oder per Tippen."
 
 #: src/error-words.ts
 msgid "This work is no longer in the Brain."
@@ -20642,9 +20250,17 @@ msgstr "Dieser Workflow hat Fehler. Bitten Sie Grasp im Chat, sie zu beheben, un
 msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Dieser Workflow muss nach einem Grasp-Update erneut veröffentlicht werden. Das kann jemand tun, der ihn baut."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
+msgstr "Dieser Workflow wurde noch nicht veröffentlicht, daher kann ihn nichts starten. Veröffentlichen Sie ihn und fügen Sie dann den Auslöser hinzu."
+
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Dieser Workflow ist pausiert und startet daher keine neuen Läufe. Jemand, der ihn baut, kann ihn fortsetzen."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
+msgstr "Dieser Workflow wurde gelöscht oder wird nicht mehr mit Ihnen geteilt, daher können Sie ihm keinen Auslöser hinzufügen. Schließen Sie dieses Fenster und kehren Sie zu Ihren Workflows zurück."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -20655,6 +20271,11 @@ msgstr "Nachgedacht"
 msgctxt "the model thought first"
 msgid "Thought"
 msgstr "Nachgedacht"
+
+#. The one small line over an answer, which opens to what Grasp thought and did: how long it worked on the question, written short (4s, 2m).
+#: src/chat/thread.tsx
+msgid "Thought for {time}"
+msgstr "{time} nachgedacht"
 
 #: src/agents/agent-look.tsx
 #: src/agents/new-agent.tsx
@@ -20758,6 +20379,10 @@ msgctxt "an email's recipients"
 msgid "To"
 msgstr "An"
 
+#: src/onboarding/team-step.tsx
+msgid "To do that well, we don’t want to guess from the sidelines what could be better. You know best how the work really goes, and where it chafes."
+msgstr "Damit das gut gelingt, wollen wir nicht von außen raten, was besser laufen könnte. Ihr wisst selbst am besten, wie die Arbeit in der Praxis läuft und wo es hakt."
+
 #: src/settings/interview-links.tsx
 msgid "To send"
 msgstr "Zu senden"
@@ -20810,10 +20435,6 @@ msgstr "Das E-Mail-Limit für heute ist erreicht. Der Rest geht in den kommenden
 #: src/agents/agent-templates.ts
 msgid "Today's meetings in the calendar."
 msgstr "Die heutigen Meetings im Kalender."
-
-#: src/connections/http-connections.tsx
-msgid "Token"
-msgstr "Token"
 
 #: src/brain/work-knowledge.tsx
 msgid "Told by the team that does it"
@@ -20879,6 +20500,10 @@ msgstr "Dauerte {took}"
 #: src/activity/audit-words.ts
 msgid "Took a reply to a run's email"
 msgstr "Eine Antwort auf die E-Mail eines Laufs angenommen"
+
+#: src/chat/thread.tsx
+msgid "Took a step"
+msgstr "Einen Schritt gemacht"
 
 #: src/activity/audit-words.ts
 msgid "Took away an answer to the Brain's question"
@@ -20993,6 +20618,7 @@ msgstr "Versuchen"
 #: src/onboarding/document-shelf.tsx
 #: src/routes/interview.tsx
 #: src/settings/sign-in-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Erneut versuchen"
 
@@ -21342,13 +20968,21 @@ msgstr "Nutze das Arbeitskonto, an das dein Link geschickt wurde."
 msgid "Use your own API key"
 msgstr "Eigenen API-Schlüssel nutzen"
 
-#: src/chat/thread.tsx
-msgid "Used {tool}"
-msgstr "{tool} verwendet"
-
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"
 msgstr "Ein verbundenes Tool verwendet"
+
+#: src/chat/thread.tsx
+msgid "Used a connection"
+msgstr "Eine Verbindung genutzt"
+
+#: src/chat/thread.tsx
+msgid "Used a workflow"
+msgstr "Einen Workflow genutzt"
+
+#: src/chat/thread.tsx
+msgid "Used an App"
+msgstr "Eine App genutzt"
 
 #: src/connections/app/words.ts
 msgid "Used by"
@@ -21387,10 +21021,6 @@ msgstr "Nutzt"
 #: src/settings/roles.ts
 msgid "Uses the Apps and workflows shared with them, and chats with Grasp."
 msgstr "Nutzt die mit ihnen geteilten Apps und Workflows und chattet mit Grasp."
-
-#: src/chat/thread.tsx
-msgid "Using {tool}"
-msgstr "{tool} wird verwendet"
 
 #. A time zone
 #: src/settings/time-zone-field.tsx
@@ -21534,10 +21164,6 @@ msgstr "Ansicht"
 msgctxt "kind of tool"
 msgid "View"
 msgstr "Ansehen"
-
-#: src/projects/project-view.tsx
-msgid "View all"
-msgstr "Alle anzeigen"
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "View and change"
@@ -21711,6 +21337,10 @@ msgstr "Wartet auf eine Antwort"
 msgid "Waiting for more voices"
 msgstr "Wartet auf mehr Stimmen"
 
+#: src/chat/answer-steps.tsx
+msgid "Waiting for you"
+msgstr "Wartet auf Sie"
+
 #: src/workflows/files-and-apps.tsx
 msgid "Waiting for your approval"
 msgstr "Wartet auf Ihre Freigabe"
@@ -21857,13 +21487,13 @@ msgstr "Wir schicken die Einladung sofort erneut."
 msgid "We start {day}."
 msgstr "Wir beginnen am {day}."
 
-#: src/onboarding/team-step.tsx
-msgid "We want to spend less time on repetitive work, so there’s more time for our clients. This is about how work flows, not about jobs."
-msgstr "Wir wollen weniger Zeit mit wiederkehrender Arbeit verbringen, damit mehr Zeit für unsere Kunden bleibt. Es geht darum, wie die Arbeit läuft, nicht um Stellen."
-
 #: src/onboarding/plan-story.tsx
 msgid "We wrap up on {close}, once I’ve heard from almost everyone."
 msgstr "Am {close} schließen wir ab, sobald ich fast alle gehört habe."
+
+#: src/onboarding/plan-story.tsx
+msgid "We wrap up on {close}, once I’ve heard from each of them."
+msgstr "Am {close} schließen wir ab, wenn ich mit allen gesprochen habe."
 
 #: src/agents/setup/instructions-step.tsx
 msgid "We wrote these for you. Change what you like."
@@ -22108,11 +21738,6 @@ msgstr "Woran sie gebunden ist, hat sich seit der Genehmigung der Bindung geänd
 msgid "What it is for"
 msgstr "Wofür er da ist"
 
-#: src/projects/project-dialog.tsx
-msgctxt "a project"
-msgid "What it is for"
-msgstr "Wofür es da ist"
-
 #: src/apps/app-settings.tsx
 msgctxt "what an app is for, in a sentence"
 msgid "What it is for"
@@ -22149,6 +21774,10 @@ msgstr "Womit er startet"
 #: src/brain/opportunities-page.tsx
 msgid "What it takes now"
 msgstr "Was es jetzt kostet"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What it's called in Grasp, never part of its address."
+msgstr "So heißt er in Grasp; der Name ist nie Teil seiner Adresse."
 
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
@@ -22413,10 +22042,6 @@ msgstr "Was du freigegeben hast, ist gespeichert. Die 7 Tage, um etwas hinzuzuf�
 msgid "What you asked to share"
 msgstr "Was du teilen wolltest"
 
-#: src/connections/connected-dialog.tsx
-msgid "What you chose"
-msgstr "Was Sie gewählt haben"
-
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Was Sie jedes Mal bekommen"
@@ -22470,10 +22095,6 @@ msgstr "Wenn ein Agent für Sie über ein Konto liest, das Sie selbst verbunden 
 #: src/workflows/trigger-description.ts
 msgid "When an email arrives at its own address"
 msgstr "Wenn eine E-Mail an seiner eigenen Adresse eingeht"
-
-#: src/workflows/trigger-description.ts
-msgid "When an email arrives for {localPart}"
-msgstr "Wenn eine E-Mail für {localPart} eingeht"
 
 #: src/agents/agent-templates.ts
 msgid "When asked"
@@ -22638,10 +22259,6 @@ msgstr "Wer für die App verantwortlich ist: wer zu ihr gefragt wird und entsche
 msgid "Who approves a new tool"
 msgstr "Wer gibt ein neues Tool frei"
 
-#: src/connections/connection-audience.tsx
-msgid "Who Apps that use {label}, with its credential, may be shared with is decided inside Grasp: choose a team if not everyone should have it. An App's owner and admins can still open Apps that use it, whatever you choose."
-msgstr "Mit wem Apps geteilt werden dürfen, die {label} mit den hinterlegten Zugangsdaten nutzen, wird in Grasp entschieden: Wählen Sie ein Team, wenn nicht alle es haben sollen. Der Eigentümer einer App und Admins können Apps, die es nutzen, unabhängig von Ihrer Wahl weiterhin öffnen."
-
 #: src/brain/brain.ts
 msgid "Who can answer"
 msgstr "Wer antworten kann"
@@ -22736,7 +22353,6 @@ msgid "Who sees which rows"
 msgstr "Wer welche Zeilen sieht"
 
 #: src/drafts/sharing.tsx
-#: src/projects/project-people.tsx
 msgid "Who to share with couldn't be read. Try again in a moment."
 msgstr "Mit wem Sie teilen können, konnte nicht gelesen werden. Versuchen Sie es gleich noch einmal."
 
@@ -22789,6 +22405,10 @@ msgstr "Mit {person}"
 msgctxt "a change's source: deleted with a record it pointed at"
 msgid "with a record it referred to"
 msgstr "mit einem Datensatz, auf den er verwies"
+
+#: src/onboarding/team-step.tsx
+msgid "With everything you share, we’ll make a clear overview of where AI can really help us, so we can then make the best improvements together."
+msgstr "Aus allem, was ihr teilt, machen wir einen klaren Überblick, wo KI uns wirklich helfen kann, damit wir danach gemeinsam die besten Verbesserungen umsetzen können."
 
 #. Folder of the conversations with the board: the vision conversation and its check-ins
 #: src/brain/brain.ts
@@ -22925,8 +22545,6 @@ msgstr "workflow.json"
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
 #: src/inbox/report-view.tsx
-#: src/projects/file-item-dialog.tsx
-#: src/projects/project-view.tsx
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.index.tsx
@@ -23023,10 +22641,6 @@ msgstr "Workspace"
 msgctxt "settings group"
 msgid "Workspace"
 msgstr "Arbeitsbereich"
-
-#: src/projects/project-dialog.tsx
-msgid "Wrench"
-msgstr "Schraubenschlüssel"
 
 #: src/connections/app/words.ts
 #: src/connections/permissions/action-list.tsx
@@ -23208,6 +22822,10 @@ msgstr "Du kannst bis 7 Tage nach dem Gespräch alles ändern oder löschen."
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Orte können Sie nur bei einer Verbindung wählen, die mit dem Unternehmen geteilt ist."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
+msgstr "Sie können diesen Workflow nicht mehr bauen, daher können Sie ihm keinen Auslöser hinzufügen. Bitten Sie seinen Eigentümer, ihn als Builder mit Ihnen zu teilen, oder fragen Sie einen Admin, wenn Sie gar keine Workflows mehr bauen können."
+
 #: src/brain/memories-page.tsx
 msgid "You can no longer read this memory."
 msgstr "Sie können diese Erinnerung nicht mehr lesen."
@@ -23260,6 +22878,10 @@ msgstr "Sie können diese Version nicht lesen."
 msgid "You can't remove yourself or end your own sessions here. Ask another admin, or sign out."
 msgstr "Sie können sich hier nicht selbst entfernen oder Ihre eigenen Sitzungen beenden. Fragen Sie einen anderen Admin, oder melden Sie sich ab."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection."
+msgstr "Sie können diese Verbindung nicht mehr verwenden: Sie wurde getrennt oder gehört jemand anderem. Wählen Sie eine andere Verbindung."
+
 #: src/frame/ui-words.tsx
 msgid "You cannot open this"
 msgstr "Das können Sie nicht öffnen"
@@ -23296,9 +22918,9 @@ msgstr "Sie haben keine Berechtigung, das zu tun."
 msgid "You have access to other parts of this service, not this one, so nothing was read."
 msgstr "Sie haben Zugriff auf andere Teile dieses Dienstes, nicht auf diesen, deshalb wurde nichts gelesen."
 
-#: src/projects/project-chats.tsx
-msgid "You have no chats to add."
-msgstr "Sie haben keine Chats, die Sie hinzufügen können."
+#: src/workflows/workflow-triggers.tsx
+msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
+msgstr "Sie haben noch kein verbundenes Konto, das einen Workflow starten kann. Verbinden Sie eines unter Konnektoren und kommen Sie dann hierher zurück."
 
 #: src/workflows/item-test.tsx
 msgid "You have no recent runs whose input is still kept, so there was nothing to test on."
@@ -23507,11 +23129,6 @@ msgstr "Ihre Änderungen wurden nur teilweise veröffentlicht. Veröffentlichen 
 #: src/inbox/items.ts
 msgid "Your chat's agent asked to start this workflow for you. Nothing runs until you confirm it, with exactly the input shown."
 msgstr "Der Agent Ihres Chats möchte diesen Workflow für Sie starten. Nichts läuft, bis Sie es bestätigen, mit genau der gezeigten Eingabe."
-
-#: src/projects/project-chats.tsx
-#: src/projects/project-view.tsx
-msgid "Your chats"
-msgstr "Ihre Chats"
 
 #: src/interview/guide.tsx
 msgid "your company"
@@ -23777,6 +23394,14 @@ msgstr "Deine Auslöser empfangen keine neuen E-Mails von {name} mehr"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Ihre Version der App"
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see."
+msgstr "Ihre Version läuft mit Testdaten, die nur die Personen sehen, die die App bauen."
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
+msgstr "Ihre Version läuft mit Testdaten, die nur die Personen sehen, die die App bauen. Was Ihr Team sieht, unter Mehr, läuft mit den echten Daten der App."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

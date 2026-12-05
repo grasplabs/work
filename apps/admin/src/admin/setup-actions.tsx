@@ -559,7 +559,7 @@ const downloadTeamsPackage = async (clientId: string): Promise<boolean> => {
 
 /**
  * Downloading its Teams app package, the one file its IT uploads to Teams
- * (src/clients/teams-package.ts).
+ * (apps/deployer/src/clients/teams-package.ts).
  */
 export const TeamsPackageDownload = ({ clientId }: { clientId: string }) => {
   const [busy, setBusy] = useState(false);
@@ -598,7 +598,7 @@ export const TeamsPackageDownload = ({ clientId }: { clientId: string }) => {
 
 /**
  * Setting one of its sealed secrets, or replacing it: sent once to the
- * admin, which seals it (src/clients/settings.ts) and never sends it
+ * admin, which seals it (apps/deployer/src/clients/settings.ts) and never sends it
  * back, so the field always starts empty and is emptied again once it's
  * sent.
  */
@@ -658,7 +658,7 @@ export const SealedSecretChange = ({
 /**
  * Rotating its secrets: everyone signs in again once the next deploy
  * makes them live, so asked first. Refused while the last rotation isn't
- * live yet, or went live within its window (src/deploy/rotation.ts).
+ * live yet, or went live within its window (apps/deployer/src/deploy/rotation.ts).
  */
 export const RotateSecrets = ({
   clientId,

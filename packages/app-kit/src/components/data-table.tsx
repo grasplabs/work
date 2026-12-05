@@ -81,8 +81,17 @@ export type { DataTableText } from "../internal/data-table-text.ts";
 // - A bulk action on rows no longer shown, or on the wrong ones: rows are
 //   selected by their `_id` (a data table with bulk actions needs one), and the
 //   selection is of the rows loaded now; a row gone from the list drops out.
-// - An inline edit saved twice, or lost: one save at a time per cell; a
-//   failure keeps the editor open with what was typed, and says why.
+// - An inline edit saved twice, lost, or overtaken: Enter and the blur
+//   after it are one edit; the App's client sends edits with an
+//   optimistic update in the order made, so the last is the one kept;
+//   only the latest edit's outcome is the cell's.
+// - A failure that takes the person back, or saves again on its own: it
+//   is said under the cell (announced, and the cell described by it),
+//   which takes no focus and opens nothing; what was typed waits for the
+//   person to open the cell again.
+// - An edit that looks like it is still loading: one the row shows at
+//   once (an optimistic update) leaves the cell as it is, usable, with no
+//   spinner; only one whose value the row doesn't show yet waits visibly.
 // - An action failing unseen: a row's or bulk action's failure is shown
 //   above the table, as an edit's is in its cell.
 // - A failed query blanking the page: the data table shows the failure in its
@@ -337,6 +346,10 @@ const CellValue = <Row,>({
   );
 };
 
+/** Whether a cell's value is `saved`, as an edit saved it. */
+const shows = (value: unknown, saved: unknown): boolean =>
+  JSON.stringify(value ?? null) === JSON.stringify(saved ?? null);
+
 /** The input an editor types into, by what it edits. */
 const inputTypes: Readonly<Record<EditorKind, string>> = {
   text: "text",
@@ -364,34 +377,61 @@ const EditableCell = <Row,>({
   const value = valueOf(row, column.field);
   const { descriptor } = column;
   const [draft, setDraft] = useState<string>();
-  const [saving, setSaving] = useState(false);
-  // One save at a time: Enter and the blur that follows it are one edit.
-  const pending = useRef(false);
-  // Back to the cell once an edit the person ended there (Enter, Escape) closes.
+  // The cell's latest edit while it is saved: as typed, and as saved. The
+  // App's client sends edits in the order made; each has its own outcome,
+  // and only the latest's is the cell's.
+  const [saving, setSaving] = useState<{
+    readonly typed: string;
+    readonly value: unknown;
+  }>();
+  const edits = useRef(0);
+  // Whether the editor is open for an edit not yet saved: Enter and the
+  // blur that follows it are one edit.
+  const open = useRef(false);
+  // Back to the cell once an edit the person ended there (Enter, Escape,
+  // a choice) closes.
   const refocus = useRef(false);
   const [failure, setFailure] = useState<string>();
+  // What the latest failed edit typed, which the editor opens with.
+  const [kept, setKept] = useState<string>();
   const failureId = useId();
   const name = text.edit(column.label, rowLabel);
-  const save = async (next: unknown): Promise<void> => {
-    if (pending.current || column.edit === undefined) {
+  const save = async (typed: string, next: unknown): Promise<void> => {
+    if (column.edit === undefined) {
       return;
     }
-    pending.current = true;
-    setSaving(true);
+    edits.current += 1;
+    const edit = edits.current;
+    setSaving({ typed, value: next });
     setFailure(undefined);
+    setKept(undefined);
+    setDraft(undefined);
     let failed: string | undefined;
     try {
       await column.edit(row, next);
     } catch (error) {
       failed = messageOf(error, text);
     }
-    pending.current = false;
-    setSaving(false);
-    setFailure(failed);
-    if (failed === undefined) {
-      setDraft(undefined);
+    // A newer edit of the cell has its own outcome.
+    if (edit !== edits.current) {
+      return;
+    }
+    setSaving(undefined);
+    if (failed !== undefined) {
+      // Said under the cell, which takes no focus and opens nothing: the
+      // person may be elsewhere by now. What was typed is kept for when
+      // they open it again; a choice shows its value again.
+      setFailure(failed);
+      if (kind !== "choice") {
+        setKept(typed);
+      }
     }
   };
+  // A save the row doesn't show yet (its App has no optimistic update):
+  // shown as it is saved. One the row shows leaves the cell as it is,
+  // usable.
+  const waiting =
+    saving !== undefined && !shows(value, saving.value) ? saving : undefined;
   const describedBy = failure === undefined ? undefined : failureId;
   const failureShown =
     failure === undefined ? null : (
@@ -405,64 +445,80 @@ const EditableCell = <Row,>({
         <Switch
           aria-describedby={describedBy}
           aria-label={name}
-          checked={value === true}
-          disabled={saving}
+          checked={
+            waiting === undefined ? value === true : waiting.value === true
+          }
+          disabled={waiting !== undefined}
           onCheckedChange={(checked) => {
-            void save(checked);
+            void save(String(checked), checked);
           }}
         />
         {failureShown}
       </div>
     );
   }
-  if (draft === undefined) {
+  if (draft === undefined && waiting === undefined) {
     return (
-      <Button
-        aria-label={name}
-        onClick={() => {
-          setDraft(draftOf(value, kind));
-          setFailure(undefined);
-        }}
-        ref={(button: HTMLButtonElement | null) => {
-          if (button !== null && refocus.current) {
-            refocus.current = false;
-            button.focus();
-          }
-        }}
-        size="sm"
-        type="button"
-        variant="ghost"
-      >
-        <CellValue column={column} row={row} text={text} />
-      </Button>
+      <div className="flex flex-col gap-1">
+        <Button
+          aria-describedby={describedBy}
+          aria-label={name}
+          onClick={() => {
+            open.current = true;
+            setDraft(kept ?? draftOf(value, kind));
+            setKept(undefined);
+          }}
+          ref={(button: HTMLButtonElement | null) => {
+            if (button !== null && refocus.current) {
+              refocus.current = false;
+              button.focus();
+            }
+          }}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <CellValue column={column} row={row} text={text} />
+        </Button>
+        {failureShown}
+      </div>
     );
   }
   const commit = (typed: string): void => {
+    if (!open.current) {
+      return;
+    }
+    open.current = false;
     if (typed === draftOf(value, kind)) {
       setDraft(undefined);
       return;
     }
     const parsed = parsedDraft(typed, kind, descriptor, text);
     if ("problem" in parsed) {
+      open.current = true;
       setFailure(parsed.problem);
       return;
     }
-    void save(parsed.value);
+    void save(typed, parsed.value);
   };
   const keys = (event: React.KeyboardEvent): void => {
     if (event.key === "Enter") {
       event.preventDefault();
       refocus.current = true;
-      commit(draft);
+      commit(draft ?? "");
     }
     if (event.key === "Escape") {
       event.preventDefault();
       refocus.current = true;
+      open.current = false;
       setDraft(undefined);
       setFailure(undefined);
     }
   };
   const choices = descriptor?.kind === "enum" ? descriptor.values : [];
+  // Saving a value the row doesn't show yet: shown as typed, until saved.
+  const shown = draft ?? waiting?.typed ?? "";
+  const disabled = draft === undefined;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
@@ -472,20 +528,22 @@ const EditableCell = <Row,>({
             aria-invalid={failure !== undefined}
             aria-label={name}
             autoFocus
-            disabled={saving}
+            disabled={disabled}
             onBlur={() => {
-              refocus.current = false;
-              // A failed save stays open, its reason shown, to choose again.
-              if (!pending.current && failure === undefined) {
+              // Left without choosing: closed, the cell not taking focus.
+              if (open.current) {
+                refocus.current = false;
+                open.current = false;
                 setDraft(undefined);
               }
             }}
             onChange={(event) => {
               setDraft(event.target.value);
+              refocus.current = true;
               commit(event.target.value);
             }}
             onKeyDown={keys}
-            value={draft}
+            value={shown}
           >
             {descriptor?.nullable === true ? (
               <NativeSelectOption value="" />
@@ -502,23 +560,24 @@ const EditableCell = <Row,>({
             aria-invalid={failure !== undefined}
             aria-label={name}
             autoFocus
-            disabled={saving}
+            disabled={disabled}
             onBlur={() => {
-              // Left for elsewhere: the cell doesn't take focus back.
-              if (!pending.current) {
+              // Left for elsewhere, an edit still open: saved, and the cell
+              // doesn't take focus back.
+              if (open.current) {
                 refocus.current = false;
+                commit(shown);
               }
-              commit(draft);
             }}
             onChange={(event) => {
               setDraft(event.target.value);
             }}
             onKeyDown={keys}
             type={inputTypes[kind]}
-            value={draft}
+            value={shown}
           />
         )}
-        {saving ? <Spinner aria-hidden /> : null}
+        {disabled ? <Spinner aria-hidden /> : null}
       </div>
       {failureShown}
     </div>

@@ -15,6 +15,7 @@ const provider = providerFetch({
   errorCodeOf: (body) =>
     z.object({ code: z.string() }).safeParse(body).data?.code,
   isThrottled: (status, code) => status === 403 && code === "slowDown",
+  isServiceOff: (status, code) => status === 403 && code === "apiOff",
   invalidStatuses: [400, 409],
 });
 
@@ -114,6 +115,23 @@ describe("a provider's failed answer", () => {
     await expect(failureOf()).resolves.toMatchObject({
       code: "access_denied",
       notPerformed: false,
+    });
+  });
+
+  it("takes what the provider says refuses the whole service for that, never the connection's access", async () => {
+    answers(errorBody("apiOff", 403));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "service_off",
+    });
+    // The same code with another status, or another 403, is a refusal of
+    // the connection's access.
+    answers(errorBody("apiOff", 401));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "access_denied",
+    });
+    answers(errorBody("forbidden", 403));
+    await expect(failureOf()).resolves.toMatchObject({
+      code: "access_denied",
     });
   });
 
@@ -259,41 +277,48 @@ describe("a provider's failed answer", () => {
 
   it("is told from connect's egress's own answer, whatever its status", async () => {
     const codes = await Promise.all(
-      [egressKind.refused, egressKind.failed, "anything else"].map(
-        async (kind) => {
-          answers(
-            new Response("Refused", {
-              status: 429,
-              headers: { [egressHeader]: kind },
-            })
-          );
-          const { code, notPerformed } = await failureOf();
-          return { code, notPerformed };
-        }
-      )
+      [
+        egressKind.refused,
+        egressKind.held,
+        egressKind.failed,
+        "anything else",
+      ].map(async (kind) => {
+        answers(
+          new Response("Refused", {
+            status: 429,
+            headers: { [egressHeader]: kind },
+          })
+        );
+        const { code, notPerformed } = await failureOf();
+        return { code, notPerformed };
+      })
     );
     expect(codes).toStrictEqual([
       { code: "egress_refused", notPerformed: false },
+      { code: "egress_held", notPerformed: true },
       { code: "egress_failed", notPerformed: false },
       { code: "egress_failed", notPerformed: false },
     ]);
   });
 
-  it("says a write the egress refused never left, and one it withheld the answer of is of unknown outcome", async () => {
+  it("says a write the egress refused or held back never left, and one it withheld the answer of is of unknown outcome", async () => {
     const outcomes = await Promise.all(
-      [egressKind.refused, egressKind.failed].map(async (kind) => {
-        answers(
-          new Response("Withheld", {
-            status: 502,
-            headers: { [egressHeader]: kind },
-          })
-        );
-        const { code, outcomeUnknown } = await failureOf("POST");
-        return { code, outcomeUnknown };
-      })
+      [egressKind.refused, egressKind.held, egressKind.failed].map(
+        async (kind) => {
+          answers(
+            new Response("Withheld", {
+              status: 502,
+              headers: { [egressHeader]: kind },
+            })
+          );
+          const { code, outcomeUnknown } = await failureOf("POST");
+          return { code, outcomeUnknown };
+        }
+      )
     );
     expect(outcomes).toStrictEqual([
       { code: "egress_refused", outcomeUnknown: false },
+      { code: "egress_held", outcomeUnknown: false },
       { code: "egress_failed", outcomeUnknown: true },
     ]);
   });

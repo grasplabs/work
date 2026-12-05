@@ -126,7 +126,7 @@ const got = async (path: string, cookie: string | undefined) =>
  */
 const routeAnswers = async (cookie?: string) => ({
   rpc: await outcome(whoami(cookie)),
-  pageCall: await posted(`${appFunctionPath}/app-none`, cookie, {
+  pageStream: await posted(`${appFunctionPath}/app-none/stream`, cookie, {
     function: "list",
     args: {},
   }),
@@ -144,7 +144,7 @@ const routeAnswers = async (cookie?: string) => ({
   brainExport: await got(brainOwnExportPath, cookie),
   organizationLogo: await got(organizationLogoPath("0".repeat(64)), cookie),
   chatPicture: await got(chatFilePath("chat-none", "file-none"), cookie),
-  appPicture: await got(appPicturePath("app-none", 1), cookie),
+  appPicture: await got(appPicturePath("app-none", 1, "picture-none"), cookie),
   errorReport: await posted(errorReportPath, cookie, {
     message: "Broken",
   }),
@@ -154,9 +154,11 @@ const routeAnswers = async (cookie?: string) => ({
   }),
 });
 
-/** The status Better Auth's list of the organization's teams answers `cookie`. */
-const teamsListed = async (cookie: string): Promise<number> => {
-  const response = await callAuth("/organization/list-teams", cookie);
+/** The status Better Auth's making of a team answers `cookie`. */
+const teamMade = async (cookie: string): Promise<number> => {
+  const response = await callAuth("/organization/create-team", cookie, {
+    name: "Guests",
+  });
   await response.body?.cancel();
   return response.status;
 };
@@ -174,6 +176,7 @@ const recalled = async (personId: string): Promise<string> =>
 describe("a guest", { timeout: 60_000 }, () => {
   it("is answered as nobody signed in by every route but those open to guests, and refused by Better Auth's organization routes", async () => {
     const member = await signedInWithRole(idp, "user");
+    const admin = await signedInWithRole(idp, "admin");
     const guest = await signedInGuest();
 
     const [nobody, asGuest, asMember] = [
@@ -182,10 +185,16 @@ describe("a guest", { timeout: 60_000 }, () => {
       await routeAnswers(member.session),
     ];
 
-    // Open to guests (guest-access.ts): who they are, and an App's page
-    // calls, files and links, answered as a member's are for an App that
+    // Open to guests (guest-access.ts): who they are, and an App's
+    // streaming actions, files and links, answered as a member's are for an App that
     // isn't theirs.
-    const openToGuests = ["rpc", "pageCall", "file", "upload", "link"] as const;
+    const openToGuests = [
+      "rpc",
+      "pageStream",
+      "file",
+      "upload",
+      "link",
+    ] as const;
     expect(asGuest).toStrictEqual({
       ...nobody,
       ...Object.fromEntries(
@@ -200,7 +209,7 @@ describe("a guest", { timeout: 60_000 }, () => {
         .map(([family]) => family)
     ).toStrictEqual([]);
     await expect(
-      Promise.all([teamsListed(guest.session), teamsListed(member.session)])
+      Promise.all([teamMade(guest.session), teamMade(admin.session)])
     ).resolves.toStrictEqual([403, 200]);
   });
 
@@ -351,12 +360,12 @@ describe("a guest", { timeout: 60_000 }, () => {
     await admin.api.members.remove(guest.userId);
 
     const removed = await env.DB.prepare(
-      "SELECT count(*) AS n FROM member_removals WHERE user_id = ?"
+      "SELECT ban_reason AS reason FROM users WHERE id = ?"
     )
       .bind(guest.userId)
-      .first<number>("n");
+      .first<string>("reason");
     expect({ removed, role: await roleOf(guest.userId) }).toStrictEqual({
-      removed: 1,
+      removed: "removed",
       role: null,
     });
   });

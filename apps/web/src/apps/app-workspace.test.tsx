@@ -16,6 +16,7 @@ import type {
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { portTransport } from "@grasp-os/shared/page-port";
 import {
   pageErrors,
   pageFrameMounted,
@@ -42,7 +43,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { RpcTarget } from "capnweb";
+import { RpcSession, RpcTarget } from "capnweb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -68,6 +69,7 @@ import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreConnection } from "../core-connection.ts";
 import type { SessionEnded, Waiting } from "../core-connection.ts";
+import type { FrameTarget } from "../pages/page-bridge.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
@@ -227,7 +229,6 @@ const fakeApps = ({
               { id: "user-1", name: "Ann" },
               { id: "p-bo", name: "Bo" },
             ],
-            projects: [],
           }),
         add: async (
           _app: string,
@@ -433,12 +434,12 @@ const opened = async (
       return await forApp();
     },
     watch,
-    models: async () => await Promise.resolve(["openai/gpt-5"]),
+    offered: async () =>
+      await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     send: async (chatId: string, question: ChatQuestion) => {
       sent.push({ chatId, question });
       await Promise.resolve();
     },
-    efforts: async () => await Promise.resolve({}),
     summary: async () => await Promise.withResolvers<never>().promise,
     history: async (_chatId: string, before: number) => await earlier(before),
   };
@@ -488,6 +489,7 @@ const opened = async (
       await tab.session(signal, waiting),
     person: async (signal?: AbortSignal, waiting?: Waiting) =>
       await tab.person(signal, waiting),
+    keepAlive: () => tab.keepAlive(),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   // The shell, whose context names who is signed in, with Grasp's chat
@@ -518,20 +520,28 @@ const opened = async (
     const loaded: unknown = useRouterState<AnyRouter>({
       select: ({ matches }) => matches.at(-1)?.loaderData,
     });
+    // At the App's own address, Draft or Live and the view as it says,
+    // as the app's route reads them, so its links move between them.
+    const searchStr = useRouterState<AnyRouter, string>({
+      select: ({ location }) => location.searchStr,
+    });
     if (!isApp(loaded)) {
       return null;
     }
+    const addressed = width !== undefined;
+    const search = new URLSearchParams(searchStr);
+    const live = search.get("env") === "live" ? "live" : "draft";
     return (
       <OpenedApp
         app={loaded}
         back={{ label: "Apps", to: "/apps" }}
-        env={env}
+        env={addressed ? live : env}
         handedOver={handedOver}
         identity={identity}
         pages
         section={undefined}
         shown={shown}
-        view="preview"
+        view={addressed && search.get("view") === "code" ? "code" : "preview"}
       />
     );
   };
@@ -546,7 +556,9 @@ const opened = async (
     routeTree: rootRoute.addChildren([shell.addChildren([page, elsewhere])]),
     history: createMemoryHistory({
       initialEntries: [
-        width === undefined ? "/" : `/apps/invoice-desk?width=${width}`,
+        width === undefined
+          ? "/"
+          : `/apps/invoice-desk?width=${width}${env === "live" ? "&env=live" : ""}`,
       ],
     }),
     context: { core },
@@ -647,7 +659,7 @@ const sheet = (): HTMLElement | null => dialogTitled("Share");
 /** Picks `name` in Share's dialog and adds them, as its list does. */
 const shareWith = async (name: string): Promise<void> => {
   const box = sheet()?.querySelector<HTMLInputElement>(
-    "input[aria-label='Add people, teams or projects']"
+    "input[aria-label='Add people or teams']"
   );
   if (box === undefined || box === null) {
     throw new TypeError("No picker in Share's dialog");
@@ -802,6 +814,8 @@ const says = (text: string): boolean =>
  */
 class PreviewingCore extends RpcTarget {
   readonly asked: unknown[][] = [];
+  /** Why each of the preview's frames started, as the page reported it. */
+  readonly startedFor: unknown[] = [];
   readonly #reached = Promise.withResolvers<boolean>();
   readonly reached = this.#reached.promise;
   readonly #refusal: string | undefined;
@@ -874,9 +888,35 @@ class PreviewingCore extends RpcTarget {
     return await Promise.withResolvers<never>().promise;
   }
 
+  /** Keeps why a frame of the preview started (`apps.preview.started`). */
+  async started(_app: string, start: { why: unknown }): Promise<void> {
+    this.startedFor.push(start.why);
+    await Promise.resolve();
+  }
+
   /** The build of a newer revision, for an open frame: on its way, and never here. */
   async update(): Promise<never> {
     return await this.#neverBuilt;
+  }
+
+  /** The calls of the preview's page, as its frame sent them (`pages.frame`, with `pages`). */
+  readonly calls: string[] = [];
+
+  /** A frame's own way to its App: core itself here. */
+  frame(): this {
+    return this;
+  }
+
+  /** A call of the preview's page: answered with nothing. */
+  async call(request: string): Promise<unknown> {
+    this.calls.push(request);
+    return await Promise.resolve({ result: { ok: true, value: null } });
+  }
+
+  /** The frame let go of its way to its App. */
+  async close(): Promise<void> {
+    this.calls.push("closed");
+    await Promise.resolve();
   }
 }
 
@@ -916,6 +956,21 @@ const appRegion = (name: string) => {
     frame:
       frame === null || frame.closest("[inert]") !== null ? "covered" : "shown",
   };
+};
+
+/** The builders' preview's region, by its name. */
+const yours = (): Element | null =>
+  document.querySelector('section[aria-label="Invoices, your version"]');
+
+/** The strip's way back from what the team sees to the builders' version. */
+const backLink = (): HTMLElement => {
+  const found = [...document.querySelectorAll<HTMLElement>("a")].find(
+    (each) => each.textContent.trim() === "Back to your version"
+  );
+  if (found === undefined) {
+    throw new Error("No way back to your version");
+  }
+  return found;
 };
 
 /** The line in the workspace's bar that says what the preview is doing. */
@@ -1098,6 +1153,52 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("asks what the App should do where its live version has no page and nothing is changed over it, and previews the draft's next write", async () => {
+    // A version of workflows alone: its preview finds no page to show.
+    const core = new PreviewingCore("page.not_found");
+    socketsTo(core);
+    let draft: Draft = { ...draftOf("invoice-desk", []), revision: 3 };
+    let send: ((update: ChatUpdate) => void) | undefined;
+    await opened(
+      fakeApps().apps,
+      builder,
+      "chat-pageless",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      },
+      undefined,
+      async () => await Promise.resolve(draft)
+    );
+    await settled();
+    const pageless = {
+      asks: says("What should this App do?"),
+      frame: document.querySelector("iframe") !== null,
+    };
+    // The agent writes a page: the preview tries the draft again.
+    draft = { ...draftOf("invoice-desk"), revision: 4 };
+    await act(async () => {
+      send?.({
+        messages: [],
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        worked: wrote(1),
+      });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      pageless,
+      written: document.querySelector("iframe") !== null,
+    }).toStrictEqual({
+      pageless: { asks: true, frame: false },
+      written: true,
+    });
+  });
+
   it("asks what an App with no page yet should do in the App's own chat, beside it", async () => {
     const { sent } = await opened(
       fakeApps({ currentVersion: null }).apps,
@@ -1181,16 +1282,19 @@ describe(AppWorkspace, () => {
       offered: offered.includes("See what your team sees"),
       link,
       back,
+      // Said where it shows: what is changed there is the App's own.
+      real: says("This is the App's real data. What you change here is real."),
     }).toStrictEqual({
       switch: null,
       nothingShared: false,
       offered: true,
       link: "/apps/invoice-desk?env=live",
       back: "/apps/invoice-desk",
+      real: true,
     });
   });
 
-  it("shows its builder what the team sees while nothing is only theirs, and their own version once there are changes", async () => {
+  it("shows its builder their own version whether or not anything is only theirs, so the chat's first change comes into its frame, and offers what the team sees whenever the team has a version", async () => {
     const seen: Record<string, unknown> = {};
     for (const [state, changed, definitionChanged] of [
       ["nothingOnlyTheirs", [], false],
@@ -1229,37 +1333,103 @@ describe(AppWorkspace, () => {
     }
 
     expect(seen).toStrictEqual({
-      nothingOnlyTheirs: { teams: true, previews: 0, offered: false },
+      nothingOnlyTheirs: { teams: false, previews: 1, offered: true },
       changes: { teams: false, previews: 1, offered: true },
       definitionOnly: { teams: false, previews: 1, offered: true },
     });
   });
 
-  it("offers Publish again on a version published before a Grasp update once the draft is read with no changes, and publishes the revision read", async () => {
+  it("brings keyboard focus to the builders' preview as they come back from what the team sees, once, and never to one hidden behind Code", async () => {
+    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+    const { router } = await opened(
+      fakeApps().apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "live",
+      undefined,
+      "desktop"
+    );
+    // Each step waits for what it changes, never for a while.
+    await press(await vi.waitFor(backLink));
+    await vi.waitFor(() => {
+      expect(yours()).not.toBeNull();
+    });
+    const cameBack = document.activeElement === yours();
+    // Focus elsewhere, then the preview starts afresh: it takes none.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement) {
+      focused.blur();
+    }
+    const beforeReload = yours();
+    await press(button("Reload"));
+    await vi.waitFor(() => {
+      expect(yours()).not.toBe(beforeReload);
+    });
+    const reloaded = document.activeElement === yours();
+    // Back from what the team sees while Code shows: nothing hidden
+    // takes focus, then or as the preview shows again.
+    await act(async () => {
+      router.history.push(
+        "/apps/invoice-desk?env=live&view=code&width=desktop"
+      );
+      await router.load();
+    });
+    await vi.waitFor(backLink);
+    // Back as the strip's link goes, keeping the view: Code.
+    await act(async () => {
+      router.history.push("/apps/invoice-desk?view=code&width=desktop");
+      await router.load();
+    });
+    await vi.waitFor(() => {
+      expect(yours()).not.toBeNull();
+    });
+    const behindCode = document.activeElement === yours();
+    await act(async () => {
+      router.history.push("/apps/invoice-desk?width=desktop");
+      await router.load();
+    });
+    await vi.waitFor(() => {
+      expect(router.state.location.searchStr).toBe("?width=desktop");
+    });
+
+    expect({
+      cameBack,
+      reloaded,
+      behindCode,
+      shownAgain: document.activeElement === yours(),
+    }).toStrictEqual({
+      cameBack: true,
+      reloaded: false,
+      behindCode: false,
+      shownAgain: false,
+    });
+  });
+
+  it("turns the bar's Publish on while the version live no longer opens after a Grasp update and the draft changes nothing, and publishes the revision read as it is", async () => {
     const seen: Record<string, unknown> = {};
     const published: number[] = [];
+    const unchanged = { ...draftOf("invoice-desk", []), revision: 4 };
     for (const [state, draft] of [
       // Still being read: nothing to publish yet.
       ["reading", async () => await Promise.withResolvers<Draft>().promise],
-      // Changes only its builders see: they publish them from the bar.
-      ["changed", async () => await Promise.resolve(draftOf("invoice-desk"))],
+      // Nothing changed over a version live that opens: nothing to publish.
       [
-        "unchanged",
+        "current",
         async () =>
-          await Promise.resolve({
-            ...draftOf("invoice-desk", []),
-            revision: 4,
-          }),
+          await Promise.resolve({ ...unchanged, liveOutdated: false }),
+      ],
+      // Nothing changed over a version live that no longer opens.
+      [
+        "outdated",
+        async () => await Promise.resolve({ ...unchanged, liveOutdated: true }),
       ],
     ] as const) {
-      socketsTo(
-        new PreviewingCore(
-          "version.format_unsupported",
-          undefined,
-          undefined,
-          true
-        )
-      );
+      socketsTo(new PreviewingCore());
       const { apps, published: madeLive } = fakeApps();
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
@@ -1272,25 +1442,38 @@ describe(AppWorkspace, () => {
         async (_app, revision) => {
           published.push(revision);
           return await Promise.resolve(madeLive(2));
-        },
-        undefined,
-        "live"
+        }
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
-      const again = [...document.querySelectorAll("button")].find(
-        (element) => wordsOf(element) === "Publish again"
+      const bar = [...document.querySelectorAll("button")].find(
+        (element) => wordsOf(element) === "Publish"
       );
-      seen[state] = again !== undefined;
-      if (again !== undefined) {
+      if (bar !== undefined) {
         // oxlint-disable-next-line no-await-in-loop -- one page at a time
-        await press(again);
+        await press(bar);
+      }
+      // Publish's dialog: its own Publish is on only with something to
+      // publish.
+      const confirm = [
+        ...document.querySelectorAll('[role="dialog"] button'),
+      ].find((element) => wordsOf(element) === "Publish");
+      // On, and saying why: the team's version no longer opens.
+      seen[state] =
+        confirm instanceof HTMLButtonElement &&
+        !confirm.disabled &&
+        says(
+          "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+        );
+      if (confirm instanceof HTMLButtonElement && !confirm.disabled) {
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        await press(confirm);
       }
       takenDown();
     }
 
     expect({ seen, published }).toStrictEqual({
-      seen: { reading: false, changed: false, unchanged: true },
+      seen: { reading: false, current: false, outdated: true },
       published: [4],
     });
   });
@@ -1449,18 +1632,27 @@ describe(AppWorkspace, () => {
       await Promise.resolve();
     });
     await vi.waitFor(() => {
-      expect(core.asked).toHaveLength(2);
+      expect(core.startedFor).toHaveLength(2);
     });
     await settled();
 
     expect({
       opens: core.asked.length,
+      // Why each start began, as core logs it: opened, then afresh once
+      // the first failed and a newer write came.
+      startedFor: core.startedFor,
       // Failed again at the revision it started at, while Grasp works on:
       // Grasp at work in the App's place, never the error.
       building: grasping(),
       line: says("Grasp is still working on it."),
       failed: says("The preview didn't start"),
-    }).toStrictEqual({ opens: 2, building: true, line: true, failed: false });
+    }).toStrictEqual({
+      opens: 2,
+      startedFor: ["opened", "failed"],
+      building: true,
+      line: true,
+      failed: false,
+    });
   });
 
   it("says in the preview's place why it didn't start, with Try again, and Fix with Grasp, which asks the App's chat", async () => {
@@ -1764,6 +1956,46 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("marks the builders' version as test data in the bar, never the team's version", async () => {
+    const seen: Record<string, boolean> = {};
+    for (const env of ["draft", "live"] as const) {
+      socketsTo(new PreviewingCore(undefined, deskOfVersion1));
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await opened(
+        fakeApps().apps,
+        builder,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        env
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await settled();
+      seen[env] = says("Test data");
+      takenDown();
+    }
+
+    expect(seen).toStrictEqual({ draft: true, live: false });
+  });
+
+  it("logs a start the person asked for with Reload as started again", async () => {
+    const core = new PreviewingCore("page.not_found");
+    socketsTo(core);
+    await opened(fakeApps().apps);
+    await vi.waitFor(() => {
+      expect(core.startedFor).toHaveLength(1);
+    });
+    await press(button("Reload"));
+    await vi.waitFor(() => {
+      expect(core.startedFor).toHaveLength(2);
+    });
+
+    expect(core.startedFor).toStrictEqual(["opened", "retried"]);
+  });
+
   it("takes the notice that the test data was emptied away once Grasp's turn that refilled it ends", async () => {
     const core = new PreviewingCore(undefined, {
       ...deskOfVersion1,
@@ -1809,6 +2041,49 @@ describe(AppWorkspace, () => {
       before: true,
       after: false,
     });
+  });
+
+  it("takes the notice that the test data was emptied away once a call of the preview's page that refilled it is answered", async () => {
+    const core = new PreviewingCore(
+      undefined,
+      { ...deskOfVersion1, lease: "lease-1" },
+      undefined,
+      true
+    );
+    socketsTo(core);
+    const fake = fakeApps({
+      emptied: { id: "emptied-1", tables: ["invoices"] },
+    });
+    await opened(fake.apps);
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const bridge = await startFrame();
+    await settled();
+    if (bridge === undefined) {
+      throw new Error("The page handed the frame its bridge");
+    }
+    const before = says("Test data emptied");
+    // The person adds a record in the preview: core forgets the notice.
+    fake.refilled();
+    const page = new RpcSession<FrameTarget>(
+      portTransport(bridge)
+    ).getRemoteMain();
+    await act(async () => {
+      await page.callFunction(
+        JSON.stringify({
+          reference: { name: "invoices.add", kind: "mutation" },
+        })
+      );
+    });
+    await settled();
+
+    expect({
+      before,
+      called: core.calls.length,
+      after: says("Test data emptied"),
+    }).toStrictEqual({ before: true, called: 1, after: false });
   });
 
   it("draws the App at each width the preview offers, the whole of it, nothing over it", async () => {
@@ -3293,19 +3568,25 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("says what to do next over a newly made App, once, until it is dismissed", async () => {
+  it("says what to do next over a newly made App, once, until it is dismissed, and never over one its team has", async () => {
     markMade("invoice-desk");
     const tip = "This is your new App.";
+    // Live already: its team sees it, and it says nothing of the kind.
     await opened(fakeApps().apps);
+    await settled();
+    const live = says(tip);
+    takenDown();
+    await opened(fakeApps({ currentVersion: null }).apps);
     await settled();
     const first = says(tip);
     await press(button("Dismiss"));
     const dismissed = says(tip);
     takenDown();
-    await opened(fakeApps().apps);
+    await opened(fakeApps({ currentVersion: null }).apps);
     await settled();
 
-    expect({ first, dismissed, again: says(tip) }).toStrictEqual({
+    expect({ live, first, dismissed, again: says(tip) }).toStrictEqual({
+      live: false,
       first: true,
       dismissed: false,
       again: false,
@@ -3315,7 +3596,7 @@ describe(AppWorkspace, () => {
   it("says what to do next over a newly made App as soon as it shows, while Grasp still works on it, so Grasp finishing moves nothing under the person", async () => {
     markMade("invoice-desk");
     const tip = "This is your new App.";
-    const core = new PreviewingCore();
+    const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     let send: ((update: ChatUpdate) => void) | undefined;
     const turn = {
@@ -3325,7 +3606,7 @@ describe(AppWorkspace, () => {
       cutOff: false,
     };
     await opened(
-      fakeApps().apps,
+      fakeApps({ currentVersion: null }).apps,
       builder,
       "chat-finishing",
       // The preview shows while Grasp's turn still runs: the person can
@@ -3339,6 +3620,9 @@ describe(AppWorkspace, () => {
     await act(async () => {
       await core.reached;
     });
+    await settled();
+    // Its first version runs: Grasp's setting up gives way to it.
+    await startFrame();
     await settled();
     const frame = document.querySelector("iframe");
     // What is drawn over the preview, in the order it stands: something

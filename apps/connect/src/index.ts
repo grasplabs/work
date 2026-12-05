@@ -157,7 +157,6 @@ import {
   takeConnectorEvents,
 } from "./events.ts";
 import { hrConnections, readHr } from "./hr.ts";
-import { createHttpConnection } from "./http-connections.ts";
 import { catalogLogo } from "./logos.ts";
 import {
   addConnector,
@@ -234,6 +233,8 @@ import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
 export { ConnectorEgress } from "./egress.ts";
+// The writes of each run of a connector that can write (src/call-writes.ts).
+export { CallWrites } from "./call-writes.ts";
 
 /**
  * The keys a capability may be made with: the current, then the previous.
@@ -336,6 +337,7 @@ const codeOf = (error: unknown): string | undefined =>
  * Every call goes into the audit log, refused ones too.
  */
 export { Clock } from "./clock.ts";
+export { SyncIndex } from "./sync-index.ts";
 
 export default class Connect
   extends WorkerEntrypoint<Env>
@@ -638,16 +640,6 @@ export default class Connect
 
   // A company's webhooks (src/webhooks.ts): core signs an App's event,
   // connect sends it to the URL, checked again.
-
-  // HTTP connections (src/http-connections.ts): an admin approves an
-  // outside API's origin, paths, methods and credential, sealed here and
-  // never answered back; its calls go through `call` as any connection's.
-
-  async createHttpConnection(
-    request: unknown
-  ): Promise<{ connectionId: string }> {
-    return await createHttpConnection(this.env, request);
-  }
 
   // An admin adds a connector by its MCP server's URL (GRA-1375): its
   // sign-in learned and connect registered there. People then connect to
@@ -1048,7 +1040,7 @@ export default class Connect
       // The files it attaches (GRA-887): only the bytes of the digests the
       // person was shown, checked before the action is taken, so bytes
       // that differ leave it waiting. None are kept with it.
-      await requireHeldFiles(connection, call, attachments);
+      await requireHeldFiles(this.env, connection, call, attachments);
       await requireUnpaused(this.env.DB, connection.id);
     } catch (error) {
       await auditRefusedDecision(
@@ -1141,7 +1133,6 @@ export default class Connect
         replayed: progress.replayed,
         recovery: progress.recovery,
         pendingActionId: held?.id,
-        http: progress.http,
       });
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
@@ -1165,7 +1156,6 @@ export default class Connect
       provenance: done.result.provenance,
       provider: progress.provider,
       pendingActionId: done.pending?.id ?? held?.id,
-      http: progress.http,
     };
     try {
       const kept = await keptChange(this.env, claims, call, done.change);

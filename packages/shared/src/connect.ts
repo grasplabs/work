@@ -14,11 +14,6 @@ import { placesProviderSchema } from "./document-places.ts";
 import { defineErrorFamily, isExpectedError } from "./errors.ts";
 import type { CodedError } from "./errors.ts";
 import { hrProviderSchema } from "./hr.ts";
-import { httpConnectionSchema } from "./http-connections.ts";
-import type {
-  HttpConnectionInput,
-  HttpConnectionSummary,
-} from "./http-connections.ts";
 import {
   chatIdSchema,
   connectionIdSchema,
@@ -747,16 +742,6 @@ export const connectWithKeySchema = z
   );
 export type ConnectWithKey = z.input<typeof connectWithKeySchema>;
 
-/**
- * An admin approving an HTTP connection (GRA-1478): one origin, its paths
- * and methods, and the credential connect keeps sealed and never answers.
- */
-export const createHttpConnectionSchema = z.strictObject({
-  person: connectionPersonSchema,
-  connection: httpConnectionSchema,
-});
-export type CreateHttpConnection = z.input<typeof createHttpConnectionSchema>;
-
 export const disconnectSchema = z.strictObject({
   person: connectionPersonSchema,
   connectionId: connectionIdSchema,
@@ -849,9 +834,9 @@ export interface ConnectionSummary {
   id: string;
   /**
    * Who holds its tokens and carries out its actions: connect (a native
-   * connector, or an HTTP connection's requests), or Composio.
+   * connector, or a connector made from a URL), or Composio.
    */
-  source: ConnectionSource;
+  source: CatalogSource;
   /** A native provider (`microsoft`), a Composio toolkit's slug, or a connector's ID. */
   provider: string;
   /**
@@ -863,8 +848,8 @@ export interface ConnectionSummary {
   suite?: true;
   /**
    * What it reaches, as people know it (connect's `reachedName`): its
-   * connector's name, a native suite's catalog name, an HTTP connection's
-   * name, or a Composio toolkit's slug. Never its account: `accountName`.
+   * connector's name, a native suite's catalog name, or a Composio
+   * toolkit's slug. Never its account: `accountName`.
    */
   name: string;
   scope: ConnectionScope;
@@ -912,11 +897,6 @@ export interface ConnectionSummary {
    * changes the tools. Absent for a native connection.
    */
   toolResources?: Record<string, string>;
-  /**
-   * An HTTP connection's origin, paths, methods and the header its
-   * credential goes in: never the credential. Absent for any other.
-   */
-  http?: HttpConnectionSummary;
 }
 
 /**
@@ -936,7 +916,7 @@ export type ComposioAccountState = "active" | "stopped" | "unread";
  */
 export interface OrganizationConnection {
   id: string;
-  source: ConnectionSource;
+  source: CatalogSource;
   provider: string;
   scope: ConnectionScope;
   status: "active" | "needs_reauth";
@@ -965,19 +945,32 @@ export interface ListedConnection extends ConnectionSummary {
 }
 
 /**
+ * Whether Grasp signs in to `connection` again itself: a native suite's
+ * (`suite`), a native app's whose catalog entry signs in with a login
+ * (`entry.login`), or a connector's made from a URL. Any other is
+ * connected anew, or not here at all.
+ */
+export const signsInAgainHere = (
+  connection: Pick<ListedConnection, "source" | "suite">,
+  entry: Pick<CatalogEntry, "login"> | undefined
+): boolean =>
+  (connection.source === "native" &&
+    (connection.suite === true || entry?.login !== undefined)) ||
+  connection.source === "connector";
+
+/**
  * Whether a person can sign in again to `connection`: whoever may
- * disconnect it (its owner, or an admin for a shared one), only a native
- * suite's (`suite`) or a connector's made from a URL, and only while its
- * catalog entry is offered.
+ * disconnect it (its owner, or an admin for a shared one), only one Grasp
+ * signs in to again itself (`signsInAgainHere`), and only while its
+ * catalog entry, `entry`, is offered.
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
-  offered: boolean,
+  entry: (Pick<CatalogEntry, "login"> & { offered: boolean }) | undefined,
   person: { role: string }
 ): boolean =>
-  ((connection.source === "native" && connection.suite === true) ||
-    connection.source === "connector") &&
-  offered &&
+  signsInAgainHere(connection, entry) &&
+  entry?.offered === true &&
   (connection.scope === "personal" || isAdmin(person.role));
 
 /**
@@ -1030,10 +1023,10 @@ export interface ConnectionOwner {
    */
   status: "active" | "needs_reauth" | "disconnected";
   /**
-   * Who carries out its actions: a native connector, Composio, or connect
-   * sending an HTTP connection's requests.
+   * Who carries out its actions: a native connector, a connector made from
+   * a URL, or Composio.
    */
-  source: ConnectionSource;
+  source: CatalogSource;
   /** A native provider (`microsoft`), or a Composio toolkit's slug. */
   provider: string;
   /** The account's ID at the provider (Microsoft: its Entra object ID). */
@@ -1131,17 +1124,23 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     returnTo?: string;
   }) => Promise<{ url: string }>;
   /**
-   * Connects a connector made from a URL whose server takes a key in a
-   * header, with the key the person typed: core passes it on to connect
-   * and keeps nothing of it. The answer is where to send the browser
-   * next, the connector's page by default, with the connection.
+   * Connects what signs in with what the person typed, one of them: a
+   * connector whose server takes a key in a header, with the `key`; or a
+   * native app that signs in with a login (`CatalogEntry.login`), with
+   * each of its `fields` by name. Core passes them on to connect and keeps,
+   * logs and audits nothing of them. The answer is where to send the
+   * browser next, the app's page by default, with the connection.
    */
-  connectWithKey: (request: {
-    provider: string;
-    scope: ConnectionScope;
-    key: string;
-    returnTo?: string;
-  }) => Promise<{ url: string }>;
+  connectWithKey: (
+    request: {
+      provider: string;
+      scope: ConnectionScope;
+      returnTo?: string;
+    } & (
+      | { key: string; fields?: never }
+      | { fields: Readonly<Record<string, string>>; key?: never }
+    )
+  ) => Promise<{ url: string }>;
   /**
    * Adds a connector by its MCP server's URL (GRA-1375): connect learns
    * how it signs in and registers there, and it is in the catalog,
@@ -1208,17 +1207,6 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   }) => Promise<void>;
   list: () => Promise<ListedConnection[]>;
   disconnect: (connectionId: string) => Promise<{ revoked: boolean }>;
-  /**
-   * Approves an outside API as an HTTP connection (GRA-1478): one https
-   * origin on a public host, the methods and path prefixes it allows, and
-   * its credential, which connect keeps sealed and never answers back.
-   * Apps and workflows then use it as any connection, once an admin
-   * grants them `get` or `send` on it. Admins only; audited. It is never
-   * edited: disconnect it and approve another.
-   */
-  createHttp: (
-    connection: HttpConnectionInput
-  ) => Promise<{ connectionId: string }>;
   /**
    * What can be connected: the native providers, and Composio's
    * toolkits while connect has a Composio key. Admins see every entry,
@@ -1438,12 +1426,6 @@ export interface SharedSyncPlaces {
 export const catalogSourceSchema = z.enum(["native", "composio", "connector"]);
 export type CatalogSource = z.infer<typeof catalogSourceSchema>;
 
-/**
- * Who carries out a connection's actions: a catalog entry's source, or
- * connect itself for an HTTP connection (GRA-1478), which no catalog lists.
- */
-export type ConnectionSource = CatalogSource | "http";
-
 /** A Composio toolkit's slug, such as `hubspot`. */
 export const composioToolkitSchema = z
   .string()
@@ -1521,16 +1503,32 @@ export interface CatalogEntry {
    * where people connect it: any public host can draw a sign-in page.
    */
   signInHost?: string;
+  /**
+   * For a native app that signs in with a login (`auth.login`), the fields
+   * it asks for, by the names its connector declares, and the one of them
+   * that names the account, which is shown as it is typed; every other is
+   * secret. Only an admin connects it, as a shared connection, with
+   * `ConnectionsApi.connectWithKey`'s `fields`.
+   */
+  login?: CatalogLogin;
+}
+
+/** A login's fields, by name, and the one that names the account. */
+export interface CatalogLogin {
+  fields: string[];
+  account: string;
 }
 
 /**
  * What connecting an entry takes. `managed`: signing in, with an app Grasp
  * or Composio holds, or one a connector's server registered, so connecting
- * needs nothing but consent; every native provider is. `key`: a Composio
+ * needs nothing but consent; every native suite is. `key`: a Composio
  * toolkit Composio connects with a key, a token or a username and password,
  * which an admin types into Grasp's own form (`ConnectionsApi.keyFields`),
- * or a connector whose server takes a key in a header, which each person
- * types as they connect it (`ConnectionsApi.connectWithKey`). `own`: a Composio toolkit that only
+ * a connector whose server takes a key in a header, which each person
+ * types as they connect it, or a native app that signs in with a login,
+ * whose fields an admin types (`CatalogEntry.login`), both with
+ * `ConnectionsApi.connectWithKey`. `own`: a Composio toolkit that only
  * signs in with an OAuth app nobody registered for this deployment, which
  * Grasp can't take yet, so connecting it is refused
  * (`connection.own_auth_required`).
@@ -2667,23 +2665,6 @@ export interface UnknownOutcomesApi {
 }
 
 /**
- * Connect's own event types, each with the connector's read action whose
- * data it carries. Kept only for the web's trigger picker, until it lists
- * a connection's events (`ConnectApi.connectionEvents`): GRA-2400 removes
- * it. Nothing else reads it: a trigger keeps its event's action as it is
- * created.
- */
-export const connectorEventActions = {
-  "m365.mail.received": "users.messages.list",
-  "m365.file.created": "drives.items.children.list",
-  "google.mail.received": "gmail.users.messages.list",
-  "google.file.created": "drive.files.list",
-} as const satisfies Record<string, string>;
-
-/** One of connect's own event types. */
-export type ConnectorEventType = keyof typeof connectorEventActions;
-
-/**
  * An event a connection reports (`ConnectApi.connectionEvents`): its type,
  * one of connect's own (`m365.mail.received`) or one its connector
  * declares (`<connector>/<event>`); what it says happened, in English, as
@@ -2828,14 +2809,6 @@ export interface WebhookApi {
    * `appWebhookLimits.timeoutMs`; audited, by its origin and status only.
    */
   webhookPost: (post: WebhookPost) => Promise<WebhookOutcome>;
-  /**
-   * Approves an HTTP connection (GRA-1478), for an admin: its origin
-   * checked, its host resolved to public addresses only, its credential
-   * sealed. Audited, never with the credential.
-   */
-  createHttpConnection: (
-    request: CreateHttpConnection
-  ) => Promise<{ connectionId: string }>;
 }
 
 /**
@@ -3121,9 +3094,10 @@ export interface ConnectApi
   /**
    * The IDs of the generated contracts connection `connectionId` could
    * serve, by its kind alone: a native connection its connector's
-   * families, a Composio connection its toolkit's, an HTTP connection
-   * `http.request@1`; none for one that is gone. Nothing is loaded and no
-   * server is asked: `connectorContract` reads each as it is served now.
+   * families, a Composio connection its toolkit's, a connection to a
+   * connector made from a URL its connector's; none for one that is gone.
+   * Nothing is loaded and no server is asked: `connectorContract` reads
+   * each as it is served now.
    */
   connectorContracts: (request: ConnectorContractsRequest) => Promise<string[]>;
   /**
@@ -3377,11 +3351,8 @@ export const connectionErrors = defineErrorFamily({
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",
-  /** It must be an https origin whose name leads only to public internet addresses. */
-  "connection.http_origin_refused":
-    "This web address can't be used. Use a public address that starts with https://.",
   "connection.tools_changed":
-    "Someone else changed this connection's tools at the same time. Reload the page, then make your change again.",
+    "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again.",
   "connection.no_tools":
     "Grasp can't use any of the tools you chose, so nothing changed. Allow at least one other tool.",
   "connection.tool_not_read_only":
@@ -3688,6 +3659,16 @@ export const connectErrors = defineErrorFamily({
    */
   "connect.rate_limited":
     "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening.",
+  /**
+   * A connector's server no longer speaks the protocol version its tool
+   * was read in: the call isn't tried in another, and its tool list is
+   * read again, so trying again works.
+   */
+  "connect.server_changed":
+    "The service changed how it talks to Grasp, so nothing was done. Try again.",
+  /** A connector's server speaks no version of MCP that Grasp does. */
+  "connect.server_unsupported":
+    "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support.",
   "connect.catalog_entry_not_found": "This connector isn't available.",
   /** Composio's toolkits can't be listed or described right now. */
   "connect.catalog_unavailable":
@@ -3737,12 +3718,6 @@ export const connectErrors = defineErrorFamily({
     "An admin has limited who can use this service through Grasp, and you aren't included, so nothing was read. An admin can add you on its page under Connectors.",
   "connect.resource_not_pointed":
     "You have access to other parts of this service, not this one, so nothing was read.",
-  /**
-   * Its method, path or headers, or where it was redirected, aren't what
-   * an admin approved.
-   */
-  "connect.http_refused":
-    "This connection isn't allowed to do this, so nothing changed. An admin decides what it may do.",
   "connect.mailbox_not_pointed":
     "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access.",
 });

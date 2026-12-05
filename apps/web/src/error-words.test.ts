@@ -30,7 +30,6 @@ import { orgSettingsErrors } from "@grasp-os/shared/org-settings";
 import { organizationErrors } from "@grasp-os/shared/organization";
 import { packageErrors } from "@grasp-os/shared/packages";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { projectErrors } from "@grasp-os/shared/projects";
 import { roleErrors } from "@grasp-os/shared/roles";
 import {
   serviceOutputMaxUnits,
@@ -116,7 +115,6 @@ const areaCodes: [string, string][] = [
     "connection.own_auth_required": true,
     "connection.key_rejected": true,
     "connection.erase_pending": true,
-    "connection.http_origin_refused": true,
     "connection.tools_changed": true,
     "connection.no_tools": true,
     "connection.tool_not_read_only": true,
@@ -159,6 +157,8 @@ const areaCodes: [string, string][] = [
     "connect.connection_changed": true,
     "connect.server_unavailable": true,
     "connect.rate_limited": true,
+    "connect.server_changed": true,
+    "connect.server_unsupported": true,
     "connect.catalog_entry_not_found": true,
     "connect.catalog_unavailable": true,
     "connect.class_off": true,
@@ -170,13 +170,13 @@ const areaCodes: [string, string][] = [
     "connect.never": true,
     "connect.app_reads_limited": true,
     "connect.resource_not_pointed": true,
-    "connect.http_refused": true,
     "connect.mailbox_not_pointed": true,
   }),
   ...personCodes(syncErrors, {
     "sync.invalid": false,
     "sync.not_found": true,
     "sync.inactive": true,
+    "sync.service_off": true,
     "sync.place_refused": true,
     "sync.picks_changed": true,
     "sync.unacknowledged": true,
@@ -483,12 +483,6 @@ const settingsCodes: [string, string][] = [
     "hear.busy": true,
     "hear.unavailable": true,
     "hear.failed": true,
-  }),
-  ...personCodes(projectErrors, {
-    "project.invalid": false,
-    "project.not_found": true,
-    "project.member_invalid": true,
-    "project.item_not_found": true,
   }),
   ...personCodes(internalErrors, { "internal.unexpected": true }),
 ];

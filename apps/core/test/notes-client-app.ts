@@ -192,7 +192,7 @@ export const notesDefinition = [
  * the chat's agent does with its definition tools.
  */
 export const defineNotes = `for (const operation of ${JSON.stringify(notesDefinition)}) {
-  const defined = await env.build.define(app.id, operation);
+  const defined = await env.changeDefinition({ app: app.id, changes: [operation].flat() });
   if (!defined.ok) throw new Error(defined.problem);
 }`;
 

@@ -34,16 +34,12 @@ import {
   countingTransport,
   until,
 } from "./page-client.ts";
-import {
-  holdNextGenerations,
-  holdNextSocket,
-  holdPageReads,
-} from "./page-revocation.ts";
+import { holdNextSocket, holdPageReads } from "./page-revocation.ts";
 import { openRpc, outcome } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11): what a page's `useQuery` does through the same
-// client, over core's real connection, function route and store. A query
+// client, over core's real connection and store. A query
 // is followed once however many components read it; a change saved
 // elsewhere reaches it without the page asking; pushes stay in order,
 // never cross people, stop with access, survive a store restart, and
@@ -1314,7 +1310,7 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     }
   });
 
-  it("reads again for a write that landed after its read was found current", async () => {
+  it("reads again for a write that landed right after its read", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const pageSize = 5;
@@ -1324,26 +1320,24 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual([]);
     });
-    const reads = await holdPageReads(opened, pageSize, false);
-    const current = await holdNextGenerations(opened);
+    const reads = await holdPageReads(opened, pageSize, "answer");
     try {
       const { client } = clientFor(opened);
-      // The write's read reads the store and is found current; its answer
-      // is held there.
+      // The write's read reads the store, its one read; its answer is
+      // held there.
       await client.mutation(api.create, { title: "Seen" });
       await eventually(() => {
-        expect(current.held()).toBeTruthy();
+        expect(reads.count()).toBe(1);
       });
       // Told while that read is under way, past what it read.
       await client.mutation(api.create, { title: "Missed" });
-      current.release();
+      reads.release();
 
       await eventually(() => {
         expect(shown(list.now())).toStrictEqual(["Missed", "Seen"]);
       });
       expect(reads.count()).toBe(2);
     } finally {
-      current.undo();
       reads.restore();
     }
   });

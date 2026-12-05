@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { cloudflare } from "@cloudflare/vite-plugin";
-import type { PluginConfig } from "@cloudflare/vite-plugin";
+import type { PluginConfig, WorkerConfig } from "@cloudflare/vite-plugin";
 import babel from "@rolldown/plugin-babel";
 import stylex from "@stylexjs/unplugin/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -10,6 +11,7 @@ import { bindings } from "cf/config";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
 
+import { cfWorker } from "../../scripts/cf-worker.ts";
 import { browserDeniedFiles, serverOnlyCheck } from "./server-only-check.ts";
 
 /**
@@ -78,9 +80,9 @@ export const adminPlugins = (worker: PluginConfig = {}) => [
 
 /**
  * What a local run of the admin (`vp dev`, and the browser journeys'
- * server) runs its Worker with beyond wrangler.jsonc: workerd implements
- * no Durable Object jurisdictions (src/env.d.ts, src/workflow-runs.ts),
- * as core's and connect's local runs pass too; a local run answers on
+ * server) runs its Workers with beyond wrangler.jsonc: workerd implements
+ * no Durable Object jurisdictions (the deployer's src/env.d.ts), as
+ * core's and connect's local runs pass too; a local run answers on
  * localhost, never moving to production's own hostname (src/admin-host.ts).
  * Never in a build: a deployment keeps its objects in the EU.
  */
@@ -94,23 +96,47 @@ export const localEnv = Object.fromEntries(
   Object.entries(localVars).map(([name, value]) => [name, bindings.text(value)])
 );
 
+/** Where the deployer's app is: its Worker runs beside the admin's locally. */
+const deployerApp = path.join(import.meta.dirname, "../deployer");
+
 /**
- * The admin's Worker as `command` runs it: local vars for `serve` alone.
- * The plugin's `config` takes the whole loaded config and returns the
- * whole config to use, so everything else is carried over.
+ * The admin's Worker as `command` runs it: for `serve` alone, local vars,
+ * and the deployer beside it, as its `DEPLOYER` binding reaches it
+ * deployed. The plugin's `config` takes the whole loaded config and
+ * returns the whole config to use, so everything else is carried over.
  */
-export const adminWorker = (command: "serve" | "build"): PluginConfig =>
-  command === "serve"
-    ? {
-        config: (loaded) => ({
-          ...loaded,
-          worker: {
-            ...loaded.worker,
-            env: { ...loaded.worker.env, ...localEnv },
-          },
-        }),
-      }
-    : {};
+export const adminWorker = (command: "serve" | "build"): PluginConfig => {
+  if (command === "build") {
+    return {};
+  }
+  const deployer = cfWorker(
+    readFileSync(path.join(deployerApp, "wrangler.jsonc"), "utf-8"),
+    "production"
+  );
+  return {
+    config: (loaded) => ({
+      ...loaded,
+      worker: {
+        ...loaded.worker,
+        env: { ...loaded.worker.env, ...localEnv },
+      },
+    }),
+    auxiliaryWorkers: [
+      {
+        // SAFETY: the plugin parses an auxiliary Worker's config with cf's
+        // own schema, as it parses cloudflare.config.ts, so it takes cf's
+        // config as written, which `cfWorker` builds; its type names the
+        // config parsed.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        config: {
+          ...deployer,
+          entrypoint: path.join(deployerApp, "src/index.ts"),
+          env: { ...deployer.env, ...localEnv },
+        } as WorkerConfig,
+      },
+    ],
+  };
+};
 
 export default defineConfig(({ command }) => ({
   plugins: [

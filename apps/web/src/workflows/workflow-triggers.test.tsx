@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
-import type { ListedConnection } from "@grasp-os/shared/connect";
+import type {
+  ConnectionEvent,
+  ListedConnection,
+} from "@grasp-os/shared/connect";
 import type { EventSource } from "@grasp-os/shared/event-sources";
+import { roleErrors } from "@grasp-os/shared/roles";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -23,8 +28,9 @@ import { WorkflowTriggers } from "./workflow-triggers.tsx";
 // the page reaches them over RPC, faked: a stopped schedule says so, and
 // its owner turns it on again; a builder turns another's trigger off and
 // deletes it only once they confirm; a builder adds a schedule, and a
-// connection's event, with exactly the configuration typed; anyone else
-// is offered nothing to change.
+// connection's event, from the events its connection reports, with
+// exactly the configuration typed; anyone else is offered nothing to
+// change.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -45,6 +51,7 @@ const base = {
   events: null,
   eventAction: null,
   eventDescription: null,
+  eventChanged: false,
 };
 
 const stoppedSchedule: WorkflowTrigger = {
@@ -93,9 +100,9 @@ const ownMail: WorkflowTrigger = {
   owner: "me",
   principal: "me",
   enabled: true,
-  config: { input: { fields: {}, defaults: {} } },
+  config: { input: { fields: {}, defaults: {} }, name: "Invoices" },
   nextAt: null,
-  address: "trigger-0b7c",
+  address: "t-abcdefghijklmnopqrstuvwxyz",
   source: null,
   stopped: false,
 };
@@ -107,6 +114,7 @@ const shop: EventSource = {
   createdBy: "admin",
   delivery: null,
   activity: null,
+  workflows: null,
 };
 
 const ownWebhook: WorkflowTrigger = {
@@ -126,12 +134,13 @@ const ownWebhook: WorkflowTrigger = {
 const connection = (
   id: string,
   provider: string,
-  accountName: string
+  accountName: string | null,
+  { name = provider, source = "native" }: Partial<ListedConnection> = {}
 ): ListedConnection => ({
   id,
-  source: "native",
+  source,
   provider,
-  name: provider,
+  name,
   scope: "shared",
   status: "active",
   ownerUserId: null,
@@ -144,16 +153,78 @@ const connection = (
 /** How often the triggers last shown were read. */
 let listReads = 0;
 
+/** A CRM's events, as its connector declares them. */
+const dealWon: ConnectionEvent = {
+  type: "sample-deals/deal.won",
+  description: "A deal is won",
+  action: "deals.list",
+  resource: "none",
+};
+const pipelineDealWon: ConnectionEvent = {
+  type: "sample-deals/pipeline.deal.won",
+  description: "A deal in a pipeline is won",
+  action: "pipelines.deals.list",
+  resource: "required",
+};
+
+/** The events each connection reports, as core lists them: a fresh copy per test. */
+const reportedAtFirst = (): Record<string, ConnectionEvent[]> => ({
+  "connection-ms": [
+    {
+      type: "m365.mail.received",
+      description: "New mail arrives in a mailbox",
+      action: "users.messages.list",
+      resource: "optional",
+    },
+    {
+      type: "m365.file.created",
+      description: "A new file is created in a drive",
+      action: "drives.items.children.list",
+      resource: "optional",
+    },
+  ],
+  "connection-crm": [dealWon, pipelineDealWon],
+});
+
+/** What each connection reports now; one with none, none. */
+let reported = reportedAtFirst();
+
+/** The connections whose events core can't read the next time it is asked. */
+let unreadOnce = new Set<string>();
+
+/** Why core refuses to list each connection's events, for good, if it does. */
+let refusedFor: Record<string, Error> = {};
+
+/** What each connection's answer waits for, if it is held back. */
+let heldFor = new Map<string, Promise<boolean>>();
+
+/**
+ * Holds back core's answers for connection `connectionId` until the
+ * returned function lets them go, and lets what follows settle.
+ */
+const hold = (connectionId: string): (() => Promise<void>) => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  heldFor.set(connectionId, promise);
+  return async () => {
+    await act(async () => {
+      resolve(true);
+      await settled();
+    });
+  };
+};
+
 /**
  * The triggers for `me` (a builder when `builder`), listing `listed`, with
- * Connect down when `connectFails`: what core was asked to do.
+ * Connect down when `connectFails`, in an organization whose inbox is
+ * `inbox`: what core was asked to do.
  */
 const shown = async (
   builder: boolean,
   connectFails = false,
   changeFails = false,
   listed: readonly WorkflowTrigger[] = [stoppedSchedule, othersMail],
-  sources: readonly EventSource[] = [shop]
+  sources: readonly EventSource[] = [shop],
+  inbox: string | null = "acme@inbound.grasp.test"
 ): Promise<unknown[]> => {
   const asked: unknown[] = [];
   listReads = 0;
@@ -161,6 +232,18 @@ const shown = async (
     list: async () => {
       listReads += 1;
       return await Promise.resolve(listed);
+    },
+    connectionEvents: async (_workflow: string, connectionId: string) => {
+      await Promise.resolve();
+      await heldFor.get(connectionId);
+      if (unreadOnce.delete(connectionId)) {
+        throw new Error("Connect isn't answering.");
+      }
+      const refusal = refusedFor[connectionId];
+      if (refusal !== undefined) {
+        throw refusal;
+      }
+      return reported[connectionId] ?? [];
     },
     create: async (input: unknown) => {
       await Promise.resolve();
@@ -211,9 +294,20 @@ const shown = async (
       return [
         connection("connection-ms", "microsoft", "invoices@acme.test"),
         connection("connection-google", "google", "drive@acme.test"),
+        connection("connection-crm", "sample-deals", null, {
+          name: "Acme CRM",
+        }),
+        connection("connection-notion", "notion", "wiki@acme.test", {
+          name: "Notion",
+        }),
+        connection("connection-slack", "slack", "team@acme.test", {
+          name: "Slack",
+          source: "composio",
+        }),
       ];
     },
   };
+  const organization = { get: async () => await Promise.resolve({ inbox }) };
   const permissions = {
     request: async (request: unknown) => {
       await Promise.resolve();
@@ -228,9 +322,16 @@ const shown = async (
         versions: typeof versions;
         connections: typeof connections;
         permissions: typeof permissions;
+        organization: typeof organization;
       }) => Promise<T>
     ): Promise<T> =>
-      await action({ workflowResources, versions, connections, permissions }),
+      await action({
+        workflowResources,
+        versions,
+        connections,
+        permissions,
+        organization,
+      }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
@@ -332,12 +433,27 @@ const offeredIn = async (label: string): Promise<HTMLElement[]> => {
   ];
 };
 
-/** Presses the option whose words are `name` among `options`, a list already open. */
+/**
+ * An option's words: its label, and the quiet line under it where it has
+ * one, each on its own.
+ */
+const partsOf = (option: Element): string[] => {
+  const words = option.querySelector("span");
+  const line = words?.querySelector("span");
+  const all = words?.textContent ?? "";
+  return line === null || line === undefined
+    ? [all]
+    : [all.slice(0, all.length - line.textContent.length), line.textContent];
+};
+
+/** Presses the option whose words (or label) are `name` among `options`, a list already open. */
 const pickFrom = async (
   options: readonly HTMLElement[],
   name: string
 ): Promise<void> => {
-  const option = options.find((each) => wordsOf(each) === name);
+  const option = options.find(
+    (each) => wordsOf(each) === name || partsOf(each)[0] === name
+  );
   if (option === undefined) {
     throw new TypeError(`No option ${name}`);
   }
@@ -391,6 +507,10 @@ describe("a workflow's Triggers", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    reported = reportedAtFirst();
+    unreadOnce = new Set();
+    refusedFor = {};
+    heldFor = new Map();
   });
 
   it("says a schedule stopped, and lets its owner turn it on again", async () => {
@@ -453,31 +573,46 @@ describe("a workflow's Triggers", () => {
     ]);
   });
 
-  it("adds a connection's event, offering only the connections that report it", async () => {
+  it("adds a connection's event from those its connection reports, asking for a part only where the event takes one", async () => {
     const asked = await shown(true);
     await openAdd();
     await choose("What starts it", "An event at a connection");
-    await choose("Event", "New mail in Google");
     const connections = await offeredIn("Connection");
-    const offered = connections.map((each) => wordsOf(each));
-    await pickFrom(connections, "drive@acme.test");
+    const offered = connections.map((each) => partsOf(each));
+    await pickFrom(connections, "Acme CRM");
+    const events = await offeredIn("Event");
+    const listed = events.map((each) => wordsOf(each));
+    await pickFrom(events, "A deal is won");
+    const partForWhole = [
+      field("ID of the place where it happens"),
+      field("ID of the mailbox or drive (optional)"),
+    ];
+    await choose("Event", "A deal in a pipeline is won");
+    await fill("ID of the place where it happens", " 7 ");
     await fill(
       "The run's input fields, each from the event as a JSON Pointer, as JSON",
-      '{"subject": "/payload/subject"}'
+      '{"deal": "/payload/title"}'
     );
     await submit();
 
-    expect({ offered, asked }).toStrictEqual({
-      offered: ["drive@acme.test"],
+    expect({ offered, listed, partForWhole, asked }).toStrictEqual({
+      offered: [
+        ["microsoft", "invoices@acme.test"],
+        ["google", "drive@acme.test"],
+        ["Acme CRM"],
+        ["Notion", "wiki@acme.test"],
+      ],
+      listed: ["A deal is won", "A deal in a pipeline is won"],
+      partForWhole: [null, null],
       asked: [
         {
           create: {
             kind: "connector",
             workflowId: "workflow-1",
             config: {
-              connection: { connectionId: "connection-google" },
-              event: "google.mail.received",
-              input: { fields: { subject: "/payload/subject" }, defaults: {} },
+              connection: { connectionId: "connection-crm", resource: "7" },
+              event: "sample-deals/pipeline.deal.won",
+              input: { fields: { deal: "/payload/title" }, defaults: {} },
             },
           },
         },
@@ -485,9 +620,243 @@ describe("a workflow's Triggers", () => {
     });
   });
 
-  it("adds an email trigger with the mapping typed, and shows one by the part of its address before the @", async () => {
+  it("asks for the account's own mailbox or another's where an event takes either, sending none when it is left empty", async () => {
+    const asked = await shown(true);
+    await openAdd();
+    await choose("What starts it", "An event at a connection");
+    await choose("Connection", "microsoft");
+    await choose("Event", "New mail arrives in a mailbox");
+    const optional = field("ID of the mailbox or drive (optional)") !== null;
+    await submit();
+
+    expect({ optional, asked }).toStrictEqual({
+      optional: true,
+      asked: [
+        {
+          create: {
+            kind: "connector",
+            workflowId: "workflow-1",
+            config: {
+              connection: { connectionId: "connection-ms" },
+              event: "m365.mail.received",
+              input: { fields: {}, defaults: {} },
+            },
+          },
+        },
+      ],
+    });
+  });
+
+  it("says when a connection reports no events, and when its events couldn't be read, reading them again when asked", async () => {
+    unreadOnce = new Set(["connection-ms"]);
+    await shown(true);
+    await openAdd();
+    await choose("What starts it", "An event at a connection");
+    await choose("Connection", "Notion");
+    const none = {
+      says: document.body.textContent.includes(
+        "This connection has no events that can start a workflow. Choose another connection."
+      ),
+      events: choice("Event"),
+    };
+    await choose("Connection", "microsoft");
+    const unread = {
+      says: document.body.textContent.includes(
+        "Grasp couldn't read this connection's events just now."
+      ),
+      events: choice("Event"),
+    };
+    await press("Try again");
+    const again = await offeredIn("Event");
+    const read = again.map((each) => wordsOf(each));
+
+    expect({ none, unread, read }).toStrictEqual({
+      none: { says: true, events: null },
+      unread: { says: true, events: null },
+      read: [
+        "New mail arrives in a mailbox",
+        "A new file is created in a drive",
+      ],
+    });
+  });
+
+  it("says why core won't list a connection's events and what to do instead, offering nothing to try again", async () => {
+    // Disconnected since the connections were read.
+    refusedFor["connection-ms"] = workflowResourceErrors.create(
+      "workflow.resource_invalid",
+      {
+        issues: [
+          "config.connection: Not a connection you may use: it must be connected, and a personal one your own.",
+        ],
+      }
+    );
+    // The workflow was deleted or unshared, it was never published, or the
+    // reader stopped building it, each meanwhile.
+    refusedFor["connection-google"] = workflowResourceErrors.create(
+      "workflow.resource_unavailable"
+    );
+    refusedFor["connection-notion"] = workflowResourceErrors.create(
+      "workflow.version_not_found"
+    );
+    refusedFor["connection-crm"] = roleErrors.create("role.forbidden");
+    const sentences = {
+      disconnected:
+        "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection.",
+      gone: "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows.",
+      unpublished:
+        "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger.",
+      demoted:
+        "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows.",
+    };
+    const saidFor = async (name: string) => {
+      await choose("Connection", name);
+      const text = document.body.textContent;
+      return {
+        says: Object.entries(sentences)
+          .filter(([, sentence]) => text.includes(sentence))
+          .map(([cause]) => cause),
+        issue: text.includes("config.connection"),
+        tryAgain: buttons("Try again").length,
+        events: choice("Event"),
+      };
+    };
+    await shown(true);
+    await openAdd();
+    await choose("What starts it", "An event at a connection");
+    const said = {
+      microsoft: await saidFor("microsoft"),
+      google: await saidFor("google"),
+      notion: await saidFor("Notion"),
+      crm: await saidFor("Acme CRM"),
+    };
+
+    const refused = { issue: false, tryAgain: 0, events: null };
+    expect(said).toStrictEqual({
+      microsoft: { says: ["disconnected"], ...refused },
+      google: { says: ["gone"], ...refused },
+      notion: { says: ["unpublished"], ...refused },
+      crm: { says: ["demoted"], ...refused },
+    });
+  });
+
+  it("keeps the event chosen on a connection when an older read's answer comes in late, for another connection or for the same one chosen again", async () => {
+    const asked = await shown(true);
+    const answerFirstCrm = hold("connection-crm");
+    const answerMicrosoft = hold("connection-ms");
+    await openAdd();
+    await choose("What starts it", "An event at a connection");
+    await choose("Connection", "Acme CRM");
+    await choose("Connection", "microsoft");
+    // Chosen again: this read answers at once, the first one later, failing.
+    heldFor.delete("connection-crm");
+    await choose("Connection", "Acme CRM");
+    await choose("Event", "A deal is won");
+    unreadOnce.add("connection-crm");
+    await answerFirstCrm();
+    await answerMicrosoft();
+    const chosen = choice("Event")?.textContent;
+    await submit();
+
+    expect({ chosen, asked }).toStrictEqual({
+      chosen: "A deal is won",
+      asked: [
+        {
+          create: {
+            kind: "connector",
+            workflowId: "workflow-1",
+            config: {
+              connection: { connectionId: "connection-crm" },
+              event: "sample-deals/deal.won",
+              input: { fields: {}, defaults: {} },
+            },
+          },
+        },
+      ],
+    });
+  });
+
+  it("asks for an event before adding a connection's trigger, and reads its events again once core refuses one, dropping one it no longer reports", async () => {
+    const asked = await shown(true, false, true);
+    await openAdd();
+    await choose("What starts it", "An event at a connection");
+    await choose("Connection", "Acme CRM");
+    await submit();
+    const withoutEvent = {
+      says: document.body.textContent.includes("Choose an event."),
+      asked: asked.length,
+    };
+    await choose("Event", "A deal is won");
+    // A release of the CRM's connector no longer declares it.
+    reported["connection-crm"] = [pipelineDealWon];
+    await submit();
+    const left = await offeredIn("Event");
+    const listed = left.map((each) => wordsOf(each));
+
+    expect({
+      withoutEvent,
+      listed,
+      chosen: choice("Event")?.textContent,
+    }).toStrictEqual({
+      withoutEvent: { says: true, asked: 0 },
+      listed: ["A deal in a pipeline is won"],
+      chosen: "Choose…",
+    });
+  });
+
+  it("offers no connection to choose from when there is none that can start a workflow, and says how to get one", async () => {
+    await shown(true, true);
+    await openAdd();
+    await choose("What starts it", "An event at a connection");
+    const offered = await offeredIn("Connection");
+
+    expect({
+      offered: offered.length,
+      says: document.body.textContent.includes(
+        "Grasp couldn't read your connections just now. Close this and try again in a moment."
+      ),
+    }).toStrictEqual({ offered: 0, says: true });
+  });
+
+  it("says a connection's trigger no longer listens once its connection reports its event otherwise, and nothing of what it waits for or asks an admin", async () => {
+    const refused = {
+      ...othersMail,
+      start: "requested" as const,
+      events: "revoked" as const,
+    };
+    await shown(true, false, false, [
+      { ...refused, id: "trigger-deaf", eventChanged: true },
+    ]);
+    const deaf = {
+      badge: document.body.textContent.includes("Not listening"),
+      says: document.body.textContent.includes(
+        "This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one."
+      ),
+      waits: document.body.textContent.includes("Waiting for an admin"),
+      askAgain: buttons("Request again").length,
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await shown(true, false, false, [refused]);
+    const hearing = {
+      badge: document.body.textContent.includes("Not listening"),
+      waits: document.body.textContent.includes("Waiting for an admin"),
+      askAgain: buttons("Request again").length,
+    };
+
+    expect({ deaf, hearing }).toStrictEqual({
+      deaf: { badge: true, says: true, waits: false, askAgain: 0 },
+      hearing: { badge: false, waits: true, askAgain: 1 },
+    });
+  });
+
+  it("adds an email trigger with the mapping typed, and shows one by its name and its whole address, to copy", async () => {
     const asked = await shown(true, false, false, [ownMail]);
     const says = document.body.textContent;
+    const copies = document.querySelectorAll(
+      'button[aria-label="Copy the address"]'
+    ).length;
     await openAdd();
     await choose("What starts it", "An email to its own address");
     await fill(
@@ -497,10 +866,16 @@ describe("a workflow's Triggers", () => {
     await submit();
 
     expect({
-      address: says.includes("When an email arrives for trigger-0b7c"),
+      name: says.includes("Invoices"),
+      address: says.includes(
+        "acme+t-abcdefghijklmnopqrstuvwxyz@inbound.grasp.test"
+      ),
+      copies,
       asked,
     }).toStrictEqual({
+      name: true,
       address: true,
+      copies: 1,
       asked: [
         {
           create: {
@@ -515,25 +890,59 @@ describe("a workflow's Triggers", () => {
     });
   });
 
-  it("adds an email trigger at the name typed, trimmed", async () => {
+  it("adds an email trigger with the name typed, trimmed, as its label, saying what its address will look like", async () => {
     const asked = await shown(true);
     await openAdd();
     await choose("What starts it", "An email to its own address");
-    await fill("Address, the part before the @", " invoices ");
+    await fill("Name", " Invoices ");
+    const preview = document.body.textContent.includes(
+      "Its address is made when you add it: acme+t-…@inbound.grasp.test, with a code nobody can guess."
+    );
     await submit();
 
-    expect(asked).toStrictEqual([
-      {
-        create: {
-          kind: "email",
-          workflowId: "workflow-1",
-          config: {
-            input: { fields: {}, defaults: {} },
-            address: "invoices",
+    expect({ preview, asked }).toStrictEqual({
+      preview: true,
+      asked: [
+        {
+          create: {
+            kind: "email",
+            workflowId: "workflow-1",
+            config: {
+              input: { fields: {}, defaults: {} },
+              name: "Invoices",
+            },
           },
         },
-      },
-    ]);
+      ],
+    });
+  });
+
+  it("says plainly that no email reaches an email trigger while the organization has no inbox", async () => {
+    await shown(true, false, false, [ownMail], [shop], null);
+    const row = document.body.textContent;
+    const copies = document.querySelectorAll(
+      'button[aria-label="Copy the address"]'
+    ).length;
+    await openAdd();
+    await choose("What starts it", "An email to its own address");
+    await fill("Name", "Invoices");
+    const dialog = document.querySelector("[role=dialog]")?.textContent ?? "";
+    const unset =
+      "Incoming email isn't set up for this organization, so no email reaches it.";
+
+    expect({
+      row: row.includes(unset),
+      address: row.includes("t-abcdefghijklmnopqrstuvwxyz"),
+      copies,
+      dialog: dialog.includes(unset),
+      preview: dialog.includes("Its address is made"),
+    }).toStrictEqual({
+      row: true,
+      address: false,
+      copies: 0,
+      dialog: true,
+      preview: false,
+    });
   });
 
   it("offers someone who doesn't build the workflow nothing to add, nor to change on another's trigger", async () => {

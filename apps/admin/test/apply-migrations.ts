@@ -22,4 +22,4 @@ if (!isMigrationList(migrations)) {
 }
 
 // Runs before each test file; applying is idempotent.
-await applyD1Migrations(env.DB, migrations);
+await applyD1Migrations(env.ADMIN_DB, migrations);

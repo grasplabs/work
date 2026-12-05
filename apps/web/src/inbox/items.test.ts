@@ -360,6 +360,45 @@ describe(inboxItems, () => {
     });
   });
 
+  it("tells what to do of a source whose service isn't switched on for Grasp, and of one whose reads kept failing", () => {
+    const bodyOf = (reason: "failed" | "service_off") => {
+      const all = waiting();
+      const { data } = all.notifications;
+      const stopped = {
+        id: "deaf-2",
+        type: "events_stopped",
+        connection: "connection-1",
+        event: "m365.mail.received",
+        resource: null,
+        reason,
+        at: "2026-10-12T10:00:00.000Z",
+        read: false,
+      } as const;
+      const one = {
+        ...all,
+        notifications: {
+          ...all.notifications,
+          data: { ...data, page: { ...data.page, notifications: [stopped] } },
+        },
+      } satisfies Waiting;
+      return inboxItems(one, member, readAt).find(
+        ({ id }) => id === "stoppedEvents:deaf-2"
+      )?.body;
+    };
+    expect({
+      serviceOff: bodyOf("service_off"),
+      failed: bodyOf("failed"),
+    }).toStrictEqual({
+      // Connecting again can't switch it on: the sync card's words.
+      serviceOff: [
+        "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.",
+      ],
+      failed: [
+        "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.",
+      ],
+    });
+  });
+
   it("tells of a source whose events connect began leaving out as urgent, by its account, with the event in the connector's words, its type when the person has none, and a way to the connection", () => {
     const items = inboxItems(waiting(), member, readAt);
     const dropped = items.find(({ id }) => id === "droppedEvents:dropped-1");
@@ -480,7 +519,7 @@ describe(inboxItems, () => {
       scheduled: 1,
       cron: false,
       others: [
-        "Grant Connection trigger (New mail in Microsoft 365, at sales@acme.test): users.messages.list on Connection sales@acme.test?",
+        "Grant Connection trigger (New mail arrives in a mailbox, at sales@acme.test): users.messages.list on Connection sales@acme.test?",
         "Let workflow-1 start when an email arrives?",
         "Let workflow-1 start when its webhook is called?",
         "Grant Trigger unknown-1: start on Workflow workflow-1?",

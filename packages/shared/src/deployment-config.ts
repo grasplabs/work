@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { inboundRecipientOf, maxInboxNameLength } from "./inbound-mail.ts";
 import { relayedClientOf } from "./oauth-relay.ts";
 import { loopbackHosts } from "./router.ts";
 
@@ -46,15 +47,21 @@ const googleWorkspaceSchema = z.object({
  *
  * Every release names the shape its core reads (its manifest's
  * `coreConfigShape`), and the admin sends a config only to a release that
- * reads exactly the shape it writes (apps/admin/src/hosting/operation.ts):
+ * reads exactly the shape it writes (apps/deployer/src/hosting/operation.ts):
  * an older release waits for a deploy of one at the admin's shape, a newer
  * one for the admin to be updated to its shape. So an admin that bumps it
  * goes out when no operation is in flight and a release at the new shape
  * is on the channel. packages/shared/test/core-config-shape.test.ts fails
  * when the schema's structure changes and this number doesn't (see there
  * for what it can't see).
+ *
+ * 3: the platform's domain moved to joingrasp.app. A core built before
+ * accepts only the old domain's relay origin and deployment origins
+ * (`relayedClientOf`, in the relay refine below), so it can't parse a
+ * `SIGN_IN` the deployer now writes: such a release is refused before
+ * upload, as any release at an older shape is.
  */
-export const coreConfigShape = 2;
+export const coreConfigShape = 3;
 
 /**
  * How people sign in to a deployment: the `SIGN_IN` var. Its shape is
@@ -76,8 +83,8 @@ export const signInConfigSchema = z
     origin: z.url().refine(isOrigin, "an https origin, without a path"),
     /**
      * Relay mode, for Grasp-hosted clients only: the OAuth relay's origin
-     * of the stage the deployment is hosted in (`https://auth.ongrasp.app`
-     * or `https://auth.staging.ongrasp.app`, @grasp-os/shared/names), where
+     * of the stage the deployment is hosted in (`https://auth.joingrasp.app`
+     * or `https://auth.staging.joingrasp.app`, @grasp-os/shared/names), where
      * the IdPs send people back to instead of `origin`, for sign-in and
      * connections alike (@grasp-os/shared/oauth-relay). Only with an
      * `origin` under that stage's hosted domain. Absent, the default, the
@@ -182,3 +189,26 @@ export const mailFromSchema = z.strictObject({
   address: z.email().max(254),
 });
 export type MailFrom = z.infer<typeof mailFromSchema>;
+
+// MAIL_INBOX (core's src/mail.ts)
+
+/**
+ * `MAIL_INBOX`: the one address the organization receives mail at, its
+ * inbox (./inbound-mail.ts), as plain text: hosted, its client id at the
+ * stage's inbound mail domain (./names.ts, `organizationInbox`); on-prem,
+ * the address its install's mail server hands core mail for. Lower case,
+ * with no `+` in it, as the inbox a recipient is read as, and at most
+ * `maxInboxNameLength` characters before its `@`, so every address core
+ * makes there fits (./inbound-mail.ts). Unset, or not
+ * one, core takes no mail: every message bounces as an unknown address,
+ * and the app says inbound mail isn't set up.
+ */
+export const mailInboxSchema = z
+  .email()
+  .max(254)
+  .refine(
+    (address) =>
+      inboundRecipientOf(address)?.inbox === address &&
+      address.indexOf("@") <= maxInboxNameLength,
+    `An address in lower case, without a + in it, and at most ${String(maxInboxNameLength)} characters before its @`
+  );

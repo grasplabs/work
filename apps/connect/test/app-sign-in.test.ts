@@ -366,10 +366,10 @@ describe("threat model", () => {
 
   it("AP2: in relay mode the code goes only to the stage's relay, and is exchanged with that same redirect URI", async () => {
     const { person, account } = personWithAccount("sample-oauth");
-    const relayOrigin = "https://auth.ongrasp.app";
+    const relayOrigin = "https://auth.joingrasp.app";
     const start = async (
       callbackOrigin: string,
-      origin = "https://acme.ongrasp.app"
+      origin = "https://acme.joingrasp.app"
     ) =>
       await exports.default.startConnection({
         person,
@@ -395,10 +395,10 @@ describe("threat model", () => {
         [
           start("https://evil.test"),
           start(`${relayOrigin}/x`),
-          start("https://auth.ongrasp.app.evil.test"),
-          start("https://auth.staging.ongrasp.app"),
+          start("https://auth.joingrasp.app.evil.test"),
+          start("https://auth.staging.joingrasp.app"),
           start(relayOrigin, clientOrigin),
-          start(relayOrigin, "https://acme.ongrasp.app:8443"),
+          start(relayOrigin, "https://acme.joingrasp.app:8443"),
         ].map(async (attempt) => await outcome(attempt))
       ),
     }).toStrictEqual({

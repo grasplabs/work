@@ -120,7 +120,7 @@ describe("chat agent code run leases", () => {
     // runner: the revoke closes the run, not the wait.
     const { stub, chat, agent, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await env.chat.info(); await scheduler.wait(5_000); try { await env.chat.info(); return 'answered'; } catch (error) { return String(error.message); } };"
+        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(5_000); try { await env.chatInfo(); return 'answered'; } catch (error) { return String(error.message); } };"
       ),
       says("Done.")
     );
@@ -181,7 +181,7 @@ describe("chat agent code run leases", () => {
     });
     const { stub, chat, agent, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { const files = await env.chat.files(); await scheduler.wait(3_000); console.log('leaked', files.length); return 'read before the revoke'; };"
+        "export default async (self, env) => { const files = await env.chatFiles(); await scheduler.wait(3_000); console.log('leaked', files.length); return 'read before the revoke'; };"
       ),
       says("Done.")
     );
@@ -227,15 +227,14 @@ describe("chat agent code run leases", () => {
         records.map(({ status }) => status)
       )
     ).resolves.toStrictEqual(["revoked"]);
-    // Noticed at the line it logged, which comes before its end and is
-    // checked before the run closes: once, there.
+    // Noticed as the run ends: once, there.
     await vi.waitFor(
       async () => {
         await expect(
           refusalsIn(chat.id, "agent.run_revoked")
         ).resolves.toStrictEqual([
           {
-            method: "output",
+            method: "executeCode",
             outcome: "refused",
             reason: "agent.run_revoked",
           },
@@ -248,7 +247,7 @@ describe("chat agent code run leases", () => {
   it("leaves a run alone when what was revoked never gave it authority: a request never granted, or another chat's permission", async () => {
     const { stub, chat, agent, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await env.chat.info(); await scheduler.wait(1_500); return (await env.chat.info()).chatId; };"
+        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(1_500); return (await env.chatInfo()).chatId; };"
       ),
       says("Done.")
     );
@@ -346,7 +345,7 @@ describe("chat agent code run leases", () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { const { pending } = await env.connections.call("MAIL", "mail.send", { to: "ben@acme.test", subject: "One" }); try { await env.connections.call("MAIL", "mail.search", { query: "hold-reply" }); } catch {} return pending?.id ?? null; };`
+        `export default async (self, env) => { const { pending } = await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }); try { await env.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }); } catch {} return pending?.id ?? null; };`
       ),
       says("Done.")
     );
@@ -418,7 +417,7 @@ describe("chat agent code run leases", () => {
     // calls during the slow read of revocations that follows.
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async (self, env) => { await scheduler.wait(1_300); await env.chat.files(); };"
+        "export default async (self, env) => { await scheduler.wait(1_300); await env.chatFiles(); };"
       ),
       says("Done.")
     );

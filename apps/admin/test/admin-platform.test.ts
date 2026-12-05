@@ -3,22 +3,28 @@ import { env } from "cloudflare:workers";
 import { ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { eventWords, needWords } from "../src/admin/platform-parts.tsx";
-import { companiesOf, platformCounts } from "../src/admin/platform.ts";
-import { clientGrid } from "../src/clients/grid.ts";
-import type { LiveStatus } from "../src/clients/org-live.ts";
-import { adminDatabase } from "../src/db/act.ts";
+import { clientGrid } from "../../deployer/src/clients/grid.ts";
+import { adminDatabase } from "../../deployer/src/db/act.ts";
 import {
   auditEvents,
   channels,
   clientProvisions,
   clients,
-} from "../src/db/schema.ts";
-import { importReleases } from "../src/releases/import.ts";
-import { platformData, staffEvents } from "../src/rollout/platform-reads.ts";
-import { promote, releaseToEdge } from "./edge.ts";
-import { staff } from "./hosting.ts";
-import { publishRelease } from "./releases.ts";
+} from "../../deployer/src/db/schema.ts";
+import { importReleases } from "../../deployer/src/releases/import.ts";
+import {
+  platformData,
+  staffEvents,
+} from "../../deployer/src/rollout/platform-reads.ts";
+import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
+import { mockGitHub } from "../../deployer/test/github.ts";
+import { staff } from "../../deployer/test/hosting.ts";
+import { publishRelease } from "../../deployer/test/releases.ts";
+import { eventWords, needWords } from "../src/admin/platform-parts.tsx";
+import { companiesOf, platformCounts } from "../src/admin/platform.ts";
+import type { LiveStatus } from "../src/clients/org-live.ts";
+
+mockGitHub();
 
 const db = adminDatabase(env.DB);
 const day = (n: number) => new Date(Date.UTC(2026, 9, n));
@@ -145,7 +151,7 @@ describe("a company being set up, on the grid", () => {
       .insert(clients)
       .values({ id, name: id, createdAt: now, updatedAt: now });
 
-    // An admin whose STAGE names no stage has nowhere to place it.
+    // A deployer whose STAGE names no stage has nowhere to place it.
     const grid = await clientGrid({ ...env, STAGE: "" });
     const setup = grid.find((each) => each.id === id)?.setup;
     const words = [
@@ -176,7 +182,7 @@ describe("a company whose setting up can't be read now, on the grid", () => {
     const now = new Date();
     const published = await publishRelease({ notes: "feat(core): grid" });
     const releaseId = published.id;
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     const unreadable = `unread-${crypto.randomUUID().slice(0, 8)}`;
     const fine = `fine-${crypto.randomUUID().slice(0, 8)}`;
     for (const id of [unreadable, fine]) {
@@ -232,7 +238,7 @@ describe("the Platform page's data", () => {
   it("reads each channel's release, Edge first, and every change of one, the latest first", async () => {
     const older = await publishRelease({ notes: "feat(core): the older one" });
     const newer = await publishRelease({ notes: "feat(core): the newer one" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     await db.delete(channels);
     await releaseToEdge(env, [older.id]);
     await promote(env, staff, { channel: "beta", releaseId: older.id });

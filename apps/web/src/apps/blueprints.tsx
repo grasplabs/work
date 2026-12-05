@@ -20,7 +20,7 @@ import { useCore } from "../use-core.ts";
 
 // Blueprints, as in the prototype (grasplabs/prototype
 // `blueprint-dialog.tsx`): a version of an App saved for Grasp's agent to
-// start new Apps from (`env.build.createFromBlueprint`). Core names a
+// start new Apps from (Build it, from a plan's `blueprint`). Core names a
 // blueprint after its App as it was saved, so saving asks for no name.
 
 /**

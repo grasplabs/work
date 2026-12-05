@@ -7,7 +7,6 @@ import type { ComposioReason } from "@grasp-os/shared/connect";
 import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import { isAdmin } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
@@ -47,15 +46,8 @@ import type { ReactNode } from "react";
 
 import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
-import {
-  ConnectedDialog,
-  returnedOf,
-} from "../connections/connected-dialog.tsx";
+import { ConnectedToast, returnedOf } from "../connections/connected-toast.tsx";
 import { groupLabel } from "../connections/groups.ts";
-import {
-  HttpConnections,
-  httpConnectionsMatching,
-} from "../connections/http-connections.tsx";
 import { IntegrationPanel } from "../connections/integration-panel.tsx";
 import { IntegrationTile } from "../connections/integration-tile.tsx";
 import type { OpenApp } from "../connections/integration-tile.tsx";
@@ -91,11 +83,10 @@ import { loadFromCore } from "../load-from-core.tsx";
 // opens in a panel over the page (`?app=`), which never squeezes the
 // tiles, and its own page holds everything rarely changed. Tiles, panel
 // and page are the app parts (connections/app/, #2503's library block),
-// drawn from one App each (connections/app-of.tsx). Outside APIs
-// an admin approved, the apps people asked for and what an admin still
-// has to revoke by hand follow. Core's callback sends a flow that failed
-// back here with `connectionError=<code>`, and one that worked with
-// `connection=<id>`.
+// drawn from one App each (connections/app-of.tsx). The apps people
+// asked for and what an admin still has to revoke by hand follow. Core's
+// callback sends a flow that failed back here with
+// `connectionError=<code>`, and one that worked with `connection=<id>`.
 
 /** What the address holds. */
 interface IntegrationsSearch {
@@ -431,7 +422,7 @@ const Others = ({
 };
 
 /**
- * The success dialog for the connection a flow just made, once core sent
+ * The success toast for the connection a flow just made, once core sent
  * the browser back here with it. Only a connection the page lists: anyone
  * can put an ID in a link.
  */
@@ -452,11 +443,11 @@ const Returned = ({
   // Only one that works, and "again" where it took a stopped one's place.
   const returned = returnedOf(connectedTo?.connections ?? [], connection);
   return (
-    <ConnectedDialog
+    <ConnectedToast
       again={returned.again}
       app={connectedTo?.name ?? ""}
       connection={returned.connection}
-      onClose={() => {
+      onShown={() => {
         void navigate({
           replace: true,
           search: (last) => ({ ...last, connection: undefined }),
@@ -520,37 +511,6 @@ const Notices = ({
   );
 };
 
-/**
- * Below the apps: outside APIs an admin approved and the apps people asked
- * for. While someone searches, only the outside APIs the search finds.
- */
-const Extras = ({
-  identity,
-  listed,
-  q,
-  requests,
-}: {
-  identity: Identity;
-  listed: Parameters<typeof httpConnectionsMatching>[0] | undefined;
-  q: string | undefined;
-  requests: Parameters<typeof RequestedApps>[0]["requests"];
-}) => {
-  if (
-    q !== undefined &&
-    httpConnectionsMatching(listed ?? [], q).length === 0
-  ) {
-    return null;
-  }
-  return (
-    <>
-      <HttpConnections connections={listed} identity={identity} search={q} />
-      {q === undefined ? (
-        <RequestedApps requests={requests} search={q} />
-      ) : null}
-    </>
-  );
-};
-
 /** A search that finds nothing: say so, and offer to ask for the app. */
 const NothingFound = ({ onRequest }: { onRequest: () => void }) => {
   const { t } = useLingui();
@@ -573,13 +533,11 @@ const NothingFound = ({ onRequest }: { onRequest: () => void }) => {
 
 /**
  * What the page shows for a kind or a search: the apps nobody connected
- * that it keeps, and how many apps and outside APIs show in all.
+ * that it keeps, and how many apps show in all.
  */
 const shownOf = (
   first: IntegrationSections,
-  listed: Parameters<typeof httpConnectionsMatching>[0],
-  group: CatalogGroup | undefined,
-  q: string | undefined
+  group: CatalogGroup | undefined
 ): { others: Integration[]; shown: number } => {
   if (group !== undefined) {
     const others = first.others.filter(
@@ -591,10 +549,7 @@ const shownOf = (
     first.lapsed.length + first.connected.length + first.unused.length;
   return {
     others: first.others,
-    shown:
-      connected +
-      first.others.length +
-      httpConnectionsMatching(listed, q).length,
+    shown: connected + first.others.length,
   };
 };
 
@@ -627,7 +582,7 @@ const Integrations = () => {
   // Before it is known which workflows use what: the sections as they
   // stand then; the count of what shows doesn't change after.
   const first = sectionsOf(integrations, { show: "all" }, q);
-  const { others, shown } = shownOf(first, listed ?? [], group, q);
+  const { others, shown } = shownOf(first, group);
   const opened = integrations.find((integration) => integration.key === app);
   const [requesting, setRequesting] = useState(false);
   // The tile an app was opened from, so its panel grows from it.
@@ -754,13 +709,8 @@ const Integrations = () => {
               }}
             />
           ) : null}
-          {group === undefined ? (
-            <Extras
-              identity={identity}
-              listed={listed}
-              q={q}
-              requests={requests}
-            />
+          {group === undefined && q === undefined ? (
+            <RequestedApps requests={requests} />
           ) : null}
         </div>
       </AppShellPage>
@@ -810,10 +760,18 @@ export const Route = createFileRoute("/_shell/connectors/")({
   // changes (a kind, the open app), which narrows what was read. A change
   // reads it again (use-change.ts invalidates it).
   loader: async ({ context: { core, identity } }) => {
+    // Every read goes out at once.
     const requests = loadFromCore(
       core,
       async (session) => await session.connections.appRequests()
     );
+    // Admins' only, and never waited for.
+    const toRevoke = isAdmin(identity.role)
+      ? loadFromCore(
+          core,
+          async (session) => await session.connections.revocationsByHand()
+        )
+      : undefined;
     // What Recommended's reasons are read from comes with the catalog, so
     // the kinds never lose an app under the reader's eyes; each read has
     // core's deadline, and one that fails only leaves its reasons out.
@@ -821,18 +779,7 @@ export const Route = createFileRoute("/_shell/connectors/")({
       loadIntegrations(core, identity, { held: false }),
       knownOf(core, identity, requests),
     ]);
-    return {
-      ...integrations,
-      known,
-      requests,
-      // Admins' only, and never waited for.
-      toRevoke: isAdmin(identity.role)
-        ? loadFromCore(
-            core,
-            async (session) => await session.connections.revocationsByHand()
-          )
-        : undefined,
-    };
+    return { ...integrations, known, requests, toRevoke };
   },
   pendingComponent: IntegrationsSkeleton,
   component: Integrations,

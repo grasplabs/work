@@ -27,6 +27,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { deadline as timeLimit, whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import type { ErrorCategory } from "@grasp-os/shared/error-categories";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import {
   appErrorDetailsMaxBytes,
@@ -71,7 +72,9 @@ import {
   stagedMaxBytes,
 } from "@grasp-os/shared/stores";
 import type {
+  Claimed,
   Commit,
+  Committed,
   StagedWrites,
   StoreFields,
   WriterRoles,
@@ -316,6 +319,13 @@ export interface Invocation {
    * it read, which a live query watches (query-subscriptions.ts).
    */
   readonly observeReads?: (readSet: Record<string, number>) => void;
+  /**
+   * Told what the mutation the caller named committed, or committed
+   * before (a receipt answered again): the generation each table it
+   * changed moved to, which a page's optimistic update waits for
+   * (client-optimistic.ts).
+   */
+  readonly observeCommit?: (generations: Record<string, number>) => void;
   /**
    * How core starts the workflows the App binds, for this call; none
    * started without it. A workflow run's call (app-functions.ts,
@@ -592,8 +602,9 @@ export type Runner = (
    */
   call?: RunnerCall,
   /**
-   * A mutation's: when it started and the seed of its randomness, from
-   * its receipt, which its time and randomness answer from inside it
+   * A mutation's: when its attempt started and the seed of its
+   * randomness, from its claim, which its time and randomness answer from
+   * inside it
    * (the runtime's call-runtime.ts). None for a query or an action.
    */
   start?: MutationStart
@@ -653,9 +664,9 @@ export interface CallOptions {
   readonly onEffect?: () => void;
   /**
    * For a mutation the caller named, an intent its commit carries with its
-   * writes, if any, made from when its receipt was made
-   * (`Claimed.startedAt`: the same for every attempt of one submission,
-   * new for a fresh one under the key): kept with the commit or not at
+   * writes, if any, made from when its attempt started
+   * (`Claimed.startedAt`, the same in every run of the attempt): kept
+   * with the commit or not at
    * all. Never for what it calls. `full` is carried when it fits what the
    * mutation stages; `lean`, a small one, otherwise, so the mutation never
    * fails on it.
@@ -1312,6 +1323,22 @@ const safeDetails = (details: unknown): Json | undefined => {
   return bytesOf(rest) <= appErrorDetailsMaxBytes ? rest : undefined;
 };
 
+/**
+ * What `error` is, as its caller is told (`payloadOf`): the App's own
+ * failure (`domain`), the category of an error the host raised, or an
+ * unexpected one (`operational`).
+ */
+const categoryOfFailure = (error: unknown): ErrorCategory => {
+  if (error instanceof Error && domainFailures.has(error)) {
+    return "domain";
+  }
+  return isExpectedError(error) &&
+    hostErrors.has(error) &&
+    error.code !== "internal.unexpected"
+    ? categoryOf(error.code)
+    : "operational";
+};
+
 /** What a caller gets of `error`, in request `requestId`. */
 const payloadOf = (
   error: unknown,
@@ -1343,7 +1370,7 @@ const payloadOf = (
     return {
       code: error.code,
       message: error.message,
-      category: categoryOf(error.code),
+      category: categoryOfFailure(error),
       retryable: isRetryableCode(error.code),
       requestId,
       ...(details === undefined ? {} : { details }),
@@ -1932,7 +1959,7 @@ const brainWriteRefusals = {
     table: z.string(),
   }),
   "permission.brain_write_reach": z.strictObject({
-    reach: z.enum(["connection", "team_brain", "app"]),
+    reach: z.enum(["connection", "team_brain", "app", "outside"]),
   }),
   "permission.brain_write_unplaced": z.undefined(),
 } as const;
@@ -3412,6 +3439,19 @@ const resourcesDeclaring = (
   );
 
 /**
+ * The failures of a mutation's own work, which what its reads saw may
+ * have caused: the App's (`domain`), its code's (`source`) and its
+ * contract's (a return or a staged write it doesn't allow). Never a
+ * refusal of who calls (`authorization`), nor the platform's
+ * (`operational`, `uncertain`).
+ */
+const ownWork: ReadonlySet<ErrorCategory> = new Set([
+  "domain",
+  "source",
+  "contract",
+]);
+
+/**
  * Runs a mutation under its receipt (`key`): claimed first (a submission
  * that committed already answers its outcome), run, its return checked,
  * the caller authorized again, then committed with its read set; run
@@ -3427,35 +3467,72 @@ const runMutation = async (
   const { invocation, compiled } = run;
   const { store } = invocation;
   let roles = await admit(invocation);
-  const claimed = await trusted(
-    async () =>
-      await store.claim({
-        scope: {
-          principal: invocation.principal,
-          resource: invocation.consumer.resourceId,
-          binding: null,
-          // The function's path alone, not its contract or the App's
-          // version: a page's call runs in whatever release is current,
-          // so a retry after a publish, even one that changed the
-          // function's arguments, finds the receipt and runs nothing
-          // again. Other input under the key is refused by its hash. A
-          // caller naming the function by its stable ID scopes it by
-          // that, so a retry after a rename finds it too.
-          contractId:
-            run.depth === 0 && run.receiptScope !== undefined
-              ? run.receiptScope
-              : fn.path,
-          contractVersion: 1,
-          functionKind: "mutation",
-        },
-        key: [...key],
-        inputHash,
-        runId: invocation.runId,
-        deadline: invocation.deadline,
-      })
-  );
+  const claim = async (): Promise<Claimed> =>
+    await trusted(
+      async () =>
+        await store.claim({
+          scope: {
+            principal: invocation.principal,
+            resource: invocation.consumer.resourceId,
+            binding: null,
+            // The function's path alone, not its contract or the App's
+            // version: a page's call runs in whatever release is current,
+            // so a retry after a publish, even one that changed the
+            // function's arguments, finds the receipt and runs nothing
+            // again. Other input under the key is refused by its hash. A
+            // caller naming the function by its stable ID scopes it by
+            // that, so a retry after a rename finds it too.
+            contractId:
+              run.depth === 0 && run.receiptScope !== undefined
+                ? run.receiptScope
+                : fn.path,
+            contractVersion: 1,
+            functionKind: "mutation",
+          },
+          key: [...key],
+          inputHash,
+          runId: invocation.runId,
+          deadline: invocation.deadline,
+        })
+    );
+  /** What another attempt of this submission committed, as answered. */
+  const answered = (outcome: Committed): Json => {
+    if (run.depth === 0) {
+      invocation.observeCommit?.(outcome.generations);
+    }
+    return outcome.result;
+  };
+  // A failure of this attempt's own work, unless another attempt of the
+  // submission committed meanwhile: then its outcome. The claim is a read
+  // taken before this run's reads, which may have seen that commit (a
+  // resend while the first attempt ran, which committed before this one
+  // read): a failure computed on it must not pass for the submission's.
+  // Only the work's own (`ownWork`): a refusal of who calls, or of the
+  // platform, stands whatever was committed, and an outcome is answered
+  // only past the gate a commit passes, so it never reaches someone who
+  // may no longer have it. One that commits after this look leaves the
+  // failure standing, computed on the store as it was before that
+  // commit, as any transaction that read before another committed would
+  // be. A look that fails itself leaves the failure as it was.
+  const failedUnlessCommitted = async (error: unknown): Promise<Json> => {
+    if (!ownWork.has(categoryOfFailure(error))) {
+      throw error;
+    }
+    let again: Claimed;
+    try {
+      again = await claim();
+    } catch {
+      throw error;
+    }
+    if (!("outcome" in again)) {
+      throw error;
+    }
+    await admit(invocation);
+    return answered(again.outcome);
+  };
+  const claimed = await claim();
   if ("outcome" in claimed) {
-    return claimed.outcome.result;
+    return answered(claimed.outcome);
   }
   if (run.depth === 0) {
     await run.filesAdmitted?.();
@@ -3636,19 +3713,21 @@ const runMutation = async (
         },
         // A failure torn reads may have caused is a stale run too.
         async () => !(await trusted(async () => await reader.isCurrent())),
-        // The same for every run of it, and every attempt of its
-        // submission: it computes what it did the first time.
+        // The same for every run of this attempt: a run again for stale
+        // reads computes what the first did.
         { startedAt: claimed.startedAt, seed: claimed.seed }
       );
     } catch (error) {
       if (error === staleRun || error === lostRun) {
         continue;
       }
-      throw error;
+      // oxlint-disable-next-line no-await-in-loop -- it ends the loop
+      return await failedUnlessCommitted(error);
     }
     const refusedWrite = staging.refused();
     if (refusedWrite !== undefined) {
-      throw sealed(hostError(refusedWrite));
+      // oxlint-disable-next-line no-await-in-loop -- it ends the loop
+      return await failedUnlessCommitted(sealed(hostError(refusedWrite)));
     }
     // The gate, then the commit: a revocation or a membership ended
     // between the two doesn't stop this commit; the next protected step
@@ -3689,6 +3768,9 @@ const runMutation = async (
             attachable: resourcesDeclaring(run.app.manifest, "attach"),
           })
       );
+      if (run.depth === 0) {
+        invocation.observeCommit?.(committed.generations);
+      }
       return committed.result;
     } catch (error) {
       if (dataErrors.codeOf(error) !== "data.reads_changed") {
