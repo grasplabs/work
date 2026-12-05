@@ -365,7 +365,11 @@ const audited = async () => {
   const events = await audit.events();
   return events
     .filter(({ action }) =>
-      ["connection.events.read", "connection.events.failed"].includes(action)
+      [
+        "connection.events.read",
+        "connection.events.failed",
+        "connection.events.refused",
+      ].includes(action)
     )
     .map(({ action, detail }) => [action, detail]);
 };
@@ -919,7 +923,9 @@ describe("a sync connect reads where a listener names it", () => {
       ),
     }).toStrictEqual({
       failed: [10, 60 * 60_000],
-      after: [12, 60 * 60_000],
+      // Each listing read again keeps its pages, and each restart after
+      // it fails once more, waiting the hour, recording nothing new.
+      after: [1, 60 * 60_000],
       audited: [["connection.events.failed", { type, failures: 10 }]],
     });
   });
@@ -958,6 +964,94 @@ describe("a sync connect reads where a listener names it", () => {
       wait: 60_000,
       lost: true,
       failedEvents: [],
+    });
+  });
+
+  it("counts failures afresh once a failed listing reads on: a stray one waits a minute, another outage is told, a refusal is one", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 900);
+    /** `times` reads in a row that Pipedrive answers with `status`. */
+    const outage = async (times: number, status = 500) => {
+      for (let read = 0; read < times; read += 1) {
+        instead = () => Response.json({ error: "Broken" }, { status });
+        // oxlint-disable-next-line no-await-in-loop -- one read a sync
+        await sync([listener]);
+        later(60 * 60_000);
+      }
+    };
+    /** A page read and taken by core. */
+    const page = async () => {
+      await sync([listener]);
+      await delivered();
+    };
+    await outage(10);
+    await page();
+    await page();
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    await sync([listener]);
+    const stray = await theSource(id);
+    const strayWait = stray.poll_at - Date.now();
+    later();
+    await page();
+    await outage(10);
+    await page();
+    instead = () => Response.json({ error: "Refused" }, { status: 403 });
+    await sync([listener]);
+    const refused = await theSource(id);
+    const events = await audited();
+    expect({
+      stray: [stray.failures, strayWait],
+      refused: [refused.failures, refused.poll_at - Date.now()],
+      told: events
+        .filter(([action]) => action !== "connection.events.read")
+        .map(([action]) => action),
+    }).toStrictEqual({
+      stray: [1, 60_000],
+      refused: [1, 60_000],
+      told: ["connection.events.failed", "connection.events.failed"],
+    });
+  });
+
+  it("counts one failure, auditing it once, when two syncs fail one source, the first outliving its lease", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    for (let read = 0; read < 9; read += 1) {
+      instead = () => Response.json({ error: "Broken" }, { status: 500 });
+      // oxlint-disable-next-line no-await-in-loop -- one failure a sync
+      await sync([listener]);
+      later(60 * 60_000);
+    }
+    const reading = gate();
+    const held = gate();
+    // The first sync's read, held before it polls.
+    const slow = steeredIndexes({
+      checkpoint: async (own, args) => {
+        reading.open();
+        await held.passed;
+        return await own(...args);
+      },
+    });
+    const first = sync([listener], slow);
+    await reading.passed;
+    later(leaseOutrun);
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    await sync([listener]);
+    const second = await theSource(id);
+    instead = () => Response.json({ error: "Broken" }, { status: 500 });
+    held.open();
+    await first;
+    const after = await theSource(id);
+    const events = await audited();
+    expect({
+      second: second.failures,
+      after: [after.failures, after.poll_at],
+      failed: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      second: 10,
+      after: [10, second.poll_at],
+      failed: [["connection.events.failed", { type, failures: 10 }]],
     });
   });
 

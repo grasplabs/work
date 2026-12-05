@@ -37,8 +37,9 @@ export const checkpoints = sqliteTable("checkpoints", {
  * records that listing's pages brought, the last page sequence handed out,
  * the page committed last, so a commit sent again is answered as made,
  * and so a page names what it was read after (a random ID: after an erase, a
- * new one), and whether the sync restarted since a page of changes last
- * committed (`restart`).
+ * new one), and where the sync stands since a page of changes last
+ * committed (`restart`): not restarted, restarted once, or failed by
+ * restarting again.
  */
 export const state = sqliteTable("state", {
   id: integer().primaryKey(),
@@ -46,7 +47,9 @@ export const state = sqliteTable("state", {
   seen: integer().notNull(),
   sequence: integer().notNull(),
   committed: text(),
-  restarted: integer({ mode: "boolean" }).notNull().default(false),
+  restart: text({ enum: ["none", "restarted", "failed"] })
+    .notNull()
+    .default("none"),
 });
 
 /**

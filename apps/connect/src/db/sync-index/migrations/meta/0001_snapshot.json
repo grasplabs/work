@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fa14c6c4-344b-4db7-aae0-df924bbd83dc",
+  "id": "a6789b90-31fa-425a-8704-8a9375132bbc",
   "prevId": "c3686079-3de0-4678-91f7-7920b6c27791",
   "tables": {
     "checkpoints": {
@@ -212,13 +212,13 @@
           "notNull": false,
           "autoincrement": false
         },
-        "restarted": {
-          "name": "restarted",
-          "type": "integer",
+        "restart": {
+          "name": "restart",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": false
+          "default": "'none'"
         }
       },
       "indexes": {},

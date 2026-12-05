@@ -962,7 +962,7 @@ describe("a sync source's index", () => {
             ["seen", 0],
             ["sequence", 4],
             ["committed", "<new id>"],
-            ["restarted", 0],
+            ["restart", "none"],
           ],
         ],
         [],

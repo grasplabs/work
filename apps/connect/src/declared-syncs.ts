@@ -44,9 +44,9 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //    outside input (declared-events.ts `pollDeclaredSync`). A page that
 //    failed stages nothing and sends nothing; the next poll reads it
 //    again. A `restart` gives up the listing under way (`restart()`); a
-//    second one before a page of changes committed since fails the
-//    source, so does one on the checkpoint the restart's own listing
-//    ended with.
+//    second one before a page of changes committed since, one on the
+//    checkpoint the restart's own listing ended with included, fails the
+//    source, once; each after it until changes are read waits an hour.
 // 3. Staged in the index, each record by its hash, which answers what
 //    changed: an unchanged record is never sent again. Each record the
 //    page left out is kept as the index has it, never deleted. Not for a
@@ -154,8 +154,6 @@ export interface SyncRead {
   relist: boolean;
   /** Whether it ends a listing, so the source has its place again. */
   ends: boolean;
-  /** Whether it is a page of changes, whose commit clears a restart. */
-  changes: boolean;
   /** Commits the page, once its events are kept. */
   commit: () => Promise<CommitOutcome>;
 }
@@ -259,8 +257,9 @@ const stillReadFor = async (
  * staged (`NotStaged`), the source then read again by a later sync. A
  * `restart` gives up the listing under way, so the source lists from the
  * start; a second one before a page of changes committed since fails the
- * source (`failsSource`), as does a listing that comes back to a
- * checkpoint it already reached, which is given up too.
+ * source (`failsSource`), and each after it waits an hour, failing
+ * nothing more, as does a listing that comes back to a checkpoint it
+ * already reached, which is given up too.
  */
 export const readSyncPage = async (
   env: Env,
@@ -289,10 +288,16 @@ export const readSyncPage = async (
     if (!(error instanceof SourceError && error.resync)) {
       throw error;
     }
-    if ((await index.restart()) === "again") {
+    const restarted = await index.restart();
+    if (restarted !== "first") {
+      // Failed once, on the second; any after it is an hour's wait more.
       throw new SourceError(
         "The sync restarted again before it read any changes since its last restart",
-        { resync: true, retryAfterMs: maxWaitMs, failsSource: true }
+        {
+          resync: true,
+          retryAfterMs: maxWaitMs,
+          failsSource: restarted === "again",
+        }
       );
     }
     throw error;
@@ -350,7 +355,6 @@ export const readSyncPage = async (
     // Until then nothing sends them.
     relist: mode === "changes" && !isWhole(page, mode),
     ends: mode === "listing" && !page.hasMore,
-    changes: mode === "changes",
     // Committed as soon as its events are in the outbox, durably: a page
     // core never takes (48 failed deliveries, rejected, its connection
     // disconnected) is lost to core while the index moved on, so a changed

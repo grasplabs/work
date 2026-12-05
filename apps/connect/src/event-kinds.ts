@@ -247,8 +247,8 @@ export class SourceError extends Error {
   /**
    * The source failed outright, not once more in a row: the audit log
    * says it is failing at once, as after `failedLimit` failures
-   * (events.ts), unless it said so already. A sync's `restart` during a
-   * listing that itself began from one (declared-syncs.ts).
+   * (events.ts), unless it said so already. A sync's second `restart`
+   * before it read changes since its first (declared-syncs.ts).
    */
   readonly failsSource: boolean;
 

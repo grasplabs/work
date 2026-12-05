@@ -62,10 +62,12 @@ const erasedTables = Object.values(schema).filter(
 //   it has as seen and unchanged, so a listing's end never deletes a
 //   record the connector couldn't pass on.
 // - Tell the index of a `restart` (`restart()`): it gives up the listing
-//   under way and answers whether the sync restarted already since it
-//   last committed a page of changes, which the caller bounds. A listing
-//   that ends doesn't count: its checkpoint, from when it began, may have
-//   expired by then, and a restart on it would list again for ever.
+//   under way and answers where the sync stands since it last committed a
+//   page of changes: restarted for the first time, again (the source
+//   then fails, once), or again after that (`stillFailed`), which the
+//   caller bounds. A listing that ends doesn't count: its checkpoint, from
+//   when it began, may have expired by then, and a restart on it would
+//   list again for ever.
 // - On `cycle`, a listing whose page leads back to a checkpoint it
 //   already reached, `abandonListing()` and alert: it would never end.
 // - Bound a listing's retries; past the bound, `abandonListing()` and
@@ -277,8 +279,8 @@ const noState = {
   seen: 0,
   sequence: 0,
   committed: null,
-  restarted: false,
-};
+  restart: "none",
+} as const;
 
 /** The index's one row, or how an index nothing was staged in starts. */
 const stateOf = (tx: Tx): typeof state.$inferSelect =>
@@ -461,7 +463,7 @@ const commitRecords = (
     .set({
       generation,
       seen,
-      ...(page.stream === "changes" ? { restarted: false } : {}),
+      ...(page.stream === "changes" ? { restart: "none" as const } : {}),
     })
     .where(eq(state.id, 1))
     .run();
@@ -677,24 +679,27 @@ export class SyncIndex extends DurableObject<Env> {
 
   /**
    * Takes the sync's `restart`: gives up any listing under way, as
-   * `abandonListing` does, so the source lists from the start. `again`
-   * when it restarted already since a page of changes last committed, so
-   * nothing read on from the restart's listing; `first` otherwise,
-   * marking it. A page of changes that commits clears the mark.
+   * `abandonListing` does, so the source lists from the start, and
+   * answers where the sync stands since a page of changes last committed:
+   * `first` when it hadn't restarted; `again` when it had, so nothing
+   * read on from the restart's listing, and the caller fails the source;
+   * `stillFailed` on every restart after that, until a page of changes
+   * commits, which clears the mark.
    */
-  async restart(): Promise<"first" | "again"> {
+  async restart(): Promise<"first" | "again" | "stillFailed"> {
     const db = await this.#open();
     return db.transaction((tx) => {
-      const { restarted } = stateOf(tx);
+      const { restart } = stateOf(tx);
       giveUpListing(tx);
-      if (restarted) {
-        return "again";
+      if (restart === "failed") {
+        return "stillFailed";
       }
+      const next = restart === "none" ? "restarted" : "failed";
       tx.insert(state)
-        .values({ id: 1, ...noState, restarted: true })
-        .onConflictDoUpdate({ target: state.id, set: { restarted: true } })
+        .values({ id: 1, ...noState, restart: next })
+        .onConflictDoUpdate({ target: state.id, set: { restart: next } })
         .run();
-      return "first";
+      return restart === "none" ? "first" : "again";
     });
   }
 

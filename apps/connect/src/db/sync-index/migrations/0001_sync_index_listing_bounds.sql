@@ -3,4 +3,4 @@ CREATE TABLE `listing_checkpoints` (
 );
 --> statement-breakpoint
 ALTER TABLE `staged` ADD `checkpoint_digest` text;--> statement-breakpoint
-ALTER TABLE `state` ADD `restarted` integer DEFAULT false NOT NULL;
+ALTER TABLE `state` ADD `restart` text DEFAULT 'none' NOT NULL;

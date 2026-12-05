@@ -625,10 +625,11 @@ const syncPageSchema = z
  * checkpoint can't be gone on from: the next poll is a listing from null.
  * The reader counts the restarts and backs off between them; a second
  * `restart` before a page of changes was read since the first fails the
- * source rather than starting over again, as the checkpoint a listing
- * ends with may expire before it is read; and a listing whose page leads
- * back to a checkpoint it already reached fails the source too, as the
- * server can't tell (connect's sync-index.ts refuses such a page).
+ * source, as the checkpoint a listing ends with may expire before it is
+ * read, and the reader then starts over only hourly until changes are
+ * read; and a listing whose page leads back to a checkpoint it already
+ * reached fails the source too, as the server can't tell (connect's
+ * sync-index.ts refuses such a page).
  */
 export const syncPollResultSchemaOf = ({
   mode,

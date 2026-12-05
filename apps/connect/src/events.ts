@@ -254,6 +254,9 @@ const sameCursor = (source: EventSource) =>
       : eq(eventSources.cursor, source.cursor)
   );
 
+/** A read's hold on `source` by default, as SQL: its cursor as read. */
+const heldBy = (source: EventSource): SQL => sameCursor(source) ?? sql`0`;
+
 /** A source's key: its connection, type and resource. */
 const keyOf = (connectionId: string, type: string, resource: string): string =>
   JSON.stringify([connectionId, type, resource]);
@@ -672,10 +675,7 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
 
 /** What a sync's page tells `keepRead`. */
-type KeptPage = Pick<
-  SyncRead,
-  "provenance" | "changed" | "deleted" | "relist" | "changes"
->;
+type KeptPage = Pick<SyncRead, "provenance" | "changed" | "deleted" | "relist">;
 
 /**
  * What a read's audit event counts: its events, or the records a sync's
@@ -697,21 +697,6 @@ const lostOf = (sync: KeptPage | undefined, at: number) =>
   sync?.relist === true
     ? { lostAt: sql`coalesce(${eventSources.lostAt}, ${at})` }
     : {};
-
-/**
- * What keeping a read sets `failures` to: none in a row. Not for a sync's
- * listing page once the source reached `failedLimit`: one that failed
- * (a restart on the checkpoint its restart's own listing ended with,
- * say) stays failed through the listing it reads again, so failing again
- * records nothing new and keeps the long wait, until a page of changes
- * is kept, whose commit clears the restart (sync-index.ts). Below the
- * limit a listing page resets it, so a long listing's scattered failures
- * never add up to it.
- */
-const failuresOf = (sync: KeptPage | undefined): number | SQL =>
-  sync === undefined || sync.changes
-    ? 0
-    : sql`CASE WHEN ${eventSources.failures} < ${failedLimit} THEN 0 ELSE ${eventSources.failures} END`;
 
 /**
  * When a read's source is due next, as keeping it sets: at once with more
@@ -827,7 +812,7 @@ const keepRead = async (
     .update(eventSources)
     .set({
       cursor: found.cursor,
-      failures: failuresOf(sync),
+      failures: 0,
       ...(found.hasMore ? {} : { readAt }),
       ...nextPollOf(found.hasMore, sync, done.getTime()),
       updatedAt: done,
@@ -945,12 +930,15 @@ const keepRead = async (
 /**
  * Puts off a source whose connection is paused (`connect.rate_limited`)
  * until the pause ends, with no failure counted: its vendor asked every
- * caller to wait, not this source alone. Whether it was paused.
+ * caller to wait, not this source alone. Only while `held`, the read's
+ * hold on the source (by default its cursor as read). Whether it was
+ * paused.
  */
 const waitedOutPause = async (
   env: Env,
   source: EventSource,
-  error: unknown
+  error: unknown,
+  held: SQL = heldBy(source)
 ): Promise<boolean> => {
   const paused = pausedWait(error);
   if (paused === undefined) {
@@ -959,7 +947,7 @@ const waitedOutPause = async (
   await drizzle(env.DB)
     .update(eventSources)
     .set({ pollAt: new Date(Date.now() + paused.retryAfterMs) })
-    .where(sameCursor(source));
+    .where(held);
   return true;
 };
 
@@ -1003,15 +991,17 @@ const failuresAfter = (
  * switching it on changes it. A source that failed outright
  * (`failsSource`) counts as failed `failedLimit` times at least, so the
  * audit log says so now unless it already has. Recorded only if the
- * failure is counted: a read that outlived its lease, its source read on
- * by another sync since, counts nothing (`sameCursor`) and so records
- * nothing.
+ * failure is counted, while `held`, the read's hold on the source: by
+ * default its cursor as read, so a read that outlived its lease, its
+ * source read on by another sync since, counts nothing and so records
+ * nothing; for a sync, whose source keeps no cursor, the read's lease.
  */
 const failRead = async (
   env: Env,
   source: EventSource,
   error: unknown,
-  maxWait = maxWaitMs
+  maxWait = maxWaitMs,
+  held: SQL = heldBy(source)
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const sourceError = error instanceof SourceError ? error : undefined;
@@ -1043,7 +1033,7 @@ const failRead = async (
         : {}),
       updatedAt: new Date(),
     })
-    .where(sameCursor(source));
+    .where(held);
   if (failures === failedLimit) {
     await recordEventIf(
       env,
@@ -1057,7 +1047,7 @@ const failRead = async (
           failures,
         }
       ),
-      { from: eventSources, where: sameCursor(source) ?? sql`0` },
+      { from: eventSources, where: held },
       [update]
     );
     return;
@@ -1132,11 +1122,12 @@ const readSource = async (
  * nothing (the index refused it, or the connection's owner's erasure
  * began) keeps nothing; one whose keeping wrote nothing (the source
  * dropped, the erasure begun since) is never committed, the source left
- * leased. A listing that ends having
- * seen nothing while the index holds records (`empty`) is a failed read:
- * nothing is deleted, and the next read takes the listing's last page
- * again, from the same checkpoint. Its last page committed, a listing that
- * began because the source lost its place gives it back (`lost_at`).
+ * leased. A listing that ends having seen nothing while the index holds
+ * records (`empty`) is a failed read: nothing is deleted, and the next
+ * read takes the listing's last page again, from the same checkpoint. Its
+ * last page committed, a listing that began because the source lost its
+ * place gives it back (`lost_at`). A failure is counted only while the
+ * read still holds its lease: one that outlived it counts nothing.
  */
 const readSyncSource = async (
   env: Env,
@@ -1151,10 +1142,11 @@ const readSyncSource = async (
     return 0;
   }
   // The source as this read leased it: no other read's lease is undone.
-  const leased = and(
-    eq(eventSources.id, source.id),
-    eq(eventSources.pollAt, new Date(now + readLeaseMs))
-  );
+  const leased =
+    and(
+      eq(eventSources.id, source.id),
+      eq(eventSources.pollAt, new Date(now + readLeaseMs))
+    ) ?? sql`0`;
   const dueAgain = db
     .update(eventSources)
     .set({ pollAt: source.pollAt })
@@ -1199,7 +1191,11 @@ const readSyncSource = async (
       await failRead(
         env,
         source,
-        new SourceError("The listing saw no record, though the source had some")
+        new SourceError(
+          "The listing saw no record, though the source had some"
+        ),
+        maxWaitMs,
+        leased
       );
       return read.events.length;
     }
@@ -1226,10 +1222,10 @@ const readSyncSource = async (
       await dueAgain;
       return null;
     }
-    if (await waitedOutPause(env, source, error)) {
+    if (await waitedOutPause(env, source, error, leased)) {
       return 0;
     }
-    await failRead(env, source, error);
+    await failRead(env, source, error, maxWaitMs, leased);
     return 0;
   }
 };
