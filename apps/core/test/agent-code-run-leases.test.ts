@@ -305,6 +305,63 @@ describe("chat agent code run leases", () => {
     expect(["ended", "revoked"]).toContain(call);
   });
 
+  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends, and declines the change", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    const chat = await chatOf(
+      person.userId,
+      codeStep(
+        // The send held for the person, and a search under way beside it.
+        `const [{ pending }] = await Promise.all([tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }), tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }).catch(() => null)]); return pending?.id ?? null;`
+      ),
+      says("Done.")
+    );
+    const permission = await requestGranted(idp, admin, {
+      subject: chat.agent,
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.send", "mail.search"],
+      binding: "MAIL",
+    });
+
+    const asked = outcome(chat.ask("Send Ben the mail, then find his reply."));
+    // The send waits for the person, and the search is at the mail server.
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+        await expect(inboxHeld(person)).resolves.toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await admin.api.permissions.revoke(permission);
+    await mail.release();
+    await asked;
+    await turnEnded(chat);
+
+    expect({
+      statuses: await codeStatuses(chat.stub, chat.chat.id),
+      sent: await mail.did(),
+      // Nothing left waiting for the person: the run that held it lost
+      // the authority it held it on.
+      waiting: await inboxHeld(person),
+    }).toStrictEqual({
+      statuses: ["revoked"],
+      sent: { calls: 0, sent: [] },
+      waiting: [],
+    });
+    await vi.waitFor(async () => {
+      await expect(
+        refusalsIn(chat.chat.id, "agent.run_revoked")
+      ).resolves.toContainEqual({
+        method: "codemode",
+        outcome: "refused",
+        reason: "agent.run_revoked",
+      });
+    });
+  });
+
   it("declines what a run held for its person when its end can't read revocations, and records the run as unchecked", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
@@ -314,7 +371,9 @@ describe("chat agent code run leases", () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `await tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }); const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }); return pending?.id ?? null;`
+        // The send held for the person, and a search under way beside it:
+        // the run waits on the send while the search still runs.
+        `const [{ pending }] = await Promise.all([tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }), tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }).catch(() => null)]); return pending?.id ?? null;`
       ),
       says("Done.")
     );
@@ -341,9 +400,12 @@ describe("chat agent code run leases", () => {
           const asked = outcome(
             chat.ask("Send Ben the mail, then find his reply.")
           );
+          // The send waits for the person, and the search is at the mail
+          // server.
           await vi.waitFor(
             async () => {
               await expect(mail.holding()).resolves.toBeTruthy();
+              await expect(inboxHeld(person)).resolves.toHaveLength(1);
             },
             { timeout: 20_000, interval: 50 }
           );
@@ -358,14 +420,15 @@ describe("chat agent code run leases", () => {
 
     const waiting = await inboxHeld(person);
     expect({
-      entered,
+      // Kept in process, never through a stub of the chat's own object.
+      keptThroughStub: entered.includes("keepHeld"),
       // Withheld as a revoked run is: nothing of it handed on.
       statuses: await codeStatuses(chat.stub, chat.chat.id),
       sent: await mail.did(),
       // Nothing left waiting for the person with no step behind it.
       waiting: waiting.map(({ action }) => action),
     }).toStrictEqual({
-      entered: ["send"],
+      keptThroughStub: false,
       statuses: ["revoked"],
       sent: { calls: 0, sent: [] },
       waiting: [],

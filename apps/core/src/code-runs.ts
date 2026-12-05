@@ -5,12 +5,12 @@ import type {
 } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 
+import { declineHeld } from "./agent-connections.ts";
 import { auditToolCall, isRunRefusal, requireOpenRun } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import type { CodeRunEnd, CodeRuns, CodeStepDetails } from "./agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
-import { declineWaiting } from "./held-steps.ts";
 
 // A script's run (pi's code mode, agent.ts `codeParts`): one run per code
 // tool call, opened before pi starts the script and closed with its
@@ -24,9 +24,9 @@ import { declineWaiting } from "./held-steps.ts";
 // it. What the model reads of a script's result is pi's text, described
 // as every result is (`describeRun`): redacted, cut, with what it read
 // from, or nothing of a run a revocation closed. A script that made a
-// change waiting for the person ends the turn with it (`terminate`, and
-// chat-harness.ts `#keepWaiting`): the person decides, and the model
-// hears of it in the chat's next message.
+// change waiting for the person ends the turn with it (held-steps.ts
+// `heldEndsTurn`, chat-harness.ts `#keepWaiting`): the person decides,
+// and the model hears of it in the chat's next message.
 
 /** What a script's run needs: whom it acts for, and the chat's runs. */
 export interface CodeRunDeps {
@@ -105,15 +105,11 @@ const statusOf = (result: ToolExecutionResult): CodeRunStatus => {
 const refusedInput = (result: ToolExecutionResult): boolean =>
   (result.diagnostics ?? []).some(({ code }) => code === "invalid_arguments");
 
-/** Whether a script's run ended with a change that waits for its person. */
-const waits = (end: CodeRunEnd): boolean =>
-  end.held.length > 0 && end.status !== "revoked";
-
 /**
  * The model's view of the script `result` of run `runId`, which ended as
  * `end`: pi's text, described as every result is, and nothing else of
  * pi's (its details list each call with its arguments, which quote what
- * the script read); the turn ends where it held a change for the person.
+ * the script read).
  */
 const described = (
   result: ToolExecutionResult,
@@ -137,7 +133,6 @@ const described = (
     ],
     details,
     isError: end.status !== "completed",
-    ...(waits(end) ? { control: { terminate: true } } : {}),
   };
 };
 
@@ -199,12 +194,8 @@ export const codeRunHooks = ({
       const end = await runs.close(runId, statusOf(result));
       // A run a revocation closed waits on nothing: what it held is
       // declined in connect, where nothing would answer it any more.
-      if (end.status === "revoked" && end.held.length > 0) {
-        await declineWaiting(
-          env,
-          scope.personId,
-          end.held.map((id) => ({ id, key: id, reason: null, answer: null }))
-        );
+      if (end.status === "revoked") {
+        await declineHeld(env, scope.personId, end.held);
       }
       // A stopped script's call ends as pi ends it: nothing of the script
       // reaches the model.

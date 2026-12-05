@@ -1011,7 +1011,8 @@ export class AgentConversation {
    * Ends a code run of the chat's turn. Its lease closes first, at once
    * and whatever follows, so nothing it still does is admitted from here
    * on. Then revocations since it opened are read once more, so one its
-   * code never called after is still noticed: the run is recorded as
+   * code never called after is still noticed, whether it ran to its end
+   * or waits on a change it held: the run is recorded as
    * revoked (once), and the turn hands on nothing of it. A read that
    * fails is no revocation, and is never audited as one: the run ends
    * the same way, withheld and its held calls declined (`revoked` is how
@@ -1022,13 +1023,13 @@ export class AgentConversation {
     runId: string,
     status: CodeRunStatus
   ): Promise<{ ended: CodeRunStatus; unchecked: boolean }> {
-    const admission = this.runs.admit(runId);
+    const openedAt = this.runs.openedAt(runId);
     const ended = this.runs.close(runId, status);
-    if (admission.call !== "open" || ended === "revoked") {
+    if (openedAt === undefined || ended === "revoked") {
       return { ended, unchecked: false };
     }
     const scope = this.#scope();
-    const found = await this.#revokedSince(runId, admission.openedAt);
+    const found = await this.#revokedSince(runId, openedAt);
     if (found === "open") {
       return { ended, unchecked: false };
     }

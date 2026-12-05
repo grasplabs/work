@@ -1,4 +1,12 @@
-import type { SignalState } from "@earendil-works/pi-durable";
+import {
+  defineExtension,
+  defineTask,
+  GenerationTask,
+  hook,
+  hookTask,
+  ToolTask,
+} from "@earendil-works/pi-durable";
+import type { AfterToolsDecision, Extension } from "@earendil-works/pi-durable";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
 import type {
   ConnectionPerson,
@@ -7,14 +15,8 @@ import type {
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { z } from "zod";
 
-import {
-  declineHeld,
-  declineIn,
-  heldReadOf,
-  keepHeldAnswer,
-} from "./agent-connections.ts";
+import { declineIn, heldReadOf, keepHeldAnswer } from "./agent-connections.ts";
 import { connectionRead } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { memberOf } from "./connections.ts";
@@ -22,14 +24,14 @@ import { confirmHeld } from "./pending-actions.ts";
 import { ungrantedRead } from "./ungranted-reads.ts";
 
 // A script that made a change needing its person's OK ends with it, and
-// so does its turn (code-runs.ts): the call answered `pending` at once,
-// and nothing after it in the script ran; one such change waits per turn
-// (chat-code-runs.ts `keepHeld`). The chat's object keeps
-// the step that waits (chat-harness.ts `WaitingDoc`) and each decision as
-// it comes (`decide`, `heldDecided`), holding no process meanwhile, through
-// any number of restarts and any wait. Once every call of the step is
-// decided, it runs those approved and declines the rest
-// (`carryOutDecided`), and the chat's agent is told how each went, as a
+// so does its turn (chat-harness.ts `heldEndsTurn`): the call answered
+// `pending` at once, and nothing after it in the script ran; one such
+// change waits per turn (chat-code-runs.ts `keepHeld`). The chat's object
+// keeps the step that waits (chat-harness.ts `WaitingDoc`) and the
+// decision as it comes (`decide`, `heldDecided`), holding no process
+// meanwhile, through any number of restarts and any wait. Once decided,
+// the call runs if approved and is declined otherwise
+// (`carryOutDecided`), and the chat's agent is told how it went, as a
 // note its next turn reads.
 //
 // What holds wherever it stops:
@@ -69,7 +71,7 @@ export interface HeldDecisionValue {
   reason?: string;
 }
 
-/** `value` as a decision, for a message that declined the step's calls. */
+/** `message` as a decision, for a message that declined the step's call. */
 export const declinedBy = (message: string): HeldDecisionValue => ({
   decision: "decline",
   reason: message.slice(0, reasonMaxChars),
@@ -85,47 +87,17 @@ export type HeldAnswer =
   | { id: string; action: string; error: string; output: unknown }
   | { id: string; action: string; notRun: string };
 
-/** One held call of a waiting step, as its checkpoint keeps it. */
-export interface HeldStepCall {
-  id: string;
-  /** The signal key its decision comes under now: a new one each wait. */
-  key: string;
-  /** Why it waits again: its confirmation was refused as it ran. */
-  reason: string | null;
-  /** Its answer, once it has one. */
-  answer: HeldAnswer | null;
-}
-
-const heldAnswerSchema = z.union([
-  z.object({ id: z.string(), action: z.string(), notRun: z.string() }),
-  z.object({
-    id: z.string(),
-    action: z.string(),
-    error: z.string(),
-    output: z.json(),
-  }),
-  z.object({ id: z.string(), action: z.string(), output: z.json() }),
-]);
-
-/** A held call as a waiting step keeps it (`HeldStepCall`), checked as it is read. */
-export const heldCallSchema = z.object({
-  id: z.string(),
-  key: z.string(),
-  reason: z.string().nullable(),
-  answer: heldAnswerSchema.nullable(),
-});
-
-/** Who decides a step's calls, as core and connect know them. */
+/** Who decides a step's call, as core and connect know them. */
 interface Decider {
   identity: Identity;
   person: ConnectionPerson;
 }
 
 /**
- * What a call of a step comes to: an answer, or a wait again, with why
+ * What the call of a step comes to: an answer, or a wait again, with why
  * when its confirmation was refused.
  */
-type Carried = { answer: HeldAnswer } | { refused: string | null };
+export type Carried = { answer: HeldAnswer } | { refused: string | null };
 
 /** Why a call was refused, in core's words. */
 const reasonOf = (error: unknown): string =>
@@ -320,31 +292,26 @@ const declined = async (
 });
 
 /**
- * Carries out one held call of a step, as its person decided it
- * (`decided`: their decision, the wait's end, or none, for a step whose
- * run a revocation closed): its answer, or why it waits again.
+ * Carries out the held call `id` of a step as its person decided it
+ * (`decided`): its answer, or why it waits again.
  */
 const carryOut = async (
   env: Env,
   scope: AgentScope,
   decider: Decider,
   id: string,
-  decided: SignalState<HeldDecisionValue> | "revoked",
+  { decision, inputHash, reason }: HeldDecisionValue,
   waitUntil: (work: Promise<unknown>) => void
 ): Promise<Carried> => {
   const held = await env.CONNECT.pendingAction({
     person: decider.person,
     id,
   });
-  // Ended with its day: the step's wait ran out, or connect ended it as
-  // it was asked to run it elsewhere (a Teams card, a page of the release
-  // before). Connect keeps such a call as declined, which is never said
-  // as the person's choice; one a press took meanwhile is as it ended.
-  if (
-    decided !== "revoked" &&
-    (decided.kind === "expired" ||
-      (decided.kind === "value" && decided.value.decision === "expired"))
-  ) {
+  // Ended with its day, as connect ended it as it was asked to run it
+  // elsewhere (a Teams card, a page of the release before). Connect keeps
+  // such a call as declined, which is never said as the person's choice;
+  // one a press took meanwhile is as it ended.
+  if (decision === "expired") {
     if (held !== null) {
       return await declined(
         env,
@@ -362,37 +329,19 @@ const carryOut = async (
   if (held === null) {
     return { answer: await storedAnswer(env, scope, id, waitUntil) };
   }
-  if (decided !== "revoked" && decided.kind === "value") {
-    const { decision, inputHash, reason } = decided.value;
-    if (decision === "approve") {
-      return await approved(
-        env,
-        scope,
-        decider,
-        held,
-        inputHash ?? "",
-        waitUntil
-      );
-    }
-    if (decision === "settled") {
-      // Told decided while connect still holds it: it waits on.
-      return { refused: null };
-    }
-    return await declined(
+  if (decision === "approve") {
+    return await approved(
       env,
       scope,
-      decider.person,
+      decider,
       held,
-      {
-        id,
-        action: held.action,
-        notRun:
-          reason === undefined
-            ? "the person declined it"
-            : `the person wrote instead: ${reason}`,
-      },
+      inputHash ?? "",
       waitUntil
     );
+  }
+  if (decision === "settled") {
+    // Told decided while connect still holds it: it waits on.
+    return { refused: null };
   }
   return await declined(
     env,
@@ -402,79 +351,89 @@ const carryOut = async (
     {
       id,
       action: held.action,
-      notRun: "the step's run was closed by a revocation",
+      notRun:
+        reason === undefined
+          ? "the person declined it"
+          : `the person wrote instead: ${reason}`,
     },
     waitUntil
   );
 };
 
 /**
- * Carries out the decided calls of a step (`decisions`, by call ID), each
- * at once, the rest of its calls as they were: each call with its answer,
- * or waiting again under a new key with why its confirmation was refused.
- * `scope.runId` is the run the answers are kept with. A person no longer
- * a member decides nothing: every call is not run.
+ * Carries out the held call `id` of a step as `decided`: its answer, or
+ * why it waits again, its confirmation refused. `scope.runId` is the run
+ * the answer is kept with. A person no longer a member decides nothing:
+ * the call is not run.
  */
 export const carryOutDecided = async (
   env: Env,
   scope: AgentScope,
-  calls: readonly HeldStepCall[],
-  decisions: ReadonlyMap<string, SignalState<HeldDecisionValue> | "revoked">,
+  id: string,
+  decided: HeldDecisionValue,
   waitUntil: (work: Promise<unknown>) => void
-): Promise<HeldStepCall[]> => {
+): Promise<Carried> => {
   const decider = await memberOf(env, scope.personId);
-  return await Promise.all(
-    calls.map(async (call): Promise<HeldStepCall> => {
-      const decided = decisions.get(call.id);
-      if (call.answer !== null || decided === undefined) {
-        return call;
-      }
-      if (decider === null) {
-        return {
-          ...call,
-          answer: {
-            id: call.id,
-            action: "",
-            notRun: "permission.person_inactive",
-          },
-        };
-      }
-      const carried = await carryOut(
-        env,
-        scope,
-        decider,
-        call.id,
-        decided,
-        waitUntil
-      );
-      if ("answer" in carried) {
-        return { ...call, answer: carried.answer, reason: null };
-      }
-      // Waits again, on a key of its own: the one used served its wait.
-      const [id, wait] = call.key.split("#");
-      return {
-        ...call,
-        key: `${id}#${Number(wait ?? 0) + 1}`,
-        reason: carried.refused,
-      };
-    })
-  );
+  if (decider === null) {
+    return { answer: { id, action: "", notRun: "permission.person_inactive" } };
+  }
+  return await carryOut(env, scope, decider, id, decided, waitUntil);
 };
 
 /**
- * Declines in connect every call of `calls` without an answer: the step
- * no longer waits on them (it was stopped, or ended some other way), so
- * nothing waits behind it. Idempotent: a call decided meanwhile stays as
- * it was decided. Never throws (`declineHeld`).
+ * The task that ends a turn's run after the round in which its code held
+ * a change for its person: pi ends a run after a round only when every
+ * call of it asked to, or an `afterTools` task did, whatever else the
+ * round called.
  */
-export const declineWaiting = async (
-  env: Env,
-  personId: string,
-  calls: readonly HeldStepCall[]
-): Promise<void> => {
-  await declineHeld(
-    env,
-    personId,
-    calls.flatMap(({ id, answer }) => (answer === null ? [id] : []))
-  );
-};
+const HeldEndsRun = defineTask<null, { phase: "end" }, AfterToolsDecision>({
+  name: "grasp.held-ends-run",
+  version: 1,
+  initial: () => ({ phase: "end" }),
+  phases: {
+    end: async (_task, runtime, context) => {
+      await runtime.commit(
+        () => ({
+          status: "terminal",
+          outcome: { status: "completed", result: { terminate: true } },
+        }),
+        context
+      );
+    },
+  },
+  abort: async (_task, runtime, context) => {
+    await runtime.commit(
+      () => ({ status: "terminal", outcome: { status: "aborted" } }),
+      context
+    );
+  },
+});
+
+/** What the model reads of a call refused after a change that waits. */
+const heldRefusal =
+  "Not run: a change this turn made waits for the person's OK, so the turn ends here.";
+
+/**
+ * Ends the turn's run once its code held a change for its person (`held`,
+ * read as each call and each round asks): no call of the model's runs
+ * after it, in the same round or later, and the round that held it is
+ * its last. A script's own calls after it are refused by its run's lease
+ * (chat-code-runs.ts `keepHeld`).
+ */
+export const heldEndsTurn = (held: () => Promise<boolean>): Extension =>
+  defineExtension({
+    name: "grasp.held-ends-turn",
+    tasks: [HeldEndsRun],
+    hooks: [
+      hook(ToolTask, {
+        beforeTool: async (call) =>
+          call.parent === undefined && (await held())
+            ? { block: heldRefusal }
+            : undefined,
+      }),
+      hook(GenerationTask, {
+        afterTools: async () =>
+          (await held()) ? { tasks: [hookTask(HeldEndsRun, null)] } : undefined,
+      }),
+    ],
+  });

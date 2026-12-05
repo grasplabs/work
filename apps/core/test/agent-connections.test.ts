@@ -316,10 +316,9 @@ describe("a chat's connections", setUpTime, () => {
     }).toStrictEqual({
       read: {
         readFrom: [`connection ${mail.id} (mail.search)`],
-        // What it logged as well as what it returned, which can carry it
-        // too, each in its own place: what it logged, a line a string.
-        logs: `${planted}-1`.split("\n"),
-        returned: { messages: [`${planted}-1`] },
+        // What it returned and what it logged, which can carry it too,
+        // one string value as pi says it: never a field of its own.
+        returned: `${JSON.stringify({ messages: [`${planted}-1`] })}\n<console_output>\n${planted}-1\n</console_output>`,
       },
       computed: { returned: 2 },
       held: [JSON.stringify(obeyed)],
@@ -371,19 +370,24 @@ describe("a chat's connections", setUpTime, () => {
     await chat.ask("Find the mail about lunch.");
 
     const [read] = await texts(chat.stub, chat.chat.id);
+    // What it returned as pi says it, each field as the person sees it: a
+    // hidden character shown by its code point, and a code point the
+    // answer wrote out shown as text (its backslash escaped as the JSON
+    // pi writes escapes it, then shown).
+    const shown: [string, string][] = [
+      ["subject", `Lunch on Friday${shownTags}`],
+      ["smuggled", String.raw`Thanks 😀\u{E0143}\u{E0164}\u{E015E}`],
+      ["reversed", String.raw`Reply to \u{202E}tset.live@tidua`],
+      ["zeroWidth", String.raw`a\u{200B}\u{200C}\u{200D}b`],
+      ["selectors", String.raw`H\u{E0101}i\u{E0102}`],
+      [`note${shownTags}`, "a key hides it too"],
+      ...Object.entries(legitimate).filter(([key]) => key !== "written"),
+      ["written", String.raw`a\\u{5C}u{200B}b`],
+    ];
+    const returned = `{${shown.map(([key, value]) => `"${key}":"${value}"`).join(",")}}`;
     expect(readResult(read)).toStrictEqual({
       readFrom: [`connection ${mail.id} (mail.search)`],
-      logs: [`Lunch on Friday${shownTags}`],
-      returned: {
-        subject: `Lunch on Friday${shownTags}`,
-        smuggled: String.raw`Thanks 😀\u{E0143}\u{E0164}\u{E015E}`,
-        reversed: String.raw`Reply to \u{202E}tset.live@tidua`,
-        zeroWidth: String.raw`a\u{200B}\u{200C}\u{200D}b`,
-        selectors: String.raw`H\u{E0101}i\u{E0102}`,
-        [`note${shownTags}`]: "a key hides it too",
-        ...legitimate,
-        written: String.raw`a\u{5C}u{200B}b`,
-      },
+      returned: `${returned}\n<console_output>\nLunch on Friday${shownTags}\n</console_output>`,
     });
   });
 
@@ -417,10 +421,9 @@ describe("a chat's connections", setUpTime, () => {
       failed: readResult(failed),
       cut: {
         readFrom: shown.readFrom,
-        // What it returned is kept whole, its logs cut.
-        returned: shown.returned,
-        cut: shown.cut,
-        logged: shown.logs?.every((line) => line.startsWith("x")),
+        // What it returned is kept whole, what it logged cut.
+        whole:
+          typeof shown.returned === "string" && shown.returned.includes(said),
         bytes: utf8Bytes(cut ?? "") <= codeLimits.outputBytes,
       },
     }).toStrictEqual({
@@ -430,9 +433,7 @@ describe("a chat's connections", setUpTime, () => {
       },
       cut: {
         readFrom: [`connection ${mail.id} (mail.search)`],
-        returned: said,
-        cut: true,
-        logged: true,
+        whole: true,
         bytes: true,
       },
     });
