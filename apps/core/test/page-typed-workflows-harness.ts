@@ -91,7 +91,7 @@ export const settledOf = (answered: unknown): unknown => {
 /**
  * `person`'s page of App `app` and its workflow `reference`, as
  * `useWorkflow` reaches core: starts and controls as calls of the
- * reference's mutations over core's function route, and a run and
+ * reference's mutations over the page's connection to core, and a run and
  * whether one may start as its `run` and `canStart` queries, followed
  * live over the frame.
  */

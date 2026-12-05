@@ -11,10 +11,12 @@ const runs: ReadonlySet<PropertyKey> = new Set(["all", "first", "raw", "run"]);
  * `{ ...env, DB: db }` to the code under test, then read `asked`: the
  * text of each statement run alone, or the size of each batch.
  * `beforeBatch`, if given, runs before each batch is sent, told the text
- * of its statements: for a test that makes something happen at that step.
+ * of its statements, and `beforeRun` before each statement run on its own,
+ * told its text: for a test that makes something happen at that step.
  */
 export const countingRequests = (
-  beforeBatch?: (statements: readonly string[]) => Promise<void>
+  beforeBatch?: (statements: readonly string[]) => Promise<void>,
+  beforeRun?: (statement: string) => Promise<void>
 ) => {
   const asked: string[] = [];
   /** The database's own statement behind each one handed out here. */
@@ -35,9 +37,11 @@ export const countingRequests = (
           return (...values: unknown[]) => noted(inner.bind(...values), text);
         }
         if (runs.has(key)) {
-          return (...args: unknown[]): unknown => {
-            asked.push(text.replaceAll(/\s+/gu, " ").trim());
-            return Reflect.apply(value, inner, args);
+          return async (...args: unknown[]): Promise<unknown> => {
+            const said = text.replaceAll(/\s+/gu, " ").trim();
+            await beforeRun?.(said);
+            asked.push(said);
+            return await Reflect.apply(value, inner, args);
           };
         }
         return value.bind(inner);

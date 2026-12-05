@@ -38,7 +38,7 @@ import { firstVersion, outcome, signedInApi } from "./sign-in.ts";
 // restore by someone who lost their role, or one nobody audited; and a
 // stale restore landing on a newer archive. The runs are of an
 // independent JSON workflow bound to the App, started from its page over
-// core's function route. Already covered: a start refused for someone who
+// its connection to core. Already covered: a start refused for someone who
 // may no longer use the App once it is decided (workflow-starts.test.ts,
 // "acts only for someone who may use the App now, each with keys of their
 // own").

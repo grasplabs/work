@@ -241,23 +241,15 @@ const sentOnly = async (
   by?: Sender
 ): Promise<unknown> => {
   const sender = by ?? { builder, lease };
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: sender.builder.session,
-      [pagePersonHeader]: sender.builder.userId,
-      [pageLeaseHeader]: sender.lease,
-    },
-    body: JSON.stringify({
-      reference: { name: path, kind: release.app.functions[path]?.kind },
-      args: input,
-      ...(key === undefined ? {} : { idempotencyKey: key }),
-    }),
-  });
-  expect(response.status).toBe(200);
-  const answer: unknown = await response.json();
+  const answer: unknown = await sender.builder.api.pages
+    .frame(app, sender.lease)
+    .call(
+      JSON.stringify({
+        reference: { name: path, kind: release.app.functions[path]?.kind },
+        args: input,
+        ...(key === undefined ? {} : { idempotencyKey: key }),
+      })
+    );
   return typeof answer === "object" && answer !== null
     ? Reflect.get(answer, "result")
     : undefined;

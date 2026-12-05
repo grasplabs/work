@@ -395,6 +395,7 @@ export const rpcParamNames: ParamNames = {
     "update": ["changes"],
   },
   "PageFrameRpc": {
+    "call": ["request"],
     "close": [],
     "confirmDecision": ["run","decision","revision","answer"],
     "decide": ["run","decision","answer","confirmation"],
