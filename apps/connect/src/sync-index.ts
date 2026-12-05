@@ -209,7 +209,12 @@ const indexPageSchema = z
     checkpoint: z.string().min(1).nullable(),
     hasMore: z.boolean(),
     // When the lease of the read that read the page ends, in milliseconds
-    // since the epoch: a later read's lease always ends later.
+    // since the epoch, from the clock of the Worker that took the source.
+    // A read that takes the source once this lease ran out has a lease
+    // that ends later. One that takes it sooner, because connect handed
+    // the source back early (a failed read, a pause waited out, a source
+    // due again), may on another Worker's clock end sooner: its page is
+    // refused as `stale` and read again.
     leaseEnds: z.int().nonnegative(),
   })
   .refine((page) => !page.hasMore || page.checkpoint !== null, {

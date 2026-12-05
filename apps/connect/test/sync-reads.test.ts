@@ -755,6 +755,54 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("keeps nothing of a read that outlived its lease after staging, and the newer read's page reaches core once", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    await delivered();
+    const staged = gate();
+    const keepHeld = gate();
+    // The first sync's read of the second page, held after it staged,
+    // before it keeps its events.
+    const old = steeredIndexes({
+      stage: async (own, args) => {
+        const answer = await own(...args);
+        staged.open();
+        await keepHeld.passed;
+        return answer;
+      },
+    });
+    const first = sync([listener], old);
+    await staged.passed;
+    later(leaseOutrun);
+    // The second reads the same page, stages it over the first's, keeps
+    // its events and commits it, all before the first goes on.
+    await sync([listener]);
+    keepHeld.open();
+    await first;
+    const taken = told(await delivered());
+    const events = await audited();
+    const reads = events.filter(
+      ([action]) => action === "connection.events.read"
+    );
+    later();
+    await sync([listener]);
+    const changes = await indexOf(id).checkpoint("changes");
+    const next = told(await delivered());
+    expect({
+      taken,
+      reads: reads.length,
+      listed: changes.checkpoint !== null,
+      next,
+    }).toStrictEqual({
+      taken: [{ records: ids(101, 150), deleted: [] }],
+      // The first page's and the second's, each once.
+      reads: 2,
+      listed: true,
+      next: [],
+    });
+  });
+
   it("keeps a page read within its lease, however long it took", async () => {
     const { listener } = await connected();
     putEach(1, 3);
