@@ -19,6 +19,7 @@ import type { WorkspaceStub } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import type { Idp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -49,7 +50,7 @@ export const setObjectDb = async <O extends Rpc.DurableObjectBranded>(
   db: D1Database
 ) => {
   await runInDurableObject(stub, (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv === "object" && objectEnv !== null) {
       Reflect.set(objectEnv, "DB", db);
     }

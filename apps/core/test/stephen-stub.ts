@@ -81,7 +81,7 @@ const stepCode = (
     let result;
     for (let attempt = 0; attempt < (read ? 2 : 1); attempt += 1) {
       try {
-        result = await env.connections.call(binding, action, input);
+        result = await env.connectionsCall({ connection: binding, action, input });
         break;
       } catch (error) {
         result = { error: String(error && error.message ? error.message : error) };
@@ -92,7 +92,7 @@ const stepCode = (
   const search = ${JSON.stringify(search ?? null)};
   const recalled = search === null
     ? []
-    : (await env.brain.recall({ question: search, budget: { tokens: ${recallTokens} } })).items.map(({ source, text }) => ({ source, text }));
+    : (await env.brainRecall({ question: search, budget: { tokens: ${recallTokens} } })).items.map(({ source, text }) => ({ source, text }));
   return { done, recalled };
 };`;
 

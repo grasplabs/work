@@ -172,9 +172,9 @@ const keptWhere = async (personId: string, key: string) => ({
   own: await personalBrainOf(namespace(), personId).keyState(key),
 });
 
-/** The chat's code: the skills `env.skills` selects for quoting a tender. */
+/** The chat's code: the skills the `skills` API selects for quoting a tender. */
 const selectsForATender = codeStep(
-  'export default async (self, env) => { const { skills } = await env.skills.select({ task: "quote a tender" }); return skills.map(({ scope, name }) => scope + ":" + name).join(",") || "none"; };'
+  'export default async (self, env) => { const { skills } = await env.skillsSelect({ task: "quote a tender" }); return skills.map(({ scope, name }) => scope + ":" + name).join(",") || "none"; };'
 );
 
 /** Every string in `value`, however deep: what a request to the model carried. */
@@ -1262,9 +1262,9 @@ describe("sharing a skill with a team", setUpTime, () => {
     // Their own copy goes, so what is listed is the team's.
     await author.api.skills.remove(name);
     const listed = `- ${name} (team, of "${longName.slice(0, 300)}", team ${team}`;
-    /** The chat's code: the skills of this name `env.skills` selects for quoting a tender. */
+    /** The chat's code: the skills of this name the `skills` API selects for quoting a tender. */
     const selectsThis = codeStep(
-      `export default async (self, env) => { const { skills } = await env.skills.select({ task: "quote a tender" }); return skills.filter(({ name }) => name === ${JSON.stringify(name)}).map(({ scope, name }) => scope + ":" + name).join(",") || "none"; };`
+      `export default async (self, env) => { const { skills } = await env.skillsSelect({ task: "quote a tender" }); return skills.filter(({ name }) => name === ${JSON.stringify(name)}).map(({ scope, name }) => scope + ":" + name).join(",") || "none"; };`
     );
     const listedIn = (requests: { body: unknown }[]) =>
       requests.map(({ body }) =>

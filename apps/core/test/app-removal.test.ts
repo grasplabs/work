@@ -17,6 +17,7 @@ import { requestPermission } from "../src/permissions.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import { published } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Removing an App (app-removal.ts), from its threat model: someone without
@@ -157,7 +158,7 @@ const discardFailing = (): Env => ({
 
 /** The env an object of core's was made with. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The object has no env");
   }

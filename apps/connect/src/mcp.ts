@@ -7,6 +7,7 @@ import {
   provenanceMetaKey,
   provenanceSchema,
 } from "@grasp-os/runtime/connector";
+import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
 
@@ -19,6 +20,8 @@ import { z } from "zod";
 // send a Request to fits: a Composio server over the internet, or a native
 // connector in its own isolate. One client makes one call: it starts a
 // fresh session and leaves nothing behind for the next call to trip over.
+// A vendor's server is told when the call is done with its session
+// (`close`), after the answer: no session outlives its call there.
 
 /**
  * Largest response connect reads from an MCP server, by default, in bytes;
@@ -28,6 +31,12 @@ const maxResponseBytes = 1024 * 1024;
 
 /** How long one call may take, all its MCP requests together. */
 export const callTimeoutMs = 30_000;
+
+/**
+ * How long the request ending a session may take: it holds up no answer,
+ * and a session it doesn't end, its server expires.
+ */
+export const closeTimeoutMs = 5000;
 
 /** Most `tools/list` pages read while looking for a tool. */
 const maxToolPages = 20;
@@ -261,9 +270,23 @@ const reportedProvenanceSchema = provenanceSchema.default([]);
 const sseEventEnd = /\r?\n\r?\n/u;
 const sseLine = /\r?\n/u;
 
+/**
+ * The JSON-RPC response `text` is: one with exactly one of `result` and
+ * `error`, and no `method`. A request or notification of the server's
+ * (which may carry the same ID as connect's request) is none, so it is
+ * never taken for the answer.
+ */
 const parseMessage = (text: string): RpcResponse | undefined => {
   try {
-    const message = rpcResponseSchema.safeParse(JSON.parse(text));
+    const raw: unknown = JSON.parse(text);
+    if (
+      !isRecord(raw) ||
+      Object.hasOwn(raw, "method") ||
+      Object.hasOwn(raw, "result") === Object.hasOwn(raw, "error")
+    ) {
+      return undefined;
+    }
+    const message = rpcResponseSchema.safeParse(raw);
     return message.success ? message.data : undefined;
   } catch {
     return undefined;
@@ -474,6 +497,11 @@ export interface NativeMcpServer extends McpServer {
    * unchecked. Throws {@link McpError} if it didn't answer.
    */
   send: (method: string, params: Record<string, Json>) => Promise<unknown>;
+  /**
+   * Ends the session the server gave, if it gave one, once nothing more
+   * is sent in it, unless a tool call in it went unanswered. Never throws.
+   */
+  close: () => Promise<void>;
 }
 
 /** `response`'s body as text, read up to `maxBytes`. */
@@ -510,6 +538,17 @@ export const mcpHeaderValue = (value: string): string => {
   }
   return `=?base64?${btoa(binary)}?=`;
 };
+
+/** A session ID as the specification has it: visible ASCII alone. */
+const sessionIdValue = /^[!-~]+$/u;
+
+/**
+ * The session `header` names, as `Mcp-Session-Id` carries it; none for
+ * no header, or one that isn't an ID (empty, a space, beyond ASCII), so
+ * nothing but a well-formed ID is sent back.
+ */
+const sessionIdOf = (header: string | null): string | null =>
+  header !== null && sessionIdValue.test(header) ? header : null;
 
 /** What a call past its deadline fails with, as an aborted fetch does. */
 const tookTooLong = (): DOMException =>
@@ -559,6 +598,12 @@ export const mcpServer = (
 ): NativeMcpServer => {
   let nextId = 1;
   let sessionId: string | null = null;
+  // Whether a `tools/call` went out and got no answer: neither its
+  // JSON-RPC answer nor a 4xx refusing it (it timed out, its connection
+  // dropped, its answer was cut off or too large to read, or a 5xx came
+  // back, which a proxy in front of the server may send while the tool
+  // still runs behind it).
+  let callUnanswered = false;
   // The version agreed, which every request after `initialize` names in
   // its header (basic/transports, "Protocol Version Header", 2025-06-18
   // and 2025-11-25): `initialize` proposes one in its body alone, so a
@@ -663,17 +708,29 @@ export const mcpServer = (
           signal
         );
         if (method === "initialize") {
-          sessionId = response.headers.get("mcp-session-id");
+          sessionId = sessionIdOf(response.headers.get("mcp-session-id"));
         }
         return await readResponse(response, id, maxBytes);
       });
     } catch (error) {
+      if (
+        method === "tools/call" &&
+        !(
+          error instanceof McpError &&
+          error.status !== undefined &&
+          error.status >= 400 &&
+          error.status < 500
+        )
+      ) {
+        callUnanswered = true;
+      }
       // A connection that failed or timed out may have delivered the request.
       throw error instanceof McpError
         ? error
         : new McpError(`${method} failed`, error);
     }
     if (message === undefined) {
+      callUnanswered ||= method === "tools/call";
       throw new McpError(`No readable answer to ${method}`);
     }
     if (message.error !== undefined) {
@@ -703,8 +760,13 @@ export const mcpServer = (
     if (!initialized.success) {
       throw new McpError("The server didn't initialize");
     }
-    handshake.take(initialized.data.protocolVersion);
+    // The version the server answered is the session's, the one requests
+    // after `initialize` name ("the one negotiated during
+    // initialization", basic/transports, "Protocol Version Header"),
+    // whatever the caller makes of it: a session it refuses is still
+    // ended in it (`close`), though nothing else goes in it.
     version = initialized.data.protocolVersion;
+    handshake.take(initialized.data.protocolVersion);
     try {
       await beforeDeadline(async (signal) => {
         const notified = await post(
@@ -819,6 +881,51 @@ export const mcpServer = (
     send: async (method, params) => {
       await started();
       return await request(method, params);
+    },
+    close: async () => {
+      // A client that no longer needs its session sends a DELETE to the
+      // MCP endpoint with its ID (basic/transports, "Session Management",
+      // 2025-03-26 to 2025-11-25), and the version agreed, as every
+      // request after `initialize` names it. Ended once its tool call, if
+      // it made one, was answered (a result, a JSON-RPC error, a 4xx);
+      // after a list, whatever became of it: a read has nothing to cut.
+      // Never after a tool call that got no answer (`callUnanswered`; a
+      // 5xx counts as none, as a proxy may send one while the tool runs):
+      // the server may still be running it, a dropped connection isn't
+      // the client cancelling (basic/transports, 2025-06-18 and
+      // 2025-11-25), and a server that ends a session's work with it could
+      // stop a write halfway. Sent once, never again, however it ends (a
+      // 405, the server not ending sessions on a client's word; a 404, the
+      // session gone already; any other answer, a timeout or a dropped
+      // connection): a session not ended here, its server expires.
+      const id = sessionId;
+      if (id === null || callUnanswered) {
+        return;
+      }
+      sessionId = null;
+      const timeout = new AbortController();
+      const timer = setTimeout(() => {
+        timeout.abort(tookTooLong());
+      }, closeTimeoutMs);
+      try {
+        const headers = new Headers({ "mcp-session-id": id });
+        if (version !== undefined) {
+          headers.set("mcp-protocol-version", version);
+        }
+        const response = await send(
+          new Request(endpoint, {
+            method: "DELETE",
+            headers,
+            redirect: "manual",
+            signal: timeout.signal,
+          })
+        );
+        await response.body?.cancel();
+      } catch {
+        // Nothing to do: the server expires the session.
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 };
@@ -1020,6 +1127,14 @@ export interface ModernMcpServer {
     input: Record<string, Json>,
     headers: Readonly<Record<string, string>>
   ) => Promise<McpToolResult>;
+  /**
+   * Ends the session of the older revisions' handshake, if the server
+   * gave one and no tool call in it went unanswered (`mcpServer`'s
+   * `close`): called once the client's last request settled. Never
+   * throws, and holds up nothing, so it is never awaited before an
+   * answer. A 2026-07-28 server keeps no session.
+   */
+  close: () => Promise<void>;
 }
 
 /**
@@ -1224,5 +1339,8 @@ export const modernMcpServer = (
       resultOf(
         await request("tools/call", { name, arguments: input }, headers)
       ),
+    close: async () => {
+      await older?.close();
+    },
   };
 };

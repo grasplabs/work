@@ -78,7 +78,9 @@ const bundling = z.looseObject({
     )
     .default([]),
   durable_objects: z
-    .object({ bindings: z.array(z.object({ class_name: z.string() })) })
+    .object({
+      bindings: z.array(z.object({ name: z.string(), class_name: z.string() })),
+    })
     .default({ bindings: [] }),
   workflows: z.array(z.object({ class_name: z.string() })).default([]),
 });
