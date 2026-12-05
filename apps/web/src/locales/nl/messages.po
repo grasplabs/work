@@ -4639,10 +4639,6 @@ msgstr "Opnieuw controleren"
 msgid "Check and save"
 msgstr "Controleren en opslaan"
 
-#: src/settings/apps-address.tsx
-msgid "Check from this browser"
-msgstr "Controleren vanuit deze browser"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Nu controleren"
@@ -19403,10 +19399,6 @@ msgstr "De pagina’s van deze app bevatten fouten. Vraag Grasp in de chat om ze
 msgid "This blueprint no longer exists."
 msgstr "Deze blauwdruk bestaat niet meer."
 
-#: src/settings/apps-address.tsx
-msgid "This browser can't reach an App at this address. Check that the DNS record for {name} points to this server, and that this device trusts its certificate."
-msgstr "Deze browser bereikt geen app op dit adres. Controleer of het DNS-record voor {name} naar deze server wijst en of dit apparaat het certificaat vertrouwt."
-
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "Deze browser is te oud"
@@ -19414,10 +19406,6 @@ msgstr "Deze browser is te oud"
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 msgstr "Deze browser is te oud voor app-pagina’s. Werk hem bij of open deze pagina in een recente Chrome, Edge, Firefox of Safari."
-
-#: src/settings/apps-address.tsx
-msgid "This browser reaches Apps at this address."
-msgstr "Deze browser bereikt apps op dit adres."
 
 #: src/error-words.ts
 msgid "This can't be used for this App. Choose one of the options in the list."

@@ -14,6 +14,7 @@ import {
   toBase64,
   toBase64Url,
 } from "@grasp-os/shared/encoding";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
@@ -23,6 +24,7 @@ import {
   pageErrors,
   pageFrameMessage,
   pageFrameNotEntered,
+  pageFrameForgotten,
   pageFramePing,
   pageFramePong,
   pictureMoment,
@@ -42,6 +44,7 @@ import { z } from "zod";
 import { heldMark, isHeld } from "./build-cache.ts";
 import type { Swept } from "./cleanup.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
+import { appPreview } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import { pageFramePolicy } from "./security-headers.ts";
@@ -1207,20 +1210,45 @@ const refused = (status: 403 | 404): Response =>
   });
 
 /**
- * Deletes the module at `key`, in `scope`, not as core staged it, and the
- * manifest of the build whose scope is its artifact (a published one's,
- * or a version's opened read-only), so the next open of that build stages
- * it in full again rather than take its manifest for its modules
- * (`stageFrame`). A build staged in a scope shared with others (a
- * preview's) has its module put back by the preview's next build, which
- * stages every module it names that isn't kept (`keep`).
+ * Lets go of the manifest that stands for `owner`'s modules kept in
+ * `scope`, one of which is gone or not as core staged it, so the next
+ * open stages that build again rather than take the manifest for its
+ * modules (`stageFrame`). Where each kind of frame keeps its manifest: a
+ * published build, and a draft's version opened read-only, under their
+ * scope, which is their artifact; the preview of the draft as it is now,
+ * which shares one scope among its builds, under the build its object
+ * keeps, which the object lets go of (app-preview.ts `dropKeptFrame`), so
+ * its next open builds it again, the draft unchanged. Only `owner`'s own:
+ * another App's frame asking for a module never takes away its manifest.
  */
+const dropManifestOf = async (
+  env: Env,
+  { app, draft }: ModuleOwner,
+  scope: string
+): Promise<void> => {
+  const preview = await previewFrame(app, "", { updates: true });
+  if (draft && scope === preview.scope) {
+    await appPreview(env, appIdSchema.parse(app)).dropKeptFrame();
+    return;
+  }
+  const manifest = await env.FILES.head(frameKey(scope));
+  if (
+    manifest?.customMetadata?.app === app &&
+    manifest.customMetadata.address === addressMark(draft)
+  ) {
+    await env.FILES.delete(frameKey(scope));
+  }
+};
+
+/** Deletes `owner`'s module at `key`, in `scope`, not as core staged it, and the manifest standing for it (`dropManifestOf`). */
 const dropCorrupt = async (
   env: Env,
+  owner: ModuleOwner,
   scope: string,
   key: string
 ): Promise<void> => {
-  await env.FILES.delete([key, frameKey(scope)]);
+  await env.FILES.delete(key);
+  await dropManifestOf(env, owner, scope);
 };
 
 /**
@@ -1250,15 +1278,9 @@ export const pageModuleResponse = async (
   const module = await env.FILES.get(key);
   if (module === null) {
     // Swept from under a manifest that still stands for it (the sweep
-    // can't delete only what is old): the build's manifest goes too, when
-    // it is this App's, so the next open stages the build again.
-    const manifest = await env.FILES.head(frameKey(scope));
-    if (
-      manifest?.customMetadata?.app === app &&
-      manifest.customMetadata.address === address
-    ) {
-      await env.FILES.delete(frameKey(scope));
-    }
+    // can't delete only what is old): the build's manifest goes too, so
+    // the next open stages the build again.
+    await dropManifestOf(env, owner, scope);
     return refused(404);
   }
   if (
@@ -1274,7 +1296,7 @@ export const pageModuleResponse = async (
     // Larger than core stages: not read.
     await module.body.cancel();
     log.error("page_frame.module_corrupt", { hash, bytes: module.size });
-    await dropCorrupt(env, scope, key);
+    await dropCorrupt(env, owner, scope, key);
     return refused(404);
   }
   const bytes = new Uint8Array(await module.arrayBuffer());
@@ -1289,7 +1311,7 @@ export const pageModuleResponse = async (
     // Not what core staged here: never served. Gone, and the build's
     // manifest with it, so the next open stages the build again.
     log.error("page_frame.module_corrupt", { hash });
-    await dropCorrupt(env, scope, key);
+    await dropCorrupt(env, owner, scope, key);
     return refused(404);
   }
   return new Response(bytes, {
@@ -1506,10 +1528,9 @@ export const pageModuleResponse = async (
  * in this browser (its storage of every kind but cookies, which script
  * can't reach here: app-hosts.ts) and settles once it has, each part
  * whether or not the rest could: an App's address before a session not
- * its own runs there (`entering`, below), and as the person signs out
- * (app-hosts.ts).
+ * its own runs there (`entering`, below).
  */
-export const storageWipe = `async () => {
+const storageWipe = `async () => {
   await Promise.allSettled([
     (async () => {
       localStorage.clear();
@@ -2128,6 +2149,13 @@ apply(listen, window, ["message", (event) => {
     apply(stopNow, event, []);
   }
 }, true]);
+// The App's address's page that forgets (app-hosts.ts): this script, all
+// its locks in place, forgets what the address kept, says so, and runs
+// nothing else.
+if (bundle.forget === true) {
+  (${storageWipe})().then(() => page.postMessage("${pageFrameForgotten}", bundle.host));
+  return;
+}
 if (enforced) {
   // In the capture phase, before any other listener of this window's.
   apply(listen, window, ["message", start, true]);
@@ -2409,6 +2437,39 @@ export interface FrameDocument {
  * they hold, and the page's module by its address. Its policy names the
  * App's directory and the kit's, on the App's own address.
  */
+/**
+ * The document of an App's address's page that forgets (app-hosts.ts):
+ * the frame's own start-up script, every lock of it in place before
+ * anything else runs, told to forget what the address kept and say so to
+ * Grasp's page (`host`), and nothing else: no build, no App code, no
+ * script or connection of its own. The one document of the address's
+ * origin besides a frame's own, and the same script.
+ */
+export const forgetDocument = async (host: string): Promise<Response> => {
+  const page = scriptJson({ forget: true, host });
+  const html = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <script type="application/json" id="page">${page}</script>
+    <script>${bootstrap}</script>
+  </head>
+  <body></body>
+</html>
+`;
+  return new Response(html, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": pageFramePolicy({
+        inline: [await hashSource(bootstrap)],
+        ancestor: host,
+      }),
+      "cache-control": "no-store",
+      "x-dns-prefetch-control": "off",
+    },
+  });
+};
+
 export const pageFrameResponse = async (
   env: Env,
   document: FrameDocument

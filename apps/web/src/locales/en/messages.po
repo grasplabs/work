@@ -4639,10 +4639,6 @@ msgstr "Check again"
 msgid "Check and save"
 msgstr "Check and save"
 
-#: src/settings/apps-address.tsx
-msgid "Check from this browser"
-msgstr "Check from this browser"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Check now"
@@ -19403,10 +19399,6 @@ msgstr "This App's pages have errors. Ask Grasp in the chat to fix them."
 msgid "This blueprint no longer exists."
 msgstr "This blueprint no longer exists."
 
-#: src/settings/apps-address.tsx
-msgid "This browser can't reach an App at this address. Check that the DNS record for {name} points to this server, and that this device trusts its certificate."
-msgstr "This browser can't reach an App at this address. Check that the DNS record for {name} points to this server, and that this device trusts its certificate."
-
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "This browser is too old"
@@ -19414,10 +19406,6 @@ msgstr "This browser is too old"
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 msgstr "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
-
-#: src/settings/apps-address.tsx
-msgid "This browser reaches Apps at this address."
-msgstr "This browser reaches Apps at this address."
 
 #: src/error-words.ts
 msgid "This can't be used for this App. Choose one of the options in the list."

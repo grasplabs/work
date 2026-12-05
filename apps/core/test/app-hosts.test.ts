@@ -18,6 +18,7 @@ import {
   frameDocument,
   fromFrame,
   loadFrame,
+  moduleKeyOf,
   modulePartsOf,
   policyOf,
   routed,
@@ -548,10 +549,9 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       cookie: forgot.headers.get("set-cookie"),
       cleared: forgot.headers.get("clear-site-data"),
       ancestors: policyOf(forgot).get("frame-ancestors"),
-      // It clears what the address kept itself too, as Safari ignores
-      // the header in a frame of another site, and says so.
-      wipes: page.includes("indexedDB.databases()"),
-      says: page.includes("grasp:app-forgotten"),
+      // The frame's own start-up script, told to forget and say so.
+      startUp: page.includes("const bundle = JSON.parse("),
+      forgets: page.includes('"forget":true'),
     }).toStrictEqual({
       signedIn: { status: 403, cookie: null, cleared: null },
       status: 200,
@@ -561,8 +561,8 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       // every App's and, sharing a registrable domain, Grasp's.
       cleared: '"storage"',
       ancestors: [clientOrigin],
-      wipes: true,
-      says: true,
+      startUp: true,
+      forgets: true,
     });
   });
 
@@ -583,7 +583,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
         status: noCookie.status,
         cookie: noCookie.headers.get("set-cookie"),
         cleared: noCookie.headers.get("clear-site-data"),
-        wipes: page.includes("indexedDB.databases()"),
+        origin: policyOf(noCookie).get("sandbox"),
         says: page.includes("grasp:app-forgotten"),
       },
       nobodys: nobodys.status,
@@ -592,7 +592,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
         status: 200,
         cookie: null,
         cleared: null,
-        wipes: false,
+        origin: ["allow-scripts"],
         says: true,
       },
       nobodys: 404,
@@ -979,6 +979,148 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       onPremises: { origin: testAppsOrigin },
       hosted: null,
     });
+  });
+
+  it("opens a preview whose module went missing, or isn't as core staged it, whole again at its next open, the draft unchanged", async () => {
+    const { builder, app } = await published();
+    const broken = async (
+      spoil: (key: string) => Promise<unknown>
+    ): Promise<{ broken: number; again: number }> => {
+      const frame = await loadFrame(await builder.api.apps.preview.open(app));
+      const entry = frame?.page.entry ?? "";
+      await spoil(moduleKeyOf(entry));
+      const refused = await statusFromFrame(entry, frame?.cookie ?? "");
+      // Tried again: the page opens the preview anew.
+      const reopened = await loadFrame(
+        await builder.api.apps.preview.open(app)
+      );
+      return {
+        broken: refused,
+        again: await statusFromFrame(
+          reopened?.page.entry ?? "",
+          reopened?.cookie ?? ""
+        ),
+      };
+    };
+
+    const missing = await broken(async (key) => {
+      await env.FILES.delete(key);
+    });
+    const spoiled = await broken(async (key) => {
+      const kept = await env.FILES.head(key);
+      await env.FILES.put(key, "export default 1;", {
+        customMetadata: kept?.customMetadata ?? {},
+      });
+    });
+
+    expect({ missing, spoiled }).toStrictEqual({
+      missing: { broken: 404, again: 200 },
+      spoiled: { broken: 404, again: 200 },
+    });
+  });
+
+  it("answers nothing at an App's address that a frame could be sent to and script at its origin, but the frame's own document", async () => {
+    const { builder, app } = await published();
+    const someoneElse = await signedInApi(idp, "admin");
+    const loaded = await loadFrame(await builder.api.pages.open(app));
+    const cookie = loaded?.cookie ?? "";
+    const entry = new URL(loaded?.page.entry ?? "");
+    const { origin, host } = entry;
+    const kitFile =
+      Object.values(loaded?.addresses ?? {}).find((address) =>
+        address.includes("/_kit/")
+      ) ?? "";
+    const theirs = await loadFrame(await someoneElse.api.pages.open(app));
+    const fresh = await builder.api.pages.open(app);
+    const spent = await builder.api.pages.open(app);
+    const spentOpen = await frameDocument(spent);
+    await spentOpen.body?.cancel();
+    const entering = await builder.api.pages.open(app);
+    const openedToEnter = await frameDocument(entering);
+    await openedToEnter.body?.cancel();
+    const begun = await enterFrame(entering);
+    const { seal } = sealSchema.parse(await begun.clone().json());
+    await callAuth("/sign-out", someoneElse.session, {});
+    const asFrame = {
+      "sec-fetch-dest": "iframe",
+      "sec-fetch-site": "same-origin",
+    };
+    const asked: Record<string, () => Promise<Response>> = {
+      frameDocument: async () => await frameDocument(fresh),
+      spentCode: async () => await frameDocument(spent),
+      noCode: async () =>
+        await routedTo(`${origin}/_grasp/open`, { "sec-fetch-dest": "iframe" }),
+      openAsTab: async () =>
+        await routedTo(`${origin}${openPath(fresh.frame.code)}`, {
+          "sec-fetch-dest": "document",
+        }),
+      enterAsFrame: async () =>
+        await routedTo(`${origin}/_grasp/enter`, asFrame),
+      enter: async () => await Promise.resolve(begun),
+      entered: async () => await sealFrame(entering, seal),
+      enteredAsFrame: async () =>
+        await routedTo(`${origin}/_grasp/entered`, asFrame),
+      forgetNoCookie: async () => await forgetAt(origin),
+      forgetSignedIn: async () =>
+        await routedTo(`${origin}${pageSignedOutPath}`, {
+          "sec-fetch-dest": "iframe",
+          cookie,
+        }),
+      forgetSignedOut: async () =>
+        await routedTo(`${origin}${pageSignedOutPath}`, {
+          "sec-fetch-dest": "iframe",
+          cookie: theirs?.cookie ?? "",
+        }),
+      kitAsFrame: async () => await routedTo(kitFile, { ...asFrame, cookie }),
+      moduleAsFrame: async () =>
+        await routedTo(entry.href, { ...asFrame, cookie }),
+      elsewhereAsFrame: async () =>
+        await routedTo(`${origin}/anything`, { ...asFrame, cookie }),
+      serviceWorker: async () =>
+        await routedTo(entry.href, {
+          ...asFrame,
+          cookie,
+          "service-worker": "script",
+        }),
+      noAppsHost: async () =>
+        await routedTo(testAppsOrigin.replace("*", "abcdefghijklmnop"), {
+          "sec-fetch-dest": "iframe",
+        }),
+      trailingDot: async () =>
+        await routedTo(`https://${host}./anything`, asFrame),
+    };
+    const answers = Object.fromEntries(
+      await Promise.all(
+        Object.entries(asked).map(async ([name, ask]) => {
+          const response = await ask();
+          const sandbox = policyOf(response).get("sandbox");
+          const text = await response.text();
+          return [
+            name,
+            {
+              status: response.status,
+              // A document of the address's own origin a frame sent here
+              // could script: no sandbox, or one that keeps the origin.
+              ownOrigin:
+                sandbox === undefined || sandbox.includes("allow-same-origin"),
+              startUp: text.includes("const bundle = JSON.parse("),
+              sniffed:
+                response.headers.get("x-content-type-options") !== "nosniff",
+            },
+          ] as const;
+        })
+      )
+    );
+
+    const atOwnOrigin = Object.entries(answers)
+      .filter(([, answer]) => answer.ownOrigin || answer.sniffed)
+      .map(([name, answer]) => ({ name, startUp: answer.startUp }));
+    // The frame's own document, and the page that forgets once the
+    // session ended: both the start-up script's, every lock in place.
+    expect(atOwnOrigin).toStrictEqual([
+      { name: "frameDocument", startUp: true },
+      { name: "forgetSignedOut", startUp: true },
+    ]);
   });
 
   it("lets Grasp's own page frame the Apps' addresses and nothing else", async () => {

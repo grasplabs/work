@@ -46,12 +46,6 @@ export const pageSandbox =
 export const pageSignedOutPath = "/_grasp/signed-out";
 
 /**
- * Where an App's address answers whether it is reached at all, for an
- * install's own check of its Apps' address (core's app-hosts.ts).
- */
-export const pageCheckPath = "/_grasp/check";
-
-/**
  * The languages a page's frame may be told the page speaks (its `lang`
  * query): the frontend's own. Its document says it, so the kit's helpers
  * (@grasp-os/app-kit) speak it too; anything else is English.
@@ -322,6 +316,13 @@ export const pageFrameNoCookie = "grasp:page-no-cookie";
  * page stops the frame at once, and the person may try again.
  */
 export const pageFrameNotEntered = "grasp:page-not-entered";
+
+/**
+ * What an App's address's page that forgets tells the page, once it
+ * forgot what the address kept, or held nothing to forget (core's
+ * app-hosts.ts).
+ */
+export const pageFrameForgotten = "grasp:app-forgotten";
 
 /** Past any limit: what a value that can't be measured counts as. */
 const unmeasured = Number.POSITIVE_INFINITY;

@@ -248,35 +248,17 @@ describe("security headers on the page frame", () => {
     }
   });
 
-  it("is a sandbox of its own origin, framed by nothing it didn't name, that reaches nothing else, parses markup a script writes only through its own policy and runs no script but its build's", async () => {
-    // At an App's address no App has: no build, so no script at all, and
-    // no worker either. With one, only that build's (page-bridge.test.ts).
+  it("answers anything at an App's address but a frame's own document as a sandbox of an origin of none that runs nothing", async () => {
+    // At an App's address no App has: no document of its own origin a
+    // frame sent here could script. A frame's own document has its build's
+    // policy (page-bridge.test.ts).
     const response = await exports.default.fetch(
       `${testAppsOrigin.replace("*", "nobody")}/anything`,
       { headers: { [routerSecretHeader]: env.ROUTER_SECRET } }
     );
     expect(Object.fromEntries(policyOf(response))).toStrictEqual({
-      sandbox: [
-        "allow-scripts",
-        "allow-same-origin",
-        "allow-forms",
-        "allow-downloads",
-        "allow-modals",
-      ],
+      sandbox: [],
       "default-src": ["'none'"],
-      "script-src": ["'none'"],
-      "style-src": ["data:", "'unsafe-inline'"],
-      "img-src": ["data:", "blob:"],
-      "font-src": ["data:"],
-      "connect-src": ["'self'"],
-      "worker-src": ["'none'"],
-      "frame-src": ["'none'"],
-      "form-action": ["'none'"],
-      "base-uri": ["'none'"],
-      "frame-ancestors": ["'none'"],
-      "require-trusted-types-for": ["'script'"],
-      "trusted-types": ["default"],
-      webrtc: ["'block'"],
     });
     expect(response.headers.get("cross-origin-resource-policy")).toBe(
       "same-origin"

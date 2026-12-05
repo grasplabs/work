@@ -238,6 +238,15 @@ export interface ServedAt {
 }
 
 /**
+ * What any answer at an App's address but a frame's own document is held
+ * to (app-hosts.ts `atAppAddress`): should a frame be sent to it, a
+ * document of an origin of none, which runs nothing and no other frame
+ * reaches into: no page of the App's can use its window's own browser
+ * interfaces (a cookie setter the frame's start-up script never locked).
+ */
+export const inertAppPolicy = "sandbox; default-src 'none'";
+
+/**
  * Sets the security headers on a response core sends for `url`, as
  * `at` says where. HSTS goes only on https, since browsers ignore it over
  * http (local development). A route may send a stricter referrer policy
@@ -256,8 +265,9 @@ export const setSecurityHeaders = (
   at: ServedAt
 ): void => {
   if (at.app) {
+    // Inert unless its route gave it a policy (app-hosts.ts `atAppAddress`).
     if (!headers.has("content-security-policy")) {
-      headers.set("content-security-policy", pageFramePolicy());
+      headers.set("content-security-policy", inertAppPolicy);
     }
     headers.set("cross-origin-resource-policy", "same-origin");
     // Nothing of an App's address leaves in a `Referer`: not the one-time

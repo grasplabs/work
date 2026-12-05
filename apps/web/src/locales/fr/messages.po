@@ -4639,10 +4639,6 @@ msgstr "Vérifier à nouveau"
 msgid "Check and save"
 msgstr "Vérifier et enregistrer"
 
-#: src/settings/apps-address.tsx
-msgid "Check from this browser"
-msgstr "Vérifier depuis ce navigateur"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Vérifier maintenant"
@@ -19403,10 +19399,6 @@ msgstr "Les pages de cette application contiennent des erreurs. Demandez à Gras
 msgid "This blueprint no longer exists."
 msgstr "Ce modèle n’existe plus."
 
-#: src/settings/apps-address.tsx
-msgid "This browser can't reach an App at this address. Check that the DNS record for {name} points to this server, and that this device trusts its certificate."
-msgstr "Ce navigateur n’atteint aucune application à cette adresse. Vérifiez que l’enregistrement DNS de {name} pointe vers ce serveur et que cet appareil fait confiance à son certificat."
-
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "Ce navigateur est trop ancien"
@@ -19414,10 +19406,6 @@ msgstr "Ce navigateur est trop ancien"
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 msgstr "Ce navigateur est trop ancien pour les pages d’applications. Mettez-le à jour ou ouvrez cette page dans une version récente de Chrome, Edge, Firefox ou Safari."
-
-#: src/settings/apps-address.tsx
-msgid "This browser reaches Apps at this address."
-msgstr "Ce navigateur atteint les applications à cette adresse."
 
 #: src/error-words.ts
 msgid "This can't be used for this App. Choose one of the options in the list."

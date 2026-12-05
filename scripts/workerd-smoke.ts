@@ -52,10 +52,7 @@ import {
   signMail,
 } from "../packages/shared/src/mail-ingress.ts";
 import type { RawMail } from "../packages/shared/src/mail-ingress.ts";
-import {
-  pageCheckPath,
-  pageKitPath,
-} from "../packages/shared/src/page-limits.ts";
+import { pageKitPath } from "../packages/shared/src/page-limits.ts";
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
 import { writeAssetsService } from "./workerd-assets.ts";
 import { d1DatabasesOf, writeD1Service } from "./workerd-d1.ts";
@@ -320,25 +317,6 @@ const askedAt = async (
 };
 
 /**
- * An App's address of the install, on plain workerd: a frame of Grasp's
- * own page reaches it there (its check page, which the install's settings
- * frame), as the install's one wildcard name, DNS record and certificate
- * serve it, with nothing outside the install.
- */
-const appAddressServed = async (port: number): Promise<void> => {
-  const { host } = new URL(smokeAppsOrigin.replace("*", "check"));
-  const answer = await askedAt(port, host, pageCheckPath, {
-    "sec-fetch-dest": "iframe",
-  });
-  const page = answer.bytes.toString("utf-8");
-  if (answer.status !== 200 || !page.includes("grasp:app-reached")) {
-    throw new Error(
-      `an App's address of the install: core answered ${String(answer.status)}, not its check page`
-    );
-  }
-};
-
-/**
  * A file of the kit, as a frame imports it through core and the on-prem
  * assets service, at an App's address of the install: compressed as the
  * release built it, under the length of what it built, to a client that
@@ -553,7 +531,6 @@ try {
     console.warn(`known on-prem gap: ${why}`);
   }
   await frontendServed(`http://127.0.0.1:${PORT}`);
-  await appAddressServed(PORT);
   await kitServed(PORT);
   await mailDelivered(`http://127.0.0.1:${PORT}`);
   await checkedOnWorkerd(

@@ -1,15 +1,16 @@
-import { pageSignedOutPath } from "@grasp-os/shared/pages";
+import { pageFrameForgotten, pageSignedOutPath } from "@grasp-os/shared/pages";
 
 // The Apps' addresses this browser opened a frame at (frame-start.ts),
 // each an origin of its own, where an App may keep things (its storage,
 // its workers' caches) and core keeps its cookie. Signing out forgets
 // them all (`forgetAppAddresses`), once the session has ended: each
 // address is framed once more, at its page that forgets (core's
-// app-hosts.ts), which clears what the address kept and its cookie and
-// says so, so nothing an App kept stays for whoever uses the browser
-// next. An App's address also forgets before its next open by a session
-// that isn't the one it kept things for (core's page-frame.ts), which
-// covers a session that merely lapsed.
+// app-hosts.ts), which clears what the address kept and its cookie, and
+// says so. An App's address also forgets before its
+// next open by a session that isn't the one it kept things for (core's
+// page-frame.ts): that covers a session that merely lapsed, and what a
+// browser didn't clear on the answer (WebKit's `localStorage`), so
+// nothing an App kept reaches whoever uses the browser next.
 
 /** Where this browser keeps them, on Grasp's own origin. */
 const storageKey = "grasp.app-addresses";
@@ -53,17 +54,16 @@ export const rememberAppAddress = (origin: string): void => {
   }
 };
 
-/** What the page that forgets says once it has. */
-const forgotten = "grasp:app-forgotten";
-
 /**
- * Frames `origin`'s page that forgets (its own script, at its own origin,
- * nothing of this page's address with it), and settles once it said it
- * forgot, or `signal` gave up on it.
+ * Frames `origin`'s page that forgets (nothing of this page's address with
+ * it), and settles once it said it forgot, or `signal` gave up on it.
  */
 const forget = async (origin: string, signal: AbortSignal): Promise<void> => {
   const frame = document.createElement("iframe");
   frame.hidden = true;
+  // The frame's own start-up script, at the address's origin, forgets
+  // what it kept; with nothing to forget, a page of an origin of none
+  // says so (`"null"`).
   frame.sandbox.value = "allow-scripts allow-same-origin";
   frame.referrerPolicy = "no-referrer";
   frame.src = `${origin}${pageSignedOutPath}`;
@@ -72,8 +72,8 @@ const forget = async (origin: string, signal: AbortSignal): Promise<void> => {
     if (
       frame.contentWindow !== null &&
       event.source === frame.contentWindow &&
-      event.origin === origin &&
-      event.data === forgotten
+      (event.origin === origin || event.origin === "null") &&
+      event.data === pageFrameForgotten
     ) {
       said.resolve(true);
     }

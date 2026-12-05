@@ -344,7 +344,8 @@ describe("pages", { timeout: 60_000 }, () => {
       // miss, which the next open may repair.
       missing: {
         status: missing.status,
-        scripts: policyOf(missing).get("script-src"),
+        // Runs nothing, in an origin of none.
+        policy: Object.fromEntries(policyOf(missing)),
         cache: missing.headers.get("cache-control"),
       },
     }).toStrictEqual({
@@ -363,7 +364,7 @@ describe("pages", { timeout: 60_000 }, () => {
       served: true,
       missing: {
         status: 404,
-        scripts: ["'none'"],
+        policy: { sandbox: [], "default-src": ["'none'"] },
         cache: "no-store",
       },
     });

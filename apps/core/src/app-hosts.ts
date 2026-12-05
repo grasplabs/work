@@ -8,13 +8,12 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
-  pageCheckPath,
   pageEnterPath,
   pageEnteredPath,
+  pageFrameForgotten,
   pageKitPath,
   pageModulePath,
   pageOpenPath,
-  pageSandbox,
   pageSignedOutPath,
 } from "@grasp-os/shared/pages";
 import type { PageFrameOpen } from "@grasp-os/shared/pages";
@@ -33,12 +32,13 @@ import { apps, sessions } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { appHost } from "./durable-objects.ts";
 import {
+  forgetDocument,
   kitFileResponse,
   pageFrameResponse,
   pageModuleResponse,
-  storageWipe,
 } from "./page-frame.ts";
 import { boundedText, jsonOf } from "./request-body.ts";
+import { inertAppPolicy } from "./security-headers.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the
 // document a frame of the App runs in, its modules and the kit's files.
@@ -370,7 +370,12 @@ const refusal = (status: 403 | 404): Response =>
     headers: { "cache-control": "no-store" },
   });
 
-/** A small document of `script` alone, which only Grasp's own address may frame. */
+/**
+ * A small document of `script` alone, which only Grasp's own address may
+ * frame, in an origin of none (no `allow-same-origin`): its script may
+ * post to the page, and reaches nothing of the App's address, nor does
+ * any frame of it reach into the document.
+ */
 const scriptDocument = async (
   script: string,
   ancestor: string,
@@ -383,7 +388,7 @@ const scriptDocument = async (
   return new Response(`<!doctype html><script>${script}</script>`, {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      "content-security-policy": `sandbox ${pageSandbox}; default-src 'none'; script-src ${hash}; frame-ancestors ${ancestor}`,
+      "content-security-policy": `sandbox allow-scripts; default-src 'none'; script-src ${hash}; frame-ancestors ${ancestor}`,
       "cache-control": "no-store",
       ...headers,
     },
@@ -400,6 +405,9 @@ const topLevelAnswer = (host: string, app: AppId): Response =>
     status: 303,
     headers: { location: `${host}/apps/${app}`, "cache-control": "no-store" },
   });
+
+/** The documents a frame opens with its code (`openResponse`): the start-up script's own, which alone may run at the address's origin. */
+const frameDocuments = new WeakSet<Response>();
 
 /**
  * The document a frame opens with its code (`pageOpenPath`): the build
@@ -451,6 +459,7 @@ const openResponse = async (
     // Chromium holds the document to its own origin: no request, no
     // WebRTC, no navigation elsewhere.
     response.headers.set("connection-allowlist", "(response-origin)");
+    frameDocuments.add(response);
   }
   return response;
 };
@@ -563,11 +572,14 @@ const enteredResponse = async (
  * nothing of a person still signed in. Where the address holds no cookie
  * of this browser's, it held nothing of a session (its next open forgets
  * whatever is there before it enters): the page only says so. Otherwise
- * it forgets what the address kept, itself (WebKit ignores the header in
- * a frame of another site) and by `Clear-Site-Data: "storage"`, of this
- * origin alone, and expires the address's cookie alone: never the
- * header's `"cookies"`, which clears every cookie of the whole registrable
- * domain, every other App's, and on an install sharing Grasp's, Grasp's.
+ * the frame's own start-up script forgets what the address kept, every
+ * lock of it in place first (page-frame.ts `forgetDocument`: no other
+ * script of the address's origin, which a frame beside it could reach
+ * into), with the browser's own `Clear-Site-Data: "storage"`, of this
+ * origin alone, as Firefox and WebKit honour it here in part at most;
+ * and the address's cookie alone is expired: never the header's
+ * `"cookies"`, which clears every cookie of the whole registrable domain,
+ * every other App's, and on an install sharing Grasp's, Grasp's.
  */
 const forgetResponse = async (
   env: Env,
@@ -576,21 +588,20 @@ const forgetResponse = async (
   host: string
 ): Promise<Response> => {
   const session = await cookieSession(env, request, url.host);
-  const said = `parent.postMessage("grasp:app-forgotten", ${JSON.stringify(host)});`;
   if (session === undefined) {
-    return await scriptDocument(said, host);
+    return await scriptDocument(
+      `parent.postMessage("${pageFrameForgotten}", ${JSON.stringify(host)});`,
+      host
+    );
   }
   if (await sessionStands(env, session)) {
     return refusal(403);
   }
-  return await scriptDocument(
-    `(${storageWipe})().then(() => { ${said} });`,
-    host,
-    {
-      "set-cookie": setCookie("", 0),
-      "clear-site-data": '"storage"',
-    }
-  );
+  const forgetting = await forgetDocument(host);
+  forgetting.headers.append("set-cookie", setCookie("", 0));
+  forgetting.headers.set("clear-site-data", '"storage"');
+  frameDocuments.add(forgetting);
+  return forgetting;
 };
 
 /** Whether `request` is the App's address's own (`Sec-Fetch-Site: same-origin`). */
@@ -598,31 +609,21 @@ const isOwn = (request: Request): boolean =>
   request.headers.get("sec-fetch-site") === "same-origin";
 
 /**
- * What any App's address answers, whether an App has it or not: its
- * check page, and the kit's files, public and the same on every App's
- * address, for its own frame alone to ask for.
- * Undefined for anything else.
+ * What any App's address answers, whether an App has it or not: the kit's
+ * files, public and the same on every App's address, for its own frame
+ * alone to ask for. Undefined for anything else.
  */
-const anyAppsAnswer = async (
+const kitAnswer = async (
   env: Env,
   request: Request,
-  url: URL,
-  host: string
+  url: URL
 ): Promise<Response | undefined> => {
-  const { pathname } = url;
-  const dest = request.headers.get("sec-fetch-dest");
-  if (pathname === pageCheckPath && dest === "iframe") {
-    return await scriptDocument(
-      `parent.postMessage("grasp:app-reached", ${JSON.stringify(host)});`,
-      host
-    );
+  if (!url.pathname.startsWith(`${pageKitPath}/`)) {
+    return undefined;
   }
-  if (pathname.startsWith(`${pageKitPath}/`)) {
-    return isOwn(request)
-      ? ((await kitFileResponse(env, request)) ?? refusal(404))
-      : refusal(403);
-  }
-  return undefined;
+  return isOwn(request)
+    ? ((await kitFileResponse(env, request)) ?? refusal(404))
+    : refusal(403);
 };
 
 /**
@@ -667,13 +668,35 @@ const ownAnswer = async (
   return (await pageModuleResponse(env, { app, draft }, url)) ?? refusal(404);
 };
 
+/** Whether `policy` makes a document of an origin of none: a `sandbox` without `allow-same-origin`. */
+const isOfNoOrigin = (policy: string | null): boolean =>
+  policy !== null &&
+  policy.split(";").some((directive) => {
+    const [name, ...values] = directive.trim().split(/\s+/u);
+    return name === "sandbox" && !values.includes("allow-same-origin");
+  });
+
 /**
- * Every answer on an App's address (`url`, which `isAppHost` said is
- * one), as the top of this file says: the forgetting at sign-out, the
- * install's check and the kit's files at any of them; at one an App has,
- * the open, the App's modules and a tab sent to Grasp; nothing else.
+ * `response`, as anything at an App's address is answered: a frame's own
+ * document as it is, which its start-up script locks before any of the
+ * App's code runs; anything else, whatever its route, made inert should
+ * a frame be sent to it (`inertAppPolicy`), unless its own policy already
+ * gives it an origin of none, and never sniffed into something else.
  */
-export const appHostResponse = async (
+const atAppAddress = (response: Response): Response => {
+  if (frameDocuments.has(response)) {
+    return response;
+  }
+  const answer = new Response(response.body, response);
+  if (!isOfNoOrigin(answer.headers.get("content-security-policy"))) {
+    answer.headers.set("content-security-policy", inertAppPolicy);
+  }
+  answer.headers.set("x-content-type-options", "nosniff");
+  return answer;
+};
+
+/** What `appHostResponse` answers before it is made inert. */
+const answerAt = async (
   env: Env,
   request: Request,
   url: URL
@@ -682,7 +705,7 @@ export const appHostResponse = async (
   if (host === undefined || request.headers.has("service-worker")) {
     return refusal(403);
   }
-  const answer = await anyAppsAnswer(env, request, url, host);
+  const answer = await kitAnswer(env, request, url);
   if (answer !== undefined) {
     return answer;
   }
@@ -691,3 +714,17 @@ export const appHostResponse = async (
     ? refusal(404)
     : await ownAnswer(env, request, url, { ...found, host });
 };
+
+/**
+ * Every answer on an App's address (`url`, which `isAppHost` said is
+ * one), as the top of this file says: the kit's files at any of them;
+ * at one an App has, the open, the entry, the
+ * forgetting at sign-out, the App's modules and a tab sent to Grasp;
+ * nothing else; and each of them inert but a frame's own document
+ * (`atAppAddress`).
+ */
+export const appHostResponse = async (
+  env: Env,
+  request: Request,
+  url: URL
+): Promise<Response> => atAppAddress(await answerAt(env, request, url));
