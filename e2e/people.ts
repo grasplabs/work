@@ -48,6 +48,9 @@ export const testAuthSecret = "e2e-only-better-auth-secret-of-32-chars-or-more";
 export const testAdminCallSecret =
   "e2e-only-admin-call-secret-of-32-chars-or-more";
 
+/** What the stack's core keys the hashes that keep erased people out with. */
+export const testErasureKey = "e2e-only-erasure-key-of-32-chars-or-more";
+
 /**
  * Signs the capabilities core gives connect for each connector call, on
  * the test stack only (core and connect alike); never a real secret.

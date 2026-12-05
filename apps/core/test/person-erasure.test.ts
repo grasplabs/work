@@ -11,8 +11,11 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
 import { organizationId } from "../src/auth/auth.ts";
+import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { addSource } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import erasureKeyMigration from "../src/db/core/migrations/0323_erasure_key.sql";
+import onboardingErasureKeyMigration from "../src/db/onboarding/migrations/0055_erasure_key.sql";
 import {
   chatSession,
   inJurisdiction,
@@ -48,7 +51,9 @@ import {
 import { appWith, seal } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
+  apiBeforeRotation,
   auditedDuring,
+  entraPerson,
   googlePerson,
   openRpc,
   outcome,
@@ -335,6 +340,14 @@ const invitedOf = async (address: string): Promise<number> => {
     .first<{ count: number }>();
   return row?.count ?? 0;
 };
+
+/** Core's database moved to the erasure key (migration 0323), in one batch. */
+const toTheErasureKey = async () =>
+  await env.DB.batch(
+    erasureKeyMigration
+      .split("--> statement-breakpoint")
+      .map((statement) => env.DB.prepare(statement))
+  );
 
 /** Connects `person`'s own Microsoft account as a personal connection. */
 const connectOwnAccount = async (person: Person): Promise<string> => {
@@ -957,6 +970,209 @@ describe("erasing a person", () => {
     }).toStrictEqual({
       session: undefined,
       stored: { users: 0, accounts: 0 },
+    });
+  });
+
+  it("keeps them out once staff rotated the deployment's secrets: at sign-in under their address or identity, from an invitation and from the staff list, and an admin still releases their address", async () => {
+    const { admin, person } = await removedPerson();
+    const email = String(person.person.email);
+    const { theirs, roster } = await onTheList(email);
+    const erasing = await apiBeforeRotation(idp, admin.person);
+    await erasing.api.members.erase(person.userId, String(person.person.name));
+
+    // From here on, core runs under the rotated secrets.
+    const again = await signIn(idp, "microsoft", person.person);
+    const renamed = {
+      ...person.person,
+      email: `renamed-${unique()}@acme.test`,
+    };
+    const underAnother = await signIn(idp, "microsoft", renamed);
+    const store = onboardingStore(env);
+    const by = { type: "system" } as const;
+    const without = {
+      ...roster,
+      people: roster.people.filter(({ id }) => id !== theirs),
+    };
+    await store.saveRoster(without, by);
+    const back = newEntry(roster, email);
+    await store.saveRoster(
+      { ...without, people: [...without.people, back] },
+      by
+    );
+
+    expect({
+      session: again.session,
+      underAnother: underAnother.session,
+      stored: [await storedOf(person.person), await storedOf(renamed)],
+      invited: await outcome(admin.api.members.invite(email, "user")),
+      listed: await listedAs(back.id),
+      released: await admin.api.members.releaseAddress(email),
+    }).toStrictEqual({
+      session: undefined,
+      underAnother: undefined,
+      stored: [
+        { users: 0, accounts: 0 },
+        { users: 0, accounts: 0 },
+      ],
+      invited: "member.invite_removed",
+      listed: "",
+      released: { released: true },
+    });
+  });
+
+  it("says so when an erasure under an older key is finished under the new one: the step that finds their invitations by address skipped, and their address not kept out", async () => {
+    const { admin, person } = await removedPerson();
+    const email = String(person.person.email);
+    await env.DB.prepare(
+      "INSERT INTO invitations (id, organization_id, email, role, status, expires_at, created_at, inviter_id) VALUES (?, 'organization', ?, 'user', 'canceled', ?, ?, ?)"
+    )
+      .bind(
+        crypto.randomUUID(),
+        email,
+        Date.now() + 60_000,
+        Date.now() - 1000,
+        admin.userId
+      )
+      .run();
+    // Its invitations held as the erasure runs, so `channels` waits.
+    const held = `hold_invitations_${uniqueLetters()}`;
+    await env.DB.prepare(
+      `CREATE TRIGGER ${held} BEFORE DELETE ON invitations
+       WHEN lower(OLD.email) = lower('${email}')
+       BEGIN SELECT RAISE(ABORT, 'held by the test'); END`
+    ).run();
+    await admin.api.members.erase(person.userId, String(person.person.name));
+    await env.DB.prepare(`DROP TRIGGER ${held}`).run();
+    // Its hash made under the key before the erasure key, as a version
+    // before it made one after the migration ran.
+    await env.DB.prepare(
+      "UPDATE person_erasures SET email_key_version = 1 WHERE user_id = ?"
+    )
+      .bind(person.userId)
+      .run();
+
+    await runMinuteTasks();
+
+    const { erasure, addressKeptOut } = await admin.api.members.erasure(
+      person.userId
+    );
+    const { people } = await admin.api.members.removed();
+    expect({
+      completed: typeof erasure?.completedAt,
+      channels: erasure?.areas.find(({ area }) => area === "channels")?.state,
+      addressKeptOut,
+      listed: people.find(({ userId }) => userId === person.userId)
+        ?.addressKeptOut,
+      // Still there, as "skipped" says.
+      invited: await invitedOf(email),
+    }).toStrictEqual({
+      completed: "string",
+      channels: "skipped",
+      addressKeptOut: false,
+      listed: false,
+      invited: 1,
+    });
+  });
+
+  it("lets nobody in while core has no erasure key, or one too short: no session, no user or account, and no member from the directory", async () => {
+    const outcomes = [];
+    for (const key of ["", "k".repeat(31)]) {
+      const coreEnv: Env = { ...env, ERASURE_KEY: key };
+      const claims = entraPerson(acmeTenant);
+      // oxlint-disable-next-line no-await-in-loop -- one key at a time
+      const signedInNow = await signIn(idp, "microsoft", claims, { coreEnv });
+      const oid = String(claims.oid);
+      // oxlint-disable-next-line no-await-in-loop -- one key at a time
+      const fromDirectory = await outcome(
+        memberFromDirectory(coreEnv, oid, {
+          id: oid,
+          name: String(claims.name),
+          email: String(claims.email),
+          department: "",
+          title: "",
+          manager: null,
+        })
+      );
+      outcomes.push({
+        session: signedInNow.session,
+        // oxlint-disable-next-line no-await-in-loop -- one key at a time
+        stored: await storedOf(claims),
+        // oxlint-disable-next-line no-await-in-loop -- one key at a time
+        madeFromDirectory: await rowsOf("accounts", "account_id", oid),
+        fromDirectory,
+      });
+    }
+
+    const refused = {
+      session: undefined,
+      stored: { users: 0, accounts: 0 },
+      madeFromDirectory: 0,
+      fromDirectory: "TypeError: ERASURE_KEY must be at least 32 characters",
+    };
+    expect(outcomes).toStrictEqual([refused, refused]);
+  });
+
+  it("shows an erasure whose hashes were keyed from the auth secret as no longer keeping their address out once migrated, its record kept, leaves one keyed from the erasure key, and drops the onboarding store's old hashes", async () => {
+    const before = await removedPerson();
+    const now = await removedPerson();
+    for (const { admin, person } of [before, now]) {
+      // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
+      await admin.api.members.erase(person.userId, String(person.person.name));
+    }
+    // Made before the erasure key: under the key of version 1.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE person_erasures SET email_key_version = 1 WHERE user_id = ?"
+      ).bind(before.person.userId),
+      env.DB.prepare(
+        "UPDATE erased_subjects SET key_version = 1 WHERE user_id = ?"
+      ).bind(before.person.userId),
+    ]);
+
+    // And the onboarding store's hashes of an address an erasure keeps off
+    // the list, and of one an entry that left had: all made under it too.
+    await onList(
+      "INSERT INTO erased_addresses (hash, user_id, released) VALUES (?, ?, 0)",
+      `old-${unique()}`,
+      before.person.userId
+    );
+    await onList(
+      "INSERT INTO left_addresses (user_id, hash) VALUES (?, ?)",
+      before.person.userId,
+      `old-${unique()}`
+    );
+
+    await toTheErasureKey();
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      for (const statement of onboardingErasureKeyMigration.split(
+        "--> statement-breakpoint"
+      )) {
+        state.storage.sql.exec(statement);
+      }
+    });
+
+    const seen = async ({ admin, person }: typeof before) => {
+      const { erasure, addressKeptOut } = await admin.api.members.erasure(
+        person.userId
+      );
+      return {
+        done: typeof erasure?.completedAt,
+        addressKeptOut,
+        subjects:
+          (await rowsOf("erased_subjects", "user_id", person.userId)) > 0,
+      };
+    };
+    expect({
+      before: await seen(before),
+      now: await seen(now),
+      onTheList: [
+        ...(await onList("SELECT hash FROM erased_addresses")),
+        ...(await onList("SELECT hash FROM left_addresses")),
+      ],
+    }).toStrictEqual({
+      before: { done: "string", addressKeptOut: false, subjects: false },
+      now: { done: "string", addressKeptOut: true, subjects: true },
+      onTheList: [],
     });
   });
 

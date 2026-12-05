@@ -294,6 +294,7 @@ export const coreProject = (
             BETTER_AUTH_SECRET: "test-better-auth-secret-of-32-chars-or-more",
             ADMIN_CALL_SECRET: "test-admin-call-secret-of-32-chars-or-more",
             CAPABILITY_SIGNING_KEY: capabilitySigningKey,
+            ERASURE_KEY: "test-erasure-key-of-32-chars-or-more",
             ...testSignIn,
             // The client's Teams bot, so its door is open
             // (src/channels/door.ts).

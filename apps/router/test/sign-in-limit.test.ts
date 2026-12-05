@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import {
-  fakeCores,
+  fakeNamespace,
   mapHost,
   routerKeyAdmin,
   testRouterKey,
@@ -40,12 +40,12 @@ const signInFrom = async (
   );
 
 describe("sign-in rate limit", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace(["grasp-core-acme"]);
 
   beforeAll(async () => {
     const admin = await routerKeyAdmin();
     await admin.create(testRouterKey);
-    const core = { coreUrl: "https://grasp-os-core.acme.workers.dev" };
+    const core = { script: "grasp-core-acme" };
     await Promise.all([
       mapHost("acme.limit.test", { ...core, clientId: "acme", generation: 1 }),
       mapHost("beta.limit.test", { ...core, clientId: "beta", generation: 1 }),
@@ -176,12 +176,12 @@ describe("sign-in rate limit", () => {
 });
 
 describe("event source rate limits", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace(["grasp-core-acme"]);
 
   beforeAll(async () => {
     const admin = await routerKeyAdmin();
     await admin.create(testRouterKey);
-    const core = { coreUrl: "https://grasp-os-core.acme.workers.dev" };
+    const core = { script: "grasp-core-acme" };
     await mapHost("acme.public.test", {
       ...core,
       clientId: "acme",
@@ -306,12 +306,12 @@ const interviewFrom = async (
   );
 
 describe("interview link rate limit", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace(["grasp-core-acme"]);
 
   beforeAll(async () => {
     const admin = await routerKeyAdmin();
     await admin.create(testRouterKey);
-    const core = { coreUrl: "https://grasp-os-core.acme.workers.dev" };
+    const core = { script: "grasp-core-acme" };
     await Promise.all([
       mapHost("acme.interview.test", {
         ...core,
@@ -467,12 +467,12 @@ const channelFrom = async (
   );
 
 describe("chat platform rate limit", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace(["grasp-core-acme"]);
 
   beforeAll(async () => {
     const admin = await routerKeyAdmin();
     await admin.create(testRouterKey);
-    const core = { coreUrl: "https://grasp-os-core.acme.workers.dev" };
+    const core = { script: "grasp-core-acme" };
     await Promise.all([
       mapHost("acme.channels.test", {
         ...core,
