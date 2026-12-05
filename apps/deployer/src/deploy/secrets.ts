@@ -23,7 +23,8 @@
  * seals tokens again under the new vault key. Connect's previous vault
  * key stays after the window (`keptAfterWindow`). Rotating also changes
  * `BETTER_AUTH_SECRET`, which has no previous value: everyone is signed
- * out and signs in again.
+ * out and signs in again. Core's `ERASURE_KEY` alone never rotates
+ * (`rotates: false`).
  */
 import { deriveClientSecret } from "@grasp-os/shared/client-secrets";
 import type { SecretEncoding } from "@grasp-os/shared/client-secrets";
@@ -61,21 +62,34 @@ export interface DeploySecrets {
 }
 
 /** One of a client's secrets, derived for it. */
-interface DerivedSecret {
+type DerivedSecret = {
   name: string;
   /** The label it's derived under. */
   purpose: string;
   master: "routerKey" | "clientKey" | "adminKey";
   /** As the Worker parses it. */
   encoding: SecretEncoding;
-  /** Where the previous generation's value goes, for a key its Worker rotates. */
-  previous?: string;
-  /**
-   * Whether the previous value stays once the rotation's window closes,
-   * for as long as the client has rotated at all.
-   */
-  keptAfterWindow?: boolean;
-}
+} & (
+  | {
+      /** Where the previous generation's value goes, for a key its Worker rotates. */
+      previous?: string;
+      /**
+       * Whether the previous value stays once the rotation's window closes,
+       * for as long as the client has rotated at all.
+       */
+      keptAfterWindow?: boolean;
+      rotates?: never;
+    }
+  | {
+      /**
+       * A key a rotation must never change: derived at the first
+       * generation, whatever the client's is, so it has no previous value.
+       */
+      rotates: false;
+      previous?: never;
+      keptAfterWindow?: never;
+    }
+);
 
 /** Core's router secret (core's src/router-secret.ts): 64 hex characters. */
 const routerSecret: DerivedSecret = {
@@ -109,6 +123,20 @@ const authSecret: DerivedSecret = {
 };
 
 /**
+ * What core keys the hashes that keep erased people out with (core's
+ * src/erased-people.ts): 64 hex characters. A hash of an address the
+ * erasure deleted can't be made again under a new key, so a rotation that
+ * changed it would let every erased person in again: it never rotates.
+ */
+const erasureKey: DerivedSecret = {
+  name: "ERASURE_KEY",
+  purpose: "person-erasure",
+  master: "clientKey",
+  encoding: "hex",
+  rotates: false,
+};
+
+/**
  * Core signs capabilities with it, connect checks them (at least 32
  * characters); only connect checks with the previous one.
  */
@@ -138,7 +166,13 @@ const tokenEncryptionKey: DerivedSecret = {
 
 /** Each app's derived secrets. */
 const derivedSecrets: Readonly<Record<string, readonly DerivedSecret[]>> = {
-  core: [routerSecret, authSecret, capabilityKey(), adminCallSecret],
+  core: [
+    routerSecret,
+    authSecret,
+    capabilityKey(),
+    adminCallSecret,
+    erasureKey,
+  ],
   connect: [
     capabilityKey("CAPABILITY_SIGNING_KEY_PREVIOUS"),
     tokenEncryptionKey,
@@ -222,7 +256,8 @@ export interface ClientGeneration {
 
 /**
  * The secrets derived for `client` that the Worker `app` runs with: each
- * at the client's generation, and at the previous one where the Worker
+ * at the client's generation (the first, for one that never rotates), and
+ * at the previous one where the Worker
  * takes it, until `rotationWindowMs` after the generation went live, or
  * for good where it's kept after the window. Only the client's own: never
  * a master key, never a shared secret.
@@ -247,8 +282,9 @@ export const derivedWorkerSecrets = async (
       secret.encoding
     );
   for (const secret of derivedSecrets[app] ?? []) {
+    const generation = secret.rotates === false ? 1 : client.generation;
     // oxlint-disable-next-line no-await-in-loop -- a few per Worker
-    values.set(secret.name, await derive(secret, client.generation));
+    values.set(secret.name, await derive(secret, generation));
     const kept = secret.keptAfterWindow === true && client.generation > 1;
     if (secret.previous !== undefined && (rotating || kept)) {
       // oxlint-disable-next-line no-await-in-loop -- a few per Worker

@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import type { Release } from "../app-releases.ts";
+import type { Swept } from "../cleanup.ts";
 import { appTestRuns } from "../db/core/schema.ts";
 import {
   boundWorkflowOf,
@@ -63,7 +64,7 @@ import type { HostedActivation, ResourceRunMemory } from "./resource-runs.ts";
 // - It outlives its test: it is recorded before the engine is asked for
 //   it, and its test's session removes it from the engine, then the
 //   record, as it closes (`discardFixtureRuns`); a record left behind (a
-//   run that died between the two) the quarter-hour sweep removes
+//   run that died between the two) the clock's daily cleanup removes
 //   (`sweepFixtureRuns`). The engine keeps an ended one a day at most.
 //   An activation finds its record first, so a run whose test has ended
 //   runs nothing more.
@@ -89,12 +90,12 @@ export const testRunOwnerOf = (app: string): string => `test-runs:${app}`;
 /**
  * Removes test runs `ids` from the engine, ended or not, then their
  * records: a run the engine couldn't remove keeps its record, for the
- * sweep. Never throws.
+ * sweep. How many records went. Never throws.
  */
 export const discardFixtureRuns = async (
   env: Env,
   ids: readonly string[]
-): Promise<void> => {
+): Promise<number> => {
   const engine = runEngine(env);
   const removed: string[] = [];
   await Promise.all(
@@ -111,18 +112,21 @@ export const discardFixtureRuns = async (
       }
     })
   );
-  if (removed.length > 0) {
-    try {
-      await drizzle(env.DB)
-        .delete(appTestRuns)
-        .where(inArray(appTestRuns.runId, removed));
-    } catch (error) {
-      // The engine let go of them: their records stay, for the sweep.
-      log.warn("app_tests.run_record_delete_failed", {
-        runs: removed.length,
-        ...errorFields(error),
-      });
-    }
+  if (removed.length === 0) {
+    return 0;
+  }
+  try {
+    await drizzle(env.DB)
+      .delete(appTestRuns)
+      .where(inArray(appTestRuns.runId, removed));
+    return removed.length;
+  } catch (error) {
+    // The engine let go of them: their records stay, for the sweep.
+    log.warn("app_tests.run_record_delete_failed", {
+      runs: removed.length,
+      ...errorFields(error),
+    });
+    return 0;
   }
 };
 
@@ -592,15 +596,16 @@ const sweepPage = 50;
  * recorded first, a page at a time: runs whose test died before its
  * session removed them.
  */
-export const sweepFixtureRuns = async (env: Env, now: Date): Promise<void> => {
+export const sweepFixtureRuns = async (env: Env, now: Date): Promise<Swept> => {
   const left = await drizzle(env.DB)
     .select({ runId: appTestRuns.runId })
     .from(appTestRuns)
     .where(lt(appTestRuns.deadline, now))
     .orderBy(asc(appTestRuns.createdAt))
     .limit(sweepPage);
-  await discardFixtureRuns(
+  const done = await discardFixtureRuns(
     env,
     left.map(({ runId }) => runId)
   );
+  return { done, full: left.length === sweepPage };
 };

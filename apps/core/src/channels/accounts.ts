@@ -26,6 +26,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { auditedBatch, outboxedIfChanged } from "../audit-outbox.ts";
 import { memberMayAct } from "../auth/membership-sql.ts";
 import { forgetChatApps } from "../channel-threads.ts";
+import type { Swept } from "../cleanup.ts";
 import { personOf } from "../connections.ts";
 import { channelAccounts, channelLinks } from "../db/core/schema.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
@@ -150,8 +151,14 @@ export const offerChannelLink = async (
   return { path: `${channelLinkPath}#${secret}`, expiresAt };
 };
 
-/** Deletes links that stopped working a while ago, used or not. */
-export const sweepChannelLinks = async (env: Env, now: Date): Promise<void> => {
+/**
+ * Deletes links that stopped working a while ago, used or not, at most
+ * `sweptPerRun` of them.
+ */
+export const sweepChannelLinks = async (
+  env: Env,
+  now: Date
+): Promise<Swept> => {
   const db = drizzle(env.DB);
   // Through a subquery: D1 binds at most 100 values to a statement.
   const stale = db
@@ -164,10 +171,10 @@ export const sweepChannelLinks = async (env: Env, now: Date): Promise<void> => {
     .delete(channelLinks)
     .where(inArray(channelLinks.secretHash, stale))
     .returning({ secretHash: channelLinks.secretHash });
-  if (gone.length === 0) {
-    return;
+  if (gone.length > 0) {
+    log.info("channel.links_deleted", { links: gone.length });
   }
-  log.info("channel.links_deleted", { links: gone.length });
+  return { done: gone.length, full: gone.length === sweptPerRun };
 };
 
 type LinkRow = typeof channelLinks.$inferSelect;

@@ -54,6 +54,7 @@ import {
 } from "./build-cache.ts";
 import type { CacheEnv, CacheOutcome } from "./build-cache.ts";
 import { noteStages, timedStage } from "./build-stages.ts";
+import type { Swept } from "./cleanup.ts";
 import { appPackageModules, packageTypesOf } from "./packages/build.ts";
 import type { PackageBuildEnv, PackageTypesNow } from "./packages/build.ts";
 import type { FrameCode, SealedCode } from "./page-frame.ts";
@@ -686,7 +687,7 @@ const buildSweepSchema = z.strictObject({
  * cache a run, at most `buildSweepBatch` entries, from where the last run
  * stopped.
  */
-export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
+export const sweepBuilds = async (env: Env, now: Date): Promise<Swept> => {
   const stored = await env.FILES.get(buildSweepKey);
   const parsed = buildSweepSchema.safeParse(
     stored === null ? undefined : await stored.json()
@@ -715,6 +716,7 @@ export const sweepBuilds = async (env: Env, now: Date): Promise<void> => {
       ...(listed.truncated ? { cursor: listed.cursor } : {}),
     })
   );
+  return { done: listed.objects.length, full: listed.truncated };
 };
 
 /** How long the compiler's and the type checker's calls may take, one after the other. */
