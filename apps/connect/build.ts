@@ -61,6 +61,7 @@ import { build, defaultClientConditions } from "vite-plus";
 import type { Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
+import { typesDeclaredBy } from "./src/declared-types.ts";
 import { callTimeoutMs } from "./src/mcp.ts";
 
 const root = import.meta.dirname;
@@ -524,7 +525,7 @@ const ownFiles = (entry: string): ConnectorFiles => {
  * never a test's), for an event one declares that isn't one of the
  * release's own types (`ownEventTypes`), which the web words in the page's
  * language: any other would read in English on every page. Each event goes
- * by its type as connect names a declared one (declared-events.ts); a sync
+ * by its type as connect names a declared one (`typesDeclaredBy`); a sync
  * is no event. Reads each manifest from its module, as buildConnectors does.
  */
 export const refuseUnwordedEvents = async (
@@ -543,11 +544,9 @@ export const refuseUnwordedEvents = async (
     })
   );
   for (const { entry, manifest } of manifests) {
-    const unworded = Object.entries(manifest.events ?? {})
-      .flatMap(([event, { sync }]) =>
-        sync === true ? [] : [`${manifest.name}/${event}`]
-      )
-      .find((type) => !ownTypes.includes(type));
+    const unworded = typesDeclaredBy(manifest).find(
+      (type) => !ownTypes.includes(type)
+    );
     if (unworded !== undefined) {
       throw new Error(
         `${entry} declares the event ${unworded}, which isn't one of ownEventTypes: add it there, and its words in the web's connections/event-names.ts`

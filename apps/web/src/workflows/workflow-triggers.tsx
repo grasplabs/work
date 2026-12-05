@@ -76,7 +76,7 @@ import {
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
@@ -638,6 +638,14 @@ const issuesIn = (error: unknown): string[] => {
 const ownTimeZone = (): string =>
   Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/**
+ * A mapping, as the help text of a connection's trigger and of an email
+ * trigger shows one: JSON, never translated. One example for every event
+ * a connection reports, as the web knows no event's fields.
+ */
+const eventMappingExample = '{"subject": "/payload/subject"}';
+const messageMappingExample = '{"subject": "/subject"}';
+
 /** The kinds of trigger a builder adds here. */
 const addedKinds = ["schedule", "connector", "email", "webhook"] as const;
 
@@ -965,7 +973,7 @@ const ConnectionTriggerFields = ({
           value={mapping}
         />
         <FieldDescription>
-          {t`For each of the workflow's input fields, the place in the event its value comes from, as JSON. A place is a path such as /payload/subject (a JSON Pointer).`}
+          {t`Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as ${ph({ example: eventMappingExample })}. Each place is a path (a JSON Pointer).`}
         </FieldDescription>
       </Field>
     </>
@@ -1243,7 +1251,7 @@ const AddTrigger = ({
                       value={mapping}
                     />
                     <FieldDescription>
-                      {t`For each of the workflow's input fields, the place in the message its value comes from, as JSON. A place is a path such as /subject (a JSON Pointer).`}
+                      {t`Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as ${ph({ example: messageMappingExample })}. Each place is a path (a JSON Pointer).`}
                     </FieldDescription>
                   </Field>
                 </>

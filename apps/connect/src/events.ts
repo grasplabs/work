@@ -41,12 +41,12 @@ import type { Connection } from "./connections.ts";
 import { connections, connectorEvents, eventSources } from "./db/schema.ts";
 import {
   declaredEventOf,
-  declaredTypeSeparator,
   declaredTypesOf,
   pollDeclared,
   pollTimeoutMs,
   reportsDeclared,
 } from "./declared-events.ts";
+import { declaredTypeSeparator } from "./declared-types.ts";
 import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,

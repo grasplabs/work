@@ -229,4 +229,27 @@ describe("a schedule trigger asking to start its workflow", () => {
       "Verbindingstrigger voor invoice-approval (A deal is won)",
     ]);
   });
+
+  it("names a webhook trigger by the event type its source sends, even one that reads as Grasp's own", () => {
+    const declared = triggered("connector");
+    const webhook: Permission = {
+      ...declared,
+      trigger: {
+        kind: "webhook",
+        schedule: null,
+        event: "m365.mail.received",
+        connection: null,
+        source: { id: "source-shop", name: "Shop", deleted: false },
+        eventAction: null,
+        eventDescription: null,
+      },
+    };
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const asker = requestAsker(webhook, directory, now);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    expect(asker).toBe(
+      "Webhooktrigger voor invoice-approval (Bij m365.mail.received-gebeurtenissen van Shop)"
+    );
+  });
 });

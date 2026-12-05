@@ -8087,14 +8087,6 @@ msgstr "Pour chaque élément"
 msgid "For each meeting today, list who is coming and their role."
 msgstr "Pour chaque réunion du jour, liste qui vient et son rôle."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "For each of the workflow's input fields, the place in the event its value comes from, as JSON. A place is a path such as /payload/subject (a JSON Pointer)."
-msgstr "Pour chaque champ d’entrée du workflow, l’endroit de l’événement d’où vient sa valeur, en JSON. Un endroit est un chemin comme /payload/subject (un JSON Pointer)."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "For each of the workflow's input fields, the place in the message its value comes from, as JSON. A place is a path such as /subject (a JSON Pointer)."
-msgstr "Pour chaque champ d’entrée du workflow, l’endroit du message d’où vient sa valeur, en JSON. Un endroit est un chemin comme /subject (un JSON Pointer)."
-
 #: src/agents/agent-templates.ts
 msgid "For each one left, draft a short, friendly reminder in the client's own language, with the invoice number, the amount and the due date."
 msgstr "Pour chaque facture restante, rédige un rappel court et aimable dans la langue du client, avec le numéro de facture, le montant et la date d’échéance."
@@ -11601,6 +11593,14 @@ msgstr "Nom"
 #: src/settings/ai-providers.tsx
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Indiquez sous Modèles un modèle qu’il propose pour le tester."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Indiquez en JSON chaque champ d’entrée du workflow et l’endroit de l’événement d’où vient sa valeur, par exemple {example}. Chaque endroit est un chemin (un JSON Pointer)."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Indiquez en JSON chaque champ d’entrée du workflow et l’endroit du message d’où vient sa valeur, par exemple {example}. Chaque endroit est un chemin (un JSON Pointer)."
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx

@@ -14,6 +14,7 @@ import type {
   BindingApprovalItem,
   SignInAgainItem,
 } from "@grasp-os/shared/waiting";
+import { i18n } from "@lingui/core";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -24,6 +25,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
+import { messages as dutch } from "../locales/nl/messages.po";
 import { inboxItems, unread } from "./items.ts";
 import type { Target } from "./items.ts";
 import { TargetLink } from "./target-link.tsx";
@@ -382,6 +384,34 @@ describe(inboxItems, () => {
       about: { kind: "integration", integration: "native:sample-deals" },
       urgent: true,
     });
+  });
+
+  it("names one of Grasp's own events whose records were left out in the page's language", () => {
+    const given: Waiting = waiting();
+    if (given.notifications.state === "ready") {
+      const { page } = given.notifications.data;
+      page.notifications = page.notifications.map((each) =>
+        each.id === "dropped-1" && each.type === "events_dropped"
+          ? {
+              ...each,
+              event: "m365.mail.received",
+              description: "New mail arrives in a mailbox",
+            }
+          : each
+      );
+    }
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const dropped = inboxItems(given, member, readAt).find(
+      ({ id }) => id === "droppedEvents:dropped-1"
+    );
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    expect(dropped?.facts.slice(0, 1)).toStrictEqual([
+      {
+        label: "Gebeurtenis",
+        value: "Er komt nieuwe e-mail binnen in een postvak",
+      },
+    ]);
   });
 
   it("names a trigger asking for a permission by its kind and what starts it", () => {
