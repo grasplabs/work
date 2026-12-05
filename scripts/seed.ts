@@ -84,7 +84,7 @@ const mapLimited = async <T, R>(
   return results;
 };
 
-/** A team, as Better Auth's organization plugin returns it. */
+/** A team, as core's database and Better Auth's organization plugin hold it. */
 const teamSchema = z.object({ id: z.string(), name: z.string() });
 
 /**
@@ -97,7 +97,7 @@ const seedTeams = async (
 ): Promise<Map<TeamName, string>> => {
   const existing = z
     .array(teamSchema)
-    .parse(await authCall(adminSession, "/organization/list-teams"));
+    .parse(core.prepare("SELECT id, name FROM teams").all());
   const ids = new Map<TeamName, string>();
   for (const name of teamNames) {
     const found = existing.find((team) => team.name === name);

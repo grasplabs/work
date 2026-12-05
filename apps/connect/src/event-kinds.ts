@@ -46,9 +46,10 @@ export interface RequestBudget {
  * What a read reaches a provider with: the connection's access token, or
  * its API key in the header its provider takes it in, for the provider's
  * own hosts only; the sync's request budget; and what pauses the
- * connection for every caller as its provider's answer asks, if it does
- * (pause.ts `readerPauses`): the seconds the pause in force has left. Null
- * only for a key tried before it is any connection's.
+ * connection for every caller as its provider's answer asks, if it does,
+ * or as its connector names it a rate limit (`rateLimited`), with the
+ * seconds the pause in force has left (pause.ts `readerPauses`). Null only
+ * for a key tried before it is any connection's.
  */
 export type ProviderAccess = (
   | { token: string }
@@ -56,7 +57,11 @@ export type ProviderAccess = (
 ) & {
   budget: RequestBudget;
   pauses:
-    | ((response: Response, reader: string) => Promise<number | undefined>)
+    | ((
+        response: Response,
+        reader: string,
+        rateLimited: boolean
+      ) => Promise<number | undefined>)
     | null;
 };
 
@@ -226,10 +231,11 @@ export class SourceError extends Error {
   /** The provider's HTTP status, when it answered with an error. */
   readonly status: number | undefined;
   /**
-   * The provider asked to be called less: a 429 or a 503, or any answer
-   * that paused the connection (`pausedFor`), such as a 403 with
-   * `retry-after`. Each reader reports it as throttled, whatever its
-   * status.
+   * The provider asked to be called less: a 429 or a 503, an answer its
+   * connector names a rate limit (`isThrottled`, such as Google's 403
+   * `rateLimitExceeded`), or any answer that paused the connection
+   * (`pausedFor`), such as a 403 with `retry-after`. Each reader reports
+   * it as throttled, whatever its status.
    */
   readonly throttled: boolean;
   /**
@@ -333,17 +339,19 @@ export const isSince = (
 /**
  * Pauses the connection `access` reads for as long as its provider's
  * answer asks, if it does, as the egress does for a native connector's
- * call: the wait the pause in force has left, in milliseconds. A read's
- * answers come only from the hosts its credential goes to
- * (`isProviderUrl`), or from the download one of them sent it to, so the
- * rate limit is the connection's, not a third party's.
+ * call, or as the provider's connector names it a rate limit
+ * (`rateLimited`, its `isThrottled`): the wait the pause in force has
+ * left, in milliseconds. A read's answers come only from the hosts its
+ * credential goes to (`isProviderUrl`), or from the download one of them
+ * sent it to, so the rate limit is the connection's, not a third party's.
  */
 export const pausedFor = async (
   name: string,
   access: ProviderAccess,
-  response: Response
+  response: Response,
+  rateLimited: boolean
 ): Promise<number | undefined> => {
-  const seconds = await access.pauses?.(response, name);
+  const seconds = await access.pauses?.(response, name, rateLimited);
   return seconds === undefined ? undefined : seconds * 1000;
 };
 
@@ -386,11 +394,18 @@ interface ProviderSpec {
   headers?: Record<string, string>;
   resyncStatuses?: readonly number[];
   /**
-   * Whether a 403, by its JSON, refuses the service itself: one not
-   * switched on for the deployment's OAuth client (in its Cloud project),
-   * as the provider's connector tells it (its `errors.isServiceOff`).
+   * How the provider's error answers read, as its connector tells them
+   * (its `errors`, such as Google Workspace's `googleErrors`), so a read
+   * takes an answer as the connector's own calls do: the code an answer's
+   * JSON names, whether that answer is a rate limit (`isThrottled`), and
+   * whether a 403 refuses the service itself, one not switched on for the
+   * deployment's OAuth client in its Cloud project (`isServiceOff`).
    */
-  isServiceOff?: (status: number, body: unknown) => boolean;
+  errors?: {
+    code: (body: unknown) => string | undefined;
+    isThrottled?: (status: number, code: string | undefined) => boolean;
+    isServiceOff?: (status: number, code: string | undefined) => boolean;
+  };
 }
 
 /**
@@ -421,26 +436,29 @@ const errorJsonOf = async (response: Response): Promise<unknown> => {
 };
 
 /**
- * What a provider's answer fails a read with, if it isn't the content
- * asked for. A throttled answer says how long to wait, and one that asks
- * every caller to wait pauses the connection (`pausedFor`); a gone cursor
- * (410, or a status of `resyncStatuses`) starts the source over; a 403
- * that refuses the service itself says so (`isServiceOff`).
+ * What a provider's error answer fails a read with: a throttled answer (a
+ * 429 or 503, or what the connector's `isThrottled` names a rate limit)
+ * says how long to wait, and one that asks every caller to wait pauses
+ * the connection (`pausedFor`); a 403 that refuses the service itself
+ * says so (`isServiceOff`). Also one part of a batch answer, with its own
+ * status and body (Gmail's: google-events.ts), read by the same rule.
  */
-const failureOf = async (
-  { name, resyncStatuses = [], isServiceOff }: ProviderSpec,
+export const errorFailureOf = async (
+  { name, errors }: ProviderSpec,
   access: ProviderAccess,
   response: Response
-): Promise<SourceError | undefined> => {
+): Promise<SourceError> => {
   const { status } = response;
+  const code =
+    errors === undefined ? undefined : errors.code(await errorJsonOf(response));
+  const rateLimited = errors?.isThrottled?.(status, code) === true;
   // Told before throttling: a service not switched on that also asks to
   // wait keeps its hour between tries (events.ts `failedWait`).
   const serviceOff =
-    status === 403 &&
-    isServiceOff !== undefined &&
-    isServiceOff(status, await errorJsonOf(response));
-  const paused = (await pausedFor(name, access, response)) !== undefined;
-  if (status === 429 || status === 503 || paused) {
+    status === 403 && errors?.isServiceOff?.(status, code) === true;
+  const paused =
+    (await pausedFor(name, access, response, rateLimited)) !== undefined;
+  if (status === 429 || status === 503 || rateLimited || paused) {
     // The provider's own wait, if it names one: the pause holds every
     // caller back (the next read included) and, when it names none, a
     // source's own wait still grows with each failure (events.ts
@@ -453,21 +471,33 @@ const failureOf = async (
       serviceOff,
     });
   }
-  if (status === 410 || resyncStatuses.includes(status)) {
-    return new SourceError(`${name} no longer has the cursor`, {
-      resync: true,
-      status,
-    });
-  }
-  if (response.ok) {
-    return undefined;
-  }
   return new SourceError(
     serviceOff
       ? `The service isn't switched on for Grasp at ${name}`
       : `${name} answered ${status}`,
     { status, serviceOff }
   );
+};
+
+/**
+ * What a provider's answer fails a read with, if it isn't the content
+ * asked for: a gone cursor (410, or a status of `resyncStatuses`) starts
+ * the source over; any other error answer is read by `errorFailureOf`.
+ */
+const failureOf = async (
+  spec: ProviderSpec,
+  access: ProviderAccess,
+  response: Response
+): Promise<SourceError | undefined> => {
+  const { status } = response;
+  const { name, resyncStatuses = [] } = spec;
+  if (status === 410 || resyncStatuses.includes(status)) {
+    return new SourceError(`${name} no longer has the cursor`, {
+      resync: true,
+      status,
+    });
+  }
+  return response.ok ? undefined : await errorFailureOf(spec, access, response);
 };
 
 /**
