@@ -99,7 +99,10 @@ const forget = async (origin: string, signal: AbortSignal): Promise<void> => {
  * the session ended: those pages forget nothing while it stands.
  */
 export const forgetAppAddresses = async (): Promise<void> => {
-  const late = AbortSignal.timeout(forgetMs);
+  const late = new AbortController();
+  const bound = setTimeout(() => {
+    late.abort();
+  }, forgetMs);
   try {
     // Every frame of this page is an App's: Grasp's own page frames
     // nothing else (its `frame-src`). Taken off the page, its document
@@ -110,10 +113,11 @@ export const forgetAppAddresses = async (): Promise<void> => {
     }
     await Promise.all(
       remembered().map(async (origin) => {
-        await forget(origin, late);
+        await forget(origin, late.signal);
       })
     );
   } finally {
+    clearTimeout(bound);
     localStorage.removeItem(storageKey);
   }
 };

@@ -24,7 +24,11 @@ const wildcardOf = (origin: string): string =>
   new URL(origin.replace("*", "x")).host.replace(/^x/u, "*");
 
 /** Where an install's Apps open, as core answered an admin, as a row. */
-const AppsAddressView = ({ address }: { address: AppsAddressSettings }) => {
+export const AppsAddressView = ({
+  address,
+}: {
+  address: AppsAddressSettings;
+}) => {
   const { t } = useLingui();
   const { origin } = address;
   return (
