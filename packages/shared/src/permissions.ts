@@ -296,6 +296,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // Our own embedding model's objects (core's src/embedder.ts).
   "EMBEDDER",
   "ENTRA_CLIENT_SECRET",
+  // What keeps erased people out is keyed from (core's src/erased-people.ts).
+  "ERASURE_KEY",
   "FILES",
   "GOOGLE_CLIENT_ID",
   "GOOGLE_CLIENT_SECRET",
