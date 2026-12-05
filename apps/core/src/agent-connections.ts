@@ -1370,6 +1370,9 @@ export class ConnectionsApi extends RunApi {
       method: "connections.call",
       detail: {
         connection: typeof connection === "string" ? connection : null,
+        // Which connection it was, whatever the code named it by: the
+        // chat names its step by it (`ChatToolEvent.summary`).
+        connectionId: grant.connection.connectionId,
         action: typeof action === "string" ? action : null,
         ...(shape === undefined ? {} : { app: shape.provider }),
       },
