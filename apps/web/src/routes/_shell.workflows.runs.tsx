@@ -349,7 +349,7 @@ export const Route = createFileRoute("/_shell/workflows/runs")({
   // Nothing of the address: a filter changed on the page reads the log on
   // its own (RunsLogRead), never today's lanes again. A refresh runs the
   // loader, which reads the log for the address's filter again too.
-  loader: async ({ context: { core }, location, preload }) => {
+  loader: async ({ context: { core }, location }) => {
     // The log's read starts now, beside the others, and isn't waited for:
     // for the filter in the address as the page loads or refreshes.
     const filter = filterOf(runsSearchOf(location.search));
@@ -360,22 +360,15 @@ export const Route = createFileRoute("/_shell/workflows/runs")({
     // The figures likewise: started now, taken by the page once.
     const activity = loadFromCore(core, readActivity);
     const [today, resources, named] = await Promise.all([
-      loadFromCore(
-        core,
-        async (session) => await session.workflows.today(),
-        undefined,
-        preload
-      ),
+      loadFromCore(core, async (session) => await session.workflows.today()),
       // The process each workflow serves, for its lane's mark: none shown
       // where they can't be read.
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.list(),
-        undefined,
-        preload
+        async (session) => await session.workflowResources.list()
       ),
       // Who started each run and each workflow's name, for names only.
-      loadFromCore(core, readWorkflowNames, undefined, preload),
+      loadFromCore(core, readWorkflowNames),
     ]);
     const processes: LaneProcesses = new Map(
       resources.state === "ready"

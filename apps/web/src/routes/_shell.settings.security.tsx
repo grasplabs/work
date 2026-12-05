@@ -239,28 +239,22 @@ const Security = () => {
 /** The person's linked chat accounts, and the link a chat app sent them while one waits in this tab. */
 const chatAccounts = async (
   core: Pick<CoreConnection, "withSession">,
-  secret: string | undefined,
-  preload: boolean
+  secret: string | undefined
 ): Promise<Loaded<ChatAccounts>> =>
-  await loadFromCore(
-    core,
-    async (session) => {
-      const [accounts, preview] = await Promise.all([
-        session.channelAccounts.list(),
-        secret === undefined
-          ? undefined
-          : session.channelAccounts.preview(secret),
-      ]);
-      return {
-        accounts,
-        ...(secret === undefined || preview === undefined
-          ? {}
-          : { pending: { secret, preview } }),
-      };
-    },
-    undefined,
-    preload
-  );
+  await loadFromCore(core, async (session) => {
+    const [accounts, preview] = await Promise.all([
+      session.channelAccounts.list(),
+      secret === undefined
+        ? undefined
+        : session.channelAccounts.preview(secret),
+    ]);
+    return {
+      accounts,
+      ...(secret === undefined || preview === undefined
+        ? {}
+        : { pending: { secret, preview } }),
+    };
+  });
 
 /** The Chat apps card, then the devices, as many as fill the first screen. */
 const SecurityPending = () => (
@@ -271,16 +265,11 @@ export const Route = createFileRoute("/_shell/settings/security")({
   pendingComponent: SecurityPending,
   errorComponent: SettingsError,
   component: Security,
-  loader: async ({ context: { core, identity }, preload }) => {
+  loader: async ({ context: { core, identity } }) => {
     const secret = pendingChatLink();
     const [sessions, chat] = await Promise.all([
-      loadFromCore(
-        core,
-        async (session) => await session.sessions.list(),
-        undefined,
-        preload
-      ),
-      identity.staff ? undefined : chatAccounts(core, secret, preload),
+      loadFromCore(core, async (session) => await session.sessions.list()),
+      identity.staff ? undefined : chatAccounts(core, secret),
     ]);
     return {
       sessions,

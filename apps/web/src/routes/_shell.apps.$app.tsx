@@ -185,18 +185,13 @@ export const Route = createFileRoute("/_shell/apps/$app")({
   shouldReload: ({ cause }) => (cause === "enter" ? undefined : false),
   onEnter: enterWorkspace,
   onStay: stayInWorkspace,
-  loader: async ({ context: { core }, params, deps: { project }, preload }) =>
-    await loadFromCore(
-      core,
-      async (session) => {
-        const [app, contents, inProject] = await Promise.all([
-          session.apps.get(params.app),
-          session.apps.contents(params.app),
-          readItemProject(session, project),
-        ]);
-        return { app, contents, project: inProject };
-      },
-      undefined,
-      preload
-    ),
+  loader: async ({ context: { core }, params, deps: { project } }) =>
+    await loadFromCore(core, async (session) => {
+      const [app, contents, inProject] = await Promise.all([
+        session.apps.get(params.app),
+        session.apps.contents(params.app),
+        readItemProject(session, project),
+      ]);
+      return { app, contents, project: inProject };
+    }),
 });

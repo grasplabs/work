@@ -73,6 +73,9 @@ export const notLoaded = (
   return { state: "refused", message: failureText(error) };
 };
 
+/** The reads `loadFromCore` started that came back without their data. */
+const failed = new WeakSet<Promise<unknown>>();
+
 /**
  * Reads a page's data with `read`, on the signed-in person's session over
  * the tab's connection, within a few seconds (`readWithin`): one that
@@ -82,35 +85,56 @@ export const notLoaded = (
  * missing, and any other refusal carries core's reason. Given `left`, the
  * page's signal that it was left, a read still waiting for a connection
  * then is never sent. `read` gets the read's signal too, which ends with
- * its deadline or `left`, to end a request of its own (a `fetch`).
- *
- * A route's loader passes its `preload` for each read it waits for: a
- * preload's read that didn't load throws instead, so the router keeps
- * nothing of that preload and the click reads again (navigation.ts). Never
- * for a read the loader hands on unawaited, which the page shows as it
- * comes.
+ * its deadline or `left`, to end a request of its own (a `fetch`). One
+ * that didn't load is marked so (`hasNotLoaded`).
  */
-export const loadFromCore = async <T,>(
+// Not async: an async wrapper would hand back a promise of its own, and a
+// read that didn't load marks the very one a loader hands on.
+// oxlint-disable-next-line typescript/promise-function-async -- see above
+export const loadFromCore = <T,>(
   core: Pick<CoreConnection, "withSession">,
   read: (session: Session, signal: AbortSignal) => Promise<T>,
-  left?: AbortSignal,
-  preload = false
+  left?: AbortSignal
 ): Promise<Loaded<T>> => {
   const signal =
     left === undefined ? deadline() : AbortSignal.any([deadline(), left]);
-  try {
-    const data = await readWithin(
-      core,
-      async (session) => await read(session, signal),
-      signal
-    );
-    return { state: "ready", data };
-  } catch (error) {
-    if (preload) {
-      throw error;
+  const { promise, resolve } = Promise.withResolvers<Loaded<T>>();
+  void (async () => {
+    try {
+      const data = await readWithin(
+        core,
+        async (session) => await read(session, signal),
+        signal
+      );
+      resolve({ state: "ready", data });
+    } catch (error) {
+      failed.add(promise);
+      resolve(notLoaded(error));
     }
-    return notLoaded(error);
+  })();
+  return promise;
+};
+
+/** The states of a read that came back without its data. */
+const notLoadedStates = new Set<string>(["offline", "missing", "refused"]);
+
+/**
+ * Whether what a route's loader returned holds a read that didn't load:
+ * a `Loaded` without its data, or one handed on unawaited that came back
+ * so, in it or a field or two down. A preload holding one isn't kept for
+ * the click (navigation.ts). A read's data is never looked into.
+ */
+export const hasNotLoaded = (value: unknown, depth = 0): boolean => {
+  if (value instanceof Promise) {
+    return failed.has(value);
   }
+  if (typeof value !== "object" || value === null || depth > 2) {
+    return false;
+  }
+  if ("state" in value && typeof value.state === "string") {
+    return notLoadedStates.has(value.state);
+  }
+  return Object.values(value).some((each) => hasNotLoaded(each, depth + 1));
 };
 
 /**

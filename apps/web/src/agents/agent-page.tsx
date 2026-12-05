@@ -263,20 +263,23 @@ const AgentInstructions = ({
   agentId,
   saved,
   unsaved,
+  shown,
 }: {
   agentId: string;
   /** Its file as it is now, null while never written; undefined where core didn't say. */
   saved: InstructionFileText | null | undefined;
   /** What was typed as it was made and couldn't be saved (unsaved-instructions.ts). */
   unsaved: UnsavedInstructions | undefined;
+  /** Whether its tab is the one open: only then has the person seen it. */
+  shown: boolean;
 }) => {
   const { t } = useLingui();
-  // Shown, what was typed is the editor's own draft from here on.
+  // Seen, what was typed is the editor's own draft from here on.
   useEffect(() => {
-    if (unsaved !== undefined) {
+    if (shown && unsaved !== undefined) {
       forgetUnsaved(agentId);
     }
-  }, [agentId, unsaved]);
+  }, [agentId, shown, unsaved]);
   if (saved === undefined) {
     return (
       <Empty size="sm">
@@ -747,6 +750,7 @@ export const AgentPage = ({
               <AgentInstructions
                 agentId={agent.id}
                 saved={instructions}
+                shown={shownTab === "instructions"}
                 unsaved={unsaved}
               />
             </SectionCard>

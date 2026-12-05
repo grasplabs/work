@@ -10,7 +10,7 @@ import type { Session } from "../core.ts";
 // agent was made (manual-agent.tsx, new-agent.tsx), handed to the agent's page, which opens
 // on Instructions with them as the editor's unsaved draft and why they
 // weren't saved, so nothing typed is dropped. In this tab's memory alone,
-// until the page's editor shows them (`forgetUnsaved`). The page's route
+// until its Instructions tab shows them (`forgetUnsaved`). The page's route
 // reads them only along with the file it read for the editor
 // (`agentInstructionsFor`), and reading leaves them: a read whose page
 // isn't opened (a link pointed at, navigation.ts) drops nothing, and while
@@ -31,7 +31,7 @@ const keepUnsaved = (agentId: string, unsaved: UnsavedInstructions): void => {
   kept.set(agentId, unsaved);
 };
 
-/** Forgets what was kept for the agent `agentId`'s page: its editor has it. */
+/** Forgets what was kept for the agent `agentId`'s page: its editor showed it. */
 export const forgetUnsaved = (agentId: string): void => {
   kept.delete(agentId);
 };

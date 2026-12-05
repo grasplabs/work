@@ -241,7 +241,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
       typeof search.connection === "string" ? search.connection : undefined,
     again: search.again === 1 || search.again === "1" ? true : undefined,
   }),
-  loader: async ({ context: { core, identity }, params, preload }) => {
+  loader: async ({ context: { core, identity }, params }) => {
     const parsed = parseIntegrationKey(params.integration);
     // Not awaited: only Overview shows the tools, and a slow read of them
     // shouldn't keep anyone from their account.
@@ -253,10 +253,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
             async (session) =>
               await session.connections.catalogTools(parsed.source, parsed.id)
           );
-    const read = await loadIntegrations(core, identity, {
-      held: true,
-      preload,
-    });
+    const read = await loadIntegrations(core, identity, { held: true });
     // A suite is what the catalog marks as one (`CatalogEntry.suite`).
     const suite =
       parsed?.source === "native" &&

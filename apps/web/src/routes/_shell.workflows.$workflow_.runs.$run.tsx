@@ -67,28 +67,19 @@ export const Route = createFileRoute("/_shell/workflows/$workflow_/runs/$run")({
   // A run is read, not talked over: Grasp's chat stays away, as on its workflow.
   staticData: { chat: chatPresence.hidden },
   pendingComponent: PageLoading,
-  loader: async ({ context: { core }, params: { workflow, run }, preload }) => {
+  loader: async ({ context: { core }, params: { workflow, run } }) => {
     const [resource, read, names, waiting] = await Promise.all([
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.get(workflow),
-        undefined,
-        preload
+        async (session) => await session.workflowResources.get(workflow)
       ),
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.run(workflow, run),
-        undefined,
-        preload
+        async (session) => await session.workflowResources.run(workflow, run)
       ),
-      loadFromCore(core, readWorkflowNames, undefined, preload),
+      loadFromCore(core, readWorkflowNames),
       // The answer it waits for, where the reader may give it.
-      loadFromCore(
-        core,
-        async (session) => await session.decisions.waiting(),
-        undefined,
-        preload
-      ),
+      loadFromCore(core, async (session) => await session.decisions.waiting()),
     ]);
     const asked =
       waiting.state === "ready"

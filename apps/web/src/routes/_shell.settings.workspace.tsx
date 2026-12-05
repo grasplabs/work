@@ -133,31 +133,22 @@ export const Route = createFileRoute("/_shell/settings/workspace")({
   pendingComponent: WorkspacePending,
   errorComponent: SettingsError,
   component: Workspace,
-  loader: async ({ context: { core, identity }, preload }) => {
+  loader: async ({ context: { core, identity } }) => {
     // Staff access and people's own agents are for admins only: nobody
     // else is asked.
     const admin = isAdmin(identity.role);
     const [page, staff, ownAgents] = await Promise.all([
-      loadFromCore(
-        core,
-        async (session) => await session.organization.get(),
-        undefined,
-        preload
-      ),
+      loadFromCore(core, async (session) => await session.organization.get()),
       admin
         ? loadFromCore(
             core,
-            async (session) => await session.orgSettings.staffAccess(),
-            undefined,
-            preload
+            async (session) => await session.orgSettings.staffAccess()
           )
         : undefined,
       admin
         ? loadFromCore(
             core,
-            async (session) => await readOwnAgentsAdmin(session),
-            undefined,
-            preload
+            async (session) => await readOwnAgentsAdmin(session)
           )
         : undefined,
     ]);

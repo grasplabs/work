@@ -1593,7 +1593,7 @@ describe("an agent's page", () => {
     });
   });
 
-  it("keeps instructions it couldn't save through reads of the agent's page that aren't opened, as a link pointed at reads it, and offers them once it is", async () => {
+  it("keeps instructions it couldn't save through reads of the agent's page that aren't opened, as a link pointed at reads it, and through its Overview, and offers them on its Instructions", async () => {
     const fake = fakeConnections();
     fake.outOfReach.saves = 1;
     await shown(fake, "new");
@@ -1621,7 +1621,13 @@ describe("an agent's page", () => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    // Opened later, once what was read ahead is long gone.
+    // Opened later on its Overview and left: its Instructions never seen.
+    await shown(fake, { agent: "Claire" });
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    // Opened on its Instructions, once what was read ahead is long gone.
     await shown(fake, { agent: "Claire", tab: "instructions" });
     expect({
       text: field("Instructions").value,

@@ -1,4 +1,3 @@
-import { authErrors } from "@grasp-os/shared/errors";
 // @vitest-environment happy-dom
 import type { ProjectSummary } from "@grasp-os/shared/projects";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -23,23 +22,30 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
-import { navigation, readAheadFor } from "./navigation.ts";
+import { CoreConnection } from "./core-connection.ts";
+import { loadFromCore } from "./load-from-core.tsx";
+import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
 import { Route as connectMicrosoftRoute } from "./routes/_shell.connect-microsoft.tsx";
 import { Route as inboxRoute } from "./routes/_shell.inbox.tsx";
 import { Route as projectsRoute } from "./routes/_shell.projects.index.tsx";
 import { Route as auditRoute } from "./routes/_shell.settings.audit.tsx";
+import { Route as shellRoute } from "./routes/_shell.tsx";
 import { Route as signInRoute } from "./routes/sign-in.tsx";
+import { coreStandIn } from "./test-core.ts";
 
-// Going from page to page with the app's router settings, against core
-// faked as the pages reach it over RPC: pointing at a link reads its page
-// before the click, and the click then shows it without asking core
-// again. A page whose read does more than read (the Inbox marks what it
-// shows read and audits everyone's outcomes, Settings › Audit audits each
-// search, Connect Microsoft starts a sign-in, the sign-in page forgets the
-// last person's chats) asks core nothing while it is only pointed at, and
-// does what it does once it is opened. A read that failed as its link was
-// pointed at is read again on the click; Grasp's staff read nothing
-// ahead, as core audits every read of theirs as a page they viewed.
+// Going from page to page with the app's router settings, through the
+// shell's own check of who is signed in, against core faked as the pages
+// reach it over RPC: pointing at a link reads its page before the click,
+// and the click then shows it without asking core again. A read that
+// didn't load as its link was pointed at is read again on the click, a
+// read handed on unawaited too; one still under way is the click's, and
+// the page shows how it went as it does any read of its own. A page whose
+// read does more than read (the Inbox marks what it shows read and audits
+// everyone's outcomes, Settings › Audit audits each search, Connect
+// Microsoft starts a sign-in, the sign-in page forgets the last person's
+// chats) asks core nothing while it is only pointed at, and does what it
+// does once it is opened. Grasp's staff read nothing ahead: core audits
+// every read of theirs as a page they viewed.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -133,85 +139,111 @@ const placed = <Page extends { update: (options: never) => unknown }>(
     getParentRoute: () => parent,
   } as never) as ReturnType<Page["update"]>;
 
+/** What core says of a project it doesn't have. */
+const noSuchProject = (): Error =>
+  Object.assign(new Error("No such project"), { code: "project.not_found" });
+
 /**
  * The app's pages under a frame of links to them, from an empty start
- * page, signed in as `who`, with core faked: every call the pages make,
- * by name, in order; each of `failing` refused once. `expire` ends the
- * session under the page, as one that ran out meanwhile.
+ * page, for `who` signed in, over the tab's connection to a fake core:
+ * every call the pages make, by name, in order, from the start page on;
+ * each of `failing` refused once, as a project core doesn't have; each of
+ * `held` answered only once let go (`letGo`). `expire` ends the session
+ * under the page, as one that ran out meanwhile.
  */
 const shown = async ({
   who = admin,
   failing = [],
-}: { who?: Identity; failing?: string[] } = {}) => {
+  held = [],
+}: { who?: Identity; failing?: string[]; held?: string[] } = {}) => {
   const asked: string[] = [];
   const toFail = new Set(failing);
+  const gates = new Map(
+    held.map((name) => [name, Promise.withResolvers<boolean>()])
+  );
   const answers: Record<string, () => unknown> = {
     "projects.list": () => [launch],
     "waiting.list": () => feed,
     "notifications.markRead": () => null,
     "unknownOutcomes.listAll": () => [],
-    // Nobody signed in any more, as core says it once a session ended.
-    "session.whoami": () => {
-      throw authErrors.create("auth.unauthenticated");
-    },
+    "onboarding.behind": () => true,
   };
-  // Each call is noted; one the test doesn't answer is refused.
+  // Who is signed in, and each call of a page, noted; one the test
+  // doesn't answer is refused.
   const session = new Proxy(
     {},
     {
       get: (_, part) =>
-        new Proxy(
-          {},
-          {
-            get: (__, method) => async () => {
-              const name = `${String(part)}.${String(method)}`;
-              asked.push(name);
-              await Promise.resolve();
-              const answer = answers[name];
-              if (answer === undefined || toFail.delete(name)) {
-                throw new Error("Not in this test");
+        part === "whoami"
+          ? async () => {
+              asked.push("whoami");
+              return await Promise.resolve(who);
+            }
+          : new Proxy(
+              {},
+              {
+                get: (__, method) => async () => {
+                  const name = `${String(part)}.${String(method)}`;
+                  asked.push(name);
+                  await gates.get(name)?.promise;
+                  const answer = answers[name];
+                  if (toFail.delete(name)) {
+                    throw noSuchProject();
+                  }
+                  if (answer === undefined) {
+                    throw new Error("Not in this test");
+                  }
+                  return answer();
+                },
               }
-              return answer();
-            },
-          }
-        ),
+            ),
     }
   );
-  const core = {
-    withSession: async <T,>(
-      action: (given: typeof session) => Promise<T>
-    ): Promise<T> => await action(session),
-    // How the sign-in page asks whether core answers, and how people sign in.
-    api: async () => {
-      asked.push("api");
-      await Promise.resolve();
-      return {
-        ping: async () => await Promise.resolve("pong"),
-        signInOptions: async () => await Promise.resolve([]),
-        guestSignIn: async () => await Promise.resolve(false),
-      };
+  const core = new CoreConnection({
+    onSessionEnded: () => {
+      // The session ends in no test here but as the shell finds it.
     },
-    person: async () => await Promise.resolve(who),
-  };
+    connect: () =>
+      coreStandIn({ authenticate: async () => await Promise.resolve(session) })
+        .api,
+    watchPage: () => {
+      // The page never comes back to the tab in these tests.
+    },
+  });
   let expired = false;
   const top = createRootRoute({ component: Frame });
-  // The shell's part: who is signed in, in each page's context, and to
-  // sign in again once the session ran out, as the shell sends them.
+  const check = shellRoute.options.beforeLoad;
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: ({ location }) => {
+    // The shell's own check of who is signed in, on the way to each page;
+    // and to sign in again once the session ran out, as it sends them.
+    beforeLoad: async ({ context, location }) => {
       if (expired) {
         // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-        throw redirect({
-          to: "/sign-in",
-          search: { returnTo: location.href },
-        });
+        throw redirect({ to: "/sign-in", search: { returnTo: location.href } });
       }
+      // SAFETY: what the shell's check reads of its options: the router's
+      // context, and where the person is going.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      await check?.({ context, location } as never);
+      // Who it found signed in, for the pages' own checks.
       return { identity: who };
     },
   });
   const start = createRoute({ getParentRoute: () => shell, path: "/" });
+  // A page whose loader hands its read on unawaited, as the Connectors' does.
+  const reports = createRoute({
+    getParentRoute: () => shell,
+    path: "/reports",
+    loader: () => ({
+      summary: loadFromCore(
+        core,
+        async (reached) => await reached.boardReport.read()
+      ),
+    }),
+    component: () => <p>Reports</p>,
+  });
   const pages = [
     placed(projectsRoute, "/projects/", shell),
     placed(inboxRoute, "/inbox", shell),
@@ -220,11 +252,21 @@ const shown = async ({
   ];
   const signIn = placed(signInRoute, "/sign-in", top);
   const router = createRouter({
-    routeTree: top.addChildren([shell.addChildren([start, ...pages]), signIn]),
+    routeTree: top.addChildren([
+      shell.addChildren([start, reports, ...pages]),
+      signIn,
+    ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
-    context: { core },
+    // As the app's router has them (app-routes.tsx).
+    context: {
+      core,
+      readAhead: (identity: Identity) => {
+        readAheadFor(router, identity);
+      },
+    },
     ...navigation,
   });
+  keepNoFailedPreload(router);
   // The pages' code first, as the app asks for it at once (app-routes.tsx):
   // pointing at a link then starts its read without waiting for its code.
   await Promise.all(
@@ -232,8 +274,6 @@ const shown = async ({
       await router.loadRouteChunk(page);
     })
   );
-  // Who is signed in, as the app learns it as it starts (app-routes.tsx).
-  await readAheadFor(router, core);
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -248,10 +288,16 @@ const shown = async ({
     await router.load();
   });
   await settled();
+  // From the start page on: what the shell asked on the way in is behind.
+  asked.length = 0;
   return {
     asked,
+    router,
     expire: () => {
       expired = true;
+    },
+    letGo: (name: string) => {
+      gates.get(name)?.resolve(true);
     },
   };
 };
@@ -317,6 +363,7 @@ describe("going from page to page", () => {
 
   afterEach(() => {
     unmounted();
+    setActiveChat(undefined);
     vi.restoreAllMocks();
   });
 
@@ -334,7 +381,7 @@ describe("going from page to page", () => {
     expect(asked).toStrictEqual(["projects.list"]);
   });
 
-  it("reads a page again on the click when its read failed as its link was pointed at", async () => {
+  it("reads a page again on the click when its read didn't load as its link was pointed at", async () => {
     const { asked } = await shown({ failing: ["projects.list"] });
     pointAt("Projects");
     await vi.waitFor(() => {
@@ -346,6 +393,44 @@ describe("going from page to page", () => {
       expect(document.body.textContent).toContain("Spring launch");
     });
     expect(asked).toStrictEqual(["projects.list", "projects.list"]);
+  });
+
+  it("reads a page's unawaited read again on the click when it didn't load as its link was pointed at", async () => {
+    const { asked, router } = await shown({ failing: ["boardReport.read"] });
+    await act(async () => {
+      await router.preloadRoute({ to: "/reports" });
+    });
+    await settled();
+    expect(asked).toStrictEqual(["boardReport.read"]);
+    await act(async () => {
+      // SAFETY: a page of this test's tree, which the app's routes don't name.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      await router.navigate({ to: "/reports" as never });
+    });
+    await settled();
+    expect(asked).toStrictEqual(["boardReport.read", "boardReport.read"]);
+  });
+
+  it("shows the page's own state when the click comes while a read that then fails is still under way", async () => {
+    const { asked, letGo } = await shown({
+      failing: ["projects.list"],
+      held: ["projects.list"],
+    });
+    pointAt("Projects");
+    await vi.waitFor(() => {
+      expect(asked).toStrictEqual(["projects.list"]);
+    });
+    await open("Projects");
+    act(() => {
+      letGo("projects.list");
+    });
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("This page is not here");
+    });
+    expect({
+      asked,
+      routeError: document.body.textContent.includes("This page didn't load"),
+    }).toStrictEqual({ asked: ["projects.list"], routeError: false });
   });
 
   it("asks core nothing for a page whose read does more than read until it is opened", async () => {
@@ -381,11 +466,7 @@ describe("going from page to page", () => {
       asked,
       fetched: asks.mock.calls,
       chat: activeChat(),
-    }).toStrictEqual({
-      asked: [],
-      fetched: [],
-      chat: "chat-1",
-    });
+    }).toStrictEqual({ asked: [], fetched: [], chat: "chat-1" });
   });
 
   it("reads nothing ahead for Grasp's staff, whose every read core audits", async () => {

@@ -183,9 +183,8 @@ export const Route = createFileRoute("/_shell/brain")({
   loader: async ({
     abortController,
     context: { core },
-    preload,
   }): Promise<Loaded<BrainData>> => {
-    const read = await readBrain(core, abortController.signal, preload);
+    const read = await readBrain(core, abortController.signal);
     if (read.state !== "ready") {
       return read;
     }

@@ -69,12 +69,10 @@ export const Route = createFileRoute("/_shell/apps/$app_/settings")({
   ): { section?: AppSettingsSection | undefined } => ({
     section: settingsSectionOf(search.section),
   }),
-  loader: async ({ context: { core }, params, preload }) => {
+  loader: async ({ context: { core }, params }) => {
     const page = await loadFromCore(
       core,
-      async (session) => await session.apps.get(params.app),
-      undefined,
-      preload
+      async (session) => await session.apps.get(params.app)
     );
     return { page };
   },

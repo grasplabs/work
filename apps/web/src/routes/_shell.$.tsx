@@ -11,16 +11,14 @@ import { loadFromCore } from "../load-from-core.tsx";
 export const Route = createFileRoute("/_shell/$")({
   pendingComponent: PageLoading,
   component: () => <NotFound />,
-  loader: async ({ context: { core }, params, preload }) => {
+  loader: async ({ context: { core }, params }) => {
     const link = appLinkSchema.safeParse(params._splat);
     if (!link.success) {
-      return;
+      return { state: "missing" } as const;
     }
     const opened = await loadFromCore(
       core,
-      async (session) => await session.apps.openLink(link.data),
-      undefined,
-      preload
+      async (session) => await session.apps.openLink(link.data)
     );
     if (opened.state === "ready") {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
@@ -30,5 +28,8 @@ export const Route = createFileRoute("/_shell/$")({
         params: { app: opened.data.app },
       });
     }
+    // Not found, or not read: kept as read, so a read that didn't load as
+    // its link was pointed at is read again on the click (navigation.ts).
+    return opened;
   },
 });

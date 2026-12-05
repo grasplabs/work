@@ -137,73 +137,68 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
     search: Record<string, unknown>
   ): { tab?: AgentTab | undefined } =>
     search.tab === undefined ? {} : { tab: agentTabOf(search.tab) },
-  loader: async ({ context: { core, identity }, params, preload }) => {
-    const page = await loadFromCore(
-      core,
-      async (session) => {
-        const own = await session.connections.ownAgents();
-        const mine = own.some(({ id }) => id === params.agent);
-        // The company's agents are its admins' to read. Anyone else has
-        // only their own: any other ID leads to the Agents page.
-        if (!mine && !isAdmin(identity.role)) {
-          return null;
-        }
-        const managed = mine ? undefined : await readManaged(session);
-        // The models an agent can be given: none when core won't say, and
-        // an agent then keeps the one it has.
-        const [chosen] = await Promise.allSettled([session.chats.models()]);
-        // The people a wake-up can work for: none when core won't say, and
-        // the page still shows the agent.
-        const [listed] = await Promise.allSettled([session.members.list()]);
-        // The agent's documents: not shown when core won't say, and the
-        // page still shows the agent.
-        const [kept, apps, catalog, told, linked] = await Promise.allSettled([
-          session.connections.agentDocuments(params.agent),
-          session.connections.agentApps(params.agent),
-          session.connections.catalog(),
-          // Its instruction file, for whoever may change the agent (core's
-          // instruction-files.ts). With it, what its New agent page couldn't
-          // save, once the editor can show it.
-          agentInstructionsFor(
-            session,
-            params.agent,
-            mine || isAdmin(identity.role)
-          ),
-          // Which apps are connected, so a suggested app says whether it
-          // still needs connecting.
-          session.connections.list(),
-        ]);
-        return {
-          managed,
-          own,
-          people: listed.status === "fulfilled" ? listed.value : [],
-          models: chosen.status === "fulfilled" ? chosen.value : [],
-          instructions:
-            told.status === "fulfilled" ? told.value.instructions : undefined,
-          unsaved: told.status === "fulfilled" ? told.value.unsaved : undefined,
-          documents: kept.status === "fulfilled" ? kept.value : undefined,
-          apps: {
-            apps: apps.status === "fulfilled" ? apps.value : undefined,
-            offered:
-              catalog.status === "fulfilled"
-                ? catalog.value.entries.filter(({ offered }) => offered)
-                : [],
-            connected:
-              linked.status === "fulfilled"
-                ? linked.value
-                    .filter(({ status }) => status === "active")
-                    .map(({ provider }) => provider)
-                : [],
-          },
-          firstAccess:
-            managed !== undefined && params.agent === managed.agents.at(0)?.id
-              ? await readFirstAccess(session)
-              : undefined,
-        };
-      },
-      undefined,
-      preload
-    );
+  loader: async ({ context: { core, identity }, params }) => {
+    const page = await loadFromCore(core, async (session) => {
+      const own = await session.connections.ownAgents();
+      const mine = own.some(({ id }) => id === params.agent);
+      // The company's agents are its admins' to read. Anyone else has
+      // only their own: any other ID leads to the Agents page.
+      if (!mine && !isAdmin(identity.role)) {
+        return null;
+      }
+      const managed = mine ? undefined : await readManaged(session);
+      // The models an agent can be given: none when core won't say, and
+      // an agent then keeps the one it has.
+      const [chosen] = await Promise.allSettled([session.chats.models()]);
+      // The people a wake-up can work for: none when core won't say, and
+      // the page still shows the agent.
+      const [listed] = await Promise.allSettled([session.members.list()]);
+      // The agent's documents: not shown when core won't say, and the
+      // page still shows the agent.
+      const [kept, apps, catalog, told, linked] = await Promise.allSettled([
+        session.connections.agentDocuments(params.agent),
+        session.connections.agentApps(params.agent),
+        session.connections.catalog(),
+        // Its instruction file, for whoever may change the agent (core's
+        // instruction-files.ts). With it, what its New agent page couldn't
+        // save, once the editor can show it.
+        agentInstructionsFor(
+          session,
+          params.agent,
+          mine || isAdmin(identity.role)
+        ),
+        // Which apps are connected, so a suggested app says whether it
+        // still needs connecting.
+        session.connections.list(),
+      ]);
+      return {
+        managed,
+        own,
+        people: listed.status === "fulfilled" ? listed.value : [],
+        models: chosen.status === "fulfilled" ? chosen.value : [],
+        instructions:
+          told.status === "fulfilled" ? told.value.instructions : undefined,
+        unsaved: told.status === "fulfilled" ? told.value.unsaved : undefined,
+        documents: kept.status === "fulfilled" ? kept.value : undefined,
+        apps: {
+          apps: apps.status === "fulfilled" ? apps.value : undefined,
+          offered:
+            catalog.status === "fulfilled"
+              ? catalog.value.entries.filter(({ offered }) => offered)
+              : [],
+          connected:
+            linked.status === "fulfilled"
+              ? linked.value
+                  .filter(({ status }) => status === "active")
+                  .map(({ provider }) => provider)
+              : [],
+        },
+        firstAccess:
+          managed !== undefined && params.agent === managed.agents.at(0)?.id
+            ? await readFirstAccess(session)
+            : undefined,
+      };
+    });
     if (page.state === "ready" && page.data === null) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/agents", replace: true });

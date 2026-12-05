@@ -37,14 +37,11 @@ const heldPermissions = async (session: Session): Promise<HeldPermissions> => {
   return { permissions, appNames };
 };
 
-/**
- * The catalog, the connections and their workflows; with `held`, the
- * permissions too. Thrown when a `preload` didn't load (`loadFromCore`).
- */
+/** The catalog, the connections and their workflows; with `held`, the permissions too. */
 export const loadIntegrations = async (
   core: CoreConnection,
   identity: Identity,
-  { held, preload }: { held: boolean; preload: boolean }
+  { held }: { held: boolean }
 ) => {
   // Not awaited: which workflows use each app is a count beside it, and a
   // slow read of them never keeps anyone from their accounts.
@@ -53,20 +50,10 @@ export const loadIntegrations = async (
     async (session) => await session.workflows.byConnection()
   );
   const [catalog, connections, permissions] = await Promise.all([
-    loadFromCore(
-      core,
-      async (session) => await session.connections.catalog(),
-      undefined,
-      preload
-    ),
-    loadFromCore(
-      core,
-      async (session) => await session.connections.list(),
-      undefined,
-      preload
-    ),
+    loadFromCore(core, async (session) => await session.connections.catalog()),
+    loadFromCore(core, async (session) => await session.connections.list()),
     held && canBuild(identity.role)
-      ? loadFromCore(core, heldPermissions, undefined, preload)
+      ? loadFromCore(core, heldPermissions)
       : undefined,
   ]);
   return { catalog, connections, uses, held: permissions };
@@ -76,29 +63,17 @@ export const loadIntegrations = async (
  * What Recommended's reasons are read from: the brain's tools and teams,
  * as far as the person may read them; for the company's admins, the
  * suites the kickoff names (the onboarding is theirs); and the apps people
- * asked for. A read that fails gives no reasons, never an error, but for
- * a `preload`'s, which throws (`loadFromCore`).
+ * asked for. A read that fails gives no reasons, never an error.
  */
 export const knownOf = async (
   core: CoreConnection,
   identity: Identity,
-  requests: Promise<Loaded<AppRequest[]>>,
-  preload: boolean
+  requests: Promise<Loaded<AppRequest[]>>
 ): Promise<Known> => {
   const [brain, onboarding, asked] = await Promise.all([
-    loadFromCore(
-      core,
-      async (session) => await session.brain.read(),
-      undefined,
-      preload
-    ),
+    loadFromCore(core, async (session) => await session.brain.read()),
     isAdmin(identity.role)
-      ? loadFromCore(
-          core,
-          async (session) => await session.onboarding.view(),
-          undefined,
-          preload
-        )
+      ? loadFromCore(core, async (session) => await session.onboarding.view())
       : undefined,
     requests,
   ]);

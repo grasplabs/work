@@ -92,8 +92,8 @@ const noTriggers: TriggersByWorkflow = new Map();
 
 export const Route = createFileRoute("/_shell/workflows/")({
   pendingComponent: WorkflowsPending,
-  loader: async ({ context: { core, identity }, preload }) => {
-    const read = await readOverview(core, preload);
+  loader: async ({ context: { core, identity } }) => {
+    const read = await readOverview(core);
     if (read.state !== "ready") {
       return { overview: read, triggers: noTriggers };
     }
@@ -106,8 +106,7 @@ export const Route = createFileRoute("/_shell/workflows/")({
       core,
       read.data.flatMap(({ id, role }) =>
         admin || role === "builder" ? [id] : []
-      ),
-      preload
+      )
     );
     const overview = {
       ...read,

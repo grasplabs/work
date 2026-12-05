@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { CoreConnection } from "./core-connection.ts";
 import { NotFound } from "./frame/page-states.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
-import { navigation, readAheadFor } from "./navigation.ts";
+import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
 import { RouteError } from "./route-error.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
@@ -27,11 +27,17 @@ const core = new CoreConnection({
 // page's own to core (route-error.tsx), the root route included: the
 // boundary around the whole app. What isn't there shows the same
 // not-found, and each page under the shell its skeleton while it loads
-// (frame/page-states.tsx). Pages are read as a link is pointed at, and a
-// slow one shows its skeleton soon (navigation.ts).
+// (frame/page-states.tsx). Pages are read as a link is pointed at, once
+// the shell knows who is signed in (`readAhead`), and a slow one shows its
+// skeleton soon (navigation.ts).
 const router = createRouter({
   routeTree,
-  context: { core },
+  context: {
+    core,
+    readAhead: (identity) => {
+      readAheadFor(router, identity);
+    },
+  },
   ...navigation,
   // The page's card scrolls on its own (frame/app-frame.tsx), so a new
   // page starts at the top of it, not only of the window.
@@ -44,6 +50,8 @@ const router = createRouter({
  * The pattern of the route the page is on (such as `/apps/$app`), never
  * its URL: what main.tsx reports an uncaught error with.
  */
+keepNoFailedPreload(router);
+
 export const routePattern = (): string | undefined =>
   router.state.matches.at(-1)?.fullPath;
 
@@ -68,12 +76,11 @@ const fetchPagesCode = (): void => {
 
 // As soon as this module runs, while main.tsx still waits for the
 // language: the pages' code, and the tab's connection to core, which the
-// router would first ask for once both are in; with it, who is signed in,
-// for whether links read ahead (navigation.ts).
+// router would first ask for once both are in.
 fetchPagesCode();
 void (async () => {
   try {
-    await readAheadFor(router, core);
+    await core.api();
   } catch {
     // Whoever asks for core next waits for it, or is told why not.
   }

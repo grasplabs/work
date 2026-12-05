@@ -1,6 +1,7 @@
+import type { Identity } from "@grasp-os/shared/rpc";
 import type { AnyRouter } from "@tanstack/react-router";
 
-import type { CoreConnection } from "./core-connection.ts";
+import { hasNotLoaded } from "./load-from-core.tsx";
 
 // How the app's router goes from page to page (app-routes.tsx), with
 // TanStack Router's own options.
@@ -12,9 +13,8 @@ import type { CoreConnection } from "./core-connection.ts";
 //   within them shows it without reading again. A loader therefore only
 //   reads: a route whose loader does more (marks something read, records
 //   an audited read, starts a sign-in) says `preload: false`, and reads
-//   only when it is opened. A read that didn't load is never kept for the
-//   click: it throws while preloading (`loadFromCore`), and the router
-//   keeps nothing of a preload that threw.
+//   only when it is opened. Off until the shell knows who is signed in,
+//   and off for Grasp's staff (`readAheadFor`).
 // - A page opened again shows what was read last at once and reads again
 //   behind it, as the router does by default (`staleTime` 0): pages count
 //   on that to show what changed meanwhile (the Brain, Connectors).
@@ -27,23 +27,41 @@ import type { CoreConnection } from "./core-connection.ts";
 //   Once shown, the skeleton stays at least 150 ms, so it never flashes,
 //   and holds a page that came just after it no longer than that.
 export const navigation = {
-  defaultPreload: "intent",
+  defaultPreload: false,
   defaultPendingMs: 250,
   defaultPendingMinMs: 150,
 } as const;
 
 /**
- * Turns reading ahead off for Grasp's staff, once core says who is signed
- * in: core writes every call of theirs to the client's audit log as a view
+ * Links read ahead for `identity`, once the shell knows who is signed in
+ * (routes/_shell.tsx), before any of its links: never for Grasp's staff,
+ * every call of whose core writes to the client's audit log as a view
  * (core's staff-audit.ts), and a link only pointed at is no page they
  * viewed.
  */
-export const readAheadFor = async (
-  router: Pick<AnyRouter, "update">,
-  core: Pick<CoreConnection, "person">
-): Promise<void> => {
-  const { staff } = await core.person();
-  if (staff) {
-    router.update({ defaultPreload: false });
+export const readAheadFor = (
+  router: Pick<AnyRouter, "options" | "update">,
+  identity: Pick<Identity, "staff">
+): void => {
+  const preload = identity.staff ? false : "intent";
+  if (router.options.defaultPreload !== preload) {
+    router.update({ defaultPreload: preload });
   }
+};
+
+/**
+ * Keeps no read ahead that didn't load for the click: before each load
+ * reads the router's cache, a preloaded page holding a read that came back
+ * without its data (`hasNotLoaded`) is dropped, so the click reads it
+ * again. One still under way is left to the click, whose page then shows
+ * how it went as any page does.
+ */
+export const keepNoFailedPreload = (
+  router: Pick<AnyRouter, "subscribe" | "clearCache">
+): void => {
+  router.subscribe("onBeforeLoad", () => {
+    router.clearCache({
+      filter: (match) => match.preload && hasNotLoaded(match.loaderData),
+    });
+  });
 };

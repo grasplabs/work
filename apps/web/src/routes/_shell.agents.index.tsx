@@ -156,27 +156,22 @@ export const Route = createFileRoute("/_shell/agents/")({
     const tab = agentsTabOf(search.tab);
     return tab === undefined ? {} : { tab };
   },
-  loader: async ({ context: { core, identity }, preload }) =>
-    await loadFromCore(
-      core,
-      async (session) => {
-        const admin = isAdmin(identity.role);
-        const [own, setting, managed, offered] = await Promise.all([
-          // The person's own, which nobody else is ever listed.
-          session.connections.ownAgents(),
-          session.orgSettings.ownAgents(),
-          // The company's agents, and those offered, for its admins.
-          admin ? readManaged(session) : undefined,
-          admin ? readOffered(session) : undefined,
-        ]);
-        return {
-          own,
-          ownOn: setting.on,
-          managed,
-          offered,
-        };
-      },
-      undefined,
-      preload
-    ),
+  loader: async ({ context: { core, identity } }) =>
+    await loadFromCore(core, async (session) => {
+      const admin = isAdmin(identity.role);
+      const [own, setting, managed, offered] = await Promise.all([
+        // The person's own, which nobody else is ever listed.
+        session.connections.ownAgents(),
+        session.orgSettings.ownAgents(),
+        // The company's agents, and those offered, for its admins.
+        admin ? readManaged(session) : undefined,
+        admin ? readOffered(session) : undefined,
+      ]);
+      return {
+        own,
+        ownOn: setting.on,
+        managed,
+        offered,
+      };
+    }),
 });
