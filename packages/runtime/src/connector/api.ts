@@ -351,12 +351,16 @@ const answerOf = <Returns extends AnySchema | undefined>(
 /**
  * How a vendor's error answers read, where they differ from the default:
  * the code an answer names (`{ error: { code } }`, or `{ code }`), whether
- * an answer other than a 429 is a rate limit, and the statuses it refuses
- * a request as not valid with (400 and 422).
+ * an answer other than a 429 is a rate limit, whether a 401 or 403 refuses
+ * a whole service to the app Grasp connects with rather than the
+ * connection's access (`service_off`: an API the vendor has switched off
+ * for that app, which no connection fixes; none by default), and the
+ * statuses it refuses a request as not valid with (400 and 422).
  */
 export interface VendorErrors {
   code?: (body: unknown) => string | undefined;
   isThrottled?: (status: number, code: string | undefined) => boolean;
+  isServiceOff?: (status: number, code: string | undefined) => boolean;
   invalid?: readonly number[];
 }
 
@@ -393,11 +397,13 @@ const fromAnotherHost = (error: unknown): unknown =>
 /**
  * The API one call of a tool may use: its `routes` on the connector's
  * hosts under its base, its vendor's error answers read as its `errors`
- * say.
+ * say. A refusal of another route names whose routes they are (`owner`):
+ * a tool's, or a sync's, which reads its own besides its action's.
  */
 export const apiFor = (
   { title: name, hosts, credentialHosts, base = "", errors = {} }: ApiConnector,
-  routes: readonly Route[]
+  routes: readonly Route[],
+  owner: "tool" | "sync" = "tool"
 ): { api: Api; wrote: () => boolean } => {
   const vendor = providerFetch({
     name,
@@ -405,6 +411,9 @@ export const apiFor = (
     ...(errors.isThrottled === undefined
       ? {}
       : { isThrottled: errors.isThrottled }),
+    ...(errors.isServiceOff === undefined
+      ? {}
+      : { isServiceOff: errors.isServiceOff }),
     invalidStatuses: errors.invalid ?? [400, 422],
   });
   let wrote = false;
@@ -432,7 +441,7 @@ export const apiFor = (
       try {
         target = routeOf(`${method} ${route}`, hosts, base);
       } catch {
-        throw refused(`${method} ${route} isn't one of the tool's routes`);
+        throw refused(`${method} ${route} isn't one of the ${owner}'s routes`);
       }
       if (
         !routes.some(
@@ -442,7 +451,7 @@ export const apiFor = (
             each.path === target.path
         )
       ) {
-        throw refused(`${method} ${route} isn't one of the tool's routes`);
+        throw refused(`${method} ${route} isn't one of the ${owner}'s routes`);
       }
       const write = isWriteMethod(method);
       if (wrote || (write && pending > 0)) {

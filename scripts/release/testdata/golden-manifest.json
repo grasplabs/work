@@ -17,7 +17,7 @@
     }
   ],
   "compatibilityDate": "2026-09-15",
-  "coreConfigShape": 2,
+  "coreConfigShape": 3,
   "createdAt": "2026-01-01T00:00:00.000Z",
   "manifestVersion": 1,
   "modelFiles": [
@@ -51,6 +51,11 @@
         {
           "class_name": "Clock",
           "name": "CLOCK",
+          "type": "durable_object_namespace"
+        },
+        {
+          "class_name": "SyncIndex",
+          "name": "SYNC_INDEX",
           "type": "durable_object_namespace"
         },
         {
@@ -92,6 +97,12 @@
             "Clock"
           ],
           "tag": "v1"
+        },
+        {
+          "new_sqlite_classes": [
+            "SyncIndex"
+          ],
+          "tag": "v2"
         }
       ],
       "keepVars": true,

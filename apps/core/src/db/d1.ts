@@ -23,7 +23,7 @@ export const isRemovedAppRefusal = (error: unknown): boolean =>
 
 /**
  * Whether D1 refused a write for leaving the organization without an
- * admin who may act: the triggers of migration 0320 abort any demotion,
+ * admin who may act: the triggers of migration 0322 abort any demotion,
  * ban or removal of the last one, whoever writes it.
  */
 export const isLastAdminRefusal = (error: unknown): boolean =>
@@ -33,7 +33,7 @@ export const isLastAdminRefusal = (error: unknown): boolean =>
 
 /**
  * Whether D1 refused a membership for someone banned: the trigger of
- * migration 0320 aborts it, whoever writes it and whenever it read them.
+ * migration 0322 aborts it, whoever writes it and whenever it read them.
  */
 export const isBannedRefusal = (error: unknown): boolean =>
   error instanceof Error &&

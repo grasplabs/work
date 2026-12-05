@@ -38,7 +38,7 @@ import type { DirectoryKind } from "./directory-ties.ts";
 //   in the statement from what holds as it runs, so the order of rows never
 //   matters. When every admin would go, none does, and that is recorded.
 //   The database refuses the last one's ban however it races (migration
-//   0320).
+//   0322).
 // - An admin's own decision undone: the read lifts only its own bans
 //   (`directory`), and never bans anyone banned already, so a removal is
 //   never made liftable; both compared and set in the statement.

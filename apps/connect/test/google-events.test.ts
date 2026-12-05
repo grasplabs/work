@@ -12,9 +12,20 @@ import {
 import { z } from "zod";
 
 import { SourceError, requestBudget } from "../src/event-kinds.ts";
-import { outboxMax, pollIntervalMs, requestsPerSync } from "../src/events.ts";
+import {
+  failedLimit,
+  outboxMax,
+  pollIntervalMs,
+  requestsPerSync,
+} from "../src/events.ts";
 import { accessTokenFor } from "../src/tokens.ts";
-import { auditEvents, connectAccount, ownAccount, someone } from "./connect.ts";
+import {
+  auditEvents,
+  connectAccount,
+  outcome,
+  ownAccount,
+  someone,
+} from "./connect.ts";
 import {
   driveFile,
   driveFileId,
@@ -40,14 +51,32 @@ const providers = fakeProviders();
 let google: GoogleEventsFake = googleEventsFake();
 /** Whether Google fails every request for where a mailbox or drive stands. */
 let positionsFail = false;
-const internet = fakeInternet(async (request, url) =>
-  positionsFail &&
-  (url.pathname.endsWith("/profile") ||
-    url.pathname.endsWith("/changes/startPageToken"))
+/** Google's refusal of every read, by its URL, while it refuses them. */
+let refusalOf: ((url: URL) => Response) | undefined;
+const internet = fakeInternet(async (request, url) => {
+  if (refusalOf !== undefined) {
+    return refusalOf(url);
+  }
+  return positionsFail &&
+    (url.pathname.endsWith("/profile") ||
+      url.pathname.endsWith("/changes/startPageToken"))
     ? Response.json({ error: { code: 503 } }, { status: 500 })
-    : await google.answer(request, url)
-);
+    : await google.answer(request, url);
+});
 const audit = auditEvents();
+
+/** Where Google's refusal puts its reason: the newer APIs in an ErrorInfo alone. */
+const reasonOf = (reason: string) =>
+  reason === "SERVICE_DISABLED"
+    ? {
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason,
+          },
+        ],
+      }
+    : { errors: [{ reason }] };
 
 /** Finance's shared drive. */
 const financeDrive = "0AFk3nRq9GkTnUk9PVA";
@@ -111,6 +140,19 @@ const sources = async () => {
     .parse(results);
 };
 
+/** Each source: its type, its cursor, its failures and when it's due. */
+const stateOf = async () => {
+  const { results } = await env.DB.prepare(
+    "SELECT type, cursor, failures, poll_at FROM event_sources ORDER BY rowid"
+  ).all<{
+    type: string;
+    cursor: string | null;
+    failures: number;
+    poll_at: number;
+  }>();
+  return results;
+};
+
 /** `count` events of `connection` in the outbox, waiting for core. */
 const fillOutbox = async (connection: string, count: number) => {
   await env.DB.prepare(
@@ -142,6 +184,7 @@ describe("Google Workspace connector events", () => {
   beforeEach(async () => {
     google = googleEventsFake();
     positionsFail = false;
+    refusalOf = undefined;
     vi.useFakeTimers({ toFake: ["Date"] });
     await env.DB.batch([
       env.DB.prepare("DELETE FROM event_sources"),
@@ -576,6 +619,139 @@ describe("Google Workspace connector events", () => {
         ["google.file.created", 1, pollIntervalMs],
         ["google.mail.received", 1, pollIntervalMs],
       ],
+    });
+  });
+
+  it("go on reading hourly a mailbox and a drive whose API isn't switched on for Grasp, primed or not, never holding it against the connection, and read on once it is", async () => {
+    const gmail = await connected();
+    const other = await connected();
+    const listeners = [
+      listener(gmail),
+      listener(gmail, { type: "google.file.created", resource: financeDrive }),
+      listener(other),
+    ];
+    await sync(listeners);
+    // Gmail not switched on as Gmail and Drive say it (`errors`), Drive as
+    // the newer APIs do (an ErrorInfo alone), and the other mailbox
+    // refused its connection's access.
+    refusalOf = (url) => {
+      let reason = "accessNotConfigured";
+      if (url.pathname.includes(encodeURIComponent(other.address))) {
+        reason = "insufficientPermissions";
+      } else if (url.pathname.startsWith("/drive/")) {
+        reason = "SERVICE_DISABLED";
+      }
+      return Response.json(
+        {
+          error: {
+            code: 403,
+            status: "PERMISSION_DENIED",
+            ...reasonOf(reason),
+          },
+        },
+        { status: 403 }
+      );
+    };
+    // A drive listened to only now: its position can't be taken either.
+    const all = [
+      ...listeners,
+      listener(gmail, { type: "google.file.created", resource: "0AOther" }),
+    ];
+    const syncWhenDue = async (): Promise<number> => {
+      const { results: due } = await env.DB.prepare(
+        "SELECT poll_at FROM event_sources"
+      ).all<{ poll_at: number }>();
+      vi.setSystemTime(
+        Math.max(Date.now(), ...due.map(({ poll_at: at }) => at))
+      );
+      const at = Date.now();
+      await sync(all);
+      return at;
+    };
+    let failedAt = 0;
+    for (let attempt = 1; attempt <= failedLimit + 1; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+      failedAt = await syncWhenDue();
+    }
+    const failed = await stateOf();
+    const recorded = await audit.events();
+    // Switched on: within the hour, every source not refused reads on.
+    refusalOf = undefined;
+    vi.setSystemTime(failedAt + 60 * 60_000);
+    await sync(all);
+    const after = await stateOf();
+
+    expect({
+      failed: failed.map(({ type, cursor, failures, poll_at: at }) => [
+        type,
+        cursor === null ? "unprimed" : "primed",
+        failures,
+        at - failedAt,
+      ]),
+      recorded: recorded
+        .filter(({ action }) =>
+          ["connection.events.refused", "connection.events.failed"].includes(
+            action
+          )
+        )
+        .map(({ action, detail }) => [action, detail.type, detail.status])
+        .toSorted((a, b) => a.join(",").localeCompare(b.join(","))),
+      after: after.map(({ cursor, failures }) => [cursor !== null, failures]),
+    }).toStrictEqual({
+      // Each failed as often; only the refused one waits a day, and the
+      // one never primed waits an hour too, not the five minutes of a
+      // prime that failed for another reason.
+      failed: [
+        ["google.mail.received", "primed", failedLimit + 1, 60 * 60_000],
+        ["google.file.created", "primed", failedLimit + 1, 60 * 60_000],
+        ["google.mail.received", "primed", failedLimit + 1, 24 * 60 * 60_000],
+        ["google.file.created", "unprimed", failedLimit + 1, 60 * 60_000],
+      ],
+      recorded: [
+        ["connection.events.failed", "google.file.created", 403],
+        ["connection.events.failed", "google.file.created", 403],
+        ["connection.events.failed", "google.mail.received", 403],
+        ["connection.events.refused", "google.mail.received", 403],
+      ],
+      // The refused one still waits out its day.
+      after: [
+        [true, 0],
+        [true, 0],
+        [true, failedLimit + 1],
+        [true, 0],
+      ],
+    });
+  });
+
+  it("wait an hour for a mailbox whose API isn't switched on for Grasp even when Google asks to wait less, and pause the connection as it asks", async () => {
+    const gmail = await connected();
+    await sync([listener(gmail)]);
+    refusalOf = () =>
+      Response.json(
+        {
+          error: {
+            code: 403,
+            status: "PERMISSION_DENIED",
+            ...reasonOf("accessNotConfigured"),
+          },
+        },
+        { status: 403, headers: { "retry-after": "30" } }
+      );
+    later();
+    const failedAt = Date.now();
+    await sync([listener(gmail)]);
+    refusalOf = undefined;
+    const paused = await outcome(accessTokenFor(env, gmail.id));
+    const state = await stateOf();
+    expect({
+      sources: state.map(({ failures, poll_at: at }) => [
+        failures,
+        at - failedAt,
+      ]),
+      paused,
+    }).toStrictEqual({
+      sources: [[1, 60 * 60_000]],
+      paused: "connect.rate_limited",
     });
   });
 

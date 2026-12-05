@@ -163,11 +163,11 @@ msgstr "{allTaking} van {all} doen mee"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} van {questions} vragen"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} is gekoppeld"
 
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "{app} is connected again"
 msgstr "{app} is weer gekoppeld"
 
@@ -1120,7 +1120,6 @@ msgstr "{name} is gewist."
 msgid "{name} is invited but not interviewed yet."
 msgstr "{name} is uitgenodigd, maar nog niet geïnterviewd."
 
-#: src/apps/app-workspace.tsx
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} is live"
@@ -2000,6 +1999,10 @@ msgstr "Alleen een koppeling"
 msgid "A connection refused to say what changed"
 msgstr "Een verbinding weigerde te zeggen wat er veranderd is"
 
+#: src/activity/audit-words.ts
+msgid "A connection sent only part of what changed, so some changes may have been missed"
+msgstr "Een verbinding stuurde maar een deel van wat er veranderde, dus er zijn mogelijk wijzigingen gemist"
+
 #: src/connections/connection-list.tsx
 msgid "A connection that works has taken its place, so this one can be disconnected now."
 msgstr "Een koppeling die werkt heeft de plaats ervan ingenomen, dus deze kan nu worden ontkoppeld."
@@ -2084,14 +2087,6 @@ msgstr "Een modelaanroep is geweigerd"
 #: src/inbox/items.ts
 msgid "A new advisory affects the packages of {name}"
 msgstr "Een nieuw beveiligingsadvies betreft de pakketten van {name}"
-
-#: src/workflows/trigger-description.ts
-msgid "A new file in Google Drive"
-msgstr "Een nieuw bestand in Google Drive"
-
-#: src/workflows/trigger-description.ts
-msgid "A new file in Microsoft 365"
-msgstr "Een nieuw bestand in Microsoft 365"
 
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
@@ -2760,10 +2755,6 @@ msgstr "Adres opgeslagen."
 msgid "Address saved. Their link is on its way."
 msgstr "Adres opgeslagen. De link is onderweg."
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Address, the part before the @"
-msgstr "Adres, het deel vóór de @"
-
 #: src/apps/app-webhooks.tsx
 msgid "Addresses"
 msgstr "Adressen"
@@ -2805,6 +2796,10 @@ msgstr "Beveiligingsadvies"
 msgctxt "a change's new side"
 msgid "After"
 msgstr "Erna"
+
+#: src/drafts/share-with-team.tsx
+msgid "After a Grasp update your team's version no longer opens. Publishing it again as it is puts it back."
+msgstr "Na een Grasp-update opent de versie van je team niet meer. Publiceer je hem ongewijzigd opnieuw, dan werkt hij weer."
 
 #: src/brain/opportunities-page.tsx
 msgid "After step {position}, some go to {system}: {step}"
@@ -2945,6 +2940,10 @@ msgstr "Decimalen toestaan"
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Toestaan"
+
+#: src/connections/connection-tools.tsx
+msgid "Allowed tools"
+msgstr "Toegestane tools"
 
 #: src/brain/opportunities-page.tsx
 msgid "Already covered by <0><1>{app}</1></0>: a change to it, nothing new."
@@ -4857,6 +4856,10 @@ msgstr "Kies een app"
 msgid "Choose an app again"
 msgstr "Kies opnieuw een app"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Choose an event."
+msgstr "Kies een gebeurtenis."
+
 #: src/error-words.ts
 msgid "Choose an image of at most 4096 by 4096 pixels."
 msgstr "Kies een afbeelding van hooguit 4096 bij 4096 pixels."
@@ -4988,7 +4991,6 @@ msgstr "Kliffen"
 
 #: src/brain/forget.tsx
 #: src/connections/app/words.ts
-#: src/connections/connected-dialog.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/frame/panels/head.tsx
@@ -5405,11 +5407,11 @@ msgstr "Getoonde verbinding"
 
 #: src/workflows/trigger-description.ts
 msgid "Connection trigger"
-msgstr "Koppelingstrigger"
+msgstr "Verbindingstrigger"
 
 #: src/activity/pending.tsx
-msgid "Connection trigger for {workflow}"
-msgstr "Verbindingstrigger voor {workflow}"
+msgid "Connection trigger for {workflow} ({event})"
+msgstr "Verbindingstrigger voor {workflow} ({event})"
 
 #: src/brain/brain.ts
 #: src/projects/project-view.tsx
@@ -5606,6 +5608,10 @@ msgstr "Link kopiëren"
 #: src/frame/ui-words.tsx
 msgid "Copy table"
 msgstr "Tabel kopiëren"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Copy the address"
+msgstr "Adres kopiëren"
 
 #: src/chat/thread.tsx
 msgid "Copy the answer"
@@ -8152,9 +8158,12 @@ msgid "For schedules and the times Grasp shows"
 msgstr "Voor planningen en de tijden die Grasp toont"
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "For the company"
 msgstr "Voor het bedrijf"
+
+#: src/connections/connected-toast.tsx
+msgid "For the company. You choose who may use it."
+msgstr "Voor het bedrijf. Jij kiest wie het mag gebruiken."
 
 #: src/brain/skills-page.tsx
 msgid "For the team {team}"
@@ -8662,6 +8671,14 @@ msgstr "Grasp kon deze chat een tijdje niet bereiken, dus het antwoord is gestop
 msgid "Grasp couldn’t read the list of accounts deleted in your directory, so nobody was suspended for them. Grasp tries again at the next daily read."
 msgstr "Grasp kon de lijst van accounts die in je directory zijn verwijderd niet lezen, dus niemand is daarvoor geschorst. Grasp probeert het opnieuw bij de volgende dagelijkse uitlezing."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Grasp couldn't read this connection's events just now."
+msgstr "Grasp kon de gebeurtenissen van deze verbinding nu niet lezen."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Grasp couldn't read your connections just now. Close this and try again in a moment."
+msgstr "Grasp kon je verbindingen nu niet lezen. Sluit dit venster en probeer het zo nog eens."
+
 #: src/error-words.ts
 msgid "Grasp couldn't record this change just now, so nothing changed. Try again in a moment."
 msgstr "Grasp kon deze wijziging nu niet vastleggen, dus er is niets gewijzigd. Probeer het zo meteen opnieuw."
@@ -8787,14 +8804,6 @@ msgstr "Grasp weet nog niets over dit werk in eigen woorden."
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
 msgstr "Grasp laat het nog één keer versturen, precies zoals eerder, en een run die erop wacht verstuurt het nu opnieuw. Niets wordt ongedaan gemaakt: als het op {connection} toch effect had, heeft het twee keer effect."
 
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may read and write in {app}, only for what you allow."
-msgstr "Grasp mag lezen en schrijven in {app}, alleen voor wat je toestaat."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp may use {app} only through the tools you allowed."
-msgstr "Grasp mag {app} alleen gebruiken via de tools die je hebt toegestaan."
-
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp verwijdert, deelt of stuurt nooit iets door, wijzigt nooit regels of instellingen en doet nooit betalingen, dus dit is niet uitgevoerd."
@@ -8822,10 +8831,6 @@ msgstr "Grasp zet het op de personeelslijst en mailt de link ernaartoe."
 #: src/settings/interview-links.tsx
 msgid "Grasp puts it on the staff list. Grasp sends no email here, so their link goes to them from you."
 msgstr "Grasp zet het op de personeelslijst. Grasp verstuurt hier geen e-mail, dus de link stuur je zelf naar ze."
-
-#: src/connections/connected-dialog.tsx
-msgid "Grasp reaches it at {address}, inside your network."
-msgstr "Grasp bereikt het op {address}, binnen je netwerk."
 
 #. {address} is the server's address inside the company's network, e.g. http://10.0.0.8:8080.
 #: src/connections/connect-dialog.tsx
@@ -9388,6 +9393,14 @@ msgstr "Icoon"
 msgid "ID …{end}"
 msgstr "ID …{end}"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the mailbox or drive (optional)"
+msgstr "ID van het postvak of de schijf (optioneel)"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "ID of the place where it happens"
+msgstr "ID van de plek waar het gebeurt"
+
 #: src/make/make-ideas.tsx
 msgid "Ideas to start from"
 msgstr "Ideeën om mee te beginnen"
@@ -9551,6 +9564,10 @@ msgstr "Inbox"
 msgid "Inbox sorter"
 msgstr "Inboxsorteerder"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Incoming email isn't set up for this organization, so no email reaches it."
+msgstr "Inkomende e-mail is niet ingesteld voor deze organisatie, dus er komt geen e-mail binnen."
+
 #: src/settings/sections.ts
 msgid "Incoming events"
 msgstr "Inkomende events"
@@ -9711,6 +9728,10 @@ msgstr "Heeft iemand uitgenodigd"
 msgid "Invoice chaser"
 msgstr "Factuurjager"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Invoices"
+msgstr "Facturen"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
 msgid "is"
@@ -9818,7 +9839,7 @@ msgstr "Er is nog geen stap vastgelegd."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "It hears nothing until an admin allows it to read these events on its connection."
-msgstr "Hij hoort niets tot een beheerder hem deze gebeurtenissen op zijn koppeling laat lezen."
+msgstr "Hij hoort niets tot een beheerder hem deze gebeurtenissen op zijn verbinding laat lezen."
 
 #: src/brain/forget.tsx
 msgid "It is gone for good and cannot be brought back. The audit trail keeps that it was removed and by whom, never what it was."
@@ -9908,7 +9929,7 @@ msgstr "Hij weigerde de sleutel."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "It runs as you, and starts nothing until an admin allows it."
-msgstr "Hij draait als jou, en start niets tot een beheerder het toestaat."
+msgstr "Hij draait namens jou en start niets tot een beheerder het toestaat."
 
 #: src/chat/approval-card.tsx
 msgid "It runs once the rest is decided."
@@ -10025,6 +10046,10 @@ msgstr "De toegang is verlopen. Meld je opnieuw aan zodat het blijft werken."
 #: src/settings/ai-providers.tsx
 msgid "Its account is out of credit."
 msgstr "Het tegoed van het account is op."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Its address is made when you add it: {address}, with a code nobody can guess."
+msgstr "Het adres wordt gemaakt als je hem toevoegt: {address}, met een code die niemand kan raden."
 
 #: src/inbox/item-detail.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
@@ -10200,7 +10225,6 @@ msgstr "Alleen voor mij"
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Just for you"
 msgstr "Alleen voor jou"
 
@@ -10506,6 +10530,10 @@ msgstr "Later verdergaan"
 #: src/frame/panels/head.tsx
 msgid "Leave full screen"
 msgstr "Volledig scherm verlaten"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean."
+msgstr "Laat leeg voor het postvak of de schijf van het account zelf. Vul anders het ID in van het postvak of de schijf die je bedoelt."
 
 #: src/agents/agent-templates.ts
 msgid "Leave newsletters and automatic mail out of the list."
@@ -10819,6 +10847,10 @@ msgid "Live, {named}"
 msgstr "Live, {named}"
 
 #: src/drafts/share-with-team.tsx
+msgid "Live, {named}; can't open"
+msgstr "Live, {named}; opent niet"
+
+#: src/drafts/share-with-team.tsx
 msgid "Live, {named}; changes not live yet"
 msgstr "Live, {named}; wijzigingen nog niet live"
 
@@ -10893,6 +10925,7 @@ msgstr "De waarde wordt geladen"
 #: src/frame/ui-words.tsx
 #: src/settings/erasures.tsx
 #: src/settings/section.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Loading…"
 msgstr "Laden…"
 
@@ -10970,10 +11003,6 @@ msgctxt "thinking effort"
 msgid "Low"
 msgstr "Laag"
 
-#: src/workflows/workflow-triggers.tsx
-msgid "Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess."
-msgstr "Kleine letters, cijfers, punten, streepjes, underscores en plustekens. Laat het leeg voor een eigen willekeurig adres, dat moeilijker te raden is."
-
 #: src/apps/app-own-link.tsx
 msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
 msgstr "Kleine letters en cijfers, met enkele streepjes ertussen; niet de naam van een van de pagina's van de workspace."
@@ -11039,10 +11068,6 @@ msgstr "Mail die om iets vraagt."
 #: src/inbox/items.ts
 msgid "Mailbox"
 msgstr "Postvak"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "Mailbox or drive, if not the account's own"
-msgstr "Postvak of schijf, als het niet die van het account zelf is"
 
 #: src/frame/app-sidebar.tsx
 #: src/frame/ui-words.tsx
@@ -11578,6 +11603,7 @@ msgstr "Mijn versie van de App startte niet. Zoek uit waarom en los het op:"
 #: src/settings/teams.tsx
 #: src/workflows/files-and-apps.tsx
 #: src/workflows/workflow-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Name"
 msgstr "Naam"
 
@@ -11750,14 +11776,6 @@ msgstr "Nieuw veld"
 msgid "New key"
 msgstr "Nieuwe sleutel"
 
-#: src/workflows/trigger-description.ts
-msgid "New mail in Google"
-msgstr "Nieuwe mail in Google"
-
-#: src/workflows/trigger-description.ts
-msgid "New mail in Microsoft 365"
-msgstr "Nieuwe mail in Microsoft 365"
-
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
 msgstr "Nieuwe mail sinds de vorige run."
@@ -11897,7 +11915,7 @@ msgstr "Geen actie gevonden."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it read these events on its connection: it hears nothing until one allows it."
-msgstr "Er is nog geen beheerder gevraagd om hem deze gebeurtenissen op zijn koppeling te laten lezen: hij hoort niets tot er een dat toestaat."
+msgstr "Er is nog geen beheerder gevraagd om hem deze gebeurtenissen op zijn verbinding te laten lezen: hij hoort niets tot er een dat toestaat."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it start this workflow: it starts nothing until one allows it."
@@ -12410,7 +12428,6 @@ msgid "Nobody sees the records in {table}, Sam included."
 msgstr "Niemand ziet de records in {table}, ook Sam niet."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Nobody uses it in chat until you choose who may, and Apps and workflows only through the permissions you grant."
 msgstr "Niemand gebruikt het in een chat tot je kiest wie het mag, en Apps en workflows alleen via de rechten die je geeft."
 
@@ -12644,6 +12661,10 @@ msgstr "Niet uitgenodigd: {notInvited}. {sent, plural, one {De andere uitnodigin
 #: src/brain/brain-source-contents.tsx
 msgid "Not listed"
 msgstr "Niet vermeld"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Not listening"
+msgstr "Luistert niet"
 
 #: src/drafts/share-with-team.tsx
 msgid "Not live"
@@ -13225,8 +13246,8 @@ msgid "On each email"
 msgstr "Bij elke e-mail"
 
 #: src/workflows/workflow-rows.tsx
-msgid "On each email to {address}"
-msgstr "Bij elke e-mail aan {address}"
+msgid "On each email to {name}"
+msgstr "Bij elke e-mail aan {name}"
 
 #: src/workflows/workflow-rows.tsx
 msgctxt "what starts a workflow"
@@ -13474,7 +13495,7 @@ msgid "Only you can read this upload."
 msgstr "Alleen jij kunt deze upload lezen."
 
 #: src/connections/connect-dialog.tsx
-#: src/connections/connected-dialog.tsx
+#: src/connections/connected-toast.tsx
 msgid "Only you can use it."
 msgstr "Alleen jij kunt het gebruiken."
 
@@ -14518,10 +14539,6 @@ msgstr "Publiceren"
 msgid "Publish {name}"
 msgstr "{name} publiceren"
 
-#: src/pages/frame-failure.tsx
-msgid "Publish again"
-msgstr "Opnieuw publiceren"
-
 #: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Een versie gepubliceerd"
@@ -14645,7 +14662,6 @@ msgid "Reach others"
 msgstr "Anderen bereiken"
 
 #: src/connections/add-connector.tsx
-#: src/connections/connected-dialog.tsx
 msgid "Reached through your company network"
 msgstr "Bereikt via het netwerk van je bedrijf"
 
@@ -17218,10 +17234,6 @@ msgid "Someone else changed this at the same time. Reload the page, then try aga
 msgstr "Iemand anders heeft dit tegelijk gewijzigd. Laad de pagina opnieuw en probeer het dan nog eens."
 
 #: src/error-words.ts
-msgid "Someone else changed this connection's tools at the same time. Reload the page, then make your change again."
-msgstr "Iemand anders heeft tegelijk de tools van deze koppeling gewijzigd. Laad de pagina opnieuw en breng je wijziging dan nog eens aan."
-
-#: src/error-words.ts
 msgid "Someone else changed who can use this connection. Reload the page, then make your change."
 msgstr "Iemand anders heeft gewijzigd wie deze koppeling kan gebruiken. Laad de pagina opnieuw en breng dan je wijziging aan."
 
@@ -18120,6 +18132,10 @@ msgstr "Voorwaarden"
 #: src/settings/event-source-activity.tsx
 msgid "Test"
 msgstr "Testen"
+
+#: src/apps/app-workspace.tsx
+msgid "Test data"
+msgstr "Testgegevens"
 
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
@@ -19066,6 +19082,10 @@ msgid "The sender must sign with the new secret, which you see only once."
 msgstr "De afzender moet ondertekenen met het nieuwe geheim, dat je maar één keer ziet."
 
 #: src/error-words.ts
+msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
+msgstr "De dienst praat nu op een andere manier met Grasp, dus er is niets gedaan. Probeer het opnieuw."
+
+#: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "De dienst kon dit niet aannemen, dus er is niets gedaan. Probeer het later opnieuw en neem contact op met Grasp-support als dit blijft gebeuren."
 
@@ -19539,6 +19559,10 @@ msgid "This App can't take this file."
 msgstr "Deze app kan dit bestand niet aannemen."
 
 #: src/error-words.ts
+msgid "This App can't write to the Brain: it may hold data that not everyone in the company may see, or that came from people outside the company, and everyone in the company reads the Brain. To write to the Brain, use an App that holds neither."
+msgstr "Deze app kan niet naar het Brain schrijven: hij kan gegevens bevatten die niet iedereen in het bedrijf mag zien, of die van mensen buiten het bedrijf komen, en iedereen in het bedrijf leest het Brain. Gebruik een app die geen van beide bevat om naar het Brain te schrijven."
+
+#: src/error-words.ts
 msgid "This App changed since you opened it. Reload the page."
 msgstr "Deze app is veranderd sinds je hem opende. Laad de pagina opnieuw."
 
@@ -19598,6 +19622,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Deze app mag geen links naar deze site openen."
 
 #: src/error-words.ts
+msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
+msgstr "Deze app bewaart wat mensen buiten het bedrijf hem via een e-mailadres of een webhook sturen, dus hij kan niet met een gast gedeeld worden. Met mensen in het bedrijf kan hij nog wel gedeeld worden."
+
+#: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Deze app had te veel rekenkracht nodig en is gestopt. Laat het weten aan wie de app heeft gebouwd."
 
@@ -19616,6 +19644,10 @@ msgstr "Deze app liep tegen een probleem aan. Laat het weten aan wie de app heef
 #: src/error-words.ts
 msgid "This App ran into a problem. Try again, and if it keeps happening, tell the person who built it."
 msgstr "Deze app liep tegen een probleem aan. Probeer het opnieuw, en gebeurt het steeds, laat het dan weten aan wie de app heeft gebouwd."
+
+#: src/error-words.ts
+msgid "This App reads company data, from a connection or the Brain, so it can't be shared with a guest."
+msgstr "Deze app leest bedrijfsgegevens uit een verbinding of het Brain, dus hij kan niet met een gast gedeeld worden."
 
 #: src/error-words.ts
 msgid "This App stopped responding, so Grasp can't tell whether the change was made. Check before you try again."
@@ -19734,6 +19766,14 @@ msgid "This connection attempt can't be finished. Try connecting again."
 msgstr "Deze koppelpoging kan niet worden afgerond. Probeer opnieuw te koppelen."
 
 #: src/error-words.ts
+msgid "This connection changed while you were making your change, so nothing was saved. Reload the page to see how it is now, then try again."
+msgstr "Deze koppeling is gewijzigd terwijl je je wijziging aanbracht, dus er is niets opgeslagen. Laad de pagina opnieuw om te zien hoe het er nu voor staat en probeer het dan nog eens."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection has no events that can start a workflow. Choose another connection."
+msgstr "Deze verbinding heeft geen gebeurtenissen die een workflow kunnen starten. Kies een andere verbinding."
+
+#: src/error-words.ts
 msgid "This connection is paused for a while, so nothing was sent. Try again later, or connect it again if it keeps happening."
 msgstr "Deze koppeling is een tijdje gepauzeerd, dus er is niets verstuurd. Probeer het later opnieuw, of koppel hem opnieuw als dit blijft gebeuren."
 
@@ -19752,6 +19792,10 @@ msgstr "Deze koppeling bestaat niet meer, of kan hier niet worden gebruikt."
 #: src/error-words.ts
 msgid "This connection no longer exists. Reload the page."
 msgstr "Deze koppeling bestaat niet meer. Laad de pagina opnieuw."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one."
+msgstr "Deze verbinding meldt deze gebeurtenis niet meer zoals toen de trigger werd toegevoegd, dus de trigger reageert er niet meer op. Biedt de verbinding de gebeurtenis nog aan, voeg de trigger dan opnieuw toe. Verwijder daarna de oude."
 
 #: src/error-words.ts
 msgid "This connection now uses a different account than when this was asked, so nothing was done. Ask for it again."
@@ -19859,6 +19903,10 @@ msgstr "Deze eerdere versie is niet meer beschikbaar."
 msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
 msgstr "Dit e-mailadres hoort al bij een account dat op een andere manier inlogt. Log op die manier in, of vraag het een beheerder."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This event happens in one place, such as a shared drive or a pipeline. Enter its ID."
+msgstr "Deze gebeurtenis vindt op één plek plaats, zoals een gedeelde schijf of een pipeline. Vul het ID ervan in."
+
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "Deze export kan hier niet worden hersteld. Herstellen kan alleen in een leeg Brain, met een export van dit bedrijf, en als er geen ander herstel bezig is."
@@ -19962,6 +20010,10 @@ msgstr "Dit wacht niet meer op je: het is al beantwoord, of het is verlopen."
 #: src/error-words.ts
 msgid "This is no longer waiting for you: it was already confirmed or declined."
 msgstr "Dit wacht niet meer op jou: het is al bevestigd of afgewezen."
+
+#: src/apps/app-workspace.tsx
+msgid "This is the App's real data. What you change here is real."
+msgstr "Dit zijn de echte gegevens van de App. Wat je hier verandert, verandert echt."
 
 #: src/connections/connection-list.tsx
 msgid "This is the consent as Grasp words it now. The audit log keeps a hash of the exact text they were shown."
@@ -20311,6 +20363,14 @@ msgid "This service can't be connected yet: Grasp still has to set it up. Contac
 msgstr "Deze dienst kan nog niet worden gekoppeld: Grasp moet hem nog instellen. Neem contact op met Grasp-support."
 
 #: src/error-words.ts
+msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
+msgstr "Deze dienst staat nog niet aan voor Grasp, dus er kon niets worden gelezen. Opnieuw koppelen helpt niet. Neem contact op met Grasp-support."
+
+#: src/error-words.ts
+msgid "This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support."
+msgstr "Deze dienst werkt op een manier die Grasp nog niet ondersteunt, dus er is niets gedaan. Opnieuw koppelen helpt niet: neem contact op met Grasp-support."
+
+#: src/error-words.ts
 msgid "This setting no longer exists. Reload the page."
 msgstr "Deze instelling bestaat niet meer. Laad de pagina opnieuw."
 
@@ -20528,9 +20588,17 @@ msgstr "Deze workflow bevat fouten. Vraag Grasp in de chat om ze te verbeteren e
 msgid "This workflow has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Deze workflow moet na een Grasp-update opnieuw gepubliceerd worden. Iemand die hem bouwt, kan dat doen."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger."
+msgstr "Deze workflow is nog niet gepubliceerd, dus niets kan hem starten. Publiceer hem en voeg daarna de trigger toe."
+
 #: src/error-words.ts
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Deze workflow is gepauzeerd, dus hij start geen nieuwe runs. Iemand die hem bouwt, kan hem hervatten."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
+msgstr "Deze workflow is verwijderd of niet meer met je gedeeld, dus je kunt er geen trigger aan toevoegen. Sluit dit venster en ga terug naar je workflows."
 
 #: src/frame/ui-words.tsx
 msgctxt "a model's thinking, over"
@@ -20879,6 +20947,7 @@ msgstr "Proberen"
 #: src/onboarding/document-shelf.tsx
 #: src/routes/interview.tsx
 #: src/settings/sign-in-settings.tsx
+#: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Opnieuw proberen"
 
@@ -22036,6 +22105,10 @@ msgstr "Waarmee hij start"
 msgid "What it takes now"
 msgstr "Wat het nu kost"
 
+#: src/workflows/workflow-triggers.tsx
+msgid "What it's called in Grasp, never part of its address."
+msgstr "Hoe hij in Grasp heet; de naam is nooit deel van het adres."
+
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "Wat de aanroepen antwoorden"
@@ -22299,10 +22372,6 @@ msgstr "Wat je hebt goedgekeurd is opgeslagen. De 7 dagen om iets toe te voegen 
 msgid "What you asked to share"
 msgstr "Wat je wilde delen"
 
-#: src/connections/connected-dialog.tsx
-msgid "What you chose"
-msgstr "Wat je hebt gekozen"
-
 #: src/agents/setup/schedule-step.tsx
 msgid "What you get each time"
 msgstr "Wat je elke keer krijgt"
@@ -22356,10 +22425,6 @@ msgstr "Als een agent voor jou leest via een account dat je zelf hebt gekoppeld,
 #: src/workflows/trigger-description.ts
 msgid "When an email arrives at its own address"
 msgstr "Wanneer er een e-mail op zijn eigen adres binnenkomt"
-
-#: src/workflows/trigger-description.ts
-msgid "When an email arrives for {localPart}"
-msgstr "Wanneer er een e-mail binnenkomt voor {localPart}"
 
 #: src/agents/agent-templates.ts
 msgid "When asked"
@@ -23094,6 +23159,10 @@ msgstr "Je kunt tot 7 dagen na het gesprek alles wijzigen of verwijderen."
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Je kunt alleen plekken kiezen op een koppeling die met het bedrijf is gedeeld."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
+msgstr "Je kunt deze workflow niet meer bouwen, dus je kunt er geen trigger aan toevoegen. Vraag de eigenaar om hem als bouwer met je te delen, of vraag het een beheerder als je helemaal geen workflows meer kunt bouwen."
+
 #: src/brain/memories-page.tsx
 msgid "You can no longer read this memory."
 msgstr "Je kunt deze herinnering niet meer lezen."
@@ -23146,6 +23215,10 @@ msgstr "Je kunt deze versie niet lezen."
 msgid "You can't remove yourself or end your own sessions here. Ask another admin, or sign out."
 msgstr "Je kunt jezelf hier niet verwijderen of je eigen sessies beëindigen. Vraag het een andere beheerder, of log uit."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection."
+msgstr "Je kunt deze verbinding niet meer gebruiken: ze is verbroken, of ze is van iemand anders. Kies een andere verbinding."
+
 #: src/frame/ui-words.tsx
 msgid "You cannot open this"
 msgstr "Dit kun je niet openen"
@@ -23185,6 +23258,10 @@ msgstr "Je hebt toegang tot andere delen van deze dienst, niet tot dit deel, dus
 #: src/projects/project-chats.tsx
 msgid "You have no chats to add."
 msgstr "Je hebt geen chats om toe te voegen."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
+msgstr "Je hebt nog geen gekoppeld account dat een workflow kan starten. Koppel er een onder Connectoren en kom dan hier terug."
 
 #: src/workflows/item-test.tsx
 msgid "You have no recent runs whose input is still kept, so there was nothing to test on."
@@ -23663,6 +23740,18 @@ msgstr "Je triggers ontvangen geen nieuwe e-mail van {name} meer"
 #: src/routes/apps.$app.draft.tsx
 msgid "Your version of the App"
 msgstr "Jouw versie van de App"
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see."
+msgstr "Jouw versie draait op testgegevens die alleen de bouwers van de App zien."
+
+#: src/apps/app-workspace.tsx
+msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
+msgstr "Jouw versie draait op testgegevens die alleen de bouwers van de App zien. Wat je team ziet, onder Meer, draait op de echte gegevens van de App."
+
+#: src/apps/test-data.tsx
+msgid "Your version runs on test data, and there is none yet."
+msgstr "Jouw versie draait op testgegevens, en die zijn er nog niet."
 
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."

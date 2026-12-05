@@ -1,9 +1,10 @@
-# Deploys the admin, router and connect gateway to Grasp's Cloudflare
-# account: staging's (grasp-admin-staging, grasp-router-staging and
-# grasp-connect-gateway-staging, serving grasp-clients-staging) on every
-# push to main, from CI (ci.yml, deploy-platform), and production's only
-# by hand, from main, once the change works on staging: the production
-# admin holds a token for every client. Run it by hand with stage
+# Deploys the router, gateway, deployer and admin to Grasp's
+# Cloudflare account, in that order: staging's (grasp-router-staging,
+# grasp-gateway-staging, grasp-deployer-staging and
+# grasp-admin-staging, serving grasp-clients-staging) on every push to
+# main, from CI (ci.yml, deploy-platform), and production's only by hand,
+# from main, once the change works on staging: the production deployer
+# holds a token for every client. Run it by hand with stage
 # "staging" too, to redeploy staging without a merge. Every name comes
 # from @grasp-os/shared/names. Each stage runs in the GitHub environment
 # of its name and reads the 1Password Environment of the same name:
@@ -11,19 +12,19 @@
 # doesn't.
 #
 # Every secret lives in the stage's 1Password Environment, by its plain
-# name. Every run first copies the runtime secrets the stage's admin and
-# router bind into the account's Secrets Store (scripts/store-secrets.ts),
-# each under its stage's name (`storeSecretName`: `_STAGING` appended in
-# staging, so a staging run never writes what production reads); the
-# admin and router read them there, and the admin sets them on each
-# client's Workers. Run it with "secrets only" after rotating one in
+# name. Every run first copies the runtime secrets the stage's deployer,
+# admin and router bind into the account's Secrets Store
+# (scripts/store-secrets.ts), each under its stage's name
+# (`storeSecretName`: `_STAGING` appended in staging, so a staging run
+# never writes what production reads); they read them there, and the
+# deployer sets them on each client's Workers. Run it with "secrets only" after rotating one in
 # 1Password to copy it without deploying; a secrets rollout from the admin
 # then takes it to every client. The master keys (ROUTER_KEY, CLIENT_KEY,
 # ADMIN_KEY) are the exception: a copy creates them but never replaces them, and
 # stops when 1Password's value no longer matches the store's, since
 # rotating one is a procedure of its own (scripts/store-secrets-lib.ts). The account and store ids come from the
-# names module, and the admin's settings are its wrangler.jsonc vars, per
-# stage.
+# names module, and the deployer's and the admin's settings are their
+# wrangler.jsonc vars, per stage.
 name: Deploy platform
 
 on:
@@ -62,7 +63,7 @@ jobs:
   # its turn or it is a rerun of an older one, deploys nothing, and CI
   # publishes nothing for it either (the `current` output): deploying it
   # would roll the platform back under newer releases, and publishing it
-  # would let the old admin roll out a release without its platform. The
+  # would let the old deployer roll out a release without its platform. The
   # newer push deploys and publishes everything, since a release is a
   # build of all of main. Main's head, not "not older than what's
   # deployed": the newest push deploys anyway, and nothing records what's
@@ -143,10 +144,10 @@ jobs:
         uses: ./.github/actions/setup
       # The stage's Cloudflare API token, from its 1Password Environment:
       # OP_SERVICE_ACCOUNT_TOKEN, the environment's secret, is the only value
-      # kept in GitHub. With it, who the admin's alert mail is from and the
-      # one staff mailbox it goes to, which the admin's deploy binds when
-      # both are set (apps/admin/cloudflare.config.ts): addresses kept out of
-      # this public repo, and masked in the log.
+      # kept in GitHub. With it, who the deployer's alert mail is from and
+      # the one staff mailbox it goes to, which the deployer's deploy binds
+      # when both are set (apps/deployer/cloudflare.config.ts): addresses
+      # kept out of this public repo, and masked in the log.
       - if: steps.head.outputs.current == 'true'
         uses: ./.github/actions/load-1password
         with:
@@ -160,8 +161,8 @@ jobs:
           set -euo pipefail
           echo "CLOUDFLARE_ACCOUNT_ID=$(vp exec node scripts/platform-names.ts "$STAGE" accountId)" >> "$GITHUB_ENV"
           echo "SECRETS_STORE_ID=$(vp exec node scripts/platform-names.ts "$STAGE" secretsStoreId)" >> "$GITHUB_ENV"
-      # Every secret the stage's admin and router bind, by the name
-      # 1Password keeps: what's loaded right below, and cleared after.
+      # Every secret the stage's deployer, admin and router bind, by the
+      # name 1Password keeps: what's loaded right below, and cleared after.
       - id: secrets
         if: steps.head.outputs.current == 'true'
         run: echo "names=$(vp exec node scripts/store-secrets.ts names "$STAGE")" >> "$GITHUB_OUTPUT"
@@ -186,33 +187,35 @@ jobs:
           for name in $NAMES; do
             echo "$name=" >> "$GITHUB_ENV"
           done
-      # A D1 database's jurisdiction is set only when it is created, and deploy
-      # would auto-provision a missing one outside the EU: create the
-      # admin's database before its first deploy. One that exists outside
-      # the EU stops the deploy; it has to be recreated.
-      - name: Create the admin database in the EU
+      # A D1 database's jurisdiction is set only when it is created, and
+      # deploy would auto-provision a missing one outside the EU: create the
+      # deployer's and the admin's databases before their first deploy. One
+      # that exists outside the EU stops the deploy; it has to be recreated.
+      - name: Create the deployer's and the admin's databases in the EU
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
-        # The admin's database, deploy and migrations go through Cloudflare's
-        # cf CLI (the admin's dev dependency, apps/admin/cloudflare.config.ts),
-        # with the job's token.
-        working-directory: apps/admin
+        # Their databases, deploys and migrations go through Cloudflare's
+        # cf CLI (each app's dev dependency and cloudflare.config.ts), with
+        # the job's token.
+        working-directory: apps/deployer
         run: |
           set -euo pipefail
-          db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" adminDatabase)
-          jurisdiction=$(vp exec cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .jurisdiction // "none"')
-          if [ -z "$jurisdiction" ]; then
-            vp exec cf d1 create --name "$db" --jurisdiction eu > /dev/null
-          elif [ "$jurisdiction" != "eu" ]; then
-            echo "::error::D1 database $db is not in the EU jurisdiction ($jurisdiction)"
-            exit 1
-          fi
-      # Router first: both bind the stage's hostname map, which
-      # scripts/cloudflare-account-setup.ts creates, and the account's Secrets Store
-      # (scripts/wrangler-deploy.ts fills in both ids). So a router deploy
-      # that fails stops the admin's too. Besides Workers Scripts, D1 and
-      # Secrets Store, the job's token needs Workers KV Storage (read, to
-      # find the map) and Workflows (edit: the admin's deploy registers
-      # its provisioning Workflow).
+          for name in deployerDatabase adminDatabase; do
+            db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" "$name")
+            jurisdiction=$(vp exec cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .jurisdiction // "none"')
+            if [ -z "$jurisdiction" ]; then
+              vp exec cf d1 create --name "$db" --jurisdiction eu > /dev/null
+            elif [ "$jurisdiction" != "eu" ]; then
+              echo "::error::D1 database $db is not in the EU jurisdiction ($jurisdiction)"
+              exit 1
+            fi
+          done
+      # Router first: the router and the deployer bind the stage's hostname
+      # map, which scripts/cloudflare-account-setup.ts creates, and every
+      # platform Worker the account's Secrets Store (scripts/wrangler-deploy.ts
+      # and scripts/cf-worker.ts fill in both ids). So a router deploy that
+      # fails stops the others too. Besides Workers Scripts, D1 and Secrets
+      # Store, the job's token needs Workers KV Storage (read, to find the
+      # map), and Workers Routes on the zone the routes are in.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/router
         run: vp exec node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
@@ -239,39 +242,41 @@ jobs:
       - name: Write the package builder's image context
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' && inputs.stage == 'staging' }}
         run: vp exec node packages/builder/image.ts
-      # The connect gateway (apps/gateway, GRA-1217), next to the router:
+      # The gateway (apps/gateway, GRA-1217), next to the router:
       # every placed client's core reaches its own connect in its stage's
       # dispatch namespace through it, sends its mail through it, and will
       # build its packages through it (its package builder, unused by core
-      # until core's cutover). The admin only binds placed cores to it, so
-      # deploying it changes nothing for anyone until it does.
+      # until core's cutover). The deployer only binds placed cores to it,
+      # so deploying it changes nothing for anyone until it does.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/gateway
         run: vp exec node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
-      # Applied right before the deploy that ships their code, so the
-      # admin still running serves on the new schema as briefly as can be:
-      # a request it serves meanwhile may fail on it. Recorded in
-      # d1_migrations, as Wrangler records them.
-      - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
-        working-directory: apps/admin
+      # Each database's migrations, applied right before the deploy that
+      # ships their code, so the Worker still running serves on the new
+      # schema as briefly as can be: a request it serves meanwhile may fail
+      # on it. Recorded in d1_migrations, as Wrangler records them.
+      - name: Migrate the deployer's database
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
+        working-directory: apps/deployer
         run: |
           set -euo pipefail
-          db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" adminDatabase)
+          db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" deployerDatabase)
           id=$(vp exec cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .uuid')
           vp exec cf d1 migrations apply "$id" --dir src/db/migrations --table d1_migrations > /dev/null
-      # The admin's settings are its wrangler.jsonc vars, per stage; a stage
-      # without its Access application (CF_ACCESS_AUD and CF_ACCESS_ISS),
-      # which would lock staff out, isn't deployed (apps/admin/cf-worker.ts).
-      - name: Deploy the admin
+      # The deployer, before the admin, which binds it: its settings are
+      # its wrangler.jsonc vars, per stage; a stage without the admin's
+      # Access application (CF_ACCESS_AUD and CF_ACCESS_ISS), whose tokens
+      # it verifies, isn't deployed (scripts/cf-worker.ts).
+      - name: Deploy the deployer
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         run: |
           set -euo pipefail
-          # What apps/admin/cf-worker.ts fills in: the store, the stage's
+          # What scripts/cf-worker.ts fills in: the store, the stage's
           # hostname map, the secrets the store has (an optional one it
           # lacks stays unbound), and the account's queues (the release
           # manifests' queue isn't consumed until it's made, the cron
           # importing alone till then).
-          cd apps/admin
+          cd apps/deployer
           hosts=$(vp exec node ../../scripts/platform-names.ts "$STAGE" routerHosts)
           ROUTER_HOSTS_ID=$(vp exec cf kv namespaces list --per-page 100 | jq -r --arg title "$hosts" '[.[] | select(.title == $title) | .id] | if length == 1 then .[0] else error("expected one KV namespace " + $title) end')
           STORED_SECRETS=$(vp exec cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
@@ -284,10 +289,35 @@ jobs:
           status=${answer##*$'\n'}
           case "$status" in
             200) QUEUES=$(jq -er 'if .success == true and (.result | type) == "array" and all(.result[]; .queue_name | type == "string") and (.result_info.total_pages // 1) <= 1 then [.result[].queue_name] | join(",") else error("unexpected answer listing the account'"'"'s queues") end' <<< "${answer%$'\n'*}") ;;
-            403) echo "::warning::The token may not list the account's queues, so the admin consumes none"; QUEUES="" ;;
+            403) echo "::warning::The token may not list the account's queues, so the deployer consumes none"; QUEUES="" ;;
             *) echo "::error::Listing the account's queues answered HTTP $status"; exit 1 ;;
           esac
           export ROUTER_HOSTS_ID STORED_SECRETS QUEUES
+          # Built for the stage (Vite's mode, which cloudflare.config.ts
+          # reads), then that build deployed with cf, naming the same mode.
+          vp build --mode "$STAGE"
+          vp exec cf deploy --prebuilt --mode "$STAGE" --message "deploy-platform $GITHUB_SHA"
+      - name: Migrate the admin's database
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
+        working-directory: apps/admin
+        run: |
+          set -euo pipefail
+          db=$(vp exec node ../../scripts/platform-names.ts "$STAGE" adminDatabase)
+          id=$(vp exec cf d1 list --name "$db" | jq -r --arg db "$db" '.[] | select(.name == $db) | .uuid')
+          vp exec cf d1 migrations apply "$id" --dir src/db/migrations --table d1_migrations > /dev/null
+      # The admin, last: its settings are its wrangler.jsonc vars, per
+      # stage; a stage without its Access application (CF_ACCESS_AUD and
+      # CF_ACCESS_ISS), which would lock staff out, isn't deployed
+      # (scripts/cf-worker.ts).
+      - name: Deploy the admin
+        if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
+        run: |
+          set -euo pipefail
+          # What scripts/cf-worker.ts fills in: the store, and the secrets
+          # it has (an optional one it lacks stays unbound).
+          cd apps/admin
+          STORED_SECRETS=$(vp exec cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
+          export STORED_SECRETS
           # Built for the stage (Vite's mode, which cloudflare.config.ts
           # reads), then that build deployed with cf, naming the same mode.
           vp build --mode "$STAGE"

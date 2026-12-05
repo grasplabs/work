@@ -1,37 +1,35 @@
-import { readdirSync, readFileSync } from "node:fs";
-
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import stylex from "@stylexjs/unplugin/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineProject } from "vite-plus";
 
-import { accessTeam } from "./test/access-config.ts";
-import { mailControlStandInScript } from "./test/mail-control-stand-in.ts";
+import {
+  deployerBindings,
+  deployerTestOptions,
+} from "../deployer/test/pool.ts";
 import { damskoStyles } from "./vite.config.ts";
 
 const migrations = await readD1Migrations(
   `${import.meta.dirname}/src/db/migrations`
 );
 
-/**
- * Core's migrations as their files hold them, for the test that applies
- * real migrations through the admin's client (triggers, comments).
- */
-const coreMigrationsDir = `${import.meta.dirname}/../core/src/db/core/migrations`;
-const coreMigrationFiles = readdirSync(coreMigrationsDir)
-  .filter((name) => name.endsWith(".sql"))
-  .toSorted()
-  .map((name) => ({
-    name,
-    sql: readFileSync(`${coreMigrationsDir}/${name}`, "utf-8"),
-  }));
+/** The deployer's bindings beside the admin's, its test settings over them. */
+const deployer = deployerBindings();
 
 /**
  * The admin's tests, in workerd. The Cloudflare Vite plugin (vite.config.ts)
  * can't run as a Vitest project, so the test pool runs the Worker instead,
  * with TanStack Start's plugin for the modules its handler loads: the tests
  * go through the real entry (src/server.ts), app included.
+ *
+ * The deployer runs beside it, in the same Worker (test/workers.ts), and
+ * the admin reaches it as it does deployed: through its `DEPLOYER`
+ * binding, here to that Worker's own `Deployer` entrypoint, so every read
+ * and act is a real call over a service binding, verifying the forwarded
+ * token on the deployer's side. One Worker, as the deployer's fake
+ * Cloudflare API (apps/deployer/test/cloudflare-api.ts) answers `fetch`
+ * in the tests' isolate, where the deployer's runs' steps run too.
  */
 export default defineProject({
   test: {
@@ -63,6 +61,7 @@ export default defineProject({
     // migrations fail on their `cloudflare:` imports.
     setupFiles: [
       "../../scripts/assert-workerd.ts",
+      "../deployer/test/apply-migrations.ts",
       "./test/apply-migrations.ts",
     ],
     sequence: { setupFiles: "list" },
@@ -88,22 +87,16 @@ export default defineProject({
     react(),
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
+      // The admin's entry, with the deployer's entrypoint and objects.
+      main: "./test/workers.ts",
       // Tests run fully local, including in CI without Cloudflare credentials.
       remoteBindings: false,
       miniflare: {
+        ...deployer,
+        ...deployerTestOptions,
         bindings: {
-          // The Access team test/access.ts stands in for.
-          CF_ACCESS_AUD: accessTeam.audience,
-          CF_ACCESS_ISS: accessTeam.issuer,
-          // Off whatever a developer's .dev.vars sets: the tests of the
-          // bypass set it themselves.
-          DEV_ACCESS_EMAIL: "",
-          // workerd has no jurisdictions (src/env.d.ts).
-          DURABLE_OBJECT_JURISDICTION: "none",
-          // Where provisioned clients are served (src/deploy/context.ts),
-          // which no stage's OAuth relay serves: no relay mode, but where
-          // a test asks for it.
-          CLIENT_DOMAIN: "grasp.test",
+          ...deployer.bindings,
+          ...deployerTestOptions.bindings,
           // Off production's hostname in wrangler.jsonc: the tests of the
           // admin's own hostname set it themselves (src/admin-host.ts).
           ADMIN_HOST: "",
@@ -111,40 +104,20 @@ export default defineProject({
           // it; here the Worker reads it from process.env, which workerd
           // fills from its vars, so tests can call them through the entry.
           TSS_SERVER_FN_BASE: "/_serverFn/",
-          // Grasp's OAuth apps, which clients' sign-in names (src/deploy/core-config.ts).
-          ENTRA_CLIENT_ID: "test-entra-app",
-          GOOGLE_CLIENT_ID: "test-google-app.apps.googleusercontent.com",
           ADMIN_MIGRATIONS: migrations,
-          CORE_MIGRATION_FILES: coreMigrationFiles,
         },
-        // The router the admin calls organizations' cores through, which
-        // each test's fake answers in place of (test/cloudflare-api-mock.ts).
-        // The gateway's mail quotas, kept by a stand-in for it
-        // (test/mail-control-stand-in.ts).
-        serviceBindings: {
-          ROUTER: () => new Response("No router in the tests", { status: 502 }),
-          MAIL_CONTROL: { name: "mail-control", entrypoint: "MailControl" },
-        },
-        workers: [
-          {
-            name: "mail-control",
-            modules: true,
-            script: mailControlStandInScript,
-            compatibilityDate: "2026-09-15",
-          },
-        ],
-        // Where the fake Cloudflare API runs client D1 queries, one for
-        // each database it holds at once (test/cloudflare-api-workers.ts).
         d1Databases: {
-          ...Object.fromEntries(
-            Array.from({ length: 24 }, (_, slot) => [
-              `CLIENT_D1_${slot}`,
-              `client-d1-${slot}`,
-            ])
-          ),
-          // An empty admin database a migration test brings up step by
-          // step, with rows in it (test/admin-migrations.test.ts).
-          MIGRATION_D1: "migration-d1",
+          ...deployer.d1Databases,
+          ...deployerTestOptions.d1Databases,
+        },
+        serviceBindings: {
+          ...deployer.serviceBindings,
+          ...deployerTestOptions.serviceBindings,
+          // The deployer, at this Worker's own `Deployer` entrypoint.
+          DEPLOYER: { name: "grasp-admin", entrypoint: "Deployer" },
+          // The router the admin calls organizations' cores through, which
+          // each test's fake answers in place of (test/cloudflare.ts).
+          ROUTER: () => new Response("No router in the tests", { status: 502 }),
         },
       },
     }),

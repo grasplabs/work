@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
-import { signInConfig } from "./sign-in-config.ts";
+import { signInConfig, testInbox } from "./sign-in-config.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // The organization's name and time zone: everyone in it reads them, only
@@ -22,13 +22,14 @@ describe("the organization", () => {
     ).run();
   });
 
-  it("reads the same for everyone: its name, UTC until set, its region and sign-in domains", async () => {
+  it("reads the same for everyone: its name, UTC until set, its region, sign-in domains and inbox", async () => {
     const person = await signedInApi(idp, "user");
     await expect(person.api.organization.get()).resolves.toStrictEqual({
       name: "Acme",
       timeZone: "UTC",
       dataRegion: "eu",
       signInDomains: signInConfig.domains,
+      inbox: testInbox,
       logo: null,
     });
   });

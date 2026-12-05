@@ -704,16 +704,18 @@ describe("a poll", () => {
     expect(bounded.error?.code).toBe(eventErrorCodes.unsupported);
   });
 
-  it("passes the vendor's rate limit and its refusal of the connection on as SEP-3415's errors", async () => {
+  it("passes the vendor's rate limit and its refusal of the connection on as SEP-3415's errors, and a service it switched off as a failed poll", async () => {
     const cursor = at("2026-11-30T10:00:00Z");
     vendorAnswers(
       new Response(null, { status: 429, headers: { "retry-after": "120" } }),
       new Response(null, { status: 401 }),
-      new Response(null, { status: 500 })
+      new Response(null, { status: 500 }),
+      Response.json({ error: { code: "api_disabled" } }, { status: 403 })
     );
     const throttled = await poll({ cursor });
     const refused = await poll({ cursor });
     const failed = await poll({ cursor });
+    const switchedOff = await poll({ cursor });
     expect(throttled.error).toStrictEqual({
       code: eventErrorCodes.resourceExhausted,
       message:
@@ -727,6 +729,12 @@ describe("a poll", () => {
     expect(failed.error).toMatchObject({
       code: -32_603,
       data: { code: "failed" },
+    });
+    // No connection fixes it: never Forbidden, which connect holds against
+    // the connection.
+    expect(switchedOff.error).toMatchObject({
+      code: -32_603,
+      data: { code: "service_off" },
     });
   });
 });

@@ -5,14 +5,8 @@ import type {
   PreviewRefresh,
 } from "@grasp-os/shared/chat";
 import type { DraftTold } from "@grasp-os/shared/drafts";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -33,8 +27,6 @@ import {
 import { sourceParts } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import { agentWriting } from "./draft-writers.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { routed } from "./sign-in.ts";
 import type { signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
@@ -194,33 +186,19 @@ export const previewLease = async (
 
 /**
  * A call of `person`'s preview of `app`, as its frame's page sends it: on
- * every page's call path (page-calls.ts), under the preview's lease (read
- * as the preview opens, unless given). Answers what core answered.
+ * every page's call path, over the page's connection on a frame opened
+ * with the preview's lease (read as the preview opens, unless given).
+ * Answers what core answered; rejects with core's refusal.
  */
 export const previewCall = async (
   person: Person,
   app: string,
   request: string,
   lease?: string
-): Promise<unknown> => {
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: person.session,
-      [pagePersonHeader]: person.userId,
-      [pageLeaseHeader]: lease ?? (await previewLease(person, app)),
-    },
-    body: request,
-  });
-  const answer: unknown = await response.json();
-  if (!response.ok) {
-    const { code, message } = errorPayloadSchema.parse(answer);
-    throw Object.assign(new Error(message), { code });
-  }
-  return answer;
-};
+): Promise<unknown> =>
+  await person.api.pages
+    .frame(app, lease ?? (await previewLease(person, app)))
+    .call(request);
 
 /**
  * Follows a live query of `person`'s preview of `app`, as its frame does:

@@ -11,9 +11,11 @@ import { outlook, published, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
+import { triggerFed } from "./outside-fed.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
-import { storedGrant } from "./stored-grants.ts";
+import { storedGrant, storedTrigger } from "./stored-grants.ts";
 import { connectDb } from "./test-env.ts";
+import { person as directPerson } from "./workflow-calls.ts";
 
 // Provenance on sharing: an App keeps what it reads, so sharing it must
 // reach nobody who couldn't read that where it comes from. The ways this
@@ -752,6 +754,64 @@ describe("sharing an App granted an independent workflow", () => {
         )
       )
     ).resolves.toStrictEqual(["ok", "app.unreadable", "ok", "ok"]);
+  });
+});
+
+describe("sharing an App a trigger's workflow feeds", () => {
+  it("is refused for someone who can't read the mailbox a connector trigger hears, when its workflow calls the App; an email address's trigger limits nobody", async () => {
+    const [owner, anna, ben] = await Promise.all([
+      personApi("builder"),
+      personApi("builder"),
+      personApi("builder"),
+    ]);
+    const [heard, mailed] = await Promise.all([newApp(owner), newApp(owner)]);
+    // A connector trigger on Anna's mailbox starts a workflow that calls
+    // `heard`: only the trigger holds a grant on the mailbox.
+    const mailbox = await mailboxOf(anna);
+    const onMail = `workflow_${unique().replaceAll("-", "")}`;
+    const hearing = await storedTrigger("connector");
+    await storedGrant(
+      { type: "trigger", id: hearing },
+      { type: "connection", id: mailbox },
+      ["mail.received"],
+      "TRIGGER_EVENTS"
+    );
+    await storedGrant(
+      { type: "trigger", id: hearing },
+      { type: "workflow", id: onMail },
+      ["start"],
+      "TRIGGER_START"
+    );
+    await storedGrant(
+      { type: "workflow", id: onMail },
+      { type: "app", id: heard },
+      ["call"],
+      "NOTES"
+    );
+    // Mail to an email trigger's address, which its builder hands out,
+    // starts a workflow that calls `mailed`.
+    const { workflow: intake } = await triggerFed(
+      await directPerson("admin"),
+      "email"
+    );
+    await storedGrant(
+      { type: "workflow", id: intake },
+      { type: "app", id: mailed },
+      ["call"],
+      "NOTES"
+    );
+
+    await expect(
+      Promise.all([
+        shareRefusal(owner, heard, { type: "person", id: ben.userId }),
+        shareRefusal(owner, heard, { type: "person", id: anna.userId }),
+        shareRefusal(owner, mailed, { type: "person", id: ben.userId }),
+      ])
+    ).resolves.toStrictEqual([
+      { sources: [`connection:${mailbox}`], people: [ben.userId] },
+      "ok",
+      "ok",
+    ]);
   });
 });
 

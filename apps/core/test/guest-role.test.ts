@@ -126,7 +126,7 @@ const got = async (path: string, cookie: string | undefined) =>
  */
 const routeAnswers = async (cookie?: string) => ({
   rpc: await outcome(whoami(cookie)),
-  pageCall: await posted(`${appFunctionPath}/app-none`, cookie, {
+  pageStream: await posted(`${appFunctionPath}/app-none/stream`, cookie, {
     function: "list",
     args: {},
   }),
@@ -182,10 +182,16 @@ describe("a guest", { timeout: 60_000 }, () => {
       await routeAnswers(member.session),
     ];
 
-    // Open to guests (guest-access.ts): who they are, and an App's page
-    // calls, files and links, answered as a member's are for an App that
+    // Open to guests (guest-access.ts): who they are, and an App's
+    // streaming actions, files and links, answered as a member's are for an App that
     // isn't theirs.
-    const openToGuests = ["rpc", "pageCall", "file", "upload", "link"] as const;
+    const openToGuests = [
+      "rpc",
+      "pageStream",
+      "file",
+      "upload",
+      "link",
+    ] as const;
     expect(asGuest).toStrictEqual({
       ...nobody,
       ...Object.fromEntries(

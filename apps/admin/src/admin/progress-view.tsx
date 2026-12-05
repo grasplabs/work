@@ -1,5 +1,5 @@
 /**
- * An organization being set up, on its Setup (src/hosting/progress.ts):
+ * An organization being set up, on its Setup (apps/deployer/src/hosting/progress.ts):
  * one calm row per thing that happens, its state, and how long it has
  * taken. Once live its Setup says so in one fact, its steps and who is
  * invited under it (src/admin/setup-status.tsx). Codes and the technical

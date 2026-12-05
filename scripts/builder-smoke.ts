@@ -92,7 +92,6 @@ const containerAnswer = async (): Promise<Response> => {
   if (url !== undefined) {
     return await fetch(new URL("/build", url), {
       method: "POST",
-      headers: { "x-grasp-organization": "grasp-smoke" },
       body,
     });
   }
@@ -105,7 +104,7 @@ const containerAnswer = async (): Promise<Response> => {
       services: [
         {
           binding: "BUILDER",
-          service: platformWorkerName("connect-gateway", stage ?? "staging"),
+          service: platformWorkerName("gateway", stage ?? "staging"),
           entrypoint: "Builder",
           props: { organization: "grasp-smoke" },
           remote: true,
@@ -119,7 +118,6 @@ const containerAnswer = async (): Promise<Response> => {
   try {
     const answer = await env.BUILDER.fetch("http://builder/build", {
       method: "POST",
-      headers: { "x-grasp-app": "smoke" },
       body,
     });
     // Read whole before the proxy goes.
@@ -131,7 +129,6 @@ const containerAnswer = async (): Promise<Response> => {
 
 try {
   const local = await builderServer({
-    storeDir: path.join(work, "store"),
     packagesUrl: npmRegistryOrigin,
     workDir: work,
     limits: builderLimits,

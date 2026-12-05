@@ -22,13 +22,10 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import {
-  nativeConnector,
-  suiteRecord,
-  suiteRecords,
-} from "./bundled-connectors.ts";
-import type { NativeConnector } from "./bundled-connectors.ts";
+import { suiteRecord, suiteRecords } from "./bundled-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
+import { connectorFor } from "./connector-lookup.ts";
+import type { Connector } from "./connector-lookup.ts";
 import {
   builtIns,
   manifestOf,
@@ -45,10 +42,13 @@ import { connectors, connectorVersions } from "./db/schema.ts";
 // for ten minutes (`cachedIn`), and only asked for while connect has its
 // key.
 
-/** The connector of this release that carries out the suite `provider`'s actions (`suiteRecord`). */
-const suiteConnector = (provider: string): NativeConnector | undefined => {
+/** The connector that carries out the suite `provider`'s actions (`suiteRecord`). */
+const suiteConnector = async (
+  env: Env,
+  provider: string
+): Promise<Connector | undefined> => {
   const server = suiteRecord(provider)?.server;
-  return server === undefined ? undefined : nativeConnector(server);
+  return server === undefined ? undefined : await connectorFor(env, server);
 };
 
 /**
@@ -59,16 +59,20 @@ const suiteConnector = (provider: string): NativeConnector | undefined => {
  * provider alone: a toolkit slugged like a native provider isn't shown as
  * its connector.
  */
-export const providerName = ({
-  serverKind,
-  provider,
-}: {
-  serverKind: "native" | "composio" | "connector";
-  provider: string;
-}): string =>
-  (serverKind === "native"
-    ? suiteConnector(provider)?.manifest.title
-    : undefined) ?? provider;
+export const providerName = async (
+  env: Env,
+  {
+    serverKind,
+    provider,
+  }: {
+    serverKind: "native" | "composio" | "connector";
+    provider: string;
+  }
+): Promise<string> => {
+  const connector =
+    serverKind === "native" ? await suiteConnector(env, provider) : undefined;
+  return connector?.manifest.title ?? provider;
+};
 
 /**
  * How the catalog shows a connector of the release, as its manifest's
@@ -84,19 +88,24 @@ const shownAs = (
 });
 
 /**
- * The release's suites (`suiteRecords`), as their connectors declare them:
- * by title, as their manifests show them (`shownAs`), and the host of
- * their sign-in's authorization endpoint. They carry no description: the
+ * The release's suites (`suiteRecords`), as their connectors, each found
+ * by `connectorFor`, declare them: by title, as their manifests show them
+ * (`shownAs`), and the host of their sign-in's authorization endpoint. They carry no description: the
  * web words them in each of its languages, by their ids. The suite that
  * reaches the most comes first (the most tools, then by provider), so the
  * order is the connectors' to say and not the release's file order.
  */
-const nativeEntries = (): CatalogEntry[] =>
-  suiteRecords()
-    .flatMap(({ provider: id }) => {
-      const manifest = suiteConnector(id)?.manifest;
-      return manifest === undefined ? [] : [{ id, manifest }];
+const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
+  const suites = await Promise.all(
+    suiteRecords().map(async ({ provider: id }) => {
+      const connector = await suiteConnector(env, id);
+      return connector === undefined
+        ? []
+        : [{ id, manifest: connector.manifest }];
     })
+  );
+  return suites
+    .flat()
     .toSorted(
       (one, other) =>
         Object.keys(other.manifest.actions).length -
@@ -124,6 +133,7 @@ const nativeEntries = (): CatalogEntry[] =>
         ...(signInHost === undefined ? {} : { signInHost }),
       };
     });
+};
 
 /**
  * How much of one of Composio's lists is read for one answer: pages of
@@ -524,7 +534,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
 
 /** The catalog, as `ConnectApi.catalog` describes it. */
 export const catalog = async (env: Env): Promise<Catalog> => {
-  const own = [...nativeEntries(), ...(await connectorEntries(env))];
+  const own = [...(await nativeEntries(env)), ...(await connectorEntries(env))];
   const key = composioKey(env);
   if (key === undefined) {
     return { entries: own, composio: "off" };
@@ -670,7 +680,7 @@ export const catalogTools = async (
     return [];
   }
   if (source === "native") {
-    const connector = suiteConnector(id);
+    const connector = await suiteConnector(env, id);
     if (connector === undefined) {
       throw connectErrors.create("connect.catalog_entry_not_found");
     }

@@ -11,7 +11,6 @@ import {
   contentAs,
   defineConnector,
   page,
-  sync,
   tool,
   v,
 } from "../../src/connector/connector.ts";
@@ -1092,68 +1091,7 @@ describe("a connector's definition", () => {
     ).toThrow("scopes");
   });
 
-  it("takes syncs as typed, and refuses one that reads off its hosts", () => {
-    const stockAt = (route: `GET ${string}`) =>
-      sync({
-        model: Stock,
-        id: ({ sku }) => sku,
-        mode: "full",
-        routes: [route],
-        handler: async () =>
-          await Promise.resolve({
-            upserts: [],
-            deletes: [],
-            checkpoint: {},
-            more: false,
-          }),
-      });
-    const products = stockAt("GET /v1/stock");
-    const offHosts = stockAt("GET evil.test/v1/stock");
-    const withSyncs = (syncs: Parameters<typeof defineConnector>[0]["syncs"]) =>
-      defineConnector({
-        name: "stock",
-        title: "Stock",
-        hosts: [host],
-        auth: keyAuth,
-        tools: { "stock.get": getStock },
-        syncs,
-      });
-    const writing = { ...products };
-    // As plain JavaScript could declare it: its types say GET.
-    Reflect.set(writing, "routes", ["POST /v1/stock"]);
-    expect(() => withSyncs({ products })).not.toThrow();
-    expect(() => withSyncs({ products: offHosts })).toThrow("doesn't list");
-    expect(() => withSyncs({ products: writing })).toThrow("only reads");
-  });
-
-  it("refuses a sync whose path delivers to people, as it would on every run, in its definition and its manifest", () => {
-    const withSync = (route: `GET ${string}`) => () =>
-      defineConnector({
-        name: "stock",
-        title: "Stock",
-        hosts: [host],
-        auth: keyAuth,
-        tools: { "stock.get": getStock },
-        syncs: {
-          products: sync({
-            model: Stock,
-            id: ({ sku }) => sku,
-            mode: "full",
-            routes: [route],
-            handler: async () =>
-              await Promise.resolve({
-                upserts: [],
-                deletes: [],
-                checkpoint: {},
-                more: false,
-              }),
-          }),
-        },
-      });
-    expect(withSync("GET /api/chat.postMessage")).toThrow(
-      "its path may not deliver to people"
-    );
-    expect(withSync("GET /v1/stock/{sku}/export")).not.toThrow();
+  it("refuses a native sync's manifest whose path delivers to people, as it would on every run", () => {
     expect(
       connectorManifestSchema
         .safeParse({

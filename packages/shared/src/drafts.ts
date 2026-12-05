@@ -37,6 +37,18 @@ export interface Draft {
 }
 
 /**
+ * A draft as its builders' page reads it (`DraftsApi.get`): with whether
+ * the version live is one this release no longer opens while the draft
+ * changes nothing over it (`liveOutdated`), which publishing the draft as
+ * it is mends, the same source sealed again. Always false for a
+ * workflow, and while the draft has changes, which publishing makes live
+ * anyway.
+ */
+export interface DraftRead extends Draft {
+  liveOutdated: boolean;
+}
+
+/**
  * One problem a draft's check found (`DraftCheck`): where it is (an App's
  * file and line or a route of its preview, a workflow definition's JSON
  * Pointer) and what it says, as the build or the draft's own code wrote it.
@@ -190,8 +202,8 @@ export interface DraftWatchOptions {
  * workflow's editor) or a chat's agent's.
  */
 export interface DraftsApi {
-  /** The subject's draft now. */
-  get: (subject: Subject) => Promise<Draft>;
+  /** The subject's draft now (`DraftRead`). */
+  get: (subject: Subject) => Promise<DraftRead>;
   /**
    * Every file of the draft as it is now: its changes over the version it
    * is over, or that version's files while it changes nothing. Read-only.

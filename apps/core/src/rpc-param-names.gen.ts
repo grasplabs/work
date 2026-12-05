@@ -12,7 +12,7 @@ export const rpcParamNames: ParamNames = {
     "add": ["request"],
     "list": [],
     "remove": ["provider","savedAt"],
-    "setModels": ["choice"],
+    "setModels": ["choice","onlyIfNone"],
     "setSmallModel": ["model"],
     "setSource": ["source"],
     "test": ["provider","model"],
@@ -395,6 +395,7 @@ export const rpcParamNames: ParamNames = {
     "update": ["changes"],
   },
   "PageFrameRpc": {
+    "call": ["request"],
     "close": [],
     "confirmDecision": ["run","decision","revision","answer"],
     "decide": ["run","decision","answer","confirmation"],
@@ -545,6 +546,7 @@ export const rpcParamNames: ParamNames = {
     "terminateRun": ["id","runId"],
   },
   "WorkflowTriggersRpc": {
+    "connectionEvents": ["workflowId","connectionId"],
     "create": ["input"],
     "delete": ["id"],
     "list": ["workflowId"],

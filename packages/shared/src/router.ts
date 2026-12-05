@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { clientIdPattern, deriveClientSecret } from "./client-secrets.ts";
+import { maxInboxNameLength } from "./inbound-mail.ts";
 
 /**
  * The header the router adds to every request it forwards to a client's core,
@@ -102,30 +103,45 @@ export const routerTargetOf = (host: RouterHost): RouterTarget =>
 
 /**
  * Hostnames no client gets: the platform's own, under `<domain>`. `admin`
- * is the admin's own host (`ADMIN_HOST`), `auth` the auth relay's, and
- * `staging` staging's domain below production's (@grasp-os/shared/names);
- * `console` stays reserved from when the admin was called that.
+ * is the admin's own host (`ADMIN_HOST`), `auth` the auth relay's, `mail`
+ * the platform's mail sender's domain, and `staging` staging's domain
+ * below production's (@grasp-os/shared/names); `console` stays reserved
+ * from when the admin was called that. A client id is also its inbox's
+ * name (`<id>@<inbound mail domain>`), so the mailboxes mail servers and
+ * senders expect at every domain (RFC 5321 4.5.1, RFC 2142) are no
+ * client's either.
  */
 export const reservedClientIds: ReadonlySet<string> = new Set([
   "admin",
   "auth",
+  "mail",
   "console",
   "internal",
   "staging",
   "www",
   "api",
+  "postmaster",
+  "abuse",
+  "hostmaster",
+  "mailer-daemon",
+  "webmaster",
+  "noreply",
+  "no-reply",
 ]);
 
 /**
- * A new client's id, which is its hostname's label (`<id>.<domain>`): a
- * lowercase DNS label of at most 50 characters, so the admin's
- * workers.dev subdomain for it, `grasp-<id>-<6 hex>` at its longest,
- * still fits a 63-character label, and never a reserved one. So one
- * hostname is one client's.
+ * A new client's id, which is its hostname's label (`<id>.<domain>`) and
+ * its inbox's name (`<id>@<inbound mail domain>`): a lowercase DNS label
+ * of at most `maxInboxNameLength` (35) characters, so every address the
+ * platform makes at its inbox fits before the `@` (./inbound-mail.ts),
+ * and the admin's workers.dev subdomain for it, `grasp-<id>-<6 hex>`,
+ * fits a 63-character label; and never a reserved one. So one hostname
+ * is one client's.
  */
 export const newClientIdSchema = z
   .string()
-  .regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/u)
+  .max(maxInboxNameLength)
+  .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u)
   .refine((id) => !reservedClientIds.has(id), "a reserved name");
 
 /** A hostname as the map keys it: lowercase, without a trailing dot. */

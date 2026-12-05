@@ -82,22 +82,25 @@ describe("router", () => {
   it("never routes a host of the other stage, even one its map holds", async () => {
     // This router is production's (wrangler.jsonc's top level): staging's
     // clients are below its domain, and stay staging's router's.
-    await mapHost("acme.staging.ongrasp.app", acme);
-    await mapHost("acme.ongrasp.app", acme);
+    await mapHost("acme.staging.joingrasp.app", acme);
+    await mapHost("acme.joingrasp.app", acme);
 
     expect({
-      staging: await statusOf("https://acme.staging.ongrasp.app/"),
-      production: await statusOf("https://acme.ongrasp.app/"),
+      staging: await statusOf("https://acme.staging.joingrasp.app/"),
+      production: await statusOf("https://acme.joingrasp.app/"),
     }).toStrictEqual({ staging: 404, production: 200 });
     expect(cores.received).toHaveLength(1);
   });
 
   it("routes nothing when its STAGE names neither stage", async () => {
-    await mapHost("unstaged.ongrasp.app", acme);
+    await mapHost("unstaged.joingrasp.app", acme);
 
     expect({
-      misspelt: await statusWithStage("https://unstaged.ongrasp.app/", "prod"),
-      empty: await statusWithStage("https://unstaged.ongrasp.app/", ""),
+      misspelt: await statusWithStage(
+        "https://unstaged.joingrasp.app/",
+        "prod"
+      ),
+      empty: await statusWithStage("https://unstaged.joingrasp.app/", ""),
     }).toStrictEqual({ misspelt: 404, empty: 404 });
     expect(cores.received).toHaveLength(0);
   });

@@ -117,22 +117,27 @@ const inputOf = (row: Row): ConnectCall["input"] | undefined => {
   }
 };
 
-const summaryOf = ({
-  row,
-  connection,
-}: {
-  row: Row;
-  connection: ShownConnection;
-}): UnknownOutcome => {
+const summaryOf = async (
+  env: Env,
+  {
+    row,
+    connection,
+  }: {
+    row: Row;
+    connection: ShownConnection;
+  }
+): Promise<UnknownOutcome> => {
   const input = inputOf(row);
-  const description =
+  const [description, connectionName] = await Promise.all([
     input === undefined
       ? undefined
-      : descriptionOf({ action: row.action, input }, connection);
+      : descriptionOf(env, { action: row.action, input }, connection),
+    nameOf(env, connection),
+  ]);
   const origin = originOf(row);
   return {
     key: keyOf(row),
-    connectionName: nameOf(connection),
+    connectionName,
     resource: row.resource,
     ...(description === undefined ? {} : { description }),
     input: row.input,
@@ -204,7 +209,7 @@ export const listUnknownOutcomes = async (
     .where(and(theirs(parsed.data), unknownNow(Date.now()), page))
     .orderBy(...listOrder)
     .limit(listLimit);
-  return rows.map(summaryOf);
+  return await Promise.all(rows.map(async (row) => await summaryOf(env, row)));
 };
 
 /**
@@ -232,17 +237,22 @@ type ListingRow = Pick<Row, keyof typeof listingColumns>;
  * (`UnknownOutcomeListing`). Its title is its tool's, which names the
  * action, never a value of what was sent.
  */
-const listingOf = async ({
-  row,
-  connection,
-}: {
-  row: ListingRow;
-  connection: ShownConnection;
-}): Promise<UnknownOutcomeListing> => {
-  const title = descriptionOf(
+const listingOf = async (
+  env: Env,
+  {
+    row,
+    connection,
+  }: {
+    row: ListingRow;
+    connection: ShownConnection;
+  }
+): Promise<UnknownOutcomeListing> => {
+  const description = await descriptionOf(
+    env,
     { action: row.action, input: {} },
     connection
-  )?.title;
+  );
+  const title = description?.title;
   return {
     // The receipt the audit log names the call by, as its events do: a
     // digest derived from the key, so an admin who can guess a key (App
@@ -272,7 +282,7 @@ const listingOf = async ({
         : { type: "agent", agentId: row.subjectId }
     ),
     connectionId: row.connectionId,
-    connectionName: nameOf(connection),
+    connectionName: await nameOf(env, connection),
     action: row.action,
     ...(title === undefined ? {} : { title }),
     resource: row.resource,
@@ -306,7 +316,7 @@ export const listAllUnknownOutcomes = async (
     .where(and(unknownNow(Date.now()), after(before)))
     .orderBy(...listOrder)
     .limit(listLimit);
-  return await Promise.all(rows.map(listingOf));
+  return await Promise.all(rows.map(async (row) => await listingOf(env, row)));
 };
 
 /**
@@ -344,7 +354,7 @@ export const unknownOutcomeFor = async (
     .from(connections)
     .where(eq(connections.id, row.connectionId))
     .get();
-  return summaryOf({ row, connection: connection ?? null });
+  return await summaryOf(env, { row, connection: connection ?? null });
 };
 
 /** What a resolution's events say of the call: identifiers, never input or its hash. */

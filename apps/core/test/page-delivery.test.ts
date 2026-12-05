@@ -1,13 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pageLimits,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { pageLimits } from "@grasp-os/shared/pages";
 import type { PageBundle } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
@@ -32,14 +26,7 @@ import {
   modulePartsOf,
 } from "./page-frames.ts";
 import { calledAs, person as actingAs } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  routed,
-  signedInApi,
-} from "./sign-in.ts";
+import { auditedDuring, openRpc, outcome, signedInApi } from "./sign-in.ts";
 
 // Whether an App's data reaches code, taken from the side of the code that
 // wants it. A page core built and leased gets it with nobody's approval,
@@ -51,9 +38,9 @@ import {
 // is `sensitive`, until an admin classifies it `ordinary`, which a grant
 // to the App takes back. The sample App runs for real, sealed as each
 // version becomes current, and what it holds stands for a client's data.
-// A page calls its functions through core's function route under its
-// frame's lease (app-function-route.ts) and follows them live over its
-// connection (`watchQuery`), as the page relays both.
+// A page calls its functions and follows them live over its frame on the
+// page's connection, opened with the frame's lease (`pages.frame`), as the
+// page relays both.
 
 const idp = mockIdp();
 
@@ -320,8 +307,8 @@ const requestFor = async (
 
 /**
  * What `person`'s page gets calling `contractId` of `app` as the build
- * `lease` names (none: no lease of core's), through core's function
- * route as the page relays it: the function's result, or the refusal's
+ * `lease` names (none: no lease of core's), over a frame on their
+ * connection as the page relays it: the function's result, or the refusal's
  * code thrown, as the page rejects it.
  */
 const called = async (
@@ -339,29 +326,16 @@ const called = async (
     /**
      * The idempotency key a page's session client sends every mutation
      * and action with: an action under one runs in its own invocation
-     * (app-function-route.ts), checked before it runs and before its
+     * (page-calls.ts), checked before it runs and before its
      * answer as an unkeyed call is.
      */
     key?: string;
   } = {}
 ): Promise<unknown> => {
-  const response = await routed(`${appFunctionPath}/${app}`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: person.session,
-      [pagePersonHeader]: person.userId,
-      ...(lease === undefined ? {} : { [pageLeaseHeader]: lease }),
-    },
-    body: await requestFor(app, contractId, input, key),
-  });
-  const answer: unknown = await response.json();
-  if (response.ok) {
-    return z.object({ result: z.unknown() }).parse(answer).result;
-  }
-  const { code, message } = errorPayloadSchema.parse(answer);
-  throw Object.assign(new Error(message), { code });
+  const answer: unknown = await person.api.pages
+    .frame(app, lease ?? "")
+    .call(await requestFor(app, contractId, input, key));
+  return z.object({ result: z.unknown() }).parse(answer).result;
 };
 
 /** What the App holds, as its page gets it. */

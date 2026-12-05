@@ -1,7 +1,7 @@
 /**
  * The build context of the builder's image (Dockerfile), in `image/`: the
  * builder bundled (src/main.ts and the process each build runs in,
- * src/child.ts) with every dependency but Rolldown, and Rolldown with its
+ * src/process.ts) with every dependency but Rolldown, and Rolldown with its
  * Linux x64 binding, copied from the pinned install, as the gateway's
  * deploy builds the image from it (apps/gateway/wrangler.jsonc,
  * `containers`). Run on Linux x64 (glibc), the container's platform, after
@@ -34,7 +34,7 @@ mkdirSync(out, { recursive: true });
 await build({
   input: {
     main: path.join(here, "src/main.ts"),
-    child: path.join(here, "src/child.ts"),
+    process: path.join(here, "src/process.ts"),
   },
   platform: "node",
   // Rolldown itself runs from node_modules, its native binding beside it.

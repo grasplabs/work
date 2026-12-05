@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { signInProvidersOf } from "../../deployer/src/hosting/progress.ts";
 import { domainOfEmail, slugOf } from "../src/admin/new-organization.ts";
 import { stageKind } from "../src/crm/attio.ts";
-import { signInProvidersOf } from "../src/hosting/progress.ts";
 
 describe("a new organization's web address", () => {
   it("is made from its name: accents dropped, lowercase, dashes between words, none at the ends", () => {
@@ -17,7 +17,7 @@ describe("a new organization's web address", () => {
       "bakkerij-de-graaf-muller-b-v",
       "acme",
       "acme-holdings-eu",
-      "x".repeat(50),
+      "x".repeat(35),
     ]);
   });
 

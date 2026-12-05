@@ -90,7 +90,7 @@
     "./client-secrets": "./src/client-secrets.ts",
     "./config": "./src/config.ts",
     "./connect": "./src/connect.ts",
-    "./connect-gateway": "./src/connect-gateway.ts",
+    "./gateway": "./src/gateway.ts",
     "./connect-names": "./src/connect-names.ts",
     "./connector-attachment-rules": "./src/connector-attachment-rules.ts",
     "./connector-attachments": "./src/connector-attachments.ts",
@@ -100,6 +100,12 @@
     "./definition-packages": "./src/definition-packages.ts",
     "./dependencies": "./src/dependencies.ts",
     "./deployer": "./src/deployer/deployer.ts",
+    "./deployer/access-token": "./src/deployer/access-token.ts",
+    "./deployer/client-domain": "./src/deployer/client-domain.ts",
+    "./deployer/core-address": "./src/deployer/core-address.ts",
+    "./deployer/failure-code": "./src/deployer/failure-code.ts",
+    "./deployer/live-reads": "./src/deployer/live-reads.ts",
+    "./deployer/secrets-store": "./src/deployer/secrets-store.ts",
     "./deployer/admin-call": "./src/deployer/admin-call.ts",
     "./deployer/change": "./src/deployer/change.ts",
     "./deployer/channel-ids": "./src/deployer/channel-ids.ts",
@@ -138,6 +144,7 @@
     "./held-starts": "./src/held-starts.ts",
     "./identity-providers": "./src/identity-providers.ts",
     "./ids": "./src/ids.ts",
+    "./inbound-mail": "./src/inbound-mail.ts",
     "./instruction-files": "./src/instruction-files.ts",
     "./json": "./src/json.ts",
     "./lazy": "./src/lazy.ts",
@@ -232,6 +239,7 @@
     "capnweb": "catalog:",
     "croner": "catalog:",
     "entities": "catalog:",
+    "jose": "catalog:",
     "zod": "catalog:"
   }
 }

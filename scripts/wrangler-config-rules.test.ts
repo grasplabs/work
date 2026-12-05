@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  adminBindingErrors,
+  deployerErrors,
   migrationOrderErrors,
   platformNameErrors,
   sharedRateLimitIds,
@@ -104,14 +106,17 @@ describe("wrangler config rules", () => {
     expect({
       top: wranglerConfigErrors(
         file,
-        configWith({ route: "admin.ongrasp.app/*" })
+        configWith({ route: "admin.joingrasp.app/*" })
       ),
       env: wranglerConfigErrors(
         file,
         configWith({
           env: {
             staging: {
-              route: { pattern: "x.ongrasp.app/*", zone_name: "ongrasp.app" },
+              route: {
+                pattern: "x.joingrasp.app/*",
+                zone_name: "joingrasp.app",
+              },
             },
           },
         })
@@ -119,7 +124,9 @@ describe("wrangler config rules", () => {
       plural: wranglerConfigErrors(
         file,
         configWith({
-          routes: [{ pattern: "x.ongrasp.app/*", zone_name: "ongrasp.app" }],
+          routes: [
+            { pattern: "x.joingrasp.app/*", zone_name: "joingrasp.app" },
+          ],
         })
       ),
     }).toStrictEqual({
@@ -188,10 +195,10 @@ describe("wrangler config rules", () => {
 
 /** The router's routes in each stage. */
 const productionRoutes = [
-  { pattern: "*.ongrasp.app/*", zone_name: "ongrasp.app" },
+  { pattern: "*.joingrasp.app/*", zone_name: "joingrasp.app" },
 ];
 const stagingRoutes = [
-  { pattern: "*.staging.ongrasp.app/*", zone_name: "ongrasp.app" },
+  { pattern: "*.staging.joingrasp.app/*", zone_name: "joingrasp.app" },
 ];
 
 /** Observability that traces `rate` of requests, as each stage sets its own. */
@@ -206,6 +213,7 @@ const tracing = (rate: number) => ({
 const router = (overrides: { production?: object; staging?: object } = {}) =>
   JSON.stringify({
     name: "grasp-router",
+    workers_dev: false,
     vars: { STAGE: "production" },
     observability: tracing(0.1),
     routes: productionRoutes,
@@ -237,16 +245,17 @@ const secret = (name: string) => [
 
 const gatewayFile = "apps/gateway/wrangler.jsonc";
 
-/** A connect gateway config in both stages, with `routing` (`routes` or `route`) in production. */
+/** A gateway config in both stages, with `routing` (`routes` or `route`) in production. */
 const gateway = (routing?: object) =>
   JSON.stringify({
-    name: "grasp-connect-gateway",
+    name: "grasp-gateway",
+    workers_dev: false,
     vars: { STAGE: "production" },
     observability: tracing(0.1),
     ...routing,
     env: {
       staging: {
-        name: "grasp-connect-gateway-staging",
+        name: "grasp-gateway-staging",
         vars: { STAGE: "staging" },
         observability: tracing(1),
       },
@@ -284,6 +293,7 @@ describe("platform names", () => {
         routerFile,
         JSON.stringify({
           name: "grasp-router",
+          workers_dev: false,
           vars: { STAGE: "production" },
           observability: tracing(0.1),
           routes: productionRoutes,
@@ -340,14 +350,14 @@ describe("platform names", () => {
       ),
     }).toStrictEqual({
       unrouted: [
-        `${routerFile} (env staging): routes is none, not *.staging.ongrasp.app/* zone ongrasp.app.`,
+        `${routerFile} (env staging): routes is none, not *.staging.joingrasp.app/* zone joingrasp.app.`,
       ],
       productionsHosts: [
-        `${routerFile} (env staging): routes is *.ongrasp.app/* zone ongrasp.app, not *.staging.ongrasp.app/* zone ongrasp.app.`,
+        `${routerFile} (env staging): routes is *.joingrasp.app/* zone joingrasp.app, not *.staging.joingrasp.app/* zone joingrasp.app.`,
       ],
       gatewayUnrouted: [],
       gatewayRouted: [
-        `${gatewayFile}: routes is *.ongrasp.app/* zone ongrasp.app, not none.`,
+        `${gatewayFile}: routes is *.joingrasp.app/* zone joingrasp.app, not none.`,
       ],
     });
   });
@@ -359,7 +369,7 @@ describe("platform names", () => {
         send_email: [{ name: "MAIL", allowed_sender_addresses: production }],
         env: {
           staging: {
-            name: "grasp-connect-gateway-staging",
+            name: "grasp-gateway-staging",
             vars: { STAGE: "staging" },
             observability: tracing(1),
             send_email: [{ name: "MAIL", allowed_sender_addresses: staging }],
@@ -390,7 +400,7 @@ describe("platform names", () => {
         r2_buckets: [{ binding: "PACKAGES", ...production }],
         env: {
           staging: {
-            name: "grasp-connect-gateway-staging",
+            name: "grasp-gateway-staging",
             vars: { STAGE: "staging" },
             observability: tracing(1),
             r2_buckets: [{ binding: "PACKAGES", ...staging }],
@@ -421,6 +431,46 @@ describe("platform names", () => {
     });
   });
 
+  it("refuse a gateway whose package builder runs in a container application named otherwise than the names module names it", () => {
+    const naming = (production: string, staging: string) =>
+      JSON.stringify({
+        ...JSON.parse(gateway()),
+        containers: [{ name: production, class_name: "BuilderInstance" }],
+        env: {
+          staging: {
+            name: "grasp-gateway-staging",
+            vars: { STAGE: "staging" },
+            observability: tracing(1),
+            containers: [{ name: staging, class_name: "BuilderInstance" }],
+          },
+        },
+      });
+    expect({
+      own: platformNameErrors(
+        gatewayFile,
+        naming("grasp-package-builder", "grasp-package-builder-staging")
+      ),
+      swapped: platformNameErrors(
+        gatewayFile,
+        naming("grasp-package-builder-staging", "grasp-package-builder")
+      ),
+      afterTheWorker: platformNameErrors(
+        gatewayFile,
+        naming("grasp-gateway-builder", "grasp-gateway-builder-staging")
+      ),
+    }).toStrictEqual({
+      own: [],
+      swapped: [
+        `${gatewayFile}: the container application of BuilderInstance is grasp-package-builder-staging, not grasp-package-builder.`,
+        `${gatewayFile} (env staging): the container application of BuilderInstance is grasp-package-builder, not grasp-package-builder-staging.`,
+      ],
+      afterTheWorker: [
+        `${gatewayFile}: the container application of BuilderInstance is grasp-gateway-builder, not grasp-package-builder.`,
+        `${gatewayFile} (env staging): the container application of BuilderInstance is grasp-gateway-builder-staging, not grasp-package-builder-staging.`,
+      ],
+    });
+  });
+
   it("refuse a staging gateway that leaves out the Durable Object bindings and containers the top level declares", () => {
     const declaring = (staging: object) =>
       JSON.stringify({
@@ -428,10 +478,12 @@ describe("platform names", () => {
         durable_objects: {
           bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
         },
-        containers: [{ class_name: "BuilderInstance" }],
+        containers: [
+          { name: "grasp-package-builder", class_name: "BuilderInstance" },
+        ],
         env: {
           staging: {
-            name: "grasp-connect-gateway-staging",
+            name: "grasp-gateway-staging",
             vars: { STAGE: "staging" },
             observability: tracing(1),
             ...staging,
@@ -445,7 +497,12 @@ describe("platform names", () => {
           durable_objects: {
             bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
           },
-          containers: [{ class_name: "BuilderInstance" }],
+          containers: [
+            {
+              name: "grasp-package-builder-staging",
+              class_name: "BuilderInstance",
+            },
+          ],
         })
       ),
       inherited: platformNameErrors(gatewayFile, declaring({})),
@@ -539,5 +596,240 @@ describe("migration order", () => {
         `${file} (env staging): list main's migrations (v1) first, unchanged, then this branch's.`,
       ],
     });
+  });
+
+  it("let the admin's config drop every migration, as its script is replaced fresh with no object, and hold any other config, or the admin's keeping some, to main's", () => {
+    const adminConfigFile = "apps/admin/wrangler.jsonc";
+    expect({
+      adminWithNone: migrationOrderErrors(
+        adminConfigFile,
+        config([mail]),
+        config([])
+      ),
+      adminKeepingSome: migrationOrderErrors(
+        adminConfigFile,
+        config([mail, builder]),
+        config([builder])
+      ),
+      otherWithNone: migrationOrderErrors(
+        "apps/gateway/wrangler.jsonc",
+        config([mail]),
+        config([])
+      ),
+    }).toStrictEqual({
+      adminWithNone: [],
+      adminKeepingSome: [
+        `${adminConfigFile}: list main's migrations (v1, v2) first, unchanged, then this branch's.`,
+        `${adminConfigFile} (env staging): list main's migrations (v1, v2) first, unchanged, then this branch's.`,
+      ],
+      otherWithNone: [
+        "apps/gateway/wrangler.jsonc: list main's migrations (v1) first, unchanged, then this branch's.",
+        "apps/gateway/wrangler.jsonc (env staging): list main's migrations (v1) first, unchanged, then this branch's.",
+      ],
+    });
+  });
+});
+
+const adminFile = "apps/admin/wrangler.jsonc";
+const deployerFile = "apps/deployer/wrangler.jsonc";
+
+/** Access vars naming application `aud` of the tests' team. */
+const access = (aud: string) => ({
+  CF_ACCESS_AUD: aud,
+  CF_ACCESS_ISS: "https://grasp-test.cloudflareaccess.com",
+});
+
+/** The admin's Access applications, in each stage. */
+const adminAud = { production: "admin-aud", staging: "admin-staging-aud" };
+
+/** A config binding `services` and naming Access application `aud` in each stage. */
+const binding = (
+  name: string,
+  services: { production: string[]; staging: string[] },
+  aud: { production: string; staging: string }
+) =>
+  JSON.stringify({
+    name,
+    workers_dev: false,
+    vars: { STAGE: "production", ...access(aud.production) },
+    services: services.production.map((service) => ({
+      binding: "BOUND",
+      service,
+      entrypoint: "Deployer",
+    })),
+    env: {
+      staging: {
+        name: `${name}-staging`,
+        vars: { STAGE: "staging", ...access(aud.staging) },
+        services: services.staging.map((service) => ({
+          binding: "BOUND",
+          service,
+          entrypoint: "Deployer",
+        })),
+      },
+    },
+  });
+
+/** The admin, binding the deployer in each stage. */
+const adminBinding = (aud: { production: string; staging: string }) =>
+  binding(
+    "grasp-admin",
+    {
+      production: ["grasp-deployer"],
+      staging: ["grasp-deployer-staging"],
+    },
+    aud
+  );
+
+/** The deployer, binding nothing it is called by. */
+const deployerBinding = (aud: { production: string; staging: string }) =>
+  binding("grasp-deployer", { production: [], staging: [] }, aud);
+
+describe("the deployer's callers", () => {
+  it("accept the admin alone binding the deployer, which verifies the admin's Access application in each stage", () => {
+    expect(
+      deployerErrors([
+        { file: adminFile, text: adminBinding(adminAud) },
+        { file: deployerFile, text: deployerBinding(adminAud) },
+      ])
+    ).toStrictEqual([]);
+  });
+
+  it("refuse any other Worker binding the deployer, in either stage", () => {
+    const routerBinding = binding(
+      "grasp-router",
+      { production: [], staging: ["grasp-deployer-staging"] },
+      adminAud
+    );
+    expect(
+      deployerErrors([
+        { file: adminFile, text: adminBinding(adminAud) },
+        { file: deployerFile, text: deployerBinding(adminAud) },
+        { file: routerFile, text: routerBinding },
+      ])
+    ).toStrictEqual([
+      `${routerFile}: binds the deployer, which only the admin calls (${adminFile}).`,
+    ]);
+  });
+
+  it("refuse a stage whose admin names no Access application, or whose deployer names another one than the admin's", () => {
+    expect(
+      deployerErrors([
+        {
+          file: adminFile,
+          text: adminBinding({ production: "", staging: "admin-staging-aud" }),
+        },
+        {
+          file: deployerFile,
+          text: deployerBinding({
+            production: "",
+            staging: "another-application",
+          }),
+        },
+      ])
+    ).toStrictEqual([
+      `${adminFile} (production): set vars.CF_ACCESS_AUD, the production admin's Access application's.`,
+      `${deployerFile} (staging): vars.CF_ACCESS_AUD is another-application, not the admin's admin-staging-aud.`,
+    ]);
+  });
+
+  it("refuse a platform Worker binding another stage's Workers, or one with a workers.dev address", () => {
+    const crossed = JSON.stringify({
+      ...JSON.parse(router()),
+      workers_dev: true,
+      services: [{ binding: "BOUND", service: "grasp-deployer-staging" }],
+    });
+    expect(platformNameErrors(routerFile, crossed)).toStrictEqual([
+      `${routerFile}: set workers_dev to false: a platform Worker has no workers.dev address.`,
+      `${routerFile}: BOUND binds grasp-deployer-staging, not one of grasp-admin, grasp-deployer, grasp-router, grasp-gateway.`,
+    ]);
+  });
+});
+
+/** An admin config binding `bound` in production, and only its own in staging. */
+const adminWith = (bound: Record<string, unknown>) =>
+  JSON.stringify({
+    name: "grasp-admin",
+    d1_databases: [{ binding: "ADMIN_DB" }],
+    ratelimits: [{ name: "ADMIN_MCP_RATE_LIMIT" }],
+    services: [
+      {
+        binding: "DEPLOYER",
+        service: "grasp-deployer",
+        entrypoint: "Deployer",
+      },
+      { binding: "ROUTER", service: "grasp-router" },
+    ],
+    secrets_store_secrets: [{ binding: "ADMIN_KEY" }],
+    ...bound,
+    env: {
+      staging: {
+        name: "grasp-admin-staging",
+        d1_databases: [{ binding: "ADMIN_DB" }],
+      },
+    },
+  });
+
+describe("the admin's bindings", () => {
+  it("accept the admin binding its own database, rate limit, the deployer, the router and its pages' secrets", () => {
+    expect(adminBindingErrors(adminFile, adminWith({}))).toStrictEqual([]);
+  });
+
+  it("refuse the admin binding anything of the deploy pipeline's: the clients' namespace, the hostname map, the releases, objects, crons, a queue or a deploy secret", () => {
+    expect(
+      adminBindingErrors(
+        adminFile,
+        adminWith({
+          dispatch_namespaces: [{ binding: "DISPATCHER" }],
+          kv_namespaces: [{ binding: "ROUTER_HOSTS" }],
+          r2_buckets: [{ binding: "RELEASES" }],
+          durable_objects: { bindings: [{ name: "ADMIN_RUNS" }] },
+          triggers: { crons: ["* * * * *"] },
+          queues: { consumers: [{ queue: "grasp-release-manifests" }] },
+          secrets_store_secrets: [
+            { binding: "ADMIN_KEY" },
+            { binding: "DEPLOYER_API_TOKEN" },
+          ],
+        })
+      )
+    ).toStrictEqual([
+      `${adminFile} (production): binds r2_buckets, which only the deployer may: the admin binds d1_databases, ratelimits, services, secrets_store_secrets alone.`,
+      `${adminFile} (production): binds kv_namespaces, which only the deployer may: the admin binds d1_databases, ratelimits, services, secrets_store_secrets alone.`,
+      `${adminFile} (production): binds durable_objects, which only the deployer may: the admin binds d1_databases, ratelimits, services, secrets_store_secrets alone.`,
+      `${adminFile} (production): binds dispatch_namespaces, which only the deployer may: the admin binds d1_databases, ratelimits, services, secrets_store_secrets alone.`,
+      `${adminFile} (production): binds DEPLOYER_API_TOKEN in secrets_store_secrets; the admin may bind ADMIN_KEY, OPENAI_API_KEY, STRIPE_RESTRICTED_KEY, ATTIO_READ_KEY there alone.`,
+      `${adminFile} (production): binds queues, which only the deployer may: the admin binds d1_databases, ratelimits, services, secrets_store_secrets alone.`,
+      `${adminFile} (production): binds triggers, which only the deployer may: the admin binds d1_databases, ratelimits, services, secrets_store_secrets alone.`,
+    ]);
+  });
+
+  it("refuse the admin binding the deployer or the router at another Worker or entrypoint than its own", () => {
+    expect(
+      adminBindingErrors(
+        adminFile,
+        adminWith({
+          services: [
+            { binding: "DEPLOYER", service: "grasp-deployer" },
+            {
+              binding: "ROUTER",
+              service: "grasp-gateway",
+              entrypoint: "MailControl",
+            },
+          ],
+        })
+      )
+    ).toStrictEqual([
+      `${adminFile} (production): DEPLOYER binds grasp-deployer at Deployer alone.`,
+      `${adminFile} (production): ROUTER binds grasp-router's default entrypoint alone.`,
+    ]);
+  });
+
+  it("hold no other Worker to the admin's list", () => {
+    expect(
+      adminBindingErrors(
+        deployerFile,
+        adminWith({ dispatch_namespaces: [{ binding: "DISPATCHER" }] })
+      )
+    ).toStrictEqual([]);
   });
 });

@@ -102,7 +102,7 @@ import type { SessionCheck } from "./session-check.ts";
 //
 // The organization always keeps an admin of its own: the database refuses
 // any demotion, ban or removal of its last admin who may act, whoever
-// writes it and however it races (migration 0320, answered as
+// writes it and however it races (migration 0322, answered as
 // `member.last_admin`: `keepingAnAdmin`), and Grasp's staff, who are never
 // members, never count as one. Every change of a membership or a role is
 // one conditional statement here, or one batch, that also requires the
@@ -117,7 +117,7 @@ const refusal = (by: Identity, error: CodedError): CodedError => {
 
 /**
  * `write`, a change of a membership or a role by `by`, with the database's
- * refusal to leave the company without an admin (migration 0320) answered
+ * refusal to leave the company without an admin (migration 0322) answered
  * as `member.last_admin`.
  */
 const keepingAnAdmin = async <T>(
@@ -349,7 +349,7 @@ const heldAsAdmin = (userId: string): SQL => sql`EXISTS (
  * and the admin making it still is one, checked in the same statements,
  * so a batch that landed already records and revokes nothing again; the
  * database refuses it should it take the company's last admin (migration
- * 0320). Then their team memberships, pins, membership, sign-in code,
+ * 0322). Then their team memberships, pins, membership, sign-in code,
  * chat accounts, notifications and asks still waiting go, each only while
  * they are removed: what a removal made before a failure left goes when
  * it is tried again. Returns the revocations it kept.
@@ -644,7 +644,7 @@ const directoryPlacement = async (
  * conditional update: it changes the role only while it still is the one
  * read here, so the event records the role it replaced, and while the admin
  * still is one. The database refuses it should it demote the company's
- * last admin (migration 0320), however it races. When another admin
+ * last admin (migration 0322), however it races. When another admin
  * changed the role in between, it changes nothing and says so: the admin
  * sees the new role and can try again.
  */

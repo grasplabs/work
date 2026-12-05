@@ -30,6 +30,8 @@ import { McpError } from "./mcp.ts";
 // types are (events.ts), each poll run in a fresh isolate of the
 // connector, as a call of the event's read action is. The type of one is
 // `<connector>/<event>`: a connector's name has no `/`, nor has an event's.
+// Only the release's connectors declare events, so their manifests are
+// read from the release itself, not through `connectorFor`.
 //
 // The ways it can go wrong, which the tests start from:
 //
@@ -107,6 +109,8 @@ export const declaredTypeSeparator = "/";
 /**
  * The declared event `type` names, if this release's connector declares
  * it. A lookup by name is `Object.hasOwn`, so `constructor` names nothing.
+ * A sync (`sync: true`) is no event a trigger listens for: its poll reads
+ * records, which connect doesn't read yet (GRA-2451).
  */
 export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
   const parts = type.split(declaredTypeSeparator);
@@ -117,7 +121,11 @@ export const declaredEventOf = (type: string): DeclaredEvent | undefined => {
   const connector = nativeConnector(connectorName);
   const events = connector?.manifest.events ?? {};
   const declared = Object.hasOwn(events, name) ? events[name] : undefined;
-  if (connector === undefined || declared === undefined) {
+  if (
+    connector === undefined ||
+    declared === undefined ||
+    declared.sync === true
+  ) {
     return undefined;
   }
   const { actions } = connector.manifest;
@@ -142,10 +150,14 @@ export const reportsDeclared = (
   connection.server === connector.manifest.name &&
   connection.provider === connector.manifest.provider;
 
-/** The types of the events the release's connector `name` declares, if it has one. */
+/**
+ * The types of the events the release's connector `name` declares, if it
+ * has one: none of its syncs (`declaredEventOf`).
+ */
 export const declaredTypesOf = (name: string): string[] =>
-  Object.keys(nativeConnector(name)?.manifest.events ?? {}).map(
-    (event) => `${name}${declaredTypeSeparator}${event}`
+  Object.entries(nativeConnector(name)?.manifest.events ?? {}).flatMap(
+    ([event, { sync }]) =>
+      sync === true ? [] : [`${name}${declaredTypeSeparator}${event}`]
   );
 
 /**
@@ -209,7 +221,10 @@ const pollFailure = (error: unknown): unknown => {
       status: 403,
     });
   }
-  return new SourceError(`The poll failed (${code})`);
+  // A service not switched on for Grasp: the connector's `service_off`.
+  return new SourceError(`The poll failed (${code})`, {
+    serviceOff: isRecord(data) && data.code === "service_off",
+  });
 };
 
 /** An answer refused whole: the poll failed, and its cursor isn't kept. */
@@ -284,7 +299,7 @@ export const pollDeclared = async (
     env,
     connection,
     event.connector,
-    event.action,
+    event,
     resource,
     maxAnswerBytes,
     pollTimeoutMs

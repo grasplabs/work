@@ -10,9 +10,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { readSourceVersionAs, recallAs, workBrain } from "../src/brain-next.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { recallAs } from "../src/brain-next.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {
   answerCaptureIdOf,
@@ -24,9 +22,11 @@ import { approveWorkflowBinding } from "../src/workflow-bindings.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { setWorkflowParams } from "../src/workflow-params.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import { markOutsideData } from "../src/workflows/run-evidence.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
+import { handedOver, keptOf } from "./run-hand-overs.ts";
 import { unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import {
@@ -122,7 +122,19 @@ const searching = async (
   by: Identity,
   admin: Identity,
   connectionId: string,
-  { token, timeout }: { token?: string; timeout?: `${number} seconds` } = {}
+  {
+    token,
+    timeout,
+    only,
+    status = "search.messages[0]",
+  }: {
+    token?: string;
+    timeout?: `${number} seconds`;
+    /** When its run searches, as an expression; always if not given. */
+    only?: string;
+    /** What its run's `status` ends as, as an expression. */
+    status?: string;
+  } = {}
 ) => {
   const key = `mail-search-${unique()}`;
   await publishCatalogContract(env, admin, {
@@ -151,9 +163,10 @@ const searching = async (
           query: { $expr: token === undefined ? "args.who" : "params.token" },
         },
         ...(timeout === undefined ? {} : { timeout }),
+        ...(only === undefined ? {} : { if: { $expr: only } }),
       },
     ],
-    status: "search.messages[0]",
+    status,
   });
   if (token !== undefined) {
     await setWorkflowParams(env, by, workflow.id, {
@@ -262,22 +275,6 @@ const captures = async (
     { timeout: 10_000, interval: 50 }
   );
   return await capturesOf(connectionId);
-};
-
-/** Hands over what changed, as core's clock does: drain, relay, a tick. */
-const handedOver = async (): Promise<void> => {
-  await drainAuditOutboxes(env);
-  await relayHandOvers(env);
-  await workBrain(env, new Date(Date.now() + 60_000), producersOf(env));
-};
-
-/** What the Brain keeps in `personId`'s own store of run `runId`: its text. */
-const keptOf = async (personId: string, runId: string) => {
-  const kept = await readSourceVersionAs(env, personId, {
-    source: { producer: "run", id: runId },
-    version: 1,
-  });
-  return kept?.text;
 };
 
 /** An event as the tests compare it. */
@@ -434,7 +431,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     });
   });
 
-  it("keeps nothing of a run a trigger started, which acts as the workflow itself", async () => {
+  it("keeps nothing of a run a trigger started, which acts as the workflow itself, and hands the Brain only how it ended", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
@@ -460,6 +457,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     );
     await ended(ada, workflow.id, personRun);
     const events = await captures(mail.id, 1);
+    await handedOver();
     const keyOf = async (query: string) =>
       `capture:${await answerCaptureIdOf(mail.id, ada.userId, "mail.search", {
         query,
@@ -468,15 +466,19 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       triggerEnd: triggerEnd.status,
       runs: events.map(({ detail }) => detail.run),
       ada: await recalled(ada.userId, quote),
+      handedOver: await keptOf(ada.userId, triggerRun),
     }).toStrictEqual({
       triggerEnd: "completed",
       runs: [personRun],
       // Kept under the person's run's call alone, never the trigger's.
       ada: [await keyOf(byPerson)],
+      // What it returned copies Ada's mail, which nothing keyed to her
+      // connection holds: the Brain keeps only how it ended.
+      handedOver: "Workflow run completed.",
     });
   });
 
-  it("keeps nothing of a call that passes a sensitive parameter, its value in no event, and records nothing of one a trigger's run made through a person's own connection", async () => {
+  it("keeps nothing of a call that passes a sensitive parameter, its value in no event, and records nothing of one a trigger's run made through a person's own connection, the Brain handed only how each ended", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
@@ -505,11 +507,16 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     );
     const end = endOf(await ended(ada, workflow.id, runId));
     const events = await captures(mail.id, 1);
+    await handedOver();
     expect({
       end,
       events: events.map(shown),
       ada: await recalled(ada.userId, marker),
       inEvents: JSON.stringify(await allEvents()).includes(token),
+      handedOver: [
+        await keptOf(ada.userId, triggerRun),
+        await keptOf(ada.userId, runId),
+      ],
     }).toStrictEqual({
       end: { status: "completed", output: { status: `Ada's quote ${marker}` } },
       events: [
@@ -528,6 +535,8 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       ],
       ada: [],
       inEvents: false,
+      // Neither read was kept, yet each result copies Ada's mail.
+      handedOver: ["Workflow run completed.", "Workflow run completed."],
     });
   });
 
@@ -593,7 +602,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     });
   });
 
-  it("keeps nothing of a read through a shared connection in anyone's own store", async () => {
+  it("keeps nothing of a read through a shared connection in anyone's own store, and hands the Brain only how its run ended", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
@@ -602,10 +611,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     // A colleague's own connection is no run's of Ada's at all: connect
     // refuses the call (`connect.not_owner`). A shared one is the shared
     // Brain's (GRA-1831), never a person's own.
-    const secret = `hunter${markerOf()}`;
-    const shared = await ownMail(undefined, [
-      `The team's quote ${marker} password=${secret}`,
-    ]);
+    const shared = await ownMail(undefined, [`The team's quote ${marker}`]);
     const { workflow, serving } = await searching(ada, admin, shared.id);
     const runId = await startedAs(
       serving,
@@ -616,26 +622,68 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     const end = endOf(await ended(ada, workflow.id, runId));
     const events = await captures(shared.id, 1);
     await handedOver();
-    const handed = (await keptOf(ada.userId, runId)) ?? "";
     expect({
       end: end.status,
       events: events.map(({ action, detail }) => ({
         action,
         reason: detail.reason,
       })),
-      ada: await recalled(ada.userId, marker).then((ids) =>
-        ids.filter((id) => !id.startsWith("run:"))
-      ),
-      // Nothing kept, so what it returned is handed over, redacted.
+      ada: await recalled(ada.userId, marker),
+      handedOver: await keptOf(ada.userId, runId),
+    }).toStrictEqual({
+      end: "completed",
+      // No Brain audience chosen for it (GRA-1831): kept for nobody.
+      events: [{ action: "brain.capture.skipped", reason: "no_audience" }],
+      ada: [],
+      // Kept nowhere, yet what it returned copies the team's mail: the
+      // Brain keeps only how it ended, never a copy that would reach
+      // Ada's chats unmarked.
+      handedOver: "Workflow run completed.",
+    });
+  });
+
+  it("hands the Brain what a run that called no connection returned, credentials redacted, though its workflow holds a grant on one", async () => {
+    const [admin, ada] = await Promise.all([
+      person("admin"),
+      person("builder"),
+    ]);
+    const marker = markerOf();
+    const secret = `hunter${markerOf()}`;
+    const shared = await ownMail(undefined, [`The team's quote ${marker}`]);
+    // Its runs search only when asked to: this one isn't, and ends with
+    // its input, a credential in it.
+    const { workflow, serving } = await searching(ada, admin, shared.id, {
+      only: 'args.who === "search"',
+      status: "args.who",
+    });
+    const runId = await startedAs(
+      serving,
+      { type: "person", person: ada },
+      workflow.id,
+      `${marker} password=${secret}`
+    );
+    const end = endOf(await ended(ada, workflow.id, runId));
+    // A call it began as it ended marks it only now: an ended run takes
+    // nothing more in, so the mark leaves it as it is, and says nothing.
+    const lateMark = await markOutsideData(env, runId).then(
+      () => "left as it ended",
+      String
+    );
+    await handedOver();
+    const handed = (await keptOf(ada.userId, runId)) ?? "";
+
+    expect({
+      end: end.status,
+      lateMark,
       handedOver: {
         result: handed.includes(marker),
         secret: handed.includes(secret),
       },
     }).toStrictEqual({
       end: "completed",
-      // No Brain audience chosen for it (GRA-1831): kept for nobody.
-      events: [{ action: "brain.capture.skipped", reason: "no_audience" }],
-      ada: [],
+      lateMark: "left as it ended",
+      // Nothing from outside reached this run: what it returned is handed
+      // over, redacted, whatever its workflow may read in other runs.
       handedOver: { result: true, secret: false },
     });
   });

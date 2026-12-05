@@ -12,24 +12,34 @@
  *   `route`, which the admin's deploy wouldn't read;
  * - binds, in every env, each rate limit the top level binds, with the
  *   same limit: an env inherits none, so one left out is no limit there;
- * - for a platform Worker (the admin, the router, the connect gateway), names every Cloudflare
- *   resource, and declares the routes it answers on, as the shared names
- *   module (@grasp-os/shared/names) does, and traces the share of requests
- *   its stage gets (`traceSampleRate`, @grasp-os/shared/trace-sampling), at
- *   the top level for production and in `env.staging` for staging;
+ * - for a platform Worker (the admin, the deployer, the router, the
+ *   gateway), names every Cloudflare resource and every Worker it
+ *   binds, and declares the routes it answers on, as the shared names
+ *   module (@grasp-os/shared/names) does, has no workers.dev address, and
+ *   traces the share of requests its stage gets (`traceSampleRate` of
+ *   the shared trace-sampling module), at the top level for production
+ *   and in `env.staging` for staging;
+ * - across the platform's configs, binds the deployer from the admin's
+ *   alone, and gives the deployer the admin's Access application, set, in
+ *   each stage (`deployerErrors`);
+ * - for the admin, binds only what its pages need, never the deploy
+ *   pipeline's (`adminBindingErrors`);
  * - keeps, in every stage, main's Durable Object migrations first and
  *   unchanged, so merging branches in another order can't drop one.
  * `check-wrangler-configs.ts` runs it on every wrangler config in the repo.
  */
 import {
-  adminDatabaseName,
   clientsNamespace,
+  platformDatabaseName,
   platformWorkerName,
+  platformWorkers,
+  stages,
   releaseManifestsQueueName,
   releasesBucketName,
   storeSecretName,
   adminHost,
   clientDomain,
+  packageBuilderContainerName,
   packagesBucketName,
   platformMailSender,
   platformRoutes,
@@ -65,7 +75,7 @@ const previewUrlErrors = (where: string, previewUrls: unknown): string[] =>
 
 /**
  * Wrangler's singular `route`, refused: one form only, `routes`, which
- * every deploy reads, the admin's cf one included (apps/admin/cf-worker.ts).
+ * every deploy reads, the admin's and the deployer's cf ones included (scripts/cf-worker.ts).
  */
 const routeErrors = (where: string, config: unknown): string[] =>
   field(config, "route") === undefined
@@ -138,11 +148,21 @@ export const wranglerConfigErrors = (file: string, text: string): string[] => {
   return errors;
 };
 
+/** The admin's config, the deployer's one caller. */
+const adminConfig = "apps/admin/wrangler.jsonc";
+
+/** The deployer's config. */
+const deployerConfig = "apps/deployer/wrangler.jsonc";
+
+/** The deployer's one entrypoint, its interface (apps/deployer/src/deployer.ts). */
+const deployerEntrypoint = "Deployer";
+
 /** The platform Workers' configs, by file. */
 const platformConfigs: Readonly<Record<string, PlatformWorker>> = {
-  "apps/admin/wrangler.jsonc": "admin",
+  [adminConfig]: "admin",
+  [deployerConfig]: "deployer",
   "apps/router/wrangler.jsonc": "router",
-  "apps/gateway/wrangler.jsonc": "connect-gateway",
+  "apps/gateway/wrangler.jsonc": "gateway",
 };
 
 /**
@@ -179,7 +199,11 @@ const stageNameErrors = (
     }
   };
   expect("name", field(config, "name"), platformWorkerName(worker, stage));
-  expect("vars.STAGE", field(field(config, "vars"), "STAGE"), stage);
+  // The stage it serves, for each Worker that reads it: every one but
+  // the admin, whose pages show the deployer's.
+  if (worker !== "admin") {
+    expect("vars.STAGE", field(field(config, "vars"), "STAGE"), stage);
+  }
   // Where it answers: without routes a deploy uploads it and serves it
   // nowhere; with another stage's, it takes that stage's traffic.
   expect(
@@ -193,6 +217,18 @@ const stageNameErrors = (
       field(binding, "namespace"),
       clientsNamespace(stage)
     );
+  }
+  // Every Worker it binds is one of its own stage's platform Workers.
+  const ownStage = platformWorkers.map((each) =>
+    platformWorkerName(each, stage)
+  );
+  for (const service of list(field(config, "services"))) {
+    const name = field(service, "service");
+    if (typeof name !== "string" || !ownStage.includes(name)) {
+      errors.push(
+        `${where}: ${String(field(service, "binding"))} binds ${String(name)}, not one of ${ownStage.join(", ")}.`
+      );
+    }
   }
   // Every secret by its stage's name in the one Secrets Store, so a
   // staging deploy never writes or reads what production does.
@@ -217,7 +253,7 @@ const stageNameErrors = (
   }
   // The package builder's tarballs in the stage's own bucket, in the EU.
   for (const bucket of list(field(config, "r2_buckets"))) {
-    if (worker === "connect-gateway") {
+    if (worker === "gateway") {
       expect(
         `the bucket of ${String(field(bucket, "binding"))}`,
         field(bucket, "bucket_name"),
@@ -230,6 +266,17 @@ const stageNameErrors = (
       );
     }
   }
+  // The package builder's containers in the stage's own application,
+  // named after the builder rather than the Worker.
+  for (const container of list(field(config, "containers"))) {
+    if (worker === "gateway") {
+      expect(
+        `the container application of ${String(field(container, "class_name"))}`,
+        field(container, "name"),
+        packageBuilderContainerName(stage)
+      );
+    }
+  }
   // The gateway's mail from the stage's one sender alone.
   for (const mail of list(field(config, "send_email"))) {
     expect(
@@ -238,7 +285,7 @@ const stageNameErrors = (
       JSON.stringify([platformMailSender(stage).address])
     );
   }
-  if (worker === "admin") {
+  if (worker === "admin" || worker === "deployer") {
     const vars = field(config, "vars");
     expect(
       "vars.CLIENT_DOMAIN",
@@ -250,9 +297,11 @@ const stageNameErrors = (
       expect(
         "the D1 database",
         field(database, "database_name"),
-        adminDatabaseName(stage)
+        platformDatabaseName(worker, stage)
       );
     }
+  }
+  if (worker === "deployer") {
     for (const bucket of list(field(config, "r2_buckets"))) {
       expect(
         "the releases bucket",
@@ -325,6 +374,11 @@ export const platformNameErrors = (file: string, text: string): string[] => {
   const config = parseJsonc(text);
   const staging = field(field(config, "env"), "staging");
   return [
+    ...(field(config, "workers_dev") === false
+      ? []
+      : [
+          `${file}: set workers_dev to false: a platform Worker has no workers.dev address.`,
+        ]),
     ...stageNameErrors(file, worker, "production", config),
     ...(staging === undefined
       ? [`${file}: add env.staging, the staging platform's names.`]
@@ -364,6 +418,11 @@ const migrationsByStage = (config: unknown): Map<string, unknown[]> => {
  * main's (`mainText`), unchanged and in order: Cloudflare applies each tag
  * once, so a branch merged after another that added one must list that one
  * first, or the merge silently drops it.
+ *
+ * One exception: the admin's config declaring no migration at all. Its
+ * Durable Objects moved to the deployer, and its script is deleted and
+ * created fresh, so it applies no tag of main's. Every other config, and
+ * the admin's once it declares any, is held to main's list.
  */
 export const migrationOrderErrors = (
   file: string,
@@ -371,6 +430,12 @@ export const migrationOrderErrors = (
   branchText: string
 ): string[] => {
   const branch = migrationsByStage(parseJsonc(branchText));
+  if (
+    file === adminConfig &&
+    [...branch.values()].every((migrations) => migrations.length === 0)
+  ) {
+    return [];
+  }
   return [...migrationsByStage(parseJsonc(mainText))].flatMap(
     ([where, onMain]) => {
       const own = branch.get(where) ?? [];
@@ -395,4 +460,185 @@ export const sharedRateLimitIds = (
 ): string[] => {
   const ids = configs.flatMap(({ text }) => rateLimitIds(parseJsonc(text)));
   return [...new Set(ids.filter((id, at) => ids.indexOf(id) !== at))];
+};
+
+/** `config`'s view in `stage`: its top level, or `env.staging`. */
+const inStage = (config: unknown, stage: Stage): unknown =>
+  stage === "production" ? config : field(field(config, "env"), "staging");
+
+/** The Worker names `config` binds, in every stage. */
+const boundWorkers = (config: unknown): string[] =>
+  stages.flatMap((stage) =>
+    list(field(inStage(config, stage), "services")).flatMap((service) => {
+      const name = field(service, "service");
+      return typeof name === "string" ? [name] : [];
+    })
+  );
+
+/**
+ * What lets anything but the admin call the deployer, which installs code
+ * into every organization, or leaves it unable to verify the admin's
+ * forwarded tokens: a config other than the admin's binding it, or a
+ * stage whose deployer doesn't name the admin's Access application (its
+ * `CF_ACCESS_AUD` and `CF_ACCESS_ISS`), or either names none. The tag is
+ * written per stage in the admin's wrangler.jsonc, once the stage's Access
+ * application exists.
+ */
+export const deployerErrors = (
+  configs: readonly { file: string; text: string }[]
+): string[] => {
+  const deployers = new Set(
+    stages.map((stage) => platformWorkerName("deployer", stage))
+  );
+  const callers = configs
+    .filter(
+      ({ file, text }) =>
+        file !== adminConfig &&
+        boundWorkers(parseJsonc(text)).some((name) => deployers.has(name))
+    )
+    .map(
+      ({ file }) =>
+        `${file}: binds the deployer, which only the admin calls (${adminConfig}).`
+    );
+  const admin = configs.find(({ file }) => file === adminConfig);
+  const deployer = configs.find(({ file }) => file === deployerConfig);
+  if (admin === undefined || deployer === undefined) {
+    return callers;
+  }
+  const access = stages.flatMap((stage) =>
+    ["CF_ACCESS_AUD", "CF_ACCESS_ISS"].flatMap((name) => {
+      const own = field(
+        field(inStage(parseJsonc(admin.text), stage), "vars"),
+        name
+      );
+      const forwarded = field(
+        field(inStage(parseJsonc(deployer.text), stage), "vars"),
+        name
+      );
+      if (typeof own !== "string" || own === "") {
+        return [
+          `${adminConfig} (${stage}): set vars.${name}, the ${stage} admin's Access application's.`,
+        ];
+      }
+      return forwarded === own
+        ? []
+        : [
+            `${deployerConfig} (${stage}): vars.${name} is ${String(forwarded)}, not the admin's ${own}.`,
+          ];
+    })
+  );
+  return [...callers, ...access];
+};
+
+/**
+ * What the admin may bind, in every stage: its own database, its MCP's
+ * rate limit, the deployer (at its `Deployer` entrypoint) and the router
+ * (at its default one), and the secrets its own pages read. Never the deploy pipeline's: the clients' namespace, the hostname
+ * map, the releases bucket, objects, crons, queues or a deploy secret,
+ * which are the deployer's alone, so an admin compromised holds none.
+ */
+const adminBindings: Readonly<Record<string, readonly string[]>> = {
+  d1_databases: ["ADMIN_DB"],
+  ratelimits: ["ADMIN_MCP_RATE_LIMIT"],
+  services: ["DEPLOYER", "ROUTER"],
+  secrets_store_secrets: [
+    "ADMIN_KEY",
+    "OPENAI_API_KEY",
+    "STRIPE_RESTRICTED_KEY",
+    "ATTIO_READ_KEY",
+  ],
+};
+
+/** The Worker and entrypoint each of the admin's service bindings must reach, in `stage`. */
+const adminServices = (
+  stage: Stage
+): Readonly<Record<string, { service: string; entrypoint?: string }>> => ({
+  DEPLOYER: {
+    service: platformWorkerName("deployer", stage),
+    entrypoint: deployerEntrypoint,
+  },
+  ROUTER: { service: platformWorkerName("router", stage) },
+});
+
+/** The config keys that bind something, or run something on their own. */
+const bindingKeys = [
+  "d1_databases",
+  "r2_buckets",
+  "kv_namespaces",
+  "durable_objects",
+  "migrations",
+  "dispatch_namespaces",
+  "services",
+  "secrets_store_secrets",
+  "ratelimits",
+  "queues",
+  "workflows",
+  "triggers",
+  "send_email",
+  "analytics_engine_datasets",
+  "hyperdrive",
+  "vectorize",
+  "ai",
+  "browser",
+  "mtls_certificates",
+  "tail_consumers",
+  "unsafe",
+  "containers",
+  "worker_loaders",
+  "assets",
+  "pipelines",
+  "images",
+  "version_metadata",
+] as const;
+
+/** A binding's name, whichever key its kind names it by. */
+const bindingName = (binding: unknown): string => {
+  const name = field(binding, "binding") ?? field(binding, "name");
+  return typeof name === "string" ? name : "(unnamed)";
+};
+
+/** What the admin's config (`text`) binds beyond `adminBindings`, in either stage. */
+export const adminBindingErrors = (file: string, text: string): string[] => {
+  if (file !== adminConfig) {
+    return [];
+  }
+  const config = parseJsonc(text);
+  return stages.flatMap((stage) => {
+    const view = inStage(config, stage);
+    const where = `${file} (${stage})`;
+    return bindingKeys.flatMap((key) => {
+      const value = field(view, key);
+      if (value === undefined) {
+        return [];
+      }
+      const allowed = adminBindings[key];
+      if (allowed === undefined || !Array.isArray(value)) {
+        return [
+          `${where}: binds ${key}, which only the deployer may: the admin binds ${Object.keys(adminBindings).join(", ")} alone.`,
+        ];
+      }
+      const named = value
+        .map(bindingName)
+        .filter((name) => !allowed.includes(name))
+        .map(
+          (name) =>
+            `${where}: binds ${name} in ${key}; the admin may bind ${allowed.join(", ")} there alone.`
+        );
+      // Each service binding at its own Worker and entrypoint.
+      const targets =
+        key === "services"
+          ? value.flatMap((service) => {
+              const expected = adminServices(stage)[bindingName(service)];
+              return expected === undefined ||
+                (field(service, "service") === expected.service &&
+                  field(service, "entrypoint") === expected.entrypoint)
+                ? []
+                : [
+                    `${where}: ${bindingName(service)} binds ${expected.service}${expected.entrypoint === undefined ? "'s default entrypoint" : ` at ${expected.entrypoint}`} alone.`,
+                  ];
+            })
+          : [];
+      return [...named, ...targets];
+    });
+  });
 };

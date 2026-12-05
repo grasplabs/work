@@ -24,6 +24,7 @@ import {
 } from "@grasp-os/shared/connector-attachments";
 import type { AttachmentBytes } from "@grasp-os/shared/connector-attachments";
 import { toBase64 } from "@grasp-os/shared/encoding";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
@@ -70,7 +71,7 @@ import {
   uncertainFailure,
   withProvenance,
 } from "./policy.ts";
-import { markIfGrantLacks, pauseFor } from "./tokens.ts";
+import { markIfGrantLacks, pauseFor, requireUnpaused } from "./tokens.ts";
 import {
   asChosen,
   onlyReads,
@@ -166,7 +167,7 @@ const refusedForRights = async (
   if (!isAccessDenied(connection, result)) {
     return false;
   }
-  const { declared } = nativeAction(connection, tool.name);
+  const { declared } = await nativeAction(env, connection, tool.name);
   return await markIfGrantLacks(env, connection.id, {
     toolClass: toolClassOf(declared),
     readOnly: declared.readOnly,
@@ -337,11 +338,11 @@ const actionFor = async (
   // The chat's agent's call of a connector's or a suite's tool goes by the
   // choice stored for it now (tool-choices.ts): refused before anything
   // is sent when nobody chose one, or it is Never; a suite's once its
-  // release is found to declare it, a connector's after its admin's block.
+  // connector declares it, a connector's after its admin's block.
   const chosenNow = async () =>
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
-    const native = nativeAction(connection, action);
+    const native = await nativeAction(env, connection, action);
     // An admin's block on the suite is the last word, whoever calls.
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
@@ -698,6 +699,27 @@ interface Refusable {
   classesOn: CapabilityClaims["classesOn"];
 }
 
+/**
+ * What a call whose session didn't start answers (`error`, mcp.ts
+ * `unsent`): an error of connect's own thrown as it started, as it is;
+ * after a 429, which paused the connection (mcp-connectors.ts), that
+ * pause's wait (`connect.rate_limited`); otherwise
+ * `connect.server_unavailable`.
+ */
+const unsentAnswer = async (
+  env: Env,
+  connection: Connection,
+  error: McpError
+): Promise<Error> => {
+  if (isExpectedError(error.cause)) {
+    return error.cause;
+  }
+  if (error.status === 429) {
+    await requireUnpaused(env.DB, connection.id);
+  }
+  return connectErrors.create("connect.server_unavailable");
+};
+
 /** One call of a read, its answer as the tool gave it. */
 const readOnce = async (
   called: Refusable,
@@ -714,6 +736,9 @@ const readOnce = async (
     // fields), not a server that is down.
     if (error instanceof McpError && error.answerTooLarge) {
       throw connectErrors.create("connect.answer_too_large");
+    }
+    if (error instanceof McpError && error.unsent) {
+      throw await unsentAnswer(env, connection, error);
     }
     throw error instanceof McpError
       ? connectErrors.create("connect.server_unavailable")
@@ -814,16 +839,26 @@ const sendClaimed = async (
   } catch (error) {
     // Refused by connect itself before anything went out (a tool an admin
     // blocked meanwhile, set to Never, or chosen otherwise than the call
-    // was prepared under: mcp-connectors.ts): nothing was sent, so the key
-    // is free, as for a call that did nothing (below).
+    // was prepared under, or a server whose handshake says it no longer
+    // speaks the version the tool was read in: mcp-connectors.ts): nothing
+    // was sent, so the key is free, as for a call that did nothing (below).
     const refusal = connectErrors.codeOf(error);
     if (
       refusal === "connect.tool_blocked" ||
       refusal === "connect.tool_off" ||
-      refusal === "connect.class_changed"
+      refusal === "connect.class_changed" ||
+      refusal === "connect.server_changed"
     ) {
       await (recovering ? store.spend() : store.release());
       throw error;
+    }
+    // ...or the session the call needed (an older revision's handshake, a
+    // native connector's isolate) didn't start, so its tool was never
+    // called (mcp.ts `unsent`). Never on a Composio call: its session
+    // started as its tool was looked up, before the key was claimed.
+    if (error instanceof McpError && error.unsent) {
+      await (recovering ? store.spend() : store.release());
+      throw await unsentAnswer(env, connection, error);
     }
     // However the request failed, it may have reached the tool, and the
     // tool may have acted (mcp.ts `McpError`): the key is spent. Only a
@@ -1050,11 +1085,12 @@ const requireFiles = async (
  * so a refusal leaves it waiting.
  */
 export const requireHeldFiles = async (
+  env: Env,
   connection: Connection,
   call: Pick<ConnectCall, "action" | "input">,
   supplied: AttachmentBytes | undefined
 ): Promise<void> => {
-  const entries = heldFilesOf(call, connection);
+  const entries = await heldFilesOf(env, call, connection);
   if (entries === undefined) {
     if (supplied !== undefined) {
       throw connectErrors.create("connect.invalid");

@@ -99,11 +99,11 @@ const blueprintFiles = async (
       ) {
         return next(specifier, context);
       }
-      const parent = new URL(context.parentURL).pathname;
-      const folder = parent.slice(0, parent.lastIndexOf("/files/"));
+      // By URL, never a path: a URL's path on Windows is `/C:/…`.
+      const parent = context.parentURL;
+      const folder = parent.slice(0, parent.lastIndexOf("/files/") + 1);
       return next(
-        pathToFileURL(path.join(folder, "files/server/_generated/server.ts"))
-          .href,
+        new URL("files/server/_generated/server.ts", folder).href,
         context
       );
     },
@@ -131,10 +131,12 @@ const blueprintFiles = async (
       : undefined;
   for (const { name, dir } of blueprints) {
     const files: Record<string, string> = {};
-    for (const file of readdirSync(dir, {
+    for (const found of readdirSync(dir, {
       recursive: true,
       encoding: "utf-8",
     })) {
+      // By its path in the App, with `/` on Windows too (`src/routes/…`).
+      const file = found.split(path.sep).join("/");
       if (/\.tsx?$/u.test(file)) {
         files[file] = readFileSync(path.join(dir, file), "utf-8");
       }

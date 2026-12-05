@@ -6,6 +6,7 @@ import { connectionCallbackPath } from "@grasp-os/shared/connect";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { isRecord } from "@grasp-os/shared/json";
 import {
   pageLeaseHeader,
   pagePersonHeader,
@@ -17,7 +18,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { PageFrameRpc } from "../src/pages-rpc.ts";
 import { SessionRpc } from "../src/session-rpc.ts";
 import { staffAudited } from "../src/staff-audit.ts";
+import { testApp } from "./app-definitions.ts";
+import type { TestApp } from "./app-definitions.ts";
+import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -58,6 +63,37 @@ const staffViews = (events: readonly AuditEvent[]): AuditEvent[] =>
 /** The surface each staff entry among `events` names. */
 const surfacesOf = (events: readonly AuditEvent[]): unknown[] =>
   staffViews(events).map(({ detail }) => detail.surface);
+
+/** An App whose page writes notes. */
+const notesApp: TestApp = testApp(
+  {
+    name: "Notes",
+    tables: {
+      notes: {
+        fields: { title: "v.string().min(1).max(200)" },
+        access: { read: "appMembers", write: "appMembers" },
+      },
+    },
+  },
+  {
+    "server/notes.ts": `import { v } from "@grasp-os/sdk";
+import { mutation } from "@server/_generated/server";
+
+export const create = mutation({
+  args: { title: v.string().min(1).max(200) },
+  returns: v.id("notes"),
+  handler: async (ctx, args) => await ctx.db.insert("notes", args),
+});
+`,
+    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+function Notes() {
+  return <p>Notes</p>;
+}
+
+export const Route = createFileRoute("/")({ component: Notes });
+`,
+  }
+);
 
 /** A text that must never reach the log. */
 const secret = `Salary${crypto.randomUUID().slice(0, 8)}`;
@@ -177,9 +213,9 @@ describe("Grasp staff's views, audited", () => {
         },
       ],
       [
-        "app.functions",
+        "app.functions.stream",
         async () =>
-          await routed(`/api/app-functions/${app}`, {
+          await routed(`/api/app-functions/${app}/stream`, {
             method: "POST",
             headers: {
               cookie: session,
@@ -227,7 +263,7 @@ describe("Grasp staff's views, audited", () => {
     });
   });
 
-  it("write a call of an App's functions whose body is past its bound, refused as too large", async () => {
+  it("write a streaming call of an App's functions whose body is past its bound, refused as too large", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Notes" });
     const { session, api } = await staffOn();
@@ -235,7 +271,7 @@ describe("Grasp staff's views, audited", () => {
     let status = 0;
     const events = await auditedDuring(
       async () => {
-        const response = await routed(`/api/app-functions/${app}`, {
+        const response = await routed(`/api/app-functions/${app}/stream`, {
           method: "POST",
           headers: {
             cookie: session,
@@ -252,8 +288,40 @@ describe("Grasp staff's views, audited", () => {
     );
     expect({ status, surfaces: surfacesOf(events) }).toStrictEqual({
       status: 413,
-      surfaces: ["app.functions"],
+      surfaces: ["app.functions.stream"],
     });
+  });
+
+  it("write a call of an App's functions over the page's connection, naming the App", async () => {
+    const { api } = await staffOn();
+    const staff = await api.whoami();
+    const { id: app } = await api.apps.create({ name: "Notes" });
+    const { version } = await commitApp(api, app, notesApp);
+    await makeLive(env, staff, app, version);
+    const { lease } = await api.pages.open(app);
+    const frame = api.pages.frame(app, lease);
+    let answer: unknown;
+
+    const events = await auditedDuring(
+      async () => {
+        answer = await frame.call(
+          JSON.stringify({
+            reference: { name: "notes.create", kind: "mutation" },
+            args: { title: "Hello" },
+          })
+        );
+      },
+      { staffAccesses: true }
+    );
+    const entry = staffViews(events).find(
+      ({ detail }) => detail.surface === "app.functions"
+    );
+
+    expect({
+      ok: isRecord(answer) && isRecord(answer.result) && answer.result.ok,
+      app: entry?.provenance,
+      kinds: entry?.detail.kinds,
+    }).toStrictEqual({ ok: true, app: [app], kinds: "app" });
   });
 
   it("write the same view once a window, and every other view apart", async () => {

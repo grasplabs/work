@@ -121,16 +121,16 @@ export const compilerAssets = {
    * The call runtime (the runtime's call-runtime.ts), one module: what
    * core adds to every isolate of an App's server functions, beside the
    * SDK a release sealed, so each call of a shared isolate has its own
-   * clock, randomness and console.
+   * clock, randomness and console, and what App code answers is read as
+   * the host reads it.
    */
   callRuntime: "call-runtime.js",
   /**
-   * The version of what an App's server instance is built with
-   * (src/server-instance.ts and esbuild's WebAssembly): what the instance
-   * core keeps of a release is filed under, so a release of the platform
-   * that changes neither builds no instance again.
+   * The hardening module (the runtime's hardening.ts), one module, which
+   * every isolate of an App's server functions loads before the call
+   * runtime: it freezes JavaScript's built-ins once the App has loaded.
    */
-  serverInstanceVersion: "server-instance-version.txt",
+  hardening: "hardening.js",
   /** The package builder's module (src/packages/worker.ts). */
   packageBuilder: "package-builder.js",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */

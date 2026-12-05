@@ -124,7 +124,7 @@ export interface PrebuiltFiles {
 const names: readonly (readonly [keyof PrebuiltFiles, string])[] = [
   ["assets", "assets"],
   ["versionModule", "compiler-version.js"],
-  ["connectBundle", "connect.js"],
+  ["connectBundle", "connect"],
 ];
 
 const complete = "complete";
@@ -140,6 +140,7 @@ export const restorePrebuilt = (key: string, files: PrebuiltFiles): boolean => {
   const now = new Date();
   utimesSync(kept, now, now);
   rmSync(files.assets, { recursive: true, force: true });
+  rmSync(files.connectBundle, { recursive: true, force: true });
   for (const [what, name] of names) {
     const to = files[what];
     mkdirSync(path.dirname(to), { recursive: true });

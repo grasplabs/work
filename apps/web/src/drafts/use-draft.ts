@@ -1,5 +1,5 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
-import type { Draft, DraftTold } from "@grasp-os/shared/drafts";
+import type { Draft, DraftRead, DraftTold } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -87,7 +87,7 @@ interface DraftReader {
 const draftReader = (
   core: CoreConnection,
   subject: Subject,
-  onRead: (draft: Draft) => void,
+  onRead: (draft: DraftRead) => void,
   onAhead: (revision?: number) => void
 ): DraftReader => {
   let stopped = false;
@@ -195,7 +195,7 @@ export const useDraft = (
   worked: readonly ChatWork[],
   { builds = false }: { builds?: boolean } = {}
 ): {
-  draft: Draft | undefined;
+  draft: DraftRead | undefined;
   revision: number | undefined;
   told: DraftHeard | undefined;
   reread: () => void;
@@ -203,7 +203,7 @@ export const useDraft = (
   const core = useCore();
   const kind = subject?.kind;
   const id = subject?.id;
-  const [read, setRead] = useState<Draft>();
+  const [read, setRead] = useState<DraftRead>();
   const [told, setTold] = useState<Revision>();
   const [built, setBuilt] = useState<Built>();
   const reader = useRef<DraftReader | null>(null);

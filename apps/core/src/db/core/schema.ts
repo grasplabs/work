@@ -1117,6 +1117,13 @@ export const apps = sqliteTable(
     draftErasedAt: timestamp("draft_erased_at"),
     /** When the clock last tried and failed to erase it: the others go first. */
     draftEraseTriedAt: timestamp("draft_erase_tried_at"),
+    /**
+     * When it was first shared with a guest (app-members.ts `addMember`),
+     * in the share's own batch; never cleared. What a guest wrote stays in
+     * its store after the share ends, so it counts for good as data from
+     * outside the company (app-provenance.ts `guestsIn`).
+     */
+    guestSharedAt: timestamp("guest_shared_at"),
   },
   (table) => [uniqueIndex("apps_link").on(table.link)]
 );
@@ -1503,9 +1510,12 @@ export const sdkReleaseManifests = sqliteTable(
     sealId: text("seal_id"),
     /**
      * The hashes of the approved package graphs the release bundles, in
-     * its server modules and its pages alike: what keeps a replaced
-     * approval in force (packages/approvals.ts). Null for a release sealed
-     * before it was recorded, taken as keeping every graph of its App.
+     * its server modules and its pages alike: what it loads only while
+     * every one is in force, and what keeps a replaced approval in force
+     * (packages/approvals.ts). Null for a release sealed before it was
+     * recorded, which bundles none: it loads whatever is revoked, and is
+     * taken as keeping every graph of its App, so none is withdrawn under
+     * it.
      */
     packageGraphs: text("package_graphs", { mode: "json" }).$type<string[]>(),
   },
@@ -2081,7 +2091,7 @@ export const runLineageChildren = sqliteTable("run_lineage_children", {
  * (resource-brain.ts, GRA-2218), from the first such read on: written
  * before what it read is handed over, never removed, as what it read may
  * stay in its data. Counted as a grant to read the Brain is
- * (app-provenance.ts `holdsAnySource`): such an App takes no guests.
+ * (app-provenance.ts `heldBy`): such an App takes no guests.
  * `subject_type` leaves room for a workflow's.
  */
 export const brainDefaultReads = sqliteTable(
@@ -3614,15 +3624,20 @@ export const triggerResources = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
     deletedAt: timestamp("deleted_at"),
     /**
-     * For an email trigger: the part before the `@` of the address it
-     * receives mail at, the name its builder chose or `trigger-<token>`
-     * (128 random bits), set as it is created and never changed, and set to
-     * null as it is deleted, which frees it (workflows/email-addresses.ts);
-     * null for any other kind. Unlike its ID, shown only to whoever may see
-     * the trigger; a chosen name is audited as it is created, a random one
+     * For an email trigger: the tag it receives mail at, after the `+` in
+     * the organization's inbox (workflows/inbound-email.ts), `t-` and 128
+     * random bits (workflows/email-addresses.ts), set as it is created and
+     * never changed, and set to null as it is deleted; null for any other
+     * kind. Unlike its ID, shown only to whoever may see the trigger, and
      * never logged or audited.
      */
     emailAddress: text("email_address").unique(),
+    /**
+     * For an email trigger: the name its builder gave it, its label in
+     * the app and never part of its address; null for none, and for any
+     * other kind.
+     */
+    label: text(),
     /**
      * The workflow it starts, the SHA-256 of its configuration, and the
      * person its starts act for (`principal_binding`, a user ID the host
@@ -4226,6 +4241,15 @@ export const workflowResourceRuns = sqliteTable(
      * would outlive the capture's erasure. Null for a run that kept none.
      */
     capturedAt: timestamp("captured_at"),
+    /**
+     * When it first took in what came from outside the company
+     * (run-evidence.ts `markOutsideData`): a read through a connection,
+     * an answer of an App that may hold such data, or an event from
+     * outside. Set before what came in reaches the run; such a run hands
+     * over only how it ended (`readAnything`). Null for a run that took
+     * in none.
+     */
+    outsideDataAt: timestamp("outside_data_at"),
   },
   (table) => [
     // A workflow's runs that haven't ended, for its deletion check.

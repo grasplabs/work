@@ -250,6 +250,7 @@ describe("the console's provisioning probe", () => {
           // Connect's own, as connect answered for them.
           "connect.DB": true,
           "connect.LOADER": true,
+          "connect.SYNC_INDEX": true,
           "connect.CLOCK": true,
         },
       },
