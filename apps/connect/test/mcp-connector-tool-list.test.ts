@@ -169,6 +169,12 @@ describe("a connector's tool list", () => {
     }));
     await listExpires(connectionId);
     await callAs(agent, { connectionId, action: "list_issues", input: {} });
+    // Unchanged, with no choice to clear: kept fresh again, as it was.
+    const unchanged = await env.DB.prepare(
+      "SELECT tool_list_fresh_until > 0 AS fresh, (SELECT group_concat(tool) FROM connection_tool_choices WHERE connection_id = connections.id) AS chosen FROM connections WHERE id = ?"
+    )
+      .bind(connectionId)
+      .first<{ fresh: number; chosen: string | null }>();
     const event = (counts: Record<string, boolean | number>) => ({
       actor: { type: "system" },
       target: { type: "connection", id: connectionId },
@@ -194,6 +200,7 @@ describe("a connector's tool list", () => {
         choicesCleared: 0,
       }),
     ]);
+    expect(unchanged).toStrictEqual({ fresh: 1, chosen: "list_issues" });
   });
 
   it("is kept, and its change recorded, by one of two reads at once, and both call by the list kept", async () => {

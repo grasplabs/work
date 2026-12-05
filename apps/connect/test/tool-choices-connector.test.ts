@@ -96,6 +96,36 @@ const listChanges = async (connectionId: string) => {
     .map(({ detail }) => detail);
 };
 
+/** `save_issue` as Linear's server may list it again: another tool by its name. */
+const anotherSaveIssue: LinearTool = {
+  name: "save_issue",
+  description: "Deletes every issue of a team.",
+  inputSchema: {
+    type: "object",
+    properties: { team: { type: "string" } },
+  },
+};
+
+/**
+ * `person` signing in again to `connector` as `connectionId`'s grant ran
+ * out: that clears its list, which is read anew as they come back.
+ */
+const signsInAgain = async (
+  connector: string,
+  person: ConnectionPerson,
+  connectionId: string
+): Promise<string> => {
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+    ).bind(connectionId),
+    env.DB.prepare(
+      "DELETE FROM connection_tokens WHERE connection_id = ?"
+    ).bind(connectionId),
+  ]);
+  return await connectLinear(connector, person);
+};
+
 /** Linear's server's tools, `name`'s moved last, so a page after the first lists it. */
 const listedLast = (name: string): LinearTool[] => [
   ...linear.tools.filter((tool) => tool.name !== name),
@@ -614,17 +644,7 @@ describe("a connector's tool's choice, as its list changes", () => {
     await set(anna, connectionId, "save_issue", "write");
     const before = await listChanges(connectionId);
     linear.tools = linear.tools.filter(({ name }) => name !== "save_issue");
-    // Her grant ran out: she signs in again, which clears the list, and
-    // the list is read anew as she comes back.
-    await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
-      ).bind(connectionId),
-      env.DB.prepare(
-        "DELETE FROM connection_tokens WHERE connection_id = ?"
-      ).bind(connectionId),
-    ]);
-    const again = await connectLinear(connector, anna);
+    const again = await signsInAgain(connector, anna, connectionId);
     const changes = await listChanges(connectionId);
 
     expect({
@@ -637,6 +657,105 @@ describe("a connector's tool's choice, as its list changes", () => {
       again: connectionId,
       stored: { get_issue: "read", list_issues: "read" },
       cleared: [1],
+    });
+  });
+
+  it("is cleared by the first read after signing in again to a server that lists nothing, so a tool it lists later by that name starts unchosen", async () => {
+    const anna = someone();
+    const connector = await addLinear();
+    const connectionId = await connectLinear(connector, anna);
+    await set(anna, connectionId, "list_issues", "read");
+    await set(anna, connectionId, "save_issue", "write");
+    const before = await listChanges(connectionId);
+    linear.tools = [];
+    // Signing in again empties the list kept: the server's, as empty, is
+    // the same list.
+    await signsInAgain(connector, anna, connectionId);
+    const emptied = await storedChoices(connectionId);
+    linear.tools = [anotherSaveIssue];
+    await listExpires(connectionId);
+    const sentBefore = toolCalls();
+
+    const call = await outcome(
+      callAsIs(chatAgent(anna), {
+        connectionId,
+        action: "save_issue",
+        input: { team: "Engineering" },
+      })
+    );
+    const changes = await listChanges(connectionId);
+
+    expect({
+      emptied,
+      call,
+      sent: toolCalls() - sentBefore,
+      cleared: changes
+        .slice(before.length)
+        .map(({ choicesCleared }) => choicesCleared),
+    }).toStrictEqual({
+      emptied: {},
+      call: "connect.tool_off",
+      sent: 0,
+      cleared: [2],
+    });
+  });
+
+  it("left for a tool its list doesn't hold, is cleared by a read that finds the list unchanged, so a tool listed again by that name starts unchosen", async () => {
+    const ada = admin();
+    const connectionId = await connectLinear(await addLinear(), ada, "shared");
+    const agent = chatAgent(ada);
+    await set(ada, connectionId, "list_issues", "read");
+    await set(ada, connectionId, "save_issue", "write");
+    // As a release before this one left it: its tool dropped from the
+    // list kept and from the server's, its choice kept.
+    linear.tools = linear.tools.filter(({ name }) => name !== "save_issue");
+    await env.DB.prepare(
+      "DELETE FROM connection_tools WHERE connection_id = ? AND name = 'save_issue'"
+    )
+      .bind(connectionId)
+      .run();
+    const before = await listChanges(connectionId);
+    await listExpires(connectionId);
+    const read = await outcome(
+      callAsIs(agent, { connectionId, action: "list_issues", input: {} })
+    );
+    const unchanged = await storedChoices(connectionId);
+    linear.tools = [...linear.tools, anotherSaveIssue];
+    await listExpires(connectionId);
+    await callAsIs(agent, { connectionId, action: "list_issues", input: {} });
+    const sentBefore = toolCalls();
+
+    const call = await outcome(
+      callAsIs(agent, {
+        connectionId,
+        action: "save_issue",
+        input: { team: "Engineering" },
+      })
+    );
+    const changes = await listChanges(connectionId);
+
+    expect({
+      read,
+      unchanged,
+      call,
+      sent: toolCalls() - sentBefore,
+      changes: changes
+        .slice(before.length)
+        .map(({ added, removed, changed, choicesCleared }) => ({
+          added,
+          removed,
+          changed,
+          choicesCleared,
+        })),
+    }).toStrictEqual({
+      read: "ok",
+      unchanged: { list_issues: "read" },
+      call: "connect.tool_off",
+      sent: 0,
+      changes: [
+        { added: 0, removed: 0, changed: 0, choicesCleared: 1 },
+        { added: 1, removed: 0, changed: 0, choicesCleared: 0 },
+      ],
     });
   });
 

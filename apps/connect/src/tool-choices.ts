@@ -63,10 +63,12 @@ import type { McpTool } from "./mcp.ts";
 // blocked on its connector runs because its connection's owner chose it;
 // someone other than the admin of a shared connection, or the owner of a
 // personal one, sets a choice; a choice outlives its tool, kept for a tool
-// its server lists again by that name, which may be another tool: one made
-// before a read of its connection's list drops its tool is cleared by that
-// read, in the batch that keeps the list and counted in its one
-// `connector.tools.changed` (mcp-connectors.ts `currentList`), and one
+// its server lists again by that name, which may be another tool: every
+// read of its connection's list that is kept, changed or not, clears each
+// choice of a tool it doesn't hold, in the batch that keeps the list and
+// counted in its one `connector.tools.changed` (mcp-connectors.ts
+// `currentList`; an unchanged list is kept alone only while no choice
+// names a tool outside it, checked in that statement), and one
 // landing for a tool dropped between its checks and its write is refused
 // by the write's guard (`listed`); a read that fails, even in part, or
 // one another read kept its list before, clears nothing, as a list cut

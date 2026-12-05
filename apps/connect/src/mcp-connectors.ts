@@ -30,6 +30,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { waitUntil } from "cloudflare:workers";
 import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { recordEvents, recordEventsIf } from "./audit.ts";
@@ -692,20 +693,27 @@ const currentList = async (
   // person not being erased, and its list not kept since by another read,
   // so of reads at once one keeps its list and records the change.
   const asAsked = sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'active' AND ${connections.updatedAt} = ${connection.updatedAt.getTime()} AND ${connections.toolListReadAt} IS ${connection.toolListReadAt?.getTime() ?? null} AND NOT ${ownerErased(connection.id)})`;
-  const read = db
-    .update(connections)
-    .set({
-      toolListReadAt: new Date(now),
-      toolListProtocolVersion: listed.speaks,
-      toolListFreshUntil: new Date(
-        now +
-          Math.min(
-            Math.max(listed.ttlMs ?? defaultListTtlMs, minListTtlMs),
-            maxListTtlMs
-          )
-      ),
-    })
-    .where(and(eq(connections.id, connection.id), asAsked));
+  /** Keeps this read as the list's last, where `condition` holds. */
+  const readKept = (condition: SQL) =>
+    db
+      .update(connections)
+      .set({
+        toolListReadAt: new Date(now),
+        toolListProtocolVersion: listed.speaks,
+        toolListFreshUntil: new Date(
+          now +
+            Math.min(
+              Math.max(listed.ttlMs ?? defaultListTtlMs, minListTtlMs),
+              maxListTtlMs
+            )
+        ),
+      })
+      .where(and(eq(connections.id, connection.id), condition));
+  // What each tool may do was chosen for the tool listed then: a tool the
+  // list no longer holds loses its choice, so one listed again by its name,
+  // which may be another tool, starts unchosen (tool-choices.ts). Only a
+  // list read whole gets here: one that failed, even in part, threw above.
+  const choicesUnlisted = sql`${connectionToolChoices.connectionId} = ${connection.id} AND ${connectionToolChoices.tool} NOT IN (SELECT "listed"."value" FROM json_each(${JSON.stringify(tools.map(({ name }) => name))}) AS "listed")`;
   const thisRead: ToolList = {
     tools,
     speaks: listed.speaks,
@@ -743,14 +751,24 @@ const currentList = async (
         }
       : thisRead;
   };
-  // An unchanged list is kept as it is: only its freshness moves.
+  // An unchanged list is kept as it is, only its freshness moved, while no
+  // choice names a tool outside it, checked in the same statement. One that
+  // does (made before its tool was dropped, as a release before this one
+  // kept it, or left as signing in again emptied the list a server that
+  // lists nothing reads into again) is cleared, and recorded, as a changed
+  // list's are, below; so is any this statement didn't keep, which there
+  // keeps nothing either when another read kept its list first.
   const kept = await keptTools(env.DB, connection.id);
   if (
     kept.toSorted(byName).map(toolJson).join("\n") ===
     tools.toSorted(byName).map(toolJson).join("\n")
   ) {
-    const moved = await read.returning({ id: connections.id });
-    return moved.length > 0 ? thisRead : await notKept();
+    const moved = await readKept(
+      sql`${asAsked} AND NOT EXISTS (SELECT 1 FROM ${connectionToolChoices} WHERE ${choicesUnlisted})`
+    ).returning({ id: connections.id });
+    if (moved.length > 0) {
+      return thisRead;
+    }
   }
   const rows = tools.map(
     (tool) =>
@@ -766,25 +784,21 @@ const currentList = async (
         )
     );
   }
-  // What each tool may do was chosen for the tool listed then: a tool the
-  // list no longer holds loses its choice, so one listed again by its name,
-  // which may be another tool, starts unchosen (tool-choices.ts). Only a
-  // list read whole gets here: one that failed, even in part, threw above.
-  const choicesUnlisted = sql`${connectionToolChoices.connectionId} = ${connection.id} AND ${connectionToolChoices.tool} NOT IN (SELECT "listed"."value" FROM json_each(${JSON.stringify(tools.map(({ name }) => name))}) AS "listed")`;
   const writes = [
     db
       .delete(connectionTools)
       .where(and(eq(connectionTools.connectionId, connection.id), asAsked)),
     ...inserts,
-    // Before `read`, which moves what `asAsked` compares.
+    // Before the read is kept, which moves what `asAsked` compares.
     db
       .delete(connectionToolChoices)
       .where(sql`${choicesUnlisted} AND ${asAsked}`),
-    read,
+    readKept(asAsked),
   ] as const;
   // Recorded once, exactly when the list it read is kept: a first read
-  // too, as every tool it adds is callable from then on. The choices it
-  // clears are counted before they are, in the same transaction.
+  // too, as every tool it adds is callable from then on, and an unchanged
+  // list whose read clears choices. The choices it clears are counted
+  // before they are, in the same transaction.
   const [recorded] = await recordEventsIf(env, [
     {
       entry: connectionEvent(null, "connector.tools.changed", connection.id, {
