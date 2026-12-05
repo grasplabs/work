@@ -47,16 +47,26 @@ describe("work shared across requests", () => {
       ["build", { started: Date.now(), abandonAfterMs }],
     ]);
     let starts = 0;
-    // Each waiter asks a moment after the one before, so their times run
-    // out one after the other, after the first one's replacement finished.
+    // Every waiter asks at once, while the build is still within its time,
+    // each with a time of its own a moment longer than the one before: so
+    // theirs run out one after the other, after the first one's replacement
+    // finished. Asked only after a pause, as a busy machine may run it late,
+    // a waiter could find the replacement finished and gone, and rightly
+    // start its own.
     const answers = await Promise.all(
-      Array.from({ length: 10 }, async (_, index) => {
-        await sleep(index * 5);
-        return await sharedRun(runs, "build", abandonAfterMs, async () => {
-          starts += 1;
-          return await Promise.resolve("rebuilt");
-        });
-      })
+      Array.from(
+        { length: 10 },
+        async (_, index) =>
+          await sharedRun(
+            runs,
+            "build",
+            abandonAfterMs + index * 5,
+            async () => {
+              starts += 1;
+              return await Promise.resolve("rebuilt");
+            }
+          )
+      )
     );
 
     expect({
@@ -110,8 +120,8 @@ describe("work shared across requests", () => {
       start,
       giveUp.signal
     );
-    // Its lease lost while it waits on the abandoned build.
-    await sleep(abandonAfterMs / 2);
+    // Its lease lost while it waits on the abandoned build: at once, as a
+    // pause here could, on a busy machine, outlast the build's time.
     giveUp.abort(new Error("lost its lease"));
     let first: string;
     try {
