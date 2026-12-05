@@ -224,7 +224,7 @@ describe(pictureTarget, () => {
         app: appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001"),
         version: 1,
         artifact: "build",
-        frameToken: "token",
+        frame: { address: "https://app.example", code: "code", key: "key" },
       },
       core.write,
       AbortSignal.abort()
