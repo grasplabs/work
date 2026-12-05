@@ -20,6 +20,8 @@ import { origin } from "./stack.ts";
 // - What an App kept stays for the next person who opens it in the same
 //   browser.
 // - An App's short link (`/<link>`) no longer opens it.
+// - An install's admin can't tell from their browser whether its Apps'
+//   address is reached (on its own premises, there is no router of ours).
 
 /**
  * A page that says what this address kept (`kept`), keeps its own address
@@ -198,4 +200,20 @@ test("what an App kept in a browser never reaches the next person who opens it t
   await expect(theirs.getByRole("status", { name: "Kept" })).toHaveText(
     "nothing"
   );
+});
+
+test("an admin of an install on its own premises checks from their browser that Apps' addresses are reached", async ({
+  pageOf,
+}) => {
+  const { admin } = peopleIn("settings");
+  const page = await pageOf(admin);
+  await page.goto("/settings/workspace");
+
+  // Its check frames the address's own page, which runs in an origin of
+  // none and says it was reached.
+  await page.getByRole("button", { name: "Check from this browser" }).click();
+
+  await expect(
+    page.getByText("This browser reaches Apps at this address.")
+  ).toBeVisible();
 });

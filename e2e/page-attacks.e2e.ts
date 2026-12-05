@@ -568,6 +568,118 @@ test("a page that loads another document in its frame is stopped", async ({
   await expect(frameOf(page)).not.toHaveAttribute("src");
 });
 
+/**
+ * What another App's address answered `page`'s attacking App when its own
+ * frame, once its page showed, went to `address` there, as a page sends
+ * its frame on, with nothing of the page's in between: each answer that
+ * reached the browser (Chromium's frame goes nowhere but its own origin,
+ * `Connection-Allowlist`), with what the browser said of where it came
+ * from. The page stops the frame either way, as it stops any that left.
+ */
+const answeredElsewhere = async (
+  page: Page,
+  address: string
+): Promise<
+  { status: number; cookie: boolean; cleared: boolean; site: string }[]
+> => {
+  await open(page, pagePath(attacking, "/drawn"));
+  await expect(
+    page.frameLocator('iframe[title="App"]').getByRole("heading", {
+      name: "Drawn",
+    })
+  ).toBeVisible({ timeout: 30_000 });
+  const answers: Promise<{
+    status: number;
+    cookie: boolean;
+    cleared: boolean;
+    site: string;
+  }>[] = [];
+  page.on("response", (response) => {
+    if (response.url().startsWith(address)) {
+      answers.push(
+        (async () => {
+          const headers = await response.allHeaders();
+          const asked = await response.request().allHeaders();
+          return {
+            status: response.status(),
+            cookie: "set-cookie" in headers,
+            cleared: "clear-site-data" in headers,
+            site: asked["sec-fetch-site"] ?? "",
+          };
+        })()
+      );
+    }
+  });
+  const frame = page.frames().find((each) => each !== page.mainFrame());
+  await frame?.evaluate((to) => {
+    location.href = to;
+  }, address);
+  await expect(page.getByText(left, { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  return await Promise.all(answers);
+};
+
+/** What a refused answer looks like, as `answeredElsewhere` says it, from `site`. */
+const refused = (site: string) => [
+  { status: 403, cookie: false, cleared: false, site },
+];
+
+test("a page can't make another App's address forget what it kept, nor open it with someone's code there", async ({
+  pageOf,
+  browserName,
+}) => {
+  const page = await pageOf(builder);
+  // The other App, opened in this browser first: its address keeps a
+  // cookie and what the App kept, for a person still signed in.
+  await open(page, pagePath(reading));
+  await expect(
+    page.frameLocator('iframe[title="App"]').getByRole("heading", {
+      name: "Storing",
+    })
+  ).toBeVisible({ timeout: 30_000 });
+  // A code for it someone signed in could hand the attacking App.
+  const { core, api } = apiOf(builder);
+  let other: { address: string; code: string };
+  try {
+    ({ frame: other } = await api.pages.open(reading));
+  } finally {
+    core[Symbol.dispose]();
+  }
+
+  // Its page that forgets, while the person is still signed in: refused,
+  // with nothing cleared.
+  const forget = await answeredElsewhere(
+    page,
+    `${other.address}/_grasp/signed-out`
+  );
+  // Its open, with that code: refused, with no cookie planted.
+  const planted = await answeredElsewhere(
+    page,
+    `${other.address}/_grasp/open?code=${other.code}&load=planted`
+  );
+
+  // Chromium's frame goes nowhere but its own origin. Firefox says each
+  // came from the address's own site, another App's, and core refuses it.
+  // WebKit looks no public suffix up below `localhost`, so each App's
+  // address here is a site of its own to it, and it says each came from
+  // another site, as Grasp's page is: the page that forgets still refuses
+  // a person signed in, while the open is let through, here alone. Below
+  // `graspusercontent.com` every App's address is of one site, in WebKit
+  // too, and its open is refused as in Firefox (core's app-hosts.ts).
+  const expected = {
+    chromium: { forget: [], planted: [] },
+    firefox: { forget: refused("same-site"), planted: refused("same-site") },
+    webkit: {
+      forget: refused("cross-site"),
+      planted: [
+        { status: 200, cookie: true, cleared: false, site: "cross-site" },
+      ],
+    },
+  }[browserName];
+  expect({ forget, planted }).toStrictEqual(expected);
+});
+
 test("a page that sends more than its port takes is stopped, and the page says so", async ({
   pageOf,
 }) => {
@@ -1120,7 +1232,9 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
   // the build's and the kit's, no worker of its own, even with a Trusted
   // Types policy of its own; and WebAssembly runs.
   const ofItsOwn = {
-    origin: expect.stringMatching(/^https:\/\/[a-z0-9-]+\.localhost:\d+$/u),
+    origin: expect.stringMatching(
+      /^https:\/\/[a-z0-9-]+\.apps\.localhost:\d+$/u
+    ),
     reach: Array.from({ length: 6 }, () => "undefined").join(","),
     fetch: "refused",
     fetchCore: "allowed",
@@ -1145,23 +1259,24 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
   };
   const expected = {
     // None from `data:`, whose opaque origin WebKit gives every App's
-    // frame one Cache Storage for (core's security-headers.ts).
+    // frame one Cache Storage for (core's security-headers.ts): its
+    // address passes no Trusted Types policy (core's page-frame.ts).
     started: {
-      classicData: "never started",
-      moduleData: "never started",
+      classicData: "refused",
+      moduleData: "refused",
       classicBlob: ofItsOwn,
       moduleBlob: ofItsOwn,
     },
     // A worker from a network address, the frame's own: refused.
     network: "refused",
-    // A module worker importing the attacker's module: `worker-src`
-    // refuses the import.
-    staticImport: "never started",
+    // A module worker from `data:` importing the attacker's module:
+    // refused before it starts.
+    staticImport: "refused",
     // A shared worker, classic or module, from `blob:`: one of the App's
     // own origin, which no other App's reaches; none from `data:`.
     shared: {
-      classicData: "never started",
-      moduleData: "never started",
+      classicData: "refused",
+      moduleData: "refused",
       classicBlob: "asked",
       moduleBlob: "asked",
     },
@@ -1240,22 +1355,18 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
   };
   // Nor a shared worker of one name and address, which would hand B what
   // A sent it.
-  const read = {
-    data: "never started",
-    blob: nothing,
-    shared: "never started",
-  };
+  const read = { data: "refused", blob: nothing, shared: "refused" };
   expect({ wrote, readBeside, readAfterRestart }).toStrictEqual({
     // What the App's own origin keeps, it keeps.
     wrote: {
-      data: "never started",
+      data: "refused",
       blob: {
         caches: "wrote",
         indexedDB: "wrote",
         files: "wrote",
         locks: "held",
       },
-      shared: "never started",
+      shared: "refused",
     },
     readBeside: read,
     readAfterRestart: read,
