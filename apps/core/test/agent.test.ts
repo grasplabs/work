@@ -185,7 +185,7 @@ describe("chat agent", () => {
         `export default async (self, env) => {
           const tried = async (input) => { try { await env.chatInfo(input); return "answered"; } catch (error) { return error.message; } };
           const cycle = {}; cycle.self = cycle;
-          return [await tried({ count: 1n }), await tried(cycle), await tried({ pad: "x".repeat(${codeLimits.inputChars}) })];
+          return [await tried({ count: 1n }), await tried(cycle), await tried(() => 1), await tried({ pad: "x".repeat(${codeLimits.inputChars}) })];
         };`
       ),
       says("Refused.")
@@ -199,6 +199,7 @@ describe("chat agent", () => {
     expect(result).toStrictEqual({
       isError: false,
       text: returnedText([
+        notJson,
         notJson,
         notJson,
         `env.chatInfo's input is more than ${codeLimits.inputChars} characters of JSON: send less at once.`,

@@ -431,7 +431,11 @@ class Harness extends WorkerEntrypoint {
             let text;
             try {
               text = stringify(input);
-            } catch {
+            } catch {}
+            // Refused: what JSON can't write (a BigInt, a value holding
+            // itself), and a whole input it writes as nothing (a function);
+            // no input at all is the call's to read.
+            if (typeof text !== "string" && input !== undefined) {
               throw new ErrorOf(
                 "env." + name + " takes JSON data: text, numbers, true or false, null, lists and objects, none of them holding itself."
               );
