@@ -1,6 +1,7 @@
 import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import {
   and,
   asc,
@@ -21,7 +22,12 @@ import { connectionTokens, connections } from "./db/schema.ts";
 import type { ReaderGroupsReading } from "./db/schema.ts";
 import { emailOf } from "./directory.ts";
 import { ownerErased } from "./erased-people.ts";
-import { SourceError, readFromProvider, requestBudget } from "./event-kinds.ts";
+import {
+  SourceError,
+  backoffMs,
+  readFromProvider,
+  requestBudget,
+} from "./event-kinds.ts";
 import type { ProviderAccess, RequestBudget } from "./event-kinds.ts";
 import { readerPauses } from "./pause.ts";
 import { providerFor } from "./providers.ts";
@@ -42,6 +48,9 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // never longer. A whole read counts from when it started, so a membership
 // taken away while it went on counts no longer than a day from then.
 //
+// A read that began a day ago (`readerProofMaxAgeMs`) starts over: nothing
+// it found would count by the time it was whole.
+//
 // When: a connection is due once its access token was minted after its
 // last try (connected, reconnected, renewed), so the provider's token
 // lifetime paces the reads, as it paces the address a renewal confirms
@@ -49,6 +58,16 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // uses isn't renewed, isn't read, and stops counting by its groups after a
 // day. Each turn moves a connection behind the others, so one person's
 // long read never holds up anyone else's.
+//
+// A turn its vendor rate limits (a 429, a 503, Google's 403 whose reason
+// says so, or a connection a pause began on meanwhile) keeps the read
+// where it stood, and the read waits before its next turn, longer with
+// each such turn in a row (`backoffMs`: a minute, doubling, to an hour),
+// until a turn gets through. That wait is the read's own: it is kept on
+// the read, never on the connection's pause, which holds back the
+// person's own calls only as long as the vendor asked (pause.ts). The
+// read is due once both are over, and a rate limit that pauses nothing
+// (`retry-after: 0`, a pause that couldn't be written) still waits.
 
 const graphHost = "graph.microsoft.com";
 /**
@@ -109,6 +128,8 @@ const readingSchema = z.strictObject({
   found: z.array(z.string()),
   pending: z.array(z.string()),
   page: z.string().nullable(),
+  throttled: z.number().int().nonnegative(),
+  retryAt: z.number().int().nullable(),
 });
 
 /**
@@ -278,19 +299,71 @@ const readingFrom = (
         found: [],
         pending: [start],
         page: null,
+        throttled: 0,
+        retryAt: null,
       };
 };
 
 /**
- * Goes on with `reading` until nobody is left to ask (whole) or the
- * budget is spent (`partial`); each group found is asked about in turn on
- * Google, whose answers are direct, never on Microsoft, whose are not.
+ * Whether a turn's failure is its vendor's rate limit: an answer that
+ * asked to be called less (`SourceError.throttled`: a 429, a 503, what the
+ * connector names a rate limit, or one that paused the connection), or a
+ * connection paused by the time the turn reached it.
+ */
+const rateLimited = (error: unknown): boolean =>
+  pausedWait(error) !== undefined ||
+  (error instanceof SourceError && error.throttled);
+
+/**
+ * `reading` after one more turn in a row its vendor rate limited, at
+ * `now`: due again only once its wait is over.
+ */
+const throttledOnce = (
+  reading: ReaderGroupsReading,
+  now: number
+): ReaderGroupsReading => {
+  const throttled = reading.throttled + 1;
+  return { ...reading, throttled, retryAt: now + backoffMs(throttled) };
+};
+
+/**
+ * The read a turn goes on with: where the last turn stopped (`stored`),
+ * if it read the same account at the same address and began less than a
+ * day before `now`; else one from the start. A read stored in another
+ * shape starts over, and the read it is replaced by always has this one.
+ */
+const readingOn = (
+  stored: unknown,
+  provider: GroupProvider,
+  account: string,
+  address: string | null,
+  now: number
+): ReaderGroupsReading | undefined => {
+  const parsed = readingSchema.safeParse(stored);
+  return parsed.success &&
+    parsed.data.account === account &&
+    parsed.data.address === address &&
+    now - parsed.data.startedAt < readerProofMaxAgeMs
+    ? parsed.data
+    : readingFrom(provider, account, address);
+};
+
+/**
+ * Goes on with `reading` until nobody is left to ask (whole), or the
+ * budget is spent or the vendor rate limits a page (`throttled`), which
+ * leaves it where it stood before that page; each group found is asked
+ * about in turn on Google, whose answers are direct, never on Microsoft,
+ * whose are not.
  */
 const goOn = async (
   provider: GroupProvider,
   access: ProviderAccess,
   reading: ReaderGroupsReading
-): Promise<{ reading: ReaderGroupsReading; whole: boolean }> => {
+): Promise<{
+  reading: ReaderGroupsReading;
+  whole: boolean;
+  throttled: boolean;
+}> => {
   const found = new Set(reading.found);
   const pending = [...reading.pending];
   let { page } = reading;
@@ -308,7 +381,10 @@ const goOn = async (
       answer = await pageOf[provider](access, member, page);
     } catch (error) {
       if (error instanceof SourceError && error.spent) {
-        return { reading: now(), whole: false };
+        return { reading: now(), whole: false, throttled: false };
+      }
+      if (rateLimited(error)) {
+        return { reading: now(), whole: false, throttled: true };
       }
       throw error;
     }
@@ -325,7 +401,27 @@ const goOn = async (
       pending.shift();
     }
   }
-  return { reading: now(), whole: true };
+  return { reading: now(), whole: true, throttled: false };
+};
+
+/**
+ * The read a proved turn that isn't whole leaves: what it read before its
+ * vendor's rate limit, due again once its wait is over; or, a turn that
+ * got through, due next run.
+ */
+const unfinished = (
+  provider: GroupProvider,
+  turn: { reading: ReaderGroupsReading; throttled: boolean }
+): ReaderGroupsReading => {
+  if (!turn.throttled) {
+    return { ...turn.reading, throttled: 0, retryAt: null };
+  }
+  const limited = throttledOnce(turn.reading, Date.now());
+  log.info("reader_groups.rate_limited", {
+    provider,
+    throttled: limited.throttled,
+  });
+  return limited;
 };
 
 /**
@@ -442,6 +538,7 @@ export const readReaderGroups = async (
   const counted: Env = { ...env, DB: countedDatabase(env.DB, counter) };
   const db = drizzle(counted.DB);
   const budget = requestBudget(requests);
+  const now = Date.now();
   const due = await db
     .select({
       id: connections.id,
@@ -450,6 +547,7 @@ export const readReaderGroups = async (
       accountId: connections.accountId,
       verifiedEmail: connections.verifiedEmail,
       reading: connections.readerGroupsReading,
+      triedAt: connections.readerGroupsTriedAt,
     })
     .from(connections)
     .innerJoin(
@@ -471,12 +569,23 @@ export const readReaderGroups = async (
         // too, kept for when the wait is over.
         or(
           isNull(connectionTokens.pausedUntil),
-          lt(connectionTokens.pausedUntil, new Date())
+          lt(connectionTokens.pausedUntil, new Date(now))
         ),
         or(
-          isNotNull(connections.readerGroupsReading),
-          isNull(connections.readerGroupsTriedAt),
-          lt(connections.readerGroupsTriedAt, connectionTokens.updatedAt)
+          // A read under way, once its own wait after a rate limit is
+          // over, whatever renewed the token meanwhile. One stored in
+          // another shape has none, and starts over.
+          and(
+            isNotNull(connections.readerGroupsReading),
+            sql`coalesce(json_extract(${connections.readerGroupsReading}, '$.retryAt'), 0) <= ${now}`
+          ),
+          and(
+            isNull(connections.readerGroupsReading),
+            or(
+              isNull(connections.readerGroupsTriedAt),
+              lt(connections.readerGroupsTriedAt, connectionTokens.updatedAt)
+            )
+          )
         )
       )
     )
@@ -485,7 +594,7 @@ export const readReaderGroups = async (
     .limit(Math.ceil(requests / turnRequests));
   let whole = 0;
   for (const row of due) {
-    const { id, tenant, accountId, verifiedEmail } = row;
+    const { id, tenant, accountId, verifiedEmail, triedAt } = row;
     const provider = groupProviderSchema.parse(row.provider);
     if (
       tenant === null ||
@@ -495,15 +604,13 @@ export const readReaderGroups = async (
     ) {
       break;
     }
-    // Where the last turn stopped, if it read the same account at the
-    // same address; else from the start.
-    const stored = readingSchema.safeParse(row.reading);
-    const reading =
-      stored.success &&
-      stored.data.account === accountId &&
-      stored.data.address === verifiedEmail
-        ? stored.data
-        : readingFrom(provider, accountId, verifiedEmail);
+    const reading = readingOn(
+      row.reading,
+      provider,
+      accountId,
+      verifiedEmail,
+      now
+    );
     // Each try's time is taken once the turn is over: a renewal the turn
     // made itself is no reason to read again.
     let set: Partial<typeof connections.$inferInsert>;
@@ -537,7 +644,7 @@ export const readReaderGroups = async (
         };
       } else {
         set = {
-          readerGroupsReading: turn.reading,
+          readerGroupsReading: unfinished(provider, turn),
           readerGroupsTriedAt: new Date(),
         };
       }
@@ -549,11 +656,15 @@ export const readReaderGroups = async (
           : {}),
         ...errorFields(error),
       });
-      // A paused connection keeps the read, under way or about to start,
-      // to go on with once its vendor's wait is over.
+      // A turn a rate limit stopped before it read anything (a pause
+      // begun meanwhile) keeps the read, under way or about to start,
+      // where it stood: proved when it was stored. Any other failure
+      // starts the read over.
       set = {
         readerGroupsReading:
-          pausedWait(error) === undefined ? null : (reading ?? null),
+          rateLimited(error) && reading !== undefined
+            ? throttledOnce(reading, Date.now())
+            : null,
         readerGroupsTriedAt: new Date(),
       };
     }
@@ -575,7 +686,13 @@ export const readReaderGroups = async (
           ne(connections.status, "disconnected"),
           // Nothing of a person whose erasure began, though the read
           // started before it.
-          not(ownerErased(id))
+          not(ownerErased(id)),
+          // Nothing of a turn another run took of the same read meanwhile
+          // wrote over: the read stands where that turn left it, and its
+          // wait is that turn's.
+          triedAt === null
+            ? isNull(connections.readerGroupsTriedAt)
+            : eq(connections.readerGroupsTriedAt, triedAt)
         )
       );
     if (budget.left === 0) {
