@@ -9,12 +9,13 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import { holdersSql } from "./app-provenance.ts";
 import {
   apps as appsTable,
   auditOutbox,
   pagePolicies,
 } from "./db/core/schema.ts";
-import { inList, uuidSql } from "./db/d1.ts";
+import { uuidSql } from "./db/d1.ts";
 
 // What an App's data is to code Grasp didn't serve (@grasp-os/shared/
 // data-policy): calls that carry no lease core signed, which the gate
@@ -33,11 +34,17 @@ import { inList, uuidSql } from "./db/d1.ts";
 export const generationSql = (app: AppId): SQL =>
   sql`coalesce((SELECT ${pagePolicies.generation} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app}), 0)`;
 
+/** Whom a grant widening Apps' reach was given to: an App, a workflow or a trigger. */
+interface Grantee {
+  kind: "app" | "workflow" | "trigger";
+  id: string;
+}
+
 /**
- * What a grant changes for the data policy of each of `apps`, the Apps it
- * widens (`appsHolding` in app-provenance.ts, read before the grant's
- * batch), when `condition` (that the grant landed) holds as the
- * statements run, for the grant's batch:
+ * What a grant to `grantee` changes for the data policy of every App that
+ * may hold what it holds (`holdersSql` in app-provenance.ts), when
+ * `condition` (that the grant landed) holds as the statements run, for
+ * the grant's batch, after the grant itself:
  *
  * - Data an admin had classified `ordinary` is `sensitive` again: they
  *   judged the data of an App with the access it had then. Recorded per
@@ -46,30 +53,31 @@ export const generationSql = (app: AppId): SQL =>
  *   not, so no classification an admin read before the grant lands after
  *   it.
  *
- * `apps` is read before the batch, so the grant lands only while the
- * graph it was read from gained no link (`grantPermission`).
+ * Read in the batch, the reach is the graph as the grant lands: no grant
+ * landing beside it is missed.
  */
 export const widenedByGrant = (
   db: DrizzleD1Database,
   by: Pick<Identity, "userId" | "staff">,
-  apps: readonly AppId[],
+  grantee: Grantee,
   condition: SQL,
   because: Record<string, AuditDetailValue>
 ): BatchItem<"sqlite">[] => {
-  if (apps.length === 0) {
-    return [];
-  }
   const now = new Date();
-  // Those not removed, as the batch lands: a removed App still carries
-  // reach through its links (`appsHolding`), but takes nothing new
-  // (migration 0170's triggers) and has no data to classify.
-  const isLive = sql`${inList(appsTable.id, apps)} AND ${appsTable.removedAt} IS NULL`;
+  const holding = sql`WITH RECURSIVE ${holdersSql(grantee)}`;
+  // Those not removed: a removed App still carries reach through its
+  // links, but takes nothing new (migration 0170's triggers) and has no
+  // data to classify.
+  const live = sql`SELECT ${appsTable.id} FROM holding
+    JOIN ${appsTable} ON ${appsTable.id} = holding.id
+    WHERE holding.kind = 'app' AND ${appsTable.removedAt} IS NULL`;
   const ordinary = sql`${pagePolicies.output} = 'ordinary'
-    AND ${pagePolicies.appId} IN (SELECT ${appsTable.id} FROM ${appsTable} WHERE ${isLive})
+    AND ${pagePolicies.appId} IN (${holding} ${live})
     AND ${condition}`;
   const detail = JSON.stringify({
     output: "sensitive",
     previous: "ordinary",
+    grantedTo: grantee.id,
     ...because,
   });
   return [
@@ -95,7 +103,7 @@ export const widenedByGrant = (
       .insert(pagePolicies)
       // The table's columns, in its order.
       .select(
-        sql`SELECT ${appsTable.id}, 'sensitive', 1 FROM ${appsTable} WHERE ${isLive} AND ${condition}`
+        sql`${holding} SELECT id, 'sensitive', 1 FROM (${live}) WHERE ${condition}`
       )
       .onConflictDoUpdate({
         target: pagePolicies.appId,

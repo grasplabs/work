@@ -3,6 +3,7 @@ import { connectErrors } from "@grasp-os/shared/connect";
 import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
+  agentIdSchema,
   appIdSchema,
   triggerIdSchema,
   workflowResourceIdSchema,
@@ -2440,6 +2441,24 @@ describe("an App's data policy through workflows", () => {
       // oxlint-disable-next-line no-await-in-loop -- one grant at a time
       await granted(ada, admin, startOn(app, workflow.id));
     }
+    // And a live App behind the removed one: `entry` calls a function of
+    // `removed`, which starts `next`, whose runs `behind` follows.
+    const [entry, next] = [await workflowOf(ada), await workflowOf(ada)];
+    const behind = await appOf(ada);
+    await linked({
+      subject: ["workflow", entry.id],
+      object: ["app", removed],
+      resource: "notes.create",
+      actions: ["call"],
+      status: "active",
+    });
+    await granted(ada, admin, startOn(removed, next.id));
+    await granted(ada, admin, {
+      subject: { type: "app", appId: appIdSchema.parse(behind) },
+      object: { type: "workflow", workflowId: next.id },
+      actions: ["read"],
+      binding: `READ_${unique().toUpperCase()}`,
+    });
     // Written as granted, so no grant gave it a data policy.
     await linked({
       subject: ["app", rowless],
@@ -2461,33 +2480,41 @@ describe("an App's data policy through workflows", () => {
       workflowId: workflow.id,
       config: await webhookConfig(),
     });
-    // Each grant reaches the live App, and the removed ones past it.
-    const grants: Record<string, PermissionRequest> = {
-      workflow: mailFor(workflow.id),
-      liveApp: {
-        subject: { type: "app", appId: appIdSchema.parse(live) },
-        object: { type: "platform" },
-        actions: ["statistics"],
-        binding: `STATISTICS_${unique().toUpperCase()}`,
-      },
-      trigger: {
-        subject: {
-          type: "trigger",
-          triggerId: triggerIdSchema.parse(trigger.id),
+    // Each grant reaches a live App, and the removed ones past it or on
+    // its way: the App each reaches, and what it is granted.
+    const grants: Record<string, [string, PermissionRequest]> = {
+      workflow: [live, mailFor(workflow.id)],
+      liveApp: [
+        live,
+        {
+          subject: { type: "app", appId: appIdSchema.parse(live) },
+          object: { type: "platform" },
+          actions: ["statistics"],
+          binding: `STATISTICS_${unique().toUpperCase()}`,
         },
-        object: { type: "workflow", workflowId: workflow.id },
-        actions: ["start"],
-        binding: `START_${unique().toUpperCase()}`,
-      },
+      ],
+      trigger: [
+        live,
+        {
+          subject: {
+            type: "trigger",
+            triggerId: triggerIdSchema.parse(trigger.id),
+          },
+          object: { type: "workflow", workflowId: workflow.id },
+          actions: ["start"],
+          binding: `START_${unique().toUpperCase()}`,
+        },
+      ],
+      behindRemoved: [behind, mailFor(entry.id)],
     };
     const outcomes: Record<string, [string, string]> = {};
-    for (const [name, request] of Object.entries(grants)) {
+    for (const [name, [app, request]] of Object.entries(grants)) {
       // oxlint-disable-next-line no-await-in-loop -- one grant at a time
-      await classifiedOrdinary(admin, live);
+      await classifiedOrdinary(admin, app);
       // oxlint-disable-next-line no-await-in-loop -- one grant at a time
       const landed = await outcome(granted(ada, admin, request));
       // oxlint-disable-next-line no-await-in-loop -- one grant at a time
-      outcomes[name] = [landed, await outputOf(live)];
+      outcomes[name] = [landed, await outputOf(app)];
     }
     const events = await allEvents();
 
@@ -2506,6 +2533,7 @@ describe("an App's data policy through workflows", () => {
         workflow: ["ok", "sensitive"],
         liveApp: ["ok", "sensitive"],
         trigger: ["ok", "sensitive"],
+        behindRemoved: ["ok", "sensitive"],
       },
       // Untouched: neither classified nor its generation moved.
       removed: removedBefore,
@@ -2574,6 +2602,62 @@ describe("an App's data policy through workflows", () => {
       // Both grants land.
       statuses: ["active", "active"],
       output: "sensitive",
+    });
+  });
+
+  it("lands grants given at once, an agent's among them, and classifies each App they reach", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    const [starter, joining] = [await appOf(ada), await appOf(ada)];
+    await granted(ada, admin, startOn(starter, workflow.id));
+    await classifiedOrdinary(admin, starter);
+    const trigger = await createTriggerResource(env, ada, {
+      kind: "webhook",
+      workflowId: workflow.id,
+      config: await webhookConfig(),
+    });
+    const agentStarts = Array.from({ length: 3 }, (): PermissionRequest => ({
+      subject: {
+        type: "agent",
+        agentId: agentIdSchema.parse(`agent-${unique()}`),
+      },
+      object: { type: "workflow", workflowId: workflow.id },
+      actions: ["start"],
+      binding: `START_${unique().toUpperCase()}`,
+    }));
+    const asked = [];
+    for (const request of [
+      ...agentStarts,
+      {
+        subject: {
+          type: "trigger",
+          triggerId: triggerIdSchema.parse(trigger.id),
+        },
+        object: { type: "workflow", workflowId: workflow.id },
+        actions: ["start"],
+        binding: `START_${unique().toUpperCase()}`,
+      } satisfies PermissionRequest,
+      startOn(joining, workflow.id),
+      mailFor(workflow.id),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      asked.push(await requestPermission(env, ada, request, rolesOf(ada)));
+    }
+
+    const landed = await Promise.all(
+      asked.map(
+        async ({ id }) =>
+          await outcome(grantPermission(env, admin, id, { version: null }))
+      )
+    );
+
+    expect({
+      landed,
+      outputs: await Promise.all([starter, joining].map(outputOf)),
+    }).toStrictEqual({
+      landed: asked.map(() => "ok"),
+      outputs: ["sensitive", "sensitive"],
     });
   });
 

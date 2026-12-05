@@ -12,7 +12,6 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { union } from "drizzle-orm/sqlite-core";
-import { z } from "zod";
 
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
 import { audienceOf, audiencesRead } from "./connection-audiences.ts";
@@ -163,8 +162,6 @@ export const readerOf = (
   admin: isAdmin(role),
 });
 
-const actionsSchema = z.array(z.string());
-
 /** The teams a stored `teams` value names; `unreadableTeam` for one that doesn't read as IDs. */
 const teamsIn = (stored: string | null): string[] =>
   storedTeamsOf(stored) ?? [unreadableTeam];
@@ -246,167 +243,191 @@ interface Walked {
   known: Map<string, boolean>;
 }
 
-/** A permission as the graph reads it: who holds it, on what, to do what. */
-type GraphGrant = Pick<
-  typeof permissions.$inferSelect,
-  "subjectType" | "subjectId" | "objectType" | "objectId" | "actions"
->;
+/**
+ * One side of a permission `held`, as a node of the graph: its type is
+ * the node's kind (`app`, `workflow` or `trigger`), its ID the node's.
+ */
+type Side = "subject" | "object";
+
+/** A side's kind and ID, as SQL on `held`. */
+const sideOf = (side: Side) =>
+  side === "subject"
+    ? { kind: sql.raw("held.subject_type"), id: sql.raw("held.subject_id") }
+    : { kind: sql.raw("held.object_type"), id: sql.raw("held.object_id") };
 
 /**
- * The edges one grant makes, once given: each `from` may hold the data of
- * `to`. The graph's one definition, for the walk (`edgesOf`) and for what
- * a grant about to land widens (`appsHolding`).
+ * The edges a kind of grant makes, once given: the node on side `from`
+ * may hold the data of the node on side `to`, for each permission `held`
+ * that `where` holds of. `where` names the sides' types unindexed (`+`),
+ * so a query seeks each node by the side it is on (`endsAt`).
  */
-const edgesOfGrant = ({
-  subjectType,
-  subjectId,
-  objectType,
-  objectId,
-  actions,
-}: GraphGrant): Edges => {
-  if (objectType === "app") {
-    // `call`, a workflow's on one of an App's functions: what the
-    // workflow sends lands in the App's data (the App holds the
-    // workflow's), and the function's answer comes back (the workflow
-    // holds the App's).
-    if (subjectType !== "workflow") {
-      return [];
-    }
-    const [appAt, workflowAt] = [appNode(objectId), workflowNode(subjectId)];
-    return [
-      { from: appAt, to: workflowAt },
-      { from: workflowAt, to: appAt },
-    ];
-  }
-  if (objectType !== "workflow") {
-    return [];
-  }
-  const granted = actionsSchema.parse(JSON.parse(actions));
-  const to = workflowNode(objectId);
-  if (subjectType === "trigger") {
-    // `start`: what started the run goes into it. A trigger holds
-    // nothing of the workflow's.
-    return granted.includes("start")
-      ? [{ from: to, to: triggerNode(subjectId) }]
-      : [];
-  }
-  if (subjectType !== "app" && subjectType !== "workflow") {
-    return [];
-  }
-  const holder =
-    subjectType === "app" ? appNode(subjectId) : workflowNode(subjectId);
-  // Which way each action carries data, holder `from` holding `to`'s:
-  // - any grant at all: the holder holds the workflow's data, as main
-  //   always counted it (a grant of `send` alone brings nothing back,
-  //   but loosening an existing sharing protection is not this rule's
-  //   to do);
-  // - `start`: the arguments go into the run (the workflow holds the
-  //   starter's data), and what the run returns comes back;
-  // - `read`: following its runs brings their output in;
-  // - `send`: an event goes into its runs (the workflow holds the
-  //   sender's).
-  return [
-    ...(granted.length > 0 ? [{ from: holder, to }] : []),
-    ...(granted.includes("start") || granted.includes("send")
-      ? [{ from: to, to: holder }]
-      : []),
-  ];
-};
+interface EdgeBranch {
+  where: SQL;
+  from: Side;
+  to: Side;
+}
 
-/**
- * How many grants were ever given on a workflow or an App, as SQL: every
- * row that can make an edge (`edgesOfGrant`). A permission is never
- * deleted, nor its `granted_at` cleared, so this only grows, and it grows
- * whenever the graph gains an edge: a walk read under one count holds
- * while the count does (`grantPermission`). Through
- * `permissions_object_idx`, reading each such row once.
- */
-export const graphLinksSql = sql<number>`(SELECT count(*) FROM ${permissions}
-  WHERE ${permissions.objectType} IN ('workflow', 'app')
-    AND ${permissions.grantedAt} IS NOT NULL)`;
-
-/** The graph's links now (`graphLinksSql`). */
-export const graphLinksOf = async (env: Env): Promise<number> => {
-  const { links } = await drizzle(env.DB).get<{ links: number }>(
-    sql`SELECT ${graphLinksSql} AS links`
+/** Whether `held` has `action` among its actions. */
+const allows = (...actions: string[]) =>
+  sql.raw(
+    `EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value IN (${actions.map((action) => `'${action}'`).join(", ")}))`
   );
-  return links;
+
+/** A workflow's grant on one of an App's functions. */
+const callGrant = sql.raw(
+  "+held.subject_type = 'workflow' AND +held.object_type = 'app'"
+);
+
+/** A grant of an App or a workflow on a workflow. */
+const onWorkflow = sql.raw(
+  "+held.subject_type IN ('app', 'workflow') AND +held.object_type = 'workflow'"
+);
+
+/**
+ * The graph, as SQL on `permissions`: the edges each grant ever given
+ * makes, revoked since or not. Its one definition, followed forwards by
+ * the walk (`edgesOf`) and backwards from a grant's subject, in the
+ * grant's batch (`holdersSql`).
+ *
+ * - `call`, a workflow's grant on one of an App's functions: what the
+ *   workflow sends lands in the App's data (the App holds the
+ *   workflow's), and the function's answer comes back (the workflow
+ *   holds the App's).
+ * - `start`, a trigger's on a workflow: what started the run goes into
+ *   it. A trigger holds nothing of the workflow's.
+ * - Any grant of an App or a workflow on a workflow: the holder holds the
+ *   workflow's data, as main always counted it (a grant of `send` alone
+ *   brings nothing back, but loosening an existing sharing protection is
+ *   not this rule's to do); `read` brings its runs' output in.
+ * - `start` and `send` of an App or a workflow on a workflow: the
+ *   arguments, or an event, go into its runs (the workflow holds the
+ *   starter's or the sender's data).
+ */
+const edgeBranches: readonly EdgeBranch[] = [
+  { where: callGrant, from: "object", to: "subject" },
+  { where: callGrant, from: "subject", to: "object" },
+  {
+    where: sql`+held.subject_type = 'trigger' AND +held.object_type = 'workflow' AND ${allows("start")}`,
+    from: "object",
+    to: "subject",
+  },
+  {
+    where: sql`${onWorkflow} AND json_array_length(held.actions) > 0`,
+    from: "subject",
+    to: "object",
+  },
+  {
+    where: sql`${onWorkflow} AND ${allows("start", "send")}`,
+    from: "object",
+    to: "subject",
+  },
+];
+
+/**
+ * That a permission `held` makes an edge of `branch` whose `side` is a
+ * node of `nodes` (a table of `kind` and `id`): a seek of the index on
+ * that side's columns, for each node.
+ */
+const endsAt = (branch: EdgeBranch, side: Side, nodes: SQL): SQL => {
+  const { kind, id } = sideOf(side);
+  return sql`(${kind} = ${nodes}.kind AND ${id} = ${nodes}.id AND ${branch.where})`;
 };
 
 /**
- * The edges of one level of the graph, from and to `frontier` (its Apps,
- * workflows and triggers), every grant ever given (`edgesOfGrant`): each
- * `from` may hold the data of `to`. By node of the frontier: each node's
- * are those it alone would have found.
+ * Every node that may hold what `subject` holds, as recursive SQL ending
+ * in `holding(kind, id)`, `subject` among them: the graph (`edgeBranches`)
+ * followed back from it, however many steps, at once. In a grant's batch
+ * after the grant itself, so its own edges count.
+ *
+ * One recursive step for every branch: D1 takes at most five terms in a
+ * compound SELECT, the seed one of them. A permission makes an edge of at
+ * most one branch into any one node, so the step names, for each one it
+ * finds, the node that branch's edge comes from.
+ */
+export const holdersSql = (subject: { kind: string; id: string }): SQL => {
+  const holding = sql.raw("holding");
+  const fromSide = (part: "kind" | "id") =>
+    sql`CASE ${sql.join(
+      edgeBranches.map(
+        (branch) =>
+          sql`WHEN ${endsAt(branch, branch.to, holding)} THEN ${sideOf(branch.from)[part]}`
+      ),
+      sql` `
+    )} END`;
+  return sql`holding(kind, id) AS (
+    SELECT ${subject.kind}, ${subject.id}
+    UNION
+    SELECT ${fromSide("kind")}, ${fromSide("id")}
+    FROM holding CROSS JOIN ${permissions} AS held
+    WHERE held.granted_at IS NOT NULL AND (${sql.join(
+      edgeBranches.map((branch) => endsAt(branch, branch.to, holding)),
+      sql` OR `
+    )})
+  )`;
+};
+
+/** A node of the graph from its kind and ID, as the walk names it. */
+const nodeFrom = (kind: string, id: string): string => {
+  if (kind === "workflow") {
+    return workflowNode(id);
+  }
+  return kind === "trigger" ? triggerNode(id) : appNode(id);
+};
+
+/**
+ * The edges with either end among `nodes` (`[kind, id]`), as SQL rows of
+ * `fromKind`, `fromId`, `toKind` and `toId`: a term for each branch.
+ */
+const edgesSql = (nodes: readonly (readonly [string, string])[]): SQL => {
+  const frontierTable = sql.raw("frontier");
+  return sql`WITH frontier(kind, id) AS (
+      SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]')
+      FROM json_each(${JSON.stringify(nodes)})
+    )
+    ${sql.join(
+      edgeBranches.map((branch) => {
+        const [from, to] = [sideOf(branch.from), sideOf(branch.to)];
+        return sql`SELECT ${from.kind} AS fromKind, ${from.id} AS fromId,
+            ${to.kind} AS toKind, ${to.id} AS toId
+          FROM frontier CROSS JOIN ${permissions} AS held
+          WHERE held.granted_at IS NOT NULL
+            AND (${endsAt(branch, branch.from, frontierTable)} OR ${endsAt(branch, branch.to, frontierTable)})`;
+      }),
+      sql` UNION ALL `
+    )}`;
+};
+
+/**
+ * The edges of one level of the graph, from and to `frontier` (its Apps
+ * and workflows), every grant ever given (`edgeBranches`): each `from`
+ * may hold the data of `to`. By node of the frontier: each node's are
+ * those it alone would have found. One query, a term for each branch.
  */
 const edgesOf = async (
   env: Env,
-  frontier: { apps: AppId[]; workflows: string[]; triggers?: string[] }
+  frontier: { apps: AppId[]; workflows: string[] }
 ): Promise<Map<string, Edges>> => {
-  const { apps: frontierApps, workflows, triggers = [] } = frontier;
-  const db = drizzle(env.DB);
-  const grant = {
-    subjectType: permissions.subjectType,
-    subjectId: permissions.subjectId,
-    objectType: permissions.objectType,
-    objectId: permissions.objectId,
-    actions: permissions.actions,
-  };
-  // Grants ever given on an independent workflow, to an App, another
-  // workflow or a trigger, either end in the frontier.
-  const run = await db
-    .select(grant)
-    .from(permissions)
-    .where(
-      and(
-        eq(permissions.objectType, "workflow"),
-        isNotNull(permissions.grantedAt),
-        or(
-          and(
-            eq(permissions.subjectType, "app"),
-            inList(permissions.subjectId, frontierApps)
-          ),
-          and(
-            eq(permissions.subjectType, "workflow"),
-            inList(permissions.subjectId, workflows)
-          ),
-          and(
-            eq(permissions.subjectType, "trigger"),
-            inList(permissions.subjectId, triggers)
-          ),
-          and(
-            inArray(permissions.subjectType, ["app", "workflow", "trigger"]),
-            inList(permissions.objectId, workflows)
-          )
-        )
-      )
-    );
-  // Grants ever given to a workflow to call an App's functions, either
-  // end in the frontier.
-  const calls = await db
-    .select(grant)
-    .from(permissions)
-    .where(
-      and(
-        eq(permissions.subjectType, "workflow"),
-        eq(permissions.objectType, "app"),
-        isNotNull(permissions.grantedAt),
-        or(
-          inList(permissions.objectId, frontierApps),
-          inList(permissions.subjectId, workflows)
-        )
-      )
-    );
+  const { apps: frontierApps, workflows } = frontier;
+  const nodes = [
+    ...frontierApps.map((id) => ["app", id] as const),
+    ...workflows.map((id) => ["workflow", id] as const),
+  ];
+  const rows = await drizzle(env.DB).all<{
+    fromKind: string;
+    fromId: string;
+    toKind: string;
+    toId: string;
+  }>(edgesSql(nodes));
   const found = new Map<string, Edges>(
-    [
-      ...frontierApps,
-      ...workflows.map(workflowNode),
-      ...triggers.map(triggerNode),
-    ].map((node) => [node, []])
+    [...frontierApps, ...workflows.map(workflowNode)].map((node) => [node, []])
   );
-  for (const row of [...run, ...calls]) {
-    for (const edge of edgesOfGrant(row)) {
-      found.get(edge.from)?.push(edge);
+  for (const { fromKind, fromId, toKind, toId } of rows) {
+    const edge = {
+      from: nodeFrom(fromKind, fromId),
+      to: nodeFrom(toKind, toId),
+    };
+    found.get(edge.from)?.push(edge);
+    if (edge.to !== edge.from) {
       found.get(edge.to)?.push(edge);
     }
   }
@@ -585,60 +606,6 @@ const reachedThroughCalls = async (
     }
   }
   return reach;
-};
-
-/** A permission's subject as a node, by its type: none for an agent's. */
-const subjectNodeOf: Partial<Record<string, (id: string) => string>> = {
-  app: appNode,
-  ...nodeOf,
-};
-
-/**
- * The Apps that may hold what `grant`'s subject holds once the grant
- * lands, itself if an App: every App whose walk (`reachedThroughCalls`)
- * would reach the subject, through every grant ever given and `grant`
- * itself (`edgesOfGrant`). So every App a grant widens: whatever is new
- * reaches it only through the subject. An agent's reaches none.
- *
- * The same graph walked back from the subject, a level at a time (two
- * queries each), to its end. No caps: it runs as an admin grants, not on
- * everyone's calls, and an App it left out would stay open to code Grasp
- * didn't serve (data-policy.ts). Like the walk, it follows a grant
- * revoked since: a revoked link carries nothing granted after it, so this
- * may name an App more than it needs to, never one less, and an admin
- * classifies that one again. One graph, not a second one of active
- * grants to drift from it.
- */
-export const appsHolding = async (
-  env: Env,
-  grant: GraphGrant
-): Promise<AppId[]> => {
-  const subject = subjectNodeOf[grant.subjectType]?.(grant.subjectId);
-  if (subject === undefined) {
-    return [];
-  }
-  const granting = edgesOfGrant(grant);
-  const holding = new Set([subject]);
-  let frontier = [subject];
-  while (frontier.length > 0) {
-    // oxlint-disable-next-line no-await-in-loop -- one level at a time
-    const found = await edgesOf(env, {
-      apps: appsAmong(frontier),
-      workflows: idsAfter(workflowPrefix, frontier),
-      triggers: idsAfter(triggerPrefix, frontier),
-    });
-    const next: string[] = [];
-    for (const node of frontier) {
-      for (const { from, to } of [...(found.get(node) ?? []), ...granting]) {
-        if (to === node && !holding.has(from)) {
-          holding.add(from);
-          next.push(from);
-        }
-      }
-    }
-    frontier = next;
-  }
-  return appsAmong(holding);
 };
 
 /**
