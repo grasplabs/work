@@ -1,6 +1,10 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { pageEnterPath, pageOpenPath } from "@grasp-os/shared/pages";
+import {
+  pageEnterPath,
+  pageEnteredPath,
+  pageOpenPath,
+} from "@grasp-os/shared/pages";
 import type { PageFrameOpen } from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
@@ -180,7 +184,7 @@ export interface LoadedFrame {
   status: number;
   /** The cookie its entry set, which its requests carry. */
   cookie: string;
-  /** Whether its entry said what the address kept goes first. */
+  /** Whether it entered, forgetting what the address kept first. */
   wipe: boolean;
   /** The frame's policy, by directive. */
   policy: Map<string, string[]>;
@@ -265,7 +269,28 @@ export const enterFrame = async (
     { method: "POST", body: JSON.stringify({ key }) }
   );
 
-const enteredSchema = z.strictObject({ wipe: z.boolean() });
+/**
+ * The entry finished with the seal its enter answered (`pageEnteredPath`),
+ * as the bootstrap posts it once it forgot what the address kept.
+ */
+export const sealFrame = async (
+  { frame }: Pick<Framed, "frame">,
+  seal: string,
+  { cookie }: { cookie?: string } = {}
+): Promise<Response> =>
+  await routedTo(
+    `${frame.address}${pageEnteredPath}`,
+    {
+      "content-type": "application/json",
+      "sec-fetch-dest": "empty",
+      "sec-fetch-site": "same-origin",
+      ...(cookie === undefined ? {} : { cookie }),
+    },
+    { method: "POST", body: JSON.stringify({ seal }) }
+  );
+
+/** What an enter answers: the seal that finishes it. */
+export const sealSchema = z.strictObject({ seal: z.string() });
 
 const modulePathPattern =
   /^\/_app\/(?<scope>[^/]+)\/(?:\d+\/)?(?<hash>[^/]+)\.js$/u;
@@ -349,14 +374,17 @@ export const loadFrame = async (
   // As the bootstrap does once the page started it: enter, unless the
   // open carried the cookie already.
   let cookie = kept ?? "";
-  let wipe = false;
   if (!page.entered) {
-    const entered = await enterFrame(framed, { cookie: kept });
+    const entering = await enterFrame(framed, { cookie: kept });
+    if (entering.status !== 200) {
+      return null;
+    }
+    const { seal } = sealSchema.parse(await entering.json());
+    const entered = await sealFrame(framed, seal, { cookie: kept });
     if (entered.status !== 200) {
       return null;
     }
     cookie = cookieOf(entered);
-    ({ wipe } = enteredSchema.parse(await entered.json()));
   }
   // The App's modules, which import each other by address beside the
   // page's own, by the names core staged them under.
@@ -403,7 +431,7 @@ export const loadFrame = async (
   return {
     status: response.status,
     cookie,
-    wipe,
+    wipe: !page.entered,
     policy: policyOf(response),
     page,
     entry,

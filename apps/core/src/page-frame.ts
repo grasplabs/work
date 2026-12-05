@@ -19,6 +19,7 @@ import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
   pageEnterPath,
+  pageEnteredPath,
   pageErrors,
   pageFrameMessage,
   pageFrameNotEntered,
@@ -1997,25 +1998,31 @@ const toJson = Response.prototype.json;
 const stringify = JSON.stringify;
 // Enters the App's address with the key the page's start handed over
 // (core's app-hosts.ts), unless this document's open was entered already:
-// then what the App's address kept in this browser for a session before
-// this one (another person's, or the same person's before they signed
-// out) goes, as core says, before any of the page's code runs. Then the
-// build's own modules are asked for at once, as the document's links ask
-// for the kit's: only now, with the address's cookie.
+// core has the browser clear what the address kept and answers a seal;
+// this script forgets what the address kept itself as well, before any of
+// the page's code runs, and only then hands the seal back, for the cookie.
+// Then the build's own modules are asked for at once, as the document's
+// links ask for the kit's: only now, with the address's cookie.
+const posted = (address, body) =>
+  apply(send, window, [address, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: apply(stringify, JSON, [body]),
+  }]).then((answer) => {
+    if (!answer.ok) {
+      throw new Error("The page's frame wasn't let in.");
+    }
+    return answer;
+  });
 const entering = (key) =>
   (bundle.entered
-    ? Promise.resolve(false)
-    : apply(send, window, ["${pageEnterPath}", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: apply(stringify, JSON, [{ __proto__: null, key }]),
-      }]).then((answer) => {
-        if (!answer.ok) {
-          throw new Error("The page's frame wasn't let in.");
-        }
-        return apply(toJson, answer, []);
-      }).then((answer) => answer.wipe === true)
-  ).then((wipe) => (wipe ? (${storageWipe})() : undefined)).then(() => {
+    ? Promise.resolve()
+    : posted("${pageEnterPath}", { __proto__: null, key })
+        .then((answer) => apply(toJson, answer, []))
+        .then(({ seal }) =>
+          (${storageWipe})().then(() => posted("${pageEnteredPath}", { __proto__: null, seal }))
+        )
+  ).then(() => {
     for (const { address, integrity } of bundle.preload) {
       const link = apply(createElement, document, ["link"]);
       link.rel = "modulepreload";

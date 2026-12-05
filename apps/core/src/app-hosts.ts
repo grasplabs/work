@@ -10,6 +10,7 @@ import { log } from "@grasp-os/shared/log";
 import {
   pageCheckPath,
   pageEnterPath,
+  pageEnteredPath,
   pageKitPath,
   pageModulePath,
   pageOpenPath,
@@ -57,14 +58,17 @@ import { boundedText, jsonOf } from "./request-body.ts";
 // bootstrap takes it only from its parent, from Grasp's origin, for its
 // own load), which carries the key; the bootstrap posts the key to
 // `/_grasp/enter`, its own address's, and core takes the key (once),
-// checks the person as an open does, and answers whether what the address
-// kept here goes first (`wipe`) with a cookie, `__Host-grasp-app`:
-// host-only, `Secure`, `HttpOnly`, `SameSite=None` and `Partitioned`, so
-// browsers that block third-party cookies keep it for this App's address
-// under Grasp's site alone, and no script reads it. Only then does the
-// frame wipe, if told to, and run the App. Where the open already carries
-// the cookie of the session its code is for, the document says so
-// (`entered`) and the frame doesn't enter again: no round trip more.
+// checks the person as an open does, has the browser clear the address's
+// storage, and answers a seal. The bootstrap forgets what the address
+// kept itself as well, and only then posts the seal to `/_grasp/entered`,
+// where core sets the cookie, `__Host-grasp-app`: host-only, `Secure`,
+// `HttpOnly`, `SameSite=None` and `Partitioned`, so browsers that block
+// third-party cookies keep it for this App's address under Grasp's site
+// alone, and no script reads it. The cookie is so proof that the address
+// forgot what it kept before: a frame closed on the way sets none, and the
+// next open forgets again. Then the frame runs the App. Where the open
+// already carries the cookie of the session its code is for, the
+// document says so (`entered`) and the frame doesn't enter again.
 //
 // The cookie names the person and the session, under core's MAC over
 // those and the host, and has no time of its own: every request it
@@ -397,13 +401,6 @@ const topLevelAnswer = (host: string, app: AppId): Response =>
     headers: { location: `${host}/apps/${app}`, "cache-control": "no-store" },
   });
 
-/** Whether `cookie`, the session a request's cookie names, is `grant`'s. */
-const isSessionOf = (
-  cookie: Pick<FrameGrant, "userId" | "sessionId"> | undefined,
-  grant: Pick<FrameGrant, "userId" | "sessionId">
-): boolean =>
-  cookie?.userId === grant.userId && cookie.sessionId === grant.sessionId;
-
 /**
  * The document a frame opens with its code (`pageOpenPath`): the build
  * the code was handed for, setting nothing and wiping nothing, which
@@ -464,13 +461,36 @@ const enterBytes = 256;
 /** What a frame's document posts to enter its App's address: the key the page handed it. */
 const enterSchema = z.strictObject({ key: z.string().max(64) });
 
+/** What it posts to finish: the seal the enter answered. */
+const enteredSchema = z.strictObject({ seal: z.string().max(64) });
+
+/** The grant `request`'s body names for `use`, read no further than a little: no session has been seen yet. */
+const takenGrant = async (
+  env: Env,
+  request: Request,
+  app: AppId,
+  use: "enter" | "seal"
+): Promise<FrameGrant | undefined> => {
+  const text = await boundedText(request.body, enterBytes);
+  const json = text === undefined ? undefined : jsonOf(text);
+  const asked =
+    use === "enter"
+      ? enterSchema.safeParse(json).data?.key
+      : enteredSchema.safeParse(json).data?.seal;
+  return asked === undefined
+    ? undefined
+    : await appHost(env, app).takeFrameKey(use, await sha256Hex(asked));
+};
+
 /**
- * Enters the App's address for the frame whose document posts the key
- * the page handed it (`pageEnterPath`), its own address's request alone:
- * takes the key (once), checks its person as an open does, and answers
- * the cookie for its session, and whether what the address kept in this
- * browser goes before the page runs (`wipe`): when the cookie the
- * request carried named another session, or none.
+ * Begins entering the App's address for the frame whose document posts
+ * the key the page handed it (`pageEnterPath`), its own address's request
+ * alone: takes the key (once), checks its person as an open does, has the
+ * browser clear the address's storage (`Clear-Site-Data`, of this origin
+ * alone), and answers a seal. No cookie yet: the frame forgets what the
+ * address kept itself as well (WebKit clears no `localStorage` on the
+ * header), and only then posts the seal (`enteredResponse`), so a frame
+ * closed on the way leaves no cookie, and the next open forgets again.
  */
 const enterResponse = async (
   env: Env,
@@ -478,14 +498,7 @@ const enterResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
-  // Read no further than a key's worth: no session has been seen yet.
-  const text = await boundedText(request.body, enterBytes);
-  const asked = enterSchema.safeParse(
-    text === undefined ? undefined : jsonOf(text)
-  );
-  const grant = asked.success
-    ? await appHost(env, app).takeFrameKey(await sha256Hex(asked.data.key))
-    : undefined;
+  const grant = await takenGrant(env, request, app, "enter");
   if (
     grant === undefined ||
     grant.host !== url.host ||
@@ -494,14 +507,88 @@ const enterResponse = async (
     log.info("app_host.enter_refused", { appId: app });
     return refusal(403);
   }
-  const before = await cookieSession(env, request, url.host);
+  const seal = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
+  await appHost(env, app).keepFrameSeal(await sha256Hex(seal), {
+    ...grant,
+    until: Date.now() + codeMs,
+  });
   return Response.json(
-    { wipe: !isSessionOf(before, grant) },
+    { seal },
+    {
+      headers: {
+        "clear-site-data": '"storage"',
+        "cache-control": "no-store",
+      },
+    }
+  );
+};
+
+/**
+ * Finishes the entry whose seal the frame's document posts, once it
+ * forgot what the address kept (`pageEnteredPath`), its own address's
+ * request alone: takes the seal (once), checks its person again, and sets
+ * the cookie for its session. The cookie is so proof that this address
+ * forgot what it kept before this session.
+ */
+const enteredResponse = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  { app, draft }: { app: AppId; draft: boolean }
+): Promise<Response> => {
+  const grant = await takenGrant(env, request, app, "seal");
+  if (
+    grant === undefined ||
+    grant.host !== url.host ||
+    !(await mayUse(env, grant, { app, draft }))
+  ) {
+    log.info("app_host.entered_refused", { appId: app });
+    return refusal(403);
+  }
+  return Response.json(
+    {},
     {
       headers: {
         "set-cookie": setCookie(await cookieValue(env, url.host, grant)),
         "cache-control": "no-store",
       },
+    }
+  );
+};
+
+/**
+ * The page that forgets, at an App's address, as the person signs out
+ * (`pageSignedOutPath`): only for the cookie of a session that has ended
+ * (sign-out ends it first), so another App's frame sent here forgets
+ * nothing of a person still signed in. Where the address holds no cookie
+ * of this browser's, it held nothing of a session (its next open forgets
+ * whatever is there before it enters): the page only says so. Otherwise
+ * it forgets what the address kept, itself (WebKit ignores the header in
+ * a frame of another site) and by `Clear-Site-Data: "storage"`, of this
+ * origin alone, and expires the address's cookie alone: never the
+ * header's `"cookies"`, which clears every cookie of the whole registrable
+ * domain, every other App's, and on an install sharing Grasp's, Grasp's.
+ */
+const forgetResponse = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  host: string
+): Promise<Response> => {
+  const session = await cookieSession(env, request, url.host);
+  const said = `parent.postMessage("grasp:app-forgotten", ${JSON.stringify(host)});`;
+  if (session === undefined) {
+    return await scriptDocument(said, host);
+  }
+  if (await sessionStands(env, session)) {
+    return refusal(403);
+  }
+  return await scriptDocument(
+    `(${storageWipe})().then(() => { ${said} });`,
+    host,
+    {
+      "set-cookie": setCookie("", 0),
+      "clear-site-data": '"storage"',
     }
   );
 };
@@ -512,8 +599,8 @@ const isOwn = (request: Request): boolean =>
 
 /**
  * What any App's address answers, whether an App has it or not: its
- * page that forgets, its check page, and the kit's files, public and the
- * same on every App's address, for its own frame alone to ask for.
+ * check page, and the kit's files, public and the same on every App's
+ * address, for its own frame alone to ask for.
  * Undefined for anything else.
  */
 const anyAppsAnswer = async (
@@ -524,25 +611,6 @@ const anyAppsAnswer = async (
 ): Promise<Response | undefined> => {
   const { pathname } = url;
   const dest = request.headers.get("sec-fetch-dest");
-  if (pathname === pageSignedOutPath && dest === "iframe") {
-    // Only once the session its cookie names has ended (sign-out ends it
-    // first): another App's frame sent here wipes nothing of a person
-    // still signed in.
-    const session = await cookieSession(env, request, url.host);
-    if (session !== undefined && (await sessionStands(env, session))) {
-      return refusal(403);
-    }
-    // Forgets what the address kept in this browser itself, then says so:
-    // Safari ignores `Clear-Site-Data` in a frame of another site.
-    return await scriptDocument(
-      `(${storageWipe})().then(() => parent.postMessage("grasp:app-forgotten", ${JSON.stringify(host)}));`,
-      host,
-      {
-        "set-cookie": setCookie("", 0),
-        "clear-site-data": '"cookies", "storage"',
-      }
-    );
-  }
   if (pathname === pageCheckPath && dest === "iframe") {
     return await scriptDocument(
       `parent.postMessage("grasp:app-reached", ${JSON.stringify(host)});`,
@@ -577,10 +645,16 @@ const ownAnswer = async (
       ? await openResponse(env, request, url, { app, draft, host })
       : refusal(403);
   }
-  if (url.pathname === pageEnterPath) {
-    return request.method === "POST" && isOwn(request)
+  if (url.pathname === pageEnterPath || url.pathname === pageEnteredPath) {
+    if (request.method !== "POST" || !isOwn(request)) {
+      return refusal(403);
+    }
+    return url.pathname === pageEnterPath
       ? await enterResponse(env, request, url, { app, draft })
-      : refusal(403);
+      : await enteredResponse(env, request, url, { app, draft });
+  }
+  if (url.pathname === pageSignedOutPath && dest === "iframe") {
+    return await forgetResponse(env, request, url, host);
   }
   // Everything else is the frame's own: never another origin's request.
   if (!isOwn(request) || !url.pathname.startsWith(`${pageModulePath}/`)) {

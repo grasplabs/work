@@ -21,6 +21,13 @@ export const pageOpenPath = "/_grasp/open";
 export const pageEnterPath = "/_grasp/enter";
 
 /**
+ * Where a frame's document, once it forgot what the address kept for
+ * someone else, finishes entering its App's address: core sets the
+ * frame's cookie only there (core's app-hosts.ts).
+ */
+export const pageEnteredPath = "/_grasp/entered";
+
+/**
  * The sandbox an App's page runs in, as its frame (the frontend's
  * page-frame.tsx) and its document's policy (core's security-headers.ts)
  * both give it: scripts, its own origin (the App's address, apart from

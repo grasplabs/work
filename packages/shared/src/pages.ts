@@ -91,6 +91,7 @@ export {
   pageLimits,
   pageModulePath,
   pageEnterPath,
+  pageEnteredPath,
   pageOpenPath,
   pagePersonHeader,
   pageSandbox,

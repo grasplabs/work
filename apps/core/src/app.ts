@@ -278,17 +278,26 @@ export class App extends CoreObject {
   }
 
   /**
-   * What the key whose hash is `hash` enters, once: gone as it is taken,
-   * and undefined for one never kept, taken already or past its time.
+   * What the key whose hash is `hash` enters (`enter`), or the seal that
+   * finishes an entry (`seal`), once: gone as it is taken, and undefined
+   * for one never kept, taken already or past its time.
    */
-  takeFrameKey(hash: string): FrameGrant | undefined {
-    const kept = `${frameCodePrefix}enter:${hash}`;
+  takeFrameKey(use: "enter" | "seal", hash: string): FrameGrant | undefined {
+    const kept = `${frameCodePrefix}${use}:${hash}`;
     const grant = this.ctx.storage.kv.get<FrameGrant>(kept);
     if (grant === undefined) {
       return undefined;
     }
     this.ctx.storage.kv.delete(kept);
     return grant.until > Date.now() ? grant : undefined;
+  }
+
+  /**
+   * Keeps the seal whose hash is `hash`, which finishes the entry `grant`
+   * began once its frame forgot what its address kept (app-hosts.ts).
+   */
+  keepFrameSeal(hash: string, grant: FrameGrant): void {
+    this.ctx.storage.kv.put(`${frameCodePrefix}seal:${hash}`, grant);
   }
 
   /**

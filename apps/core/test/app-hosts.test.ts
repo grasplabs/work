@@ -13,6 +13,8 @@ import type { Framed } from "./page-frames.ts";
 import {
   cookieOf,
   enterFrame,
+  sealFrame,
+  sealSchema,
   frameDocument,
   fromFrame,
   loadFrame,
@@ -116,6 +118,12 @@ const keyAt = async (bundle: Framed, address: string): Promise<Response> =>
     { method: "POST", body: JSON.stringify({ key: bundle.frame.key }) }
   );
 
+/** An address's page that forgets, framed with no cookie of its own. */
+const forgetAt = async (address: string): Promise<Response> =>
+  await routedTo(`${address}${pageSignedOutPath}`, {
+    "sec-fetch-dest": "iframe",
+  });
+
 describe("an App at its own address", { timeout: 120_000 }, () => {
   it("opens its published pages and its draft's at addresses of their own, apart from Grasp's, each a label of the deployment's Apps' domain", async () => {
     const { builder, app } = await published();
@@ -215,7 +223,9 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     const bundle = await builder.api.pages.open(app);
     const document = await frameDocument(bundle);
     await document.body?.cancel();
-    const opened = await enterFrame(bundle);
+    const entering = await enterFrame(bundle);
+    const { seal } = sealSchema.parse(await entering.json());
+    const opened = await sealFrame(bundle, seal);
 
     const attributes = (opened.headers.get("set-cookie") ?? "")
       .split(";")
@@ -408,7 +418,11 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       },
       { method: "POST", body: JSON.stringify({ key: bundle.frame.key }) }
     );
-    const entered = await enterFrame(bundle, { cookie: cookie ?? "" });
+    const entering = await enterFrame(bundle, { cookie: cookie ?? "" });
+    const answer = await entering.json();
+    const { seal } = sealSchema.parse(answer);
+    // Once the frame forgot what the address kept, its seal enters.
+    const entered = await sealFrame(bundle, seal, { cookie: cookie ?? "" });
     const twice = await enterFrame(bundle);
     await Promise.all(
       [withCode, fromElsewhere, twice].map(async (response) => {
@@ -425,18 +439,31 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       },
       withCode: withCode.status,
       fromElsewhere: fromElsewhere.status,
+      // The enter sets no cookie: it has the browser clear this origin's
+      // storage, and answers the seal.
+      entering: {
+        status: entering.status,
+        cookie: entering.headers.get("set-cookie"),
+        cleared: entering.headers.get("clear-site-data"),
+        // The seal alone: nothing else in it.
+        sealed: sealSchema.safeParse(answer).success,
+      },
       entered: {
         status: entered.status,
         cookie: cookieOf(entered).startsWith("__Host-grasp-app="),
-        // The cookie it sent is this session's: nothing goes.
-        answer: await entered.json(),
       },
       twice: twice.status,
     }).toStrictEqual({
       opened: { status: 200, cookie: null, entered: false, wipes: true },
       withCode: 403,
       fromElsewhere: 403,
-      entered: { status: 200, cookie: true, answer: { wipe: false } },
+      entering: {
+        status: 200,
+        cookie: null,
+        cleared: '"storage"',
+        sealed: true,
+      },
+      entered: { status: 200, cookie: true },
       twice: 403,
     });
   });
@@ -530,10 +557,103 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       status: 200,
       cookie:
         "__Host-grasp-app=; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=0",
-      cleared: '"cookies", "storage"',
+      // This origin's storage alone: never `"cookies"`, which would clear
+      // every App's and, sharing a registrable domain, Grasp's.
+      cleared: '"storage"',
       ancestors: [clientOrigin],
       wipes: true,
       says: true,
+    });
+  });
+
+  it("forgets nothing at an address with no cookie of this browser's, or one no App has", async () => {
+    const { builder, app } = await published();
+    const { frame } = await builder.api.pages.open(app);
+    const unowned = testAppsOrigin.replace("*", "abcdefghijklmnop");
+
+    // An App's frame sent to another App's address, or to an address no
+    // App has, where this browser keeps no cookie: nothing goes.
+    const noCookie = await forgetAt(frame.address);
+    const page = await noCookie.text();
+    const nobodys = await forgetAt(unowned);
+    await nobodys.body?.cancel();
+
+    expect({
+      noCookie: {
+        status: noCookie.status,
+        cookie: noCookie.headers.get("set-cookie"),
+        cleared: noCookie.headers.get("clear-site-data"),
+        wipes: page.includes("indexedDB.databases()"),
+        says: page.includes("grasp:app-forgotten"),
+      },
+      nobodys: nobodys.status,
+    }).toStrictEqual({
+      noCookie: {
+        status: 200,
+        cookie: null,
+        cleared: null,
+        wipes: false,
+        says: true,
+      },
+      nobodys: 404,
+    });
+  });
+
+  it("enters only once the frame forgot what its address kept: a frame closed on the way leaves no cookie, and the next open forgets again", async () => {
+    const { builder, app } = await published();
+    const someoneElse = await signedInApi(idp, "admin");
+    const theirs = await loadFrame(await someoneElse.api.pages.open(app));
+    const kept = theirs?.cookie ?? "";
+
+    // This person's frame begins to enter, and is closed before it
+    // finished forgetting: its seal never comes back.
+    const closed = await builder.api.pages.open(app);
+    const document = await frameDocument(closed, { cookie: kept });
+    await document.body?.cancel();
+    const entering = await enterFrame(closed, { cookie: kept });
+    await entering.body?.cancel();
+    // The browser still holds only the other person's cookie: the next
+    // open isn't entered, and forgets first.
+    const next = await loadFrame(await builder.api.pages.open(app), {
+      cookie: kept,
+    });
+    // A seal is taken once, on its own address, from the address itself.
+    const other = await published();
+    const again = await builder.api.pages.open(app);
+    const againDocument = await frameDocument(again);
+    await againDocument.body?.cancel();
+    const begun = await enterFrame(again);
+    const { seal } = sealSchema.parse(await begun.json());
+    const elsewhere = await sealFrame(
+      await other.builder.api.pages.open(other.app),
+      seal
+    );
+    const used = await sealFrame(again, seal);
+    const twice = await sealFrame(again, seal);
+    const unknown = await sealFrame(again, "A".repeat(16));
+    await Promise.all(
+      [elsewhere, used, twice, unknown].map(async (response) => {
+        await response.body?.cancel();
+      })
+    );
+
+    expect({
+      entering: {
+        status: entering.status,
+        cookie: entering.headers.get("set-cookie"),
+      },
+      next: { entered: next?.page.entered, wipe: next?.wipe },
+      elsewhere: elsewhere.status,
+      used: used.status,
+      twice: twice.status,
+      unknown: unknown.status,
+    }).toStrictEqual({
+      entering: { status: 200, cookie: null },
+      next: { entered: false, wipe: true },
+      elsewhere: 403,
+      used: 200,
+      twice: 403,
+      unknown: 403,
     });
   });
 

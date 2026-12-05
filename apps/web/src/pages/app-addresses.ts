@@ -28,6 +28,18 @@ const remembered = (): string[] => {
   }
 };
 
+/**
+ * Runs `given` once `signal` aborts, at once when it has already: an
+ * abort that came before the listener is never told again.
+ */
+const onAbort = (signal: AbortSignal, given: () => void): void => {
+  if (signal.aborted) {
+    given();
+    return;
+  }
+  signal.addEventListener("abort", given, { once: true });
+};
+
 /** Notes that this browser opened a frame at the App's address `origin`. */
 export const rememberAppAddress = (origin: string): void => {
   const known = remembered();
@@ -67,7 +79,7 @@ const forget = async (origin: string, signal: AbortSignal): Promise<void> => {
     }
   };
   window.addEventListener("message", heard);
-  signal.addEventListener("abort", () => {
+  onAbort(signal, () => {
     said.resolve(false);
   });
   document.body.append(frame);
@@ -94,7 +106,7 @@ const unload = async (
   frame.addEventListener("load", () => {
     blank.resolve(true);
   });
-  signal.addEventListener("abort", () => {
+  onAbort(signal, () => {
     blank.resolve(false);
   });
   frame.src = "about:blank";
