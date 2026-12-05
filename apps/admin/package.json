@@ -28,21 +28,19 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@babel/core": "catalog:",
     "@cloudflare/vite-plugin": "catalog:cf",
     "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
-    "@rolldown/plugin-babel": "catalog:",
     "@stylexjs/unplugin": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "babel-plugin-react-compiler": "catalog:",
     "cf": "catalog:cf",
     "drizzle-kit": "catalog:",
     "happy-dom": "catalog:",
     "jose": "catalog:",
     "lightningcss": "catalog:",
+    "oxc-transform-react": "catalog:",
     "seroval": "catalog:",
     "vite-plus": "catalog:",
     "wrangler": "catalog:"
