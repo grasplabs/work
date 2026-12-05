@@ -103,13 +103,15 @@ describe("a call's deadline", () => {
 type CallAnswer = (request: Request, id: number) => Promise<Response>;
 
 /**
- * A client of a server that speaks 2025-11-25 alone and gives `session`
- * in `Mcp-Session-Id` (none for `null`), answering a tool call as `call`
+ * A client, speaking 2025-11-25 alone, of a server that agrees on
+ * `agrees` (2025-11-25 by default) and gives `session` in
+ * `Mcp-Session-Id` (none for `null`), answering a tool call as `call`
  * says and a list as `list` does, and what it was sent: each POST's
  * method and session, and each DELETE's session.
  */
 const olderServer = ({
   session,
+  agrees = "2025-11-25",
   call = async (_request, id) =>
     await Promise.resolve(
       Response.json({
@@ -122,6 +124,7 @@ const olderServer = ({
   ending = async () => await Promise.resolve(new Response(null)),
 }: {
   session: string | null;
+  agrees?: string;
   call?: CallAnswer;
   list?: CallAnswer;
   ending?: (request: Request) => Promise<Response>;
@@ -158,7 +161,7 @@ const olderServer = ({
           result:
             method === "initialize"
               ? {
-                  protocolVersion: "2025-11-25",
+                  protocolVersion: agrees,
                   capabilities: { tools: {} },
                   serverInfo: { name: "test", version: "1.0.0" },
                 }
@@ -370,6 +373,31 @@ describe("the session of a server that speaks only older revisions", () => {
       }).toStrictEqual({ sessions: [null, null, null], deletes: [] });
     }
   );
+
+  it("is ended in the version its server answered, when the client refuses that version", async () => {
+    const versions: (string | null)[] = [];
+    const { server, seen } = olderServer({
+      session: "session-1",
+      agrees: "2025-06-18",
+      // A server that takes no request after `initialize` without it.
+      ending: async (request) => {
+        const version = request.headers.get("mcp-protocol-version");
+        versions.push(version);
+        return await Promise.resolve(
+          new Response(null, { status: version === null ? 400 : 200 })
+        );
+      },
+    });
+
+    const called = await outputOf(server);
+    await server.close();
+
+    expect({ called, deletes: seen.deletes, versions }).toStrictEqual({
+      called: "failed",
+      deletes: ["session-1"],
+      versions: ["2025-06-18"],
+    });
+  });
 
   it("gives up ending it once its server takes too long to answer", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

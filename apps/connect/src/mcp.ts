@@ -760,8 +760,13 @@ export const mcpServer = (
     if (!initialized.success) {
       throw new McpError("The server didn't initialize");
     }
-    handshake.take(initialized.data.protocolVersion);
+    // The version the server answered is the session's, the one requests
+    // after `initialize` name ("the one negotiated during
+    // initialization", basic/transports, "Protocol Version Header"),
+    // whatever the caller makes of it: a session it refuses is still
+    // ended in it (`close`), though nothing else goes in it.
     version = initialized.data.protocolVersion;
+    handshake.take(initialized.data.protocolVersion);
     try {
       await beforeDeadline(async (signal) => {
         const notified = await post(
