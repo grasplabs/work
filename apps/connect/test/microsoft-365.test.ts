@@ -1078,7 +1078,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       error: {
         code: "invalid",
         message:
-          "Categories can be set only in the person's own mailbox: Microsoft doesn't let Grasp read a shared mailbox's categories. A flag, or clearing its categories, works",
+          "Categories can be set only in the connection's own mailbox: Microsoft doesn't let Grasp read a shared mailbox's categories. A flag, or clearing its categories, works",
       },
     });
     // Neither its categories read nor the email changed.

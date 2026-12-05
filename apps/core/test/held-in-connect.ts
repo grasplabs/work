@@ -2,8 +2,15 @@ import type { HeldIn, PendingAction } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingFeed } from "@grasp-os/shared/waiting";
 import { env } from "cloudflare:workers";
+import { expect } from "vite-plus/test";
 
 import { personOf } from "../src/connections.ts";
+import { decidedNotes, decidedTurnEnded, waitingStep } from "./agent-chat.ts";
+import type { chatOf } from "./agent-chat.ts";
+import type { signedInApi } from "./sign-in.ts";
+
+type Person = Awaited<ReturnType<typeof signedInApi>>;
+type Chat = Awaited<ReturnType<typeof chatOf>>;
 
 /**
  * The writes connect holds for `person` that were held where `heldIn`
@@ -36,4 +43,41 @@ export const inboxHeld = async (person: {
   return items.flatMap((item) =>
     item.kind === "heldWrite" ? [item.action] : []
   );
+};
+
+/**
+ * Approves the one call the step `asked` in `chat` holds, once `meanwhile`
+ * ran (the person left an audience, say), then declines it as it still
+ * waits: why its confirmation was refused, and the call, once the turn
+ * ended.
+ */
+export const refusedOnApproval = async (
+  person: Person,
+  chat: Chat,
+  asked: Promise<{ outcome: string }>,
+  meanwhile: () => Promise<unknown>
+) => {
+  const waiting = await asked;
+  expect(waiting.outcome).toBe("waiting");
+  const {
+    held: [held],
+  } = await waitingStep(person, chat.chat.id);
+  if (held === undefined) {
+    throw new Error("Expected a held call");
+  }
+  await meanwhile();
+  const {
+    decided: [approved],
+  } = await person.api.chats.decide(chat.chat.id, [
+    { id: held.id, decision: "approve", inputHash: held.inputHash },
+  ]);
+  const heard = decidedNotes(chat.provider).length;
+  await person.api.chats.decide(chat.chat.id, [
+    { id: held.id, decision: "decline" },
+  ]);
+  await decidedTurnEnded(chat, heard);
+  return {
+    held,
+    refused: approved?.outcome === "refused" ? approved.reason : undefined,
+  };
 };
