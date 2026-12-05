@@ -659,9 +659,14 @@ export const Route = createFileRoute("/archive")({ component: Page });
 
     // What an App's page asks as it opens: from the version's row alone.
     const reads = vi.spyOn(env.FILES, "get");
-    const two = await apps.contents(app.id);
-    const filesRead = reads.mock.calls.length;
-    reads.mockRestore();
+    let two: unknown;
+    let filesRead: number;
+    try {
+      two = await apps.contents(app.id);
+      filesRead = reads.mock.calls.length;
+    } finally {
+      reads.mockRestore();
+    }
 
     expect({ none, one, two, filesRead }).toStrictEqual({
       none: { version: null, pages: false },
