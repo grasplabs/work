@@ -672,7 +672,16 @@ const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
 
 /** What a sync's page tells `keepRead`. */
-type KeptPage = Pick<SyncRead, "provenance" | "changed" | "deleted" | "relist">;
+type KeptPage = Pick<
+  SyncRead,
+  "provenance" | "changed" | "deleted" | "relist"
+> & {
+  /**
+   * The read's hold on its source, as SQL: its lease, as the read took it.
+   * A sync's source keeps no cursor to tell a read another overtook.
+   */
+  held: SQL;
+};
 
 /**
  * What a read's audit event counts: its events, or the records a sync's
@@ -710,10 +719,17 @@ const nextPollOf = (
     : {};
 
 /**
- * That a read is still to be kept, as SQL: its cursor as it was read; and
- * for a sync's page, which is committed only if this is so, its
- * connection's owner's erasure not begun, as its events' own condition
- * says too.
+ * That a read still holds its source, as SQL: its cursor as it was read,
+ * or for a sync's page its lease (`KeptPage.held`).
+ */
+const holdOf = (source: EventSource, sync: KeptPage | undefined): SQL =>
+  sync === undefined ? (sameCursor(source) ?? sql`0`) : sync.held;
+
+/**
+ * That a read is still to be kept, as SQL: it still holds its source
+ * (`holdOf`); and for a sync's page, which is committed only if this is
+ * so, its connection's owner's erasure not begun, as its events' own
+ * condition says too.
  */
 const keptWhere = (
   source: EventSource,
@@ -721,8 +737,8 @@ const keptWhere = (
   sync: KeptPage | undefined
 ): SQL =>
   (sync === undefined
-    ? sameCursor(source)
-    : and(sameCursor(source), not(ownerErased(connection.id)))) ?? sql`0`;
+    ? holdOf(source, sync)
+    : and(holdOf(source, sync), not(ownerErased(connection.id)))) ?? sql`0`;
 
 /**
  * What a read that left `dropped` records out and kept `kept` events sets
@@ -820,9 +836,10 @@ const keepRead = async (
     .returning({ id: eventSources.id });
   // Never for a connection whose owner's erasure began: a read that was
   // out as it began keeps nothing of theirs after it (person-erasure.ts).
-  // Only while the read's cursor is kept, read before the update that
-  // moves it: a read another sync overtook keeps nothing, and the sync
-  // that keeps the cursor reads its events again.
+  // Only while the read still holds its source (its cursor, read before
+  // the update that moves it, or a sync's lease): a read another sync
+  // overtook keeps nothing, and the sync that holds it reads its events
+  // again.
   const inserts: BatchItem<"sqlite">[] = events.map((event) =>
     db
       .insert(connectorEvents)
@@ -841,7 +858,7 @@ const keepRead = async (
           })},
           0, ${done.getTime()}, ${done.getTime()}
           WHERE NOT ${ownerErased(connection.id)}
-            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${sameCursor(source) ?? sql`0`})`
+            AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${holdOf(source, sync)})`
       )
       .onConflictDoNothing()
   );
@@ -1156,7 +1173,8 @@ const readSyncSource = async (
       listened.sync,
       source,
       connection,
-      budget
+      budget,
+      now + readLeaseMs
     );
     if ("restart" in read) {
       // The restart mark moves only once the failure is counted. A mark
@@ -1194,7 +1212,7 @@ const readSyncSource = async (
         dropped: read.dropped,
       },
       new Date(now),
-      read
+      { ...read, held: leased }
     );
     if (!wrote) {
       return 0;
