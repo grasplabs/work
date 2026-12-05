@@ -30,11 +30,22 @@ export const invoicesRead = 24;
 const pageSize = 100;
 
 /**
+ * The most pages of open invoices read in one go: a thousand invoices.
+ * Each page is a round trip after the one before, within the list's
+ * deadline (a few seconds), and Grasp's clients each have one or two
+ * open at a time, so a thousand is far past any real count. More than
+ * that is never counted in part: it reads as not read (`too_many`).
+ */
+const pagesRead = 10;
+
+/**
  * Why Stripe wasn't read, as a code: what is logged and shown, never an
  * answer's body.
  * - `refused`: Stripe turned the key away (401, 403);
  * - `not_found`: Stripe has no such customer, or it was deleted;
- * - `invalid_answer`: an answer isn't what Stripe's objects look like;
+ * - `invalid_answer`: an answer isn't what Stripe's objects look like, or
+ *   a list says more follow from no new invoice;
+ * - `too_many`: more open invoices than the admin reads at once;
  * - `timeout`: no answer within the deadline;
  * - `no_answer`: the request failed otherwise, a rate limit too.
  */
@@ -42,6 +53,7 @@ export type StripeReadError =
   | "refused"
   | "not_found"
   | "invalid_answer"
+  | "too_many"
   | "timeout"
   | "no_answer";
 
@@ -51,10 +63,10 @@ const unix = z.number().int();
 const collectionMethod = z.enum(["charge_automatically", "send_invoice"]);
 
 /** A reference to a customer: its id, or the customer itself where expanded. */
-const customerRef = z.union([z.string(), z.looseObject({ id: z.string() })]);
+const customerRef = z.union([z.string(), z.object({ id: z.string() })]);
 
 /** An invoice, as far as the admin reads it. */
-const invoiceSchema = z.looseObject({
+const invoiceSchema = z.object({
   id: z.string(),
   customer: customerRef,
   number: z.string().nullish(),
@@ -67,16 +79,16 @@ const invoiceSchema = z.looseObject({
   /** Stripe has tried to collect it: for one it charges itself, that payment failed. */
   attempted: z.boolean().optional(),
   collection_method: collectionMethod.optional(),
-  status_transitions: z.looseObject({ paid_at: unix.nullish() }).nullish(),
+  status_transitions: z.object({ paid_at: unix.nullish() }).nullish(),
 });
 export type StripeInvoice = z.output<typeof invoiceSchema>;
 
 /** One item of a subscription: what it bills, and until when, where Stripe's API version puts it there. */
-const subscriptionItemSchema = z.looseObject({
+const subscriptionItemSchema = z.object({
   quantity: z.number().int().nullish(),
   current_period_end: unix.optional(),
   price: z
-    .looseObject({
+    .object({
       unit_amount: z.number().int().nullish(),
       currency: z.string(),
     })
@@ -84,7 +96,7 @@ const subscriptionItemSchema = z.looseObject({
 });
 
 /** A subscription, as far as the admin reads it. */
-const subscriptionSchema = z.looseObject({
+const subscriptionSchema = z.object({
   id: z.string(),
   customer: customerRef,
   status: z.string(),
@@ -95,16 +107,19 @@ const subscriptionSchema = z.looseObject({
   cancel_at: unix.nullish(),
   /** Where API versions before 2025-03-31 put it; later ones put it on each item. */
   current_period_end: unix.optional(),
-  items: z.looseObject({ data: z.array(subscriptionItemSchema) }).optional(),
+  items: z.object({ data: z.array(subscriptionItemSchema) }).optional(),
 });
 export type StripeSubscription = z.output<typeof subscriptionSchema>;
 
 /** A page of a list, as Stripe answers one. */
 const listOf = <T extends z.ZodType>(item: T) =>
-  z.looseObject({ data: z.array(item), has_more: z.boolean() });
+  z.object({ data: z.array(item), has_more: z.boolean() });
+
+/** A page of open invoices, as Stripe lists them. */
+const invoicePage = listOf(invoiceSchema);
 
 /** The customer, as far as the admin reads it, with its subscriptions that aren't cancelled. */
-const customerSchema = z.looseObject({
+const customerSchema = z.object({
   id: z.string(),
   object: z.literal("customer"),
   name: z.string().nullish(),
@@ -225,7 +240,9 @@ export const readStripeCustomer = async ({
   { records: StripeRecords } | { error: StripeReadError }
 > => {
   const read = await settled(signal, async (): Promise<StripeRecords> => {
-    const [answer, invoices] = await Promise.all([
+    // Both asked at once; the customer's answer is decided first, as Stripe
+    // refuses the invoices of a customer it doesn't have (400).
+    const [customerAnswer, invoicesAnswer] = await Promise.allSettled([
       get(
         key,
         `/customers/${encodeURIComponent(customerId)}`,
@@ -239,12 +256,19 @@ export const readStripeCustomer = async ({
         signal
       ),
     ]);
+    if (customerAnswer.status === "rejected") {
+      throw customerAnswer.reason;
+    }
+    const answer = customerAnswer.value;
     if (answer === null || deletedCustomerSchema.safeParse(answer).success) {
       throw new StripeError("not_found");
     }
     const customer = parsed(customerSchema, answer);
     if (customer.id !== customerId) {
       throw new StripeError("not_found");
+    }
+    if (invoicesAnswer.status === "rejected") {
+      throw invoicesAnswer.reason;
     }
     // Only what is the customer's own, whatever Stripe answered.
     const own = (each: { customer: z.output<typeof customerRef> }): boolean =>
@@ -254,7 +278,7 @@ export const readStripeCustomer = async ({
       subscriptions: (customer.subscriptions?.data ?? [])
         .filter(own)
         .filter(({ status }) => status !== "canceled"),
-      invoices: parsed(listOf(invoiceSchema), invoices)
+      invoices: parsed(invoicePage, invoicesAnswer.value)
         .data.filter(own)
         .toSorted((a, b) => b.created - a.created),
     };
@@ -272,27 +296,38 @@ export const readOpenInvoices = async ({
 }: Omit<StripeReadOptions, "customerId">): Promise<
   { invoices: StripeInvoice[] } | { error: StripeReadError }
 > => {
-  /** The open invoices from the page after invoice `after` on: every one, when none. */
-  const openFrom = async (after?: string): Promise<StripeInvoice[]> => {
-    const page = parsed(
-      listOf(invoiceSchema),
-      await get(
-        key,
-        "/invoices",
-        {
-          status: "open",
-          limit: String(pageSize),
-          ...(after === undefined ? {} : { starting_after: after }),
-        },
-        signal
-      )
-    );
-    const open = page.data.filter(({ status }) => status === "open");
-    const last = page.data.at(-1)?.id;
-    return page.has_more && last !== undefined
-      ? [...open, ...(await openFrom(last))]
-      : open;
-  };
-  const read = await settled(signal, async () => await openFrom());
+  const read = await settled(signal, async (): Promise<StripeInvoice[]> => {
+    const open: StripeInvoice[] = [];
+    const cursors = new Set<string>();
+    let after: string | undefined = undefined;
+    for (let page = 0; page < pagesRead; page += 1) {
+      const answer: z.output<typeof invoicePage> = parsed(
+        invoicePage,
+        // oxlint-disable-next-line no-await-in-loop -- each page's cursor is the one before's last invoice
+        await get(
+          key,
+          "/invoices",
+          {
+            status: "open",
+            limit: String(pageSize),
+            ...(after === undefined ? {} : { starting_after: after }),
+          },
+          signal
+        )
+      );
+      open.push(...answer.data.filter(({ status }) => status === "open"));
+      const last: string | undefined = answer.data.at(-1)?.id;
+      if (!answer.has_more) {
+        return open;
+      }
+      // More follow, but from no new invoice: never counted in part.
+      if (last === undefined || cursors.has(last)) {
+        throw new StripeError("invalid_answer");
+      }
+      cursors.add(last);
+      after = last;
+    }
+    throw new StripeError("too_many");
+  });
   return "read" in read ? { invoices: read.read } : read;
 };

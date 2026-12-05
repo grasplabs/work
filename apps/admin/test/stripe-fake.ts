@@ -49,24 +49,44 @@ const pageOf = (items: StripeObject[], limit: number, after: string | null) => {
   return { object: "list", data, has_more: from + limit < items.length };
 };
 
+/** What the fake holds, and how it answers. */
+interface FakeStripe {
+  customers: Map<string, FakeCustomer>;
+  /** Every request that reached it. */
+  requests: number;
+  /** Requests without the key as their bearer token. */
+  unkeyed: number;
+  /** Requests that would change something: anything not a GET. */
+  writes: number;
+  /** Whether Stripe is down: every request answers 500. */
+  down: boolean;
+  /** Every request's path and query, in order: `/customers/cus_1?expand[]=subscriptions`. */
+  asked: string[];
+  /** What each request waits on before it is answered, as a slow Stripe: none unless set. */
+  held: (() => Promise<void>) | undefined;
+  /** Whether every page of a list after the first answers 429, as a rate limit does. */
+  limitedAfterFirstPage: boolean;
+  /** Whether a list ignores its cursor and always says more follow, as a broken answer would. */
+  stuck: boolean;
+}
+
 /** The fake Stripe API for each test in the file, letting in `key` only. */
-export const fakeStripe = (key: string) => {
-  const state = {
+export const fakeStripe = (key: string): FakeStripe => {
+  const state: FakeStripe = {
     customers: new Map<string, FakeCustomer>(),
-    /** Every request that reached it. */
     requests: 0,
-    /** Requests without the key as their bearer token. */
     unkeyed: 0,
-    /** Requests that would change something: anything not a GET. */
     writes: 0,
-    /** Whether Stripe is down: every request answers 500. */
     down: false,
-    /** Every request's path and query, in order: `/customers/cus_1?expand[]=subscriptions`. */
-    asked: new Array<string>(),
+    asked: [],
+    held: undefined,
+    limitedAfterFirstPage: false,
+    stuck: false,
   };
 
-  const answer = (request: Request): Response => {
+  const answer = async (request: Request): Promise<Response> => {
     state.requests += 1;
+    await state.held?.();
     const asked = new URL(request.url);
     state.asked.push(
       `${asked.pathname.replace(/^\/v1/u, "")}${decodeURIComponent(asked.search)}`
@@ -119,17 +139,35 @@ export const fakeStripe = (key: string) => {
     if (path === "/invoices") {
       const customer = query.get("customer");
       const status = query.get("status");
+      if (customer !== null && !state.customers.has(customer)) {
+        // Stripe refuses a filter by a customer it doesn't have.
+        return Response.json(
+          {
+            error: {
+              type: "invalid_request_error",
+              code: "resource_missing",
+              param: "customer",
+            },
+          },
+          { status: 400 }
+        );
+      }
+      if (state.limitedAfterFirstPage && query.has("starting_after")) {
+        return Response.json(
+          { error: { type: "rate_limit_error" } },
+          { status: 429 }
+        );
+      }
       const invoices = [...state.customers.entries()]
         .filter(([id]) => customer === null || id === customer)
         .flatMap(([, held]) => held.invoices)
         .filter((invoice) => status === null || invoice.status === status)
         .toSorted((a, b) => Number(b.created) - Number(a.created));
+      const limit = Number(query.get("limit") ?? "10");
       return Response.json(
-        pageOf(
-          invoices,
-          Number(query.get("limit") ?? "10"),
-          query.get("starting_after")
-        )
+        state.stuck
+          ? { ...pageOf(invoices, limit, null), has_more: true }
+          : pageOf(invoices, limit, query.get("starting_after"))
       );
     }
     return notFound();
@@ -142,7 +180,7 @@ export const fakeStripe = (key: string) => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (request.url.startsWith(`${stripeApi}/`)) {
-        return answer(request);
+        return await answer(request);
       }
       if (earlier === undefined) {
         throw new Error(`Unexpected outbound request to ${request.url}`);
@@ -158,6 +196,9 @@ export const fakeStripe = (key: string) => {
     state.writes = 0;
     state.down = false;
     state.asked = [];
+    state.held = undefined;
+    state.limitedAfterFirstPage = false;
+    state.stuck = false;
   });
 
   return state;

@@ -10,11 +10,13 @@
  */
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { clientGrid } from "../../deployer/src/clients/grid.ts";
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients } from "../../deployer/src/db/schema.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
+import type { CoreState } from "../../deployer/test/cloudflare-api-kit.ts";
 import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import {
   setStoreSecret,
@@ -22,14 +24,17 @@ import {
 } from "../../deployer/test/secrets-store.ts";
 import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { setStripeCustomerFn } from "../src/billing/functions.ts";
+import { adminCaller } from "../src/clients/admin-call.ts";
 import type { ListedAdmin } from "../src/clients/admin.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
   fetchClientSummaries,
 } from "../src/clients/org-functions.ts";
+import { clientSummaries } from "../src/clients/summary.ts";
 import type { ClientSummary } from "../src/clients/summary.ts";
 import { setAttioCompanyFn } from "../src/crm/functions.ts";
+import { deployer } from "../src/deployer.ts";
 import { attioValue, fakeAttio } from "./attio-fake.ts";
 import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
@@ -49,6 +54,9 @@ const db = adminDatabase(env.DB);
 const staff = { email: "ops@grasp.test" };
 const now = new Date();
 
+/** Each linked client's core on the fake, by the client's id. */
+const cores = new Map<string, CoreState>();
+
 /**
  * An active client whose core answers an empty snapshot, linked to a
  * customer in Stripe with one invoice 10 days overdue and to a company in
@@ -62,6 +70,7 @@ const linkedClient = async (release: string): Promise<string> => {
     signIn: null,
   });
   core.admin = emptyAdminSnapshot("Noordkade");
+  cores.set(clientId, core);
   const customerId = `cus_${clientId.replaceAll("-", "")}`;
   stripe.customers.set(customerId, {
     customer: { id: customerId, object: "customer", name: "Noordkade B.V." },
@@ -107,6 +116,27 @@ const linkedClient = async (release: string): Promise<string> => {
     { email: staff.email }
   );
   return clientId;
+};
+
+/** `count` open invoices, none of them due yet, of a customer Stripe holds that no client is linked to. */
+const unlinkedInvoices = (count: number): void => {
+  const customerId = `cus_Unlinked${crypto.randomUUID().slice(0, 8)}`;
+  stripe.customers.set(customerId, {
+    customer: { id: customerId, object: "customer", name: "Elsewhere" },
+    subscriptions: [],
+    invoices: Array.from({ length: count }, (_, at) => ({
+      id: `in_${customerId}_${String(at)}`,
+      object: "invoice",
+      customer: customerId,
+      status: "open",
+      created: daysFrom(now, -1) - at,
+      due_date: daysFrom(now, 30),
+      total: 1000,
+      amount_remaining: 1000,
+      currency: "eur",
+      collection_method: "send_invoice",
+    })),
+  });
 };
 
 /** How many requests reached Stripe and Attio while `read` ran. */
@@ -249,5 +279,96 @@ describe("what the admin asks Stripe and Attio as Grasp gets more clients", () =
       companies: paths.filter((path) => path.includes("/companies/records/"))
         .length,
     }).toStrictEqual({ stripe: true, attio: true, companies: 1 });
+  });
+
+  it("reads every open invoice a page of a hundred at a time, and counts only linked clients' as theirs", async () => {
+    const release = await placedRelease("feat(core): outside pages");
+    const one = await linkedClient(release);
+    const other = await linkedClient(release);
+    unlinkedInvoices(150);
+
+    const asked = await outsideRequests(summaries);
+    const listed = await summaries();
+
+    expect({
+      pages: asked.stripe,
+      overdue: [overdueAt(listed, one), overdueAt(listed, other)],
+    }).toStrictEqual({ pages: 2, overdue: [1, 1] });
+  });
+
+  it("shows nothing of a read that failed on a later page: every linked client's billing is unread", async () => {
+    const release = await placedRelease("feat(core): outside limited");
+    const clientId = await linkedClient(release);
+    unlinkedInvoices(150);
+    stripe.limitedAfterFirstPage = true;
+
+    expect(overdueAt(await summaries(), clientId)).toBe("unread");
+  });
+
+  it("reads past no more than a thousand open invoices, and says it couldn't read them rather than count part", async () => {
+    const release = await placedRelease("feat(core): outside many");
+    const clientId = await linkedClient(release);
+    unlinkedInvoices(1000);
+
+    const asked = await outsideRequests(summaries);
+
+    expect({
+      pages: asked.stripe,
+      billing: overdueAt(await summaries(), clientId),
+    }).toStrictEqual({ pages: 10, billing: "unread" });
+  });
+
+  it("stops at a page that repeats the one before, as unread", async () => {
+    const release = await placedRelease("feat(core): outside stuck");
+    const clientId = await linkedClient(release);
+    stripe.stuck = true;
+
+    const asked = await outsideRequests(summaries);
+
+    expect({
+      pages: asked.stripe,
+      billing: overdueAt(await summaries(), clientId),
+    }).toStrictEqual({ pages: 2, billing: "unread" });
+  });
+
+  it("asks every client's core while Stripe is still answering, not after", async () => {
+    const release = await placedRelease("feat(core): outside slow");
+    const ids = [
+      await linkedClient(release),
+      await linkedClient(release),
+      await linkedClient(release),
+      await linkedClient(release),
+    ];
+    const asked = new Set<string>();
+    for (const clientId of ids) {
+      const core = cores.get(clientId);
+      if (core !== undefined) {
+        core.summaryHeld = async () => {
+          asked.add(clientId);
+          await Promise.resolve();
+        };
+      }
+    }
+    const stripeAnswers = Promise.withResolvers<boolean>();
+    stripe.held = async () => {
+      await stripeAnswers.promise;
+    };
+
+    const read = clientSummaries(
+      env,
+      staff,
+      await clientGrid(env),
+      await adminCaller(env, await deployer(env).directory()),
+      { concurrency: 2, timeoutMs: 5000 }
+    );
+    await vi.waitFor(() => {
+      expect(asked.size).toBe(ids.length);
+    });
+    stripeAnswers.resolve(true);
+    const listed = await read;
+
+    expect(ids.map((clientId) => overdueAt(listed, clientId))).toStrictEqual([
+      1, 1, 1, 1,
+    ]);
   });
 });

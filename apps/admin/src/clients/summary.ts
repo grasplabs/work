@@ -281,51 +281,48 @@ export const clientSummaries = async (
   options: AdminReadOptions = defaultAdminReadOptions
 ): Promise<ClientSummary[]> => {
   const known = rows.filter(({ status }) => status !== "offboarded");
-  // Stripe is read once, for every client, beside their cores.
-  const billings = listBillings(
-    env,
-    adminDatabase(env.ADMIN_DB),
-    options.timeoutMs
-  );
-  // Each client's deadline starts inside its turn, not here.
-  const [entries] = await Promise.all([
-    eachLimited(
-      known,
-      options.concurrency,
-      async (client): Promise<ClientSummary> => {
-        if (client.status !== "active") {
-          return { client, state: "not_deployed" };
-        }
-        const summary = await summaryOf(coreOf, client, options.timeoutMs);
-        const billing = (await billings)(client.id);
-        if (summary === "older") {
-          // As before the summary: its full snapshot, read as `staff`, whom
-          // its audit log records, for this client alone. Not read either, it
-          // is a client whose core didn't answer.
-          const outcome = await readSnapshot(
+  // Each client's deadline starts inside its turn, not here. Stripe is read
+  // beside them all, once, and each client's billing joined to it after.
+  const [read, listed] = await Promise.all([
+    eachLimited(known, options.concurrency, async (client) => {
+      if (client.status !== "active") {
+        return null;
+      }
+      const summary = await summaryOf(coreOf, client, options.timeoutMs);
+      // As before the summary: its full snapshot, read as `staff`, whom
+      // its audit log records, for this client alone.
+      return summary === "older"
+        ? await readSnapshot(
             { coreOf, staff, timeoutMs: options.timeoutMs },
             client
-          );
-          return "snapshot" in outcome
-            ? {
-                client,
-                state: "older",
-                admin: {
-                  client,
-                  state: "answered",
-                  snapshot: outcome.snapshot,
-                  at: outcome.at.toISOString(),
-                  billing,
-                },
-              }
-            : { client, state: "unreachable" };
-        }
-        return summary === null
-          ? { client, state: "unreachable" }
-          : { client, state: "answered", summary, billing };
-      }
-    ),
-    billings,
+          )
+        : summary;
+    }),
+    listBillings(env, adminDatabase(env.ADMIN_DB), options.timeoutMs),
   ]);
-  return entries;
+  return known.map((client, index): ClientSummary => {
+    const answer = read[index] ?? null;
+    if (client.status !== "active") {
+      return { client, state: "not_deployed" };
+    }
+    // Not read, or an older core whose snapshot wasn't read either: a
+    // client whose core didn't answer.
+    if (answer === null || "error" in answer) {
+      return { client, state: "unreachable" };
+    }
+    const billing = listed(client.id);
+    return "snapshot" in answer
+      ? {
+          client,
+          state: "older",
+          admin: {
+            client,
+            state: "answered",
+            snapshot: answer.snapshot,
+            at: answer.at.toISOString(),
+            billing,
+          },
+        }
+      : { client, state: "answered", summary: answer, billing };
+  });
 };

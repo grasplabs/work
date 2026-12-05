@@ -379,6 +379,21 @@ describe("an organization's billing, with Stripe's key", () => {
     }).toStrictEqual({ status: 200, key: false, email: false, shown: true });
   });
 
+  it("says Stripe has no such customer for one linked by an id Stripe doesn't have", async () => {
+    const clientId = await liveClient();
+    const customerId = "cus_NoordkadeGone1";
+
+    await link(clientId, customerId);
+    const billing = await billingOf(clientId);
+
+    expect(billing).toStrictEqual({
+      state: "unread",
+      customerId,
+      url: `https://dashboard.stripe.com/test/customers/${customerId}`,
+      error: "not_found",
+    });
+  });
+
   it("reads a company not linked yet as such, and asks Stripe nothing for it", async () => {
     const clientId = await liveClient();
 
