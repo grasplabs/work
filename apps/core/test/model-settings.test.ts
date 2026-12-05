@@ -165,7 +165,8 @@ describe("model settings", { timeout: 60_000 }, () => {
     const { session } = await signedInWithRole(idp, "user");
     const efforts = async (coreEnv: Env) => {
       const { core } = await openRpc(session, { coreEnv });
-      return await core.authenticate().chats.efforts();
+      const { efforts: taken } = await core.authenticate().chats.offered();
+      return taken;
     };
 
     await choose(...chosen, "anthropic/claude-opus-4-8");

@@ -156,11 +156,13 @@ const shown = async (
   const reached = { reach: "reachable", watchers: new Set<() => void>() };
   let modelReads = 0;
   const chats = {
-    models: async () => {
+    offered: async () => {
       modelReads += 1;
-      return await (modelReads === 1 ? models : modelsAgain);
+      return {
+        models: await (modelReads === 1 ? models : modelsAgain),
+        efforts: {},
+      };
     },
-    efforts: async () => await Promise.resolve({}),
     list: async () => await Promise.resolve([]),
     send: async (chatId: string, question: ChatQuestion) => {
       keys.push(`send ${question.key}`);

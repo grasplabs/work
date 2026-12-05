@@ -36,7 +36,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { ModelEfforts } from "@grasp-os/shared/models";
+import type { OfferedModels } from "@grasp-os/shared/models";
 import { requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { subjectSchema } from "@grasp-os/shared/subject";
@@ -411,12 +411,15 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
-  async efforts(): Promise<Record<string, ModelEfforts>> {
+  async offered(): Promise<OfferedModels> {
     return await withPerson(this.#check, async () => {
       const { models: allowed } = await modelSettings(this.#env);
-      return Object.fromEntries(
-        allowed.map((model) => [model, modelEffortsOf(model)])
-      );
+      return {
+        models: allowed,
+        efforts: Object.fromEntries(
+          allowed.map((model) => [model, modelEffortsOf(model)])
+        ),
+      };
     });
   }
 

@@ -110,6 +110,15 @@ export interface ModelEfforts {
 }
 
 /**
+ * The models a question may name, the default first, and the efforts each
+ * takes, read together (`ChatsApi.offered`).
+ */
+export interface OfferedModels {
+  models: string[];
+  efforts: Record<string, ModelEfforts>;
+}
+
+/**
  * A workflow that spent: an App's own, by its ID in its App, or an
  * independent workflow (`appId` null), by its ID.
  */

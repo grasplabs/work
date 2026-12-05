@@ -6,9 +6,9 @@ import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
 import type {
   ModelEffort,
-  ModelEfforts,
   ModelErrorCode,
   ModelWait,
+  OfferedModels,
 } from "./models.ts";
 import type { PageBundle } from "./pages.ts";
 import type { Role } from "./roles.ts";
@@ -1573,11 +1573,11 @@ export interface ChatsApi {
   /** The models a question may name, the default first. */
   models: () => Promise<string[]>;
   /**
-   * The efforts a question may name with each of `models()`, and the one
-   * it gets naming none: no levels for a model that doesn't think, so
-   * none is offered for it.
+   * `models()` with the efforts a question may name with each, and the
+   * one it gets naming none: no levels for a model that doesn't think, so
+   * none is offered for it. One read for a box to ask in, which needs both.
    */
-  efforts: () => Promise<Record<string, ModelEfforts>>;
+  offered: () => Promise<OfferedModels>;
   /**
    * What people call each of `models()`: its provider's own name for it
    * ("Claude Sonnet 4.5"), for any member, since only admins read the
