@@ -40,6 +40,7 @@ import { googleEventsFake } from "./google-events-fake.ts";
 import type { GoogleEventsFake } from "./google-events-fake.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { callTool } from "./tool-calls.ts";
 
 // Google Workspace's connector events: Gmail's history of messages added
 // to the inbox, and a shared drive's changes, read from their recorded
@@ -752,6 +753,81 @@ describe("Google Workspace connector events", () => {
     }).toStrictEqual({
       sources: [[1, 60 * 60_000]],
       paused: "connect.rate_limited",
+    });
+  });
+
+  it("never hold Google's rate limit by its reason alone against the connection, however often it comes, and pause the connection for every caller, so a call on it waits without reaching Google", async () => {
+    const gmail = await connected();
+    await sync([listener(gmail)]);
+    // Google's usual rate limit: a 403 whose reason says so, and no
+    // `retry-after`.
+    refusalOf = () =>
+      Response.json(
+        {
+          error: {
+            code: 403,
+            status: "PERMISSION_DENIED",
+            ...reasonOf("rateLimitExceeded"),
+          },
+        },
+        { status: 403 }
+      );
+    // Each try once the last one's wait, and the connection's pause, are over.
+    const tryWhenDue = async (): Promise<number> => {
+      const due = await stateOf();
+      vi.setSystemTime(
+        Math.max(Date.now() + 60_000, ...due.map(({ poll_at: at }) => at))
+      );
+      const at = Date.now();
+      await sync([listener(gmail)]);
+      return at;
+    };
+    let failedAt = 0;
+    for (let attempt = 1; attempt <= failedLimit; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+      failedAt = await tryWhenDue();
+    }
+    refusalOf = undefined;
+    const failed = await stateOf();
+    const gmailAsked = (): number =>
+      internet.sent.filter(({ host }) => host === "gmail.googleapis.com")
+        .length;
+    const asked = gmailAsked();
+    const list = async () =>
+      await outcome(
+        callTool(gmail, "gmail.users.messages.list", { userId: gmail.address })
+      );
+    const whilePaused = await list();
+    const askedWhilePaused = gmailAsked() - asked;
+    // Google named no wait: the connection waits a minute.
+    later(60_000);
+    await list();
+    const events = await audit.events();
+    const recorded = events
+      .filter(
+        ({ action, target }) =>
+          target?.id === gmail.id &&
+          ["connection.events.refused", "connection.events.failed"].includes(
+            action
+          )
+      )
+      .map(({ action }) => action);
+    expect({
+      sources: failed.map(({ failures, poll_at: at }) => [
+        failures,
+        at - failedAt,
+      ]),
+      recorded,
+      whilePaused,
+      askedWhilePaused,
+      askedAfterPause: gmailAsked() - asked,
+    }).toStrictEqual({
+      // Its back-off, not a refusal's day.
+      sources: [[failedLimit, 60 * 60_000]],
+      recorded: ["connection.events.failed"],
+      whilePaused: "connect.rate_limited",
+      askedWhilePaused: 0,
+      askedAfterPause: 1,
     });
   });
 

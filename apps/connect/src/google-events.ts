@@ -53,10 +53,9 @@ const googleSpec = {
   hosts: [gmailHost, apisHost],
   // Gmail answers a history ID it no longer keeps with a 404.
   resyncStatuses: [404],
-  // An API not switched on in the Cloud project of the deployment's
-  // Google OAuth client, as the connector tells it.
-  isServiceOff: (status: number, body: unknown) =>
-    googleErrors.isServiceOff(status, googleErrors.code(body)),
+  // Its rate limits and an API not switched on in the Cloud project of
+  // the deployment's Google OAuth client, as the connector tells them.
+  errors: googleErrors,
 };
 const google = readFromProvider(googleSpec);
 const googlePost = postToProvider(googleSpec);
