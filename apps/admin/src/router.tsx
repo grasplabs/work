@@ -1,4 +1,5 @@
 import { createRouter, rootRouteId } from "@tanstack/react-router";
+import { getGlobalStartContext } from "@tanstack/react-start";
 
 import { NotFound, RouteFailure } from "./admin/failure.tsx";
 import { openClientId } from "./admin/org-loads.ts";
@@ -42,6 +43,12 @@ export const getRouter = () => {
     defaultOnCatch: (error) => {
       void reportPageError("render", error);
     },
+    // The Worker's answer lets inline scripts run only with its nonce
+    // (src/security-headers.ts): the router stamps it on every one it
+    // writes into the document, and names it there, where the page reads
+    // it for the scripts it adds later. In the browser there is no
+    // request context, and nothing to stamp.
+    ssr: { nonce: getGlobalStartContext()?.nonce },
   });
   // A read asked anew joins only one begun in the load under way.
   router.subscribe("onBeforeLoad", () => {
