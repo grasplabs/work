@@ -93,6 +93,7 @@ import {
 import { deployerApi } from "../deploy/context.ts";
 import { DeployError } from "../deploy/errors.ts";
 import { unregisterHostname } from "../deploy/router.ts";
+import { notifyChange } from "../live.ts";
 import {
   runningRelease,
   targetClient,
@@ -622,6 +623,8 @@ export const stopTakeBack = async (
   );
   await unrouted(env, db, held, `${clientId}.${domain}`);
   await releaseRun(db, clientId, held.runId, held.attempt, held.attemptKey);
+  // Its pages read it again: stopped again, and why (src/live.ts).
+  notifyChange(clientId);
 };
 
 /** The order resources go in: scripts (and their objects) first, then databases, then buckets. */

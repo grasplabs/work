@@ -74,6 +74,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
 import { formatTime } from "./format.ts";
+import { NotLive, useLive } from "./live.tsx";
 import type { OrgRead } from "./org-reads.ts";
 import { standingTime } from "./org-status.ts";
 import { AdminHeader } from "./page.tsx";
@@ -626,26 +627,36 @@ export const OffboardedPage = ({
 }: {
   client: GridRow;
   kept: OffboardedClient | null;
-}) => (
-  <>
-    <AdminHeader page={client.name} />
-    <AppShellPage>
-      <PageHeader title={client.name} />
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle level={2}>{`${client.name} was offboarded`}</EmptyTitle>
-          <EmptyDescription>{offboardedWords(kept)}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          {/* A link that looks like a button: it is announced as the link it is. */}
-          <Button asChild variant="outline">
-            <Link to="/platform/offboarded">Offboarded organizations</Link>
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </AppShellPage>
-  </>
-);
+}) => {
+  const router = useRouter();
+  const refresh = async () => {
+    await router.invalidate({ sync: true });
+  };
+  // Follows it, a take-back as it goes and ends, as a Setup follows its
+  // setting up (src/admin/live.tsx): taken back, it opens as it is.
+  const live = useLive((topic) => topic === `org:${client.id}`, refresh);
+  return (
+    <>
+      <AdminHeader page={client.name} />
+      <AppShellPage>
+        <PageHeader title={client.name} />
+        {live ? null : <NotLive read={refresh} />}
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle level={2}>{`${client.name} was offboarded`}</EmptyTitle>
+            <EmptyDescription>{offboardedWords(kept)}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            {/* A link that looks like a button: it is announced as the link it is. */}
+            <Button asChild variant="outline">
+              <Link to="/platform/offboarded">Offboarded organizations</Link>
+            </Button>
+          </EmptyContent>
+        </Empty>
+      </AppShellPage>
+    </>
+  );
+};
 
 /** What a section shows until its content is ported: a line saying so. */
 export const SectionToCome = () => (

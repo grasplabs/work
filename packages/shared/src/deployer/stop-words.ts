@@ -40,7 +40,8 @@ export const inventoryWords: Readonly<Record<InventoryErrorCode, string>> = {
     "A resource exists under one of the organization's names, but no run of this organization asked for it: find out whose it is.",
   resource_outside_jurisdiction:
     "Cloudflare reports a resource outside the jurisdiction the inventory records.",
-  runner_replaced: "Another attempt took the organization over.",
+  runner_replaced:
+    "Something else started working on the organization, so this stopped.",
 };
 
 /** Why an operation stopped, by its own code. */
@@ -60,34 +61,30 @@ export const operationWords: Readonly<
     "A Worker has a binding Workers for Platforms doesn't document for user Workers.",
   wfp_schedule_unqualified:
     "A Worker has cron triggers, which Workers for Platforms doesn't document for user Workers.",
-  upload_unobserved:
-    "After its upload, a Worker didn't show the release's Durable Object migration, so the upload may not have taken.",
+  upload_unobserved: "The new version may not have been installed.",
   probe_unqualified:
     "Grasp can't run its signed health check on an organization in a Workers for Platforms namespace yet, so its address stays unpublished.",
-  probe_unanswered:
-    "The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+  probe_unanswered: "The new version didn't answer after it was installed.",
   probe_identity_mismatch:
-    "A health check was answered by another organization, or by a version that doesn't identify itself.",
+    "The new version answered as another organization, or didn't say which it is.",
   probe_version_changed:
-    "A health check was answered by a different version than the one before it, which happens briefly after a deploy. This usually passes on a retry.",
+    "The new version was still being switched in. Trying again usually works.",
   probe_binding_unanswered:
-    "One of the databases, buckets or services the release uses didn't answer the signed health check.",
-  probe_clock_unarmed:
-    "Its scheduled tasks weren't set to run after the signed health check.",
-  probe_release_mismatch:
-    "The signed health check was answered by a different release than the one just deployed, or reported no release.",
-  probe_schema_mismatch:
-    "One of its databases isn't on the release's latest version: not every database change was applied.",
+    "Part of its storage didn't answer when the new version was checked.",
+  probe_clock_unarmed: "Its scheduled tasks didn't start with the new version.",
+  probe_release_mismatch: "The new version didn't come up correctly.",
+  probe_schema_mismatch: "Not all of its data was updated for the new version.",
   probe_assets_not_ready:
-    "Its web pages weren't served yet: Cloudflare still answered with its placeholder for files that aren't deployed.",
+    "Its pages weren't ready yet when the new version was checked.",
   snapshot_unavailable:
-    "Cloudflare gave no Time Travel bookmark of a database, so nothing was migrated without a restore point.",
+    "Its data couldn't be backed up before the update, so nothing was changed.",
   phase_out_of_order:
-    "A step ran before the one it follows finished for this change: resume it, and every step runs in order.",
+    "The update's steps ran out of order, so it stopped. Trying again runs them in order.",
   probe_starts_open:
     "The release's core doesn't start a company closed for its onboarding, so its address stays unpublished: put it on a release that does.",
-  runner_replaced: "Another attempt took the organization over.",
-  operation_gone: "The operation's record was gone before it was done.",
+  runner_replaced:
+    "Something else started working on the organization, so this stopped.",
+  operation_gone: "The record of this update was gone before it finished.",
   client_not_active:
     "The organization isn't live: provision it first, then release it.",
   operation_running:
@@ -111,7 +108,7 @@ export const operationWords: Readonly<
   restore_failed:
     "The release failed once it started installing, and putting the release before back failed too: it may serve nothing. Look at both releases' failures in its history now.",
   attempt_lost:
-    "A try stopped without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.",
+    "It stopped without saying why, most often because it ran out of time or memory.",
 };
 
 /**
@@ -142,7 +139,8 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
     "A D1 database the release uses is outside the EU: make it again in the EU, then retry.",
   bucket_outside_eu:
     "An R2 bucket the release uses is outside the EU: make it again in the EU, then retry.",
-  d1_migration_failed: "A database migration failed to apply: release a fix.",
+  d1_migration_failed:
+    "Its data couldn't be updated for the new version: it needs a fixed release.",
   model_files_unbound:
     "The release names model files but binds no bucket for them: release a fix.",
   model_files_unreadable:
@@ -162,9 +160,9 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
   service_binding_cycle:
     "The release's Workers bind each other in a cycle: release a fix.",
   smoke_check_failed:
-    "Core didn't answer its health check as the release just made live. This usually passes on a retry.",
+    "The new version didn't answer when it was checked. Trying again usually works.",
   hostname_taken:
-    "The router gives this organization's hostname to another organization: look at the router's map before retrying.",
+    "Its address belongs to another organization, so nothing was changed there.",
   generation_behind:
     "The router's map is at a later secrets generation than this deploy. This usually passes on a retry.",
   router_entry_invalid:
@@ -178,8 +176,7 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
 };
 
 /** What an error the deploy didn't expect (`unexpected`) is said as. */
-const unexpectedWords =
-  "The deploy stopped on an error it didn't expect: the admin Worker's logs in Cloudflare from then say what it was.";
+const unexpectedWords = "It stopped on an error Grasp didn't expect.";
 
 const knownWords: Readonly<Record<string, string>> = {
   ...inventoryWords,
@@ -200,11 +197,11 @@ const cloudflareStatus = /^cloudflare_(?<status>\d{3})/u;
 /** What Cloudflare answering a request the deploy needed with `status` means, in plain words. */
 const cloudflareWords = (status: number): string => {
   if (status === 429) {
-    return "Cloudflare refused a request the deploy needed: too many requests at once.";
+    return "Cloudflare was too busy to take the update. Trying again later usually works.";
   }
   return status >= 500
-    ? "Cloudflare failed a request the deploy needed, on its side."
-    : "Cloudflare refused a request the deploy needed.";
+    ? "Cloudflare failed on its side while updating it."
+    : "Cloudflare refused part of the update.";
 };
 
 /**
@@ -220,9 +217,8 @@ export const operationErrorWords = (code: string): string => {
   if (secret !== undefined) {
     return `Secrets Store has no ${secret}, so nothing was started: add it (Deploy platform copies the store's secrets from 1Password), then resume.`;
   }
-  const step = attemptLost.exec(code)?.groups?.step;
-  if (step !== undefined) {
-    return `A try stopped in its ${step} step without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.`;
+  if (attemptLost.test(code)) {
+    return operationWords.attempt_lost;
   }
   const status = cloudflareStatus.exec(code)?.groups?.status;
   if (status !== undefined) {

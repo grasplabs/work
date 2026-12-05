@@ -32,6 +32,7 @@ import {
   offboardRefusals,
   takeBackRefusals,
 } from "../../admin/hosting-refusals.ts";
+import { NotLive, useLive } from "../../admin/live.tsx";
 import { PlatformPage, platformCrumb } from "../../admin/platform-nav.tsx";
 import { Actions, Failure, FormStack } from "../../admin/setup-parts.tsx";
 import { takingBackWords } from "../../admin/taking-back.ts";
@@ -58,22 +59,19 @@ const TakeBack = ({ client }: { client: OffboardedClient }) => {
       return result;
     });
   };
-  const going = client.takingBack?.state === "running";
-  const failed = client.takingBack?.state === "failed";
+  const said =
+    takingBackWords(client.takingBack) ??
+    "Taking it back deploys its current release onto the data it kept, and its people can sign in again.";
+  // While it's being taken back, that's all there is to say.
+  if (client.takingBack?.state === "running") {
+    return <Text size="sm">{said}</Text>;
+  }
   return (
     <FormStack>
-      <Text size="sm">
-        {takingBackWords(client.takingBack) ??
-          "Taking it back deploys its current release onto the data it kept, and its people can sign in again."}
-      </Text>
+      <Text size="sm">{said}</Text>
       <Actions>
-        <Button
-          disabled={busy || going}
-          onClick={takeBack}
-          size="sm"
-          variant="outline"
-        >
-          {failed ? "Try again" : "Take it back"}
+        <Button disabled={busy} onClick={takeBack} size="sm" variant="outline">
+          {client.takingBack?.state === "failed" ? "Try again" : "Take it back"}
         </Button>
         <Failure failure={failure} />
       </Actions>
@@ -95,9 +93,12 @@ const standingOf = (client: OffboardedClient, begun: boolean): string => {
   if (client.takingBack?.state === "running") {
     return `Its Grasp is being taken back. ${left}`;
   }
+  // A take-back that didn't finish says it's stopped again, below.
+  const stopped =
+    client.takingBack?.state === "failed" ? "" : "Its Grasp is stopped. ";
   return client.deletable
     ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data may be deleted now. ${left}`
-    : `Its Grasp is stopped. Its data is kept until ${formatTime(client.deletableFrom)} UTC. ${left}`;
+    : `${stopped}Its data is kept until ${formatTime(client.deletableFrom)} UTC. ${left}`;
 };
 
 /**
@@ -210,12 +211,23 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
  */
 const OffboardedPage = () => {
   const offboarded = Route.useLoaderData();
+  const router = useRouter();
+  const refresh = async () => {
+    await router.invalidate({ sync: true });
+  };
+  // Follows each organization here, a take-back as it goes and ends, as
+  // a Setup follows its setting up (src/admin/live.tsx).
+  const live = useLive(
+    (topic) => topic === "platform" || topic.startsWith("org:"),
+    refresh
+  );
   return (
     <PlatformPage
       description={`Organizations offboarded from a hosting destination: each one's Grasp is stopped, and only its data is kept. For ${retentionDays} days an organization can be taken back; after that, someone at Grasp deletes its data here, one organization at a time.`}
       parents={[platformCrumb]}
       title="Offboarded"
     >
+      {live ? null : <NotLive read={refresh} />}
       {offboarded.length === 0 ? (
         <Empty>
           <EmptyHeader>

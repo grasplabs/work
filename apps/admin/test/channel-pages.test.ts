@@ -216,7 +216,7 @@ describe("the release channels on the Platform page", () => {
         "Halted: nothing new starts until someone resumes it."
       ),
       why: textOf(failed).includes(
-        "Failed: Cloudflare refused a request the deploy needed"
+        "Failed: Cloudflare refused part of the update"
       ),
       resume: count(failed, ">Resume<"),
       resumed,
