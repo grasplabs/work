@@ -4,7 +4,6 @@
  * script in the clients' dispatch namespace (src/core-address.ts).
  */
 import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
-import type { RouterTarget } from "@grasp-os/shared/router";
 
 /** The dispatch namespace, as the admin uses it: one script's Worker by name. */
 export interface ClientDispatcher {
@@ -12,20 +11,18 @@ export interface ClientDispatcher {
 }
 
 /**
- * Where `target`'s core answers for `hostname`: its script through
- * `dispatcher`. Undefined for anything the namespace can't reach (no
- * dispatcher bound, or a target that isn't a script in it), which the
- * caller reads as not reachable, never as somewhere else.
+ * Where the core of `script` answers for `hostname`: through `dispatcher`.
+ * Undefined with no dispatcher bound, which the caller reads as not
+ * reachable, never as somewhere else.
  */
 export const coreAddressOf = (
-  target: RouterTarget,
+  script: string,
   hostname: string,
   dispatcher: ClientDispatcher | undefined
 ): CoreAddress | undefined => {
-  if (target.kind !== "dispatch" || dispatcher === undefined) {
+  if (dispatcher === undefined) {
     return undefined;
   }
-  const { script } = target;
   return {
     origin: `https://${hostname}`,
     fetch: async (input, init) =>

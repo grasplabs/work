@@ -268,10 +268,18 @@ describe("the router on Workers for Platforms", () => {
     });
   });
 
-  it("routes nowhere for an entry that names both a script and an origin, neither, or no script's name", async () => {
+  it("routes nowhere, and never over the internet, for an entry that names no script, an origin, or no script's name", async () => {
+    const internet = vi.spyOn(globalThis, "fetch");
     const refused = [
+      {
+        clientId: "acme",
+        coreUrl: "https://grasp-os-core.acme.workers.dev",
+        generation: 3,
+      },
       { ...acme, coreUrl: "https://grasp-os-core.acme.workers.dev" },
       { clientId: "acme", generation: 3 },
+      { ...acme, clientId: "a:b" },
+      { ...acme, generation: -1 },
       { ...acme, script: "Grasp-Core" },
       { ...acme, script: "grasp core" },
       { ...acme, script: "-grasp-core" },
@@ -296,7 +304,8 @@ describe("the router on Workers for Platforms", () => {
     expect({
       statuses: new Set(statuses),
       asked: namespace.asked,
-    }).toStrictEqual({ statuses: new Set([404]), asked: [] });
+      internet: internet.mock.calls.length,
+    }).toStrictEqual({ statuses: new Set([404]), asked: [], internet: 0 });
   });
 
   it("never lets a public request reach a client's mail ingress", async () => {
