@@ -1023,7 +1023,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     });
   });
 
-  it("is erased when its person's erasure asks again after the audit log refused what its outbox held, which two asks at once were each refused for alike", async () => {
+  it("is erased when its person's erasure asks again after the audit log refused what its outbox held, which an ask during that erase was refused for alike", async () => {
     const { userId, teams } = await member(idp, says("Noted."));
     await post(messageFrom(teams, { text: "Hello." }));
     const [conversation = ""] = await conversationsOf(userId);
@@ -1037,11 +1037,21 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       },
       "core"
     );
-    // The log refuses everything the object delivers, for now.
+    const gate = Promise.withResolvers<boolean>();
+    onTestFinished(() => {
+      gate.resolve(true);
+    });
+    // Set inside the conversation's object, read here: plain memory, no I/O.
+    const at = { drains: 0, second: false };
+    // The log refuses everything the object delivers, for now: what holds
+    // the waiting event once the gate opens, counting each try.
     const failing = {
       getByName: () => ({
-        append: async () => {
-          await Promise.resolve();
+        append: async (events: AuditEvent[]) => {
+          if (events.some(({ id }) => id === event.id)) {
+            at.drains += 1;
+            await gate.promise;
+          }
           throw new Error("The audit log is out");
         },
       }),
@@ -1064,10 +1074,29 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     });
     let refused: string[];
     try {
-      refused = await Promise.all([
-        outcome(stub.eraseFor(userId)),
-        outcome(stub.eraseFor(userId)),
-      ]);
+      const first = outcome(stub.eraseFor(userId));
+      await vi.waitFor(
+        () => {
+          expect(at.drains).toBe(1);
+        },
+        { timeout: 15_000, interval: 20 }
+      );
+      // Asked again inside the first's erase, as it waits on the log: past
+      // the mark of its going, which a second ask at the same time could
+      // still be reading as the first erase began.
+      const second = runInDurableObject(stub, async (instance) => {
+        const erasing = outcome(instance.eraseFor(userId));
+        at.second = true;
+        return await erasing;
+      });
+      await vi.waitFor(
+        () => {
+          expect(at.second).toBeTruthy();
+        },
+        { timeout: 15_000, interval: 20 }
+      );
+      gate.resolve(true);
+      refused = [await first, await second];
     } finally {
       await runInDurableObject(stub, (instance) => {
         Reflect.set(envOf(instance), "AUDIT_LOG", real);
