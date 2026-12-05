@@ -515,6 +515,15 @@ describe("a connector's definition", () => {
     ).toThrow(
       "chat.createMessage: its input names people or places it reaches, or it writes where people talk"
     );
+    // Any change people there see: a reaction, a pin, a like.
+    for (const name of ["chats.react", "messages.pin", "messages.like"]) {
+      expect(
+        named(
+          name,
+          declared({ ...write, routes: ["POST /v1/notices"], args: {} })
+        )
+      ).toThrow(`${name}: its input names people or places it reaches`);
+    }
     expect(
       named(
         "mail.label",
@@ -647,6 +656,27 @@ describe("a connector's definition", () => {
     ).not.toThrow();
   });
 
+  it("makes a write to a collection of what is sent to people reach others, a comment too, but not one that resolves a comment", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    for (const route of [
+      "POST /repos/{o}/{r}/issues/{n}/comments",
+      "POST /v1/accounts/{a}/sms",
+      "POST /v1/posts",
+      "POST /v2/ugcPosts",
+      "POST /v1/docs/{d}/comments:batchCreate",
+    ] as const) {
+      expect(
+        named("notes.save", declared({ ...write, routes: [route] }))
+      ).toThrow("notes.save: a route's path delivers to people");
+    }
+    expect(
+      named(
+        "comments.resolve",
+        declared({ ...write, routes: ["POST /v1/comments/{id}/resolve"] })
+      )
+    ).not.toThrow();
+  });
+
   it("lets a read export a file, as Drive answers one in another format", () => {
     expect(
       named(
@@ -707,6 +737,63 @@ describe("a connector's definition", () => {
     ).toThrow("mail.store: a route's path delivers to people");
   });
 
+  it("makes a write to a collection of what people said reach others, whatever it is named, a draft too", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    // It posts to them with no word that delivers.
+    for (const [name, route] of [
+      ["notes.save", "POST /v1.0/chats/{c}/messages"],
+      ["notes.save", "POST /v1.0/teams/{t}/channels/{c}/messages"],
+      ["notes.save", "POST /2010-04-01/Accounts/{a}/Messages.json"],
+      ["notes.save", "POST /api/chat.meMessage"],
+      ["notes.save", "PUT /v1.0/chats/{c}/mEssages"],
+      ["notes.save", "POST /v1/rooms/{r}/{id}:dms"],
+      ["notes.save", "POST /v1/spaces/{s}/messages:batchCreate"],
+      ["notes.save", "POST /v1.0/teams/{t}/channels/{c}/messages/{m}/replies"],
+      ["notes.save", "POST /v1.0/chats/{c}/messages/{m}/replies"],
+      ["notes.save", "POST /v1/comments/{id}/replies"],
+      ["notes.createDraft", "POST /v1.0/chats/{c}/MESSAGES"],
+    ] as const) {
+      expect(named(name, declared({ ...write, routes: [route] }))).toThrow(
+        `${name}: a route's path delivers to people`
+      );
+    }
+    // One message of it is flagged or labelled, not posted, by a mail tool
+    // that sorts its own mailbox.
+    for (const [name, route] of [
+      ["users.messages.update", "PATCH /v1/boxes/{box}/messages/{id}"],
+      [relabelName, relabelModify],
+    ] as const) {
+      expect(
+        named(name, tool({ ...labelChange(), routes: [route], mail: true }))
+      ).not.toThrow();
+    }
+    // A collection named only after a word for what is said, or after
+    // templates of it, holds something else, and a search reads it.
+    for (const [name, route] of [
+      ["templates.create", "POST /v3/emailTemplates"],
+      ["mailboxes.create", "POST /v1/mailboxes"],
+      ["snippets.create", "POST /v2/mailboxes/{m}/saved-replies"],
+      ["snippets.create", "POST /v1/canned_replies"],
+      ["snippets.create", "POST /v1/quickReplies"],
+      ["notes.save", "POST /v1/messages:search"],
+    ] as const) {
+      expect(
+        named(name, declared({ ...write, routes: [route] }))
+      ).not.toThrow();
+    }
+    expect(
+      named(
+        "notes.list",
+        declared({
+          readOnly: true,
+          reach: "own",
+          args: {},
+          routes: ["GET /v1.0/chats/{c}/messages"],
+        })
+      )
+    ).not.toThrow();
+  });
+
   it("makes a write whose path delivers, by any method, reach others", () => {
     const write = { readOnly: false, reach: "own", args: {} } as const;
     expect(
@@ -742,6 +829,22 @@ describe("a connector's definition", () => {
         declared({ ...write, routes: ["POST /api/chat.scheduleMessage"] })
       )
     ).toThrow("chat.note: a route's path delivers to people");
+  });
+
+  it("makes a write to a channel's or a thread's collection reach others, but not one to a page's history", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    expect(
+      named(
+        "notes.save",
+        declared({ ...write, routes: ["POST /v1/channels/{c}/threads"] })
+      )
+    ).toThrow("notes.save: a route's path delivers to people");
+    expect(
+      named(
+        "pages.restore",
+        declared({ ...write, routes: ["POST /v1/pages/{id}/history"] })
+      )
+    ).not.toThrow();
   });
 
   it("refuses a read whose path changes or delivers", () => {
@@ -788,6 +891,25 @@ describe("a connector's definition", () => {
     ).toThrow(
       "channel.history: it is read-only, but a route's path says it changes or delivers something"
     );
+  });
+
+  it("makes accepting or declining an invitation reach its organiser, but not cancelling a job", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    for (const route of [
+      "POST /v1.0/me/events/{id}/accept",
+      "POST /v1.0/me/events/{id}/tentativelyAccept",
+      "POST /v1.0/me/events/{id}/decline",
+    ] as const) {
+      expect(
+        named("calendar.rsvp", declared({ ...write, routes: [route] }))
+      ).toThrow("calendar.rsvp: a route's path delivers to people");
+    }
+    expect(
+      named(
+        "jobs.cancel",
+        declared({ ...write, routes: ["POST /v1/jobs/{id}/cancel"] })
+      )
+    ).not.toThrow();
   });
 
   it("lets a draft write its reply on the vendor's draft route, never on the route that sends it", () => {

@@ -9,7 +9,7 @@ import { readRoute } from "./tool-names.ts";
 import type { RuledShape } from "./tool-names.ts";
 
 /** What the tool rules read of a tool that sends nowhere and mails no one. */
-const unruled: RuledShape = { paths: [] };
+const unruled: RuledShape = { routes: [] };
 
 /** A problem as one line: what it is of, and what is wrong. */
 const lineOf = (problem: MirrorProblem): string =>
@@ -405,7 +405,15 @@ const tool = (
   routes: [route],
   args: {},
   returns,
-  ruled: { ...unruled, paths: [readRoute(route)?.path ?? ""] },
+  ruled: {
+    ...unruled,
+    routes: [
+      {
+        method: readRoute(route)?.method ?? "GET",
+        path: readRoute(route)?.path ?? "",
+      },
+    ],
+  },
 });
 
 describe("a tool with no spec to hold it to", () => {
@@ -703,43 +711,53 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
 
   it("keeps a create's name where the vendor's would class its tool lower", () => {
     const creates = new Map([
-      ["POST /channels/{id}/messages", "chat.channels.messages"],
-      ["POST /conversations/{id}/close", "conversations.close"],
+      ["POST /chats/{id}/pins", "chat.chats.pins"],
+      ["POST /conversations/{id}/snapshot", "conversations.snapshot"],
       ["POST /chats/{id}/messages/search", "chats.messages.search"],
+      // Its path posts to what people said: it reaches others by that,
+      // whatever it is named.
+      ["POST /channels/{id}/messages", "chat.channels.messages"],
     ]);
     expect({
       plain: named(
         [
-          tool("channels.messages.create", "POST /channels/{id}/messages"),
-          tool("conversations.close.create", "POST /conversations/{id}/close"),
+          tool("chats.pins.create", "POST /chats/{id}/pins"),
+          tool(
+            "conversations.snapshot.create",
+            "POST /conversations/{id}/snapshot"
+          ),
           tool(
             "chats.messages.search.create",
             "POST /chats/{id}/messages/search"
           ),
+          tool("channels.messages.create", "POST /channels/{id}/messages"),
         ],
         creates
       ),
       vendors: named(
         [
-          tool("channels.messages", "POST /channels/{id}/messages"),
-          tool("conversations.close", "POST /conversations/{id}/close"),
+          tool("chats.pins", "POST /chats/{id}/pins"),
+          tool("conversations.snapshot", "POST /conversations/{id}/snapshot"),
           tool("chats.messages.search", "POST /chats/{id}/messages/search"),
+          tool("channels.messages", "POST /channels/{id}/messages"),
         ],
         creates
       ),
     }).toStrictEqual({
-      plain: [],
+      plain: [
+        "channels.messages.create: POST /channels/{id}/messages is named channels.messages.",
+      ],
       vendors: [
-        "channels.messages: POST /channels/{id}/messages is named channels.messages.create.",
-        "conversations.close: POST /conversations/{id}/close is named conversations.close.create.",
+        "chats.pins: POST /chats/{id}/pins is named chats.pins.create.",
+        "conversations.snapshot: POST /conversations/{id}/snapshot is named conversations.snapshot.create.",
         "chats.messages.search: POST /chats/{id}/messages/search is named chats.messages.search.create.",
       ],
     });
   });
 
   it("takes the literal where only a mail tool's declared mailbox keeps the class, as the rules read it", () => {
-    const route = "POST /users/{user}/messages/{message}/move";
-    const move = new Map([[route, "users.user.messages.message.move"]]);
+    const route = "POST /users/{user}/messages/{message}/label";
+    const move = new Map([[route, "users.user.messages.message.label"]]);
     const sorting = (name: string): MirrorTool => {
       const each = tool(name, route);
       return {
@@ -748,8 +766,8 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
       };
     };
     expect({
-      sorting: named([sorting("users.messages.move")], move),
-      undeclared: named([tool("users.messages.move.create", route)], move),
+      sorting: named([sorting("users.messages.label")], move),
+      undeclared: named([tool("users.messages.label.create", route)], move),
     }).toStrictEqual({ sorting: [], undeclared: [] });
   });
 
@@ -868,7 +886,9 @@ describe("a tool held to its vendor's spec, narrowed", () => {
       routes: ["POST /channels/{id}/messages"],
       args: narrowed,
       returns: operation?.returns ?? v.null().descriptor,
-      ruled: { paths: ["/api/channels/{id}/messages"] },
+      ruled: {
+        routes: [{ method: "POST", path: "/api/channels/{id}/messages" }],
+      },
     });
     expect({
       generated: operation?.name,
@@ -877,11 +897,13 @@ describe("a tool held to its vendor's spec, narrowed", () => {
       ),
       vendors: checkMirror([narrowedTo("channels.messages")], chat).map(lineOf),
     }).toStrictEqual({
-      generated: "channels.messages.create",
-      plain: [],
-      vendors: [
-        "channels.messages: POST /channels/{id}/messages is named channels.messages.create.",
+      // Its path posts to what people said, so the vendor's name classes
+      // it no lower, with its user or without.
+      generated: "channels.messages",
+      plain: [
+        "channels.messages.create: POST /channels/{id}/messages is named channels.messages.",
       ],
+      vendors: [],
     });
   });
 });
