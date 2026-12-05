@@ -82,10 +82,8 @@ export const reservedClientIds: ReadonlySet<string> = new Set([
  * A new client's id, which is its hostname's label (`<id>.<domain>`) and
  * its inbox's name (`<id>@<inbound mail domain>`): a lowercase DNS label
  * of at most `maxInboxNameLength` (35) characters, so every address the
- * platform makes at its inbox fits before the `@` (./inbound-mail.ts),
- * and the admin's workers.dev subdomain for it, `grasp-<id>-<6 hex>`,
- * fits a 63-character label; and never a reserved one. So one hostname
- * is one client's.
+ * platform makes at its inbox fits before the `@` (./inbound-mail.ts);
+ * and never a reserved one. So one hostname is one client's.
  */
 export const newClientIdSchema = z
   .string()

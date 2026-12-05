@@ -2,7 +2,7 @@ import type { Roster } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { adoptDirectoryMember } from "../src/auth/auth.ts";
+import { adoptDirectoryMember, organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { adminCommands } from "./admin-command.ts";
@@ -174,16 +174,17 @@ describe("signing in for an interview while the gate is closed", () => {
     const { response } = await openLinkAs(secret, cookie);
     const teams = await callAuth("/organization/create-team", cookie, {
       name: "Interviews",
+      organizationId,
     });
     expect({
       interview: response.status,
       rpc: await outcome(whoami(cookie)),
-      organization: teams.ok,
+      organization: teams.status,
       memberships: await membershipsOf(address),
     }).toStrictEqual({
       interview: 200,
       rpc: "auth.unauthenticated",
-      organization: false,
+      organization: 403,
       memberships: 0,
     });
   });
@@ -243,21 +244,29 @@ describe("signing in for an interview while the gate is closed", () => {
     await adminCommands().close();
     const cookie = await signedInAs(address);
     const { response } = await openLinkAs(secret, cookie);
+    // Made an admin while holding the interview's session: the role, which
+    // would let them make a team, still reaches nothing from it.
+    await env.DB.prepare(
+      "UPDATE members SET role = 'admin' WHERE user_id = (SELECT id FROM users WHERE email = ?)"
+    )
+      .bind(address)
+      .run();
     const teams = await callAuth("/organization/create-team", cookie, {
       name: "Interviews",
+      organizationId,
     });
     expect({
       wasMember,
       before: await outcome(whoami(before)),
       interview: response.status,
       rpc: await outcome(whoami(cookie)),
-      organization: teams.ok,
+      organization: teams.status,
     }).toStrictEqual({
       wasMember: 1,
       before: "auth.unauthenticated",
       interview: 200,
       rpc: "auth.unauthenticated",
-      organization: false,
+      organization: 403,
     });
   });
 
