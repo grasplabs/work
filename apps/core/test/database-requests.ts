@@ -9,7 +9,11 @@ const runs: ReadonlySet<PropertyKey> = new Set(["all", "first", "raw", "run"]);
  * On Cloudflare each costs a round trip to wherever the database is, so
  * how many a call makes is how long it waits on the database. Pass
  * `{ ...env, DB: db }` to the code under test, then read `asked`: the
- * text of each statement run alone, or the size of each batch.
+ * text of each statement run alone, or the size of each batch; and
+ * `inTurn.longest()`: the most requests made one after another, each
+ * sent once the one before it was answered, which is how many round trips
+ * the code waited on (those sent side by side count once).
+ * `inTurn.restart()` counts both anew.
  * `beforeBatch`, if given, runs before each batch is sent, told the text
  * of its statements, and `beforeRun` before each statement run on its own,
  * told its text: for a test that makes something happen at that step.
@@ -19,6 +23,18 @@ export const countingRequests = (
   beforeRun?: (statement: string) => Promise<void>
 ) => {
   const asked: string[] = [];
+  /** The longest run since the restart, and the longest of those answered. */
+  let chain = { longest: 0, answered: 0 };
+  const inTurn = async <T>(send: () => Promise<T>): Promise<T> => {
+    const counted = chain;
+    const length = counted.answered + 1;
+    counted.longest = Math.max(counted.longest, length);
+    try {
+      return await send();
+    } finally {
+      counted.answered = Math.max(counted.answered, length);
+    }
+  };
   /** The database's own statement behind each one handed out here. */
   const own = new WeakMap<object, D1PreparedStatement>();
   /** The text of each statement handed out here. */
@@ -41,7 +57,10 @@ export const countingRequests = (
             const said = text.replaceAll(/\s+/gu, " ").trim();
             await beforeRun?.(said);
             asked.push(said);
-            return await Reflect.apply(value, inner, args);
+            return await inTurn(
+              async (): Promise<unknown> =>
+                await Reflect.apply(value, inner, args)
+            );
           };
         }
         return value.bind(inner);
@@ -62,8 +81,11 @@ export const countingRequests = (
             statements.map((statement) => texts.get(statement) ?? "")
           );
           asked.push(`a batch of ${statements.length}`);
-          return await target.batch(
-            statements.map((statement) => own.get(statement) ?? statement)
+          return await inTurn(
+            async () =>
+              await target.batch(
+                statements.map((statement) => own.get(statement) ?? statement)
+              )
           );
         };
       }
@@ -71,5 +93,15 @@ export const countingRequests = (
       return typeof member === "function" ? member.bind(target) : member;
     },
   });
-  return { db, asked };
+  return {
+    db,
+    asked,
+    inTurn: {
+      longest: (): number => chain.longest,
+      restart: (): void => {
+        asked.length = 0;
+        chain = { longest: 0, answered: 0 };
+      },
+    },
+  };
 };

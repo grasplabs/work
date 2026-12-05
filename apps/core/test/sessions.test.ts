@@ -12,6 +12,7 @@ import {
   recheckedEvery,
   sessionRecheckMs,
 } from "../src/session-check.ts";
+import { countingRequests } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
@@ -463,6 +464,34 @@ describe("sessions end", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("are read again on an open connection with the person's membership beside the session, not after it", async () => {
+    const { db, asked, inTurn } = countingRequests();
+    const phone = await signedIn(idp, "microsoft", entraPerson(acmeTenant));
+    const connection = await openRpc(phone, { coreEnv: { ...env, DB: db } });
+    using session = connection.core.authenticate();
+    const { userId } = await session.whoami();
+    // Its socket to the person's object open, so nothing drops the
+    // reading but its age.
+    await untilConnected(userId, 1);
+    await session.whoami();
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.setSystemTime(Date.now() + sessionRecheckMs);
+    inTurn.restart();
+
+    const after = await session.whoami();
+
+    // The session, then its person (Better Auth's two), and beside them
+    // the membership, in one batch.
+    expect({
+      after,
+      asked: asked.length,
+      inTurn: inTurn.longest(),
+    }).toMatchObject({ after: { userId }, asked: 3, inTurn: 2 });
   });
 });
 
