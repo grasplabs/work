@@ -14,12 +14,14 @@ import {
 } from "../../deployer/src/hosting/attention.ts";
 import { importReleases } from "../../deployer/src/releases/import.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
+import { mockGitHub } from "../../deployer/test/github.ts";
 import { publishRelease } from "../../deployer/test/releases.ts";
 import { adminOf } from "../../deployer/test/secrets-store-admin.ts";
 import type { SetupTab } from "../src/admin/setup.tsx";
 import { setupPage } from "./setup-page.ts";
 
 mockAccess();
+mockGitHub();
 
 const db = adminDatabase(env.DB);
 const staff = { email: "staff@grasp.test" };
@@ -58,7 +60,7 @@ const recordClient = async (
 /** A release, published and imported. */
 const importedRelease = async (notes: string): Promise<string> => {
   const release = await publishRelease({ notes });
-  await importReleases(env.RELEASES, db);
+  await importReleases(env.RELEASES, db, "production");
   return release.id;
 };
 

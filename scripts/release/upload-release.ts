@@ -23,6 +23,17 @@
  * halfway never leaves a manifest pointing at missing blobs. It's
  * written only if absent, so a published release never changes.
  *
+ * Right before it, GitHub's proof for exactly those bytes goes up, which
+ * a deployer imports a release only with (apps/deployer/src/releases/
+ * proof.ts): an OIDC token this job asks GitHub for, whose audience names
+ * the manifest's SHA-256 (`proofAudience`), at `proofKey`. CI's publish
+ * puts its own, the `ci` proof. Promote release puts the `ci` proof the
+ * release directory carries from staging's bucket (download-release.ts),
+ * and its own, the `promotion` proof, which GitHub gives only once a
+ * second person approved the run. A proof is put over one already there:
+ * any GitHub gave for the same bytes vouches the same. The job needs
+ * `permissions: id-token: write`; without it nothing is published.
+ *
  * With --assign-id (CI's publish) the release gets its id here, from the
  * bucket (@grasp-os/shared/release-id): the next `YY.MM.N` after the ids
  * a listing of the month finds, claimed by writing its manifest only if
@@ -49,6 +60,7 @@
  * Usage: vp run release:upload --release <dir> [--assign-id --head <sha>] [--dry-run]
  */
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
@@ -56,15 +68,21 @@ import {
   commitKey,
   manifestKey,
   mapConcurrently,
+  proofAudience,
+  proofKey,
   releaseManifestSchema,
   storedModelFileProblem,
 } from "@grasp-os/shared/release";
-import type { StoredModelFile } from "@grasp-os/shared/release";
+import type {
+  ReleaseProofKind,
+  StoredModelFile,
+} from "@grasp-os/shared/release";
 import {
   nextReleaseId,
   releaseIdSchema,
   releaseMonthPrefix,
 } from "@grasp-os/shared/release-id";
+import { z } from "zod";
 
 import { stampReleaseId } from "./assign-lib.ts";
 import { REQUESTS_AT_ONCE, releasesBucketFromEnv } from "./bucket-lib.ts";
@@ -289,12 +307,95 @@ const uploadBlobs = async (bucket: ReleasesBucket): Promise<void> => {
   );
 };
 
+/** SHA-256 of `bytes`, hex: what a proof's audience and key name. */
+const sha256Hex = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
 /**
- * Publishes the release under the id it has (Promote release). Published
- * already, by an earlier attempt: it stands.
+ * GitHub's proof that this job publishes the manifest whose SHA-256 is
+ * `manifestSha256`: an OIDC token for the audience naming it, from the
+ * job's token service, which GitHub offers only to a job with
+ * `permissions: id-token: write` (docs.github.com/en/actions/reference/
+ * security/oidc). GitHub writes into it which repository, branch,
+ * workflow, event and environment asked.
+ */
+const requestProof = async (manifestSha256: string): Promise<string> => {
+  const service = process.env.ACTIONS_ID_TOKEN_REQUEST_URL ?? "";
+  const bearer = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN ?? "";
+  if (service === "" || bearer === "") {
+    throw new Error(
+      "GitHub offers this job no OIDC token: it needs `permissions: id-token: write`; nothing published"
+    );
+  }
+  const url = new URL(service);
+  url.searchParams.set("audience", proofAudience(manifestSha256));
+  const response = await fetch(url, {
+    headers: { Authorization: `bearer ${bearer}` },
+    redirect: "error",
+  });
+  if (!response.ok) {
+    throw new Error(
+      `GitHub's OIDC token service answered ${response.status}; nothing published`
+    );
+  }
+  return z.object({ value: z.string().min(1) }).parse(await response.json())
+    .value;
+};
+
+/**
+ * Puts `token` as the manifest's proof of kind `kind`, over any there:
+ * every proof GitHub gave for the same bytes vouches the same.
+ */
+const putProof = async (
+  bucket: ReleasesBucket,
+  manifestSha256: string,
+  kind: ReleaseProofKind,
+  token: string
+): Promise<void> => {
+  const key = proofKey(manifestSha256, kind);
+  const bytes = Buffer.from(token);
+  const put = await bucket.fetch(bucket.url(key), {
+    method: "PUT",
+    body: bytes,
+    headers: {
+      "Content-Type": "application/jwt",
+      "x-amz-checksum-sha256": sha256Base64(bytes),
+    },
+  });
+  if (!put.ok) {
+    throw new Error(`PUT ${key}: ${put.status} ${await put.text()}`);
+  }
+};
+
+/**
+ * The `ci` proof the release directory carries, as Promote release's
+ * download put it there, from staging's bucket.
+ */
+const carriedProof = (manifestSha256: string): string => {
+  const file = path.join(releaseDir, proofKey(manifestSha256, "ci"));
+  if (!existsSync(file)) {
+    throw new Error(
+      `Release ${manifest.releaseId} carries no proof that CI published it (${proofKey(manifestSha256, "ci")}); nothing published`
+    );
+  }
+  return readFileSync(file, "utf-8");
+};
+
+/**
+ * Publishes the release under the id it has (Promote release), with the
+ * proof CI's publish gave it and this run's own. Published already, by an
+ * earlier attempt: it stands.
  */
 const publishAsBuilt = async (bucket: ReleasesBucket): Promise<void> => {
   const published = manifestKey(manifest.releaseId);
+  const manifestSha256 = sha256Hex(manifestBytes);
+  await putProof(bucket, manifestSha256, "ci", carriedProof(manifestSha256));
+  await putProof(
+    bucket,
+    manifestSha256,
+    "promotion",
+    await requestProof(manifestSha256)
+  );
   const held = await putIfAbsent(
     bucket,
     published,
@@ -443,6 +544,13 @@ const publishWithNextId = async (
       return;
     }
     markerTag = named.etag;
+    // GitHub's proof for these bytes, before the manifest that claims the
+    // id: a lost claim leaves it vouching for a manifest nobody publishes.
+    const manifestSha256 = sha256Hex(stamped.manifestBytes);
+    // oxlint-disable-next-line no-await-in-loop -- one id at a time, until one is ours
+    const proof = await requestProof(manifestSha256);
+    // oxlint-disable-next-line no-await-in-loop -- one id at a time, until one is ours
+    await putProof(bucket, manifestSha256, "ci", proof);
     // The manifest is the claim, only if absent. Found there already, it's
     // this commit's when an earlier try or attempt put it there: a lost
     // answer, or a build of the same commit, whose bytes may differ.

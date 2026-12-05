@@ -17,11 +17,14 @@ import {
   staffEvents,
 } from "../../deployer/src/rollout/platform-reads.ts";
 import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
+import { mockGitHub } from "../../deployer/test/github.ts";
 import { staff } from "../../deployer/test/hosting.ts";
 import { publishRelease } from "../../deployer/test/releases.ts";
 import { eventWords, needWords } from "../src/admin/platform-parts.tsx";
 import { companiesOf, platformCounts } from "../src/admin/platform.ts";
 import type { LiveStatus } from "../src/clients/org-live.ts";
+
+mockGitHub();
 
 const db = adminDatabase(env.DB);
 const day = (n: number) => new Date(Date.UTC(2026, 9, n));
@@ -179,7 +182,7 @@ describe("a company whose setting up can't be read now, on the grid", () => {
     const now = new Date();
     const published = await publishRelease({ notes: "feat(core): grid" });
     const releaseId = published.id;
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     const unreadable = `unread-${crypto.randomUUID().slice(0, 8)}`;
     const fine = `fine-${crypto.randomUUID().slice(0, 8)}`;
     for (const id of [unreadable, fine]) {
@@ -235,7 +238,7 @@ describe("the Platform page's data", () => {
   it("reads each channel's release, Edge first, and every change of one, the latest first", async () => {
     const older = await publishRelease({ notes: "feat(core): the older one" });
     const newer = await publishRelease({ notes: "feat(core): the newer one" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     await db.delete(channels);
     await releaseToEdge(env, [older.id]);
     await promote(env, staff, { channel: "beta", releaseId: older.id });
