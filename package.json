@@ -61,7 +61,6 @@
     "@grasp-os/workerflow": "workspace:*",
     "@grasp-os/workflow-schema": "workspace:*",
     "@playwright/test": "catalog:",
-    "@secretlint/secretlint-rule-preset-recommend": "catalog:",
     "@shadcn/lint": "catalog:",
     "@types/node": "catalog:",
     "@types/semver": "catalog:",
