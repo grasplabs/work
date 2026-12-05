@@ -430,7 +430,7 @@ const searchBrainCapability = defineCapability({
     await searchBrainFor(call.env, call.scope, question),
 });
 
-/** `env.brain*`. */
+/** `tools.brain*`. */
 export const brainAgentApi: AgentApi = {
   name: "brain",
   summary:

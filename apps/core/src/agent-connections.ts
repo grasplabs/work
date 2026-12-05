@@ -1471,7 +1471,7 @@ const closedConnection = obj({ name: str(), provider: str(), closed: str() });
 /** A connection's ID, as `tools.connectionsAvailable` lists it. */
 const connectionIdParameter = str({ minLength: 1, maxLength: 512 });
 
-/** `env.connections*`. */
+/** `tools.connections*`. */
 export const connectionsApi: AgentApi = {
   name: "connections",
   summary:

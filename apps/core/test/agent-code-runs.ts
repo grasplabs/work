@@ -316,13 +316,16 @@ export const chatsWith = (idp: Idp) => {
    * has no timers: this is how it stays under way while a test cancels,
    * revokes or restarts.
    */
-  const heldChat = async (code: string, ...after: ProviderReply[]) => {
+  const heldChat = async (
+    code: string | ProviderReply,
+    ...after: ProviderReply[]
+  ) => {
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], mailWithSearch, {
       audience: "everyone",
     });
     const chat = await newChat(
-      codeStep(code),
+      typeof code === "string" ? codeStep(code) : code,
       ...(after.length === 0 ? [says("Done.")] : after)
     );
     await requestGranted(idp, admin, {

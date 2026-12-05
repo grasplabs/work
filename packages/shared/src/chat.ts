@@ -559,14 +559,18 @@ const scriptOptionsLine = /^\s*\/\/ @options:/u;
 /**
  * What a script says it does: its first comment line (`// Counting this
  * month's invoices`, as core's agent.ts `codeSection` asks), after pi's
- * line of options if it starts with one; cut to
+ * line of options if it starts with one, without control and format
+ * characters; cut to
  * {@link chatCodeDescriptionMax} characters. Empty for a script that
  * starts with none, or as far as it has streamed in.
  */
 export const scriptDescription = (code: string): string => {
   const [first = "", second = ""] = code.trimStart().split("\n");
   const line = scriptOptionsLine.test(first) ? second : first;
-  const said = /^\s*\/\/(?<said>.*)$/u.exec(line)?.groups?.said?.trim() ?? "";
+  // Without characters nobody sees, which could hide or turn its words.
+  const said = (/^\s*\/\/(?<said>.*)$/u.exec(line)?.groups?.said ?? "")
+    .replaceAll(/[\p{Cc}\p{Cf}]/gu, "")
+    .trim();
   // Cut between characters, never inside one.
   const kept = [...characters().segment(said)].slice(0, chatCodeDescriptionMax);
   return kept.map(({ segment }) => segment).join("");

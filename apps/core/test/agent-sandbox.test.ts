@@ -1,20 +1,26 @@
 import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
 import { agentErrors } from "@grasp-os/shared/agent";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { apisFor } from "../src/agent-apis.ts";
 import { callableBy } from "../src/agent-capabilities.ts";
 import { codeLimits } from "../src/code-mode.ts";
-import { codemodeRemote } from "../src/codemode/sandbox-host.ts";
 import {
+  codemodeRemote,
+  exchangeRefusals,
+} from "../src/codemode/sandbox-host.ts";
+import {
+  chatObjectOf,
   codeResults,
   codeStatuses,
   codeStep,
   readResult,
   says,
+  setObjectEnv,
 } from "./agent-chat.ts";
-import { chatsWith, refusalsIn } from "./agent-code-runs.ts";
+import { chatsWith, heldCall, refusalsIn } from "./agent-code-runs.ts";
 import { mockIdp } from "./idp.ts";
 
 // A chat's scripts, through the Workspace object, in pi's code mode: the
@@ -24,7 +30,34 @@ import { mockIdp } from "./idp.ts";
 
 const idp = mockIdp();
 
-const { newChat, runStep, runEnded } = chatsWith(idp);
+const { newChat, runStep, runEnded, heldChat } = chatsWith(idp);
+
+/**
+ * Whether anything the chat's own object keeps, pi's documents and log
+ * included, holds `text`.
+ */
+const chatKeeps = async (
+  chat: Awaited<ReturnType<typeof newChat>>,
+  text: string
+): Promise<boolean> =>
+  await runInDurableObject(
+    chatObjectOf(chat.stub, chat.chat.id),
+    (_instance, state) => {
+      const { sql } = state.storage;
+      const tables = sql
+        .exec<{ name: string }>(
+          "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+        .toArray()
+        .filter(({ name }) => !name.startsWith("_cf_"));
+      const rows = tables.map(({ name }) =>
+        sql.exec(`SELECT * FROM "${name.replaceAll('"', '""')}"`).toArray()
+      );
+      return JSON.stringify([rows, [...state.storage.kv.list()]]).includes(
+        text
+      );
+    }
+  );
 
 /** `env.LOADER`, recording the name of each isolate it is asked for. */
 const namingLoader = (): { loader: WorkerLoader; names: string[] } => {
@@ -199,5 +232,97 @@ describe("a chat's script", () => {
         reason: "agent.run_calls_spent",
       },
     ]);
+  });
+
+  it("keeps nothing a script stores: a later script loads nothing, and the chat keeps none of it", async () => {
+    // Made in the script, so its source never holds it.
+    const made = '["kept", "by", "store"].join("-")';
+    const chat = await newChat(
+      codeStep(`store("note", ${made}); return "stored";`),
+      codeStep('return load("note") ?? "nothing";'),
+      says("Done.")
+    );
+
+    await chat.ask("Keep it, then read it.");
+
+    const results = await codeResults(chat.stub, chat.chat.id);
+    expect({
+      loaded: results.map(({ text }) => readResult(text).returned),
+      kept: await chatKeeps(chat, "kept-by-store"),
+    }).toStrictEqual({ loaded: ["stored", "nothing"], kept: false });
+  });
+
+  it("keeps none of a failed script's words but as its result tells them, redacted", async () => {
+    const key = '["AKIA", "Z".repeat(16)].join("")';
+    const chat = await newChat(
+      codeStep(`throw new Error("the key is " + ${key});`),
+      says("It failed.")
+    );
+
+    await chat.ask("Run it.");
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    expect({
+      failed: result?.isError,
+      told: readResult(result?.text).error?.includes("[redacted]"),
+      kept: await chatKeeps(chat, `AKIA${"Z".repeat(16)}`),
+    }).toStrictEqual({ failed: true, told: true, kept: false });
+  });
+
+  it("ends a script at the chat's wall clock, whatever its options ask, and the chat goes on", async () => {
+    const chat = await heldChat(
+      {
+        text: "",
+        toolCalls: [
+          {
+            id: `call_${crypto.randomUUID()}`,
+            name: "codemode",
+            arguments: {
+              code: `// @options: {"timeout_ms": 600000}\n// Waiting\n${heldCall}; return "late";`,
+            },
+          },
+        ],
+        inputTokens: 200,
+        outputTokens: 40,
+      },
+      says("It ran out of time.")
+    );
+    const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+      CODE_RUN_TIMEOUT_MS: "1000",
+    });
+    let reply: { outcome: string };
+    try {
+      reply = await chat.ask("Wait for it.");
+    } finally {
+      await restore();
+      await chat.release();
+    }
+
+    expect({
+      outcome: reply.outcome,
+      status: await codeStatuses(chat.stub, chat.chat.id),
+    }).toStrictEqual({ outcome: "answered", status: ["wall_expired"] });
+  });
+
+  it("is stopped at a call whose input is past what one may carry, before anything reads it", async () => {
+    const result = await runStep(
+      `return await tools.chatInfo({ deep: JSON.parse("[".repeat(${String(codeLimits.inputDepth + 1)}) + "]".repeat(${String(codeLimits.inputDepth + 1)})) });`
+    );
+
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.input),
+    }).toStrictEqual({ failed: true, said: true });
+  });
+
+  it("is stopped past the most look-ups of its tools one run may make", async () => {
+    const result = await runStep(
+      `for (let i = 0; i <= ${String(codeLimits.subRequests)}; i++) { await describeTool("chatInfo"); } return "all";`
+    );
+
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.calls),
+    }).toStrictEqual({ failed: true, said: true });
   });
 });

@@ -244,7 +244,7 @@ const summary =
   "How things are done here: find the skills for a task and read one before you start. Guidance only: a skill grants no access.";
 
 /**
- * `env.skills*` in a person's own chat: their teams' skills too, and their
+ * `tools.skills*` in a person's own chat: their teams' skills too, and their
  * own in a turn they asked for there (`skillsReachOf`).
  */
 export const skillsApi: AgentApi = {
@@ -255,7 +255,7 @@ export const skillsApi: AgentApi = {
   capabilities: skillsCapabilities(true),
 };
 
-/** `env.skills*` in a chat others share: Grasp's and the company's alone. */
+/** `tools.skills*` in a chat others share: Grasp's and the company's alone. */
 export const sharedSkillsApi: AgentApi = {
   name: "skills",
   summary,

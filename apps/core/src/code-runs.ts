@@ -64,14 +64,15 @@ const textsOf = (result: ToolExecutionResult): string[] =>
 
 /**
  * What a script output and returned, and why it failed, as pi says it,
- * after its header; or, for a call pi ended without the script's result,
- * what pi says of it.
+ * after its header; or, for a call pi ended without the script's result
+ * (it refused the script, say), what pi says of it.
  */
 const textOf = (result: ToolExecutionResult): string =>
   textsOf(result)
     .filter((text, index) => index > 0 || !scriptHeader.test(text))
     .join("\n")
-    .trim();
+    .trim() ||
+  (result.diagnostics ?? []).map(({ message }) => message).join("\n");
 
 /**
  * How pi ended a script that failed, by the lead of its own last item

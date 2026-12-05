@@ -422,7 +422,7 @@ export class WorkflowBuildApi extends RunApi {
   }
 }
 
-/** What the model reads of `env.workflowBuild*` before their declarations. */
+/** What the model reads of `tools.workflowBuild*` before their declarations. */
 const workflowBuildInstructions = lazy(
   () => `Independent JSON workflows: a grasp-workflow/2 document (\`"$schema": "${workflowSchemaUrl}"\`),
 which an App binds under the alias its app.ts declares
@@ -573,7 +573,7 @@ const revisionParameter = int({
     "The draft's revision you read, or the one your last write answered: refused with `draft.conflict` if anyone saved since.",
 });
 
-/** `env.workflowBuild*`. */
+/** `tools.workflowBuild*`. */
 export const workflowBuildApi: AgentApi = {
   name: "workflowBuild",
   summary:

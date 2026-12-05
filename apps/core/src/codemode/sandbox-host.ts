@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   CodemodeRemote,
   CodemodeRemoteExchange,
+  CodemodeRemoteMessage,
   CodemodeRemoteRequest,
 } from "@earendil-works/pi-codemode/portable";
 import { log } from "@grasp-os/shared/log";
@@ -106,6 +107,84 @@ const isolateSettings = {
   limits: { cpuMs: codeLimits.cpuMs },
 } as const;
 
+/** Why a script's sandbox was stopped at the exchange (`boundedExchange`). */
+export const exchangeRefusals = {
+  calls: `This script looked tools up more than ${String(codeLimits.subRequests)} times, so it was stopped.`,
+  input: `A call of this script was too large (more than ${String(codeLimits.inputChars)} characters, or nested more than ${String(codeLimits.inputDepth)} deep), so it was stopped.`,
+} as const;
+
+/** Whether JSON text `text` nests deeper than `most`, strings aside. */
+const nestsPast = (text: string, most: number): boolean => {
+  let depth = 0;
+  let quoted = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    if (quoted) {
+      if (char === "\\") {
+        at += 1;
+      } else if (char === '"') {
+        quoted = false;
+      }
+    } else if (char === '"') {
+      quoted = true;
+    } else if (char === "{" || char === "[") {
+      depth += 1;
+      if (depth > most) {
+        return true;
+      }
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+    }
+  }
+  return false;
+};
+
+/**
+ * `exchange` as a script's sandbox reaches the chat through it, bounded
+ * before pi reads, journals or keeps anything of a call: each one's input
+ * within `codeLimits.inputChars` characters and `inputDepth` levels, and
+ * at most `codeLimits.subRequests` calls of pi's own helpers
+ * (`describeTool`, `searchTools`) an execution, as its run's lease bounds
+ * its tools' (agent-scope.ts). Past them pi ends the script as its
+ * sandbox failing, saying why, and the sandbox stops it.
+ */
+const boundedExchange = (
+  exchange: CodemodeRemoteExchange
+): CodemodeRemoteExchange => {
+  let calls = 0;
+  /** Why a call of `messages` stops the script, if one does. */
+  const refusalIn = (messages: CodemodeRemoteMessage[]): string | undefined => {
+    for (const message of messages) {
+      if (message.type === "call") {
+        calls += message.target === "global" ? 1 : 0;
+        const input = message.args ?? "";
+        if (calls > codeLimits.subRequests) {
+          return exchangeRefusals.calls;
+        }
+        if (
+          input.length > codeLimits.inputChars ||
+          nestsPast(input, codeLimits.inputDepth)
+        ) {
+          return exchangeRefusals.input;
+        }
+      }
+    }
+    return undefined;
+  };
+  return async (messages) => {
+    const refused = refusalIn(messages);
+    if (refused === undefined) {
+      return await exchange(messages);
+    }
+    // pi ends the script as its sandbox failing, saying why; the sandbox
+    // stops it.
+    await exchange([
+      { type: "failure", error: { kind: "sandbox", message: refused } },
+    ]);
+    return { type: "stop" };
+  };
+};
+
 /** What the sandbox's isolate answers: pi's one method. */
 interface SandboxEntrypoint extends Rpc.WorkerEntrypointBranded {
   execute: (
@@ -135,7 +214,8 @@ export const codemodeRemote = (
   /** The run of the script it serves, if any: its App calls nest under it on-prem. */
   runId: () => Promise<string | undefined>
 ): CodemodeRemote => ({
-  execute: async (request, exchange) => {
+  execute: async (request, given) => {
+    const exchange = boundedExchange(given);
     const code = await sandboxCode(env.ASSETS);
     const host = sessionHost(env);
     if (host !== undefined) {

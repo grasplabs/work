@@ -283,7 +283,7 @@ const workflowParameter = str({
 const startOf = (status: Schema, extra: Record<string, Schema>) =>
   obj({ status, held: str(), workflow: str(), ...extra });
 
-/** `env.workflows*`. */
+/** `tools.workflows*`. */
 export const workflowsApi: AgentApi = {
   name: "workflows",
   summary:

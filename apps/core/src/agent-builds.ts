@@ -2524,7 +2524,7 @@ export const buildFileCapabilities: readonly Capability[] = [
   }),
 ];
 
-/** `env.build*`: building Apps, its draft's files and its definition. */
+/** `tools.build*`: building Apps, its draft's files and its definition. */
 export const buildApi: AgentApi = {
   name: "build",
   summary:

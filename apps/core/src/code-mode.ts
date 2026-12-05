@@ -28,6 +28,10 @@ import type { OutsideTextNote } from "./outside-text.ts";
  */
 export const codeLimits = {
   sourceChars: platformLimits.codeModeSourceCharacters,
+  /** Characters of one call's input, as its JSON text, before anything reads it. */
+  inputChars: platformLimits.codeModeInputCharacters,
+  /** How deep one call's input may nest, before anything reads it. */
+  inputDepth: 64,
   subRequests: platformLimits.codeModeHostCalls,
   /** CPU time of one run, which the runtime (or the sandbox host) ends past it. */
   cpuMs: platformLimits.codeModeCpuMs,

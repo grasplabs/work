@@ -402,7 +402,7 @@ const appParameter = str({
   description: "The App's ID, as `tools.appsList` gives it.",
 });
 
-/** `env.apps*`. */
+/** `tools.apps*`. */
 export const appsApi: AgentApi = {
   name: "apps",
   summary:
