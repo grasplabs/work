@@ -47,9 +47,9 @@ import { tellingOf } from "./held-summary.ts";
 // with a call that makes an email, an event or a task (draft-card.tsx,
 // which shows that thing instead): the mark of where it acts and one
 // sentence of what it does at its head; under them, each across the whole
-// width, the value that says most of it, the warning, and its values and
-// exactly what it sends, shown from the start; Decline, Details and
-// Approve on a row of their own at its foot. The one coloured line is the
+// width, the value that says most of it, the warning, and, one press on
+// Details away, its values and exactly what it sends; Decline, Details
+// and Approve on a row of their own at its foot. The one coloured line is the
 // warning that the chat read what it should be checked against. Two or
 // more waiting are approved at once from the card's corner. A decided
 // call keeps its place, as one quiet row with how it stands, so no press
@@ -60,8 +60,6 @@ const styles = stylex.create({
   // A value as the input holds it, never hyphenated, broken anywhere it
   // must be so a long one never runs past the card.
   value: { overflowWrap: "anywhere", hyphens: "none" },
-  // The quiet words: wrapped, never cut.
-  meta: { margin: 0 },
   // On a phone, where the status goes under the words, the mark stands by
   // the sentence's first line, not in the middle of the words.
   mark: {
@@ -106,7 +104,7 @@ const Meta = ({ call }: { call: CardCall }) => {
         </Text>
       )}
       {telling === undefined && call.endsAt === undefined ? null : (
-        <Text as="p" color="muted" size="sm" style={styles.meta}>
+        <Text as="p" color="muted" size="sm">
           {telling === undefined ? null : (
             <span {...stylex.props(styles.value)}>{telling}</span>
           )}
@@ -122,8 +120,8 @@ const Meta = ({ call }: { call: CardCall }) => {
  * A waiting call, in the shell a draft stands in too (`HeldFrame`): the
  * mark of where it acts and its sentence at its head; under them, across
  * its whole width, its quiet words, the warning, why it can only be
- * declined, and its values and exactly what it sends, shown from the
- * start; Decline, Details and Approve on a row of their own at its foot.
+ * declined, and, once Details is opened, its values and exactly what it
+ * sends; Decline, Details and Approve on a row of their own at its foot.
  */
 const WaitingCall = ({
   call,
@@ -131,16 +129,17 @@ const WaitingCall = ({
   alone,
   ids,
   pausedBy,
+  open,
+  onToggle,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   alone: boolean;
   ids: CallIds;
   pausedBy: string | undefined;
+  open: boolean;
+  onToggle: () => void;
 }) => {
-  // Open from the start: its values are what its person checks before
-  // deciding, without a press first.
-  const [open, setOpen] = useState(true);
   const detailsId = useId();
   return (
     <HeldFrame
@@ -154,9 +153,7 @@ const WaitingCall = ({
                 controls={detailsId}
                 more={call.summary?.more ?? 0}
                 name={nameOf(call)}
-                onToggle={() => {
-                  setOpen(!open);
-                }}
+                onToggle={onToggle}
                 open={open}
               />
             )
@@ -263,7 +260,8 @@ const CallRow = ({
 
 /**
  * One call: while it waits, as the thing it makes or in the shell a draft
- * stands in; once decided, as its row.
+ * stands in, its Details open or not as the card keeps them (`open`,
+ * `onToggle`); once decided, as its row.
  */
 const Call = ({
   call,
@@ -272,6 +270,8 @@ const Call = ({
   alone,
   ids,
   pausedBy,
+  open,
+  onToggle,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
@@ -279,6 +279,8 @@ const Call = ({
   alone: boolean;
   ids: CallIds;
   pausedBy: string | undefined;
+  open: boolean;
+  onToggle: () => void;
 }) => {
   if (!isWaiting(call)) {
     return (
@@ -297,6 +299,8 @@ const Call = ({
       call={call}
       ids={ids}
       onDecide={onDecide}
+      onToggle={onToggle}
+      open={open}
       pausedBy={pausedBy}
     />
   ) : (
@@ -305,6 +309,8 @@ const Call = ({
       call={call}
       draft={call.draft}
       onDecide={onDecide}
+      onToggle={onToggle}
+      open={open}
       pausedBy={pausedBy}
     />
   );
@@ -334,6 +340,20 @@ export const ApprovalCard = ({
 }) => {
   const { t } = useLingui();
   const prefix = useId();
+  // Which calls have their Details open, by ID: kept by the card, so they
+  // stay as they are while it gains or loses a call (one alone, or one of
+  // several, is drawn in another place). Each starts closed.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const detailsOf = ({ id }: CardCall) => ({
+    open: opened.has(id),
+    onToggle: () => {
+      const next = new Set(opened);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      setOpened(next);
+    },
+  });
   const idsOf = ({ id }: CardCall): CallIds => ({
     status: `${prefix}-${id}-status`,
     held: `${prefix}-${id}-held`,
@@ -375,6 +395,7 @@ export const ApprovalCard = ({
         ids={idsOf(only)}
         // Its own: what one call opened never stays open on the next.
         key={only.id}
+        {...detailsOf(only)}
         onDecide={onDecide}
         onDismiss={onDismiss}
         pausedBy={pausedBy}
@@ -428,6 +449,7 @@ export const ApprovalCard = ({
               call={call}
               ids={idsOf(call)}
               key={call.id}
+              {...detailsOf(call)}
               onDecide={onDecide}
               onDismiss={onDismiss}
               pausedBy={pausedBy}

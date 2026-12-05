@@ -893,7 +893,7 @@ msgstr "{lines, plural, one {# línea, solo lectura} other {# líneas, solo lect
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Tu recordatorio llegó a # persona} other {Tu recordatorio llegó a # personas}} {teams, plural, one {en # equipo.} other {en # equipos.}}"
 
-#: src/chat/draft-card.tsx
+#: src/chat/approval-parts.tsx
 msgid "{make}: {what}"
 msgstr "{make}: {what}"
 
@@ -984,11 +984,6 @@ msgstr "{more, plural, one {Mostrar # ejecución más} other {Mostrar # ejecucio
 
 #: src/projects/project-view.tsx
 msgctxt "connections the person can't see"
-msgid "{more} more"
-msgstr "{more} más"
-
-#: src/chat/approval-parts.tsx
-msgctxt "values only in Details"
 msgid "{more} more"
 msgstr "{more} más"
 
@@ -5979,7 +5974,6 @@ msgstr "Decisiones y preguntas abiertas en el correo y los chats."
 #: src/agents/agent-share.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
-#: src/chat/draft-card.tsx
 #: src/inbox/approval-request.tsx
 msgid "Decline"
 msgstr "Rechazar"
@@ -5991,7 +5985,6 @@ msgid "Decline"
 msgstr "Rechazar"
 
 #: src/chat/approval-parts.tsx
-#: src/chat/draft-card.tsx
 msgid "Decline: {what}"
 msgstr "Rechazar: {what}"
 

@@ -1,4 +1,3 @@
-import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   CalendarIcon,
@@ -14,15 +13,14 @@ import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { formatDay } from "../format.ts";
 import {
   DetailsPanel,
+  Answers,
   DetailsToggle,
-  EndsAt,
-  FootStart,
   HeldFrame,
   HeldHead,
   nameOf,
@@ -316,8 +314,10 @@ const useKind = (draft: HeldDraft) => {
 
 /**
  * A waiting call as the thing it makes: alone on a card of its own, or
- * one row of a card of several (`alone` false). While the chat's answers
- * pause (`pausedBy`, the line that says so), neither answer can be pressed.
+ * one row of a card of several (`alone` false). Whether its Details are
+ * open is the card's (`open`, `onToggle`), so they stay as they are when
+ * the card gains or loses a call. While the chat's answers pause
+ * (`pausedBy`, the line that says so), neither answer can be pressed.
  */
 export const DraftView = ({
   call,
@@ -325,71 +325,39 @@ export const DraftView = ({
   onDecide,
   alone,
   pausedBy,
+  open,
+  onToggle,
 }: {
   call: CardCall;
   draft: HeldDraft;
   onDecide: (decisions: CallDecision[]) => void;
   alone: boolean;
   pausedBy: string | undefined;
+  open: boolean;
+  onToggle: () => void;
 }) => {
-  const { t } = useLingui();
-  const [open, setOpen] = useState(false);
   const detailsId = useId();
   const { icon, head, make } = useKind(draft);
-  const what = nameOf(call);
-  const paused = pausedBy !== undefined;
   return (
     <HeldFrame
       alone={alone}
       foot={
-        <>
-          <FootStart>
-            <Button
-              aria-describedby={pausedBy}
-              aria-label={t`Decline: ${what}`}
-              disabled={paused}
-              focusableWhenDisabled={paused}
-              onClick={() => {
-                if (!paused) {
-                  onDecide([{ id: call.id, approve: false }]);
-                }
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              {t`Decline`}
-            </Button>
+        <Answers
+          call={call}
+          details={
             <DetailsToggle
               controls={detailsId}
               more={call.summary?.more ?? 0}
-              name={what}
-              onToggle={() => {
-                setOpen(!open);
-              }}
+              name={nameOf(call)}
+              onToggle={onToggle}
               open={open}
             />
-          </FootStart>
-          {call.endsAt === undefined ? null : (
-            <Text as="span" color="muted" size="sm">
-              <EndsAt at={call.endsAt} />
-            </Text>
-          )}
-          <Button
-            aria-describedby={pausedBy}
-            aria-label={t`${make}: ${what}`}
-            disabled={paused}
-            focusableWhenDisabled={paused}
-            onClick={() => {
-              if (!paused) {
-                onDecide([{ id: call.id, approve: true }]);
-              }
-            }}
-            size="sm"
-            variant="success"
-          >
-            {make}
-          </Button>
-        </>
+          }
+          make={make}
+          onDecide={onDecide}
+          pausedBy={pausedBy}
+          {...(call.endsAt === undefined ? {} : { ends: call.endsAt })}
+        />
       }
       head={
         <HeldHead decorative mark={<Icon icon={icon} />}>

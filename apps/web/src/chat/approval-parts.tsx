@@ -13,7 +13,6 @@ import {
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -117,11 +116,10 @@ const styles = stylex.create({
   factValue: { margin: 0, minWidth: 0, color: colors.foreground },
   quiet: { color: colors.mutedForeground },
   more: { marginInlineStart: space["1"] },
-  // Details: under the row, as wide as it, laid out by its own width.
+  // Details: across its call, laid out by its own width.
   details: {
     display: "grid",
     gap: space["3"],
-    flexBasis: "100%",
     minWidth: 0,
     containerType: "inline-size",
   },
@@ -489,10 +487,10 @@ export const Status = ({
 };
 
 /**
- * What opens a call's Details, named for the call: a quiet chevron at the
- * end of a row's sentence (`inline`), or "Details" and its chevron in a
- * draft's foot. `more`: how many of the input's values its words leave to
- * the exact input (`Summary.more`), said on it, so none goes unsaid.
+ * What opens a call's Details, named for the call: "Details" and its
+ * chevron in its foot. `more`: how many of the input's values its words
+ * leave to the exact input (`Summary.more`), said on it, so none goes
+ * unsaid.
  */
 export const DetailsToggle = ({
   open,
@@ -500,43 +498,14 @@ export const DetailsToggle = ({
   controls,
   name,
   more,
-  inline = false,
-  style,
 }: {
   open: boolean;
   onToggle: () => void;
   controls: string;
   name: string;
   more: number;
-  inline?: boolean;
-  style?: LayoutStyle;
 }) => {
   const { t } = useLingui();
-  const chevron = (
-    <span {...stylex.props(styles.chevron, open && styles.open)}>
-      <Icon icon={ChevronDownIcon} />
-    </span>
-  );
-  if (inline && more === 0) {
-    return (
-      <Button
-        aria-controls={controls}
-        aria-expanded={open}
-        aria-label={t`Details: ${name}`}
-        onClick={onToggle}
-        size="icon-xs"
-        variant="ghost"
-      >
-        {chevron}
-      </Button>
-    );
-  }
-  let words = t`Details`;
-  if (more > 0) {
-    words = inline
-      ? t({ message: `${more} more`, context: "values only in Details" })
-      : t`Details · ${more} more`;
-  }
   return (
     <Button
       aria-controls={controls}
@@ -545,12 +514,13 @@ export const DetailsToggle = ({
         more > 0 ? t`Details: ${name}, ${more} more` : t`Details: ${name}`
       }
       onClick={onToggle}
-      size={inline ? "xs" : "sm"}
-      style={style}
+      size="sm"
       variant="ghost"
     >
-      {words}
-      {chevron}
+      {more > 0 ? t`Details · ${more} more` : t`Details`}
+      <span {...stylex.props(styles.chevron, open && styles.open)}>
+        <Icon icon={ChevronDownIcon} />
+      </span>
     </Button>
   );
 };
@@ -592,26 +562,30 @@ export const DetailsPanel = ({
 
 /**
  * Decline and Approve for one call, as a `HeldFrame`'s foot: Decline and
- * what opens its details (`details`) at the start, Approve at the end, by
- * its own words when given. Both always stand, in the same places: while its input is
- * withheld Approve is out of use, described by why (`heldId`), so neither
- * moves under the pointer once the input shows; while the chat's answers
- * pause (`pausedBy`, the line that says so), neither can be pressed.
+ * what opens its details (`details`) at the start; at the end, when it
+ * ends unanswered (`ends`, ISO 8601) if given, and Approve, by the words
+ * of what it makes (`make`: Send, Create event) when given. Both always
+ * stand, in the same places: while its input is withheld Approve is out
+ * of use, described by why (`heldId`), so neither moves under the pointer
+ * once the input shows; while the chat's answers pause (`pausedBy`, the
+ * line that says so), neither can be pressed.
  */
 export const Answers = ({
   call,
   onDecide,
   heldId,
   pausedBy,
-  approve,
+  make,
+  ends,
   details,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
-  heldId: string;
+  heldId?: string;
   pausedBy: string | undefined;
-  approve?: string;
-  details?: ReactNode;
+  make?: string;
+  ends?: string;
+  details: ReactNode;
 }) => {
   const { t } = useLingui();
   const what = nameOf(call);
@@ -640,9 +614,16 @@ export const Answers = ({
         </Button>
         {details}
       </FootStart>
+      {ends === undefined ? null : (
+        <Text as="span" color="muted" size="sm">
+          <EndsAt at={ends} />
+        </Text>
+      )}
       <Button
         aria-describedby={why.length === 0 ? undefined : why.join(" ")}
-        aria-label={t`Approve: ${what}`}
+        aria-label={
+          make === undefined ? t`Approve: ${what}` : t`${make}: ${what}`
+        }
         disabled={held || paused}
         focusableWhenDisabled={held || paused}
         onClick={() => {
@@ -653,7 +634,7 @@ export const Answers = ({
         size="sm"
         variant="success"
       >
-        {approve ?? t`Approve`}
+        {make ?? t`Approve`}
       </Button>
     </>
   );
