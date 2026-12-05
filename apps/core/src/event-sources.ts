@@ -191,9 +191,10 @@ const activityRead = (db: DrizzleD1Database) => {
 };
 
 /**
- * The workflows the live webhook triggers start, by source, oldest
- * trigger first: one statement, however many sources. A workflow a live
- * trigger starts is live: it can't be deleted first.
+ * The live workflows the live webhook triggers start, by source, oldest
+ * trigger first: one statement, however many sources. A trigger that
+ * can't start its workflow (disabled, or not yet granted) doesn't keep it
+ * from being deleted, and stays: it names a deleted workflow nowhere.
  */
 const startedRead = (db: DrizzleD1Database) =>
   db
@@ -211,7 +212,8 @@ const startedRead = (db: DrizzleD1Database) =>
       and(
         eq(triggerResources.kind, "webhook"),
         isNotNull(triggerResources.eventSourceId),
-        isNull(triggerResources.deletedAt)
+        isNull(triggerResources.deletedAt),
+        isNull(workflowResources.deletedAt)
       )
     )
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id));

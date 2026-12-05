@@ -376,6 +376,12 @@ const SourceMenu = ({
   );
 };
 
+/**
+ * The workflows `source` starts: an admin's listing names them, and
+ * anyone else's (null) never reaches this page.
+ */
+const startsOf = (source: EventSource) => source.workflows ?? [];
+
 /** How many workflows a source starts, said in a row. */
 const useStartsLine = (count: number): string => {
   const { t } = useLingui();
@@ -387,13 +393,11 @@ const useStartsLine = (count: number): string => {
 /** One source: its name, its state when it needs someone, how many workflows it starts, its URL to copy, its menu. */
 const SourceRow = ({
   source,
-  starts,
   onOpen,
   onSecret,
   onChanged,
 }: {
   source: EventSource;
-  starts: number;
   onOpen: () => void;
   onSecret: (secret: string) => void;
   onChanged: () => Promise<void>;
@@ -404,7 +408,7 @@ const SourceRow = ({
   const { name } = source;
   const url =
     source.delivery === null ? undefined : urlOf(source.delivery.token);
-  const line = useStartsLine(starts);
+  const line = useStartsLine(startsOf(source).length);
   const mark = markOf(name);
   return (
     <Item size="xs">
@@ -568,14 +572,12 @@ const CardWords = ({ children }: { children: string }) => (
  */
 const SourceInspector = ({
   source,
-  starts,
   framed,
   onClose,
   onSecret,
   onChanged,
 }: {
   source: EventSource;
-  starts: readonly { id: string; name: string }[];
   framed: boolean;
   onClose: () => void;
   onSecret: (secret: string) => void;
@@ -588,6 +590,7 @@ const SourceInspector = ({
   const { name } = source;
   const url =
     source.delivery === null ? undefined : urlOf(source.delivery.token);
+  const starts = startsOf(source);
   const names = new Map(starts.map((workflow) => [workflow.id, workflow.name]));
   const openWorkflow = (workflow: string, runsView: boolean): void => {
     void navigate({
@@ -831,12 +834,6 @@ const AddSource = ({
   );
 };
 
-/**
- * The workflows `source` starts: an admin's listing names them, and
- * anyone else's (null) never reaches this page.
- */
-const startsOf = (source: EventSource) => source.workflows ?? [];
-
 /** How wide the page must be for a source to open beside the list. */
 const besideFrom = 60 * 16;
 
@@ -903,7 +900,6 @@ export const EventSourcesSettings = ({
         }}
         onSecret={setSecret}
         source={open}
-        starts={startsOf(open)}
       />
     );
   const list = (
@@ -944,7 +940,6 @@ export const EventSourcesSettings = ({
               }}
               onSecret={setSecret}
               source={source}
-              starts={startsOf(source).length}
             />
           ))}
         </ItemGroup>

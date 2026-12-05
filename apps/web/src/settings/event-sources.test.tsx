@@ -19,6 +19,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { Loaded } from "../load-from-core.tsx";
+import { Route } from "../routes/_shell.settings.webhooks.tsx";
 import { EventSourcesSettings } from "./event-sources.tsx";
 
 // Settings › Incoming events, against core's workflowResources.sources
@@ -27,7 +28,7 @@ import { EventSourcesSettings } from "./event-sources.tsx";
 // once with how a sender signs, and never again once closed; rotating,
 // revoking and deleting happen only once confirmed, and a refusal is said
 // in the row; a source opens with the workflows it starts and the runs it
-// started.
+// started; the page itself opens in one read of core.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -527,6 +528,85 @@ describe("the Incoming events settings", () => {
         { sendTest: ["source-shop", { type: "payment.paid", data: {} }] },
       ],
       matched: [true, true, true],
+    });
+  });
+
+  it("opens in one read of core, whatever the number of sources: each source comes with the workflows it starts", async () => {
+    const invoices = { id: "wf-invoices", name: "Invoice check" };
+    const thanks = { id: "wf-thanks", name: "Thank the payer" };
+    const listed: EventSource[] = [
+      { ...shop, workflows: [invoices, thanks] },
+      { ...shop, id: "source-crm", name: "CRM", workflows: [] },
+      { ...shop, id: "source-ledger", name: "Ledger", workflows: [invoices] },
+    ];
+    // Each read is answered a turn of the event loop after it is asked:
+    // a read asked after an answer came is a round of its own.
+    const asked: { read: string; round: number }[] = [];
+    let answered = 0;
+    const session = {
+      workflowResources: {
+        sources: {
+          list: async () => {
+            asked.push({ read: "sources", round: answered + 1 });
+            const { promise, resolve } = Promise.withResolvers<null>();
+            setTimeout(() => {
+              resolve(null);
+            }, 0);
+            await promise;
+            answered += 1;
+            return listed;
+          },
+        },
+      },
+    };
+    const core = {
+      withSession: async <T,>(
+        action: (given: typeof session) => Promise<T>
+      ): Promise<T> => await action(session),
+    };
+    const top = createRootRoute();
+    // The shell's part: an admin signed in, in the page's context.
+    const shell = createRoute({
+      getParentRoute: () => top,
+      id: "_shell",
+      beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+    });
+    const pageAt = {
+      id: "/settings/webhooks",
+      path: "/settings/webhooks",
+      getParentRoute: () => shell,
+    };
+    // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
+    const router = createRouter({
+      routeTree: top.addChildren([shell.addChildren([page])]),
+      history: createMemoryHistory({ initialEntries: ["/settings/webhooks"] }),
+      context: { core },
+    });
+    await act(async () => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+      await settled();
+    });
+    const rows = [...document.querySelectorAll("[data-slot='item']")].map(
+      (row) => wordsOf(row)
+    );
+
+    expect({ asked, rows }).toStrictEqual({
+      asked: [{ read: "sources", round: 1 }],
+      rows: [
+        expect.stringContaining("Starts 2 workflows"),
+        expect.stringContaining("Starts no workflow yet"),
+        expect.stringContaining("Starts 1 workflow"),
+      ],
     });
   });
 });

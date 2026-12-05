@@ -1230,7 +1230,7 @@ describe("what an event source received", () => {
     });
   });
 
-  it("lists each source with the workflows its live triggers start, each once, for an admin alone", async () => {
+  it("names the live workflows each source's live triggers start, each once, for an admin alone, in its listing and a test event's matches", async () => {
     const { admin, source } = await newSource();
     const other = await newSource();
     const paid = await triggerOn(source.id);
@@ -1240,6 +1240,10 @@ describe("what an event source received", () => {
     });
     const deleted = await triggerOn(source.id);
     const elsewhere = await triggerOn(other.source.id);
+    // A workflow deleted while its trigger still waits for approval: its
+    // trigger holds nothing, so it goes, and is named nowhere after.
+    const gone = await triggerOn(source.id, { grant: false });
+    await gone.builder.api.workflowResources.delete(gone.workflow);
     // A second trigger of the paid workflow on the source: it names it once.
     await paid.builder.api.workflowResources.triggers.create({
       kind: "webhook",
@@ -1252,6 +1256,10 @@ describe("what an event source received", () => {
     await paid.builder.api.workflowResources.triggers.setEnabled(
       paid.trigger.id,
       false
+    );
+    const tested = await admin.api.workflowResources.sources.sendTest(
+      source.id,
+      { type: "invoice.paid", data: {} }
     );
     const workflowsOf = (listed: EventSource[]) =>
       Object.fromEntries(
@@ -1267,6 +1275,8 @@ describe("what an event source received", () => {
       itsBuilder: workflowsOf(
         await paid.builder.api.workflowResources.sources.list()
       ),
+      // A test event matches no trigger of a deleted workflow either.
+      testMatched: tested.matched.map(({ workflow }) => workflow.id),
     }).toStrictEqual({
       admin: {
         [source.id]: [
@@ -1278,6 +1288,7 @@ describe("what an event source received", () => {
         ],
       },
       itsBuilder: { [source.id]: null, [other.source.id]: null },
+      testMatched: [],
     });
   });
 
