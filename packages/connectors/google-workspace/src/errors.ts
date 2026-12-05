@@ -12,26 +12,28 @@ import type { VendorErrors } from "@grasp-os/sdk/connector";
 /**
  * The reasons Google gives a 403 that is a rate limit (Calendar and Drive
  * answer 403 as often as 429): the request was refused before anything
- * was done, and goes through once the limit's period is over.
+ * was done.
  *
- * - `rateLimitExceeded`, `userRateLimitExceeded`: a project's or a user's
- *   queries per minute.
- * - `dailyLimitExceeded`: a "Queries per day" cap the owner of the Cloud
- *   project set (Gmail, Drive), reset at midnight Pacific Time.
- * - `quotaExceeded`: the Admin SDK's limit of concurrent requests, or
- *   Calendar's usage limits for one user.
+ * - `rateLimitExceeded`, `userRateLimitExceeded`: the project or the user
+ *   exceeded a rate limit; Google's pages say to retry with exponential
+ *   back-off.
+ * - `dailyLimitExceeded`: the project reached a "Queries per day" cap its
+ *   owner set (Gmail, Drive); a per-day quota resets at midnight Pacific
+ *   Time.
  * - `RATE_LIMIT_EXCEEDED`, which the newer APIs give alone in their
- *   `ErrorInfo`: a request over a rate quota, of any period.
+ *   `ErrorInfo`: a request that violates a rate quota.
  *
  * Not `storageQuotaExceeded` (the user's Drive is full) nor
  * `RESOURCE_QUOTA_EXCEEDED` (all of an allocation quota is in use):
- * waiting mends neither, so each stays a refusal.
+ * waiting mends neither, so each stays a refusal. Nor `quotaExceeded`:
+ * Calendar gives it for a use limit, after which a user can't repeat the
+ * action for a few hours, or possibly months; only the Admin SDK's means
+ * a rate limit (`googleDirectoryErrors`).
  */
 const throttledReasons: ReadonlySet<string> = new Set([
   "rateLimitExceeded",
   "userRateLimitExceeded",
   "dailyLimitExceeded",
-  "quotaExceeded",
   "RATE_LIMIT_EXCEEDED",
 ]);
 
@@ -98,4 +100,21 @@ export const googleErrors = {
   isServiceOff: (status, code) =>
     status === 403 && code !== undefined && serviceOffReasons.has(code),
   invalid: [400, 409, 412, 413],
+} satisfies VendorErrors;
+
+/**
+ * How the Admin SDK's Directory API answers read: as Google's others,
+ * and a 403 `quotaExceeded` is a rate limit too. Its limits page says
+ * that reason means "the limit of concurrent requests for a certain
+ * operation has been reached", to retry with exponential back-off
+ * (developers.google.com/workspace/admin/directory/v1/limits). Calendar
+ * gives the same reason and domain for a use limit that doesn't pass in
+ * minutes, and the body doesn't tell them apart, so only connect's
+ * directory reader, which reads nothing but the Admin SDK, takes it so.
+ */
+export const googleDirectoryErrors = {
+  ...googleErrors,
+  isThrottled: (status, code) =>
+    googleErrors.isThrottled(status, code) ||
+    (status === 403 && code === "quotaExceeded"),
 } satisfies VendorErrors;

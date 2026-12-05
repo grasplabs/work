@@ -2250,11 +2250,25 @@ describe("the Google Workspace connector, refused by Google", () => {
     const listed = await toolError(
       call(connection, "gmail.users.labels.list", { userId: invoices })
     );
+    // A write Calendar refuses for its use limit, which can hold for hours
+    // or months: a refusal with its reason, and the connection isn't
+    // paused, so its next call goes out.
+    const writer = await connected();
+    google.failNextWrite(403, refusedFor("quotaExceeded"));
+    const written = await toolError(createFocusTime(writer, "run-9:focus"));
+    const afterLimit = await retryable(
+      call(writer, "calendar.calendars.events.list", {
+        calendarId: teamCalendar,
+        ...calendarInputs["calendar.calendars.events.list"],
+      })
+    );
     const events = await audit.events();
     expect({
       sent: refusalOf(sent),
       read: refusalOf(read),
       listed: refusalOf(listed),
+      written: refusalOf(written),
+      afterLimit,
       status: await statusOf(connection),
       ...(await keptOf(connection)),
       marked: events.filter(
@@ -2264,6 +2278,8 @@ describe("the Google Workspace connector, refused by Google", () => {
       sent: { code: "access_denied", reason: "forbidden" },
       read: { code: "service_off", reason: "accessNotConfigured" },
       listed: { code: "service_off", reason: "SERVICE_DISABLED" },
+      written: { code: "access_denied", reason: "quotaExceeded" },
+      afterLimit: { code: "ok" },
       status: "active",
       tokens: 1,
       owed: [],
