@@ -310,6 +310,49 @@ describe("a chat's script", () => {
     }).toStrictEqual({ ended: ["refused", "refused"], kept: false });
   });
 
+  it("keeps what a script gave a call only until its step settles, where pi keeps it, and never in pi's log what the call answered", async () => {
+    // Made in the script, so its source never holds it; the mail server
+    // answers a search with the query in its answer (mail-server.ts).
+    const chat = await heldChat(
+      'const query = ["hold", "given", "at", "run"].join("-"); const { output } = await tools.connectionsCall({ connection: "HOLD", action: "mail.search", input: { query } }); return output.messages.length;'
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    /**
+     * How many of pi's tasks of a script's calls keep the marker in the
+     * arguments they were given, where settled-calls.ts blanks them: a pi
+     * that keeps them elsewhere fails this test, rather than switch the
+     * blanking off unseen.
+     */
+    const given = async (): Promise<number> =>
+      await runInDurableObject(
+        object,
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ calls: number }>(
+              "SELECT count(*) AS calls FROM pi_tasks WHERE json_extract(record, '$.input.kind') = 'nested' AND json_extract(record, '$.input.call.arguments') LIKE '%given-at-run%'"
+            )
+            .one().calls
+      );
+
+    const asked = chat.ask("Run it.");
+    // The call is at the mail server: its arguments are pi's, as the
+    // script may be taken up again.
+    await chat.holding();
+    const before = await given();
+    await chat.release();
+    await asked;
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+
+    expect({
+      returned: readResult(result?.text).returned,
+      before,
+      after: await given(),
+      // Neither what it was given nor what it answered, anywhere: pi's log
+      // and documents included.
+      kept: await chatKeeps(chat, "given-at-run"),
+    }).toStrictEqual({ returned: 1, before: 1, after: 0, kept: false });
+  });
+
   it("ends a script at the chat's wall clock, whatever it printed before, and the chat goes on", async () => {
     const chat = await heldChat(
       `console.log("Waiting"); ${heldCall}; return "late";`,
