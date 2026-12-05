@@ -40,6 +40,9 @@ import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 
+/** A day, past which a test's relists are set (`relistsAt`). */
+const day = 24 * 60 * 60 * 1000;
+
 const runs = async (count: number) => {
   for (let run = 0; run < count; run += 1) {
     later(pollMs);
@@ -71,6 +74,8 @@ const restoredDuring = async (pattern: RegExp, secondErase: boolean) => {
   await set(["a", "b"]);
   later(pollMs);
   await sync();
+  // No relist but the listings asked for below.
+  await relistsAt(connectionId, clockAt() + day);
   later(pollMs);
   await sync();
   // a deleted: its daily listing drops it.
@@ -173,12 +178,11 @@ describe("native sync", () => {
       await set();
       later(pollMs);
       await sync();
-      later(pollMs);
-      await sync();
       // Every relist a day on: none before the day's step below, whose
       // relist of a finds `swept` gone.
-      const day = 24 * 60 * 60 * 1000;
       await relistsAt(connectionId, clockAt() + day);
+      later(pollMs);
+      await sync();
       const found = async () => ({
         held: await finds(owner.userId, marks.held),
         finished: await finds(owner.userId, marks.finished),
@@ -293,6 +297,8 @@ describe("native sync", () => {
       await set(["a", "b"]);
       later(pollMs);
       await sync();
+      // No relist but the listing asked for below.
+      await relistsAt(connectionId, clockAt() + day);
       later(pollMs);
       await sync();
       // a's next page brings `late`; the folder is deleted meanwhile.
