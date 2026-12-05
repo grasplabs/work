@@ -253,8 +253,26 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
             async (session) =>
               await session.connections.catalogTools(parsed.source, parsed.id)
           );
+    // The tools as an admin blocks them, not awaited either, and sent with
+    // the rest: a connector's (connection-tools.tsx), or a native app's over
+    // every connection to it, a person's own too (GRA-2383).
+    let blockable: Promise<Loaded<ConnectorToolView[]>> | undefined;
+    if (parsed !== undefined && isAdmin(identity.role)) {
+      if (parsed.source === "connector") {
+        blockable = loadFromCore(
+          core,
+          async (session) => await session.connections.connectorTools(parsed.id)
+        );
+      } else if (parsed.source === "native") {
+        blockable = loadFromCore(
+          core,
+          async (session) => await session.connections.suiteTools(parsed.id)
+        );
+      }
+    }
     const read = await loadIntegrations(core, identity, { held: true });
-    // A suite is what the catalog marks as one (`CatalogEntry.suite`).
+    // A native app's are shown only for a suite, which is what the catalog
+    // marks as one (`CatalogEntry.suite`).
     const suite =
       parsed?.source === "native" &&
       read.catalog.state === "ready" &&
@@ -264,23 +282,8 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
           entry.id === parsed.id &&
           entry.suite === true
       );
-    // A connector's tools as its admin blocks them (connection-tools.tsx),
-    // not awaited either.
-    let connectorTools: Promise<Loaded<ConnectorToolView[]>> | undefined;
-    if (parsed?.source === "connector" && isAdmin(identity.role)) {
-      connectorTools = loadFromCore(
-        core,
-        async (session) => await session.connections.connectorTools(parsed.id)
-      );
-    }
-    // A suite's tools as its admin blocks them over every connection to it,
-    // a person's own too (GRA-2383).
-    if (parsed !== undefined && suite && isAdmin(identity.role)) {
-      connectorTools = loadFromCore(
-        core,
-        async (session) => await session.connections.suiteTools(parsed.id)
-      );
-    }
+    const connectorTools =
+      parsed?.source === "native" && !suite ? undefined : blockable;
     return { ...read, tools, connectorTools };
   },
   // No `shouldReload`: a tab, or a notice dropped (the search), keeps what
