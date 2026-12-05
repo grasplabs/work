@@ -8,6 +8,7 @@ import { importReleases } from "../../deployer/src/releases/import.ts";
 import { RELEASE_LIST_LIMIT } from "../../deployer/src/releases/queries.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
 import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
+import { mockGitHub } from "../../deployer/test/github.ts";
 import { staff } from "../../deployer/test/hosting.ts";
 import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { publishRelease } from "../../deployer/test/releases.ts";
@@ -23,6 +24,7 @@ const token = "test-deployer-token-release-pages-91c3e0";
 const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
+mockGitHub();
 
 const db = adminDatabase(env.DB);
 const caller = { email: staff.email };
@@ -73,7 +75,7 @@ describe("the release pages", () => {
     first = await publishRelease({ notes: `feat(core): first ${tag}` });
     second = await publishRelease({ notes: `feat(core): second ${tag}` });
     third = await publishRelease({ notes: `fix(connect): third ${tag}` });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     await db.delete(channels);
     // The first went to Edge, then Beta; the third reached Edge after it.
     await releaseToEdge(env, [first.id]);
@@ -158,7 +160,7 @@ describe("the release pages", () => {
     });
     // Built after it, naming nothing as far back as the one before.
     const reaching = await publishRelease({ notes: "fix(core): reaches less" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
 
     const holds = textOf((await releasePage(release.id)) ?? "");
     const short = textOf((await releasePage(reaching.id)) ?? "");

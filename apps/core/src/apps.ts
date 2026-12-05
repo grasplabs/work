@@ -1010,7 +1010,10 @@ export const getApp = async (
 export const hasPages = (files: ReadonlyMap<string, string>): boolean =>
   [...files.keys()].some((path) => isPageFile(path));
 
-/** The pages of an App's current version. */
+/**
+ * Whether an App's current version has pages, from its row
+ * (`app_versions.pages`), as `listAppOverviews` reads it: no files are read.
+ */
 export const appContents = async (
   env: Env,
   by: Person,
@@ -1020,13 +1023,13 @@ export const appContents = async (
   if (currentVersion === null) {
     return { version: null, pages: false };
   }
-  const files = new Map(
-    Object.entries(await versionFiles(env, id, currentVersion))
-  );
-  return {
-    version: currentVersion,
-    pages: hasPages(files),
-  };
+  const [row] = await drizzle(env.DB)
+    .select({ pages: appVersions.pages })
+    .from(appVersions)
+    .where(
+      and(eq(appVersions.appId, id), eq(appVersions.version, currentVersion))
+    );
+  return { version: currentVersion, pages: row?.pages ?? false };
 };
 
 /** How `by` reaches `app`, given whether it is shared with them by name. */
@@ -1102,7 +1105,7 @@ export const listAppOverviews = async (
     picture:
       picture === null || app.currentVersion === null || !readable.has(app.id)
         ? null
-        : appPicturePath(app.id, app.currentVersion),
+        : appPicturePath(app.id, app.currentVersion, picture),
   }));
 };
 

@@ -8,8 +8,11 @@
  * as it arrives (`verifyReleaseBlobs`), its model files by their SHA-256
  * too, so the release can be published to a bucket that lacks them; one
  * that is missing or doesn't match stops the download. The manifest is written as it is stored,
- * never re-encoded, so what's promoted is what staging published. Reads
- * only.
+ * never re-encoded, so what's promoted is what staging published. So is
+ * GitHub's proof that CI published it (`proofKey`, `ci`), which production's
+ * deployer needs beside the promotion's own (upload-release.ts): a release
+ * without one, published before releases carried proofs, isn't fetched.
+ * Reads only.
  *
  * Env: R2_ENDPOINT, R2_BUCKET (the bucket to read), R2_ACCESS_KEY_ID,
  *      R2_SECRET_ACCESS_KEY
@@ -21,6 +24,7 @@ import { parseArgs } from "node:util";
 
 import {
   manifestKey,
+  proofKey,
   releaseManifestSchema,
   sha256OfBytes,
   verifyReleaseBlobs,
@@ -81,9 +85,20 @@ if (manifest.releaseId !== releaseId) {
   );
 }
 
+// CI's proof for exactly these bytes, by their hash: checked by
+// production's deployer, carried here as stored.
+const ciProof = proofKey(await sha256OfBytes(manifestBytes), "ci");
+const proofBytes = await read(ciProof);
+if (proofBytes === undefined) {
+  throw new Error(
+    `Release ${releaseId} has no proof that CI published it (${ciProof}): it was published before releases carried one. Promote a newer release.`
+  );
+}
+
 // A release directory as build-release.ts writes one, its marker first, so
 // a later download (or build) may replace it.
 clearReleaseDir(outDir);
+write(ciProof, proofBytes);
 // Keys are content addresses under blobs/ by the time they're read:
 // `verifyReleaseBlobs` refuses any other, so none names a path outside the
 // release directory.

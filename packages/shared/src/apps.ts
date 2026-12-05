@@ -313,13 +313,17 @@ export const appPictureMaxPixels = 4000;
 export const appPicturesPrefix = "/api/app-pictures/";
 
 /**
- * Where the page reads the picture of `version` of App `app`, as a
- * signed-in member who may open the App: an image of its type, never kept
- * by the browser (access can be taken away). Not found
- * for anyone else, and for a version without one.
+ * Where the page reads picture `picture` of `version` of App `app`, as a
+ * signed-in member who may open the App: an image of its type, kept by
+ * their browser, since a picture taken again has a new ID and so a new
+ * path. Not found for anyone else, and once the version names another.
  */
-export const appPicturePath = (app: string, version: number): string =>
-  `${appPicturesPrefix}${encodeURIComponent(app)}/${version}`;
+export const appPicturePath = (
+  app: string,
+  version: number,
+  picture: string
+): string =>
+  `${appPicturesPrefix}${encodeURIComponent(app)}/${version}/${encodeURIComponent(picture)}`;
 
 /** An App's files by path. */
 export type AppFiles = Record<string, string>;

@@ -49,6 +49,7 @@ import {
 import { ownerErased } from "./erased-people.ts";
 import {
   SourceError,
+  backoffMs,
   maxWaitMs,
   readMaxItems,
   requestBudget,
@@ -216,10 +217,6 @@ export const failedLimit = 10;
 const refusedWaitMs = 24 * 60 * 60_000;
 /** The statuses that say the connection can't read the source. */
 const refusedStatuses = new Set([401, 403, 404]);
-
-/** The wait after `failures` failures in a row: a minute, doubling, to an hour. */
-const backoffMs = (failures: number): number =>
-  Math.min(60_000 * 2 ** Math.max(failures - 1, 0), maxWaitMs);
 
 /**
  * That `source`'s cursor is still the one it was read with, as SQL: every

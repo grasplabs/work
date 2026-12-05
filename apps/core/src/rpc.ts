@@ -221,8 +221,13 @@ const sessionApi = (
     sessionRecheckMs,
     async (): Promise<Identity> => {
       // A guest's too: each namespace answers them as nobody but for
-      // what guest-access.ts opens to them (session-rpc.ts).
-      const signedIn = await connectionSession(env, headers);
+      // what guest-access.ts opens to them (session-rpc.ts). Whose it
+      // was is known, so their membership is read beside the session.
+      const signedIn = await connectionSession(
+        env,
+        headers,
+        connectedAs.userId
+      );
       const identity = signedIn?.person;
       if (identity?.userId !== connectedAs.userId) {
         // After the refusal is on its way to the client.
