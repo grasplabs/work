@@ -88,7 +88,10 @@
  */
 import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import { operationPhases } from "@grasp-os/shared/deployer/hosting";
-import type { OperationPhase } from "@grasp-os/shared/deployer/hosting";
+import type {
+  OperationPhase,
+  OperationState,
+} from "@grasp-os/shared/deployer/hosting";
 import type { ProvisionOperationErrorCode } from "@grasp-os/shared/deployer/stop-codes";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { errorName, log } from "@grasp-os/shared/log";
@@ -556,6 +559,38 @@ export const hasBeenLive = (
 ): boolean =>
   operation !== undefined &&
   (operation.change > 1 || operation.status === "done");
+
+/**
+ * What client status `status` and its operation `operation` mean together
+ * (`OperationState`): whether it's live, whether a first setup or a take-back
+ * is under way, and how its last change stands. Provisioned again after it
+ * was live, a done operation is the change from before, not this one: its
+ * own is yet to run, from no step. Every view reads this; none works out
+ * what an operation means from its status itself.
+ */
+export const operationStateOf = (
+  status: "provisioning" | "active" | "offboarded",
+  operation:
+    | {
+        change: number;
+        status: "running" | "done" | "failed";
+        step: string | null;
+      }
+    | undefined
+): OperationState => {
+  let setup: OperationState["setup"] = null;
+  if (status === "provisioning") {
+    setup = hasBeenLive(operation) ? "returning" : "first";
+  }
+  let last: OperationState["last"] = null;
+  if (operation !== undefined) {
+    last =
+      setup !== null && operation.status === "done"
+        ? { state: "running", step: null }
+        : { state: operation.status, step: operation.step };
+  }
+  return { live: status === "active", setup, last };
+};
 
 /**
  * Refuses release `releaseId` (its `manifest`) unless its core reads

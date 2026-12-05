@@ -61,8 +61,18 @@ export class FailedError extends Error {
   }
 }
 
+/** What a grid row's status means with no operation of it, as the deployer works it out. */
+const stateOfStatus = (
+  status: GridRow["status"] = "active"
+): GridRow["state"] => ({
+  live: status === "active",
+  setup: status === "provisioning" ? "first" : null,
+  last: null,
+});
+
 /** A client as the grid has it: active, live, on Stable, nothing waiting. */
 export const gridRow = (overrides: Partial<GridRow> = {}): GridRow => ({
+  state: stateOfStatus(overrides.status),
   id: "acme",
   name: "Acme",
   status: "active",

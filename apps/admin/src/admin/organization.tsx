@@ -469,7 +469,12 @@ const StatusLine = ({
     return null;
   } else if (admin.error === "not_deployed") {
     standing = "not_deployed";
-    facts = ["Its first release isn’t live yet", release];
+    facts = [
+      client.state.setup === "returning"
+        ? "Being taken back: its release isn’t live yet"
+        : "Its first release isn’t live yet",
+      release,
+    ];
   } else {
     facts = [release];
   }
@@ -603,9 +608,13 @@ const offboardedWords = (kept: OffboardedClient | null): string => {
       ? "Its Grasp and its data are deleted."
       : "Deleting its Grasp and its data has begun.";
   }
-  return kept.deletable
-    ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page. It can't be taken back any more.`
-    : `Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until ${formatTime(kept.deletableFrom)} UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there.`;
+  if (kept.deletable) {
+    return `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page.${kept.wasLive ? " It can't be taken back any more." : ""}`;
+  }
+  // Never live, it has nothing to take back.
+  return kept.wasLive
+    ? `Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until ${formatTime(kept.deletableFrom)} UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there.`
+    : `Its Grasp is stopped: nothing of it runs. It never went live, so there's nothing to take back. Its data is kept until ${formatTime(kept.deletableFrom)} UTC; after that, someone at Grasp deletes it from Platform's Offboarded page.`;
 };
 
 /**

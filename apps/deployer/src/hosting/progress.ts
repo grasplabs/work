@@ -15,6 +15,7 @@ import { clientDomain } from "@grasp-os/shared/deployer/client-domain";
 import type {
   Jurisdiction,
   LineState,
+  OperationState,
   ProgressLine,
   ProvisioningProgress,
 } from "@grasp-os/shared/deployer/hosting";
@@ -36,7 +37,7 @@ import { episodeStart, needsAttentionOf } from "./attention.ts";
 import {
   attemptLostAction,
   attemptLostCode,
-  hasBeenLive,
+  operationStateOf,
   provisionOf,
   provisionSteps,
   stepReached,
@@ -243,21 +244,16 @@ const stepIndex = (step: string | null): number =>
  * needing a person once the admin gave up (`needsAttention`).
  */
 const cloudLineStates = (
-  operation: { status: "running" | "failed" | "done"; step: string | null },
-  active: boolean,
+  change: NonNullable<OperationState["last"]>,
   going: boolean,
   retrying: boolean,
   needsAttention: boolean
 ): LineState[] => {
-  // Running or stopped, it records the last step it finished. Done is
-  // done only once the client is active: an operation done before, of a
-  // client provisioning again (taken back), has done nothing of this yet.
-  let lastDone = stepIndex(operation.step);
-  if (active) {
-    lastDone = provisionSteps.length - 1;
-  } else if (operation.status === "done") {
-    lastDone = -1;
-  }
+  // Running or stopped, it records the last step it finished.
+  const lastDone =
+    change.state === "done"
+      ? provisionSteps.length - 1
+      : stepIndex(change.step);
   let current = false;
   return cloudLines.map((line) => {
     const last = Math.max(...line.steps.map((step) => stepIndex(step)));
@@ -436,9 +432,8 @@ export const provisioningProgress = async (
   }
   const { going, retryingRun } = await runOf(env, clientId);
   const attention = await needsAttentionOf(db, clientId);
-  // Provisioned again after it was live: being taken back. A live one's
-  // steps read as its first setup's.
-  const returning = client.status === "provisioning" && hasBeenLive(operation);
+  const stands = operationStateOf(client.status, operation);
+  const returning = stands.setup === "returning";
   const context: LineContext = {
     hostname: hostname ?? clientId,
     releaseId: operation?.releaseId ?? null,
@@ -447,11 +442,10 @@ export const provisioningProgress = async (
     returning,
   };
   const states =
-    operation === undefined
+    stands.last === null
       ? cloudLines.map((): LineState => "waiting")
       : cloudLineStates(
-          operation,
-          client.status === "active",
+          stands.last,
           going,
           retryingRun !== null,
           attention !== null
@@ -462,14 +456,17 @@ export const provisioningProgress = async (
     state: states[at] ?? "waiting",
     details: line.details(context),
   }));
-  const ready = client.status === "active";
+  const ready = stands.live;
   lines.push(...adminLines(returning, ready, admins, hostname ?? clientId));
   const stopped = lines.some(
     ({ state }) => state === "failed" || state === "needs_attention"
   );
   const code =
     stopped && operation !== undefined
-      ? await stopCodeOf(db, clientId, operation)
+      ? await stopCodeOf(db, clientId, {
+          ...operation,
+          step: stands.last?.step ?? null,
+        })
       : null;
   return {
     hosting: "grasp_cloud",
@@ -480,7 +477,7 @@ export const provisioningProgress = async (
     state: overallState(
       ready && !stopped,
       stopped,
-      operation === undefined && !going
+      stands.last === null && !going
     ),
     notice: await noticeOf(db, clientId, { stoppedWith: code, retryingRun }),
     code,

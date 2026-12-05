@@ -322,14 +322,15 @@ describe("placing a client and provisioning it, through the admin's entry", () =
     const stopped = await hostingOf(clientId);
     expect({
       operation: stopped.operation,
+      last: stopped.state.last?.state,
       run: stopped.run,
       going: stopped.going,
     }).toMatchObject({
       operation: {
         releaseId,
-        status: "failed",
         error: "wfp_schedule_unqualified",
       },
+      last: "failed",
       run: "errored",
       going: false,
     });

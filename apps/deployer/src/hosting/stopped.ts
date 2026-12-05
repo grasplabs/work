@@ -40,7 +40,7 @@ const mainModule = "stopped.js";
  * The stopped module's source, exporting `classes`. A WebSocket an object
  * kept through hibernation is closed at its next message.
  */
-export const stoppedModule = (classes: readonly string[]): string => {
+const stoppedModule = (classes: readonly string[]): string => {
   const odd = classes.find((name) => !className.test(name));
   if (odd !== undefined) {
     throw new TypeError(`${odd} isn't a class name`);

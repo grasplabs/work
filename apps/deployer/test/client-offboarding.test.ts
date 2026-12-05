@@ -8,10 +8,16 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { actors } from "../src/actors.ts";
+import { alert } from "../src/alerts/alert.ts";
+import { applySettings } from "../src/clients/apply.ts";
+import { clientGrid } from "../src/clients/grid.ts";
+import { getClientSetup } from "../src/clients/setup.ts";
 import { cloudflareApi } from "../src/cloudflare/api.ts";
 import { queryD1 } from "../src/cloudflare/workers.ts";
 import {
+  alerts,
   auditEvents,
+  clientDeploys,
   clientProvisions,
   clientResources,
   clientRuns,
@@ -695,7 +701,7 @@ describe("taking an organization back", () => {
     const setup = {
       run: failed.status,
       phase: shown?.phase,
-      returning: shown?.returning,
+      returning: shown?.state.setup === "returning",
       standing: await standing(client.clientId),
       listed: await listed(client.clientId),
     };
@@ -806,6 +812,15 @@ describe("taking an organization back", () => {
 
   it("resumes one whose run never started after its claim, its operation still done from before: Setup says it stopped, and the reconciler completes it", async () => {
     const { client, scripts } = await offboardedClient();
+    // A deploy of it that failed before it was offboarded.
+    await db.insert(clientDeploys).values({
+      clientId: client.clientId,
+      releaseId: withSessions,
+      runId: "before-offboarding",
+      status: "failed",
+      error: "probe_release_mismatch",
+      startedAt: new Date(),
+    });
     // What the take-back's batch writes, its run then never started: an
     // isolate that died right after it.
     await db
@@ -814,6 +829,8 @@ describe("taking an organization back", () => {
       .where(eq(clients.id, client.clientId));
     const shown = await getProvisioning(env, client.clientId);
     const progress = await provisioningProgress(env, client.clientId);
+    const [row] = await clientGrid(env, client.clientId);
+    const setup = await getClientSetup(env, client.clientId, new Date());
 
     const reconciled = await reconcileClient(env, client.clientId);
     const [claim] = await db
@@ -830,7 +847,15 @@ describe("taking an organization back", () => {
     expect({
       phase: shown?.phase,
       stopped: progress?.state,
-      returning: [shown?.returning, progress?.returning, live?.returning],
+      state: shown?.state,
+      returning: [progress?.returning, live?.returning],
+      // Its steps while it's taken back: its databases updated, no admins
+      // to invite.
+      steps: progress?.lines.map(({ id, label }) =>
+        id === "storage" ? label : id
+      ),
+      grid: { setup: row?.setup, lastDeploy: row?.lastDeploy?.status },
+      deploy: setup?.deploy,
       reconciled,
       run: run.status,
       core: runsNow(client.account, scripts.core).tag,
@@ -841,13 +866,54 @@ describe("taking an organization back", () => {
     }).toStrictEqual({
       phase: "failed",
       stopped: "needs_attention",
-      returning: [true, true, false],
+      // Its operation done from before: its own change is yet to run.
+      state: {
+        live: false,
+        setup: "returning",
+        last: { state: "running", step: null },
+      },
+      returning: [true, false],
+      steps: [
+        "reserve",
+        "Updating its databases",
+        "install",
+        "reachable",
+        "publish",
+      ],
+      grid: { setup: { state: "stopped" }, lastDeploy: "running" },
+      deploy: null,
       reconciled: "resumed",
       run: "complete",
       core: withSessions,
       standing: { status: "active", offboarded: false },
       lines: ["Creating its databases and file storage"],
       admins: "admins",
+    });
+  });
+
+  it("tells, once it's taken back, that its take-back told as needing a person is over", async () => {
+    const { client } = await offboardedClient();
+    // Told as needing a person, on no channel: its recovery reaches nobody.
+    await alert(db, {
+      kind: "setup_needs_person",
+      clientId: client.clientId,
+      reason: "stuck",
+      since: 0,
+    });
+    const kept = async () =>
+      await db
+        .select({ failing: alerts.failing })
+        .from(alerts)
+        .where(eq(alerts.key, `setup:${client.clientId}`))
+        .get();
+    const before = await kept();
+
+    const runId = await takeBackPlacedClient(env, staff, client.clientId);
+    await ended(adminWorkflows.provisionPlacedClient, runId);
+
+    expect({ before, after: await kept() }).toStrictEqual({
+      before: { failing: true },
+      after: undefined,
     });
   });
 
@@ -1034,6 +1100,30 @@ describe("taking an organization back", () => {
       run: "complete",
       takenDeleted: 0,
       taking: { status: "active", offboarded: false },
+    });
+  });
+});
+
+describe("what a live organization's operation shows", () => {
+  useStoreSecrets({ deployer: token });
+
+  it("shows a settings apply that failed as needing a look, at the step it failed, not as ready", async () => {
+    await onChannel(withSessions);
+    const client = await livePlacedClient(cloudflare, withSessions);
+    const scripts = await scriptsOf(client.clientId);
+    cloudflare.failNext(isUploadOf(scripts.core), "400-uncoded");
+    const runId = await applySettings(env, staff, client.clientId);
+    await ended(adminWorkflows.applyClient, runId);
+    const progress = await provisioningProgress(env, client.clientId);
+
+    expect({
+      state: progress?.state,
+      failed: progress?.lines
+        .filter(({ state }) => state !== "done")
+        .map(({ id, state }) => `${id}: ${state}`),
+    }).toStrictEqual({
+      state: "needs_attention",
+      failed: ["install: failed", "reachable: waiting", "publish: waiting"],
     });
   });
 });

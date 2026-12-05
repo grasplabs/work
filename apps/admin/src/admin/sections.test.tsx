@@ -441,6 +441,31 @@ describe("an organization's sections without its core", () => {
     }
   );
 
+  it("says one being taken back isn't live yet as taken back, not as its first release", async () => {
+    const returning = gridRow({
+      id: "back",
+      name: "Back",
+      status: "provisioning",
+      state: {
+        live: false,
+        setup: "returning",
+        last: { state: "running", step: null },
+      },
+    });
+    const { main } = await openAt(
+      returning,
+      unread(returning, "not_deployed"),
+      ""
+    );
+
+    expect({
+      takenBack: main().includes(
+        "Being taken back: its release isn’t live yet"
+      ),
+      first: main().includes("Its first release isn’t live yet"),
+    }).toStrictEqual({ takenBack: true, first: false });
+  });
+
   it("opens the Setup of an organization whose core didn't answer: the admin's own record, read whatever its core does", async () => {
     const { main } = await openAt(downRow, downAdmin, "/setup");
 
@@ -522,6 +547,28 @@ describe("an organization's sections without its core", () => {
       deleted: true,
       stoppedOnceDeleted: false,
     });
+  });
+
+  it("never offers to take back an offboarded organization that never went live", async () => {
+    const kept = await openGone("", { ...goneKept, wasLive: false });
+    const keptSays = kept.main();
+    const over = await openGone("", {
+      ...goneKept,
+      wasLive: false,
+      deletable: true,
+    });
+    const overSays = over.main();
+
+    expect({
+      nothing: keptSays.includes(
+        "It never went live, so there's nothing to take back."
+      ),
+      offered: [keptSays, overSays].some(
+        (says) =>
+          says.includes("can be taken back") ||
+          says.includes("can't be taken back")
+      ),
+    }).toStrictEqual({ nothing: true, offered: false });
   });
 
   it("has no page for a section an organization doesn't have", async () => {

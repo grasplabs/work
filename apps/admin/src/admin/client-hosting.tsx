@@ -45,7 +45,7 @@ import {
 import type { Fact } from "./setup-parts.tsx";
 
 const statusWords: Readonly<
-  Record<NonNullable<ClientHostingView["operation"]>["status"], string>
+  Record<NonNullable<ClientHostingView["state"]["last"]>["state"], string>
 > = {
   running: "running",
   failed: "stopped",
@@ -70,12 +70,12 @@ const endedRuns: ReadonlySet<string> = new Set([
  */
 const stopCodeOf = (
   operation: NonNullable<ClientHostingView["operation"]>,
-  run: ClientHostingView["run"]
+  { state, run }: ClientHostingView
 ): string | null => {
   if (operation.error !== null) {
     return operation.error;
   }
-  return operation.status === "running" && run !== null && endedRuns.has(run)
+  return state.last?.state === "running" && run !== null && endedRuns.has(run)
     ? `run_${run}`
     : null;
 };
@@ -96,11 +96,15 @@ const StopReason = ({ code }: { code: string | null }) =>
 /** Where the client's provisioning operation is, as facts. */
 const operationFacts = (
   operation: NonNullable<ClientHostingView["operation"]>,
-  run: ClientHostingView["run"]
+  { state, run }: ClientHostingView
 ): Fact[] => [
   { label: "Release", value: operation.releaseId },
-  { label: "Status", value: statusWords[operation.status] },
-  { label: "Last step done", value: operation.step ?? "none yet" },
+  ...(state.last === null
+    ? []
+    : [
+        { label: "Status", value: statusWords[state.last.state] },
+        { label: "Last step done", value: state.last.step ?? "none yet" },
+      ]),
   { label: "Attempt", value: run ?? "none" },
   { label: "Started by", value: operation.startedBy },
   { label: "Updated (UTC)", value: formatTime(operation.updatedAt) },
@@ -231,15 +235,11 @@ const discardable = (view: ClientHostingView): boolean =>
   view.placement === null &&
   view.operation === null &&
   !view.going &&
-  !view.active &&
-  view.offboardedAt === null;
+  view.state.setup === "first";
 
-/**
- * Whether it's still to provision: not live or offboarded. Its operation
- * may be done from before, should it be provisioned again (taken back).
- */
+/** Whether it's being provisioned: set up, or taken back. */
 const provisionable = (view: ClientHostingView): boolean =>
-  !view.active && view.offboardedAt === null;
+  view.state.setup !== null;
 
 /**
  * Its hosting for staff, read-only: where it runs, where it is placed or
@@ -282,11 +282,11 @@ export const ClientHosting = ({ view }: { view: ClientHostingView }) => {
           },
           ...(view.operation === null
             ? []
-            : operationFacts(view.operation, view.run)),
+            : operationFacts(view.operation, view)),
         ]}
       />
       {view.operation === null ? null : (
-        <StopReason code={stopCodeOf(view.operation, view.run)} />
+        <StopReason code={stopCodeOf(view.operation, view)} />
       )}
       {view.placement === null ? null : <Offboarding view={view} />}
       {discardable(view) ? <Discard view={view} /> : null}

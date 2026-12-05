@@ -41,6 +41,31 @@ export type NotStarted = "on_prem" | "no_destination" | "no_release";
  */
 export type RunStatus = InstanceStatus["status"] | "starting" | "gone";
 
+/**
+ * What a client's status and its one operation mean together, worked out
+ * once (apps/deployer/src/hosting/operation.ts, `operationStateOf`): every
+ * view of it reads this, and none works it out again.
+ */
+export interface OperationState {
+  /** Whether it's active: its people use it. */
+  live: boolean;
+  /**
+   * While it's provisioned: a first setup, or one taken back after it was
+   * live (`hasBeenLive`); null otherwise.
+   */
+  setup: "first" | "returning" | null;
+  /**
+   * Its last change as it stands for the client now: done, going, or
+   * failed, and the last step it finished (null before the first). One
+   * taken back whose run hasn't started yet is going, from no step: the
+   * operation's done is its change from before. Null before it has one.
+   */
+  last: {
+    state: "running" | "done" | "failed";
+    step: string | null;
+  } | null;
+}
+
 /** A client's hosting, as its page shows it. */
 export interface ClientHostingView {
   clientId: string;
@@ -56,8 +81,12 @@ export interface ClientHostingView {
    * (`stageDestinationId`); null on a deployer whose STAGE names no stage.
    */
   destinationId: string | null;
-  /** Whether it's live: its later releases and rollbacks run the operation again. */
-  active: boolean;
+  /**
+   * What its status and its operation mean together: whether it's live
+   * (its later releases and rollbacks run the operation again), being set
+   * up or taken back, and how its last change stands.
+   */
+  state: OperationState;
   /** When staff offboarded it; null while they haven't (apps/deployer/src/hosting/offboarding.ts). */
   offboardedAt: Date | null;
   /** Its provisioning operation (`client_provisions`), if it has one. */
@@ -65,9 +94,6 @@ export interface ClientHostingView {
     releaseId: string;
     /** What it ran before its latest release or rollback started; null before its first. */
     previousReleaseId: string | null;
-    status: "running" | "failed" | "done";
-    /** The last step that finished; null before the first. */
-    step: string | null;
     /** The code it stopped with. */
     error: string | null;
     startedBy: string;
@@ -318,11 +344,8 @@ export interface ProvisioningView {
     /** The release promotions leave it on, if it's pinned (apps/deployer/src/rollout/channels.ts). */
     pinnedReleaseId: string | null;
   };
-  /**
-   * Whether it's provisioned again after it was live (taken back;
-   * apps/deployer/src/hosting/operation.ts, `hasBeenLive`), not set up.
-   */
-  returning: boolean;
+  /** What its status and its operation mean together. */
+  state: OperationState;
   /**
    * Why its operation stopped: the last step it finished and the error's
    * code; for an attempt that ended without recording why, `run_<how it

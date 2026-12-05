@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ClientHostingView } from "@grasp-os/shared/deployer/hosting";
 import type { ClientSetup } from "@grasp-os/shared/deployer/organizations";
 import type { ChangePreview } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -39,7 +40,7 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
       createdAt: at,
       pinnedReleaseId: null,
     },
-    returning: false,
+    state: { live: true, setup: null, last: { state: "done", step: "route" } },
     stopped: null,
     notStarted: null,
     needsAttention: null,
@@ -454,9 +455,45 @@ const bot = {
 };
 
 describe("an organization being taken back", () => {
-  /** Acme provisioning again after it was live (`returning`), its steps at `state`. */
-  const takenBack = async (state: "working" | "needs_attention") => {
+  /**
+   * Its hosting while its take-back's run hasn't started: its operation
+   * done from before, which the deployer reads as its change yet to run.
+   */
+  const hosting: ClientHostingView = {
+    clientId: acme.id,
+    hosting: { hosting: "grasp_cloud", jurisdiction: "eu" },
+    placement: {
+      destinationId: "wfp-test",
+      placedBy: "ops@grasp.test",
+      placedAt: at,
+    },
+    destinationId: "wfp-test",
+    state: {
+      live: false,
+      setup: "returning",
+      last: { state: "running", step: null },
+    },
+    offboardedAt: null,
+    operation: {
+      releaseId: "26.11.38",
+      previousReleaseId: null,
+      error: null,
+      startedBy: "ops@grasp.test",
+      updatedAt: at,
+    },
+    suggestedReleaseId: "26.11.38",
+    notStarted: null,
+    run: null,
+    going: false,
+  };
+
+  /** Acme provisioning again after it was live (`returning`), its steps at `state`, on `tab`. */
+  const takenBack = async (
+    state: "working" | "needs_attention",
+    tab?: string
+  ) => {
     const setup = setupOf({
+      releases: [{ id: "26.11.38", notes: "", builtAt: at }],
       workers: [
         {
           worker: "core",
@@ -473,12 +510,20 @@ describe("an organization being taken back", () => {
         provisioning: {
           ...setup.provisioning,
           client: { ...setup.provisioning.client, status: "provisioning" },
-          returning: true,
+          state: {
+            live: false,
+            setup: "returning",
+            last: {
+              state: state === "working" ? "running" : "failed",
+              step: "resources",
+            },
+          },
           phase: state === "working" ? "provisioning" : "failed",
         },
       },
-      undefined,
+      tab,
       {
+        fetchClientHosting: hosting,
         fetchProvisioningProgress: {
           hosting: "grasp_cloud",
           hostname: acme.hostname,
@@ -536,6 +581,27 @@ describe("an organization being taken back", () => {
       workers: null,
       address: true,
     });
+  });
+
+  it("says on Releases that it runs nothing yet: no release marked as run, and no last deploy from before", async () => {
+    await takenBack("working", "releases");
+    const where = partOf("where") ?? "";
+
+    expect({
+      runsNow: where.includes("Runs nowNothing yet: it's being taken back"),
+      lastDeploy: where.includes("Last deploy"),
+      runsThis: partOf("recent")?.includes("Runs this"),
+    }).toStrictEqual({ runsNow: true, lastDeploy: false, runsThis: false });
+  });
+
+  it("offers Retry now in its hosting while its take-back's run hasn't started, its operation done from before", async () => {
+    await takenBack("needs_attention", "settings");
+    const shown = partOf("hosting") ?? "";
+
+    expect({
+      retry: shown.includes("Retry now"),
+      status: shown.includes("Statusrunning"),
+    }).toStrictEqual({ retry: true, status: true });
   });
 });
 
