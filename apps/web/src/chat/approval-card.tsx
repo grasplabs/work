@@ -11,12 +11,12 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemFooter,
   ItemGroup,
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Text } from "@grasp-os/ui/components/text";
+import { size } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
@@ -29,6 +29,8 @@ import {
   DetailsPanel,
   DetailsToggle,
   EndsAt,
+  HeldFrame,
+  HeldHead,
   nameOf,
   WarningLine,
   Status,
@@ -41,34 +43,29 @@ import { tellingOf } from "./held-summary.ts";
 // The card a person sees when the chat's agent wants to do things that
 // need their OK: every call one step of its code holds, together (core's
 // held-steps.ts), or the writes to Apps the chat holds. As the reference
-// agents ask, each call is one row in the conversation: the mark of where
-// it acts, one sentence of what it does, at most one quiet line with the
-// value that says most of it, and Decline and Approve; a call that makes
-// an email, an event or a task shows as that thing instead (draft-card.tsx).
-// What it sends, value by value and exactly, is one press away, closed.
-// The one coloured line is the warning that the chat read private
-// information this could pass on. Two or more waiting are approved at
-// once from the card's corner. A decided call keeps its place, as one
-// quiet line with how it stands, so no press lands on another.
+// agents ask, each waiting call stands in the conversation in one shell
+// with a call that makes an email, an event or a task (draft-card.tsx,
+// which shows that thing instead): the mark of where it acts and one
+// sentence of what it does at its head; under them, each across the whole
+// width, the value that says most of it, the warning, and its values and
+// exactly what it sends, shown from the start; Decline, Details and
+// Approve on a row of their own at its foot. The one coloured line is the
+// warning that the chat read what it should be checked against. Two or
+// more waiting are approved at once from the card's corner. A decided
+// call keeps its place, as one quiet row with how it stands, so no press
+// lands on another.
 
 const styles = stylex.create({
   card: { maxWidth: size.confirmationWidth, width: "100%" },
-  // A value as the input holds it, never hyphenated.
-  value: { hyphens: "none" },
-  // The sentence and the chevron that opens Details, side by side: the
-  // chevron never stands on a line of its own.
-  title: { display: "flex", alignItems: "center", gap: space["1"] },
-  // On a phone, where the answers go under the words, the mark stands by
+  // A value as the input holds it, never hyphenated, broken anywhere it
+  // must be so a long one never runs past the card.
+  value: { overflowWrap: "anywhere", hyphens: "none" },
+  // The quiet words: wrapped, never cut.
+  meta: { margin: 0 },
+  // On a phone, where the status goes under the words, the mark stands by
   // the sentence's first line, not in the middle of the words.
   mark: {
     alignSelf: { default: null, "@media (width < 40rem)": "flex-start" },
-  },
-  // The quiet line: one line, cut with an ellipsis at the row's edge.
-  line: {
-    display: "block",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
   },
   // A visit's address: whole, on a line of its own, broken anywhere it
   // must be. What follows the host is where what it sends would sit, so
@@ -86,10 +83,10 @@ interface CallIds {
 const isWaiting = (call: CardCall): boolean => call.state.is === "waiting";
 
 /**
- * The quiet line under a call's sentence, on one line, cut with an
- * ellipsis: the value that says most of it, and when it ends unanswered;
- * none when it has neither. A visit says its addresses instead, each whole
- * on a line of its own, the one row of more than two lines.
+ * The quiet words under a call's sentence: the value that says most of
+ * it, and when it ends unanswered, wrapping as far as they need, never
+ * cut; none when it has neither. A visit says its addresses instead,
+ * each whole on a line of its own.
  */
 const Meta = ({ call }: { call: CardCall }) => {
   const telling =
@@ -99,47 +96,44 @@ const Meta = ({ call }: { call: CardCall }) => {
   return (
     <>
       {call.addresses === undefined ? null : (
-        <ItemDescription>
+        <Text as="div" color="muted" size="sm">
           {call.addresses.map((address, index) => (
             // By place: an address may stand twice.
             <span key={index} {...stylex.props(styles.address)}>
               {address}
             </span>
           ))}
-        </ItemDescription>
+        </Text>
       )}
       {telling === undefined && call.endsAt === undefined ? null : (
-        <ItemDescription>
-          <span {...stylex.props(styles.line)}>
-            {telling === undefined ? null : (
-              <span {...stylex.props(styles.value)}>{telling}</span>
-            )}
-            {telling !== undefined && call.endsAt !== undefined ? " · " : null}
-            {call.endsAt === undefined ? null : <EndsAt at={call.endsAt} />}
-          </span>
-        </ItemDescription>
+        <Text as="p" color="muted" size="sm" style={styles.meta}>
+          {telling === undefined ? null : (
+            <span {...stylex.props(styles.value)}>{telling}</span>
+          )}
+          {telling !== undefined && call.endsAt !== undefined ? " · " : null}
+          {call.endsAt === undefined ? null : <EndsAt at={call.endsAt} />}
+        </Text>
       )}
     </>
   );
 };
 
 /**
- * One call as a row: its mark, its sentence and quiet line, and its
- * answers or how it stands. `ids`: the IDs of its status and of why it can
- * only be declined, which the card names. Why a decision of it didn't go
- * through can be dismissed once nothing of it can be answered.
+ * A waiting call, in the shell a draft stands in too (`HeldFrame`): the
+ * mark of where it acts and its sentence at its head; under them, across
+ * its whole width, its quiet words, the warning, why it can only be
+ * declined, and its values and exactly what it sends, shown from the
+ * start; Decline, Details and Approve on a row of their own at its foot.
  */
-const CallRow = ({
+const WaitingCall = ({
   call,
   onDecide,
-  onDismiss,
   alone,
   ids,
   pausedBy,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
-  onDismiss: (id: string) => void;
   alone: boolean;
   ids: CallIds;
   pausedBy: string | undefined;
@@ -148,30 +142,16 @@ const CallRow = ({
   // deciding, without a press first.
   const [open, setOpen] = useState(true);
   const detailsId = useId();
-  const waiting = isWaiting(call);
   return (
-    <Item
-      size="sm"
-      variant={alone ? "outline" : "default"}
-      {...(alone ? { style: styles.card } : {})}
-    >
-      <ItemMedia align="center" style={styles.mark}>
-        {/* Named: nothing else of the row says where it acts. */}
-        <ProviderMark
-          decorative={false}
-          id={call.where.provider}
-          logo={call.where.logo}
-          name={call.where.name}
-        />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>
-          <span {...stylex.props(styles.title)}>
-            <span>{call.what}</span>
-            {waiting && call.exact !== undefined ? (
+    <HeldFrame
+      alone={alone}
+      foot={
+        <Answers
+          call={call}
+          details={
+            call.exact === undefined ? null : (
               <DetailsToggle
                 controls={detailsId}
-                inline
                 more={call.summary?.more ?? 0}
                 name={nameOf(call)}
                 onToggle={() => {
@@ -179,69 +159,112 @@ const CallRow = ({
                 }}
                 open={open}
               />
-            ) : null}
-          </span>
-        </ItemTitle>
-        {waiting ? <Meta call={call} /> : null}
-        {call.state.is === "approved" ? (
-          <ItemDescription>
-            <Trans>It runs once the rest is decided.</Trans>
-          </ItemDescription>
-        ) : null}
-        {waiting && call.warning !== undefined ? (
-          <WarningLine warning={call.warning} />
-        ) : null}
-        {waiting && call.withheld !== undefined ? (
-          <ItemDescription>
-            <span id={ids.held}>
-              {call.withheld === "revoked" ? (
-                <Trans>
-                  Its details are withheld, so it can only be declined.
-                </Trans>
-              ) : (
-                <Trans>
-                  Its details can&apos;t be shown right now, so it can only be
-                  declined.
-                </Trans>
-              )}
-            </span>
-          </ItemDescription>
-        ) : null}
-        <FailureLine
+            )
+          }
+          heldId={ids.held}
+          onDecide={onDecide}
           pausedBy={pausedBy}
-          {...(waiting
-            ? {}
-            : {
-                onDismiss: () => {
-                  onDismiss(call.id);
-                },
-              })}
+        />
+      }
+      head={
+        <HeldHead
+          mark={
+            // Named: nothing else of it says where it acts.
+            <ProviderMark
+              decorative={false}
+              id={call.where.provider}
+              logo={call.where.logo}
+              name={call.where.name}
+            />
+          }
         >
-          {call.failure}
-        </FailureLine>
-      </ItemContent>
-      <ItemActions>
-        {waiting ? (
-          <Answers
-            call={call}
-            heldId={ids.held}
-            onDecide={onDecide}
-            pausedBy={pausedBy}
-          />
-        ) : (
-          <Status id={ids.status} name={nameOf(call)} state={call.state} />
-        )}
-      </ItemActions>
-      {open && waiting && call.exact !== undefined ? (
-        <ItemFooter>
-          <DetailsPanel call={call} id={detailsId} values />
-        </ItemFooter>
+          {call.what}
+        </HeldHead>
+      }
+    >
+      <Meta call={call} />
+      {call.warning === undefined ? null : (
+        <WarningLine warning={call.warning} />
+      )}
+      {call.withheld === undefined ? null : (
+        <Text as="p" color="muted" id={ids.held} size="sm">
+          {call.withheld === "revoked" ? (
+            <Trans>Its details are withheld, so it can only be declined.</Trans>
+          ) : (
+            <Trans>
+              Its details can&apos;t be shown right now, so it can only be
+              declined.
+            </Trans>
+          )}
+        </Text>
+      )}
+      <FailureLine pausedBy={pausedBy}>{call.failure}</FailureLine>
+      {open && call.exact !== undefined ? (
+        <DetailsPanel call={call} id={detailsId} values />
       ) : null}
-    </Item>
+    </HeldFrame>
   );
 };
 
-/** One call: as the thing it makes while it waits, else as its row. */
+/**
+ * A call no longer waiting, as one quiet row that keeps its place: the
+ * mark of where it acts, its sentence, and how it stands; and why a
+ * decision of it didn't go through, which can be dismissed. `ids`: the ID
+ * of its status, which the card names.
+ */
+const CallRow = ({
+  call,
+  onDismiss,
+  alone,
+  ids,
+  pausedBy,
+}: {
+  call: CardCall;
+  onDismiss: (id: string) => void;
+  alone: boolean;
+  ids: CallIds;
+  pausedBy: string | undefined;
+}) => (
+  <Item
+    size="sm"
+    variant={alone ? "outline" : "default"}
+    {...(alone ? { style: styles.card } : {})}
+  >
+    <ItemMedia align="center" style={styles.mark}>
+      {/* Named: nothing else of the row says where it acts. */}
+      <ProviderMark
+        decorative={false}
+        id={call.where.provider}
+        logo={call.where.logo}
+        name={call.where.name}
+      />
+    </ItemMedia>
+    <ItemContent>
+      <ItemTitle>{call.what}</ItemTitle>
+      {call.state.is === "approved" ? (
+        <ItemDescription>
+          <Trans>It runs once the rest is decided.</Trans>
+        </ItemDescription>
+      ) : null}
+      <FailureLine
+        onDismiss={() => {
+          onDismiss(call.id);
+        }}
+        pausedBy={pausedBy}
+      >
+        {call.failure}
+      </FailureLine>
+    </ItemContent>
+    <ItemActions>
+      <Status id={ids.status} name={nameOf(call)} state={call.state} />
+    </ItemActions>
+  </Item>
+);
+
+/**
+ * One call: while it waits, as the thing it makes or in the shell a draft
+ * stands in; once decided, as its row.
+ */
 const Call = ({
   call,
   onDecide,
@@ -256,8 +279,27 @@ const Call = ({
   alone: boolean;
   ids: CallIds;
   pausedBy: string | undefined;
-}) =>
-  call.draft !== undefined && isWaiting(call) ? (
+}) => {
+  if (!isWaiting(call)) {
+    return (
+      <CallRow
+        alone={alone}
+        call={call}
+        ids={ids}
+        onDismiss={onDismiss}
+        pausedBy={pausedBy}
+      />
+    );
+  }
+  return call.draft === undefined ? (
+    <WaitingCall
+      alone={alone}
+      call={call}
+      ids={ids}
+      onDecide={onDecide}
+      pausedBy={pausedBy}
+    />
+  ) : (
     <DraftView
       alone={alone}
       call={call}
@@ -265,16 +307,8 @@ const Call = ({
       onDecide={onDecide}
       pausedBy={pausedBy}
     />
-  ) : (
-    <CallRow
-      alone={alone}
-      call={call}
-      ids={ids}
-      onDecide={onDecide}
-      onDismiss={onDismiss}
-      pausedBy={pausedBy}
-    />
   );
+};
 
 /**
  * Every call one step holds: one alone as its row or draft, two or more

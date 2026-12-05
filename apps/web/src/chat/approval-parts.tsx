@@ -1,6 +1,7 @@
 import type { InputWithheld } from "@grasp-os/shared/connect";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { Card } from "@grasp-os/ui/components/card";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -11,11 +12,12 @@ import {
   ShieldAlertIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { formatDate, formatList, formatTime } from "../format.ts";
 import type { HeldDraft } from "./held-drafts.ts";
@@ -28,6 +30,48 @@ import { ExactText } from "./held-writes.tsx";
 // it stands, the warning, Details and its values.
 
 const styles = stylex.create({
+  // A waiting call's shell (`HeldFrame`): alone, a card as wide as a
+  // confirmation; in a card of several, one of its rows, as wide as it.
+  card: { maxWidth: size.confirmationWidth, width: "100%" },
+  row: { listStyleType: "none" },
+  // Its parts one under another, each across its whole width.
+  frame: { display: "grid", gap: space["3"], padding: space["4"] },
+  // Its head: a mark, and the words that say what it is beside it.
+  head: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    margin: 0,
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+    overflowWrap: "anywhere",
+  },
+  headMark: { display: "flex", flexShrink: 0, color: colors.mutedForeground },
+  headWords: { minWidth: 0 },
+  // Its answers, on a row of their own under everything it shows: Decline
+  // and Details at the start, the action at the end, on every line the
+  // foot wraps to.
+  foot: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space["2"],
+    paddingBlockStart: space["3"],
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  footStart: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+    marginInlineEnd: "auto",
+  },
   // The one warning: a mark on the line's first row, and its words.
   warn: {
     display: "flex",
@@ -51,12 +95,13 @@ const styles = stylex.create({
   value: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", hyphens: "none" },
   items: { margin: 0, padding: 0, listStyleType: "none" },
   // The values in Details: each name in a column as wide as the widest,
-  // its value beside it; on a narrow card each name over its value.
+  // its value beside it, down to a phone's card; only narrower than that
+  // each name over its value.
   facts: {
     display: "grid",
     gridTemplateColumns: {
       default: "fit-content(40%) minmax(0, 1fr)",
-      "@container (width < 24rem)": "minmax(0, 1fr)",
+      "@container (width < 16rem)": "minmax(0, 1fr)",
     },
     columnGap: space["4"],
     rowGap: space["2"],
@@ -66,7 +111,7 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
   },
   fact: {
-    display: { default: "contents", "@container (width < 24rem)": "grid" },
+    display: { default: "contents", "@container (width < 16rem)": "grid" },
   },
   label: { margin: 0, color: colors.mutedForeground, overflowWrap: "anywhere" },
   factValue: { margin: 0, minWidth: 0, color: colors.foreground },
@@ -158,6 +203,70 @@ export interface CardCall {
 
 /** How a call's controls name it, for a screen reader and a voice command. */
 export const nameOf = (call: CardCall): string => call.name ?? call.what;
+
+/**
+ * A waiting call's shell, the one both a call's row (approval-card.tsx)
+ * and the thing a call makes (draft-card.tsx) stand in: its head, what it
+ * shows under it, each part across its whole width, and its answers on a
+ * row of their own at its foot (`foot`: a `FootStart`, then what stands
+ * at the end). Alone, a card of its own; else one row of a card of
+ * several.
+ */
+export const HeldFrame = ({
+  alone,
+  head,
+  children,
+  foot,
+}: {
+  alone: boolean;
+  head: ReactNode;
+  children: ReactNode;
+  foot: ReactNode;
+}) => {
+  const frame = (
+    <div {...stylex.props(styles.frame)}>
+      {head}
+      {children}
+      <div {...stylex.props(styles.foot)}>{foot}</div>
+    </div>
+  );
+  return alone ? (
+    <Card padding="none" style={styles.card}>
+      {frame}
+    </Card>
+  ) : (
+    <li {...stylex.props(styles.row)}>{frame}</li>
+  );
+};
+
+/**
+ * A `HeldFrame`'s head: its mark, and the words beside it. A
+ * `decorative` mark says nothing the words don't, and is not read out.
+ */
+export const HeldHead = ({
+  mark,
+  children,
+  decorative = false,
+}: {
+  mark: ReactNode;
+  children: ReactNode;
+  decorative?: boolean;
+}) => (
+  <p {...stylex.props(styles.head)}>
+    <span
+      aria-hidden={decorative ? true : undefined}
+      {...stylex.props(styles.headMark)}
+    >
+      {mark}
+    </span>
+    <span {...stylex.props(styles.headWords)}>{children}</span>
+  </p>
+);
+
+/** What stands at the start of a `HeldFrame`'s foot: Decline and Details. */
+export const FootStart = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(styles.footStart)}>{children}</div>
+);
 
 /** The person's answer to one call. */
 export interface CallDecision {
@@ -482,8 +591,9 @@ export const DetailsPanel = ({
 };
 
 /**
- * Decline and Approve for one call; Approve by its own words, as a draft
- * names it. Both always stand, in the same places: while its input is
+ * Decline and Approve for one call, as a `HeldFrame`'s foot: Decline and
+ * what opens its details (`details`) at the start, Approve at the end, by
+ * its own words when given. Both always stand, in the same places: while its input is
  * withheld Approve is out of use, described by why (`heldId`), so neither
  * moves under the pointer once the input shows; while the chat's answers
  * pause (`pausedBy`, the line that says so), neither can be pressed.
@@ -494,12 +604,14 @@ export const Answers = ({
   heldId,
   pausedBy,
   approve,
+  details,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
   heldId: string;
   pausedBy: string | undefined;
   approve?: string;
+  details?: ReactNode;
 }) => {
   const { t } = useLingui();
   const what = nameOf(call);
@@ -510,21 +622,24 @@ export const Answers = ({
   );
   return (
     <>
-      <Button
-        aria-describedby={pausedBy}
-        aria-label={t`Decline: ${what}`}
-        disabled={paused}
-        focusableWhenDisabled={paused}
-        onClick={() => {
-          if (!paused) {
-            onDecide([{ id: call.id, approve: false }]);
-          }
-        }}
-        size="sm"
-        variant="outline"
-      >
-        {t`Decline`}
-      </Button>
+      <FootStart>
+        <Button
+          aria-describedby={pausedBy}
+          aria-label={t`Decline: ${what}`}
+          disabled={paused}
+          focusableWhenDisabled={paused}
+          onClick={() => {
+            if (!paused) {
+              onDecide([{ id: call.id, approve: false }]);
+            }
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          {t`Decline`}
+        </Button>
+        {details}
+      </FootStart>
       <Button
         aria-describedby={why.length === 0 ? undefined : why.join(" ")}
         aria-label={t`Approve: ${what}`}

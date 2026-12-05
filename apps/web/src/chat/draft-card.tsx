@@ -1,5 +1,4 @@
 import { Button } from "@grasp-os/ui/components/button";
-import { Card } from "@grasp-os/ui/components/card";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   CalendarIcon,
@@ -23,6 +22,9 @@ import {
   DetailsPanel,
   DetailsToggle,
   EndsAt,
+  FootStart,
+  HeldFrame,
+  HeldHead,
   nameOf,
   WarningLine,
   SummaryList,
@@ -43,23 +45,6 @@ import type { EventTime, HeldDraft } from "./held-drafts.ts";
 // stands under it by the tool's own labels (`CardCall.summary`).
 
 const styles = stylex.create({
-  card: { maxWidth: size.confirmationWidth, width: "100%" },
-  // In a card of several, a draft is one of its rows, as wide as the card.
-  row: { listStyleType: "none" },
-  frame: { display: "grid", gap: space["3"], padding: space["4"] },
-  head: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    margin: 0,
-    fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
-    fontWeight: font.weightMedium,
-    color: colors.foreground,
-    overflowWrap: "anywhere",
-  },
-  mark: { display: "flex", flexShrink: 0, color: colors.mutedForeground },
   // The email's addressee rows: a quiet name beside what it holds, the
   // names in one column, a hairline under them.
   fields: {
@@ -137,20 +122,6 @@ const styles = stylex.create({
     alignSelf: "center",
     color: colors.mutedForeground,
   },
-  // Decline and Details at the start, the action at the end, on every
-  // line the foot wraps to.
-  foot: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: space["2"],
-    paddingBlockStart: space["3"],
-    borderBlockStartWidth: 1,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-  },
-  start: { marginInlineEnd: "auto" },
 });
 
 /**
@@ -367,14 +338,65 @@ export const DraftView = ({
   const { icon, head, make } = useKind(draft);
   const what = nameOf(call);
   const paused = pausedBy !== undefined;
-  const frame = (
-    <div {...stylex.props(styles.frame)}>
-      <p {...stylex.props(styles.head)}>
-        <span aria-hidden="true" {...stylex.props(styles.mark)}>
-          <Icon icon={icon} />
-        </span>
-        {head}
-      </p>
+  return (
+    <HeldFrame
+      alone={alone}
+      foot={
+        <>
+          <FootStart>
+            <Button
+              aria-describedby={pausedBy}
+              aria-label={t`Decline: ${what}`}
+              disabled={paused}
+              focusableWhenDisabled={paused}
+              onClick={() => {
+                if (!paused) {
+                  onDecide([{ id: call.id, approve: false }]);
+                }
+              }}
+              size="sm"
+              variant="ghost"
+            >
+              {t`Decline`}
+            </Button>
+            <DetailsToggle
+              controls={detailsId}
+              more={call.summary?.more ?? 0}
+              name={what}
+              onToggle={() => {
+                setOpen(!open);
+              }}
+              open={open}
+            />
+          </FootStart>
+          {call.endsAt === undefined ? null : (
+            <Text as="span" color="muted" size="sm">
+              <EndsAt at={call.endsAt} />
+            </Text>
+          )}
+          <Button
+            aria-describedby={pausedBy}
+            aria-label={t`${make}: ${what}`}
+            disabled={paused}
+            focusableWhenDisabled={paused}
+            onClick={() => {
+              if (!paused) {
+                onDecide([{ id: call.id, approve: true }]);
+              }
+            }}
+            size="sm"
+            variant="success"
+          >
+            {make}
+          </Button>
+        </>
+      }
+      head={
+        <HeldHead decorative mark={<Icon icon={icon} />}>
+          {head}
+        </HeldHead>
+      }
+    >
       <Body draft={draft} />
       {call.summary === undefined ? null : (
         <SummaryList summary={call.summary} />
@@ -384,60 +406,6 @@ export const DraftView = ({
       )}
       <FailureLine>{call.failure}</FailureLine>
       {open ? <DetailsPanel call={call} id={detailsId} values={false} /> : null}
-      <div {...stylex.props(styles.foot)}>
-        <Button
-          aria-describedby={pausedBy}
-          aria-label={t`Decline: ${what}`}
-          disabled={paused}
-          focusableWhenDisabled={paused}
-          onClick={() => {
-            if (!paused) {
-              onDecide([{ id: call.id, approve: false }]);
-            }
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          {t`Decline`}
-        </Button>
-        <DetailsToggle
-          controls={detailsId}
-          more={call.summary?.more ?? 0}
-          name={what}
-          onToggle={() => {
-            setOpen(!open);
-          }}
-          open={open}
-          style={styles.start}
-        />
-        {call.endsAt === undefined ? null : (
-          <Text as="span" color="muted" size="sm">
-            <EndsAt at={call.endsAt} />
-          </Text>
-        )}
-        <Button
-          aria-describedby={pausedBy}
-          aria-label={t`${make}: ${what}`}
-          disabled={paused}
-          focusableWhenDisabled={paused}
-          onClick={() => {
-            if (!paused) {
-              onDecide([{ id: call.id, approve: true }]);
-            }
-          }}
-          size="sm"
-          variant="success"
-        >
-          {make}
-        </Button>
-      </div>
-    </div>
-  );
-  return alone ? (
-    <Card padding="none" style={styles.card}>
-      {frame}
-    </Card>
-  ) : (
-    <li {...stylex.props(styles.row)}>{frame}</li>
+    </HeldFrame>
   );
 };

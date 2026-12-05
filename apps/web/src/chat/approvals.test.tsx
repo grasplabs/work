@@ -635,8 +635,8 @@ const statuses = (): (string | null)[] =>
 
 /** Where each call acts, as its mark is named. */
 const marks = (): (string | null)[] =>
-  [...document.querySelectorAll("[data-slot=item-media] [role=img]")].map(
-    (each) => each.getAttribute("aria-label")
+  [...document.querySelectorAll("[role=img][aria-label]")].map((each) =>
+    each.getAttribute("aria-label")
   );
 
 /** A time a day from now, ISO 8601. */
@@ -669,9 +669,7 @@ describe("a step's held calls", () => {
 
     const before = { text: pageText(), exact: exactShown() };
     // The mark is all of the row that says where it acts: named by it.
-    const where = document
-      .querySelector("[data-slot=item-media] [role=img]")
-      ?.getAttribute("aria-label");
+    const [where] = marks();
     const details = button("Details: Create issue, 2 more");
     const open = details.getAttribute("aria-expanded");
     // An ID and an empty value aren't spelled out in words.
@@ -700,7 +698,7 @@ describe("a step's held calls", () => {
       exactBefore: JSON.stringify(JSON.parse(issue.input), null, 2),
       open: "true",
       closed: "false",
-      control: "2 more",
+      control: "Details · 2 more",
       exact: undefined,
       values: false,
       answers: ["Decline", "Approve"],
@@ -716,15 +714,14 @@ describe("a step's held calls", () => {
     };
     await shown([visits]);
     // Each address the whole words of an element of its own, straight in
-    // the row's quiet words, under nothing that keeps it to one line or
-    // ends it in an ellipsis; the expiry's line is, which shows the check
-    // sees such a line.
+    // the call's quiet words, under nothing that keeps it to one line or
+    // ends it in an ellipsis; nor is the expiry's line.
     const lines = [...document.querySelectorAll("span")].filter((each) =>
       visits.visits.includes(each.textContent ?? "")
     );
     const placed = lines.map((each) => ({
       address: each.textContent,
-      inWords: each.parentElement?.dataset.slot === "item-description",
+      inWords: each.parentElement?.dataset.slot === "text",
       cut: isCut(each),
     }));
     const expiry = document.querySelector("time");
@@ -743,7 +740,7 @@ describe("a step's held calls", () => {
         inWords: true,
         cut: false,
       })),
-      expiryCut: true,
+      expiryCut: false,
       // On the row, and in the exact input: not again as a value.
       address: 2,
       exact: JSON.stringify(JSON.parse(visit.input), null, 2),
@@ -1049,6 +1046,26 @@ describe("a step's held calls", () => {
         pageText().split("Where this came from couldn't be checked").length - 1,
       privately: pageText().includes("This chat has read private information"),
     }).toStrictEqual({ unknown: 1, privately: false });
+  });
+
+  it("show a write to an App with every part across the card, its quiet line wrapped and never cut, and Decline, Details and Approve on a row of their own after all of it", async () => {
+    await shown([], { apps: [{ ...note, expiresAt: tomorrow() }] });
+    const expiry = document.querySelector("time");
+    const block = document.querySelector("pre");
+    /** Whether `name`'s button comes after the exact input, in reading order. */
+    const after = (name: string): boolean => {
+      const all = [...document.querySelectorAll("pre, button")];
+      return block !== null && all.indexOf(button(name)) > all.indexOf(block);
+    };
+
+    expect({
+      cut: expiry === null ? undefined : isCut(expiry),
+      foot: [
+        after("Decline: Make a change in this App"),
+        after("Details: Make a change in this App"),
+        after("Approve: Make a change in this App"),
+      ],
+    }).toStrictEqual({ cut: false, foot: [true, true, true] });
   });
 
   it("say why a write to an App waits: the chat read private information or what other people wrote", async () => {
