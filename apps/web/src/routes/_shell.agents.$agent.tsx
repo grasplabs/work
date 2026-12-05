@@ -149,7 +149,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
       const managed = mine ? undefined : await readManaged(session);
       // The models an agent can be given: none when core won't say, and
       // an agent then keeps the one it has.
-      const [chosen] = await Promise.allSettled([session.chats.models()]);
+      const [chosen] = await Promise.allSettled([session.chats.offered()]);
       // The people a wake-up can work for: none when core won't say, and
       // the page still shows the agent.
       const [listed] = await Promise.allSettled([session.members.list()]);
@@ -175,7 +175,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
         managed,
         own,
         people: listed.status === "fulfilled" ? listed.value : [],
-        models: chosen.status === "fulfilled" ? chosen.value : [],
+        models: chosen.status === "fulfilled" ? chosen.value.models : [],
         instructions:
           told.status === "fulfilled" ? told.value.instructions : undefined,
         unsaved: told.status === "fulfilled" ? told.value.unsaved : undefined,

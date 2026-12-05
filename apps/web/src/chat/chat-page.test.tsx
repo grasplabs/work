@@ -136,8 +136,8 @@ const opened = async (
   /** The files each question sent names. */
   const named: string[][] = [];
   const chats = {
-    models: async () => await Promise.resolve(["openai/gpt-5"]),
-    efforts: async () => await Promise.resolve({}),
+    offered: async () =>
+      await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
         kind: "first",
