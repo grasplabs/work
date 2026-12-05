@@ -172,7 +172,9 @@ describe("signing in for an interview while the gate is closed", () => {
     const { address, secret } = await invited();
     const cookie = await signedInAs(address);
     const { response } = await openLinkAs(secret, cookie);
-    const teams = await callAuth("/organization/list-teams", cookie);
+    const teams = await callAuth("/organization/create-team", cookie, {
+      name: "Interviews",
+    });
     expect({
       interview: response.status,
       rpc: await outcome(whoami(cookie)),
@@ -241,7 +243,9 @@ describe("signing in for an interview while the gate is closed", () => {
     await adminCommands().close();
     const cookie = await signedInAs(address);
     const { response } = await openLinkAs(secret, cookie);
-    const teams = await callAuth("/organization/list-teams", cookie);
+    const teams = await callAuth("/organization/create-team", cookie, {
+      name: "Interviews",
+    });
     expect({
       wasMember,
       before: await outcome(whoami(before)),
