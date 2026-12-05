@@ -1,12 +1,25 @@
-import { droppedEventsMetaKey, isWhole } from "@grasp-os/runtime/connector";
+import {
+  droppedEventsMetaKey,
+  droppedIdsMetaKey,
+  isWhole,
+} from "@grasp-os/runtime/connector";
 import type { SyncMode, SyncPollResult } from "@grasp-os/runtime/connector";
 import type { Json } from "@grasp-os/shared/json";
+import {
+  maxEventPayloadLength,
+  maxPollEvents,
+} from "@grasp-os/shared/poll-limits";
+import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
+import { and, eq, not } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 
 import type { Connection } from "./connections.ts";
+import { connections } from "./db/schema.ts";
 import { pollDeclaredSync } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
-import { SourceError, maxWaitMs, outboxedEventJson } from "./event-kinds.ts";
+import { ownerErased } from "./erased-people.ts";
+import { SourceError, maxWaitMs } from "./event-kinds.ts";
 import type { EventSource, ReadEvent, RequestBudget } from "./event-kinds.ts";
 import { recordHash, syncIndex } from "./sync-index.ts";
 import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
@@ -24,21 +37,24 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 // 1. Where it reads on from. A listing under way goes on; a source that
 //    lost its place (`lost_at`: a `restart`, or changes that left a
 //    record out) lists from the start; one whose changes have a
-//    checkpoint reads them; any other lists from the start. While
-//    `lost_at` is set, a listing under way began after it: a `restart` of
-//    a listing abandons it (`abandonListing`) before `lost_at` is set.
+//    checkpoint reads them; any other lists from the start.
 // 2. The page, read in a fresh isolate of the connector, checked as
 //    outside input (declared-events.ts `pollDeclaredSync`). A page that
 //    failed stages nothing and sends nothing; the next poll reads it
-//    again.
+//    again. A `restart` gives up the listing under way (`restart()`); a
+//    second one before a listing finished fails the source.
 // 3. Staged in the index, each record by its hash, which answers what
-//    changed: an unchanged record is never sent again.
+//    changed: an unchanged record is never sent again. Each record the
+//    page left out is kept as the index has it, never deleted. Not for a
+//    connection whose owner's erasure began.
 // 4. Kept by events.ts in one batch with its audit event: the page's
-//    changed records and deleted IDs as one event, or as parts of one
-//    under `outboxRowMaxBytes` each, and where the source stands.
-// 5. Committed (`commit`). A source reads its next page only once core
-//    took every event of the one before (events.ts), so its pages reach
-//    core in order, one at a time.
+//    changed records and deleted IDs as `records.changed`, in as many
+//    parts as keep each within what core takes of an event
+//    (`maxEventPayloadLength`), and where the source stands.
+// 5. Committed (`commit`), only if that batch wrote. The source stays
+//    leased until then (events.ts), and reads its next page only once
+//    core took every event of the one before, so its pages reach core in
+//    order, one at a time.
 //
 // The ways it can go wrong, and how each is closed:
 //
@@ -48,35 +64,31 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   outbox and the index didn't move. Once core took it, the same page is
 //   read again from the same place, staged again with a higher sequence,
 //   and its changes sent again: records twice, nothing lost.
-// - Two syncs reading one source at once, its lease outrun: both stage
-//   from the same place, the later stage replaces the earlier, whose
-//   commit is then `stale`. Its events reached the outbox: core gets the
-//   page twice, nothing lost.
-// - A page that would not fit an outbox row: a valid page is up to some
-//   1.95 MB of records and IDs, against D1's limit of 2,000,000 bytes a
-//   row, the envelope besides. Its changes go as several events, each
-//   under `outboxRowMaxBytes`, in the one batch, and the index commits the
-//   page once.
+// - Two syncs reading one source at once: the first holds the source's
+//   lease until its commit. Should it outlive the lease, the second stages
+//   from the same place, replacing the first's page, whose commit is then
+//   `stale`: core gets the page twice, nothing lost.
+// - The source dropped, or its owner's erasure begun, while its page was
+//   read: the batch writes nothing, so the index commits nothing, and a
+//   page read after the erasure began is never staged.
+// - A page over what an event may carry: a valid page is up to some
+//   1.7 MB of records and IDs, an event's payload at most 64 Ki
+//   characters. Its changes go as parts, each within that by
+//   construction (a record is at most 16 KiB), in the page's order, in
+//   one batch, and the index commits the page once.
+// - A listing that goes round, its checkpoints coming back: the index
+//   refuses the page (`cycle`), and the source fails at once.
 // - A listing that saw nothing while the index holds records: its commit
-//   answers `empty` and changes nothing; this poll counts it a failed read
-//   and lists again, never deleting everything (GRA-2471 decides more).
+//   answers `empty` and changes nothing; this poll counts it a failed
+//   read, and the next reads the listing's last page again, from the same
+//   checkpoint, never deleting everything (GRA-2471 decides more).
 
 /**
- * Most bytes of one outbox row's event a sync's page writes, as JSON:
- * half of D1's 2,000,000 bytes a row, the margin for the row's other
- * columns and for D1's own measure.
+ * The most parts a page is written as: each holds a record or an ID at
+ * least, and a page has at most `maxPollEvents` of each. So the outbox
+ * needs room for as many events before a sync's source is read.
  */
-export const outboxRowMaxBytes = 1024 * 1024;
-
-/**
- * The most parts a page could be written as, as `part` and `parts` are
- * measured: one record or ID each, at most.
- */
-const mostParts = 200;
-
-/** Bytes of `text` as UTF-8. */
-const utf8Bytes = (text: string): number =>
-  new TextEncoder().encode(text).byteLength;
+export const pagePartsMax = 2 * maxPollEvents;
 
 /** A page's record's `id`, a string as `syncPollResultSchemaOf` checked. */
 const idOf = (record: Record<string, Json>): string => {
@@ -107,6 +119,12 @@ export interface SyncRead {
 }
 
 /**
+ * Why a poll staged nothing: the index refused the page (`Refusal`), or
+ * the connection's owner's erasure began, or the connection is gone.
+ */
+export type NotStaged = Refusal | "erased";
+
+/**
  * Where `source` reads on from, as its index and its `lost_at` say:
  * the stream, the checkpoint (null for its start) and the page committed
  * last.
@@ -130,45 +148,41 @@ const positionOf = async (
 };
 
 /**
- * `changes` as the events of one page, `sequence`: one, or as many parts
- * as keep each under `outboxRowMaxBytes` as `envelope` writes it, each
- * record and ID in one of them, in order.
+ * `changes` as the payloads of one page, `sequence`: as many parts as keep
+ * each within `maxEventPayloadLength` as JSON, each record and ID in one
+ * of them, in order, each checked as core reads it.
  */
 const partsOf = (
-  envelope: (payload: RecordsChanged) => string,
   sequence: number,
   changes: Pick<RecordsChanged, "records" | "deleted">
 ): RecordsChanged[] => {
-  // The envelope with the widest part numbers a page can have: each part
-  // is at most this plus its records' and IDs' JSON and their commas.
-  const base = utf8Bytes(
-    envelope({
-      sequence,
-      part: mostParts,
-      parts: mostParts,
-      records: [],
-      deleted: [],
-    })
-  );
+  // The payload with the widest part numbers a page can have: each part
+  // is at most this and its records' and IDs' JSON, a comma each.
+  const base = JSON.stringify({
+    sequence,
+    part: pagePartsMax,
+    parts: pagePartsMax,
+    records: [],
+    deleted: [],
+  }).length;
   let current: Pick<RecordsChanged, "records" | "deleted"> = {
     records: [],
     deleted: [],
   };
   const parts = [current];
-  let bytes = base;
+  let length = base;
   /** The part `item` goes in: the last, or a new one where it wouldn't fit. */
   const partFor = (item: Json): typeof current => {
-    // Its JSON and the comma before it.
-    const size = utf8Bytes(JSON.stringify(item)) + 1;
+    const size = JSON.stringify(item).length + 1;
     if (
-      bytes + size > outboxRowMaxBytes &&
+      length + size > maxEventPayloadLength &&
       current.records.length + current.deleted.length > 0
     ) {
       current = { records: [], deleted: [] };
       parts.push(current);
-      bytes = base;
+      length = base;
     }
-    bytes += size;
+    length += size;
     return current;
   };
   for (const record of changes.records) {
@@ -177,22 +191,41 @@ const partsOf = (
   for (const id of changes.deleted) {
     partFor(id).deleted.push(id);
   }
-  return parts.map((part, at) => ({
-    sequence,
-    part: at + 1,
-    parts: parts.length,
-    ...part,
-  }));
+  return parts.map((part, at) =>
+    recordsChangedSchema.parse({
+      sequence,
+      part: at + 1,
+      parts: parts.length,
+      ...part,
+    })
+  );
 };
+
+/**
+ * Whether `connection` is still there to read for: not removed, nor its
+ * owner's erasure begun.
+ */
+const stillReadFor = async (
+  env: Env,
+  connection: Connection
+): Promise<boolean> =>
+  (await drizzle(env.DB)
+    .select({ id: connections.id })
+    .from(connections)
+    .where(
+      and(eq(connections.id, connection.id), not(ownerErased(connection.id)))
+    )
+    .get()) !== undefined;
 
 /**
  * Reads the next page of `sync` at `source` on `connection`, counted
  * against the sync's budget, and stages it in the source's index: what
- * events.ts is to keep of it and how to commit it, or why the index took
- * nothing (`Refusal`), the source then read again by the next sync. A
- * `restart` of a listing abandons it, so the source lists from the
- * start; one of a listing that itself began from a restart fails the
- * source (`failsSource`).
+ * events.ts is to keep of it and how to commit it, or why nothing was
+ * staged (`NotStaged`), the source then read again by a later sync. A
+ * `restart` gives up the listing under way, so the source lists from the
+ * start; a second one before a listing finished fails the source
+ * (`failsSource`), as does a listing that comes back to a checkpoint it
+ * already reached, which is given up too.
  */
 export const readSyncPage = async (
   env: Env,
@@ -200,7 +233,7 @@ export const readSyncPage = async (
   source: EventSource,
   connection: Connection,
   budget: RequestBudget
-): Promise<SyncRead | { refused: Refusal }> => {
+): Promise<SyncRead | { notStaged: NotStaged }> => {
   const index = syncIndex(env, {
     connectionId: source.connectionId,
     feed: source.type,
@@ -221,16 +254,16 @@ export const readSyncPage = async (
     if (!(error instanceof SourceError && error.resync)) {
       throw error;
     }
-    if (mode === "listing") {
-      await index.abandonListing();
-    }
-    if (mode === "listing" && source.lostAt !== null) {
+    if ((await index.restart()) === "again") {
       throw new SourceError(
-        "The sync restarted again in a listing begun from a restart",
+        "The sync restarted again before a listing finished",
         { resync: true, retryAfterMs: maxWaitMs, failsSource: true }
       );
     }
     throw error;
+  }
+  if (!(await stillReadFor(env, connection))) {
+    return { notStaged: "erased" };
   }
   const hashed = await Promise.all(
     page.records.map(async (record) => ({
@@ -244,26 +277,31 @@ export const readSyncPage = async (
     after: at.after,
     records: hashed,
     deleted: page.deleted,
+    kept: page._meta[droppedIdsMetaKey],
     checkpoint: page.cursor,
     hasMore: page.hasMore,
   });
-  if (staged.outcome !== "staged") {
-    return { refused: staged.outcome };
+  if (staged.outcome === "cycle") {
+    await index.abandonListing();
+    throw new SourceError(
+      "The listing came back to a checkpoint it already reached",
+      { retryAfterMs: maxWaitMs, failsSource: true }
+    );
   }
+  if (staged.outcome !== "staged") {
+    return { notStaged: staged.outcome };
+  }
+  // What changed and went, in the page's order.
   const changed = new Set(staged.changed);
   const records = page.records.filter((record) => changed.has(idOf(record)));
-  const told = records.length + staged.deleted.length > 0;
-  const { action } = sync.declared;
+  const gone = new Set(staged.deleted);
+  const deleted = page.deleted.filter((id) => gone.has(id));
+  const told = records.length + deleted.length > 0;
   const events = told
-    ? partsOf(
-        (payload) =>
-          outboxedEventJson(source, connection, action, {
-            id: `${staged.pageId}.${mostParts}`,
-            payload,
-          }),
-        staged.sequence,
-        { records, deleted: staged.deleted }
-      ).map((payload) => ({ id: `${staged.pageId}.${payload.part}`, payload }))
+    ? partsOf(staged.sequence, { records, deleted }).map((payload) => ({
+        id: `${staged.pageId}.${payload.part}`,
+        payload,
+      }))
     : [];
   return {
     events,
@@ -272,9 +310,9 @@ export const readSyncPage = async (
     deleted: staged.deleted.length,
     hasMore: page.hasMore,
     dropped: page._meta[droppedEventsMetaKey],
-    // A listing that left a record out keeps it, or deletes nothing at its
-    // end: GRA-2471, with the deletions a listing's end reports. Until
-    // then nothing sends them.
+    // A listing that left out a record it couldn't name deletes nothing
+    // at its end: GRA-2471, with the deletions a listing's end reports.
+    // Until then nothing sends them.
     relist: mode === "changes" && !isWhole(page, mode),
     ends: mode === "listing" && !page.hasMore,
     // Committed as soon as its events are in the outbox, durably: a page

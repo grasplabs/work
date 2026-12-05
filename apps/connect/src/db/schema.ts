@@ -979,7 +979,9 @@ export const callChanges = sqliteTable(
  * that failed in a row, each waiting longer. `read_at` is when the last
  * read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
- * last lost its cursor, until it has one again. `dropping_since` is when
+ * last lost its cursor, until it has one again; for a sync's source, when
+ * it last lost its place, until the listing it then reads from the start
+ * finishes (src/declared-syncs.ts). `dropping_since` is when
  * its polls began leaving out records that don't fit its event, until a
  * poll keeps what it reads with none left out: the owners of its triggers
  * are told once each time it is set, as they listen (core's

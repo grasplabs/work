@@ -1,7 +1,7 @@
 import type { EventListener } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import {
-  connectorEventSchema,
+  deliveredConnectorEventSchema,
   recordsChangedSchema,
 } from "@grasp-os/shared/workflows";
 import { env, exports } from "cloudflare:workers";
@@ -15,10 +15,17 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { outboxRowMaxBytes } from "../src/declared-syncs.ts";
 import { pollIntervalMs } from "../src/events.ts";
 import { syncIndex } from "../src/sync-index.ts";
-import { auditEvents, connectWith, someone } from "./connect.ts";
+import {
+  auditEvents,
+  connectAccount,
+  connectWith,
+  ownAccount,
+  someone,
+} from "./connect.ts";
+import { gmailInvoice } from "./fixtures/google-events.ts";
+import { googleEventsFake } from "./google-events-fake.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
@@ -27,13 +34,19 @@ import { fakeProviders } from "./oauth-provider.ts";
 // drives it: `syncEventSources` reads a page of each source that is due,
 // staged in the source's index (sync-index.ts) and kept in the outbox as
 // `records.changed`; `takeConnectorEvents` and `ackConnectorEvents` are
-// core taking them. The ways it can go wrong first: a page sent twice or
-// lost, a record sent again unchanged, a failed page sending something,
-// pages overtaking each other, the vendor's wait, a checkpoint the sync
-// can't go on from, and a page too large for one outbox row or one take.
+// core taking them, each event read with core's own schema. The ways it
+// can go wrong first: a page sent twice or lost, a record sent again
+// unchanged, a failed page sending something, pages overtaking each
+// other, two syncs at once, a source gone or its owner's erasure begun
+// mid-read, the vendor's wait, a checkpoint the sync can't go on from, a
+// listing that never ends, records left out, a page over what core
+// takes, and sync pages crowding out everyone else's events.
 
 const host = "api.pipedrive.com";
 const type = "pipedrive/deals";
+
+/** Longer than connect's read lease of two minutes (events.ts). */
+const leaseOutrun = 3 * 60_000;
 
 interface Deal {
   id: number;
@@ -48,7 +61,16 @@ interface Deal {
 let deals: Deal[] = [];
 
 /** What Pipedrive answers its next request for deals instead, once. */
-let instead: (() => Response) | undefined;
+let instead: (() => Response | Promise<Response>) | undefined;
+
+/** Whether Pipedrive answers every list of deals with none. */
+let hidden = false;
+
+/**
+ * Whether Pipedrive's cursor of a list by ID goes from its third page back
+ * to its second, as a broken vendor's might.
+ */
+let cycling = false;
 
 /** The accounts Pipedrive has signed in so far: each key is another's. */
 let accounts = 0;
@@ -85,6 +107,19 @@ const putEach = (from: number, to: number, changes: Partial<Deal> = {}) => {
   }
 };
 
+/** Where a list goes on after the page at `offset` of `limit`, of `found`. */
+const nextCursorOf = (
+  offset: number,
+  limit: number,
+  found: number,
+  byId: boolean
+): string | null => {
+  if (cycling && byId && offset === 2 * limit) {
+    return btoa(String(limit));
+  }
+  return offset + limit < found ? btoa(String(offset + limit)) : null;
+};
+
 /**
  * Pipedrive's API v2 list of deals, as far as the sync asks it: by
  * status (all but deleted unless asked), updated since a time
@@ -94,7 +129,7 @@ const dealsPage = (query: URLSearchParams): Response => {
   const statuses = (query.get("status") ?? "open,won,lost").split(",");
   const since = query.get("updated_since");
   const sortBy = query.get("sort_by") === "update_time" ? "update_time" : "id";
-  const found = deals
+  const found = (hidden ? [] : deals)
     .filter(
       (deal) =>
         statuses.includes(deal.status) &&
@@ -114,15 +149,18 @@ const dealsPage = (query: URLSearchParams): Response => {
     success: true,
     data: found.slice(offset, offset + limit),
     additional_data: {
-      next_cursor:
-        offset + limit < found.length ? btoa(String(offset + limit)) : null,
+      next_cursor: nextCursorOf(offset, limit, found.length, sortBy === "id"),
     },
   });
 };
 
 // Registered first: the internet hands sign-in's own requests on to them.
-fakeProviders();
-const { sent } = fakeInternet((_request, url) => {
+const providers = fakeProviders();
+let google = googleEventsFake();
+const { sent } = fakeInternet(async (request, url) => {
+  if (url.hostname === "gmail.googleapis.com") {
+    return await google.answer(request, url);
+  }
   if (url.hostname !== host) {
     return new Response("Taken");
   }
@@ -136,17 +174,25 @@ const { sent } = fakeInternet((_request, url) => {
   }
   const answer = instead;
   instead = undefined;
-  return answer === undefined ? dealsPage(url.searchParams) : answer();
+  return answer === undefined ? dealsPage(url.searchParams) : await answer();
 });
 const audit = auditEvents();
 
-/** An admin's shared connection to Pipedrive, and the listener of its trigger on the deals sync. */
-const connected = async () => {
-  const person = someone("admin");
+/**
+ * A connection to Pipedrive, an admin's shared one unless `scope` says
+ * personal, and the listener of its trigger on the deals sync.
+ */
+const connected = async (scope: "shared" | "personal" = "shared") => {
+  // A personal key is one of the person's own: Pipedrive's account is
+  // theirs by its address.
+  const person = {
+    ...someone("admin"),
+    ...(scope === "personal" ? { email: "sales@acme.test" } : {}),
+  };
   const { connectionId } = await exports.default.connectWithKey({
     person,
     provider: "pipedrive",
-    scope: "shared",
+    scope,
     key: "a-pipedrive-key",
   });
   const id = connectionIdSchema.parse(connectionId);
@@ -157,7 +203,24 @@ const connected = async () => {
     owner: person.userId,
     action: "deals.list",
   };
-  return { id, listener };
+  return { id, person, listener };
+};
+
+/** Someone's Gmail, and the listener of their trigger on mail received. */
+const mailConnected = async () => {
+  const person = someone();
+  const account = ownAccount(person, "google");
+  const id = connectionIdSchema.parse(
+    await connectAccount(providers, person, account)
+  );
+  const listener: EventListener = {
+    type: "google.mail.received",
+    connection: id,
+    resource: null,
+    owner: person.userId,
+    action: "gmail.users.messages.list",
+  };
+  return { id, address: account.email, listener };
 };
 
 /** Core's clock telling connect who listens, once: one page of each source due. */
@@ -173,11 +236,11 @@ const later = (ms = pollIntervalMs): void => {
   vi.setSystemTime(Date.now() + ms);
 };
 
-const deliveredSchema = connectorEventSchema
-  .omit({ payload: true })
-  .extend({ payload: recordsChangedSchema });
-
-/** Core taking one take of the outbox and settling each event as delivered. */
+/**
+ * Core taking one take of the outbox, each event read as core reads it
+ * (`deliveredConnectorEventSchema`, its payload's bound included) and its
+ * payload as `records.changed`, and settling each as delivered.
+ */
 const delivered = async () => {
   const taken = await exports.default.takeConnectorEvents();
   if (taken.length > 0) {
@@ -186,7 +249,10 @@ const delivered = async () => {
       failed: [],
     });
   }
-  return taken.map(({ event }) => deliveredSchema.parse(JSON.parse(event)));
+  return taken.map(({ event }) => {
+    const read = deliveredConnectorEventSchema.parse(JSON.parse(event));
+    return { ...read, payload: recordsChangedSchema.parse(read.payload) };
+  });
 };
 
 type Delivered = Awaited<ReturnType<typeof delivered>>;
@@ -197,6 +263,22 @@ const told = (events: Delivered) =>
     records: payload.records.map(({ id }) => id),
     deleted: payload.deleted,
   }));
+
+/**
+ * One page's events as the consumer puts them together: its parts in
+ * order, each numbered once, all of one sequence.
+ */
+const wholePage = (events: Delivered) => {
+  const parts = events
+    .map(({ payload }) => payload)
+    .toSorted((one, other) => one.part - other.part);
+  return {
+    numbered: parts.map(({ part, parts: of }) => `${part}/${of}`),
+    sequences: new Set(parts.map(({ sequence }) => sequence)).size,
+    records: parts.flatMap(({ records }) => records.map(({ id }) => id)),
+    deleted: parts.flatMap(({ deleted }) => deleted),
+  };
+};
 
 /** The IDs `from` to `to`, as Pipedrive's deals sync names them. */
 const ids = (from: number, to: number): string[] =>
@@ -266,46 +348,96 @@ const audited = async () => {
     .map(({ action, detail }) => [action, detail]);
 };
 
-/** A deal as Pipedrive's deals sync writes its record, its `title` as given. */
-const dealRecord = (dealId: number, title: string) => ({
-  id: String(dealId),
-  title,
-  status: "open",
-  pipeline_id: 1,
-  stage_id: null,
-  owner_id: null,
-  value: null,
-  currency: null,
-  add_time: null,
-  update_time: "2026-12-01T09:00:00Z",
-  close_time: null,
-  expected_close_date: null,
-});
+/** A method of an index, as a steered one calls on to it. */
+type IndexMethod = (...args: unknown[]) => Promise<unknown>;
 
-/** Bytes of `events` as JSON, as UTF-8. */
-const bytesOf = (events: Delivered): number =>
-  events.reduce(
-    (sum, event) =>
-      sum + new TextEncoder().encode(JSON.stringify(event)).byteLength,
-    0
-  );
+/**
+ * Connect, each sync index it reaches steered: a method `steer` names
+ * runs as it says, given the index's own.
+ */
+const steeredIndexes = (
+  steer: Partial<
+    Record<string, (own: IndexMethod, args: unknown[]) => Promise<unknown>>
+  >
+) =>
+  connectWith({
+    SYNC_INDEX: new Proxy(env.SYNC_INDEX, {
+      get: (namespace, property): unknown =>
+        property === "getByName"
+          ? (name: string) =>
+              new Proxy(namespace.getByName(name), {
+                get: (stub, method): unknown => {
+                  const own: unknown = Reflect.get(stub, method, stub);
+                  if (typeof own !== "function") {
+                    return own;
+                  }
+                  const call: IndexMethod = async (...args) => {
+                    const answer: unknown = await Reflect.apply(
+                      own,
+                      stub,
+                      args
+                    );
+                    return answer;
+                  };
+                  const steered =
+                    typeof method === "string" ? steer[method] : undefined;
+                  return steered === undefined
+                    ? call
+                    : async (...args: unknown[]) => await steered(call, args);
+                },
+              })
+          : Reflect.get(namespace, property, namespace),
+    }),
+  });
 
-/** `events` by the page each is of: its records, its parts, its sequences. */
-const pagesOf = (events: Delivered) =>
-  Object.values(Object.groupBy(events, (event) => event.connection)).map(
-    (page = []) => ({
-      records: page.flatMap(({ payload }) => payload.records).length,
-      parts: page
-        .map(({ payload }) => `${payload.part}/${payload.parts}`)
-        .toSorted(),
-      sequences: new Set(page.map(({ payload }) => payload.sequence)).size,
-    })
-  );
+/** A gate a test opens: `passed` resolves once it is opened. */
+const gate = () => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  return {
+    open: () => {
+      resolve(true);
+    },
+    passed: promise,
+  };
+};
+
+/** Each record exactly 16 KiB as JSON, the most a record may be. */
+const fullTitle = (dealId: number, fill: string): string => {
+  const record = {
+    id: String(dealId),
+    title: "",
+    status: "open",
+    pipeline_id: 1,
+    stage_id: null,
+    owner_id: null,
+    value: null,
+    currency: null,
+    add_time: null,
+    update_time: "2026-12-01T09:00:00Z",
+    close_time: null,
+    expected_close_date: null,
+  };
+  return fill.repeat(16 * 1024 - JSON.stringify(record).length);
+};
+
+/** `count` events of `connection` in the outbox that core won't take for an hour. */
+const fillOutbox = async (connection: string, count: number) => {
+  await env.DB.prepare(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+    INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at)
+    SELECT 'filler-' || i, json_array('filler', i), ?, '{}', 0, ?, ? FROM n`
+  )
+    .bind(count, connection, Date.now() + 60 * 60_000, Date.now())
+    .run();
+};
 
 describe("a sync connect reads where a listener names it", () => {
   beforeEach(async () => {
     deals = [];
     instead = undefined;
+    hidden = false;
+    cycling = false;
+    google = googleEventsFake();
     clock = clockStart;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-02T09:00:00Z"));
@@ -373,7 +505,6 @@ describe("a sync connect reads where a listener names it", () => {
       action: "deals.list",
       type,
     });
-    expect(first?.id).toMatch(/^[\da-f-]{36}\.1$/u);
     expect(first).not.toHaveProperty("resource");
     expect(first?.payload.records[0]).toStrictEqual({
       id: "1",
@@ -465,29 +596,17 @@ describe("a sync connect reads where a listener names it", () => {
     const { listener } = await connected();
     putEach(1, 150);
     let stops = 1;
-    // The index, its commit failing once: connect stopped after the outbox.
-    const SYNC_INDEX = new Proxy(env.SYNC_INDEX, {
-      get: (namespace, property): unknown =>
-        property === "getByName"
-          ? (name: string) =>
-              new Proxy(namespace.getByName(name), {
-                get: (stub, method): unknown => {
-                  const own: unknown = Reflect.get(stub, method, stub);
-                  if (method === "commit" && stops > 0) {
-                    return () => {
-                      stops -= 1;
-                      throw new Error("Connect stopped before the commit");
-                    };
-                  }
-                  return typeof own === "function"
-                    ? (...args: unknown[]): unknown =>
-                        Reflect.apply(own, stub, args)
-                    : own;
-                },
-              })
-          : Reflect.get(namespace, property, namespace),
+    // The index's commit failing once: connect stopped after the outbox.
+    const stopping = steeredIndexes({
+      commit: async (own, args) => {
+        if (stops > 0) {
+          stops -= 1;
+          throw new Error("Connect stopped before the commit");
+        }
+        return await own(...args);
+      },
     });
-    await sync([listener], connectWith({ SYNC_INDEX }));
+    await sync([listener], stopping);
     const stopped = await delivered();
     later();
     await sync([listener]);
@@ -506,6 +625,135 @@ describe("a sync connect reads where a listener names it", () => {
         [{ records: ids(101, 150), deleted: [] }],
       ],
       sequences: [1, 2, 3],
+    });
+  });
+
+  it("reads nothing of a source while the page it read is still being committed", async () => {
+    const { listener } = await connected();
+    putEach(1, 150);
+    const committing = gate();
+    const held = gate();
+    const slow = steeredIndexes({
+      commit: async (own, args) => {
+        committing.open();
+        await held.passed;
+        return await own(...args);
+      },
+    });
+    const first = sync([listener], slow);
+    await committing.passed;
+    // Core takes the page meanwhile, and another sync comes.
+    const taken = told(await delivered());
+    const read = dealRequests().length;
+    await sync([listener]);
+    const meanwhile = dealRequests().length - read;
+    held.open();
+    await first;
+    await sync([listener]);
+    expect({ taken, meanwhile, next: told(await delivered()) }).toStrictEqual({
+      taken: [{ records: ids(1, 100), deleted: [] }],
+      meanwhile: 0,
+      next: [{ records: ids(101, 150), deleted: [] }],
+    });
+  });
+
+  it("sends a page twice, losing nothing, when two syncs read one source at once, the first outliving its lease", async () => {
+    const { listener } = await connected();
+    putEach(1, 150);
+    const committing = gate();
+    const held = gate();
+    const slow = steeredIndexes({
+      commit: async (own, args) => {
+        committing.open();
+        await held.passed;
+        return await own(...args);
+      },
+    });
+    const first = sync([listener], slow);
+    await committing.passed;
+    const taken = told(await delivered());
+    later(leaseOutrun);
+    // The second reads the same page from the same place, and commits it.
+    await sync([listener]);
+    const again = told(await delivered());
+    held.open();
+    // The first's commit comes too late: its page is no longer staged.
+    await first;
+    await sync([listener]);
+    expect({ taken, again, next: told(await delivered()) }).toStrictEqual({
+      taken: [{ records: ids(1, 100), deleted: [] }],
+      again: [{ records: ids(1, 100), deleted: [] }],
+      next: [{ records: ids(101, 150), deleted: [] }],
+    });
+  });
+
+  it("keeps nothing and moves no index when the source stops being listened for while its page is read", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    const dropping = steeredIndexes({
+      stage: async (own, args) => {
+        const staged = await own(...args);
+        // Its listener gone: another sync removed the source meanwhile.
+        await env.DB.prepare(
+          "DELETE FROM event_sources WHERE connection_id = ?"
+        )
+          .bind(id)
+          .run();
+        return staged;
+      },
+    });
+    await sync([listener], dropping);
+    const changes = await indexOf(id).checkpoint("changes");
+    expect({
+      told: told(await delivered()),
+      changes: changes.checkpoint,
+    }).toStrictEqual({ told: [], changes: null });
+  });
+
+  it("keeps nothing and moves no index when the owner's erasure begins after their page was staged", async () => {
+    const { id, person, listener } = await connected("personal");
+    putEach(1, 3);
+    const erasing = steeredIndexes({
+      stage: async (own, args) => {
+        const staged = await own(...args);
+        await env.DB.prepare(
+          "INSERT INTO erased_people (user_id, began_at) VALUES (?, ?)"
+        )
+          .bind(person.userId, Date.now())
+          .run();
+        return staged;
+      },
+    });
+    await sync([listener], erasing);
+    const changes = await indexOf(id).checkpoint("changes");
+    expect({
+      told: told(await delivered()),
+      changes: changes.checkpoint,
+    }).toStrictEqual({ told: [], changes: null });
+  });
+
+  it("stages nothing of a page whose owner's erasure began while it was read", async () => {
+    const { person, listener } = await connected("personal");
+    putEach(1, 3);
+    instead = async () => {
+      await env.DB.prepare(
+        "INSERT INTO erased_people (user_id, began_at) VALUES (?, ?)"
+      )
+        .bind(person.userId, Date.now())
+        .run();
+      return Response.json({ success: true, data: [] });
+    };
+    let stages = 0;
+    const counting = steeredIndexes({
+      stage: async (own, args) => {
+        stages += 1;
+        return await own(...args);
+      },
+    });
+    await sync([listener], counting);
+    expect({ stages, told: told(await delivered()) }).toStrictEqual({
+      stages: 0,
+      told: [],
     });
   });
 
@@ -604,6 +852,40 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("lists from the start again, failing nothing, when the sync restarts in a listing begun because changes left a record out", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    for (let page = 0; page < 2; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    put(2, { title: "x".repeat(17_000) });
+    later();
+    // Changes that leave deal 2 out: the source lists again.
+    await sync([listener]);
+    await delivered();
+    later();
+    await sync([listener]);
+    await delivered();
+    await moveTo(id, "listing", "not a checkpoint");
+    await sync([listener]);
+    const restarted = await theSource(id);
+    const listing = await indexOf(id).checkpoint("listing");
+    expect({
+      failures: restarted.failures,
+      wait: restarted.poll_at - Date.now(),
+      lost: restarted.lost_at !== null,
+      listing: listing.checkpoint,
+    }).toStrictEqual({
+      failures: 1,
+      wait: 60_000,
+      lost: true,
+      listing: null,
+    });
+  });
+
   it("lists from the start again after a page of changes left a record out", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
@@ -624,56 +906,166 @@ describe("a sync connect reads where a listener names it", () => {
     }).toStrictEqual({ lostAt: true, next: true });
   });
 
-  it("writes a page of 100 records of 16 KiB as parts of one page, each row under its bound, and hands core at most 4 MiB at once", async () => {
-    const sources = [await connected(), await connected(), await connected()];
-    // Each record exactly 16 KiB as JSON, the most a record may be.
-    for (let dealId = 1; dealId <= 100; dealId += 1) {
-      const overhead = JSON.stringify(dealRecord(dealId, "")).length;
-      put(dealId, { title: "x".repeat(16 * 1024 - overhead) });
-    }
-    await sync(sources.map(({ listener }) => listener));
-    const { results: rows } = await env.DB.prepare(
-      "SELECT octet_length(event) AS bytes FROM connector_events ORDER BY rowid"
-    ).all<{ bytes: number }>();
-    const firstTake = await delivered();
-    const secondTake = await delivered();
+  it("keeps a record a listing left out, never deleting it at the listing's end", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    put(2, { title: "x".repeat(17_000) });
+    later();
+    // Changes, then the listing they lead to, each leave deal 2 out.
+    await sync([listener]);
+    const changes = told(await delivered());
+    later();
+    await sync([listener]);
+    const listing = told(await delivered());
+    const source = await theSource(id);
     expect({
-      rows: rows.length,
-      underBound: rows.every(({ bytes }) => bytes <= outboxRowMaxBytes),
-      // Not all 4.8 MB at once: the rest in the next take.
-      taken: firstTake.length + secondTake.length,
-      split: secondTake.length > 0,
-      firstTakeUnder: bytesOf(firstTake) <= 4 * 1024 * 1024,
-      pages: pagesOf([...firstTake, ...secondTake]),
+      changes,
+      listing,
+      lost: source.lost_at,
+      deletions: await indexOf(id).nextDeletions(),
     }).toStrictEqual({
-      rows: 6,
-      underBound: true,
-      taken: 6,
-      split: true,
-      firstTakeUnder: true,
-      pages: Array.from({ length: 3 }, () => ({
-        records: 100,
-        parts: ["1/2", "2/2"],
-        sequences: 1,
-      })),
+      changes: [],
+      listing: [],
+      lost: null,
+      deletions: null,
     });
   });
 
-  it("weighs a page waiting in the outbox as a poll's events against its room", async () => {
-    const one = await connected();
-    const other = await connected();
-    putEach(1, 150);
-    await sync([one.listener]);
-    // The outbox all but full: with the page waiting, too full to read.
-    await env.DB.prepare(
-      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 9800)
-      INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at)
-      SELECT 'filler-' || i, json_array('filler', i), ?, '{}', 0, ?, ? FROM n`
+  it("fails the source at once when a listing comes back to a checkpoint it already reached, and lists from the start after", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 300);
+    cycling = true;
+    const pages = [];
+    for (let page = 0; page < 3; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      pages.push(told(await delivered()));
+    }
+    const failed = await theSource(id);
+    const listing = await indexOf(id).checkpoint("listing");
+    const failedEvents = await audited();
+    expect({
+      pages,
+      wait: failed.poll_at - Date.now(),
+      failures: failed.failures,
+      listing: listing.checkpoint,
+      audited: failedEvents.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      pages: [
+        [{ records: ids(1, 100), deleted: [] }],
+        [{ records: ids(101, 200), deleted: [] }],
+        // Its second page again, never told.
+        [],
+      ],
+      wait: 60 * 60_000,
+      failures: 10,
+      listing: null,
+      audited: [["connection.events.failed", { type, failures: 10 }]],
+    });
+  });
+
+  it("counts a listing that saw nothing while the source had records as a failed read, deleting nothing, and reads that page again", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    await moveTo(id, "changes", "not a checkpoint");
+    later();
+    // The restart: the source lists from the start.
+    await sync([listener]);
+    hidden = true;
+    later();
+    await sync([listener]);
+    const empty = {
+      told: told(await delivered()),
+      source: await theSource(id),
+    };
+    hidden = false;
+    const listed = dealRequests().length;
+    later(60 * 60_000);
+    await sync([listener]);
+    const after = await theSource(id);
+    expect({
+      empty: [empty.told, empty.source.failures, empty.source.lost_at !== null],
+      again: dealRequests()
+        .slice(listed)
+        .filter((path) => path.includes("sort_by=id")),
+      after: [told(await delivered()), after.failures, after.lost_at],
+      deletions: await indexOf(id).nextDeletions(),
+    }).toStrictEqual({
+      empty: [[], 2, true],
+      // The listing's one page, from its start, again.
+      again: ["/api/v2/deals?sort_by=id&sort_direction=asc&limit=100"],
+      after: [[], 0, null],
+      deletions: null,
+    });
+  });
+
+  it("hands core a page well over what one event may carry whole, as parts core takes, each record and ID once and in order", async () => {
+    const { listener } = await connected();
+    for (let dealId = 1; dealId <= 100; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "x") });
+    }
+    await sync([listener]);
+    const listing = wholePage(await delivered());
+    later();
+    for (let dealId = 1; dealId <= 60; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "y") });
+    }
+    putEach(61, 100, { status: "deleted", is_deleted: true });
+    await sync([listener]);
+    const changes = wholePage(await delivered());
+    expect({
+      listing: {
+        ...listing,
+        numbered: listing.numbered.length > 1,
+      },
+      changes: {
+        ...changes,
+        numbered: changes.numbered.length > 1,
+      },
+      eachOnce: [listing, changes].every(({ numbered }) =>
+        numbered.every((part, at) => part === `${at + 1}/${numbered.length}`)
+      ),
+    }).toStrictEqual({
+      listing: {
+        numbered: true,
+        sequences: 1,
+        records: ids(1, 100),
+        deleted: [],
+      },
+      changes: {
+        numbered: true,
+        sequences: 1,
+        records: ids(1, 60),
+        deleted: ids(61, 100),
+      },
+      eachOnce: true,
+    });
+  });
+
+  it("goes on reading another person's mail while many small pages wait for core", async () => {
+    const mail = await mailConnected();
+    const pages = [await connected(), await connected(), await connected()];
+    put(1);
+    const listeners = [mail.listener, ...pages.map(({ listener }) => listener)];
+    // Each source's one-record page, which core doesn't take, and the
+    // Gmail source primed.
+    await sync(listeners);
+    await fillOutbox(mail.id, 9800);
+    google.receive(mail.address, gmailInvoice(1, Date.now()));
+    later();
+    await sync(listeners);
+    const { results } = await env.DB.prepare(
+      "SELECT count(*) AS mail FROM connector_events WHERE connection_id = ? AND id NOT LIKE 'filler-%'"
     )
-      .bind(one.id, Date.now() + 60 * 60_000, Date.now())
-      .run();
-    const read = dealRequests().length;
-    await sync([one.listener, other.listener]);
-    expect(dealRequests().length - read).toBe(0);
+      .bind(mail.id)
+      .all<{ mail: number }>();
+    expect(results).toStrictEqual([{ mail: 1 }]);
   });
 });

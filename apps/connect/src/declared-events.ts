@@ -236,10 +236,13 @@ const rateLimitWait = (data: unknown): number => {
  * again from the start (declared-syncs.ts); a host that is unavailable
  * and says for how long (`unavailable`, which a rate limit from a host the
  * connection's credential doesn't go to is too) as a failure that waits as
- * asked, held as a rate limit is, and pauses no connection, as nothing on
- * this path does; and anything else, an error the isolate made up or no
- * answer at all, as a failure that backs off. Nothing the isolate says is
- * logged but its code.
+ * asked, held as a rate limit is; and anything else, an error the isolate
+ * made up or no answer at all, as a failure that backs off. Nothing here
+ * pauses a connection, but connect's egress pauses it for every caller
+ * when the host the credential goes to answers a 403 or 503 with a wait
+ * (pause.ts), whatever the isolate then says: the source waits that out
+ * as a pause (events.ts `waitedOutPause`) or as the failure says. Nothing
+ * the isolate says is logged but its code.
  */
 const pollFailure = (error: unknown): unknown => {
   if (!(error instanceof McpError) || error.refusal === undefined) {

@@ -10,10 +10,15 @@ import type { AppId, RunId, WorkflowId, WorkflowResourceId } from "./ids.ts";
 import type { Json } from "./json.ts";
 import { permissionActionSchema } from "./permissions.ts";
 import { platformLimits } from "./platform-limits.ts";
-import { maxEventIdLength, maxPollEvents } from "./poll-limits.ts";
+import {
+  maxEventIdLength,
+  maxEventPayloadLength,
+  maxPollEvents,
+} from "./poll-limits.ts";
 import type { RunFilterStatus } from "./run-filter.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
 
+export { maxEventPayloadLength } from "./poll-limits.ts";
 export { runFilterStatuses } from "./run-filter.ts";
 export type { RunFilterStatus } from "./run-filter.ts";
 
@@ -276,9 +281,6 @@ export type InboundEmail = z.infer<typeof inboundEmailSchema>;
 /** An event's type, e.g. `m365.mail.received`. */
 export const eventTypeSchema = z.string().min(1).max(200);
 
-/** The most JSON text an event's payload takes. */
-const maxEventPayloadLength = 64 * 1024;
-
 /**
  * An event a connection reported, as core takes it from connect and
  * delivers it, and as the run an event trigger starts gets it as input.
@@ -321,10 +323,10 @@ const syncedRecordIdSchema = z.string().min(1).max(maxEventIdLength);
  * whole, and the IDs of those it deleted, each one the consumer has; an
  * unchanged record is never in it. `sequence` is the page's, which only
  * grows for its source: a consumer drops a page older than one it took of
- * the same source. A page goes as one event, or, where one would not fit
- * an outbox row, as `parts` events of the same `sequence`, numbered from 1
- * by `part`, each with its own records and IDs: each can be applied alone,
- * in any order.
+ * the same source. A page goes as `parts` events of the same `sequence`,
+ * numbered from 1 by `part`, each with its own records and IDs, in the
+ * page's order, and each within what an event's payload may be
+ * (`maxEventPayloadLength`): each can be applied alone, in any order.
  */
 export const recordsChangedSchema = z.strictObject({
   sequence: z.int().positive(),

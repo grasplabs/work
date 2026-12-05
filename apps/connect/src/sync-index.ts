@@ -12,8 +12,15 @@ import { z } from "zod";
 import migrations from "./db/sync-index/migrations/migrations.js";
 import * as schema from "./db/sync-index/schema.ts";
 
-const { checkpoints, records, staged, stagedRecords, state, tombstones } =
-  schema;
+const {
+  checkpoints,
+  listingCheckpoints,
+  records,
+  staged,
+  stagedRecords,
+  state,
+  tombstones,
+} = schema;
 
 /** Every table an erase empties: all the schema has but `state`. */
 const erasedTables = Object.values(schema).filter(
@@ -51,6 +58,14 @@ const erasedTables = Object.values(schema).filter(
 //   can no longer read each list from none, and read their changes on
 //   from where that listing ends, missing nothing changed while it went
 //   on.
+// - Pass the ids a page names as left out (`kept`): the index keeps each
+//   it has as seen and unchanged, so a listing's end never deletes a
+//   record the connector couldn't pass on.
+// - Tell the index of a `restart` (`restart()`): it gives up the listing
+//   under way and answers whether the sync restarted already since a
+//   listing last finished, which the caller bounds.
+// - On `cycle`, a listing whose page leads back to a checkpoint it
+//   already reached, `abandonListing()` and alert: it would never end.
 // - Bound a listing's retries; past the bound, `abandonListing()` and
 //   alert. On `empty`, decide at once: commit it as real once the source
 //   is known to be reachable, otherwise abandon the listing and list again
@@ -109,6 +124,11 @@ const erasedTables = Object.values(schema).filter(
 // - Pages taken out of order. A replaced page's event may reach the
 //   consumer after a newer page's; each page carries a sequence that only
 //   grows, an erase included, so the consumer keeps the newer.
+// - A listing that goes round. A page with more after it that leads to
+//   a checkpoint its listing already reached would read the same pages
+//   for ever, holding the changes back: the index keeps the SHA-256 of
+//   each checkpoint the listing under way reached (one row a page, some
+//   2,000 for 200,000 records), and refuses such a page (`cycle`).
 // - A listing finished early. Only a listing's last page, committed, ends
 //   it; a failed page is never committed, and a restart opens a new
 //   listing, keeping what the old one saw until the new one finishes.
@@ -157,11 +177,13 @@ export type IndexedRecord = z.infer<typeof indexedRecordSchema>;
 /**
  * One page a sync read: the stream, where it was read from (`from` and
  * `after`, as `checkpoint()` answered), its records as ids and hashes, the
- * ids the vendor said were deleted, the checkpoint it leads to (null for
- * none), and whether the stream has more, which it can only with a
- * checkpoint to read on from. A page of changes always leads somewhere:
- * none would start the stream over. An id both among the records and
- * deleted is deleted.
+ * ids the vendor said were deleted, the ids it left out (`kept`: each the
+ * index has stays as it is, seen by the page), the checkpoint it leads to
+ * (null for none), and whether the stream has more, which it can only
+ * with a checkpoint to read on from. A page of changes always leads
+ * somewhere: none would start the stream over. An id both among the
+ * records and deleted is deleted; one among them and kept, as the page
+ * says it.
  */
 const indexPageSchema = z
   .strictObject({
@@ -170,6 +192,7 @@ const indexPageSchema = z
     after: z.string().min(1).nullable(),
     records: z.array(indexedRecordSchema),
     deleted: z.array(z.string().min(1)),
+    kept: z.array(z.string().min(1)).default([]),
     checkpoint: z.string().min(1).nullable(),
     hasMore: z.boolean(),
   })
@@ -180,7 +203,7 @@ const indexPageSchema = z
     message: "A page of changes names the checkpoint to read on from",
   });
 
-export type IndexPage = z.infer<typeof indexPageSchema>;
+export type IndexPage = z.input<typeof indexPageSchema>;
 
 /**
  * Why a page can't be staged or committed: read before the index last
@@ -192,7 +215,9 @@ export type Refusal = "stale" | "listing";
 /**
  * A staged page: its id, to commit it with; its sequence, higher than any
  * page's before it; and what core is to be told of it, the ids it adds or
- * changes and the ids it deletes. Or why nothing was staged.
+ * changes and the ids it deletes. Or why nothing was staged: a `Refusal`,
+ * or a listing's page leading back to a checkpoint the listing already
+ * reached (`cycle`).
  */
 export type StageOutcome =
   | {
@@ -202,7 +227,7 @@ export type StageOutcome =
       changed: string[];
       deleted: string[];
     }
-  | { outcome: Refusal };
+  | { outcome: Refusal | "cycle" };
 
 /** A staged page of deletions a finished listing found. */
 export interface DeletionPage {
@@ -245,7 +270,13 @@ type Db = DrizzleSqliteDODatabase;
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-const noState = { generation: 0, seen: 0, sequence: 0, committed: null };
+const noState = {
+  generation: 0,
+  seen: 0,
+  sequence: 0,
+  committed: null,
+  restarted: false,
+};
 
 /** The index's one row, or how an index nothing was staged in starts. */
 const stateOf = (tx: Tx): typeof state.$inferSelect =>
@@ -289,6 +320,32 @@ const setCheckpoint = (tx: Tx, stream: IndexStream, checkpoint: string) => {
     .values({ stream, checkpoint })
     .onConflictDoUpdate({ target: checkpoints.stream, set: { checkpoint } })
     .run();
+};
+
+/** Whether the listing under way reached the checkpoint of SHA-256 `digest`. */
+const reached = (tx: Tx, digest: string): boolean =>
+  tx
+    .select()
+    .from(listingCheckpoints)
+    .where(eq(listingCheckpoints.digest, digest))
+    .get() !== undefined;
+
+/**
+ * Gives up the listing under way, if one is: drops its checkpoint and
+ * those it reached, and moves the page committed last on, so none of its
+ * pages is taken any more. Whether one was.
+ */
+const giveUpListing = (tx: Tx): boolean => {
+  if (checkpointOf(tx, "listing") === null) {
+    return false;
+  }
+  tx.delete(checkpoints).where(eq(checkpoints.stream, "listing")).run();
+  tx.delete(listingCheckpoints).run();
+  tx.update(state)
+    .set({ committed: crypto.randomUUID() })
+    .where(eq(state.id, 1))
+    .run();
+  return true;
 };
 
 /** Takes the next page sequence. */
@@ -368,6 +425,9 @@ const commitRecords = (
   if (page.stream === "listing") {
     seen += stagedCount(tx);
   }
+  if (page.stream === "listing" && page.from === null) {
+    tx.delete(listingCheckpoints).run();
+  }
   if (
     finishes &&
     seen === 0 &&
@@ -379,6 +439,12 @@ const commitRecords = (
   applyRecords(tx, generation);
   if (finishes) {
     tombstoneUnseen(tx, generation);
+    tx.delete(listingCheckpoints).run();
+  } else if (page.stream === "listing" && page.checkpointDigest !== null) {
+    tx.insert(listingCheckpoints)
+      .values({ digest: page.checkpointDigest })
+      .onConflictDoNothing()
+      .run();
   }
   if (finishes || page.checkpoint === null) {
     tx.delete(checkpoints).where(eq(checkpoints.stream, page.stream)).run();
@@ -389,7 +455,10 @@ const commitRecords = (
   if (page.checkpoint !== null) {
     setCheckpoint(tx, finishes ? "changes" : page.stream, page.checkpoint);
   }
-  tx.update(state).set({ generation, seen }).where(eq(state.id, 1)).run();
+  tx.update(state)
+    .set({ generation, seen, ...(finishes ? { restarted: false } : {}) })
+    .where(eq(state.id, 1))
+    .run();
   return "committed";
 };
 
@@ -420,7 +489,9 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Diffs `page` against the index and stages it, in place of any page
    * staged before: the index changes only when it is committed. A page
-   * that doesn't fit where the index is (`Refusal`) stages nothing.
+   * that doesn't fit where the index is (`Refusal`), or a listing's that
+   * leads back to a checkpoint the listing already reached (`cycle`),
+   * stages nothing.
    */
   async stage(page: IndexPage): Promise<StageOutcome> {
     const parsed = indexPageSchema.safeParse(page);
@@ -428,11 +499,24 @@ export class SyncIndex extends DurableObject<Env> {
       throw new TypeError(`Not a page of records: ${parsed.error.message}`);
     }
     const valid = parsed.data;
+    const digest =
+      valid.checkpoint === null ? null : await sha256Hex(valid.checkpoint);
     const db = await this.#open();
     return db.transaction((tx) => {
       const refusal = refusalOf(tx, valid);
       if (refusal !== null) {
         return { outcome: refusal };
+      }
+      // A listing's first page starts a new one: what the last reached is
+      // no longer its own.
+      if (
+        valid.stream === "listing" &&
+        valid.hasMore &&
+        valid.from !== null &&
+        digest !== null &&
+        reached(tx, digest)
+      ) {
+        return { outcome: "cycle" };
       }
       const pageId = crypto.randomUUID();
       const sequence = nextSequence(tx);
@@ -443,6 +527,7 @@ export class SyncIndex extends DurableObject<Env> {
         from: valid.from,
         after: valid.after,
         checkpoint: valid.checkpoint,
+        checkpointDigest: digest,
         hasMore: valid.hasMore,
       });
       // The last of an id the page names twice counts; a deletion over
@@ -457,6 +542,12 @@ export class SyncIndex extends DurableObject<Env> {
         SELECT value, NULL FROM json_each(${JSON.stringify(valid.deleted)})
         WHERE true
         ON CONFLICT (id) DO UPDATE SET hash = NULL`);
+      // Each id left out that the index has, as it has it: seen, unchanged.
+      tx.run(sql`
+        INSERT INTO ${stagedRecords} (id, hash)
+        SELECT id, hash FROM ${records}
+        WHERE id IN (SELECT value FROM json_each(${JSON.stringify(valid.kept)}))
+        ON CONFLICT (id) DO NOTHING`);
       const changed = tx
         .all<{ id: string }>(
           sql`
@@ -500,6 +591,7 @@ export class SyncIndex extends DurableObject<Env> {
         from: null,
         after: null,
         checkpoint: null,
+        checkpointDigest: null,
         hasMore: false,
       });
       tx.run(sql`
@@ -519,8 +611,8 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Commits the staged page `pageId`: moves the index and the stream's
    * checkpoint, and, for a listing's last page, tombstones what the
-   * listing didn't see and moves the changes on to its checkpoint. The same page again changes nothing; a page that
-   * isn't staged, or no longer fits where the index is, is refused; a
+   * listing didn't see and moves the changes on to its checkpoint. The
+   * same page again changes nothing; a page that isn't staged, or no longer fits where the index is, is refused; a
    * listing that saw nothing is left unfinished (`empty`) unless
    * `options.emptyListing` says it is real.
    */
@@ -573,16 +665,29 @@ export class SyncIndex extends DurableObject<Env> {
    */
   async abandonListing(): Promise<"abandoned" | "none"> {
     const db = await this.#open();
+    return db.transaction((tx) => (giveUpListing(tx) ? "abandoned" : "none"));
+  }
+
+  /**
+   * Takes the sync's `restart`: gives up any listing under way, as
+   * `abandonListing` does, so the source lists from the start. `again`
+   * when it restarted already since a listing last finished, so the
+   * listing it is in began from a restart; `first` otherwise, marking it.
+   * A listing that finishes clears the mark.
+   */
+  async restart(): Promise<"first" | "again"> {
+    const db = await this.#open();
     return db.transaction((tx) => {
-      if (checkpointOf(tx, "listing") === null) {
-        return "none";
+      const { restarted } = stateOf(tx);
+      giveUpListing(tx);
+      if (restarted) {
+        return "again";
       }
-      tx.delete(checkpoints).where(eq(checkpoints.stream, "listing")).run();
-      tx.update(state)
-        .set({ committed: crypto.randomUUID() })
-        .where(eq(state.id, 1))
+      tx.insert(state)
+        .values({ id: 1, ...noState, restarted: true })
+        .onConflictDoUpdate({ target: state.id, set: { restarted: true } })
         .run();
-      return "abandoned";
+      return "first";
     });
   }
 

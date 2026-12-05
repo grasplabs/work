@@ -152,6 +152,7 @@ const tables = [
   "state",
   "staged",
   "staged_records",
+  "listing_checkpoints",
 ];
 
 const uuidPattern =
@@ -961,8 +962,10 @@ describe("a sync source's index", () => {
             ["seen", 0],
             ["sequence", 4],
             ["committed", "<new id>"],
+            ["restarted", 0],
           ],
         ],
+        [],
         [],
         [],
       ])

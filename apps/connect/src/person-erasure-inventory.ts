@@ -99,6 +99,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // A sync source's index (sync-index.ts): see `syncIndexKept`.
   "sync_index.records": syncIndexKept,
   "sync_index.checkpoints": syncIndexKept,
+  // The SHA-256 of each checkpoint the listing under way reached.
+  "sync_index.listing_checkpoints": syncIndexKept,
   "sync_index.staged": syncIndexKept,
   "sync_index.staged_records": syncIndexKept,
   "sync_index.tombstones": syncIndexKept,
