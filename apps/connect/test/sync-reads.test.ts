@@ -1025,6 +1025,62 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("gives up nothing of a newer listing when a read that outlived its lease restarts late", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    for (let page = 0; page < 3; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    expireChanges();
+    later();
+    const reached = gate();
+    const held = gate();
+    // The first sync's read, held just before it tells the index of its restart.
+    const slow = steeredIndexes({
+      restart: async (own, args) => {
+        reached.open();
+        await held.passed;
+        return await own(...args);
+      },
+    });
+    const first = sync([listener], slow);
+    await reached.passed;
+    later(leaseOutrun);
+    // The second restarts, and lists two pages from the start.
+    await sync([listener]);
+    later();
+    await sync([listener]);
+    await delivered();
+    await sync([listener]);
+    await delivered();
+    const listing = await indexOf(id).checkpoint("listing");
+    held.open();
+    await first;
+    const after = await indexOf(id).checkpoint("listing");
+    const asked = dealRequests().length;
+    await sync([listener]);
+    const next = dealRequests().slice(asked);
+    const source = await theSource(id);
+    const failedEvents = await audited();
+    expect({
+      kept: after,
+      next: next.map((path) => path.includes("cursor=")),
+      failures: source.failures,
+      failedEvents: failedEvents.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      kept: listing,
+      // The listing's third page, from where the second sync left it.
+      next: [true],
+      failures: 0,
+      failedEvents: [],
+    });
+  });
+
   it("lists from the start again, failing nothing, on a restart after changes were read since the last one", async () => {
     const { listener, id } = await connected();
     putEach(1, 3);

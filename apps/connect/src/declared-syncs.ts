@@ -43,7 +43,7 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 // 2. The page, read in a fresh isolate of the connector, checked as
 //    outside input (declared-events.ts `pollDeclaredSync`). A page that
 //    failed stages nothing and sends nothing; the next poll reads it
-//    again. A `restart` gives up the listing under way (`restart()`); a
+//    again. A `restart` gives up the listing under way (`restart(at)`); a
 //    second one before a page of changes committed since, one on the
 //    checkpoint the restart's own listing ended with included, fails the
 //    source, once; each after it until changes are read waits an hour.
@@ -275,7 +275,9 @@ const stillReadFor = async (
  * under way, so the source lists from the start, and is answered as a
  * `SyncRestart` to count: a second one before a page of changes
  * committed since fails the source, and each after it waits an hour,
- * failing nothing more.
+ * failing nothing more. Neither is taken for a read another overtook
+ * since it began: the index gives up nothing of the newer read's listing,
+ * and the read is `stale`, counting nothing.
  */
 export const readSyncPage = async (
   env: Env,
@@ -291,6 +293,9 @@ export const readSyncPage = async (
   });
   const at = await positionOf(index, source);
   const mode: SyncMode = at.stream;
+  // Where this read began, for the index to change nothing for a read
+  // another has overtaken since.
+  const began = { stream: at.stream, from: at.checkpoint, after: at.after };
   let page: SyncPollResult;
   try {
     page = await pollDeclaredSync(
@@ -304,7 +309,10 @@ export const readSyncPage = async (
     if (!(error instanceof SourceError && error.resync)) {
       throw error;
     }
-    const answer = await index.restart();
+    const answer = await index.restart(began);
+    if (answer === "stale") {
+      return { notStaged: "stale" };
+    }
     if (answer === "first") {
       return {
         restart: error,
@@ -333,9 +341,7 @@ export const readSyncPage = async (
     }))
   );
   const staged = await index.stage({
-    stream: at.stream,
-    from: at.checkpoint,
-    after: at.after,
+    ...began,
     records: hashed,
     deleted: page.deleted,
     kept: page._meta[droppedIdsMetaKey],
@@ -343,7 +349,9 @@ export const readSyncPage = async (
     hasMore: page.hasMore,
   });
   if (staged.outcome === "cycle") {
-    await index.abandonListing();
+    if ((await index.abandonListing(began)) === "stale") {
+      return { notStaged: "stale" };
+    }
     throw new SourceError(
       "The listing came back to a checkpoint it already reached",
       { retryAfterMs: maxWaitMs, failsSource: true }

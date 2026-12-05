@@ -61,18 +61,21 @@ const erasedTables = Object.values(schema).filter(
 // - Pass the ids a page names as left out (`kept`): the index keeps each
 //   it has as seen and unchanged, so a listing's end never deletes a
 //   record the connector couldn't pass on.
-// - Tell the index of a `restart` (`restart()`): it gives up the listing
-//   under way and answers where the sync stands since it last committed a
-//   page of changes: restarted for the first time, again (the source
-//   then fails, once), or again after that (`stillFailed`), which the
-//   caller bounds. The caller moves the mark (`markRestart`) only once
-//   it has counted the failure, so a failure never counted leaves the
-//   mark as it was. A listing that ends doesn't count: its checkpoint, from when it
-//   began, may have expired by then, and a restart on it would list again
-//   for ever.
+// - Tell the index of a `restart` (`restart(at)`), with where the read
+//   began: it gives up the listing under way and answers where the sync
+//   stands since it last committed a page of changes: restarted for the
+//   first time, again (the source then fails, once), or again after that
+//   (`stillFailed`), which the caller bounds. The caller moves the mark
+//   (`markRestart`) only once it has counted the failure, so a failure
+//   never counted leaves the mark as it was. A listing that ends doesn't
+//   count: its checkpoint, from when it began, may have expired by then,
+//   and a restart on it would list again for ever.
 // - On `cycle`, a listing whose page leads back to a checkpoint it
-//   already reached, `abandonListing()` and alert: it would never end.
-// - Bound a listing's retries; past the bound, `abandonListing()` and
+//   already reached, `abandonListing(at)` and alert: it would never end.
+//   Both give up nothing and answer `stale` for a read the index moved
+//   on from since it began (`standsAt`), so a read that outlived its
+//   lease never undoes a newer one's listing.
+// - Bound a listing's retries; past the bound, `abandonListing(at)` and
 //   alert. On `empty`, decide at once: commit it as real once the source
 //   is known to be reachable, otherwise abandon the listing and list again
 //   later. A listing of one page, read from none, that answered `empty`
@@ -330,6 +333,25 @@ const refusalOf = (
     ? "listing"
     : null;
 };
+
+/**
+ * Where a read stood when it began: its stream, the checkpoint it read
+ * from, and the page committed last (`StreamPosition.after`).
+ */
+export interface ReadPosition {
+  stream: IndexStream;
+  from: string | null;
+  after: string | null;
+}
+
+/**
+ * Whether the index still stands where `at` says a read began: its
+ * stream's checkpoint is the one it read from, and the page committed
+ * last is the one it read after. Every commit, give-up and erase moves
+ * the page committed last, so any progress since makes the read stale.
+ */
+const standsAt = (tx: Tx, at: ReadPosition): boolean =>
+  stateOf(tx).committed === at.after && checkpointOf(tx, at.stream) === at.from;
 
 /** Has `stream` read on from `checkpoint`. */
 const setCheckpoint = (tx: Tx, stream: IndexStream, checkpoint: string) => {
@@ -679,15 +701,24 @@ export class SyncIndex extends DurableObject<Env> {
   }
 
   /**
-   * Gives up the listing under way: drops its checkpoint and moves the
-   * page committed last on, so none of its pages is taken any more, and
-   * the changes read on. What it saw stays, at its generation; the next
-   * listing tombstones what it doesn't see (see the threat model).
-   * `none` when no listing is under way, and nothing changes.
+   * Gives up the listing under way, for a read that began `at`: drops its
+   * checkpoint and moves the page committed last on, so none of its pages
+   * is taken any more, and the changes read on. What it saw stays, at its
+   * generation; the next listing tombstones what it doesn't see (see the
+   * threat model). `none` when no listing is under way, and `stale` when
+   * the index no longer stands where the read began (`standsAt`): a
+   * newer read's progress is never given up. Neither changes anything.
    */
-  async abandonListing(): Promise<"abandoned" | "none"> {
+  async abandonListing(
+    at: ReadPosition
+  ): Promise<"abandoned" | "none" | "stale"> {
     const db = await this.#open();
-    return db.transaction((tx) => (giveUpListing(tx) ? "abandoned" : "none"));
+    return db.transaction((tx) => {
+      if (!standsAt(tx, at)) {
+        return "stale";
+      }
+      return giveUpListing(tx) ? "abandoned" : "none";
+    });
   }
 
   /**
@@ -698,11 +729,17 @@ export class SyncIndex extends DurableObject<Env> {
    * read on from the restart's listing, and the caller fails the source;
    * `stillFailed` on every restart after that, until a page of changes
    * commits, which clears the mark. It moves no mark: the caller does,
-   * once it counted the failure (`markRestart`).
+   * once it counted the failure (`markRestart`). Only for a read that is
+   * current, the index still standing where it began (`at`, `standsAt`):
+   * for one that isn't, `stale`, and nothing changes, so a read that
+   * outlived its lease never gives up a newer read's listing.
    */
-  async restart(): Promise<RestartAnswer> {
+  async restart(at: ReadPosition): Promise<RestartAnswer | "stale"> {
     const db = await this.#open();
     return db.transaction((tx) => {
+      if (!standsAt(tx, at)) {
+        return "stale";
+      }
       const { restart } = stateOf(tx);
       giveUpListing(tx);
       return restartAnswers[restart];
