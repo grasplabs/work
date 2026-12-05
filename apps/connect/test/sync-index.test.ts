@@ -100,13 +100,18 @@ const stage = async (index: Index, page: IndexPage): Promise<Staged> => {
   return result;
 };
 
-/** Stages `page` and commits it, as the caller does once core took it. */
+/**
+ * Stages `page` and commits it, as the caller does once core took it: a
+ * listing's last page finishes the listing.
+ */
 const apply = async (
   index: Index,
   page: IndexPage
 ): Promise<{ changed: string[]; deleted: string[] }> => {
   const { pageId, changed, deleted } = await stage(index, page);
-  await expect(index().commit(pageId)).resolves.toBe("committed");
+  await expect(index().commit(pageId)).resolves.toBe(
+    page.stream === "listing" && !page.hasMore ? "finished" : "committed"
+  );
   return { changed, deleted };
 };
 
@@ -809,7 +814,7 @@ describe("a sync source's index", () => {
     // Still staged: told it is real, it finishes.
     await expect(
       index().commit(empty.pageId, { emptyListing: "real" })
-    ).resolves.toBe("committed");
+    ).resolves.toBe("finished");
     await expect(drainDeletions(index)).resolves.toStrictEqual(["a", "b"]);
   });
 
@@ -896,7 +901,7 @@ describe("a sync source's index", () => {
       await listing(index, await records(["a"]))
     );
     await expect(commitEach(index, [pageId, pageId])).resolves.toStrictEqual([
-      "committed",
+      "finished",
       "replayed",
     ]);
     // Still so with another page staged since, which it leaves staged.
@@ -926,7 +931,7 @@ describe("a sync source's index", () => {
         newer.pageId,
         older.pageId,
       ])
-    ).resolves.toStrictEqual(["stale", "stale", "committed", "stale"]);
+    ).resolves.toStrictEqual(["stale", "stale", "finished", "stale"]);
     await expect(
       index().stage(
         await changes(index, await records(["a", "b"]), { checkpoint: "d1" })
@@ -1090,7 +1095,7 @@ describe("a sync source's index", () => {
     const reference = await undisturbed(
       finishingSource,
       async ({ index, pageId }) => {
-        await expect(index().commit(pageId)).resolves.toBe("committed");
+        await expect(index().commit(pageId)).resolves.toBe("finished");
       }
     );
 
@@ -1123,7 +1128,7 @@ describe("a sync source's index", () => {
     });
     const answered = await finishingSource();
     await expect(answered.index().commit(answered.pageId)).resolves.toBe(
-      "committed"
+      "finished"
     );
     await restart(answered.index());
     await expect(
@@ -1131,7 +1136,7 @@ describe("a sync source's index", () => {
         dying.index().commit(dying.pageId),
         answered.index().commit(answered.pageId),
       ])
-    ).resolves.toStrictEqual(["committed", "replayed"]);
+    ).resolves.toStrictEqual(["finished", "replayed"]);
   });
 
   it("finishes a listing of 20,000 ids that drops half of them", async () => {

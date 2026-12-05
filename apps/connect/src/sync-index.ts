@@ -258,12 +258,19 @@ export interface DeletionPage {
 }
 
 /**
- * What a commit did: committed the staged page, found it committed
- * already (the same commit again), refused a page that isn't staged or
- * no longer fits where the index is (`Refusal`), or left an empty listing
- * unfinished, the page still staged (`emptyListing`).
+ * What a commit did: committed the staged page, or committed a listing's
+ * last page and so finished the listing (`finished`), found it committed
+ * already (the same commit again, which says no more), refused a page
+ * that isn't staged or no longer fits where the index is (`Refusal`), or
+ * left an empty listing unfinished, the page still staged
+ * (`emptyListing`).
  */
-export type CommitOutcome = "committed" | "replayed" | "empty" | Refusal;
+export type CommitOutcome =
+  | "committed"
+  | "finished"
+  | "replayed"
+  | "empty"
+  | Refusal;
 
 /**
  * How to commit: `emptyListing: "real"` finishes a listing that saw no
@@ -460,12 +467,15 @@ const holdsOlder = (tx: Tx, generation: number): boolean =>
 const holdsTombstones = (tx: Tx): boolean =>
   tx.get(sql`SELECT 1 FROM ${tombstones} LIMIT 1`) !== undefined;
 
-/** Commits a staged records page; `empty` when it would finish an empty listing unasked. */
+/**
+ * Commits a staged records page; `finished` when it finished a listing,
+ * `empty` when it would finish an empty listing unasked.
+ */
 const commitRecords = (
   tx: Tx,
   page: typeof staged.$inferSelect & { stream: IndexStream },
   options: CommitOptions
-): "committed" | "empty" => {
+): "committed" | "finished" | "empty" => {
   const current = stateOf(tx);
   let { generation, seen } = current;
   if (page.stream === "listing" && page.from === null) {
@@ -514,7 +524,7 @@ const commitRecords = (
     })
     .where(eq(state.id, 1))
     .run();
-  return "committed";
+  return finishes ? "finished" : "committed";
 };
 
 /** One sync source's index of what core has of it. */
@@ -678,11 +688,11 @@ export class SyncIndex extends DurableObject<Env> {
   /**
    * Commits the staged page `pageId`: moves the index and the stream's
    * checkpoint, and, for a listing's last page, tombstones what the
-   * listing didn't see and moves the changes on to its checkpoint. The
-   * same page again changes nothing; a page that isn't staged, or no
-   * longer fits where the index is, is refused; a listing that saw
-   * nothing is left unfinished (`empty`) unless `options.emptyListing`
-   * says it is real.
+   * listing didn't see and moves the changes on to its checkpoint
+   * (`finished`). The same page again changes nothing; a page that isn't
+   * staged, or no longer fits where the index is, is refused; a listing
+   * that saw nothing is left unfinished (`empty`) unless
+   * `options.emptyListing` says it is real.
    */
   async commit(
     pageId: string,
@@ -698,6 +708,7 @@ export class SyncIndex extends DurableObject<Env> {
       if (page === undefined) {
         return stateOf(tx).committed === pageId ? "replayed" : "stale";
       }
+      let outcome: "committed" | "finished" = "committed";
       if (page.stream === "deletions") {
         tx.run(
           sql`DELETE FROM ${tombstones} WHERE id IN (SELECT id FROM ${stagedRecords})`
@@ -713,14 +724,16 @@ export class SyncIndex extends DurableObject<Env> {
         if (refusal !== null) {
           return refusal;
         }
-        if (commitRecords(tx, { ...page, stream }, options) === "empty") {
+        const applied = commitRecords(tx, { ...page, stream }, options);
+        if (applied === "empty") {
           return "empty";
         }
+        outcome = applied;
       }
       tx.delete(staged).run();
       tx.delete(stagedRecords).run();
       tx.update(state).set({ committed: pageId }).where(eq(state.id, 1)).run();
-      return "committed";
+      return outcome;
     });
   }
 
