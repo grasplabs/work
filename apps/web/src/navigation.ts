@@ -1,3 +1,7 @@
+import type { AnyRouter } from "@tanstack/react-router";
+
+import type { CoreConnection } from "./core-connection.ts";
+
 // How the app's router goes from page to page (app-routes.tsx), with
 // TanStack Router's own options.
 //
@@ -8,16 +12,38 @@
 //   within them shows it without reading again. A loader therefore only
 //   reads: a route whose loader does more (marks something read, records
 //   an audited read, starts a sign-in) says `preload: false`, and reads
-//   only when it is opened.
+//   only when it is opened. A read that didn't load is never kept for the
+//   click: it throws while preloading (`loadFromCore`), and the router
+//   keeps nothing of a preload that threw.
 // - A page opened again shows what was read last at once and reads again
 //   behind it, as the router does by default (`staleTime` 0): pages count
 //   on that to show what changed meanwhile (the Brain, Connectors).
-// - A page whose reads aren't in by 100 ms shows its skeleton, so a click
-//   always answers; once shown, the skeleton stays at least 200 ms, so it
-//   never flashes. The router's own 1 s and 500 ms held the last page for
-//   up to a second with no sign the click was seen.
+// - A page whose reads aren't in by 250 ms shows its skeleton. A warm read
+//   is one round trip and core's check of the session: under that on
+//   staging (where a warm save, which does more, answers in 165 to 206 ms),
+//   so a usual page swaps straight in, with no skeleton between. A slower
+//   one still answers the click within a quarter second, where the
+//   router's own 1 s held the last page with no sign the click was seen.
+//   Once shown, the skeleton stays at least 150 ms, so it never flashes,
+//   and holds a page that came just after it no longer than that.
 export const navigation = {
   defaultPreload: "intent",
-  defaultPendingMs: 100,
-  defaultPendingMinMs: 200,
+  defaultPendingMs: 250,
+  defaultPendingMinMs: 150,
 } as const;
+
+/**
+ * Turns reading ahead off for Grasp's staff, once core says who is signed
+ * in: core writes every call of theirs to the client's audit log as a view
+ * (core's staff-audit.ts), and a link only pointed at is no page they
+ * viewed.
+ */
+export const readAheadFor = async (
+  router: Pick<AnyRouter, "update">,
+  core: Pick<CoreConnection, "person">
+): Promise<void> => {
+  const { staff } = await core.person();
+  if (staff) {
+    router.update({ defaultPreload: false });
+  }
+};

@@ -50,7 +50,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import type { Session } from "../core.ts";
@@ -80,6 +80,7 @@ import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { SettingRow } from "./setting-row.tsx";
 import type { AgentTab } from "./tabs.tsx";
+import { forgetUnsaved } from "./unsaved-instructions.ts";
 import type { UnsavedInstructions } from "./unsaved-instructions.ts";
 
 // One agent's page, for the company's admins, or a person's own agent's,
@@ -270,6 +271,12 @@ const AgentInstructions = ({
   unsaved: UnsavedInstructions | undefined;
 }) => {
   const { t } = useLingui();
+  // Shown, what was typed is the editor's own draft from here on.
+  useEffect(() => {
+    if (unsaved !== undefined) {
+      forgetUnsaved(agentId);
+    }
+  }, [agentId, unsaved]);
   if (saved === undefined) {
     return (
       <Empty size="sm">

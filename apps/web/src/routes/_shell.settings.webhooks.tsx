@@ -41,15 +41,17 @@ export const Route = createFileRoute("/_shell/settings/webhooks")({
   pendingComponent: IncomingEventsPending,
   errorComponent: SettingsError,
   component: IncomingEventsPage,
-  loader: async ({ context: { core } }) => {
+  loader: async ({ context: { core }, preload }) => {
     const sources = await loadFromCore(
       core,
-      async (session) => await session.workflowResources.sources.list()
+      async (session) => await session.workflowResources.sources.list(),
+      undefined,
+      preload
     );
     // The workflows each listed source starts: read once for the page.
     const starts =
       sources.state === "ready"
-        ? await sourceStartsOf(core, sources.data)
+        ? await sourceStartsOf(core, sources.data, preload)
         : sources;
     return { sources, starts };
   },

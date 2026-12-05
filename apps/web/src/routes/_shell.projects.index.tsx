@@ -148,6 +148,11 @@ const ProjectsPending = () => {
 export const Route = createFileRoute("/_shell/projects/")({
   pendingComponent: ProjectsPending,
   component: Projects,
-  loader: async ({ context: { core } }) =>
-    await loadFromCore(core, async (session) => await session.projects.list()),
+  loader: async ({ context: { core }, preload }) =>
+    await loadFromCore(
+      core,
+      async (session) => await session.projects.list(),
+      undefined,
+      preload
+    ),
 });

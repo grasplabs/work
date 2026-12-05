@@ -97,10 +97,12 @@ export const Route = createFileRoute("/guest")({
       throw redirect({ to: "/", replace: true });
     }
   },
-  loader: async ({ context: { core } }) =>
+  loader: async ({ context: { core }, preload }) =>
     await loadFromCore(
       core,
-      async (session) => await session.pages.opensApps()
+      async (session) => await session.pages.opensApps(),
+      undefined,
+      preload
     ),
   component: GuestHome,
 });

@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { CoreConnection } from "./core-connection.ts";
 import { NotFound } from "./frame/page-states.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
-import { navigation } from "./navigation.ts";
+import { navigation, readAheadFor } from "./navigation.ts";
 import { RouteError } from "./route-error.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
@@ -68,11 +68,12 @@ const fetchPagesCode = (): void => {
 
 // As soon as this module runs, while main.tsx still waits for the
 // language: the pages' code, and the tab's connection to core, which the
-// router would first ask for once both are in.
+// router would first ask for once both are in; with it, who is signed in,
+// for whether links read ahead (navigation.ts).
 fetchPagesCode();
 void (async () => {
   try {
-    await core.api();
+    await readAheadFor(router, core);
   } catch {
     // Whoever asks for core next waits for it, or is told why not.
   }

@@ -759,7 +759,7 @@ export const Route = createFileRoute("/_shell/connectors/")({
   // when another admin may have connected, and not when only the search
   // changes (a kind, the open app), which narrows what was read. A change
   // reads it again (use-change.ts invalidates it).
-  loader: async ({ context: { core, identity } }) => {
+  loader: async ({ context: { core, identity }, preload }) => {
     const requests = loadFromCore(
       core,
       async (session) => await session.connections.appRequests()
@@ -768,8 +768,8 @@ export const Route = createFileRoute("/_shell/connectors/")({
     // the kinds never lose an app under the reader's eyes; each read has
     // core's deadline, and one that fails only leaves its reasons out.
     const [integrations, known] = await Promise.all([
-      loadIntegrations(core, identity, { held: false }),
-      knownOf(core, identity, requests),
+      loadIntegrations(core, identity, { held: false, preload }),
+      knownOf(core, identity, requests, preload),
     ]);
     return {
       ...integrations,

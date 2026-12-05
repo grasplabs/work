@@ -35,18 +35,25 @@ const AppsPage = () => {
 export const Route = createFileRoute("/_shell/apps/")({
   pendingComponent: PageLoading,
   component: AppsPage,
-  loader: async ({ context: { core, identity } }) =>
-    await loadFromCore(core, async (session) => {
-      const listed = await noneIfRefused(session.apps.overview());
-      const others = listed.filter(({ app }) => !isMine(app, identity.userId));
-      const reached = await Promise.all(
-        others.map(async ({ app }) => {
-          const members = await noneIfRefused(
-            session.apps.members.list(app.id)
-          );
-          return sharedWith(members, identity.userId) ? [app.id] : [];
-        })
-      );
-      return { listed, shared: reached.flat() };
-    }),
+  loader: async ({ context: { core, identity }, preload }) =>
+    await loadFromCore(
+      core,
+      async (session) => {
+        const listed = await noneIfRefused(session.apps.overview());
+        const others = listed.filter(
+          ({ app }) => !isMine(app, identity.userId)
+        );
+        const reached = await Promise.all(
+          others.map(async ({ app }) => {
+            const members = await noneIfRefused(
+              session.apps.members.list(app.id)
+            );
+            return sharedWith(members, identity.userId) ? [app.id] : [];
+          })
+        );
+        return { listed, shared: reached.flat() };
+      },
+      undefined,
+      preload
+    ),
 });

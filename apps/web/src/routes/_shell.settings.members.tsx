@@ -912,14 +912,19 @@ export const Route = createFileRoute("/_shell/settings/members")({
   pendingComponent: MembersPending,
   errorComponent: SettingsError,
   component: MembersPage,
-  loader: async ({ context: { core } }) =>
-    await loadFromCore(core, async (session) => {
-      const [members, invitations, guests, removed] = await Promise.all([
-        session.members.list(),
-        session.members.invitations(),
-        session.members.guests(),
-        session.members.removed(),
-      ]);
-      return { members, invitations, guests, removed };
-    }),
+  loader: async ({ context: { core }, preload }) =>
+    await loadFromCore(
+      core,
+      async (session) => {
+        const [members, invitations, guests, removed] = await Promise.all([
+          session.members.list(),
+          session.members.invitations(),
+          session.members.guests(),
+          session.members.removed(),
+        ]);
+        return { members, invitations, guests, removed };
+      },
+      undefined,
+      preload
+    ),
 });

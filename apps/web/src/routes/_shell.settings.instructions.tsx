@@ -77,7 +77,7 @@ export const Route = createFileRoute("/_shell/settings/instructions")({
   pendingComponent: InstructionsPending,
   errorComponent: SettingsError,
   component: Instructions,
-  loader: async ({ context: { core, identity } }) => {
+  loader: async ({ context: { core, identity }, preload }) => {
     // The company's are for admins only: nobody else is asked.
     const [own, company] = await Promise.all([
       loadFromCore(
@@ -86,16 +86,23 @@ export const Route = createFileRoute("/_shell/settings/instructions")({
           await session.instructions.read({
             scope: "person",
             personId: identity.userId,
-          })
+          }),
+        undefined,
+        preload
       ),
       isAdmin(identity.role)
-        ? loadFromCore(core, async (session) => {
-            const [instructions, facts] = await Promise.all([
-              session.instructions.read(companyInstructions),
-              session.instructions.read(companyFacts),
-            ]);
-            return { instructions, facts };
-          })
+        ? loadFromCore(
+            core,
+            async (session) => {
+              const [instructions, facts] = await Promise.all([
+                session.instructions.read(companyInstructions),
+                session.instructions.read(companyFacts),
+              ]);
+              return { instructions, facts };
+            },
+            undefined,
+            preload
+          )
         : undefined,
     ]);
     return { own, company };

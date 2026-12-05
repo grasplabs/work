@@ -113,8 +113,13 @@ export const Route = createFileRoute("/_shell/settings/billing")({
   pendingComponent: BillingPending,
   errorComponent: SettingsError,
   component: BillingPage,
-  loader: async ({ context: { core } }) =>
-    await loadFromCore(core, async (session) => ({
-      billing: await session.orgSettings.billing(),
-    })),
+  loader: async ({ context: { core }, preload }) =>
+    await loadFromCore(
+      core,
+      async (session) => ({
+        billing: await session.orgSettings.billing(),
+      }),
+      undefined,
+      preload
+    ),
 });

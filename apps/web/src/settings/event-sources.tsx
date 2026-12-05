@@ -178,26 +178,32 @@ export type SourceStarts = Readonly<
  */
 export const sourceStartsOf = async (
   core: Pick<CoreConnection, "withSession">,
-  sources: readonly EventSource[]
+  sources: readonly EventSource[],
+  preload = false
 ): Promise<Loaded<SourceStarts>> =>
-  await loadFromCore(core, async (session) => {
-    const triggered = await Promise.all(
-      sources.map(async ({ id }) => ({
-        id,
-        triggers: await session.workflowResources.sources.triggers(id),
-      }))
-    );
-    return Object.fromEntries(
-      triggered.map(({ id, triggers }) => [
-        id,
-        [
-          ...new Map(
-            triggers.map(({ workflow }) => [workflow.id, workflow])
-          ).values(),
-        ].map(({ id: workflowId, name }) => ({ id: workflowId, name })),
-      ])
-    );
-  });
+  await loadFromCore(
+    core,
+    async (session) => {
+      const triggered = await Promise.all(
+        sources.map(async ({ id }) => ({
+          id,
+          triggers: await session.workflowResources.sources.triggers(id),
+        }))
+      );
+      return Object.fromEntries(
+        triggered.map(({ id, triggers }) => [
+          id,
+          [
+            ...new Map(
+              triggers.map(({ workflow }) => [workflow.id, workflow])
+            ).values(),
+          ].map(({ id: workflowId, name }) => ({ id: workflowId, name })),
+        ])
+      );
+    },
+    undefined,
+    preload
+  );
 
 /**
  * How a sender signs and sends one event, in the shell: the three headers

@@ -51,11 +51,26 @@ export const Route = createFileRoute("/_shell/settings/ai-providers")({
   pendingComponent: AiProvidersPending,
   errorComponent: SettingsError,
   component: AiProvidersPage,
-  loader: async ({ context: { core } }) => {
+  loader: async ({ context: { core }, preload }) => {
     const [page, spend, settings] = await Promise.all([
-      loadFromCore(core, async (session) => await session.aiProviders.list()),
-      loadFromCore(core, async (session) => await session.models.spend()),
-      loadFromCore(core, async (session) => await session.models.settings()),
+      loadFromCore(
+        core,
+        async (session) => await session.aiProviders.list(),
+        undefined,
+        preload
+      ),
+      loadFromCore(
+        core,
+        async (session) => await session.models.spend(),
+        undefined,
+        preload
+      ),
+      loadFromCore(
+        core,
+        async (session) => await session.models.settings(),
+        undefined,
+        preload
+      ),
     ]);
     return { page, spend, settings };
   },

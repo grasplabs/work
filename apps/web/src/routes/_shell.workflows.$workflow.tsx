@@ -821,6 +821,7 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     context: { core, identity },
     params: { workflow },
     deps: { project },
+    preload,
   }) => {
     // Names only, and not waited for: "Someone else" stands in until they come.
     const people = loadFromCore(
@@ -829,7 +830,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     );
     const resourceRead = loadFromCore(
       core,
-      async (session) => await session.workflowResources.get(workflow)
+      async (session) => await session.workflowResources.get(workflow),
+      undefined,
+      preload
     );
     // Only its builders read its draft, as soon as core says who reads:
     // beside the page's other reads, not after them.
@@ -838,7 +841,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       return read.state === "ready" && read.data.role === "builder"
         ? await loadFromCore(
             core,
-            async (session) => await session.workflowResources.draft(workflow)
+            async (session) => await session.workflowResources.draft(workflow),
+            undefined,
+            preload
           )
         : undefined;
     };
@@ -850,7 +855,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         (read.data.role === "builder" || isAdmin(identity.role))
         ? await loadFromCore(
             core,
-            async (session) => await session.workflowResources.state(workflow)
+            async (session) => await session.workflowResources.state(workflow),
+            undefined,
+            preload
           )
         : undefined;
     };
@@ -866,7 +873,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         ? await loadFromCore(
             core,
             async (session) =>
-              await session.workflowResources.triggers.list(workflow)
+              await session.workflowResources.triggers.list(workflow),
+            undefined,
+            preload
           )
         : undefined;
     };
@@ -887,33 +896,50 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       draftRead(),
       loadFromCore(
         core,
-        async (session) => await workflowVersions(session, workflow)
+        async (session) => await workflowVersions(session, workflow),
+        undefined,
+        preload
       ),
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.params(workflow)
+        async (session) => await session.workflowResources.params(workflow),
+        undefined,
+        preload
       ),
       stateRead(),
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.runs(workflow)
+        async (session) => await session.workflowResources.runs(workflow),
+        undefined,
+        preload
       ),
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.askable(workflow)
+        async (session) => await session.workflowResources.askable(workflow),
+        undefined,
+        preload
       ),
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.activity(workflow)
+        async (session) => await session.workflowResources.activity(workflow),
+        undefined,
+        preload
       ),
       // The project it was started or opened from, for the way back.
       loadFromCore(
         core,
-        async (session) => await readItemProject(session, project)
+        async (session) => await readItemProject(session, project),
+        undefined,
+        preload
       ),
       triggersRead(),
       // The answers its runs wait for that the reader may give.
-      loadFromCore(core, async (session) => await session.decisions.waiting()),
+      loadFromCore(
+        core,
+        async (session) => await session.decisions.waiting(),
+        undefined,
+        preload
+      ),
     ]);
     return {
       resource,

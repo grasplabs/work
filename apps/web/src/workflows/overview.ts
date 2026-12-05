@@ -184,15 +184,21 @@ const overviewRows = ({
  * is paused, left out if they can't be read.
  */
 export const readOverview = async (
-  core: Pick<CoreConnection, "withSession">
+  core: Pick<CoreConnection, "withSession">,
+  preload = false
 ): Promise<Loaded<OverviewRow[]>> =>
-  await loadFromCore(core, async (session) => {
-    const [listed, resources] = await Promise.all([
-      listWorkflows(session),
-      orNull(async () => await session.workflowResources.list()),
-    ]);
-    return overviewRows({ listed, resources: resources ?? [] });
-  });
+  await loadFromCore(
+    core,
+    async (session) => {
+      const [listed, resources] = await Promise.all([
+        listWorkflows(session),
+        orNull(async () => await session.workflowResources.list()),
+      ]);
+      return overviewRows({ listed, resources: resources ?? [] });
+    },
+    undefined,
+    preload
+  );
 
 /** What starts a workflow's runs, as its row's route begins. */
 export interface RowTrigger {
@@ -302,7 +308,8 @@ export const withTriggers = (
  */
 export const readTriggers = async (
   core: Pick<CoreConnection, "withSession">,
-  workflows: readonly string[]
+  workflows: readonly string[],
+  preload = false
 ): Promise<TriggersByWorkflow> => {
   const read = await loadFromCore(
     core,
@@ -323,7 +330,9 @@ export const readTriggers = async (
               ),
             ] as const
         )
-      )
+      ),
+    undefined,
+    preload
   );
   if (read.state !== "ready") {
     return new Map();

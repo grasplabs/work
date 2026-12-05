@@ -11,14 +11,16 @@ import { loadFromCore } from "../load-from-core.tsx";
 export const Route = createFileRoute("/_shell/$")({
   pendingComponent: PageLoading,
   component: () => <NotFound />,
-  loader: async ({ context: { core }, params }) => {
+  loader: async ({ context: { core }, params, preload }) => {
     const link = appLinkSchema.safeParse(params._splat);
     if (!link.success) {
       return;
     }
     const opened = await loadFromCore(
       core,
-      async (session) => await session.apps.openLink(link.data)
+      async (session) => await session.apps.openLink(link.data),
+      undefined,
+      preload
     );
     if (opened.state === "ready") {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect

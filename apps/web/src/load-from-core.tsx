@@ -83,11 +83,18 @@ export const notLoaded = (
  * page's signal that it was left, a read still waiting for a connection
  * then is never sent. `read` gets the read's signal too, which ends with
  * its deadline or `left`, to end a request of its own (a `fetch`).
+ *
+ * A route's loader passes its `preload` for each read it waits for: a
+ * preload's read that didn't load throws instead, so the router keeps
+ * nothing of that preload and the click reads again (navigation.ts). Never
+ * for a read the loader hands on unawaited, which the page shows as it
+ * comes.
  */
 export const loadFromCore = async <T,>(
   core: Pick<CoreConnection, "withSession">,
   read: (session: Session, signal: AbortSignal) => Promise<T>,
-  left?: AbortSignal
+  left?: AbortSignal,
+  preload = false
 ): Promise<Loaded<T>> => {
   const signal =
     left === undefined ? deadline() : AbortSignal.any([deadline(), left]);
@@ -99,6 +106,9 @@ export const loadFromCore = async <T,>(
     );
     return { state: "ready", data };
   } catch (error) {
+    if (preload) {
+      throw error;
+    }
     return notLoaded(error);
   }
 };

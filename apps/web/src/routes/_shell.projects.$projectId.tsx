@@ -123,29 +123,34 @@ export const Route = createFileRoute("/_shell/projects/$projectId")({
     const tab = projectTabOf(search.tab);
     return tab === undefined ? {} : { tab };
   },
-  loader: async ({ context: { core }, params: { projectId } }) => {
+  loader: async ({ context: { core }, params: { projectId }, preload }) => {
     // How its workflows stand comes from the Workflows page's own read; a
     // project shows its workflows without it when that read fails.
     const [loaded, workflows] = await Promise.all([
-      loadFromCore(core, async (session) => {
-        // The person's own chats in it come from their own Workspace; the
-        // connections from what its items use.
-        const [project, chats, connections, apps] = await Promise.all([
-          session.projects
-            .get(projectId)
-            .then(async (read) => await withOverviewItems(session, read)),
-          session.chats.list({ project: projectId }),
-          // Read from Connect: where it can't be reached, the project
-          // still opens, with no connections to show.
-          session.projects
-            .connections(projectId)
-            .catch(() => ({ connections: [], unseen: 0 })),
-          // Its Apps stand as the Apps page shows them, on that page's read.
-          noneIfRefused(session.apps.overview()),
-        ]);
-        return { project, chats, connections, apps };
-      }),
-      readOverview(core),
+      loadFromCore(
+        core,
+        async (session) => {
+          // The person's own chats in it come from their own Workspace; the
+          // connections from what its items use.
+          const [project, chats, connections, apps] = await Promise.all([
+            session.projects
+              .get(projectId)
+              .then(async (read) => await withOverviewItems(session, read)),
+            session.chats.list({ project: projectId }),
+            // Read from Connect: where it can't be reached, the project
+            // still opens, with no connections to show.
+            session.projects
+              .connections(projectId)
+              .catch(() => ({ connections: [], unseen: 0 })),
+            // Its Apps stand as the Apps page shows them, on that page's read.
+            noneIfRefused(session.apps.overview()),
+          ]);
+          return { project, chats, connections, apps };
+        },
+        undefined,
+        preload
+      ),
+      readOverview(core, preload),
     ]);
     if (loaded.state !== "ready") {
       return loaded;
