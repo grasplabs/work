@@ -413,6 +413,7 @@ describe("a data table", () => {
       calls: [...calls],
       alert: find('[role="alert"]').textContent,
       cell: named("Edit Name for Ada").tagName,
+      shown: named("Edit Name for Ada").textContent,
     };
     // Opened again: with what was typed, to save again.
     await click(named("Edit Name for Ada"));
@@ -430,6 +431,7 @@ describe("a data table", () => {
         ],
         alert: "Ada's record is locked.",
         cell: "BUTTON",
+        shown: "Ada",
       },
       kept: "Ada Lovelace",
     });
@@ -442,7 +444,7 @@ describe("a data table", () => {
     ).toBeNull();
   });
 
-  it("marks a cell busy while its edit saves, its value as the query shows it, and leaves every other cell editable", async () => {
+  it("shows a cell's new value muted while it saves, changing nothing else until it answers, and leaves every other cell editable", async () => {
     const { client, calls, release } = heldSaves();
     await rendered(client, peopleTable);
     await click(named("Edit Name for Ada"));
@@ -452,8 +454,10 @@ describe("a data table", () => {
     const saving = {
       tag: cell.tagName,
       shown: cell.textContent,
+      muted: cell.classList.contains("text-muted-foreground"),
       busy: cell.getAttribute("aria-busy"),
-      spinners: cell.querySelectorAll('[data-slot="spinner"]').length,
+      // The row as the query shows it: still Ada's, by her old name.
+      row: named("Select Ada").getAttribute("aria-label"),
       focused: document.activeElement === cell,
     };
     // The cell opens no second edit while its first saves.
@@ -470,22 +474,26 @@ describe("a data table", () => {
       saving,
       reopened,
       other,
+      // Answered: the cell shows the query's value, which here, as the
+      // test's list is never read again, is still the old one.
       saved: {
+        shown: saved.textContent,
+        muted: saved.classList.contains("text-muted-foreground"),
         busy: saved.getAttribute("aria-busy"),
-        spinners: document.querySelectorAll('[data-slot="spinner"]').length,
       },
       sent: calls.map(({ input }) => input.name),
     }).toStrictEqual({
       saving: {
         tag: "BUTTON",
-        shown: "Ada",
+        shown: "Ada Lovelace",
+        muted: true,
         busy: "true",
-        spinners: 1,
+        row: "Select Ada",
         focused: true,
       },
       reopened: "BUTTON",
       other: "INPUT",
-      saved: { busy: "false", spinners: 0 },
+      saved: { shown: "Ada", muted: false, busy: "false" },
       sent: ["Ada Lovelace"],
     });
   });
@@ -500,6 +508,7 @@ describe("a data table", () => {
     const renamed = named("Edit Name for Ada Lovelace");
     const saving = {
       shown: renamed.textContent,
+      muted: renamed.classList.contains("text-muted-foreground"),
       busy: renamed.getAttribute("aria-busy"),
     };
     // The person moves on, to another cell, before the refusal comes.
@@ -525,7 +534,8 @@ describe("a data table", () => {
       sent,
       opened: valueOf(named("Edit Name for Ada")).value,
     }).toStrictEqual({
-      saving: { shown: "Ada Lovelace", busy: "true" },
+      // One value, the new one, muted until the save answers.
+      saving: { shown: "Ada Lovelace", muted: true, busy: "true" },
       refused: {
         focused: true,
         alert: "Ada's record is locked.",
