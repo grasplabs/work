@@ -35,6 +35,8 @@ export interface CodeRunDeps {
   runs: CodeRuns;
   /** The chat's APIs, whose capabilities a script calls. */
   apis: readonly AgentApi[];
+  /** How the script of a code tool call ended (`ChatSandbox.ended`). */
+  ended: (toolCallId: string) => CodeRunStatus | undefined;
 }
 
 /**
@@ -75,30 +77,20 @@ const textOf = (result: ToolExecutionResult): string =>
   (result.diagnostics ?? []).map(({ message }) => message).join("\n");
 
 /**
- * How pi ended a script that failed, by the lead of its own last item
- * (`formatError`), which follows whatever the script output: a script's
- * own error never leads with these (code-mode.ts `ChatSandbox`).
+ * How a script ended: as its sandbox said (`ChatSandbox.ended`), which
+ * nothing the script prints can change. A stopped turn's call pi ends as
+ * aborted. A call ended without its sandbox saying so was taken up again
+ * after a restart: pi couldn't resume its script, found its deadline
+ * passed, or answers with the result it kept before the restart.
  */
-const endings: readonly [RegExp, CodeRunStatus][] = [
-  [
-    /^Script error:\nScript sandbox failed: .*exceeded CPU time limit/u,
-    "cpu_exceeded",
-  ],
-  [/^Script error:\nScript timed out/u, "wall_expired"],
-  [/^Script error:\nScript sandbox failed/u, "crashed"],
-];
-
-/** How a script ended, by pi's result. */
-const statusOf = (result: ToolExecutionResult): CodeRunStatus => {
-  if (result.isError !== true) {
-    return "completed";
-  }
-  // Stopped with its turn: pi ends the call with its own words.
+const statusOf = (
+  result: ToolExecutionResult,
+  ended: CodeRunStatus | undefined
+): CodeRunStatus => {
   if ((result.diagnostics ?? []).some(({ code }) => code === "aborted")) {
     return "cancelled";
   }
-  const last = textsOf(result).at(-1) ?? "";
-  return endings.find(([lead]) => lead.test(last))?.[1] ?? "threw";
+  return ended ?? (result.isError === true ? "interrupted" : "completed");
 };
 
 /** Whether `diagnostics` say pi refused a call's arguments. */
@@ -147,6 +139,7 @@ export const codeRunHooks = ({
   scope,
   runs,
   apis,
+  ended,
 }: CodeRunDeps): HookRegistration =>
   hook(ToolTask, {
     beforeTool: async (call) => {
@@ -191,7 +184,7 @@ export const codeRunHooks = ({
       if (runId === undefined) {
         return result;
       }
-      const end = await runs.close(runId, statusOf(result));
+      const end = await runs.close(runId, statusOf(result, ended(call.id)));
       // A run a revocation closed waits on nothing: what it held is
       // declined in connect, where nothing would answer it any more.
       if (end.status === "revoked") {

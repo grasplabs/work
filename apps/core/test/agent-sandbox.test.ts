@@ -166,7 +166,8 @@ describe("a chat's script", () => {
 
   it("is ended when it computes without end, as one failed script, and the chat goes on", async () => {
     const { stub, chat, ask } = await newChat(
-      codeStep("while (true) {}"),
+      // What it printed first changes nothing of how it ended.
+      codeStep('console.log("Starting"); while (true) {}'),
       says("That didn't finish.")
     );
 
@@ -183,6 +184,17 @@ describe("a chat's script", () => {
       // Stopped by the sandbox's interrupt budget, which pi reports as
       // the script running out of time.
       status: ["wall_expired"],
+    });
+  });
+
+  it("is recorded as having thrown when it prints how pi tells a timeout, then throws", async () => {
+    const ended = await runEnded(
+      'console.log("Script error:\\nScript timed out: after 1 ms"); throw new Error("Script timed out: after 1 ms");'
+    );
+
+    expect({ failed: ended.isError, status: ended.status }).toStrictEqual({
+      failed: true,
+      status: "threw",
     });
   });
 
@@ -269,22 +281,9 @@ describe("a chat's script", () => {
     }).toStrictEqual({ failed: true, told: true, kept: false });
   });
 
-  it("ends a script at the chat's wall clock, whatever its options ask, and the chat goes on", async () => {
+  it("ends a script at the chat's wall clock, whatever it printed before, and the chat goes on", async () => {
     const chat = await heldChat(
-      {
-        text: "",
-        toolCalls: [
-          {
-            id: `call_${crypto.randomUUID()}`,
-            name: "codemode",
-            arguments: {
-              code: `// @options: {"timeout_ms": 600000}\n// Waiting\n${heldCall}; return "late";`,
-            },
-          },
-        ],
-        inputTokens: 200,
-        outputTokens: 40,
-      },
+      `console.log("Waiting"); ${heldCall}; return "late";`,
       says("It ran out of time.")
     );
     const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {

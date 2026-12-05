@@ -893,18 +893,17 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const plans = offersPlans(agent.context);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
-  const code = codeParts(
-    new ChatSandbox({
-      remote: () => {
-        // The script's run, by its call: its App calls nest under it on-prem.
-        const callId = scriptCall.getStore();
-        return codemodeRemote(env, scope.personId, async () =>
-          callId === undefined ? undefined : await runs.of(callId)
-        );
-      },
-      timeoutMs: agent.codeTimeoutMs,
-    })
-  );
+  const sandbox = new ChatSandbox({
+    remote: () => {
+      // The script's run, by its call: its App calls nest under it on-prem.
+      const callId = scriptCall.getStore();
+      return codemodeRemote(env, scope.personId, async () =>
+        callId === undefined ? undefined : await runs.of(callId)
+      );
+    },
+    timeoutMs: agent.codeTimeoutMs,
+  });
+  const code = codeParts(sandbox);
   const tools: ToolRegistration[] = [
     ...(code.tools ?? []),
     ...(agent.context.builds === true
@@ -936,7 +935,13 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
         ...(code.sections ?? []),
       ],
       hooks: [
-        codeRunHooks({ env, scope, runs, apis }),
+        codeRunHooks({
+          env,
+          scope,
+          runs,
+          apis,
+          ended: (callId) => sandbox.ended(callId),
+        }),
         hook(GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
             agent.asking();
