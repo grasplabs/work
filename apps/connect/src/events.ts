@@ -690,7 +690,8 @@ const eventIdMaxLength = 200;
  * The ID `event` is delivered under: the provider's ID of the item, or,
  * when that is longer than an event's ID may be, its hash. Either is the
  * same for the same item read again, which is all the ID is for (the
- * outbox's key, core's trigger key, the audit log's provenance). The
+ * outbox's key, but a sync page's part's, keyed by its page: `ReadEvent`;
+ * core's trigger key; the audit log's provenance). The
  * payload of connect's own types carries the provider's ID in full
  * whichever it is; a declared event's carries what its connector put in
  * it.
@@ -859,17 +860,21 @@ const keepRead = async (
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const events = await Promise.all(
-    found.events.map(async (event) => ({
-      id: await eventIdOf(event),
-      payload: event.payload,
-      stamp: event.stamp,
-    }))
+    found.events.map(async (event) => {
+      const id = await eventIdOf(event);
+      return {
+        id,
+        key: JSON.stringify([source.id, event.key ?? id]),
+        payload: event.payload,
+        stamp: event.stamp,
+      };
+    })
   );
   const done = new Date();
   const hold = holdOf(
     source,
     sync,
-    events.map((event) => JSON.stringify([source.id, event.id]))
+    events.map((event) => event.key)
   );
   const truncated = found.truncated === true;
   const { dropped = 0 } = found;
@@ -899,7 +904,7 @@ const keepRead = async (
     db
       .insert(connectorEvents)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${JSON.stringify([source.id, event.id])},
+        sql`SELECT ${crypto.randomUUID()}, ${event.key},
           ${connection.id},
           ${JSON.stringify({
             id: event.id,

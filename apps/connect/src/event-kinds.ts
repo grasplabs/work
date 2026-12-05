@@ -164,12 +164,15 @@ export interface PollContext {
 /**
  * One event a read found: the provider's ID of the item, and its payload;
  * for a message, the stamp it carries (`stampHeader`) if it carries one,
- * which core checks against its own record before it believes it.
+ * which core checks against its own record before it believes it. Its
+ * key in the outbox is its ID, but for a sync page's part, keyed by the
+ * page its index staged (`key`, declared-syncs.ts `pageDigest`).
  */
 export interface ReadEvent {
   id: string;
   payload: Json;
   stamp?: string;
+  key?: string;
 }
 
 /**
