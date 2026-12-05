@@ -20,8 +20,6 @@ import { origin } from "./stack.ts";
 // - What an App kept stays for the next person who opens it in the same
 //   browser, a frame closed while it forgot included.
 // - An App's short link (`/<link>`) no longer opens it.
-// - An install's admin can't tell from their browser whether its Apps'
-//   address is reached (on its own premises, there is no router of ours).
 
 /**
  * A page that says what this address kept (`kept`), keeps its own address
@@ -87,6 +85,38 @@ export const Route = createFileRoute("/")({ component: Keeper });
 `,
   }
 );
+
+/**
+ * A frame, beside the page's own, at App `app`'s published address, whose
+ * document `by` opens but never enters (the page's start never comes):
+ * one of the address's own origin, which keeps, forgets and runs nothing
+ * itself, for the test to read or write what the address keeps in this
+ * browser, under Grasp's page as the App's frames are.
+ */
+const readerAt = async (page: Page, by: Person, app: string) => {
+  const { core, api } = apiOf(by);
+  let frame: { address: string; code: string };
+  try {
+    ({ frame } = await api.pages.open(app));
+  } finally {
+    core[Symbol.dispose]();
+  }
+  const src = `${frame.address}/_grasp/open?code=${frame.code}&load=reader`;
+  await page.evaluate((address) => {
+    const reader = document.createElement("iframe");
+    reader.src = address;
+    document.body.append(reader);
+  }, src);
+  await expect
+    .poll(() => page.frames().some((each) => each.url() === src))
+    .toBeTruthy();
+  const reader = page.frames().find((each) => each.url() === src);
+  if (reader === undefined) {
+    throw new Error("The reader's frame never opened.");
+  }
+  await reader.waitForLoadState();
+  return reader;
+};
 
 /** A builder's new App, live with the keeper page. */
 const keeperOf = async (builder: Person): Promise<string> => {
@@ -243,13 +273,6 @@ test("a frame closed before it finished forgetting what the last person kept lea
   await expect(published.getByRole("status", { name: "Kept" })).not.toHaveText(
     "nothing"
   );
-  const address = new URL(
-    page
-      .frames()
-      .find((each) => each.url().includes("/_grasp/open"))
-      ?.url() ?? ""
-  ).origin;
-
   // Someone else in this browser. Their frame is closed after it began
   // entering, before it finished forgetting: it never says it is done.
   await signInTo(page.context(), user);
@@ -262,20 +285,10 @@ test("a frame closed before it finished forgetting what the last person kept lea
   ).toBeVisible({ timeout: 30_000 });
   await page.unroute("**/_grasp/entered");
   // What it hadn't got to yet is still at the address.
-  await page.evaluate((check) => {
-    const reader = document.createElement("iframe");
-    reader.src = check;
-    document.body.append(reader);
-  }, `${address}/_grasp/check`);
-  await expect
-    .poll(() => page.frames().some((each) => each.url().startsWith(address)))
-    .toBeTruthy();
-  await page
-    .frames()
-    .find((each) => each.url().startsWith(address))
-    ?.evaluate(() => {
-      localStorage.setItem("kept", "left over");
-    });
+  const reader = await readerAt(page, colleague, app);
+  await reader.evaluate(() => {
+    localStorage.setItem("kept", "left over");
+  });
 
   // Their next open isn't entered, so it forgets before the App runs.
   const theirs = await publishedOn(page, app);
@@ -309,31 +322,15 @@ test("signing out forgets what an App kept, its open database too, while its fra
   await expect(frame.getByRole("status", { name: "Database" })).toHaveText(
     "written"
   );
-  const address = new URL(
-    page
-      .frames()
-      .find((each) => each.url().includes("/_grasp/open"))
-      ?.url() ?? ""
-  ).origin;
-
   // Signed out with the App's frame, and its database, still open.
   const person = page.getByRole("button", { name: /^Person /u });
   await person.click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(person).toHaveCount(0);
 
-  // What the App's address holds now, read at its own origin, under
-  // Grasp's page as its frames are: its check page reads nothing itself.
-  await page.evaluate((check) => {
-    const reader = document.createElement("iframe");
-    reader.src = check;
-    document.body.append(reader);
-  }, `${address}/_grasp/check`);
-  await expect
-    .poll(() => page.frames().some((each) => each.url().startsWith(address)))
-    .toBeTruthy();
-  const reader = page.frames().find((each) => each.url().startsWith(address));
-  const left = await reader?.evaluate(async () => {
+  // What the App's address holds now, read at its own origin.
+  const reader = await readerAt(page, colleague, app);
+  const left = await reader.evaluate(async () => {
     const databases = await indexedDB.databases();
     return {
       databases: databases.map(({ name }) => name),
@@ -342,20 +339,4 @@ test("signing out forgets what an App kept, its open database too, while its fra
   });
 
   expect(left).toStrictEqual({ databases: [], storage: 0 });
-});
-
-test("an admin of an install on its own premises checks from their browser that Apps' addresses are reached", async ({
-  pageOf,
-}) => {
-  const { admin } = peopleIn("settings");
-  const page = await pageOf(admin);
-  await page.goto("/settings/workspace");
-
-  // Its check frames the address's own page, which runs in an origin of
-  // none and says it was reached.
-  await page.getByRole("button", { name: "Check from this browser" }).click();
-
-  await expect(
-    page.getByText("This browser reaches Apps at this address.")
-  ).toBeVisible();
 });
