@@ -1,5 +1,6 @@
 import { startSpecReader } from "@grasp-os/compiler";
 import { specPart } from "@grasp-os/compiler/connector-check";
+import { toolContractOf } from "@grasp-os/runtime/connector";
 import { isRecord } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -83,6 +84,14 @@ const answered = (
   const manifest = structuredClone(pipedrive.manifest);
   changeManifest?.(manifest);
   return { declared, manifest };
+};
+
+/** Gives `deals.get` one argument, its `id` as `deal`: a field the vendor's spec doesn't have. */
+const renameArgument = (tools: AnsweredTools): void => {
+  const get = tools["deals.get"];
+  if (get !== undefined) {
+    get.args = { deal: get.args.id };
+  }
 };
 
 /**
@@ -845,10 +854,21 @@ describe("a connector's spec, read in the sandbox", () => {
   });
 
   it("holds Pipedrive's tools to its spec: names a tool that breaks the rule or hides from the check, and the wrong spec or none", async () => {
-    const renamed = answered((tools) => {
-      const get = tools["deals.get"];
-      if (get !== undefined) {
-        get.args = { deal: get.args.id };
+    // Shapes that rename `deals.get`'s argument while its manifest's
+    // contract still takes `id`: the shapes aren't of what it serves.
+    const unlike = answered(renameArgument);
+    // The same shapes with a contract they make, as code that renamed the
+    // argument serves: the spec, which has no `deal`, refuses it.
+    const renamed = answered(renameArgument, (manifest) => {
+      const action = manifest.actions["deals.get"];
+      const get = pipedrive.declaration.tools?.["deals.get"];
+      const id = get?.args.id;
+      if (action !== undefined && get !== undefined && id !== undefined) {
+        action.contract = toolContractOf(
+          { deal: id },
+          get.returns,
+          action.takesFiles === true
+        );
       }
     });
     const hidden = answered((tools) => {
@@ -867,26 +887,37 @@ describe("a connector's spec, read in the sandbox", () => {
       );
       return diagnostics.map(({ rule, message }) => `${rule} ${message}`);
     };
-    const [pipedriveFound, renamedFound, hiddenFound, otherFound, none] =
-      await Promise.all([
-        found(answered(), spec),
-        found(renamed, spec),
-        found(hidden, spec),
-        found(answered(), other),
-        found(answered()),
-      ]);
+    const [
+      pipedriveFound,
+      unlikeFound,
+      renamedFound,
+      hiddenFound,
+      otherFound,
+      none,
+    ] = await Promise.all([
+      found(answered(), spec),
+      found(unlike, spec),
+      found(renamed, spec),
+      found(hidden, spec),
+      found(answered(), other),
+      found(answered()),
+    ]);
 
     expect({
       pipedrive: pipedriveFound,
-      renamed: renamedFound.map((line) =>
-        line.startsWith("mirror deals.get: ")
-      ),
+      unlike: unlikeFound,
+      renamed: renamedFound,
       hidden: hiddenFound,
       other: otherFound.map((line) => line.split(":")[0]),
       none,
     }).toStrictEqual({
       pipedrive: [],
-      renamed: [true],
+      unlike: [
+        "mirror deals.get: Its shapes make other JSON Schemas than its manifest's contract: a tool's shapes are of the arguments and the answer it serves.",
+      ],
+      renamed: [
+        "mirror deals.get: args.deal isn't a field of the vendor's: keep the vendor's names and shapes.",
+      ],
       hidden: [
         "mirror deals.get: Its manifest has it, but it declares no such tool.",
       ],

@@ -129,7 +129,6 @@ export interface SpecOperation {
   readonly page: SpecPage | undefined;
 }
 
-/** An operation that became no tool, and why. */
 /** A method OpenAPI names an operation by. */
 export type SpecMethod = (typeof specMethods)[number];
 
