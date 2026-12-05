@@ -1,16 +1,22 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
-import { pageFramePath } from "@grasp-os/shared/pages";
+import { appIdSchema } from "@grasp-os/shared/ids";
+import { pageEnterPath, pageOpenPath } from "@grasp-os/shared/pages";
+import type { PageFrameOpen } from "@grasp-os/shared/pages";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { env, exports } from "cloudflare:workers";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 
+import { appAddress } from "../src/app-addresses.ts";
+import { openFrame } from "../src/app-hosts.ts";
 import { frameKey } from "../src/page-frame.ts";
 import type { FrameCode } from "../src/page-frame.ts";
 
-// What a browser loads for a page's frame, through core's own routes:
-// the frame's document for a build, its policy, and each module it names.
+// What a browser loads for a page's frame, through core's own routes, at
+// the App's own address (app-hosts.ts): the frame's document for a build,
+// opened with its one-time code, its policy, and each module it names,
+// asked for as the frame asks, with the cookie the document set.
 
 /**
  * `modules` as a build's kit (`FrameCode`): each a file of its own, named
@@ -45,6 +51,93 @@ export const routed = async (
 ): Promise<Response> =>
   await exports.default.fetch(`https://core${path}`, {
     headers: { ...headers, [routerSecretHeader]: env.ROUTER_SECRET },
+  });
+
+/**
+ * A request to core for `address`, as the router sends it, with
+ * `headers`: what a browser sends an App's address (`Sec-Fetch-*`, the
+ * cookie) is the test's to say.
+ */
+export const routedTo = async (
+  address: string,
+  headers: Record<string, string> = {},
+  init: RequestInit = {}
+): Promise<Response> =>
+  await exports.default.fetch(address, {
+    redirect: "manual",
+    ...init,
+    headers: { ...headers, [routerSecretHeader]: env.ROUTER_SECRET },
+  });
+
+/**
+ * The person and session behind `cookie`, a sign-in's session cookie
+ * (sign-in.ts): what a frame's code is bound to.
+ */
+export const sessionOf = async (
+  cookie: string
+): Promise<{ userId: string; sessionId: string }> => {
+  const [token = ""] = decodeURIComponent(
+    cookie.slice(cookie.indexOf("=") + 1)
+  ).split(".", 1);
+  const row = await env.DB.prepare(
+    "SELECT id, user_id FROM sessions WHERE token = ?"
+  )
+    .bind(token)
+    .first<{ id: string; user_id: string }>();
+  if (row === null) {
+    throw new Error("No session for that cookie");
+  }
+  return { userId: row.user_id, sessionId: row.id };
+};
+
+/**
+ * The build staged as `artifact` (`stageFrame`, for App `app`), as an
+ * open hands it to `by`'s page: at the App's published address, or its
+ * draft's (`draft`), taking the draft's updates or not (`updates`).
+ */
+export const openedStaged = async (
+  by: { userId: string; sessionId: string },
+  app: string,
+  artifact: string,
+  {
+    draft = false,
+    updates = false,
+  }: { draft?: boolean; updates?: boolean } = {}
+): Promise<Framed> => ({
+  artifact,
+  frame: await openFrame(env, by, {
+    app: appIdSchema.parse(app),
+    draft,
+    frame: artifact,
+    artifact,
+    updates,
+  }),
+});
+
+/** App `app`'s published address, its origin, as its frames are opened at. */
+export const addressOf = async (app: string): Promise<string> => {
+  const { origin } = await appAddress(env, appIdSchema.parse(app), false);
+  return origin;
+};
+
+/** The cookie a frame's entry set, as the frame sends it back. */
+export const cookieOf = (response: Response): string =>
+  (response.headers.get("set-cookie") ?? "").split(";", 1)[0] ?? "";
+
+/**
+ * A request for `address` as a frame's document asks its own App's
+ * address for a module or a kit file: same-origin, with its `cookie`.
+ */
+export const fromFrame = async (
+  address: string,
+  cookie: string,
+  headers: Record<string, string> = {}
+): Promise<Response> =>
+  await routedTo(address, {
+    cookie,
+    "sec-fetch-site": "same-origin",
+    "sec-fetch-dest": "script",
+    ...headers,
   });
 
 const whitespace = /\s+/u;
@@ -85,10 +178,22 @@ const hashSource = async (text: string): Promise<string> => {
 /** A frame's document, read as a browser reads it, and what it loads. */
 export interface LoadedFrame {
   status: number;
+  /** The cookie its entry set, which its requests carry. */
+  cookie: string;
+  /** Whether its entry said what the address kept goes first. */
+  wipe: boolean;
   /** The frame's policy, by directive. */
   policy: Map<string, string[]>;
   /** What the document says it runs: `entry` is its page module's address. */
-  page: { artifact: string; entry: string; runtime: string; css: string };
+  page: {
+    artifact: string;
+    entry: string;
+    runtime: string;
+    css: string;
+    host: string;
+    entered: boolean;
+    preload: { address: string; integrity: string }[];
+  };
   /** The page's module, by name. */
   entry: string;
   /**
@@ -110,35 +215,90 @@ export interface LoadedFrame {
 const jsonIn = (pattern: RegExp, html: string): unknown =>
   JSON.parse(pattern.exec(html)?.groups?.json ?? "null");
 
-/** What a page frames a build with: its hash, and core's token for it. */
+/** What a page frames a build with: its hash, and where to open it once. */
 export interface Framed {
   artifact: string;
-  frameToken: string;
+  frame: PageFrameOpen;
 }
 
-/** The frame's document for a build, as the page frames it. */
+/**
+ * The frame's document for a build, as the page frames it: once, with its
+ * code, as a frame (`Sec-Fetch-Dest: iframe`), with `cookie`, the one the
+ * browser kept for the App's address, if any.
+ */
 export const frameDocument = async (
-  { artifact, frameToken }: Framed,
-  extra: Record<string, string> = {}
+  { frame }: Pick<Framed, "frame">,
+  {
+    extra = {},
+    cookie,
+  }: { extra?: Record<string, string>; cookie?: string } = {}
 ): Promise<Response> => {
   const query = new URLSearchParams({
+    code: frame.code,
     load: "test",
-    artifact,
-    token: frameToken,
     ...extra,
   }).toString();
-  return await routed(`${pageFramePath}?${query}`);
+  return await routedTo(`${frame.address}${pageOpenPath}?${query}`, {
+    "sec-fetch-dest": "iframe",
+    "sec-fetch-site": "cross-site",
+    ...(cookie === undefined ? {} : { cookie }),
+  });
 };
 
 /**
- * The App's modules of the build `artifact` staged, by name, as their
- * addresses: what its frame's document names only by the page's own,
- * read from the manifest core staged.
+ * A frame's document entering its App's address with the key the page
+ * handed it (`pageEnterPath`), as its bootstrap posts it: same-origin,
+ * with `cookie`, the one the browser kept for the address, if any.
+ */
+export const enterFrame = async (
+  { frame }: Pick<Framed, "frame">,
+  { cookie, key = frame.key }: { cookie?: string; key?: string } = {}
+): Promise<Response> =>
+  await routedTo(
+    `${frame.address}${pageEnterPath}`,
+    {
+      "content-type": "application/json",
+      "sec-fetch-dest": "empty",
+      "sec-fetch-site": "same-origin",
+      ...(cookie === undefined ? {} : { cookie }),
+    },
+    { method: "POST", body: JSON.stringify({ key }) }
+  );
+
+const enteredSchema = z.strictObject({ wipe: z.boolean() });
+
+const modulePathPattern =
+  /^\/_app\/(?<scope>[^/]+)\/(?:\d+\/)?(?<hash>[^/]+)\.js$/u;
+
+/** One module's address in parts: what a frame asks core for. */
+export interface ModuleParts {
+  scope: string;
+  hash: string;
+}
+
+/** A module's address, `/_app/<scope>/<hash>.js`, in parts. */
+export const modulePartsOf = (address: string): ModuleParts => {
+  const url = new URL(address);
+  const { scope = "", hash = "" } =
+    modulePathPattern.exec(url.pathname)?.groups ?? {};
+  return { scope, hash };
+};
+
+/**
+ * The App's modules of the build the frame's page module `entry` is of,
+ * by name, as their addresses: what its frame's document names only by
+ * the page's own, read from the manifest core staged, under its scope
+ * (a published build's, or a version's) or else its artifact (a
+ * preview's, whose scope its builds share).
  */
 const stagedAppModules = async (
-  artifact: string
+  artifact: string,
+  entry: string
 ): Promise<Record<string, string>> => {
-  const stored = await env.FILES.get(frameKey(artifact));
+  const { scope } = modulePartsOf(entry);
+  const stored =
+    (await env.FILES.get(frameKey(scope))) ??
+    (await env.FILES.get(frameKey(artifact)));
   const manifest: unknown = await stored?.json();
   const app: unknown =
     typeof manifest === "object" && manifest !== null && "app" in manifest
@@ -147,30 +307,9 @@ const stagedAppModules = async (
   return z.record(z.string(), z.string()).parse(app);
 };
 
-const modulePathPattern =
-  /^\/page-modules\/(?<scope>[^/]+)\/(?:\d+\/)?(?<hash>[^/]+)\.js$/u;
-
-/** One module's address in parts: what a frame asks core for. */
-export interface ModuleParts {
-  scope: string;
-  token: string;
-  hash: string;
-}
-
-/**
- * A module's address, `/page-modules/<scope>/<hash>.js?token=<token>`,
- * in parts.
- */
-export const modulePartsOf = (address: string): ModuleParts => {
-  const url = new URL(address);
-  const { scope = "", hash = "" } =
-    modulePathPattern.exec(url.pathname)?.groups ?? {};
-  return { scope, token: url.searchParams.get("token") ?? "", hash };
-};
-
-/** The path and query core serves a module at, from its parts. */
-export const modulePath = ({ scope, token, hash }: ModuleParts): string =>
-  `/page-modules/${scope}/${hash}.js?${new URLSearchParams({ token }).toString()}`;
+/** The path core serves a module at, from its parts. */
+export const modulePath = ({ scope, hash }: ModuleParts): string =>
+  `/_app/${scope}/${hash}.js`;
 
 /** Where a module is staged in R2, from its address. */
 export const moduleKeyOf = (address: string): string => {
@@ -190,9 +329,10 @@ export const pathOf = (address: string): string => {
  * page for it.
  */
 export const loadFrame = async (
-  framed: Framed
+  framed: Framed,
+  { cookie: kept }: { cookie?: string } = {}
 ): Promise<LoadedFrame | null> => {
-  const response = await frameDocument(framed);
+  const response = await frameDocument(framed, { cookie: kept });
   if (response.status !== 200) {
     return null;
   }
@@ -206,17 +346,28 @@ export const loadFrame = async (
   // SAFETY: as above, core's own document.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const page = jsonIn(pagePattern, html) as LoadedFrame["page"];
+  // As the bootstrap does once the page started it: enter, unless the
+  // open carried the cookie already.
+  let cookie = kept ?? "";
+  let wipe = false;
+  if (!page.entered) {
+    const entered = await enterFrame(framed, { cookie: kept });
+    if (entered.status !== 200) {
+      return null;
+    }
+    cookie = cookieOf(entered);
+    ({ wipe } = enteredSchema.parse(await entered.json()));
+  }
   // The App's modules, which import each other by address beside the
   // page's own, by the names core staged them under.
   const addresses = {
     ...imports,
     ...Object.fromEntries(
-      Object.entries(await stagedAppModules(framed.artifact)).map(
+      Object.entries(await stagedAppModules(framed.artifact, page.entry)).map(
         ([name, address]) => [
           name,
-          // As the page's module imports it: beside it, under its token.
-          new URL(`${address}.js${new URL(page.entry).search}`, page.entry)
-            .href,
+          // As the page's module imports it: beside it.
+          new URL(`${address}.js`, page.entry).href,
         ]
       )
     ),
@@ -226,7 +377,7 @@ export const loadFrame = async (
   const served = new Map(
     await Promise.all(
       [...new Set(Object.values(addresses))].map(async (address) => {
-        const module = await routed(pathOf(address));
+        const module = await fromFrame(address, cookie);
         return [address, await module.text()] as const;
       })
     )
@@ -251,18 +402,29 @@ export const loadFrame = async (
     [];
   return {
     status: response.status,
+    cookie,
+    wipe,
     policy: policyOf(response),
     page,
     entry,
     modules,
     addresses,
     integrity,
-    preloads: Object.fromEntries(
-      Array.from(html.matchAll(preloadPattern), ({ groups }) => [
-        groups?.href ?? "",
-        groups?.integrity ?? "",
-      ])
-    ),
+    // The document's links, and the build's own the bootstrap adds once
+    // it entered.
+    preloads: Object.fromEntries<string>([
+      ...Array.from(
+        html.matchAll(preloadPattern),
+        ({ groups }): [string, string] => [
+          groups?.href ?? "",
+          groups?.integrity ?? "",
+        ]
+      ),
+      ...page.preload.map((module): [string, string] => [
+        module.address,
+        module.integrity,
+      ]),
+    ]),
     inline,
   };
 };
@@ -275,13 +437,9 @@ export const servedFrom = async (
   frame: LoadedFrame | null,
   address: string
 ): Promise<{ status: number; code: string }> => {
-  const response = await routed(
-    pathOf(
-      new URL(
-        `${address}.js${new URL(frame?.page.entry ?? "").search}`,
-        frame?.page.entry
-      ).href
-    )
+  const response = await fromFrame(
+    new URL(`${address}.js`, frame?.page.entry).href,
+    frame?.cookie ?? ""
   );
   return { status: response.status, code: await response.text() };
 };
@@ -436,12 +594,7 @@ export const evaluateFrame = async (frame: LoadedFrame): Promise<unknown> => {
   for (const [name, address] of Object.entries(frame.addresses)) {
     const code = frame.modules[name] ?? "";
     if (name.startsWith("app~")) {
-      // Each imports the others under its own token, which names no
-      // other module here.
-      modules[`${modulePartsOf(address).hash}.js`] = code.replaceAll(
-        /\.js\?token=[\w.-]+/gu,
-        ".js"
-      );
+      modules[`${modulePartsOf(address).hash}.js`] = code;
     } else {
       const own = `kit-file~${kitFileOf(address)}.js`;
       modules[own] = code;

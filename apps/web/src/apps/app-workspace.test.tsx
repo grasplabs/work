@@ -21,6 +21,7 @@ import {
   pageErrors,
   pageFrameMounted,
   pageFrameReady,
+  pageSandbox,
 } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -1003,17 +1004,17 @@ const startFrame = async (): Promise<MessagePort | undefined> => {
       >();
     const window_ = { postMessage: handed };
     Object.defineProperty(frame, "contentWindow", { value: window_ });
-    const load =
-      new URL(frame.src, document.baseURI).searchParams.get("load") ?? "";
+    const { origin, searchParams } = new URL(frame.src, document.baseURI);
+    const load = searchParams.get("load") ?? "";
     const tell = async (data: Record<string, unknown>): Promise<void> => {
       await act(async () => {
-        // As the browser sends it: from the frame's window, its origin
-        // opaque.
+        // As the browser sends it: from the frame's window, at its App's
+        // own address.
         window.dispatchEvent(
           Object.assign(new Event("message"), {
             data,
             source: window_,
-            origin: "null",
+            origin,
           })
         );
         await Promise.resolve();
@@ -1044,8 +1045,7 @@ const deskOfVersion1: PreviewBundle = {
   name: "Invoices",
   revision: 0,
   artifact: "a".repeat(64),
-  frameToken: "token",
-  moduleToken: "1800000000000.modules",
+  frame: { address: "https://app.example", code: "code", key: "key" },
   refresh: {
     revision: 0,
     entry: "b".repeat(64),
@@ -1850,7 +1850,7 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({
       frame: {
         title: "Your version of the App",
-        sandbox: "allow-scripts",
+        sandbox: pageSandbox,
       },
       asked: [["invoice-desk"]],
     });

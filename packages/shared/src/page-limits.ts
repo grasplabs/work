@@ -8,8 +8,41 @@ import { valueDepth } from "./value-depth.ts";
 // platform's limits): the runtime is loaded into every frame, and carries
 // only what it uses.
 
-/** Where the frontend frames pages from: a document core serves. */
-export const pageFramePath = "/page-frame";
+/**
+ * Where the frontend frames an App's pages from, on the App's own address
+ * (core's app-hosts.ts): `?code=` its one-time code, `load` and `lang`.
+ */
+export const pageOpenPath = "/_grasp/open";
+
+/**
+ * Where a frame's document, handed its key by Grasp's page, enters its
+ * App's address: core sets the frame's cookie there (core's app-hosts.ts).
+ */
+export const pageEnterPath = "/_grasp/enter";
+
+/**
+ * The sandbox an App's page runs in, as its frame (the frontend's
+ * page-frame.tsx) and its document's policy (core's security-headers.ts)
+ * both give it: scripts, its own origin (the App's address, apart from
+ * Grasp's and every other App's), forms (their `submit` events; the
+ * document's policy sends none), downloads, and `alert`, `confirm`,
+ * `prompt` and printing. No popups and no navigating the top: a page's
+ * window opens nothing and sends Grasp's page nowhere.
+ */
+export const pageSandbox =
+  "allow-scripts allow-same-origin allow-forms allow-downloads allow-modals";
+
+/**
+ * Where an App's address forgets what it kept in this browser, its cookie
+ * and storage, as the page signs the person out (core's app-hosts.ts).
+ */
+export const pageSignedOutPath = "/_grasp/signed-out";
+
+/**
+ * Where an App's address answers whether it is reached at all, for an
+ * install's own check of its Apps' address (core's app-hosts.ts).
+ */
+export const pageCheckPath = "/_grasp/check";
 
 /**
  * The languages a page's frame may be told the page speaks (its `lang`
@@ -55,22 +88,8 @@ export const pageLeaseHeader = "x-grasp-page-lease";
  */
 export const pagePersonHeader = "x-grasp-page-person";
 
-/** Where core serves a page's modules to its frame, each by its hash. */
-export const pageModulePath = "/page-modules";
-
-/**
- * The query parameter a page module's address carries its token in
- * (core's page-frame.ts `moduleAccess`): never its path.
- */
-export const pageModuleTokenParameter = "token";
-
-/**
- * What a token core makes for a page's frame or modules looks like: when
- * it expires, in ms since the epoch, and core's MAC (core's page-frame.ts
- * `accessToken`).
- */
-export const pageAccessTokenPattern =
-  /^(?<expires>\d{1,16})\.(?<mac>[\w-]{1,64})$/u;
+/** Where core serves a page's modules to its frame on the App's address, each by its hash. */
+export const pageModulePath = "/_app";
 
 /** Where core serves the kit's files to a page's frame, each by the hash of its bytes. */
 export const pageKitPath = "/_kit";
@@ -267,6 +286,26 @@ export const pictureMoment = Date.UTC(2026, 2, 16, 9, 30);
  * them.
  */
 export const pageFrameMounted = "grasp:page-mounted";
+
+/**
+ * What the page asks a frame after a `load` of it (a link to a part of the
+ * document fires one in WebKit): `{ type, load }`. Only the frame's own
+ * document, still the one the page started, answers, with
+ * `pageFramePong` and the same `load` (core's page-frame.ts); a frame sent
+ * to another document doesn't, and the page stops it.
+ */
+export const pageFramePing = "grasp:page-ping";
+
+/** The frame's answer to `pageFramePing`: `{ type, load }`. */
+export const pageFramePong = "grasp:page-pong";
+
+/**
+ * What a frame's runtime tells the page, `{ type, load }`, when its own
+ * App's address refused its page's module for want of its cookie: the
+ * browser kept none, as one set to block every cookie from other sites
+ * does (@grasp-os/runtime's page-runtime.ts). The page then says so.
+ */
+export const pageFrameNoCookie = "grasp:page-no-cookie";
 
 /** Past any limit: what a value that can't be measured counts as. */
 const unmeasured = Number.POSITIVE_INFINITY;

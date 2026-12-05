@@ -259,7 +259,7 @@ const frameAsHeld = async (
 ) => {
   const who = await served.builder.api.whoami();
   const check = async (): Promise<Identity> => await Promise.resolve(who);
-  return await new PagesRpc(coreEnv, check, () => check).frame(
+  return await new PagesRpc(coreEnv, check, () => check, "no-session").frame(
     served.app,
     lease
   );
@@ -678,10 +678,12 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     // connection's recheck, before anything tells it.
     const who = await leaver.api.whoami();
     const check = async (): Promise<Identity> => await Promise.resolve(who);
-    const leaversFrame = await new PagesRpc(env, check, () => check).frame(
-      served.app,
-      leases.get(leaver.userId) ?? ""
-    );
+    const leaversFrame = await new PagesRpc(
+      env,
+      check,
+      () => check,
+      "no-session"
+    ).frame(served.app, leases.get(leaver.userId) ?? "");
     const create = (title: string): string =>
       requestFor(served, "notes.create", { title }, crypto.randomUUID());
     const before = [
@@ -734,10 +736,12 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     // of their session is from before the ban: they stay a member.
     const who = await suspended.api.whoami();
     const check = async (): Promise<Identity> => await Promise.resolve(who);
-    const frame = await new PagesRpc(env, check, () => check).frame(
-      served.app,
-      lease
-    );
+    const frame = await new PagesRpc(
+      env,
+      check,
+      () => check,
+      "no-session"
+    ).frame(served.app, lease);
     const create = (title: string): string =>
       requestFor(served, "notes.create", { title }, crypto.randomUUID());
     const before = await resultOf(frame.call(create("Before the ban")));

@@ -94,6 +94,70 @@ describe("router", () => {
     expect(cores.received).toHaveLength(1);
   });
 
+  it("forwards an App's address, and its draft's, to its client's core, as the App's own address", async () => {
+    await mapHost("orchard.joingrasp.app", { ...acme, clientId: "orchard" });
+    const key = "abcdefghijklmnop";
+
+    const published = await exports.default.fetch(
+      `https://${key}-orchard.graspusercontent.com/_app/x.js`
+    );
+    const draft = await exports.default.fetch(
+      `https://draft-${key}-orchard.graspusercontent.com/_grasp/open?code=c`
+    );
+
+    expect({
+      published: published.status,
+      draft: draft.status,
+      reached: cores.received.map(({ script, url, headers }) => ({
+        script,
+        url,
+        secret: headers.get(routerSecretHeader),
+      })),
+    }).toStrictEqual({
+      published: 200,
+      draft: 200,
+      reached: [
+        {
+          script: "grasp-core-acme",
+          url: `https://${key}-orchard.graspusercontent.com/_app/x.js`,
+          secret: await secretOf("orchard", 3),
+        },
+        {
+          script: "grasp-core-acme",
+          url: `https://draft-${key}-orchard.graspusercontent.com/_grasp/open?code=c`,
+          secret: await secretOf("orchard", 3),
+        },
+      ],
+    });
+  });
+
+  it("routes no address under the Apps' domain that isn't an App's of a client it has, nor one of the other stage's", async () => {
+    await mapHost("quince.joingrasp.app", { ...acme, clientId: "quince" });
+    await mapHost("auth.joingrasp.app", { ...acme, clientId: "auth" });
+    const key = "abcdefghijklmnop";
+
+    expect({
+      unknownClient: await statusOf(
+        `https://${key}-nobody.graspusercontent.com/`
+      ),
+      reservedClient: await statusOf(
+        `https://${key}-auth.graspusercontent.com/`
+      ),
+      notAnAppsLabel: await statusOf("https://quince.graspusercontent.com/"),
+      shortKey: await statusOf("https://abc-quince.graspusercontent.com/"),
+      staging: await statusOf(`https://${key}-quince.graspusercontent.dev/`),
+      apex: await statusOf("https://graspusercontent.com/"),
+    }).toStrictEqual({
+      unknownClient: 404,
+      reservedClient: 404,
+      notAnAppsLabel: 404,
+      shortKey: 404,
+      staging: 404,
+      apex: 404,
+    });
+    expect(cores.received).toHaveLength(0);
+  });
+
   it("routes nothing when its STAGE names neither stage", async () => {
     await mapHost("unstaged.joingrasp.app", acme);
 

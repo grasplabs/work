@@ -1,3 +1,4 @@
+import { pageSandbox } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -104,7 +105,7 @@ test("a builder's workspace takes the picture of the App's published version onc
       frame: {
         inert: true,
         tabIndex: "-1",
-        sandbox: "allow-scripts",
+        sandbox: pageSandbox,
         referrer: "no-referrer",
         named: false,
         position: "fixed",

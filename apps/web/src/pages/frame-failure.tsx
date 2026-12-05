@@ -60,6 +60,8 @@ const titles: Readonly<Record<FailureReason, MessageDescriptor>> = {
   "version-revoked": msg`This version was turned off`,
   outdated: msg`This version can't open`,
   unsupported: msg`This browser is too old`,
+  "no-cookie": msg`Your browser blocks what Apps need`,
+  "no-address": msg`Apps aren't set up yet`,
   unknown: msg`This page couldn't load`,
 };
 
@@ -79,6 +81,8 @@ const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
   "version-revoked": msg`An admin turned off this version of the App. Someone who builds it can publish another version from History.`,
   outdated: msg`This App has to be published again after a Grasp update. Someone who builds it can do that.`,
   unsupported: msg`This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari.`,
+  "no-cookie": msg`Apps can't open while your browser blocks all cookies from other sites. Set your browser back to its standard cookie setting, then try again.`,
+  "no-address": msg`Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company.`,
   unknown: msg`This page couldn't open. Try again.`,
 };
 

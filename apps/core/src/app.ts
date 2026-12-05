@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
 import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
+import type { FrameGrant } from "./app-hosts.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { CoreObject } from "./durable-objects.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
@@ -44,6 +45,9 @@ const refusalAuditMs = 10 * 60_000;
 const refusalsKept = 1000;
 /** The one bucket all of an App's reports share. */
 const appBucket = "app";
+/** Where the App's object keeps its frames' one-time codes (`keepFrameCode`). */
+const frameCodePrefix = "frame-code:";
+
 /** Where the App's object keeps `userId`'s held places of one kind. */
 const invocationHoldsKey = (userId: string, streaming: boolean): string =>
   `${streaming ? "stream" : "action"}-holds:${userId}`;
@@ -213,6 +217,42 @@ export class App extends CoreObject {
   /** The places held under `key`, by invocation name, each until when. */
   #invocationHolds(key: string): Readonly<Record<string, number>> {
     return this.ctx.storage.kv.get<Record<string, number>>(key) ?? {};
+  }
+
+  /**
+   * Keeps a frame's one-time code and key (app-hosts.ts), each by its hash
+   * and for its own use (`open`, `enter`), with what they open, until
+   * `grant.until`; codes past theirs go as it does.
+   */
+  keepFrameCode(
+    { code, key }: { code: string; key: string },
+    grant: FrameGrant
+  ): void {
+    const now = Date.now();
+    for (const [kept, held] of this.ctx.storage.kv.list<FrameGrant>({
+      prefix: frameCodePrefix,
+    })) {
+      if (held.until <= now) {
+        this.ctx.storage.kv.delete(kept);
+      }
+    }
+    this.ctx.storage.kv.put(`${frameCodePrefix}open:${code}`, grant);
+    this.ctx.storage.kv.put(`${frameCodePrefix}enter:${key}`, grant);
+  }
+
+  /**
+   * What the code (`open`) or key (`enter`) whose hash is `hash` opens,
+   * once: gone as it is taken, and undefined for one never kept, taken
+   * already or past its time.
+   */
+  takeFrameCode(use: "open" | "enter", hash: string): FrameGrant | undefined {
+    const key = `${frameCodePrefix}${use}:${hash}`;
+    const grant = this.ctx.storage.kv.get<FrameGrant>(key);
+    if (grant === undefined) {
+      return undefined;
+    }
+    this.ctx.storage.kv.delete(key);
+    return grant.until > Date.now() ? grant : undefined;
   }
 
   /**
