@@ -98,6 +98,24 @@ export interface EventsStoppedNotification {
 }
 
 /**
+ * What connect's audit events of a source say of it (connect's events.ts
+ * `sourceEntry`), as core reads them to tell the owners of the triggers
+ * listening there (core's connector-source-notices.ts): its event type
+ * and part (none for the account's own); on a poll's record, since when
+ * the source has been leaving records out (`droppingSince`); and on a
+ * stop for failures in a row, that the last of them was the service not
+ * switched on for Grasp (`serviceOff`). Its other members are the
+ * record's own.
+ */
+export const sourceEventDetailSchema = z.object({
+  type: z.string(),
+  resource: z.string().optional(),
+  droppingSince: z.number().optional(),
+  serviceOff: z.literal(true).optional(),
+});
+export type SourceEventDetail = z.infer<typeof sourceEventDetailSchema>;
+
+/**
  * Connect began leaving out records where the person's triggers listen,
  * as they don't fit what the connection's connector says the event holds
  * (connect's events.ts `keepRead`): their triggers start nothing for

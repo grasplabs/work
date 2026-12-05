@@ -5,6 +5,7 @@ import {
   triggerIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
+import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -479,22 +480,22 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     // Its reads kept failing: the service isn't switched on for Grasp,
     // as connect's own tests show it records that (google-events.test.ts,
     // declared-events.test.ts), or for a cause that says nothing more.
-    const failed = (serviceOff: boolean) =>
-      createAuditEvent(
+    const failed = (serviceOff: boolean) => {
+      const source: SourceEventDetail = {
+        type: "m365.mail.received",
+        resource: "mailbox-ben",
+        ...(serviceOff ? { serviceOff: true } : {}),
+      };
+      return createAuditEvent(
         {
           actor: { type: "system" },
           action: "connection.events.failed",
           target: { type: "connection", id: shared },
-          detail: {
-            type: "m365.mail.received",
-            resource: "mailbox-ben",
-            status: 403,
-            failures: 10,
-            ...(serviceOff ? { serviceOff: true } : {}),
-          },
+          detail: { ...source, status: 403, failures: 10 },
         },
         "connect"
       );
+    };
     const serviceOff = failed(true);
     const otherwise = failed(false);
     await inConnectOutbox(stopped);

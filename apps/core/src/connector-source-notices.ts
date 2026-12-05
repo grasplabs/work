@@ -1,6 +1,8 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { sourceEventDetailSchema } from "@grasp-os/shared/notifications";
+import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import { drizzle } from "drizzle-orm/d1";
 
 import { drainAuditOutboxes } from "./audit-drains.ts";
@@ -64,18 +66,19 @@ const dropActions = new Set([
 ]);
 
 /**
- * Why `event`, a stop, says connect stopped hearing its source: a
- * failure connect marked as the service not switched on for Grasp
- * (events.ts `failRead`) is `service_off`; one without the mark, as every
- * failure recorded before connect marked them, `failed`.
+ * Why `event`, a stop, says connect stopped hearing its source, as its
+ * `detail` says it: a failure connect marked as the service not switched
+ * on for Grasp (events.ts `failRead`) is `service_off`; one without the
+ * mark, as every failure recorded before connect marked them, `failed`.
  */
 const stopReasonOf = (
-  event: AuditEvent
+  event: AuditEvent,
+  detail: SourceEventDetail
 ): "refused" | "failed" | "service_off" | undefined => {
   const reason = Object.hasOwn(stopReasons, event.action)
     ? stopReasons[event.action]
     : undefined;
-  return reason === "failed" && event.detail?.serviceOff === true
+  return reason === "failed" && detail.serviceOff === true
     ? "service_off"
     : reason;
 };
@@ -94,25 +97,30 @@ interface Heard {
 
 /** What `event` says of a source that tells its listeners, if anything. */
 const heardOf = (event: AuditEvent): Heard | undefined => {
-  const { type, resource, droppingSince } = event.detail ?? {};
-  const dropping =
-    dropActions.has(event.action) && typeof droppingSince === "number";
-  let reason: Heard["reason"] | undefined = stopReasonOf(event);
+  if (
+    event.source !== "connect" ||
+    event.target?.type !== "connection" ||
+    !(Object.hasOwn(stopReasons, event.action) || dropActions.has(event.action))
+  ) {
+    return undefined;
+  }
+  const parsed = sourceEventDetailSchema.safeParse(event.detail);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const { type, resource, droppingSince } = parsed.data;
+  const dropping = dropActions.has(event.action) && droppingSince !== undefined;
+  let reason: Heard["reason"] | undefined = stopReasonOf(event, parsed.data);
   if (dropping) {
     reason = "dropping";
   }
-  if (
-    reason === undefined ||
-    event.source !== "connect" ||
-    event.target?.type !== "connection" ||
-    typeof type !== "string"
-  ) {
+  if (reason === undefined) {
     return undefined;
   }
   const source = {
     connection: event.target.id,
     type,
-    resource: typeof resource === "string" ? resource : null,
+    resource: resource ?? null,
   };
   return {
     ...source,

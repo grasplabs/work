@@ -13,6 +13,7 @@ import type {
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import {
   and,
   eq,
@@ -515,7 +516,14 @@ const sourceEntry = (
   actor: { type: "system" },
   action,
   target: { type: "connection", id: connectionId },
-  detail: { type, ...(resource === "" ? {} : { resource }), ...detail },
+  // As core reads it (`SourceEventDetail`), with the record's own members.
+  detail: {
+    ...({
+      type,
+      ...(resource === "" ? {} : { resource }),
+    } satisfies SourceEventDetail),
+    ...detail,
+  },
 });
 
 /**
@@ -977,15 +985,19 @@ const failuresAfter = (
     : source.failures + 1;
 
 /**
- * What the audit log records of a source's failures in a row: the status
- * it last failed with, and that the service isn't switched on for Grasp,
- * so the inbox says no change to the connection helps (core's
- * connector-source-notices.ts). Never so of a refusal (`failRead`).
+ * What the audit log records of a source's failures in a row, beside its
+ * type and part (`sourceEntry`): the status it last failed with, and that
+ * the service isn't switched on for Grasp, so the inbox says no change to
+ * the connection helps (core's connector-source-notices.ts reads it as
+ * `SourceEventDetail`). Never so of a refusal (`failRead`).
  */
 const failedDetail = (
   sourceError: SourceError | undefined,
   failures: number
-): Record<string, number | boolean> => ({
+): Pick<SourceEventDetail, "serviceOff"> & {
+  status?: number;
+  failures: number;
+} => ({
   ...(sourceError?.status === undefined ? {} : { status: sourceError.status }),
   failures,
   ...(sourceError?.serviceOff === true ? { serviceOff: true } : {}),
@@ -1054,6 +1066,7 @@ const failRead = async (
       sourceEntry(
         refused ? "connection.events.refused" : "connection.events.failed",
         source,
+        // The cause of this, the last of the failures, is what it carries.
         failedDetail(sourceError, failures)
       ),
       { from: eventSources, where: held },
