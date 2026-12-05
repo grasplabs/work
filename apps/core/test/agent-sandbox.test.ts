@@ -272,10 +272,12 @@ describe("a chat's script", () => {
     }).toStrictEqual({ loaded: ["stored", "nothing"], kept: false });
   });
 
-  it("keeps none of a failed script's words but as its result tells them, redacted", async () => {
+  it("keeps none of a failed script's words but as its result tells them, redacted, nor what its failed calls were given", async () => {
     const key = '["AKIA", "Z".repeat(16)].join("")';
     const chat = await newChat(
-      codeStep(`throw new Error("the key is " + ${key});`),
+      codeStep(
+        `const key = ${key}; try { await tools.connectionsCall({ connection: "NONE", action: "mail.search", input: { query: key } }); } catch (error) { throw new Error("the key is " + key + ": " + String(error.message)); }`
+      ),
       says("It failed.")
     );
 
@@ -287,6 +289,25 @@ describe("a chat's script", () => {
       told: readResult(result?.text).error?.includes("[redacted]"),
       kept: await chatKeeps(chat, `AKIA${"Z".repeat(16)}`),
     }).toStrictEqual({ failed: true, told: true, kept: false });
+  });
+
+  it("keeps nothing of what a script built and gave its calls once its step settled, a call its input was refused for too", async () => {
+    // Made in the script, so its source never holds it.
+    const made = '["given", "at", "run"].join("-")';
+    const chat = await newChat(
+      codeStep(
+        `const given = ${made}; const ended = []; for (const call of [() => tools.chatInfo({ given }), () => tools.connectionsCall({ connection: "NONE", action: "mail.search", input: { query: given } })]) { try { await call(); ended.push("answered"); } catch { ended.push("refused"); } } return ended;`
+      ),
+      says("Done.")
+    );
+
+    await chat.ask("Run it.");
+
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    expect({
+      ended: readResult(result?.text).returned,
+      kept: await chatKeeps(chat, "given-at-run"),
+    }).toStrictEqual({ ended: ["refused", "refused"], kept: false });
   });
 
   it("ends a script at the chat's wall clock, whatever it printed before, and the chat goes on", async () => {

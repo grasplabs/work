@@ -197,12 +197,12 @@ const resultsOf = (messages: readonly ChatMessage[]): string[] =>
   );
 
 /**
- * Whether anything the object keeps (every table it has, and its
- * key-value storage) holds `text`: its search text, its records of what it
- * read, anything. But pi's own tables (`pi_`) only `withPi`: its entries
- * keep the original by design, as the model's context and what the chat
- * shows drop what an erasure took (agent-conversation.ts
- * `withholdErased`).
+ * Whether anything the object keeps (every table it has, pi's included,
+ * and its key-value storage) holds `text`: its search text, its records
+ * of what it read, what its scripts gave their calls, anything. But pi's
+ * log (`pi_entries`) only `withLog`: its entries keep the original by
+ * design, as the model's context and what the chat shows drop what an
+ * erasure took (agent-conversation.ts `withholdErased`).
  */
 const objectHolds = async (
   stub:
@@ -210,7 +210,7 @@ const objectHolds = async (
     | ReturnType<typeof chatSession>
     | ReturnType<typeof channelConversation>,
   text: string,
-  withPi = false
+  withLog = false
 ): Promise<boolean> =>
   await runInDurableObject(stub, (_instance, state) => {
     const { sql } = state.storage;
@@ -221,7 +221,7 @@ const objectHolds = async (
       .toArray()
       .filter(
         ({ name }) =>
-          !name.startsWith("_cf_") && (withPi || !name.startsWith("pi_"))
+          !name.startsWith("_cf_") && (withLog || name !== "pi_entries")
       );
     const rows = tables.map(({ name }) =>
       sql.exec(`SELECT * FROM "${name.replaceAll('"', '""')}"`).toArray()
@@ -723,6 +723,39 @@ describe("what a chat shows of what it read from the Brain", () => {
         held: false,
         sentAgain: false,
       });
+    }
+  );
+
+  it(
+    "keeps nothing of an erased source's text that a code step gave a call, in any of the chat's tables",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = word();
+      const asked = { question: depot, budget: { tokens: 800 } };
+      const chats = await recallingChats(
+        codeStep(
+          `const pack = await tools.brainRecall(${JSON.stringify(asked)}); const text = pack.items.map(({ text }) => text).join(" | "); try { await tools.connectionsCall({ connection: "NONE", action: "mail.search", input: { query: text } }); } catch {} return text;`
+        ),
+        says("Noted.")
+      );
+      const source = await added(`${depot} ${marker}`, { kind: "everyone" });
+      // A question the recall before it finds nothing for: the code reads.
+      await chats.ask("Please look that up.");
+      const before = resultsOf(await opened(chats.person, chats.chat.id)).some(
+        (text) => text.includes(marker)
+      );
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+      await opened(chats.person, chats.chat.id);
+
+      expect({
+        before,
+        held: await chatsHold(chats.stub, marker),
+      }).toStrictEqual({ before: true, held: false });
     }
   );
 

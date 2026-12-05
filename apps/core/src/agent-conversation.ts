@@ -117,6 +117,7 @@ import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { forgettingSettledCalls } from "./settled-calls.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
 
@@ -524,9 +525,12 @@ export class AgentConversation {
     };
     this.#host = {
       storage: async () =>
-        await openDurableObjectSqliteStorage(this.#ctx.storage, {
-          prefix: piTablePrefix,
-        }),
+        forgettingSettledCalls(
+          await openDurableObjectSqliteStorage(this.#ctx.storage, {
+            prefix: piTablePrefix,
+          }),
+          this.#ctx.storage.sql
+        ),
       arm: (wake) => {
         this.#ctx.waitUntil(
           (async () => {
