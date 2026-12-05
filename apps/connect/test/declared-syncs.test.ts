@@ -14,7 +14,7 @@ import { eventServer } from "../src/connectors.ts";
 import { connections } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { someone } from "./connect.ts";
-import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 

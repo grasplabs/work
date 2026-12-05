@@ -76,12 +76,13 @@ import {
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 import { z } from "zod";
 
+import { eventNameOf } from "../connections/event-names.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
 import { codeOf, failureText } from "../error-words.ts";
@@ -637,6 +638,14 @@ const issuesIn = (error: unknown): string[] => {
 const ownTimeZone = (): string =>
   Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/**
+ * A mapping, as the help text of a connection's trigger and of an email
+ * trigger shows one: JSON, never translated. One example for every event
+ * a connection reports, as the web knows no event's fields.
+ */
+const eventMappingExample = '{"subject": "/payload/subject"}';
+const messageMappingExample = '{"subject": "/subject"}';
+
 /** The kinds of trigger a builder adds here. */
 const addedKinds = ["schedule", "connector", "email", "webhook"] as const;
 
@@ -709,7 +718,7 @@ const refusalWords: Readonly<Partial<Record<string, MessageDescriptor>>> = {
 
 /**
  * The event a connection's trigger starts on, from what its connection
- * reports (`offered`), each in its connector's own words: while they are
+ * reports (`offered`), each in words (`eventNameOf`): while they are
  * read, a list that waits; when they couldn't be read just now, that,
  * and a way to ask again (`onRetry`); when core refused them, why, and
  * nothing to ask again; when there are none, that, so another connection
@@ -755,7 +764,7 @@ const EventField = ({
         disabled={events === undefined}
         items={(events ?? []).map(({ type, description }) => ({
           value: type,
-          label: description,
+          label: eventNameOf(type, description),
         }))}
         onValueChange={(value) => {
           onChoose(value ?? "");
@@ -955,9 +964,7 @@ const ConnectionTriggerFields = ({
         </Field>
       )}
       <Field>
-        <FieldLabel>
-          {t`The run's input fields, each from the event as a JSON Pointer, as JSON`}
-        </FieldLabel>
+        <FieldLabel>{t`What each run gets from the event`}</FieldLabel>
         <Textarea
           mono
           onValueChange={onMapping}
@@ -965,6 +972,9 @@ const ConnectionTriggerFields = ({
           spellCheck={false}
           value={mapping}
         />
+        <FieldDescription>
+          {t`Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as ${ph({ example: eventMappingExample })}. Each place is a path (a JSON Pointer).`}
+        </FieldDescription>
       </Field>
     </>
   );
@@ -1231,7 +1241,7 @@ const AddTrigger = ({
                   </Field>
                   <Field>
                     <FieldLabel>
-                      {t`The run's input fields, each from the message as a JSON Pointer, as JSON`}
+                      {t`What each run gets from the message`}
                     </FieldLabel>
                     <Textarea
                       mono
@@ -1240,6 +1250,9 @@ const AddTrigger = ({
                       spellCheck={false}
                       value={mapping}
                     />
+                    <FieldDescription>
+                      {t`Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as ${ph({ example: messageMappingExample })}. Each place is a path (a JSON Pointer).`}
+                    </FieldDescription>
                   </Field>
                 </>
               ) : null}

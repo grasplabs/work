@@ -178,8 +178,10 @@ describe("native sync", () => {
       await set();
       later(pollMs);
       await sync();
-      // Every relist a day on: none before the day's step below, whose
-      // relist of a finds `swept` gone.
+      // Every relist a day on: a's listing names only `kept`, true only by
+      // then. A relist of a before the day's step below takes out what b is
+      // to bring back before b has it; one of b has b read before a, which
+      // the steps below rely on.
       await relistsAt(connectionId, clockAt() + day);
       later(pollMs);
       await sync();
