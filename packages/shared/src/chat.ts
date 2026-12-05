@@ -949,7 +949,7 @@ export interface ChatBuild {
   plan: string;
   /** What the person said, in their words: their message in the chat. */
   text: string;
-  /** One of `ChatsApi.models()`, as a question names it. */
+  /** One of `ChatsApi.offered()`'s models, as a question names it. */
   model: string;
   effort?: ModelEffort;
 }
@@ -1427,11 +1427,11 @@ export interface ChatQuestion {
    */
   key?: string;
   text: string;
-  /** One of `ChatsApi.models()`. */
+  /** One of `ChatsApi.offered()`'s models. */
   model: string;
   /**
    * How hard the model thinks before it answers: one of the levels
-   * `ChatsApi.efforts()` lists for `model`; without one, its default
+   * `ChatsApi.offered()` lists for `model`; without one, its default
    * there. A level the model doesn't take becomes the next one up that it
    * does, or its highest when it has none above; a model that doesn't
    * think ignores it.
@@ -1570,21 +1570,12 @@ export interface ChatHeldAnswer {
 }
 
 export interface ChatsApi {
-  /** The models a question may name, the default first. */
-  models: () => Promise<string[]>;
   /**
-   * `models()` with the efforts a question may name with each, and the
-   * one it gets naming none: no levels for a model that doesn't think, so
-   * none is offered for it. One read for a box to ask in, which needs both.
+   * The models a question may name, the default first, with the efforts
+   * it may name with each and the one it gets naming none: no levels for
+   * a model that doesn't think, so none is offered for it.
    */
   offered: () => Promise<OfferedModels>;
-  /**
-   * What people call each of `models()`: its provider's own name for it
-   * ("Claude Sonnet 4.5"), for any member, since only admins read the
-   * providers' catalog. A model the organization named itself, on its
-   * OpenAI-compatible endpoint, is called what the organization named it.
-   */
-  names: () => Promise<Record<string, string>>;
   /**
    * A page of the person's chats (`chatListPage`), in `listOrder`: those
    * in their list, or with `{ archived: true }` those they archived; from

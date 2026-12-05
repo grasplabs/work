@@ -41,10 +41,8 @@ describe(
       const settings = {
         admin: offered,
         providers: choice,
-        chat: await member.api.chats.models(),
-        asking: asking.models,
+        chat: asking.models,
         efforts: Object.keys(asking.efforts),
-        names: Object.keys(await member.api.chats.names()),
       };
       // The model the chat offers first, as the composer asks it.
       const [first = ""] = settings.chat;
@@ -69,9 +67,7 @@ describe(
           admin: [anthropic, mistral],
           providers: { defaultModel: null, fallbacks: [anthropic, mistral] },
           chat: [anthropic, mistral],
-          asking: [anthropic, mistral],
           efforts: [anthropic, mistral],
-          names: [anthropic, mistral],
         },
         asked: true,
       });

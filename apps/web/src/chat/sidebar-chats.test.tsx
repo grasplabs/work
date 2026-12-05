@@ -666,7 +666,6 @@ describe("renaming a recent chat from its row", () => {
       offered: async () =>
         await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
       agents: async () => await Promise.resolve([]),
-      names: async () => await Promise.resolve({}),
       summary: async () =>
         await Promise.resolve(chatNamed("chat-1", "Month-end")),
       worked: async () => await Promise.resolve([]),

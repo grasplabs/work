@@ -288,7 +288,9 @@ const shown = async (
   const goOffline = () => {
     offline = true;
   };
-  return { asked, keys, reach, kept, nameOf, path, goOffline };
+  /** How often the page asked core which models there are. */
+  const modelsRead = () => modelReads;
+  return { asked, keys, reach, kept, nameOf, path, goOffline, modelsRead };
 };
 
 const box = (): HTMLElement => {
@@ -979,7 +981,7 @@ describe("Chat's page from Make something", () => {
 
   it("takes away why a held question didn't go once Try again reads the models", async () => {
     const models = Promise.withResolvers<string[]>();
-    await shown(undefined, undefined, {
+    const { modelsRead } = await shown(undefined, undefined, {
       models: models.promise,
       modelsAgain: Promise.resolve(["openai/gpt-5"]),
     });
@@ -996,7 +998,7 @@ describe("Chat's page from Make something", () => {
       await models.promise.catch(() => {});
     });
     await settled();
-    const before = notes().length;
+    const before = { notes: notes().length, reads: modelsRead() };
 
     await act(async () => {
       buttonNamed("Try again")?.click();
@@ -1004,10 +1006,18 @@ describe("Chat's page from Make something", () => {
     });
     await settled();
 
-    expect({ before, notes: notes(), box: box().textContent }).toStrictEqual({
-      before: 2,
+    expect({
+      before,
+      notes: notes(),
+      box: box().textContent,
+      reads: modelsRead(),
+    }).toStrictEqual({
+      // One read of the models and their efforts as the page loads, and
+      // one more on Try again.
+      before: { notes: 2, reads: 1 },
       notes: [],
       box: "What waits on me today?",
+      reads: 2,
     });
   });
 
