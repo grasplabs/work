@@ -190,8 +190,12 @@ describe("live queries under load", { timeout: 180_000 }, () => {
       }, deliveryWait);
       fills.push(await fill());
       held.release();
-      // Written while the page can't follow: its snapshot stays as it was.
-      await client.mutation(api.create, { title: "Meanwhile" });
+      // Written elsewhere while the page can't follow: its snapshot stays
+      // as it was. (A write of the page's own settles once the page shows
+      // it.)
+      await clientFor(opened).client.mutation(api.create, {
+        title: "Meanwhile",
+      });
       expect(shown(list.now())).toStrictEqual([]);
 
       // A place frees: the page follows again, from a fresh read.

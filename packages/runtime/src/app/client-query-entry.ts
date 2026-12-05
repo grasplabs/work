@@ -112,7 +112,7 @@ export const confirm = (
   generations: Readonly<Record<string, number>>
 ): void => {
   entry.generations = generations;
-  entry.layers.confirmed();
+  entry.layers.recheck();
 };
 
 /** The key of the query `name` names with `input`, in the client's cache. */

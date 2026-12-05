@@ -470,6 +470,42 @@ describe("a data table", () => {
     ).toBeNull();
   });
 
+  it("shows a cell's edit as typed until the row shows it saved, never the old value in between", async () => {
+    const records = people.map((record) => ({ ...record }));
+    const { client, holdPushes, releasePushes } = hostOf((sent) => {
+      for (const record of records) {
+        if (
+          record._id === sent.input.id &&
+          typeof sent.input.name === "string"
+        ) {
+          record.name = sent.input.name;
+        }
+      }
+      return { value: null };
+    }, records);
+    await rendered(client, peopleTable);
+    holdPushes();
+    await click(named("Edit Name for Ada"));
+    await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
+    await press(named("Edit Name for Ada"), "Enter");
+    // Saved and answered; the list that shows it is still on its way.
+    await settle();
+    const cell = named("Edit Name for Ada");
+    const between = {
+      tag: cell.tagName,
+      shown: cell instanceof HTMLInputElement ? cell.value : cell.textContent,
+    };
+    await releasePushes();
+
+    expect({
+      between,
+      saved: named("Edit Name for Ada Lovelace").tagName,
+    }).toStrictEqual({
+      between: { tag: "INPUT", shown: "Ada Lovelace" },
+      saved: "BUTTON",
+    });
+  });
+
   it("says why an edit its App showed at once failed, without taking the person back or saving it again", async () => {
     const { client, calls, release } = heldSaves();
     await rendered(client, <OptimisticPeople />);

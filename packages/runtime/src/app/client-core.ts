@@ -378,7 +378,8 @@ export class GraspClient {
   /**
    * Runs the mutation `reference` names with `args` as one logical
    * submission: resolves with its declared result once the host confirms
-   * the commit, or rejects with a structured error. See
+   * the commit and the queries the page shows include it
+   * (client-optimistic.ts), or rejects with a structured error. See
    * `MutationOptions`.
    */
   async mutation<Reference extends MutationReference>(

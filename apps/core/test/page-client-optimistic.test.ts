@@ -60,6 +60,8 @@ const slowNetwork = (transport: ClientTransport) => {
   const losses: (() => void)[] = [];
   const holding = { pushes: false, answers: false, requests: false };
   let calls = 0;
+  let delivered = 0;
+  let loseAnswer = false;
   return {
     transport: {
       call: async (request: string) => {
@@ -72,6 +74,11 @@ const slowNetwork = (transport: ClientTransport) => {
           await promise;
         }
         const answer = await transport.call(request);
+        if (loseAnswer) {
+          // Core answered; the page never hears it.
+          loseAnswer = false;
+          return {};
+        }
         if (holding.answers) {
           const { promise, resolve } = Promise.withResolvers<null>();
           answers.push(() => {
@@ -79,6 +86,7 @@ const slowNetwork = (transport: ClientTransport) => {
           });
           await promise;
         }
+        delivered += 1;
         return answer;
       },
       watch: async (request, onSnapshot, onLost) => {
@@ -127,6 +135,12 @@ const slowNetwork = (transport: ClientTransport) => {
     heldRequests: () => requests.length,
     /** How many calls the page made. */
     calls: () => calls,
+    /** How many of core's answers reached the page. */
+    delivered: () => delivered,
+    /** Loses core's answer to the next call on its way to the page. */
+    loseNextAnswer: () => {
+      loseAnswer = true;
+    },
     /** Lets the newest held call go on to core. */
     releaseNewestRequest: () => {
       requests.pop()?.();
@@ -244,6 +258,19 @@ const listedOver = async (
   return { client, list };
 };
 
+/** Whether `call` settled yet, either way. */
+const watched = (call: Promise<unknown>) => {
+  let settled = false;
+  const done = (async () => {
+    try {
+      return await call;
+    } finally {
+      settled = true;
+    }
+  })();
+  return { done, settled: () => settled };
+};
+
 describe("optimistic updates", { timeout: 120_000 }, () => {
   it("shows a new note at once and keeps it through core's answer until the push that includes it, never showing the list without it", async () => {
     const opened = await openedApp();
@@ -259,13 +286,12 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     );
     // At once, before anything reached core.
     expect(shown(list.now())).toStrictEqual(["Milk"]);
-    const id = await saved;
     // Core answered; its result that includes the note is still on its
     // way: the guess stays.
-    expect(shown(list.now())).toStrictEqual(["Milk"]);
-    await until(() => network.heldPushes() > 0);
+    await until(() => network.delivered() === 1 && network.heldPushes() > 0);
     expect(shown(list.now())).toStrictEqual(["Milk"]);
     network.releasePushes();
+    const id = await saved;
 
     expect({
       ids: idsIn(list.now().value),
@@ -579,7 +605,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     });
 
     // Renames another note, guessing (wrongly) that this one changes.
-    await client.mutation(
+    const renamed = client.mutation(
       api.update,
       { id: other, title: "Renamed", body: "" },
       {
@@ -595,9 +621,11 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
         },
       }
     );
-    expect(note.now().value).toMatchObject({ title: "Wrong" });
-    await eventually(() => {
-      expect(note.now().value).toMatchObject({ title: "Kept" });
+    const guessedAtOnce = note.now().value;
+    await renamed;
+    expect({ guessedAtOnce, settled: note.now().value }).toMatchObject({
+      guessedAtOnce: { title: "Wrong" },
+      settled: { title: "Kept" },
     });
     // A visible change of their own comes after it: theirs is the only
     // push since their first.
@@ -629,7 +657,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     });
     network.holdPushes();
 
-    await client.mutation(
+    const saved = client.mutation(
       api.update,
       { id, title: "Final", body: "" },
       {
@@ -650,6 +678,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     expect(titles()).toStrictEqual(["Final"]);
     await until(() => network.heldPushes() > 0);
     network.releasePushes();
+    await saved;
     expect(titles()).toStrictEqual(["Final"]);
     // The guess is gone: a change made elsewhere since shows as it is.
     await writer.mutation(api.update, { id, title: "Later", body: "" });
@@ -665,17 +694,18 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     const { client, list } = await listedOver(opened, network);
     network.holdPushes();
 
-    const id = await client.mutation(
+    const saved = client.mutation(
       api.create,
       { title: "Eggs" },
       { optimisticUpdate: addFirst(api) }
     );
+    await until(() => network.delivered() === 1 && network.heldPushes() > 0);
     network.loseConnection();
     expect(shown(list.now())).toStrictEqual(["Eggs"]);
 
-    await eventually(() => {
-      expect(idsIn(list.now().value)).toStrictEqual([id]);
-    });
+    // Its call settles with the first result of the new subscription.
+    const id = await saved;
+    expect(idsIn(list.now().value)).toStrictEqual([id]);
     expect(list.seen().slice(1).map(titlesIn)).toStrictEqual(
       list
         .seen()
@@ -771,7 +801,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     expect(user.now().value).toMatchObject({ name });
   });
 
-  it("shows a query's refusal at once, though a guess over it waits for its answer", async () => {
+  it("shows a query's refusal at once, though a guess over it waits for its answer, and settles calls waiting for that query", async () => {
     const opened = await openedApp(withSecrets());
     const member = await personApi("builder");
     const them = { type: "person", id: member.userId } as const;
@@ -815,9 +845,10 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
           },
         }
       ),
+      client.mutation(tell, { text: "Plain" }),
     ]);
     expect(list.now().value).toStrictEqual([{ text: "Mine" }]);
-    await until(() => network.heldAnswers() === 1);
+    await until(() => network.heldAnswers() === 2);
     // Only a user now: the secrets aren't theirs to read.
     await opened.builder.api.apps.members.add(opened.app, {
       ...them,
@@ -829,7 +860,12 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
       });
     });
     network.releaseAnswer(0);
-    await saved;
+    network.releaseAnswer(0);
+    const outcomes = await saved;
+    expect(outcomes.map(({ status }) => status)).toStrictEqual([
+      "fulfilled",
+      "fulfilled",
+    ]);
   });
 
   it("tells a page that fell behind its connection's bound that its own write was read, once it catches up", async () => {
@@ -1153,5 +1189,167 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
         { optimisticUpdate: () => null }
       )
     ).rejects.toThrow(TypeError);
+  });
+});
+
+describe("a mutation's call", { timeout: 120_000 }, () => {
+  it("settles only once the page shows its change, though core answered before the push that includes it", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const { client, list } = await listedOver(opened, network);
+    network.holdPushes();
+
+    const saved = watched(client.mutation(api.create, { title: "Milk" }));
+    await until(() => network.delivered() === 1 && network.heldPushes() > 0);
+    const answered = { settled: saved.settled(), shown: shown(list.now()) };
+    network.releasePushes();
+    const id = await saved.done;
+
+    // Right after `await`: the list includes the note, with no wait.
+    expect({ answered, ids: idsIn(list.now().value) }).toStrictEqual({
+      answered: { settled: false, shown: [] },
+      ids: [id],
+    });
+  });
+
+  it("settles once core read the query again, when its change leaves what the page shows the same", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const { client: writer } = clientFor(opened);
+    const kept = await writer.mutation(api.create, { title: "Kept" });
+    const other = await writer.mutation(api.create, { title: "Other" });
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const client = new GraspClient(network.transport);
+    const note = reading(client, api.get, { id: kept });
+    await eventually(() => {
+      expect(note.now().value).toMatchObject({ title: "Kept" });
+    });
+    network.holdPushes();
+
+    // A note the page doesn't show, in the table it reads: core reads the
+    // shown one again, finds the same, and says so by its generations.
+    const saved = watched(
+      client.mutation(api.update, { id: other, title: "Renamed", body: "" })
+    );
+    await until(() => network.delivered() === 1 && network.heldPushes() > 0);
+    const answered = saved.settled();
+    network.releasePushes();
+    await saved.done;
+
+    expect({ answered, seen: note.seen().length }).toStrictEqual({
+      answered: false,
+      seen: 1,
+    });
+  });
+
+  it("settles at its answer when the page shows nothing it changed, and an action at its answer", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    // Who calls: read from the organization, not the App's store.
+    const whoCalls: FunctionReference<
+      "query",
+      "public",
+      Record<never, never>,
+      { name: string }
+    > = { name: "people.user" };
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const client = new GraspClient(network.transport);
+    const user = reading(client, whoCalls, {});
+    await eventually(() => {
+      expect(user.now().value).toBeDefined();
+    });
+    // Nothing core pushes reaches the page from here on.
+    network.holdPushes();
+
+    const id = await client.mutation(api.create, { title: "Unseen" });
+    const word = await client.action(api.echo, { word: "done" });
+
+    expect({
+      word,
+      stored: await client.query(api.get, { id }),
+    }).toMatchObject({ word: "done", stored: { title: "Unseen" } });
+  });
+
+  it("settles at its answer when it changed only a table the person may not read", async () => {
+    const opened = await openedApp(withAudits());
+    const api = apiOf(opened.release);
+    const { member, lease } = await memberOf(opened);
+    const network = slowNetwork(
+      pageTransport({ ...opened, lease }, member.api.pages)
+    );
+    const { client, list } = await listedOver(opened, network);
+    const note = await client.mutation(api.create, { title: "Audited" });
+    await eventually(() => {
+      expect(shown(list.now())).toStrictEqual(["Audited"]);
+    });
+    const audit = referenceTo<{ note: string }, null, "mutation">(
+      opened.release,
+      "notes.audit"
+    );
+    network.holdPushes();
+
+    await client.mutation(audit, { note });
+
+    expect(shown(list.now())).toStrictEqual(["Audited"]);
+  });
+
+  it("settles once the page stops showing the query it waits for", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const { client, list } = await listedOver(opened, network);
+    network.holdPushes();
+
+    const saved = client.mutation(api.create, { title: "Left" });
+    await until(() => network.delivered() === 1);
+    // The page moves on before the push that includes the note.
+    list.stop();
+    const id = await saved;
+
+    await expect(client.query(api.get, { id })).resolves.toMatchObject({
+      title: "Left",
+    });
+  });
+
+  it("settles with the first result of the subscription that follows again, when the connection is lost between its answer and the push", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const { client, list } = await listedOver(opened, network);
+    network.holdPushes();
+
+    const saved = watched(client.mutation(api.create, { title: "Eggs" }));
+    await until(() => network.delivered() === 1 && network.heldPushes() > 0);
+    const answered = saved.settled();
+    network.loseConnection();
+    const id = await saved.done;
+
+    expect({ answered, ids: idsIn(list.now().value) }).toStrictEqual({
+      answered: false,
+      ids: [id],
+    });
+  });
+
+  it("settles a resend core answers from its receipt once the page shows the change, saved once", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const { client, list } = await listedOver(opened, network);
+    network.holdPushes();
+    network.loseNextAnswer();
+
+    const saved = watched(client.mutation(api.create, { title: "Once" }));
+    // The first answer is lost; the resend under the same key is answered
+    // from the receipt, with what the commit moved.
+    await until(() => network.delivered() === 1 && network.heldPushes() > 0);
+    const answered = { calls: network.calls(), settled: saved.settled() };
+    network.releasePushes();
+    const id = await saved.done;
+
+    expect({ answered, ids: idsIn(list.now().value) }).toStrictEqual({
+      answered: { calls: 2, settled: false },
+      ids: [id],
+    });
   });
 });

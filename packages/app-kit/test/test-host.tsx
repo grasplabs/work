@@ -9,7 +9,9 @@ import { afterEach } from "vite-plus/test";
 
 // What an App page's kit parts (the data table, the form fields) are
 // tested against: a real session client, as the platform mounts one, over
-// a host that answers each query and mutation as the test says. The host
+// a host that answers each query and mutation as the test says, and, as
+// core does, pushes every query again after each mutation it answered,
+// read at the generation that mutation moved its one table to. The host
 // is the outside system here; the client, the hooks and the kit are the
 // real ones.
 
@@ -105,9 +107,31 @@ export const uploadedFileId = "01890000-0000-7000-8000-0000000000f1";
  */
 const declared = new Map<string, unknown>();
 
+/** Lets queued work and the renders it causes land. */
+export const settle = async (ms = 0): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<null>();
+    setTimeout(() => {
+      resolve(null);
+    }, ms);
+    await promise;
+  });
+};
+
+/** The one table the host's queries read and its mutations write. */
+const table = "records";
+
+/** A query the host follows: what it asks, and where its pushes go. */
+interface Watcher {
+  readonly sent: Sent;
+  readonly onSnapshot: (push: unknown) => void;
+  revision: number;
+}
+
 /**
  * A session client whose host answers each read and call with `answer`,
- * and every read and call it was sent, in order.
+ * and every read and call it was sent, in order. Its pushes after a
+ * mutation wait while the test holds them (`holdPushes`).
  */
 export const testHost = (
   answer: (sent: Sent) => Answer | Promise<Answer>,
@@ -119,6 +143,35 @@ export const testHost = (
   const uploads: { resource: string; name: string }[] = [];
   /** Each link opened: through which resource, and its address. */
   const links: { resource: string; url: string }[] = [];
+  const watchers = new Set<Watcher>();
+  /** The generation of `table`: one more with each mutation answered. */
+  let generation = 0;
+  let holding = false;
+  const held: (() => void)[] = [];
+  /** Reads `watcher`'s query again and pushes it, at `generation`. */
+  const push = async (watcher: Watcher): Promise<void> => {
+    const at = generation;
+    const answered = await answer(watcher.sent);
+    if (answered === "pending" || !watchers.has(watcher)) {
+      return;
+    }
+    watcher.revision += 1;
+    const snapshot = {
+      revision: watcher.revision,
+      result: resultOf(answered),
+      generations: { [table]: at },
+    };
+    const deliver = (): void => {
+      if (watchers.has(watcher)) {
+        watcher.onSnapshot(snapshot);
+      }
+    };
+    if (holding && watcher.revision > 1) {
+      held.push(deliver);
+    } else {
+      deliver();
+    }
+  };
   const transport: Transport = {
     call: async (body) => {
       const sent = sentOf(body);
@@ -129,21 +182,34 @@ export const testHost = (
         // Never settles: the call is still under way.
         await Promise.withResolvers<never>().promise;
       }
-      return {
-        result: resultOf(answered === "pending" ? { value: null } : answered),
-      };
+      const result = resultOf(
+        answered === "pending" ? { value: null } : answered
+      );
+      if (
+        read(read(JSON.parse(body), "reference"), "kind") !== "mutation" ||
+        !result.ok
+      ) {
+        return { result };
+      }
+      generation += 1;
+      // After its answer, as core's pushes come.
+      setTimeout(() => {
+        for (const watcher of watchers) {
+          void push(watcher);
+        }
+      }, 0);
+      return { result, generations: { [table]: generation } };
     },
     watch: async (body, onSnapshot) => {
       const sent = sentOf(body);
       reads.push(sent);
       await Promise.resolve();
-      const answered = await answer(sent);
-      if (answered !== "pending") {
-        onSnapshot({ revision: 1, result: resultOf(answered) });
-      }
+      const watcher: Watcher = { sent, onSnapshot, revision: 0 };
+      watchers.add(watcher);
+      await push(watcher);
       return {
         release: () => {
-          // Nothing to let go of: the host pushes once.
+          watchers.delete(watcher);
         },
       };
     },
@@ -192,6 +258,20 @@ export const testHost = (
     calls,
     uploads,
     links,
+    /** Holds what the host pushes after a mutation, until let go. */
+    holdPushes: () => {
+      holding = true;
+    },
+    /** Delivers every push held, and waits for what follows. */
+    releasePushes: async () => {
+      holding = false;
+      act(() => {
+        for (const deliver of held.splice(0)) {
+          deliver();
+        }
+      });
+      await settle();
+    },
   };
 };
 
@@ -241,17 +321,6 @@ export const reference = <Args, Return, Kind extends "query" | "mutation">(
     returns: returns.descriptor,
   });
   return { name };
-};
-
-/** Lets queued work and the renders it causes land. */
-export const settle = async (ms = 0): Promise<void> => {
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<null>();
-    setTimeout(() => {
-      resolve(null);
-    }, ms);
-    await promise;
-  });
 };
 
 let root: Root | undefined;

@@ -120,6 +120,8 @@ export class QueryCache {
       queueMicrotask(() => {
         if (entry.listeners.size === 0) {
           unfollow(entry);
+          // A call waiting for its result waits no more.
+          this.layers.recheck();
         }
       });
       this.release(entry);

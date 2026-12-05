@@ -4,33 +4,56 @@ import type { QueryEntry, QuerySnapshot } from "./client-query-entry.ts";
 import { inputOf, readReference } from "./client-request.ts";
 import type { FunctionArgs, FunctionReturn } from "./function-references.ts";
 
-// Optimistic updates, as Convex's client has them: a mutation call may
-// carry an update of the queries the page shows, applied at once, so the
-// person sees their click's result before core answers it. Each is a
-// layer over core's results, never a write into them: what a page shows
-// of a query is core's latest result with every layer still held run on
-// top, in the order their mutations were sent, again whenever any result
-// or layer changes. Nothing of a layer leaves the page's memory: it is
-// never sent to core or to another tab, and core checks the mutation as
-// it checks any.
+// A mutation's place over the page's results, and optimistic updates, as
+// Convex's client has them. Every mutation or action call holds a layer
+// over core's results while it is in flight, and its caller hears its
+// outcome when the layer goes: so once `await mutate()` returns, every
+// query the page shows already includes the commit, and a form that
+// closes on success, or a cell that stops saving, never shows the old
+// value between core's answer and the push that includes it. Convex's
+// client holds a mutation's answer the same way, until the query results
+// at or past its commit's timestamp are applied (convex-js
+// `RequestManager.onResponse`, `removeCompleted`).
 //
-// A layer goes once what it guessed is no longer needed:
+// A mutation call may also carry an update of the queries the page shows,
+// applied at once, so the person sees their click's result before core
+// answers it: its layer guesses that, and one without guesses nothing.
+// A layer is never a write into core's results: what a page shows of a
+// query is core's latest result with every layer still held run on top,
+// in the order their mutations were sent, again whenever any result or
+// layer changes. Nothing of a layer leaves the page's memory: it is never
+// sent to core or to another tab, and core checks the mutation as it
+// checks any.
 //
-// - Its mutation failed or was refused: at once, so the page shows
-//   core's results again; the caller gets the refusal as without one.
-// - Its mutation committed, and core's result of each query it changed
+// A layer goes once it is no longer needed:
+//
+// - Its call failed or was refused: at once, so the page shows core's
+//   results again; the caller gets the refusal as without one.
+// - Its call answered, and core's result of each query the page shows
 //   includes the commit: the commit's answer names the generation each
-//   table it changed moved to, and every push names the generation of
-//   each table its read saw; a result read at or past the commit's
-//   generations of the tables it read includes it, and one that read none
-//   of them can't change by it. Never by time or arrival: an answer and
-//   the push that includes its commit come apart, in either order.
+//   table it changed moved to, of the tables the person may read, and
+//   every push names the generation of each table its read saw; a result
+//   read at or past the commit's generations of the tables it read
+//   includes it, and one that read none of them can't change by it. Never
+//   by time or arrival: an answer and the push that includes its commit
+//   come apart, in either order. A call whose answer names no table (an
+//   action, a mutation that changed nothing the person may read) goes at
+//   its answer, as one when the page shows no query of what it changed.
+// - No query it waits for is shown any more: one the page stops showing,
+//   or one that fails, keeps no layer waiting.
+// - Access lost (a fence): every layer goes, with everything cached.
+//
+// Nothing else ends the wait: no timer. A push the page misses is a lost
+// subscription, which follows again with a fresh read, at the current
+// generations (client-query-following.ts); core reads a query again after
+// every write of the person's to what it read, and pushes its generations
+// even when it reads the same (`confirm`).
 //
 // Failure modes, and how each is closed:
 //
 // - A flicker back to what was before, between the answer and the push
 //   that includes it: the layer stays until that push, and goes in the
-//   same step that shows it.
+//   same step that shows it; its caller hears the answer then.
 // - The push comes before the answer: until its mutation answers, a
 //   layer is run over the result each query it changed had when it
 //   started (`#frozen`), so a result that already includes the commit
@@ -40,12 +63,13 @@ import type { FunctionArgs, FunctionReturn } from "./function-references.ts";
 //   it was: core tells the page a query its person's own write made it
 //   read again was read at the commit's generations even when it reads the
 //   same (query-subscriptions.ts `Evaluation.mine`, `confirm`), so the
-//   layer still goes, and the guess with it.
+//   layer still goes, and the guess with it. A write the person's row
+//   rules hide from them is told the same way.
 // - Several mutations in flight, answered in any order: each layer waits
 //   for its own commit; the later ones run over the earlier ones' result.
-// - Access lost (a fence): every layer goes with everything cached.
-// - A query the page doesn't show: an update leaves it alone (a later
-//   read is core's afresh, which includes the commit).
+// - A query the page doesn't show: an update leaves it alone, and no
+//   layer waits for it (a later read is core's afresh, which includes the
+//   commit).
 // - An update that throws, or changes what it read: its layer shows
 //   nothing for that run (the error is logged for the builder), and it
 //   only ever reads copies.
@@ -105,11 +129,13 @@ interface Base {
   readonly generations: Readonly<Record<string, number>> | undefined;
 }
 
-/** One mutation call's optimistic update, while it is held. */
+/** One call's layer, while it is held: its optimistic update, if any. */
 export interface Layer {
-  readonly update: (localStore: OptimisticLocalStore) => void;
+  readonly update: ((localStore: OptimisticLocalStore) => void) | undefined;
   /** What its commit moved, once it answered (`Committed.generations`). */
   generations: Readonly<Record<string, number>> | undefined;
+  /** Resolves once the layer goes. */
+  readonly gone: PromiseWithResolvers<void>;
 }
 
 /**
@@ -165,32 +191,62 @@ export class OptimisticLayers {
     this.#entries = entries;
   }
 
-  /** Holds `update`'s layer, shown at once, until it answers or fails. */
+  /**
+   * Holds a call's layer, its update (if any) shown at once, until it
+   * answers or fails.
+   */
   add(update: Layer["update"]): Layer {
-    const layer: Layer = { update, generations: undefined };
+    const layer: Layer = {
+      update,
+      generations: undefined,
+      gone: Promise.withResolvers(),
+    };
     this.#layers.push(layer);
     this.#repaint();
     return layer;
   }
 
-  /** `layer`'s mutation committed, moving tables to `generations`. */
-  answered(layer: Layer, generations: Readonly<Record<string, number>>): void {
+  /**
+   * `layer`'s call answered, its commit moving tables to `generations`:
+   * settles once every query the page shows includes it.
+   */
+  async answered(
+    layer: Layer,
+    generations: Readonly<Record<string, number>>
+  ): Promise<void> {
     layer.generations = generations;
     this.#repaint();
+    await layer.gone.promise;
   }
 
-  /** Drops `layer`: its mutation failed, or its outcome is unknown. */
+  /** Drops `layer`: its call failed, or its outcome is unknown. */
   failed(layer: Layer): void {
     if (this.#layers.includes(layer)) {
       this.#layers = this.#layers.filter((held) => held !== layer);
       this.#repaint();
     }
+    layer.gone.resolve();
   }
 
   /** Drops every layer: access was lost (a fence). */
   clear(): void {
-    if (this.#layers.length > 0) {
+    const dropped = this.#layers;
+    if (dropped.length > 0) {
       this.#layers = [];
+      this.#repaint();
+    }
+    for (const layer of dropped) {
+      layer.gone.resolve();
+    }
+  }
+
+  /**
+   * What a layer waits for changed without a new result: a query was read
+   * again at newer generations and found the same (`confirm`), or the page
+   * stopped showing one.
+   */
+  recheck(): void {
+    if (this.#layers.length > 0 || this.#frozen.size > 0) {
       this.#repaint();
     }
   }
@@ -206,16 +262,6 @@ export class OptimisticLayers {
   }
 
   /**
-   * An entry's result was read again at newer generations, the same
-   * (`confirm`): a layer waiting for that may go.
-   */
-  confirmed(): void {
-    if (this.#layers.length > 0 || this.#frozen.size > 0) {
-      this.#repaint();
-    }
-  }
-
-  /**
    * The result `entry`'s layers run over (see `#frozen`): core's latest
    * once that is a failure, which shows as it is, at once.
    */
@@ -224,6 +270,25 @@ export class OptimisticLayers {
     return entry.snapshot.error === undefined
       ? (this.#frozen.get(entry) ?? latest)
       : latest;
+  }
+
+  /**
+   * Whether a query the page shows has a result that misses the commit
+   * that moved tables to `generations`: one still loading waits for its
+   * first; a failure shows as it is.
+   */
+  #behind(generations: Readonly<Record<string, number>>): boolean {
+    for (const entry of this.#entries.values()) {
+      const base = this.#baseOf(entry);
+      if (
+        entry.listeners.size > 0 &&
+        base.snapshot.error === undefined &&
+        !includes(base, generations)
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The entry of `query` with `args` the page shows, if it shows it. */
@@ -312,7 +377,7 @@ export class OptimisticLayers {
         },
       };
       try {
-        layer.update(localStore);
+        layer.update?.(localStore);
       } catch (error) {
         // The builder's bug: their page shows core's results meanwhile.
         console.error(error);
@@ -330,9 +395,15 @@ export class OptimisticLayers {
           }
         }
       }
-      // Answered, and every result it changed includes its commit (or it
-      // changes none): no longer needed.
-      return layer.generations === undefined || sets.size > 0;
+      // Answered, and every result the page shows includes its commit: no
+      // longer needed (what it guessed, if anything, it set only over a
+      // result that doesn't).
+      const held =
+        layer.generations === undefined || this.#behind(layer.generations);
+      if (!held) {
+        layer.gone.resolve();
+      }
+      return held;
     });
     let thawed = false;
     for (const entry of this.#frozen.keys()) {

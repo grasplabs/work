@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A mutation's call settles once the page shows its change
+
+Surface: d399e97d6c031117
+
+- Nothing to change in code.
+- Behaviour: `await mutate()` (and `useForm`, a `DataTable` cell edit or an action button built on it) resolves once every query the page shows includes the change, not at Grasp's answer: code after it never shows the data as it was before. A mutation that changed nothing the page shows, or only tables the person can't read, and an action, resolve at the answer as before. A refusal rejects at once as before.
+
 ## A mutation's call can show its result at once
 
 Surface: d399e97d6c031117

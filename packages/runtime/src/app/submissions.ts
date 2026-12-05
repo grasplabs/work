@@ -54,10 +54,14 @@ export class Submissions {
    * person. Another function under the same key never clears it.
    */
   readonly #uncertainKeys = new Map<string, number>();
-  /** Where a mutation's optimistic update is held (client-optimistic.ts). */
+  /**
+   * Where each call's layer is held until the page's results include
+   * what it committed, and its optimistic update, if any
+   * (client-optimistic.ts).
+   */
   readonly #layers: OptimisticLayers;
   /**
-   * The last mutation sent with an optimistic update, settled either way:
+   * The last mutation sent with an optimistic update, answered either way:
    * the next one is sent once it has answered, so they commit in the
    * order the page made them, as their layers show them. Their wait is
    * hidden behind those layers; a mutation without one goes at once.
@@ -136,15 +140,16 @@ export class Submissions {
         : this.#send(reference, request, key, {
             scoped,
             input: inputText,
-            layer:
+            layer: this.#layers.add(
               optimisticUpdate === undefined
                 ? undefined
-                : this.#layers.add((localStore) => {
+                : (localStore) => {
                     // The input as sent, a copy for each run: neither the
                     // caller changing its object later nor the update
                     // changing what it is given changes another run.
                     optimisticUpdate(localStore, structuredClone(input));
-                  }),
+                  }
+            ),
             signal,
           });
     return await waitFor(submission.done, signal, () =>
@@ -156,8 +161,9 @@ export class Submissions {
    * Sends `request` until the host settles it: a lost response under the
    * same key until the host answers from its receipt, a refusal that ran
    * nothing a few times. Kept among the submissions in flight until it
-   * settles. One with an optimistic update waits its turn first, and is
-   * never sent if its caller cancels meanwhile.
+   * settles: once answered, when the page's results include what it
+   * committed (its layer goes). One with an optimistic update waits its
+   * turn first, and is never sent if its caller cancels meanwhile.
    */
   #send(
     reference: ReadReference,
@@ -166,8 +172,8 @@ export class Submissions {
     held: {
       readonly scoped: string;
       readonly input: string;
-      /** Its optimistic update, until it settles. */
-      readonly layer: Layer | undefined;
+      /** Its layer, until it settles. */
+      readonly layer: Layer;
       readonly signal: AbortSignal | undefined;
     }
   ): Submission {
@@ -176,19 +182,24 @@ export class Submissions {
     // Bound to the fence it was called under: never sent again for whoever
     // has access after it.
     const { generation } = this.#fence;
-    const after = layer === undefined ? undefined : this.#ordered;
+    const optimistic = layer.update !== undefined;
+    const after = optimistic ? this.#ordered : undefined;
     let sent = after === undefined;
     // Cancelled while it waits: its guess goes at once, as its caller
     // hears it was never sent.
     const cancelled = (): void => {
-      if (!sent && layer !== undefined) {
+      if (!sent) {
         this.#layers.failed(layer);
       }
     };
     if (!sent) {
       signal?.addEventListener("abort", cancelled, { once: true });
     }
-    const run = async (): Promise<unknown> => {
+    /** Its answer: its value, and what its commit moved. */
+    const run = async (): Promise<{
+      value: unknown;
+      generations: Readonly<Record<string, number>>;
+    }> => {
       if (!sent) {
         await after;
         signal?.removeEventListener("abort", cancelled);
@@ -216,15 +227,14 @@ export class Submissions {
         });
         if (verdict.next === "settle") {
           this.#uncertainKeys.delete(uncertainScope(reference, key));
-          if (layer !== undefined) {
-            // Held until core's results include the commit; a mutation
-            // answered without generations changed no table.
-            this.#layers.answered(
-              layer,
-              (settled.kind === "value" ? settled.generations : undefined) ?? {}
-            );
-          }
-          return verdict.value;
+          return {
+            value: verdict.value,
+            // Answered without generations (an action, or a mutation that
+            // changed no table the person may read): nothing to wait for.
+            generations:
+              (settled.kind === "value" ? settled.generations : undefined) ??
+              {},
+          };
         }
         if (verdict.next === "fail") {
           if (verdict.error.category === "uncertain") {
@@ -242,19 +252,21 @@ export class Submissions {
       }
     };
     const running = run();
-    if (layer !== undefined) {
+    if (optimistic) {
       this.#ordered = settledOf(running);
     }
     let submission: Submission | undefined = undefined;
     const done = (async () => {
       try {
-        return await running;
+        const { value, generations } = await running;
+        // Its caller hears the answer once the page shows what it
+        // committed, as Convex's client tells it (client-optimistic.ts).
+        await this.#layers.answered(layer, generations);
+        return value;
       } catch (error) {
         // Failed, refused or left unknown: the page shows core's results
         // again before its caller hears why.
-        if (layer !== undefined) {
-          this.#layers.failed(layer);
-        }
+        this.#layers.failed(layer);
         throw error;
       } finally {
         if (this.#submissions.get(held.scoped) === submission) {

@@ -79,11 +79,11 @@ Pass `"skip"` instead of the arguments to read nothing yet. A query that fails t
 
 ## Writing data
 
-`useMutation` and `useAction` return a function that calls the mutation or action and resolves with what it returned, once Grasp has committed it. Every Page that reads the data it changed updates on its own.
+`useMutation` and `useAction` return a function that calls the mutation or action and resolves with what it returned, once Grasp has committed it. A mutation resolves once the queries the Page shows include its change too, so code after `await` (a form closing, a cell done saving) never shows the data as it was before. Every Page that reads the data it changed updates on its own.
 
 ### Showing a change at once
 
-A change reaches the Page once Grasp has committed it and read again the queries it changed, which takes a moment. When the Page can tell the result itself, pass `optimisticUpdate` with the mutation's call: it changes what the Page's queries show at once, and Grasp's own result takes its place as soon as it includes the change. If the mutation fails, the Page shows Grasp's results again and the call rejects as it would without one.
+A change reaches the Page once Grasp has committed it and read again the queries it changed, which takes a moment, and the mutation resolves then. When the Page can tell the result itself, pass `optimisticUpdate` with the mutation's call: it changes what the Page's queries show at once, and Grasp's own result takes its place as soon as it includes the change. If the mutation fails, the Page shows Grasp's results again and the call rejects as it would without one.
 
 ```tsx src/routes/quick-add.tsx
 import { useMutation, useQuery } from "@grasp-os/sdk/react";
