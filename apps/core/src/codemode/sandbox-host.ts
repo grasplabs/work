@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import type {
   CodemodeRemote,
   CodemodeRemoteExchange,
@@ -130,8 +132,8 @@ export type CodemodeSandboxEnv = Pick<
 export const codemodeRemote = (
   env: CodemodeSandboxEnv,
   personId: string,
-  /** The run of the script under way, if one is: its App calls nest under it on-prem. */
-  runId: () => string | undefined
+  /** The run of the script it serves, if any: its App calls nest under it on-prem. */
+  runId: () => Promise<string | undefined>
 ): CodemodeRemote => ({
   execute: async (request, exchange) => {
     const code = await sandboxCode(env.ASSETS);
@@ -164,3 +166,10 @@ export const codemodeRemote = (
     await entry.execute(request, exchange);
   },
 });
+
+/**
+ * The code tool call whose script runs now, as pi's code tool runs it
+ * (agent.ts `codeParts`): the run a script's sandbox serves is found by it
+ * (`CodeRuns.of`), also when pi takes the script up again after a restart.
+ */
+export const scriptCall = new AsyncLocalStorage<string>();

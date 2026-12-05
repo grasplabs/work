@@ -43,7 +43,9 @@ const namingLoader = (): { loader: WorkerLoader; names: string[] } => {
 const ranAs = async (loader: WorkerLoader, personId: string, code: string) => {
   const sandbox = new RemoteCodemodeSandbox({
     remote: () =>
-      codemodeRemote({ ...env, LOADER: loader }, personId, () => {}),
+      codemodeRemote({ ...env, LOADER: loader }, personId, async () => {
+        await Promise.resolve();
+      }),
   });
   try {
     return await sandbox.execute(code);

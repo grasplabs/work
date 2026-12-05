@@ -201,14 +201,15 @@ export const filesKnownIn = (
   return known;
 };
 
+/** pi's name of a script's call (`<code tool call>/c<n>`). */
+const nestedCall = /^(?<script>.+)\/c\d+$/u;
+
 /**
  * The code tool call a script's call `callId` is nested in: pi names it
  * `<code tool call>/c<n>`.
  */
-export const scriptCallOf = (callId: string): string | undefined => {
-  const at = callId.lastIndexOf("/c");
-  return at <= 0 ? undefined : callId.slice(0, at);
-};
+export const scriptCallOf = (callId: string): string | undefined =>
+  nestedCall.exec(callId)?.groups?.script;
 
 /**
  * One call of a script, in the run of the code tool call it is nested in

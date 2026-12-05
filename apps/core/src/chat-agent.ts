@@ -1,7 +1,6 @@
 import { awaitWithContext } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent, Message, UserMessage } from "@earendil-works/pi-ai";
-import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
 import {
   CompactionEntry,
   CompactionTask,
@@ -58,7 +57,8 @@ import {
 import type { CodeRuns, QuestionAbout, TurnContext } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
 import { codeRunHooks } from "./code-runs.ts";
-import { codemodeRemote } from "./codemode/sandbox-host.ts";
+import { ChatSandbox } from "./codemode/chat-sandbox.ts";
+import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -893,11 +893,15 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const plans = offersPlans(agent.context);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
-  // The run of the script under way, which its App calls nest under on-prem.
-  const current: { runId?: string } = {};
   const code = codeParts(
-    new RemoteCodemodeSandbox({
-      remote: () => codemodeRemote(env, scope.personId, () => current.runId),
+    new ChatSandbox({
+      remote: () => {
+        // The script's run, by its call: its App calls nest under it on-prem.
+        const callId = scriptCall.getStore();
+        return codemodeRemote(env, scope.personId, async () =>
+          callId === undefined ? undefined : await runs.of(callId)
+        );
+      },
       timeoutMs: agent.codeTimeoutMs,
     })
   );
@@ -933,7 +937,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
         ...(code.sections ?? []),
       ],
       hooks: [
-        codeRunHooks({ env, scope, runs, current }),
+        codeRunHooks({ env, scope, runs, apis }),
         hook(GenerationTask, {
           beforeRequest: async ({ messages }, api, context) => {
             agent.asking();

@@ -28,6 +28,7 @@ import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { codeLimits, resultLimits } from "./code-mode.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
+import { scriptCall } from "./codemode/sandbox-host.ts";
 
 // The chat agent's parts, which its pi-durable extension puts together
 // (chat-agent.ts): its instructions and the sections of its system prompt,
@@ -625,6 +626,60 @@ const codeParameters = obj(
 );
 
 /**
+ * pi's lines of its code tool's description of what a chat's sandbox
+ * doesn't offer: `store`/`load`, which keep nothing (`ChatSandbox`), and
+ * a script's own options, which never pass the chat's bounds.
+ */
+const unoffered = [
+  /^- `store\(key, value\)`.*$/mu,
+  /^- Optional first line: .*$/mu,
+];
+
+/** pi's description of its code tool without what isn't offered. */
+const withoutUnoffered = (description: string): string => {
+  let text = description;
+  for (const line of unoffered) {
+    text = text.replace(line, "");
+  }
+  return text.replaceAll(/\n{3,}/gu, "\n\n");
+};
+
+/** pi's default budget of a script's output, in tokens: the most a script may ask for. */
+const outputTokensMax = 10_000;
+
+/** pi's line of a script's options (pi-codemode's source.ts). */
+const optionsLine = /^(?<lead>\s*\/\/ @options:)(?<given>[^\n]*)/u;
+
+/**
+ * `code` with the output budget its options line asks for held to
+ * {@link outputTokensMax}; its time is held by its sandbox (`ChatSandbox`).
+ * An options line pi can't read is left for pi to refuse.
+ */
+const withinOutputBudget = (code: string): string => {
+  const line = optionsLine.exec(code);
+  if (line?.groups === undefined) {
+    return code;
+  }
+  let options: unknown;
+  try {
+    options = JSON.parse(line.groups.given ?? "");
+  } catch {
+    return code;
+  }
+  const asked = z
+    .looseObject({ max_output_tokens: z.number() })
+    .safeParse(options);
+  if (!asked.success || asked.data.max_output_tokens <= outputTokensMax) {
+    return code;
+  }
+  const held = { ...asked.data, max_output_tokens: outputTokensMax };
+  return code.replace(
+    optionsLine,
+    `${line.groups.lead ?? ""} ${JSON.stringify(held)}`
+  );
+};
+
+/**
  * pi's code mode (`createCodemodeExtension`, `models: false`: model calls
  * go through the gateway alone), with scripts run in `sandbox`: its tool,
  * and its prompt section.
@@ -639,7 +694,24 @@ export const codeParts = (
   return {
     tools: tools.map((tool) =>
       tool.name === CODEMODE_TOOL_NAME
-        ? { ...tool, parameters: codeParameters }
+        ? {
+            ...tool,
+            description: withoutUnoffered(tool.description),
+            parameters: codeParameters,
+            prepareArguments: (args) => {
+              const given = z.looseObject({ code: z.string() }).safeParse(args);
+              return given.success
+                ? { ...given.data, code: withinOutputBudget(given.data.code) }
+                : args;
+            },
+            // Its sandbox finds the script's run by its call, also when pi
+            // takes the script up again (codemode/sandbox-host.ts).
+            execute: async (args, api, context) =>
+              await scriptCall.run(
+                api.callId,
+                async () => await tool.execute(args, api, context)
+              ),
+          }
         : tool
     ),
     sections,

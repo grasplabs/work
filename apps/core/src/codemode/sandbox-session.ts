@@ -29,10 +29,10 @@ export const sessionRemote = (
   code: SandboxModules,
   owner: string,
   wallMs: number,
-  runId: () => string | undefined
+  runId: () => Promise<string | undefined>
 ): CodemodeRemote => ({
   execute: async (request, exchange) => {
-    const run = runId();
+    const run = await runId();
     // Held only once the session is open.
     let letGo: (() => void) | undefined;
     try {

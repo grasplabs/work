@@ -29,7 +29,6 @@ describe("a run's result", () => {
     const text = describeRun(
       {
         status: "completed",
-        logs: [planted],
         result: JSON.stringify({ messages: [planted] }),
       },
       read
@@ -37,8 +36,6 @@ describe("a run's result", () => {
 
     expect(JSON.parse(text)).toStrictEqual({
       readFrom: ["connection conn_mail (mail.search)"],
-      // What it logged, a line a string.
-      logs: planted.split("\n"),
       returned: { messages: [planted] },
     });
   });
@@ -62,22 +59,20 @@ describe("a run's result", () => {
     });
   });
 
-  it("cuts what it logged and returned, never its sources nor how it ended, and stays whole JSON within its budget", () => {
+  it("cuts how a run ended past its budget, never its sources, and stays whole JSON", () => {
     // Each \u0001 is six bytes as JSON, each 😀 four, and a quote two.
     const text = describeRun(
       {
         status: "threw",
-        logs: Array.from({ length: 200 }, () => "\u0001".repeat(500)),
-        error: `Error: the end ${'"😀'.repeat(10_000)}`,
+        error: `Error: the end ${'"😀\u0001'.repeat(30_000)}`,
       },
       read
     );
-    const { readFrom, logs, status, error, cut } = readResult(text);
+    const { readFrom, status, error, cut } = readResult(text);
 
     expect({
       within: utf8Bytes(text) <= codeLimits.outputBytes,
       readFrom,
-      logged: (logs?.length ?? 0) > 0,
       status,
       ending: error?.startsWith("Error: the end"),
       // Its share as JSON writes it, to a character.
@@ -88,7 +83,6 @@ describe("a run's result", () => {
     }).toStrictEqual({
       within: true,
       readFrom: ["connection conn_mail (mail.search)"],
-      logged: true,
       status: "threw",
       ending: true,
       errorKept: true,
@@ -210,7 +204,6 @@ describe("a run's result", () => {
         describeRun(
           {
             status: "revoked",
-            logs: ["what it read"],
             result: JSON.stringify("what it read"),
           },
           read

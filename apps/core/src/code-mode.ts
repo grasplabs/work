@@ -33,15 +33,13 @@ export const codeLimits = {
   cpuMs: platformLimits.codeModeCpuMs,
   timeoutMs: platformLimits.codeModeWallMs,
   /**
-   * Most UTF-8 bytes of output a run may have, shared by what it logs (as
+   * Most UTF-8 bytes of output a run may have, shared by what it outputs (as
    * the model reads it), what it returns and its error: one budget, so a
    * flood of one leaves no room unbounded for the others.
    */
   outputBytes: platformLimits.codeModeOutputBytes,
   /** Of {@link outputBytes}, kept for how the run ended, whatever it logged. */
   diagnosticBytes: 1024,
-  /** Most log lines a run may send back. */
-  logLines: 1000,
 } as const;
 
 /**
@@ -235,7 +233,6 @@ const outsideNames = (readFrom: readonly OutsideRead[]): string[] => {
  */
 export interface RunEnd {
   status: CodeRunStatus;
-  logs?: readonly string[];
   result?: string | undefined;
   error?: string | undefined;
   /** Whether part of it was cut or replaced before (`CodeRun.cut`). */
@@ -245,7 +242,6 @@ export interface RunEnd {
 /** A result as the model reads it, by field (`describeRun`). */
 interface RunResult {
   readFrom?: string[];
-  logs?: string[];
   returned?: unknown;
   status?: CodeRunStatus;
   error?: string;
@@ -306,7 +302,6 @@ const returnedValue = (text: string): unknown => {
 /** `fields` as a result, without what is empty. */
 const resultOf = ({
   readFrom = [],
-  logs = [],
   returned,
   status,
   error,
@@ -314,7 +309,6 @@ const resultOf = ({
   cut,
 }: RunResult): RunResult => ({
   ...(readFrom.length === 0 ? {} : { readFrom }),
-  ...(logs.length === 0 ? {} : { logs }),
   ...(returned === undefined ? {} : { returned }),
   ...(status === undefined || error === undefined ? {} : { status, error }),
   ...(held.length === 0 ? {} : { held }),
@@ -360,22 +354,20 @@ const heldWithin = (held: readonly object[]): object[] => {
 
 /**
  * `whole` within `outputBytes` UTF-8 bytes, cut where it passes them,
- * and saying so (`cut`): what it returned first (a value cut becomes the
- * start of its JSON text), then its logs, within everything but its
- * error's share, at most `diagnosticBytes`, so a flood of logs never
- * hides what a run returned nor how it ended; then its error in what is
- * left. Each part is measured as JSON writes it, so the result is always
+ * and saying so (`cut`): what it returned (a value cut becomes the start
+ * of its JSON text), within everything but its error's share, at most
+ * `diagnosticBytes`, so what it output never hides how it ended; then its
+ * error in what is left. Each part is measured as JSON writes it, so the result is always
  * whole JSON.
  */
 const cutResult = (whole: RunResult): RunResult => {
   const { outputBytes, diagnosticBytes } = codeLimits;
-  const { logs = [], returned, error } = whole;
+  const { returned, error } = whole;
   // The result with each part that may be cut an empty string: what a
   // part takes beyond that is its text's.
   const frame = jsonBytes(
     resultOf({
       ...whole,
-      logs: [""],
       ...(returned === undefined ? {} : { returned: "" }),
       ...(error === undefined ? {} : { error: "" }),
       cut: true,
@@ -383,35 +375,17 @@ const cutResult = (whole: RunResult): RunResult => {
   );
   const errorShare =
     error === undefined ? 0 : Math.min(jsonBytes(error) - 2, diagnosticBytes);
-  let left = outputBytes - frame - errorShare;
+  const left = outputBytes - frame - errorShare;
   let returnedKept = returned;
-  if (returned !== undefined) {
-    if (jsonBytes(returned) - 2 > left) {
-      const start = cutForJson(
-        typeof returned === "string" ? returned : JSON.stringify(returned),
-        Math.max(left, 0) + 2
-      );
-      returnedKept = start === "" ? undefined : start;
-    }
-    left -= returnedKept === undefined ? 0 : jsonBytes(returnedKept) - 2;
-  }
-  const logsKept: string[] = [];
-  for (const line of logs) {
-    // A line after the first takes its comma and its quotes too.
-    const extra = logsKept.length === 0 ? 0 : 3;
-    const takes = jsonBytes(line) - 2 + extra;
-    if (takes > left) {
-      if (left > extra) {
-        logsKept.push(cutForJson(line, left - extra + 2));
-      }
-      break;
-    }
-    logsKept.push(line);
-    left -= takes;
+  if (returned !== undefined && jsonBytes(returned) - 2 > left) {
+    const start = cutForJson(
+      typeof returned === "string" ? returned : JSON.stringify(returned),
+      Math.max(left, 0) + 2
+    );
+    returnedKept = start === "" ? undefined : start;
   }
   const kept = resultOf({
     ...whole,
-    logs: logsKept,
     returned: returnedKept,
     ...(error === undefined ? {} : { error: "" }),
     cut: true,
@@ -450,15 +424,14 @@ export const describeText = (text: string): string => {
  * tells the model how to take it is its instructions' (agent.ts), never
  * the result's own. Of a run that read from outside systems, `readFrom`
  * names them, from what the run's calls recorded, never from anything
- * it read; then what it logged (`logs`), and what it returned
- * (`returned`) or, for a run that didn't complete, how it ended and why
+ * it read; then what it output and returned (`returned`: pi's text, or
+ * the value it is where it is one JSON value) or, for a run that didn't complete, how it ended and why
  * (`status`, `error`), redacted. Every character in it nobody sees as
  * text shows as an escape, but what text people read needs
  * (unseen-shown.ts): the person sees the step as the model reads it.
  * At most {@link codeLimits}' `outputBytes` UTF-8 bytes, cut by
  * `cutResult` past them. A run a revocation closed hands on nothing of
- * what it did: not what it returned, nor what it logged, which could
- * carry what return can't.
+ * what it did.
  */
 export const describeRun = (
   run: RunEnd,
@@ -475,10 +448,6 @@ export const describeRun = (
   const completed = status === "completed";
   const whole = resultOf({
     readFrom: outsideNames(readFrom),
-    logs:
-      run.logs === undefined || run.logs.length === 0
-        ? []
-        : unseenShown(redact(run.logs.join("\n"))).split("\n"),
     ...(completed && run.result !== undefined
       ? { returned: returnedValue(redact(run.result)) }
       : {}),
@@ -495,54 +464,4 @@ export const describeRun = (
   return utf8Bytes(text) <= codeLimits.outputBytes
     ? text
     : JSON.stringify(cutResult(whole));
-};
-
-/**
- * pi's block of what a script logged, after the rest of what it output
- * and before why it failed (`formatResult`): its `console` lines.
- */
-const consoleBlock =
-  /\n?<console_output>\n(?<lines>[\s\S]*?)\n<\/console_output>\n?/u;
-
-/**
- * What pi puts around a script's output it cut to its token budget
- * (`formatResult`): how much there was before it, and where the whole of
- * it would be kept after it, which a sandbox here has nowhere to keep.
- */
-const piCut =
-  /^Warning: truncated output \(original token count: \d+\)\nTotal output lines: \d+\n\n(?<kept>[\s\S]*?)\n\n\[(?:Full output: |Could not save the full output: )[^\n]*\]$/u;
-
-/**
- * A script's result as the model reads it, as every result is
- * (`describeRun`), from what pi says of it (`text`, after its header):
- * what it logged (pi's `console` block) apart, then the rest of what it
- * output and returned, as the value it is where it is one JSON value; or,
- * for a script that didn't complete, how it ended and why, in pi's
- * words; marked cut where pi cut it to its budget. Redacted, with what
- * it read from. `held` names the change it
- * made that waits for the person, whose outcome the chat's next turn
- * hears.
- */
-export const describeScript = (
-  { status, text }: { status: CodeRunStatus; text: string },
-  readFrom: readonly OutsideRead[],
-  held: readonly string[]
-): string => {
-  const cut = piCut.exec(text);
-  const output = cut?.groups?.kept ?? text;
-  const logged = consoleBlock.exec(output);
-  const logs = logged?.groups?.lines?.split("\n") ?? [];
-  const rest = (
-    logged === null ? output : output.replace(logged[0], "\n")
-  ).trim();
-  const ended = cut === null ? {} : { cut: true };
-  // Why it failed, without pi's lead: the result says it is an error.
-  const why = rest.replace(/^Script error:\n/u, "");
-  return describeRun(
-    status === "completed"
-      ? { status, logs, ...ended, ...(rest === "" ? {} : { result: rest }) }
-      : { status, logs, ...ended, error: why },
-    readFrom,
-    held.map((id) => ({ held: id, status: "waiting" }))
-  );
 };
