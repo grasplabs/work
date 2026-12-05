@@ -131,10 +131,11 @@ const connectOutOfReach = async (
 };
 
 /**
- * A conversation's object with connect answering its forgetting only once
- * `until` settles: forgetting under way for as long as a test needs. The
- * returned function puts connect back, through `to` (a stub made after a
- * restart: the objects of a test share one env).
+ * A conversation's object with connect answering its forgetting's decline
+ * only once `until` settles, and everything else as it does: forgetting
+ * under way for as long as a test needs. The returned function puts
+ * connect back, through `to` (a stub made after a restart: the objects of
+ * a test share one env).
  */
 const connectWaiting = async (
   stub: ConversationStub,
@@ -144,13 +145,23 @@ const connectWaiting = async (
   const real: unknown = await runInDurableObject(stub, (instance) => {
     const objectEnv = envOf(instance);
     const was: unknown = Reflect.get(objectEnv, "CONNECT");
-    Reflect.set(objectEnv, "CONNECT", {
-      declineChatActions: async () => {
-        onReach();
-        await until;
-        return 0;
-      },
-    });
+    if (typeof was !== "object" || was === null) {
+      throw new TypeError("The object has no connect");
+    }
+    Reflect.set(
+      objectEnv,
+      "CONNECT",
+      new Proxy(was, {
+        get: (target, key): unknown =>
+          key === "declineChatActions"
+            ? async () => {
+                onReach();
+                await until;
+                return 0;
+              }
+            : Reflect.get(target, key),
+      })
+    );
     return was;
   });
   return async (to = stub) => {
