@@ -29,9 +29,7 @@ const { newChat } = chatsWith(idp);
 describe("chat agent code output", () => {
   it("hands nothing on of a run whose revocation read fails, and records it as unchecked, never as a revocation", async () => {
     const { stub, chat, ask } = await newChat(
-      codeStep(
-        "console.log('read'); await scheduler.wait(1_500); return 'secret';"
-      ),
+      codeStep("console.log('read'); return 'secret';"),
       says("Done.")
     );
 
@@ -97,9 +95,7 @@ describe("chat agent code output", () => {
     const agentId = chatAgentId;
     const teams = await teamsConversationOf(userId);
     await fakeProvider(
-      codeStep(
-        "console.log('read'); await scheduler.wait(1_500); return 'secret';"
-      ),
+      codeStep("console.log('read'); return 'secret';"),
       says("Done.")
     );
 
