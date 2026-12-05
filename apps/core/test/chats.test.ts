@@ -48,6 +48,7 @@ import { actionsIn, heldStepOf, stepIn } from "./chat-follow.ts";
 import { connectionIn } from "./contexts.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
   answeringProvider,
@@ -109,7 +110,7 @@ const answering = async (
 
 /** A Workspace object's env, to point it elsewhere. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The Workspace object has no env");
   }

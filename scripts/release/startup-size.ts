@@ -23,17 +23,16 @@ import { verifyRelease } from "./manifest-lib.ts";
 import type { VerifiedRelease } from "./manifest-lib.ts";
 
 /**
- * The most JavaScript core may import as it starts, in bytes: its startup
- * imports took 6,838,778 bytes of the 10,873,862 it shipped once postal-mime
- * (93 KB, which a budget of 7,100,000 let in) left startup again (December
- * 2026). About 86 KB above that: room for the few kilobytes an ordinary
- * change adds to startup, so unrelated merges don't trip it for a long
- * while, yet under 93 KB, so a heavy package slipping into startup as
- * postal-mime did still fails. A budget with more room than the slip it
- * should catch would let that slip through. Change it here, saying why in
+ * The most JavaScript core may import as it starts, in bytes. Core's main
+ * module exports each of its classes and handlers as a shell that loads
+ * its code on first use (apps/core/src/index.ts, lazy-object.ts), so it
+ * imports the shells alone: 5,696 bytes (December 2026), against 6.9 MB
+ * when it imported every class and route. About 300 bytes above that: room
+ * for two more shells, while a static import of any module of core's own
+ * work, the smallest a few kilobytes, fails. Change it here, saying why in
  * the pull request.
  */
-export const startupSizeBudget = 6_925_000;
+export const startupSizeBudget = 6000;
 
 /** The relative modules `source` imports or re-exports statically. */
 const staticImportsOf = (name: string, source: string): string[] => {

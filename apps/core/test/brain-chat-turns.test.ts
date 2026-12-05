@@ -38,6 +38,7 @@ import { askIn, codeStep, model, says, storedInChat } from "./agent-chat.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { refusingNotes } from "./refused-notes.ts";
@@ -202,7 +203,7 @@ const outOfReach = (): never => {
 
 /** A Workspace object's env, as the test reaches into it. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The Workspace object has no env");
   }
@@ -389,7 +390,7 @@ interface Gate {
 
 /** The gate `holdBrainErase` put on `instance`. */
 const gateOf = (instance: object): Gate => {
-  const gate: unknown = Reflect.get(instance, gateKey);
+  const gate: unknown = Reflect.get(objectIn(instance), gateKey);
   if (typeof gate !== "object" || gate === null || !("end" in gate)) {
     throw new TypeError("No erase is held");
   }
@@ -416,7 +417,7 @@ const holdBrainErase = async (stub: ReturnType<typeof workspace>) => {
       reached: false,
       end: Promise.withResolvers<"fail" | "go">(),
     };
-    Reflect.set(instance, gateKey, gate);
+    Reflect.set(objectIn(instance), gateKey, gate);
     const held = (store: Brain) => ({
       eraseSource: async (request: SourceErasure) => {
         gate.reached = true;
@@ -426,7 +427,7 @@ const holdBrainErase = async (stub: ReturnType<typeof workspace>) => {
         await store.eraseSource(request);
       },
     });
-    Reflect.set(instance, "env", {
+    Reflect.set(objectIn(instance), "env", {
       ...objectEnv,
       BRAIN_STORE: {
         getByName: (name: string) => held(real.getByName(name)),
@@ -456,7 +457,7 @@ const holdBrainErase = async (stub: ReturnType<typeof workspace>) => {
     },
     putBack: async () => {
       await runInDurableObject(stub, (instance) => {
-        Reflect.set(instance, "env", before);
+        Reflect.set(objectIn(instance), "env", before);
       });
     },
   };
