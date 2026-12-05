@@ -40,7 +40,7 @@ import {
   sourceHash,
   utf8Bytes,
 } from "./code-mode.ts";
-import type { CodeRun, OutsideRead, RunEnd } from "./code-mode.ts";
+import type { CodeInput, CodeRun, OutsideRead, RunEnd } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { HeldDecision, heldStepIn, heldViewOf, jsonOf } from "./held-steps.ts";
 import type {
@@ -859,8 +859,8 @@ const runOpen = async (
         .filter((each) => callableBy(each, "code"))
         .map((each) => [
           each.name,
-          async (input: unknown) =>
-            await runCapability(each, call, input, turn),
+          async (read: CodeInput) =>
+            await runCapability(each, call, read, turn),
         ])
     )
   );

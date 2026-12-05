@@ -1,7 +1,6 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import { requestErrors } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { redact } from "@grasp-os/shared/redact";
@@ -573,9 +572,19 @@ interface HarnessCalls {
   ended?: () => Promise<void>;
 }
 
-/** A run's capabilities by name, as core runs them for it (agent.ts `runOpen`). */
+/**
+ * A call's input, as the bridge read its JSON text: the value, or why it
+ * isn't one (in words for the code that sent it, never quoting it).
+ */
+export type CodeInput = { input: unknown } | { refused: string };
+
+/**
+ * A run's capabilities by name, as core runs them for it (agent.ts
+ * `runOpen`): each takes its input as the bridge read it, and refuses one
+ * it couldn't read as it refuses any input it doesn't take.
+ */
 export type RunApis = Readonly<
-  Record<string, (input: unknown) => Promise<unknown>>
+  Record<string, (read: CodeInput) => Promise<unknown>>
 >;
 
 /**
@@ -620,14 +629,54 @@ const nestsPast = (text: string, depth: number): boolean => {
 };
 
 /**
- * The one capability a run reaches its APIs through: a call of the
- * capability named `name`, with its input, as core runs it for the run,
- * which answers only while the run is open. Its calls run where the bridge
- * was made, in the chat's object, as the run's own: never a request into
- * that object.
+ * `text` read as a call's input: JSON no deeper than a call's may be
+ * (`isolateArgumentDepth`, checked before it is parsed), or none at all
+ * for `null`.
  */
-class ApiBridge extends BridgeTarget {
+const codeInputOf = (text: unknown): CodeInput => {
+  if (text === null) {
+    return { input: undefined };
+  }
+  if (typeof text !== "string") {
+    return { refused: "it isn't JSON text" };
+  }
+  if (nestsPast(text, isolateArgumentDepth)) {
+    return {
+      refused: `its lists and objects nest more than ${isolateArgumentDepth} deep`,
+    };
+  }
+  try {
+    return { input: JSON.parse(text) };
+  } catch {
+    return { refused: "it isn't JSON text" };
+  }
+};
+
+/**
+ * Most characters of input a run's calls may hold at once, as JSON text:
+ * one call's most. What a call parses is held until it answers, at worst
+ * about 30 MB for this much text, so many calls at once could fill the
+ * chat's object's memory; past it a call is refused before it is parsed,
+ * and holds nothing. Refused, never queued: a queued call would still hold
+ * its text.
+ */
+export const inputCharsAtOnce = codeLimits.inputChars;
+
+/** What a call past {@link inputCharsAtOnce} is refused with. */
+export const tooMuchAtOnce =
+  "Too much input at once: send fewer or smaller calls, each once the ones before it have answered.";
+
+/**
+ * The one capability a run reaches its APIs through: a call of the
+ * capability named `name`, with its input's JSON text, as core runs it
+ * for the run, which answers only while the run is open. Its calls run
+ * where the bridge was made, in the chat's object, as the run's own: never
+ * a request into that object.
+ */
+export class ApiBridge extends BridgeTarget {
   readonly #apis: RunApis;
+  /** Characters of input its calls hold now, until each answers. */
+  #held = 0;
 
   constructor(apis: RunApis) {
     super();
@@ -639,22 +688,20 @@ class ApiBridge extends BridgeTarget {
       typeof name === "string" && Object.hasOwn(this.#apis, name)
         ? this.#apis[name]
         : undefined;
-    if (run === undefined || (text !== null && typeof text !== "string")) {
+    if (run === undefined) {
       throw new TypeError("That isn't a call of one of this chat's APIs.");
     }
-    // One string, bounded above in characters and here in depth: its
-    // parsed value is plain JSON data no deeper than a call may be.
-    if (text !== null && nestsPast(text, isolateArgumentDepth)) {
-      throw requestErrors.create("request.too_deep");
+    const chars = typeof text === "string" ? text.length : 0;
+    if (this.#held + chars > inputCharsAtOnce) {
+      throw new RangeError(tooMuchAtOnce);
     }
-    let input: unknown;
+    this.#held += chars;
     try {
-      input = text === null ? undefined : JSON.parse(text);
-    } catch {
-      throw new TypeError("That input isn't JSON.");
+      const answer: unknown = await run(codeInputOf(text));
+      return answer;
+    } finally {
+      this.#held -= chars;
     }
-    const answer: unknown = await run(input);
-    return answer;
   }
 }
 

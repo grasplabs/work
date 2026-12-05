@@ -7,6 +7,7 @@ import { log } from "@grasp-os/shared/log";
 
 import { auditToolCall, requireOpenRun } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
+import type { CodeInput } from "./code-mode.ts";
 
 // What the chat's agent can do, one definition per capability: its name,
 // what it takes and answers as JSON Schema, who may call it, and what it
@@ -173,18 +174,24 @@ const answered = (of: Capability, answer: unknown): unknown => {
 };
 
 /**
- * Runs one call of `of`, from code, with `args`. Input it doesn't take is
- * refused as any call is: counted with its run, which must still be open
- * and not revoked (`requireOpenRun`), and recorded under the capability's
- * name (`auditToolCall`), then refused, saying where.
+ * Runs one call of `of`, from code, with its input as the bridge read it
+ * (code-mode.ts `ApiBridge`). Input it couldn't read, or that `of` doesn't
+ * take, is refused as any call is: counted with its run, which must still
+ * be open and not revoked (`requireOpenRun`), and recorded under the
+ * capability's name (`auditToolCall`), then refused, saying where and
+ * never quoting it.
  */
 export const runCapability = async (
   of: Capability,
   call: CapabilityCall,
-  args: unknown,
+  read: CodeInput,
   turn: CapabilityTurn
 ): Promise<unknown> => {
-  const refusal = refusalOf(of, args);
+  const args = "input" in read ? read.input : undefined;
+  const refusal =
+    "refused" in read
+      ? `${of.name} refused its input:\n- the input: ${read.refused}`
+      : refusalOf(of, args);
   if (refusal !== undefined) {
     await requireOpenRun(call.env, call.scope, of.name);
     await auditToolCall(

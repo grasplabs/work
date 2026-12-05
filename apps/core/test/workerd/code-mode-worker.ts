@@ -7,7 +7,7 @@ import {
   runCode,
   utf8Bytes,
 } from "../../src/code-mode.ts";
-import type { CodeRun } from "../../src/code-mode.ts";
+import type { CodeInput, CodeRun } from "../../src/code-mode.ts";
 
 // Code Mode's executor on plain workerd (scripts/workerd-code-mode.ts):
 // the same `runCode` core runs, with a Worker Loader and a capability of
@@ -18,9 +18,10 @@ import type { CodeRun } from "../../src/code-mode.ts";
 let calls = 0;
 
 /** A capability the code is given, run here as core runs its capabilities. */
-const double = async (input: unknown): Promise<number> => {
+const double = async (read: CodeInput): Promise<number> => {
   calls += 1;
   await scheduler.wait(1);
+  const input = "input" in read ? read.input : undefined;
   const value: unknown =
     typeof input === "object" && input !== null
       ? Reflect.get(input, "value")

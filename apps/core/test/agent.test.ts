@@ -3,6 +3,7 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { WorkspaceId } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
+import { isolateArgumentDepth } from "@grasp-os/shared/stores";
 import {
   evictDurableObject,
   runDurableObjectAlarm,
@@ -16,7 +17,7 @@ import { agentApis } from "../src/agent-apis.ts";
 import { callableBy } from "../src/agent-capabilities.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
-import { codeLimits } from "../src/code-mode.ts";
+import { codeLimits, tooMuchAtOnce } from "../src/code-mode.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
@@ -29,6 +30,7 @@ import {
   pausedReply,
   chatOf,
   readApiStep,
+  returnedOf,
   returnedText,
   says,
   testRunOpening,
@@ -218,7 +220,7 @@ describe("chat agent", () => {
     ).toStrictEqual([]);
   });
 
-  it("reads holes and undefined as JSON does, and records a call its schema refuses under the capability's name", async () => {
+  it("reads holes and undefined as JSON does, and records a call its schema refuses, or whose input nests too deep, under the capability's name", async () => {
     const { stub, chat, personId, ask } = await newChat(
       codeStep(
         `export default async (self, env) => {
@@ -226,6 +228,7 @@ describe("chat agent", () => {
           return [
             await tried(() => env.chatInfo({ unused: undefined })),
             await tried(() => env.connectionsSearch({ queries: ["mail", , "lunch"] })),
+            await tried(() => { let deep = []; for (let at = 0; at < 40; at += 1) deep = [deep]; return env.connectionsList({ deep }); }),
           ];
         };`
       ),
@@ -242,6 +245,8 @@ describe("chat agent", () => {
         "answered",
         // A hole is null, as JSON writes it: no text, so refused.
         "connectionsSearch refused its input:\n- /queries/1: expected string, got null",
+        // Read from its text before it is parsed: never made.
+        `connectionsList refused its input:\n- the input: its lists and objects nest more than ${isolateArgumentDepth} deep`,
       ]),
     });
     await vi.waitFor(
@@ -252,14 +257,78 @@ describe("chat agent", () => {
             action === "agent.call" &&
             actor.type === "agent" &&
             actor.onBehalfOf === personId &&
-            detail.method === "connectionsSearch"
+            (detail.method === "connectionsSearch" ||
+              detail.method === "connectionsList")
         );
         expect(
-          refused.map(({ detail }) => [detail.outcome, detail.reason])
-        ).toStrictEqual([["refused", "agent.input_invalid"]]);
+          refused.map(({ detail }) => [
+            detail.method,
+            detail.outcome,
+            detail.reason,
+          ])
+        ).toStrictEqual([
+          ["connectionsSearch", "refused", "agent.input_invalid"],
+          ["connectionsList", "refused", "agent.input_invalid"],
+        ]);
       },
       { timeout: 10_000, interval: 50 }
     );
+  });
+
+  it("refuses calls past the input a run may hold at once, before reading them, and answers on afterwards", async () => {
+    // Each about 1.2 million characters of JSON, 26 MB once parsed: 95 at
+    // once took the host down before.
+    const { stub, chat, personId, ask } = await newChat(
+      codeStep(
+        `export default async (self, env) => {
+          const big = { a: Array(399_000).fill({}) };
+          return await Promise.all(Array.from({ length: 95 }, async () => { try { await env.chatInfo(big); return "answered"; } catch (error) { return error.message; } }));
+        };`
+      ),
+      says("Refused."),
+      codeStep(
+        "export default async (self, env) => (await env.chatInfo()).personId;"
+      ),
+      says("Still here.")
+    );
+
+    await ask("Send them all at once.");
+    await ask("Who am I?");
+
+    const [many, after] = await codeResults(stub, chat.id);
+    const ended = z.array(z.string()).parse(returnedOf(many?.text));
+    const atOnce = ended.filter((message) => message === tooMuchAtOnce);
+    const schema = ended.filter((message) =>
+      message.startsWith("chatInfo refused its input:")
+    );
+    // Those the bridge let in were read, and their schema's refusal
+    // recorded: none refused at once was.
+    await vi.waitFor(
+      async () => {
+        const events = await allEvents();
+        const audited = events.filter(
+          ({ action, actor, detail }) =>
+            action === "agent.call" &&
+            actor.type === "agent" &&
+            actor.onBehalfOf === personId &&
+            detail.method === "chatInfo" &&
+            detail.reason === "agent.input_invalid"
+        );
+        expect(audited).toHaveLength(schema.length);
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+    expect({
+      // Each one either: refused at once, or let in, read and refused by
+      // its schema, which records it.
+      ended: atOnce.length + schema.length,
+      atOnce: atOnce.length > 0,
+      after,
+    }).toStrictEqual({
+      ended: 95,
+      atOnce: true,
+      after: { isError: false, text: returnedText(personId) },
+    });
   });
 
   it("answers a question with a code step against the chat's API, its declaration read first", async () => {

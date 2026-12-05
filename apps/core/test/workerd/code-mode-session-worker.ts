@@ -9,6 +9,7 @@ import { inspectApp, registerApp } from "@grasp-os/runtime/host";
 import { serverModule } from "@grasp-os/runtime/server";
 
 import { codeRuntime, describeRun, runCode } from "../../src/code-mode.ts";
+import type { CodeInput } from "../../src/code-mode.ts";
 import type { OpenStore } from "../../src/data-stores.ts";
 import { hostFunctionCall } from "../../src/function-host.ts";
 import { releaseRunner } from "../../src/release-runner.ts";
@@ -77,8 +78,13 @@ const noStore = new Proxy(
   }
 );
 
+/** What the code passed, as the bridge read it. */
+const inputOf = (read: CodeInput): unknown =>
+  "input" in read ? read.input : undefined;
+
 /** A number the code passed, as `{ value }`. */
-const valueOf = (input: unknown): number => {
+const valueOf = (read: CodeInput): number => {
+  const input = inputOf(read);
   const value: unknown =
     typeof input === "object" && input !== null
       ? Reflect.get(input, "value")
@@ -88,14 +94,14 @@ const valueOf = (input: unknown): number => {
 
 /** The capabilities the code is given, run here as core runs its capabilities. */
 const capabilities = (env: StandInEnv, runId: string) => ({
-  appsDouble: async (input: unknown): Promise<number> => {
+  appsDouble: async (read: CodeInput): Promise<number> => {
     calls += 1;
     await scheduler.wait(1);
-    return valueOf(input) * 2;
+    return valueOf(read) * 2;
   },
   /** An App call as `appsCall` takes it, answered with its request. */
-  appsEcho: async (input: unknown): Promise<unknown> =>
-    await Promise.resolve(input),
+  appsEcho: async (read: CodeInput): Promise<unknown> =>
+    await Promise.resolve(inputOf(read)),
   /**
    * Calls the App's action, as `appsCall` does (callAppFunction), in a
    * child of the calling run's session.
