@@ -1365,10 +1365,22 @@ export abstract class WorkflowRun<Env = unknown> extends DurableObject<Env> {
     if (!Number.isSafeInteger(ms) || ms < 0) {
       throw new RangeError("A run's clock moves on by whole milliseconds.");
     }
-    moveClockOn(this.ctx.storage, ms);
+    const { storage } = this.ctx;
+    storage.transactionSync(() => {
+      moveClockOn(storage, ms);
+      // An ended run's purge moves on with its clock, so it stays when it
+      // was on the wall clock: moving the clock of an ended run on purges
+      // it no sooner, whatever alarm reaches it first. Only an ended run
+      // has a purge time (a restart clears it).
+      if (hasJournal(storage.sql)) {
+        storage.sql.exec(
+          "UPDATE run SET purge_at = purge_at + ? WHERE purge_at IS NOT NULL",
+          ms
+        );
+      }
+    });
     const run = this.#run();
-    // An ended run keeps its alarm, its purge: moving its clock on purges
-    // nothing sooner than the wall clock would.
+    // An ended run keeps its alarm, its purge's, on the wall clock.
     if (run !== undefined && run.status !== "paused" && !hasEnded(run)) {
       await this.#store.setAlarm(ownWake(run, this.#now()));
     }
