@@ -8,6 +8,7 @@ import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
 import { subjectKinds } from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   primaryKey,
@@ -17,7 +18,9 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 import { codeRunStatuses } from "../../code-run-statuses.ts";
+import type { HeldDecisionValue } from "../../held-steps.ts";
 import type { OutsideTextNote } from "../../outside-text.ts";
+import type { PendingWriteAnswer } from "../../pending-write.ts";
 
 /**
  * What the chat keeps of its answers besides pi's entries, which are its
@@ -199,4 +202,45 @@ export const work = sqliteTable(
   (table) => [
     uniqueIndex("work_subject").on(table.subjectKind, table.subjectId),
   ]
+);
+
+/** How a chat's pending write stands (pending-write.ts has the states). */
+export const pendingWriteStates = [
+  "waiting",
+  "approved",
+  "declined",
+  "carrying",
+  "done",
+  "noted",
+  "dropped",
+] as const;
+
+export type PendingWriteState = (typeof pendingWriteStates)[number];
+
+/**
+ * The one write of the chat that waits for its person's OK, and how it
+ * went (pending-write.ts): one row at most, by its fixed key (`slot`), so
+ * the chat never has two. The held action as connect holds it (`id`), the
+ * code step and run that held it and the turn they ran in; the person's
+ * decision once it comes, why it waits again after a refused
+ * confirmation, and what it answered once carried out; whether the agent
+ * is told of it (`notes`) and a turn follows (`follows`), which a stop
+ * or the person's message takes back.
+ */
+export const pendingWrite = sqliteTable(
+  "pending_write",
+  {
+    slot: integer().primaryKey(),
+    id: text().notNull(),
+    step: text().notNull(),
+    runId: text("run_id").notNull(),
+    turnId: text("turn_id").notNull(),
+    state: text({ enum: pendingWriteStates }).notNull(),
+    decision: text({ mode: "json" }).$type<HeldDecisionValue>(),
+    reason: text(),
+    answer: text({ mode: "json" }).$type<PendingWriteAnswer>(),
+    notes: integer({ mode: "boolean" }).notNull(),
+    follows: integer({ mode: "boolean" }).notNull(),
+  },
+  (table) => [check("pending_write_one", sql`${table.slot} = 1`)]
 );

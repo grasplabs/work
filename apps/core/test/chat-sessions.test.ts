@@ -192,6 +192,7 @@ describe("a chat's ChatSession", () => {
         "code_runs",
         "files",
         "held_app_calls",
+        "pending_write",
         "run_sources",
         "sources",
         "tool_events",
