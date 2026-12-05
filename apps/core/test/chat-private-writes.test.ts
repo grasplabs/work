@@ -14,6 +14,7 @@ import type { Release } from "../src/app-releases.ts";
 import type { RecalledItem } from "../src/brain-next.ts";
 import {
   addSource,
+  eraseSource,
   recallAs,
   recallOwnedAs,
   recalledTokens,
@@ -23,7 +24,6 @@ import { heldAppCallsPage } from "../src/chat-held-calls.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
-import { completeOwedErasures, eraseBrainReads } from "../src/shared-reads.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { newTeam } from "./admin-teams.ts";
@@ -50,7 +50,11 @@ import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
 import { embeddedNow } from "./embedded-now.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  keptReadsErasedAtEnd,
+  mailConnection,
+  mailWithSearch,
+} from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
@@ -141,13 +145,21 @@ const notesChat = async (
   };
 };
 
-/** Adds `text` to the shared store: readable by everyone. */
+/**
+ * Adds `text` to the shared store, readable by everyone: erased once the
+ * test ends, so no later test reads it.
+ */
 const sharedSource = async (text: string): Promise<void> => {
+  const source = { producer: "upload", id: crypto.randomUUID() } as const;
+  const readers = { kind: "everyone" } as const;
   await addSource(env, {
-    source: { producer: "upload", id: crypto.randomUUID() },
+    source,
     change: crypto.randomUUID(),
     text,
-    readers: { kind: "everyone" },
+    readers,
+  });
+  onTestFinished(async () => {
+    await eraseSource(env, { source, readers, reason: "deleted" });
   });
 };
 
@@ -741,11 +753,7 @@ describe("what a chat writes for others once it used something only its person m
       });
       // What the Brain keeps of what is read through it is the whole
       // company's: erased once the test ends, so no later test reads it.
-      const erasing = await shared.admin.api.whoami();
-      onTestFinished(async () => {
-        await eraseBrainReads(env, erasing, company.id);
-        await completeOwedErasures(env);
-      });
+      keptReadsErasedAtEnd(company.id, await shared.admin.api.whoami());
       await requestGranted(idp, shared.admin, {
         subject: shared.chats.agent,
         object: { type: "connection", connectionId: company.id },
@@ -1733,13 +1741,15 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
           actions: ["call"],
           binding: `NOTES_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
         });
-        // Every passage embedded: the passage the supplier's own word finds
-        // comes first, found by words and by meaning, above any found by
-        // meaning alone.
+        // Every passage embedded before the run, so what its recall finds
+        // never depends on when the clock embeds: its first item is the
+        // passage the supplier's own word finds, which words find, ranked
+        // above any that meaning alone finds.
         await embeddedNow(builder.userId);
         const { runId } = await builder.api.workflowResources.start(
           workflow.id,
-          // By its own word alone: "Supplier" would find the other's too.
+          // By its own word alone: "Supplier" would find any other
+          // supplier's too.
           {
             expected: 1,
             args: { question: supplier.replace("Supplier ", "") },
@@ -1772,7 +1782,6 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
         });
         // A question of no word runs no recall, so only the App's answer
         // can mark the chat.
-        await embeddedNow(builder.userId);
         await chat.ask("?");
         return {
           status: run.status,

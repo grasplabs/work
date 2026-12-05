@@ -6,10 +6,13 @@
 import { classByRules } from "@grasp-os/runtime/connector";
 import type { ToolChoice } from "@grasp-os/shared/connect";
 import type { Json } from "@grasp-os/shared/json";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
+import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
+import { completeOwedErasures, eraseBrainReads } from "../src/shared-reads.ts";
 import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -201,6 +204,23 @@ export const connectorConnection = async (
  * as one no admin chose an audience for (connection-audiences.ts), unless
  * `audience` is everyone in the company or one team.
  */
+/**
+ * What the Brain kept of reads through the shared connection
+ * `connectionId` erased once the test ends, as an admin's "Erase what the
+ * Brain kept" does (`by`, an admin's identity), the erasure stepped to its
+ * end: what one test read through a company-wide mailbox is read by no
+ * later test.
+ */
+export const keptReadsErasedAtEnd = (
+  connectionId: string,
+  by: Identity
+): void => {
+  onTestFinished(async () => {
+    await eraseBrainReads(env, by, connectionId);
+    await completeOwedErasures(env);
+  });
+};
+
 export const mailConnection = async (
   plan: MailAnswer[] = [],
   tools: unknown[] = ["mail.send"],

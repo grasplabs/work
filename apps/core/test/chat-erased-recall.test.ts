@@ -60,7 +60,7 @@ import { openTab, settled } from "./chat-scenarios.ts";
 import { embeddedNow } from "./embedded-now.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { keptReadsErasedAtEnd, mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
@@ -285,9 +285,10 @@ const refusingErasedOf = (namespace: object): object =>
 
 /**
  * A new member's Teams direct message whose first turn's code recalled a
- * marked company source: `ask` asks it again, `narrow` narrows the source
- * to a team they aren't in, `erase` erases it for good; `before` is
- * whether the Workspace object held the marker after the first turn.
+ * marked source of a team of theirs alone: `ask` asks it again, `narrow`
+ * narrows the source to a team they aren't in, `erase` erases it for
+ * good; `before` is whether the Workspace object held the marker after
+ * the first turn.
  */
 const teamsDirect = async () => {
   const person = await signedInApi(idp, "user");
@@ -1785,6 +1786,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         [{ name: "MAIL_READ", read: true }],
         { audience: "everyone" }
       );
+      keptReadsErasedAtEnd(mail.id, await admin.api.whoami());
       const providers = testBinding("CONNECT_PROVIDERS");
       if (!isFetcher(providers)) {
         throw new TypeError("Expected the providers Worker");

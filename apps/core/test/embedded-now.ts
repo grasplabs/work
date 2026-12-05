@@ -39,20 +39,30 @@ const sharedEmbedded = async (): Promise<void> => {
 };
 
 /**
- * `personId`'s own store's alarm run while it is set: its work, embedding
- * included, done (brain-next-own-work.test.ts).
+ * `personId`'s own store's alarm run while it is set, then its overview
+ * read: its work done and every passage of its own embedded
+ * (brain-next-leaks-harness.ts `settledOwnStores`). Fails, naming the
+ * store, when it still wakes or sleeps with a passage not embedded.
  */
 const ownWorkedOut = async (personId: string): Promise<void> => {
   const store = inJurisdiction(env, env.BRAIN_STORE).getByName(
     `person:${personId}`
   );
-  for (let run = 0; run < ticksMost; run += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one tick after the other
-    if (!(await runDurableObjectAlarm(store))) {
-      return;
-    }
+  let awake = true;
+  for (let run = 0; awake && run < ticksMost; run += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one alarm after the other
+    awake = await runDurableObjectAlarm(store);
   }
-  throw new Error(`The own store of ${personId} kept waking`);
+  const { embedding } = await store.workOverview();
+  const done =
+    embedding.chunks === 0 ||
+    (embedding.rebuilt &&
+      embedding.embedded + embedding.unembeddable === embedding.chunks);
+  if (awake || !done) {
+    throw new Error(
+      `person:${personId}'s own store wasn't embedded in ${ticksMost} alarms: ${JSON.stringify(embedding)}`
+    );
+  }
 };
 
 /**
