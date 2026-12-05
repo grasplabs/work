@@ -1,4 +1,4 @@
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -72,6 +72,9 @@ describe("a script cut short", () => {
     ).catch(() => "aborted");
     await release();
     await expect(reply).resolves.toBe("settled");
+    // The heartbeat that takes a turn a restart cut short up again: a read
+    // of what waits no longer opens the chat's run for nothing.
+    await runDurableObjectAlarm(chatObjectOf(stub, chat.id));
 
     await vi.waitFor(
       async () => {
