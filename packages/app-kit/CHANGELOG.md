@@ -17,7 +17,7 @@ Surface: 9d0b46ee1a325bf4
 
 - Nothing to change: a client transport's `watch` callback may answer with a promise, which Grasp waits for before it takes a push as shown. App code makes no client.
 - Behaviour: a mutation's call (`useMutation`, a form's submit, a `DataTable` cell's edit) resolves only once every query the page follows that the mutation changed shows its change, as Grasp saved it: code after `await` never sees what was there before, and a value the server changed (a trimmed name) shows as it saved it. Its answer comes a little later than before; what the page shows does not.
-- Behaviour: an `optimisticUpdate` shows until its mutation resolves or fails, Grasp's own result showing from then on.
+- Behaviour: an `optimisticUpdate` shows until its mutation resolves or fails, Grasp's own result showing from then on. Mutations with one are sent in the order made, each once the one before has resolved or failed; what an earlier one saved stays in view while later ones wait.
 
 ## A table's cell edit shows as saving, not as done
 

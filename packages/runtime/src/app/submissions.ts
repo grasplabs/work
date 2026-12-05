@@ -58,9 +58,11 @@ export class Submissions {
   readonly #layers: OptimisticLayers;
   /**
    * The last mutation sent with an optimistic update, settled either way:
-   * the next one is sent once it has answered, so they commit in the
-   * order the page made them, as their layers show them. Their wait is
-   * hidden behind those layers; a mutation without one goes at once.
+   * the next one is sent once it has settled, its layer gone, so they
+   * commit in the order the page made them, as their layers show them,
+   * and only one is ever in flight (client-optimistic.ts `settled`).
+   * Their wait is hidden behind those layers; a mutation without one goes
+   * at once.
    */
   #ordered: Promise<void> = Promise.resolve();
 
@@ -234,9 +236,6 @@ export class Submissions {
       }
     };
     const running = run();
-    if (layer !== undefined) {
-      this.#ordered = settledOf(running);
-    }
     let submission: Submission | undefined = undefined;
     const done = (async () => {
       try {
@@ -253,6 +252,9 @@ export class Submissions {
         }
       }
     })();
+    if (layer !== undefined) {
+      this.#ordered = settledOf(done);
+    }
     submission = { input: held.input, done, sent: () => sent };
     this.#submissions.set(held.scoped, submission);
     return submission;

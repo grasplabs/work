@@ -671,7 +671,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
 
   async watchQuery(
     request: string,
-    onSnapshot: (snapshot: QuerySnapshotPush) => void
+    onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ): Promise<Subscription> {
     const by = await this.#person();
     const { env, app, lease, queries } = this.#connection;

@@ -381,7 +381,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     expect(shownAgain).toStrictEqual(["Second", "Original"]);
   });
 
-  it("shows three new notes at once, and sends them one after another in the order made", async () => {
+  it("shows three new notes at once, keeps all three through every answer, and sends them one after another in the order made", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const network = slowNetwork(pageTransport(opened, opened.pages));
@@ -397,6 +397,7 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
         )
     );
     const shownAtOnce = shown(list.now());
+    const viewsBefore = list.seen().length;
     const sentEachTime: number[] = [];
     for (let answer = 0; answer < 3; answer += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one answer after the other
@@ -406,19 +407,20 @@ describe("optimistic updates", { timeout: 120_000 }, () => {
     }
     await Promise.all(created);
 
-    await eventually(() => {
-      expect(
-        idsIn(list.now().value).filter((id) => id.startsWith("guess:"))
-      ).toStrictEqual([]);
-    });
     expect({
       shownAtOnce,
       sentEachTime,
-      shown: shown(list.now()),
+      // Every view between the first answer and the last, and after it.
+      views: list.seen().slice(viewsBefore).map(titlesIn),
+      guesses: idsIn(list.now().value).filter((id) => id.startsWith("guess:")),
     }).toStrictEqual({
       shownAtOnce: ["Three", "Two", "One"],
       sentEachTime: [1, 1, 1],
-      shown: ["Three", "Two", "One"],
+      views: list
+        .seen()
+        .slice(viewsBefore)
+        .map(() => ["Three", "Two", "One"]),
+      guesses: [],
     });
   });
 

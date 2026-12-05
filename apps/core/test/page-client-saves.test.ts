@@ -1,6 +1,7 @@
 import type { Id } from "@grasp-os/runtime/app";
 import { GraspClient } from "@grasp-os/runtime/host";
 import { storeIdSchema } from "@grasp-os/shared/ids";
+import { pageLimits } from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
@@ -108,31 +109,59 @@ const taskTitles = (value: unknown): string[] =>
 
 /**
  * Live queries read by the test itself, of `opened`'s store: what `value`
- * holds when each read runs, as read at the store's generations then, and
- * a read a write causes admitted only while `budget.open`.
+ * holds when each read runs, as read at the store's generations then,
+ * under `roles`; a read a write causes admitted only while `budget.open`;
+ * and a page that takes each push once `taking`, if set, settles.
  */
 const testReads = (opened: Opened) => {
   const storeId = storeIdSchema.parse(opened.release.store?.storeId);
   const store = storeObjectOf(opened);
   const reader = { userId: opened.userId };
-  const state = { value: "before", budget: { open: true } };
+  const state: {
+    value: string;
+    roles: string;
+    budget: { open: boolean };
+    taking: Promise<unknown> | undefined;
+  } = {
+    value: "before",
+    roles: "builder",
+    budget: { open: true },
+    taking: undefined,
+  };
+  // The gate's looks at access, counted, and the one a push waits at,
+  // when the test holds it (`holdNextPushAtGate`).
+  const looks = { made: 0, held: 0, arming: false };
+  const heldRoles = Promise.withResolvers<string>();
   const queries = new QuerySubscriptions<typeof reader>(env, {
     check: async () => await Promise.resolve(reader),
-    access: async () =>
-      await Promise.resolve({ access: "open" as const, roles: "builder" }),
+    access: async () => {
+      looks.made += 1;
+      const roles =
+        looks.made === looks.held
+          ? await heldRoles.promise
+          : await Promise.resolve(state.roles);
+      return { access: "open" as const, roles };
+    },
     admit: async () => await Promise.resolve(state.budget.open),
     revocable: false,
     uncached: () => true,
     forget: () => {
       // Each reading is the test's own.
     },
-    evaluate: async () => ({
-      result: { ok: true as const, value: state.value },
-      reads: {
-        storeId,
-        readSet: await store.generations(storeId, ["notes"]),
-      },
-    }),
+    evaluate: async () => {
+      if (looks.arming) {
+        looks.arming = false;
+        // The look after this read, then its push's own.
+        looks.held = looks.made + 2;
+      }
+      return {
+        result: { ok: true as const, value: state.value },
+        reads: {
+          storeId,
+          readSet: await store.generations(storeId, ["notes"]),
+        },
+      };
+    },
   });
   const pushed: unknown[] = [];
   // The frame that follows the list, and makes the saves.
@@ -142,22 +171,46 @@ const testReads = (opened: Opened) => {
     opened.app,
     undefined,
     requestOf(apiOf(opened.release).list, { pagination: {} }),
-    new RpcStub((push: QuerySnapshotPush) => {
+    new RpcStub(async (push: QuerySnapshotPush) => {
       pushed.push(push.result);
+      await state.taking;
     }),
     undefined,
     frame
   );
+  /**
+   * Holds the push of the next read at its gate, until `roles` is told
+   * what the person reads with by then.
+   */
+  const holdNextPushAtGate = () => {
+    looks.arming = true;
+    return {
+      waiting: () => looks.held > 0 && looks.made >= looks.held,
+      roles: (roles: string) => {
+        heldRoles.resolve(roles);
+      },
+    };
+  };
   /** What the store's notes are at now, as a commit names it. */
   const committed = async () => ({
     storeId,
     generations: await store.generations(storeId, ["notes"]),
   });
-  /** Waits as core does before it answers the frame's save. */
-  const settled = async () => {
-    await queries.settled(opened.app, await committed(), frame);
+  /**
+   * Waits as core does before it answers the frame's save of `commit`,
+   * by default what the store's notes are at now.
+   */
+  const settled = async (commit?: Awaited<ReturnType<typeof committed>>) => {
+    await queries.settled(opened.app, commit ?? (await committed()), frame);
   };
-  return { state, pushed, subscription, settled };
+  return {
+    state,
+    pushed,
+    subscription,
+    committed,
+    settled,
+    holdNextPushAtGate,
+  };
 };
 
 describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
@@ -311,6 +364,72 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
       { ok: true, value: "before" },
       { ok: true, value: "after" },
     ]);
+  });
+
+  it("waits for the list read again when its push was dropped on its way for the person's changed roles, and answers once the page took that one", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const reads = testReads(opened);
+    await eventually(() => {
+      expect(reads.pushed).toHaveLength(1);
+    });
+    reads.state.value = "after";
+    const gate = reads.holdNextPushAtGate();
+
+    const { client } = clientFor(opened);
+    await client.mutation(api.create, { title: "New" });
+    const settled = (async () => {
+      await reads.settled();
+      return [...reads.pushed];
+    })();
+    await until(gate.waiting);
+    // The person's roles change while the push waits at its gate, as a
+    // revocation landing then does: the push is dropped, and the list
+    // read again under the new.
+    reads.state.roles = "user";
+    gate.roles("user");
+    const pushedWhenSettled = await settled;
+    await reads.subscription.release();
+
+    expect(pushedWhenSettled).toStrictEqual([
+      { ok: true, value: "before" },
+      { ok: true, value: "after" },
+    ]);
+  });
+
+  it("answers at once past the saves one connection may keep waiting, for a page that takes no pushes", async () => {
+    const opened = await openedApp();
+    const api = apiOf(opened.release);
+    const reads = testReads(opened);
+    await eventually(() => {
+      expect(reads.pushed).toHaveLength(1);
+    });
+    // The page takes no push from now on.
+    const taking = Promise.withResolvers<null>();
+    reads.state.taking = taking.promise;
+    reads.state.value = "after";
+    const { client } = clientFor(opened);
+    await client.mutation(api.create, { title: "New" });
+    await until(() => reads.pushed.length === 2);
+
+    const { burst } = pageLimits.requests;
+    const commit = await reads.committed();
+    const answered = { count: 0 };
+    const waiting = Array.from({ length: burst }, async () => {
+      await reads.settled(commit);
+      answered.count += 1;
+    });
+    // One past them answers at once.
+    await reads.settled(commit);
+    const answeredPastTheBound = answered.count;
+    taking.resolve(null);
+    await Promise.all(waiting);
+    await reads.subscription.release();
+
+    expect({ answeredPastTheBound, answered: answered.count }).toStrictEqual({
+      answeredPastTheBound: 0,
+      answered: burst,
+    });
   });
 
   it("completes a save whose connection drops while core waits for the page to take its list, on the connection made again, saving it once", async () => {

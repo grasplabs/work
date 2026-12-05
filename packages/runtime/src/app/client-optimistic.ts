@@ -27,9 +27,12 @@ import type { FunctionArgs, FunctionReturn } from "./function-references.ts";
 // - A flicker back to what was before, between the answer and the push
 //   that includes it: core pushes, and the page takes, that push first.
 // - The guess added twice, over a push that already includes the commit:
-//   until its mutation answers, a layer is run over the result each
-//   query it changed had when it started (`#frozen`); core's newer
-//   result shows as the layer goes.
+//   until the mutation in flight settles, the layers are run over the
+//   result each query they changed had when it started (`#frozen`);
+//   core's newer result shows as its layer goes.
+// - What an earlier mutation saved gone from view while later ones
+//   wait: as the oldest layer goes, the layers still held run over
+//   core's latest results, which include it (`settled`).
 // - A guess core doesn't agree with, or one that changed nothing: it
 //   goes with the answer all the same.
 // - Several mutations in flight, answered in any order: each layer goes
@@ -136,10 +139,18 @@ export class OptimisticLayers {
 
   /**
    * Drops `layer`: its mutation settled (answered, failed, or left
-   * unknown), or was cancelled before it was sent.
+   * unknown), or was cancelled before it was sent. The oldest layer is
+   * the only one whose mutation may be in flight (submissions.ts sends
+   * the next once it settled): once it goes, nothing held is in core's
+   * results yet, so the layers still held run over core's latest
+   * results, which hold what the oldest saved, never over those frozen
+   * before it.
    */
   settled(layer: Layer): void {
     if (this.#layers.includes(layer)) {
+      if (this.#layers[0] === layer) {
+        this.#frozen.clear();
+      }
       this.#layers = this.#layers.filter((held) => held !== layer);
       this.#repaint();
     }

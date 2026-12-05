@@ -137,7 +137,8 @@ export const testHost = (
     const answered = await answer(query.sent);
     if (answered !== "pending" && followed.has(query)) {
       query.revision += 1;
-      query.onSnapshot({
+      // As core does, taken once the page's callback answers.
+      await query.onSnapshot({
         revision: query.revision,
         result: resultOf(answered),
       });

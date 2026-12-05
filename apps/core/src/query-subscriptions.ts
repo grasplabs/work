@@ -176,6 +176,14 @@ import { followObject } from "./upstream.ts";
 const evaluationMs = 30_000;
 
 /**
+ * Most mutations whose answers wait for one connection's queries at once
+ * (`settled`): as many as a person's pages of an App may ask in a burst
+ * (`pageLimits.requests`). Past it an answer goes at once, so a page that
+ * takes no pushes can't make core hold its answers without bound.
+ */
+const maxWaitingSaves = pageLimits.requests.burst;
+
+/**
  * How long one look at the person's role and the build's trust clears
  * pushes of an App's data on a connection (`#gate`).
  */
@@ -953,10 +961,14 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * and then the change shows with its next push, as any other's does.
    * One idle with a read older than the commit is read again now, never
    * waiting for the store to tell of it. Another frame's queries never
-   * hold it up, nor does this frame's taking of anything else.
+   * hold it up, nor does this frame's taking of anything else. Past
+   * `maxWaitingSaves` waiting on the connection, it resolves at once.
    */
   async settled(app: AppId, commit: Commit, holder: object): Promise<void> {
-    if (Object.keys(commit.generations).length === 0) {
+    if (
+      Object.keys(commit.generations).length === 0 ||
+      this.#settling.size >= maxWaitingSaves
+    ) {
       return;
     }
     const { promise, resolve } = Promise.withResolvers<null>();
@@ -1766,10 +1778,13 @@ export class QuerySubscriptions<By extends Reader = Identity> {
           evaluation.shown = undefined;
         }
         // Not sent: the read again may find the same result, and still
-        // goes to it.
+        // goes to it. A page's mutation that waited for this push waits
+        // for that read's instead (`#holdsUp`).
         listener.sent = sentBefore;
-        listener.behind = true;
-        listener.behindBytes = 0;
+        for (const settling of this.#settling) {
+          settling.included.delete(evaluation);
+        }
+        this.#changed(evaluation);
       } else if (!listener.released) {
         await listener.toPage(snapshot.push);
         listener.taken = snapshot.seq;
