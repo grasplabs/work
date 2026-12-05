@@ -261,7 +261,7 @@ export interface ChatSearchHit {
 // Files attached to a question: the person attaches each to the chat
 // (`ChatsApi.attachFile`), core reads its text then, with Knowledge's
 // extractor, and the question that names it (`ChatQuestion.files`) carries
-// it. Its agent reads the text as data (`env.chatReadFile`), never as its
+// it. Its agent reads the text as data (`tools.chatReadFile`), never as its
 // instructions. Only the text is kept, with the chat, and goes with it.
 // A picture (a pasted screenshot) is kept whole instead, told by its
 // bytes, never its name: the model sees it with the question, where it

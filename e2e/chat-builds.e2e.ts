@@ -12,7 +12,7 @@ import { toastSaying } from "./said.ts";
 // the App's workspace: the draft checked and live as the App's next
 // version, in one step. The local stack reaches no model,
 // so the draft is written through core's own write, named for the chat
-// as the agent's `env.buildWrite` leaves it (draft-writes.ts); the agent's writes and
+// as the agent's `tools.buildWrite` leaves it (draft-writes.ts); the agent's writes and
 // checks, and what a publish refuses, are core's tests
 // (apps/core/test/agent-builds.test.ts).
 

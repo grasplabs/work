@@ -45,7 +45,7 @@ import { grantedPermissions } from "./permissions.ts";
 import { markPrivateRead, mustConfirmForOthers } from "./private-reads.ts";
 import { inTurn, runSessionOf } from "./run-sessions.ts";
 
-// Apps for a chat's code: `await env.appsList()`. What the chat's person
+// Apps for a chat's code: `await tools.appsList()`. What the chat's person
 // sees of Apps themselves (agent-person.ts): the Apps the person has a
 // role in, and the files and versions of those they build. These are the
 // person's own, read as them, as the `build` API changes them (agent-builds.ts),
@@ -395,11 +395,11 @@ export class AppsApi extends RunApi {
   }
 }
 
-/** An App's ID, as `env.appsList` gives it. */
+/** An App's ID, as `tools.appsList` gives it. */
 const appParameter = str({
   minLength: 1,
   maxLength: 512,
-  description: "The App's ID, as `env.appsList` gives it.",
+  description: "The App's ID, as `tools.appsList` gives it.",
 });
 
 /** `env.apps*`. */

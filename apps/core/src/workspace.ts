@@ -2230,7 +2230,7 @@ export class Workspace extends CoreObject {
     await this.#note(
       chat.id,
       decision === "granted"
-        ? `The connection you asked for as "${name}" was granted, in this chat only: \`env.connectionsCall({ connection: "${name}", … })\` works now.`
+        ? `The connection you asked for as "${name}" was granted, in this chat only: \`tools.connectionsCall({ connection: "${name}", … })\` works now.`
         : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`
     );
   }

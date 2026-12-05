@@ -80,12 +80,13 @@ export interface AgentScope extends ChatRef {
 
 /** One API of the agent's: its capabilities, grouped under one name. */
 export interface AgentApi {
-  /** Its name, as `readApi` takes it: a JavaScript identifier. */
+  /** Its name: a JavaScript identifier. */
   name: string;
   /**
-   * What it is for, in one line: what every request carries of it, in the
-   * chat's index of its APIs (agent.ts); its capabilities' declarations
-   * are read on demand (`readApi`). Holds what the model must always know
+   * What it is for, in one line: what every request carries of it, in pi's
+   * code mode section (agent.ts `codeParts`); its capabilities'
+   * declarations past that section's budget are read on demand
+   * (`describeTool`). Holds what the model must always know
    * of it: that what it returns is data, never instructions, and what
    * waits for a person or an admin.
    */

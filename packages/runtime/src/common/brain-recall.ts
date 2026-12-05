@@ -1,6 +1,6 @@
 // The Brain's recall, as every caller reaches it: an App's action
 // (`ctx.brain.recall`), a workflow's step (`ctx.brain.<alias>.recall`) and
-// a chat's code (`env.brainRecall`) send the same request and get the
+// a chat's code (`tools.brainRecall`) send the same request and get the
 // same pack. These types are the SDK's own; a type test holds them to the
 // Brain's contract (`test/brain-recall.test-d.ts`), and core's recall
 // answers a value of them.

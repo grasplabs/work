@@ -1,6 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { SessionFailed } from "@earendil-works/pi-durable";
 import type { Wake } from "@earendil-works/pi-durable";
+import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
@@ -1012,7 +1013,7 @@ export class AgentConversation {
     this.#audited(
       agentCallEntry(
         scope,
-        { method: "executeCode" },
+        { method: CODEMODE_TOOL_NAME },
         found === "unchecked"
           ? { outcome: "failed", reason: "agent.turn_unchecked" }
           : { outcome: "refused", reason: "agent.run_revoked" }

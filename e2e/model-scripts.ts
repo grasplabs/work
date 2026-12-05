@@ -306,19 +306,17 @@ export const modelScripts = {
   readsLinear: {
     opener: "Which issues are open in Linear?",
     replies: [
-      calls("asklinear", "executeCode", {
-        code: `export default async (self, env) => {
-  const all = await env.connectionsAvailable();
+      calls("asklinear", "codemode", {
+        description: "Looking it up",
+        code: `const all = await tools.connectionsAvailable();
   const linear = all.find((each) => each.actions.includes("list_issues"));
-  return await env.requestConnection({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });
-};`,
+  return await tools.requestConnection({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });`,
       }),
       says(linearAsked),
-      calls("listlinear", "executeCode", {
-        code: `export default async (self, env) => {
-  const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } });
-  return output;
-};`,
+      calls("listlinear", "codemode", {
+        description: "Looking it up",
+        code: `const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } });
+  return output;`,
       }),
       (said) => says(`The first open one is ${readIn(said, linearIssue)}.`),
     ],
@@ -333,23 +331,21 @@ export const modelScripts = {
   plansReview: {
     opener: "Put the invoice review in my calendar and on my To Do list.",
     replies: [
-      calls("askoffice", "executeCode", {
-        code: `export default async (self, env) => {
-  const all = await env.connectionsAvailable();
+      calls("askoffice", "codemode", {
+        description: "Looking it up",
+        code: `const all = await tools.connectionsAvailable();
   const office = all.find((each) => each.scope === "personal" && each.actions.includes("me.todo.lists.tasks.create"));
-  return await env.requestConnection({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
-};`,
+  return await tools.requestConnection({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });`,
       }),
       says(reviewAsked),
       {
-        ...calls("addreview", "executeCode", {
-          code: `export default async (self, env) => {
-  const office = (await env.connectionsList()).find((each) => each.name === "OFFICE");
+        ...calls("addreview", "codemode", {
+          description: "Looking it up",
+          code: `const office = (await tools.connectionsList()).find((each) => each.name === "OFFICE");
   const mailbox = office.account;
-  const event = await env.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox, ...${JSON.stringify(reviewEvent)} } });
-  const task = await env.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
-  return [event.pending?.id ?? null, task.pending?.id ?? null];
-};`,
+  const event = await tools.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox, ...${JSON.stringify(reviewEvent)} } });
+  const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
+  return [event.pending?.id ?? null, task.pending?.id ?? null];`,
         }),
         text: "Both wait for your OK.",
       },
@@ -411,9 +407,9 @@ export const modelScripts = {
     opener: "Use an npm package for this App's page.",
     replies: [
       (said) =>
-        calls("askpackages", "executeCode", {
-          code: `export default async (self, env) => {
-  const request = await env.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...{
+        calls("askpackages", "codemode", {
+          description: "Looking it up",
+          code: `const request = await tools.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...{
     purpose: "Draw and count the totals.",
     dependencies: [
       { name: "react-minimal-pie-chart", range: "8.4.0" },
@@ -421,8 +417,7 @@ export const modelScripts = {
       { name: "date-fns", range: "4.4.0" },
     ],
   } });
-  return request.id;
-};`,
+  return request.id;`,
         }),
       says("I asked for the packages it needs: approve them on the card."),
       says("They are approved, so the page uses them now."),
