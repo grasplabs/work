@@ -292,7 +292,6 @@ export const rpcParamNames: ParamNames = {
     "revokeSecret": ["id"],
     "rotateSecret": ["id"],
     "sendTest": ["id","input"],
-    "triggers": ["id"],
   },
   "HeldStartsRpc": {
     "confirm": ["id","argsHash"],

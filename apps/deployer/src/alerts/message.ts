@@ -464,17 +464,30 @@ const failedFor = (
     ? unknown
     : `after failing for ${durationWords(at.getTime() - failedAt)}`;
 
+/**
+ * Why a release didn't import, and what someone must do when trying again
+ * won't help: its refusal's words, or its error's message. For a proof
+ * that doesn't hold, also which of its claims failed, or why its
+ * signature did: nothing of the token but what GitHub writes in its
+ * claims, which isn't secret, so staff can act without the log.
+ */
+const importFailureWords = (
+  event: Extract<AlertEvent, { kind: "import_failed" }>
+): { why: string; stuck?: string } => {
+  if (event.code === undefined) {
+    return { why: `It failed with this error: ${event.message}` };
+  }
+  const words = importRefusalWords[event.code];
+  return event.code === "proof_invalid"
+    ? { ...words, why: `${words.why} What failed: ${event.message}.` }
+    : words;
+};
+
 /** What `facts` says: what happened and why, what happens next, and its fields. */
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
   if (event.kind === "import_failed") {
-    const { why, stuck } =
-      event.code === undefined
-        ? {
-            why: `It failed with this error: ${event.message}`,
-            stuck: undefined,
-          }
-        : importRefusalWords[event.code];
+    const { why, stuck } = importFailureWords(event);
     return {
       what: ["Release didn't import", "Releases didn't import"],
       about: event.releaseId,

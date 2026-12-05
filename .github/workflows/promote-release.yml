@@ -13,9 +13,16 @@
 # production's bucket stays as it is.
 #
 # It runs in the production GitHub environment, whose required reviewers
-# are the gate: a second person approves every promotion. Its R2 key, from
-# the production 1Password Environment, reads staging's bucket and writes
-# production's; staging's own key can't reach production's.
+# are the gate: a second person approves every promotion. Production's
+# deployer checks that gate itself: it imports a release only with
+# GitHub's proof that CI published that manifest from main, which this
+# carries from staging's bucket, and GitHub's proof that this workflow, on
+# main, in the production environment, published it, which GitHub gives
+# this job (`id-token: write`) only once the run is approved
+# (apps/deployer/src/releases/proof.ts). Its R2 key, from the production
+# 1Password Environment, reads staging's bucket and writes production's;
+# staging's own key can't reach production's, and neither key alone can
+# ship a release.
 name: Promote release
 
 on:
@@ -40,6 +47,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     env:
       RELEASE: ${{ inputs.release }}
     steps:

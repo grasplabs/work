@@ -37,6 +37,7 @@ import { allEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
 
@@ -200,12 +201,12 @@ const rowsWith = async (uploadId: string) =>
 /** Has the shared store's next write to its bucket fail. */
 const failNextBucketPut = async (): Promise<void> => {
   await runInDurableObject(sharedStore(), (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
     const bucket = env.BRAIN_OBJECTS;
-    Reflect.set(instance, "env", {
+    Reflect.set(objectIn(instance), "env", {
       ...objectEnv,
       BRAIN_OBJECTS: {
         get: async (key: string) => await bucket.get(key),
@@ -214,7 +215,7 @@ const failNextBucketPut = async (): Promise<void> => {
           await bucket.delete(keys);
         },
         put: async () => {
-          Reflect.set(instance, "env", objectEnv);
+          Reflect.set(objectIn(instance), "env", objectEnv);
           await Promise.resolve();
           throw new Error("R2 failed, by the test");
         },

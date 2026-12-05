@@ -345,6 +345,34 @@ export const manifestKey = (releaseId: string): string =>
  */
 export const commitKey = (commit: string): string => `commits/${commit}`;
 
+/**
+ * Who vouches for a release, each with a GitHub Actions OIDC token: `ci`,
+ * CI's publish of a merge to main (every stage), and `promotion`, the
+ * Promote release run a second person approved (production). A deployer
+ * imports a release only with each its stage needs
+ * (apps/deployer/src/releases/proof.ts).
+ */
+export const releaseProofKinds = ["ci", "promotion"] as const;
+export type ReleaseProofKind = (typeof releaseProofKinds)[number];
+
+/**
+ * The audience a release's proofs are asked for: the SHA-256 of the
+ * manifest's bytes as stored, so a proof vouches for that manifest alone,
+ * its id and commit and every blob it names by hash included.
+ */
+export const proofAudience = (manifestSha256: string): string =>
+  `grasp-release:${manifestSha256}`;
+
+/**
+ * Where a release's proof of kind `kind` is stored, in the bucket and in
+ * a release directory: by its manifest's SHA-256, so it is in place
+ * before the manifest that claims the id is written.
+ */
+export const proofKey = (
+  manifestSha256: string,
+  kind: ReleaseProofKind
+): string => `proofs/${manifestSha256}/${kind}.jwt`;
+
 /** Bytes whose buffer is a plain `ArrayBuffer`, as Web Crypto takes them. */
 export type Bytes = Uint8Array<ArrayBuffer>;
 

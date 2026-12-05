@@ -1190,8 +1190,8 @@ jobs:
   # acts only on main's build. Not: a bad dependency or a bad commit, which
   # both builds share, nor one compromised account, as merging needs no
   # approval. Nor what runs after it: publish-release runs the repo's
-  # dependencies while it holds the storage key, and one that acts only
-  # there isn't caught. A job of its own that runs none of them: the
+  # dependencies while it holds the storage key and can ask GitHub for the
+  # release's proof, and one that acts only there isn't caught. A job of its own that runs none of them: the
   # comparison script is the released commit's own (it compares builds,
   # not intent), on GitHub's Node. The tested release comes from the merge
   # queue's passed run of ci.yml on this very commit, which only the queue
@@ -1257,6 +1257,10 @@ jobs:
   # only value kept there (.github/actions/load-1password). The R2 key is
   # passed only to the steps that use it; all steps share one runner, so
   # that isn't a security boundary.
+  # The key alone can't ship a release: a deployer imports one only with
+  # GitHub's proof that this job, ci.yml on a push to main in the staging
+  # environment, published exactly that manifest (`id-token: write`, asked
+  # for by release:upload; apps/deployer/src/releases/proof.ts).
   # Pushes to main share the workflow's concurrency group, which keeps only
   # the newest pending run: in a burst of merges a middle commit may never
   # be published, and its changes ship in the next release.
@@ -1274,6 +1278,7 @@ jobs:
     environment: staging
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
