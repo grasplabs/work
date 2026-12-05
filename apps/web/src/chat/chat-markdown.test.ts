@@ -46,7 +46,9 @@ describe(chatMarkdown, () => {
             id: 2,
             role: "assistant",
             text: "",
-            code: [{ callId: "c1", code: "count()" }],
+            code: [
+              { callId: "c1", description: "Count them", code: "count()" },
+            ],
             tools: [],
             end: "done",
             at,

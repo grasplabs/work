@@ -37,7 +37,7 @@ const response = (
 
 const code = (source: string) => ({
   name: "executeCode",
-  arguments: { code: source },
+  arguments: { description: "Work it out", code: source },
 });
 
 describe("a response's tool calls", () => {
@@ -74,6 +74,26 @@ describe("a response's tool calls", () => {
         ["writeFile", 1],
         ["searchBrain", 3],
       ],
+    });
+  });
+
+  it("carry what each code step is for, as the response wrote it, while written and once kept", () => {
+    const written = response(code("return 1;"), {
+      name: "executeCode",
+      arguments: { code: "return 2;" },
+    });
+
+    const kept = chatMessageOf(1, written, new Date(0));
+    expect({
+      partial: partialOf(written).code.map(({ description }) => description),
+      kept:
+        kept?.role === "assistant"
+          ? kept.code.map(({ description }) => description)
+          : kept,
+    }).toStrictEqual({
+      // The second's hasn't streamed in yet.
+      partial: ["Work it out", ""],
+      kept: ["Work it out", ""],
     });
   });
 

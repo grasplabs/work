@@ -545,9 +545,21 @@ export interface PreviewProblem {
 }
 
 /** Code the agent ran, or is writing, in a code step. */
+/**
+ * Most characters of what a code step is for (`ChatCode.description`):
+ * a label of a few words, never an explanation.
+ */
+export const chatCodeDescriptionMax = 100;
+
 export interface ChatCode {
   /** Pairs the code with its result. */
   callId: string;
+  /**
+   * What the step is for, in a few plain words for the person, in their
+   * language, as the agent wrote it with the step: the chat's label for
+   * it. Empty until it has streamed in.
+   */
+  description: string;
   code: string;
 }
 
@@ -1110,8 +1122,11 @@ export interface ChatProvenance {
 export interface ChatPartialUpdate {
   from: number;
   text: string;
-  /** Every code step of the response, each as its own text is. */
-  code: { callId: string; from: number; code: string }[];
+  /**
+   * Every code step of the response, each as its own text is, and what it
+   * is for whole (`ChatCode.description`: a few words).
+   */
+  code: { callId: string; description: string; from: number; code: string }[];
   /** Every other tool call of the response, whole: their texts are cut short. */
   tools: ChatToolCall[];
   /** What the model thought, as `from` and `text` are for its answer. */
@@ -1135,8 +1150,9 @@ export const applyPartial = (
   }
   return {
     text: extended(shown?.text ?? "", update.from, update.text),
-    code: update.code.map(({ callId, from, code }) => ({
+    code: update.code.map(({ callId, description, from, code }) => ({
       callId,
+      description,
       code: extended(
         shown?.code.find((step) => step.callId === callId)?.code ?? "",
         from,

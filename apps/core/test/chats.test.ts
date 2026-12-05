@@ -31,6 +31,7 @@ import { newTeam } from "./admin-teams.ts";
 import {
   codeResults,
   codeStep,
+  codeStepDescription,
   model,
   pausedReply,
   readResult,
@@ -1496,7 +1497,13 @@ describe("chats", () => {
         { role: "user", text: "What is 2 + 2?" },
         {
           role: "assistant",
-          code: [{ code: "export default async () => 2 + 2;" }],
+          // What the step is for, as the agent wrote it: the row's label.
+          code: [
+            {
+              description: codeStepDescription,
+              code: "export default async () => 2 + 2;",
+            },
+          ],
           end: "done",
         },
         // The step's result, paired with its code.

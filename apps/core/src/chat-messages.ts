@@ -8,6 +8,7 @@ import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatAskSchema,
+  chatCodeDescriptionMax,
   chatPlanSchema,
   chatToolPreviewChars,
 } from "@grasp-os/shared/chat";
@@ -89,8 +90,9 @@ const textOf = (
         .join("");
 
 /**
- * The code a response asked to run: each `executeCode` call's code, as far
- * as it has streamed in (pi parses the call's arguments as they come).
+ * The code a response asked to run: each `executeCode` call's code and
+ * what it is for, as far as they have streamed in (pi parses the call's
+ * arguments as they come).
  */
 const codeOf = (message: AssistantMessage): ChatCode[] =>
   message.content.flatMap((part) => {
@@ -98,8 +100,18 @@ const codeOf = (message: AssistantMessage): ChatCode[] =>
     if (part.type !== "toolCall" || part.name !== "executeCode") {
       return [];
     }
-    const { code } = part.arguments;
-    return [{ callId: part.id, code: typeof code === "string" ? code : "" }];
+    const { code, description } = part.arguments;
+    return [
+      {
+        callId: part.id,
+        // Cut as the tool takes it, where it streams in longer.
+        description:
+          typeof description === "string"
+            ? description.slice(0, chatCodeDescriptionMax)
+            : "",
+        code: typeof code === "string" ? code : "",
+      },
+    ];
   });
 
 /** `value` with each text in it cut to `chars`, at any depth. */

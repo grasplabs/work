@@ -104,7 +104,7 @@ const codeStep = (code: string, input: string, text = ""): ProviderReply => ({
     {
       id: `call_${crypto.randomUUID()}`,
       name: "executeCode",
-      arguments: { code },
+      arguments: { description: "Work it out", code },
     },
   ],
   inputTokens: tokensOf(input),

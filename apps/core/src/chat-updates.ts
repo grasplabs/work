@@ -79,12 +79,12 @@ export const partialUpdate = (
     from: text.from,
     text: text.added,
     reasoning: { from: reasoning.from, text: reasoning.added },
-    code: now.code.map(({ callId, code }) => {
+    code: now.code.map(({ callId, description, code }) => {
       const step = gained(
         shown?.code.find((before) => before.callId === callId)?.code ?? "",
         code
       );
-      return { callId, from: step.from, code: step.added };
+      return { callId, description, from: step.from, code: step.added };
     }),
     tools: now.tools,
   };

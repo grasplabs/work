@@ -51,7 +51,10 @@ const stepsOf = (runs: readonly number[]) => ({
       type: "toolCall",
       id: `call-${run}`,
       name: "executeCode",
-      arguments: { code: "export default () => 1;" },
+      arguments: {
+        description: "Work it out",
+        code: "export default () => 1;",
+      },
     })),
     api: "grasp",
     provider: "grasp",

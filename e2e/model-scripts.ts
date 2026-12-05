@@ -307,6 +307,7 @@ export const modelScripts = {
     opener: "Which issues are open in Linear?",
     replies: [
       calls("asklinear", "executeCode", {
+        description: "Look it up",
         code: `export default async (self, env) => {
   const all = await env.connectionsAvailable();
   const linear = all.find((each) => each.actions.includes("list_issues"));
@@ -315,6 +316,7 @@ export const modelScripts = {
       }),
       says(linearAsked),
       calls("listlinear", "executeCode", {
+        description: "Look it up",
         code: `export default async (self, env) => {
   const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } });
   return output;
@@ -334,6 +336,7 @@ export const modelScripts = {
     opener: "Put the invoice review in my calendar and on my To Do list.",
     replies: [
       calls("askoffice", "executeCode", {
+        description: "Look it up",
         code: `export default async (self, env) => {
   const all = await env.connectionsAvailable();
   const office = all.find((each) => each.scope === "personal" && each.actions.includes("me.todo.lists.tasks.create"));
@@ -343,6 +346,7 @@ export const modelScripts = {
       says(reviewAsked),
       {
         ...calls("addreview", "executeCode", {
+          description: "Look it up",
           code: `export default async (self, env) => {
   const office = (await env.connectionsList()).find((each) => each.name === "OFFICE");
   const mailbox = office.account;
@@ -412,6 +416,7 @@ export const modelScripts = {
     replies: [
       (said) =>
         calls("askpackages", "executeCode", {
+          description: "Look it up",
           code: `export default async (self, env) => {
   const request = await env.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...{
     purpose: "Draw and count the totals.",

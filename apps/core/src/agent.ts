@@ -13,6 +13,7 @@ import { arr, obj, str, unsafe } from "@earendil-works/pi-schema";
 import {
   chatAskLimits,
   chatAskSchema,
+  chatCodeDescriptionMax,
   chatMakeLimits,
   chatPlanSchema,
   isChatPictureType,
@@ -722,6 +723,11 @@ export const sectionsOf = (
   promptSections.map(({ name, text }) => ({ name, text: text(turn) }));
 
 const codeParameters = obj({
+  description: str({
+    minLength: 1,
+    maxLength: chatCodeDescriptionMax,
+    description: `What this step is for, in a few plain words the person reads beside it, in their language, as you would tell them (\`Count last week's invoices\`): never code, a capability's name or how it works. At most ${chatCodeDescriptionMax} characters.`,
+  }),
   code: str({
     description:
       "A complete JavaScript module whose default export is an async function of `(self, env, ctx)`: `export default async (self, env, ctx) => { ... }`.",
@@ -729,18 +735,22 @@ const codeParameters = obj({
 });
 
 /**
- * The tool's input, checked before Pi's own validation: only `code`, a
- * string. Refused with a short message rather than Pi's, which repeats the
- * whole input back to the model. Its length is checked by the host as the
- * run starts (`runCode`), so an oversized module is a run that was refused.
+ * The tool's input, checked before Pi's own validation: `description`,
+ * what the step is for in a few words, and `code`, a string. Refused with
+ * a short message rather than Pi's, which repeats the whole input back to
+ * the model. The code's length is checked by the host as the run starts
+ * (`runCode`), so an oversized module is a run that was refused.
  */
-const codeInputSchema = z.strictObject({ code: z.string() });
+const codeInputSchema = z.strictObject({
+  description: z.string().trim().min(1).max(chatCodeDescriptionMax),
+  code: z.string(),
+});
 
-const codeInput = (args: unknown): { code: string } => {
+const codeInput = (args: unknown): { description: string; code: string } => {
   const input = codeInputSchema.safeParse(args);
   if (!input.success) {
     throw new Error(
-      "executeCode takes one field, `code`: the module as a string. Nothing else is accepted."
+      `executeCode takes two fields: \`description\`, what the step is for in a few plain words for the person (1 to ${chatCodeDescriptionMax} characters), and \`code\`, the module as a string. Nothing else is accepted.`
     );
   }
   return input.data;
@@ -1122,7 +1132,7 @@ export const executeCode = (turn: CodeTurn, known: Map<string, string>) =>
     name: "executeCode",
     outputLimits: resultLimits,
     description:
-      "Runs a JavaScript module in a sandbox with no network, with the chat's capabilities as `env`, each called as `await env.<name>(input)` with one object argument, as `readApi` declares it: `self` is null and `ctx` holds nothing you need, and helper functions in the module are fine. Returns what its default export returns, as JSON, with what it logs and anything it throws.",
+      "Runs a JavaScript module in a sandbox with no network, with the chat's capabilities as `env`, each called as `await env.<name>(input)` with one object argument, as `readApi` declares it: `self` is null and `ctx` holds nothing you need, and helper functions in the module are fine. Returns what its default export returns, as JSON, with what it logs and anything it throws. The person sees the step as one line saying its `description`: what it is for, in a few plain words of theirs.",
     parameters: codeParameters,
     prepareArguments: codeInput,
     replay: "safe",
@@ -1213,7 +1223,10 @@ export const withheldAssistant = (
                 type: "toolCall" as const,
                 id: block.id,
                 name: block.name,
-                arguments: { code: withheldCode },
+                arguments: {
+                  description: withheldResponse,
+                  code: withheldCode,
+                },
               },
             ]
           : []

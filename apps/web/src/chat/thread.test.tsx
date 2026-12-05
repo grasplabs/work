@@ -1149,7 +1149,13 @@ describe(ChatThread, () => {
           id: 2,
           role: "assistant",
           text: "",
-          code: [{ callId: "run", code: "return await env.gmail.list();" }],
+          code: [
+            {
+              callId: "run",
+              description: "List the mail",
+              code: "return await env.gmail.list();",
+            },
+          ],
           tools: [],
           end: "done",
           at,
@@ -1232,6 +1238,7 @@ describe(ChatThread, () => {
         code: [
           {
             callId: "call",
+            description: "List the notes",
             code: "await env.buildCall({ app: 'app_1', method: 'notes.list' })",
           },
         ],
