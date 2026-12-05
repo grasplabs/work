@@ -586,7 +586,7 @@ describe("the Discord alert card", () => {
       whyOf("The manifest at r2://x is broken"),
     ]).toStrictEqual([
       "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Secrets Store has no CLIENT_KEY, so nothing was started: add it (Deploy platform copies the store's secrets from 1Password), then resume.",
-      "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. It stopped on an error Grasp didn't expect.",
+      "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. It stopped on an error Grasp didn't expect. The admin Worker's logs in Cloudflare from then show what it was.",
     ]);
   });
 

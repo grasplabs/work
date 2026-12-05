@@ -74,7 +74,6 @@ import type { PropsWithChildren, ReactNode } from "react";
 
 import type { ClientAdmin } from "../clients/admin.ts";
 import { formatTime } from "./format.ts";
-import { NotLive, useLive } from "./live.tsx";
 import type { OrgRead } from "./org-reads.ts";
 import { standingTime } from "./org-status.ts";
 import { AdminHeader } from "./page.tsx";
@@ -90,7 +89,6 @@ import { Ago, useSettled } from "./settled.tsx";
 import type { Deferred } from "./settled.tsx";
 import { standingOfView, standingTones, standingWords } from "./standing.ts";
 import type { Standing } from "./standing.ts";
-import { takingBackWords } from "./taking-back.ts";
 import { organizationOf, unreadWhy, whyUnread } from "./views.ts";
 import { plural } from "./words.ts";
 
@@ -605,12 +603,6 @@ const offboardedWords = (kept: OffboardedClient | null): string => {
       ? "Its Grasp and its data are deleted."
       : "Deleting its Grasp and its data has begun.";
   }
-  const takingBack = takingBackWords(kept.takingBack);
-  if (takingBack !== null) {
-    return kept.takingBack?.state === "running"
-      ? `${takingBack} Its people can sign in again once it's done.`
-      : `${takingBack} It can be taken back again from Platform's Offboarded page until ${formatTime(kept.deletableFrom)} UTC.`;
-  }
   return kept.deletable
     ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page. It can't be taken back any more.`
     : `Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until ${formatTime(kept.deletableFrom)} UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there.`;
@@ -627,36 +619,26 @@ export const OffboardedPage = ({
 }: {
   client: GridRow;
   kept: OffboardedClient | null;
-}) => {
-  const router = useRouter();
-  const refresh = async () => {
-    await router.invalidate({ sync: true });
-  };
-  // Follows it, a take-back as it goes and ends, as a Setup follows its
-  // setting up (src/admin/live.tsx): taken back, it opens as it is.
-  const live = useLive((topic) => topic === `org:${client.id}`, refresh);
-  return (
-    <>
-      <AdminHeader page={client.name} />
-      <AppShellPage>
-        <PageHeader title={client.name} />
-        {live ? null : <NotLive read={refresh} />}
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle level={2}>{`${client.name} was offboarded`}</EmptyTitle>
-            <EmptyDescription>{offboardedWords(kept)}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            {/* A link that looks like a button: it is announced as the link it is. */}
-            <Button asChild variant="outline">
-              <Link to="/platform/offboarded">Offboarded organizations</Link>
-            </Button>
-          </EmptyContent>
-        </Empty>
-      </AppShellPage>
-    </>
-  );
-};
+}) => (
+  <>
+    <AdminHeader page={client.name} />
+    <AppShellPage>
+      <PageHeader title={client.name} />
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle level={2}>{`${client.name} was offboarded`}</EmptyTitle>
+          <EmptyDescription>{offboardedWords(kept)}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          {/* A link that looks like a button: it is announced as the link it is. */}
+          <Button asChild variant="outline">
+            <Link to="/platform/offboarded">Offboarded organizations</Link>
+          </Button>
+        </EmptyContent>
+      </Empty>
+    </AppShellPage>
+  </>
+);
 
 /** What a section shows until its content is ported: a line saying so. */
 export const SectionToCome = () => (

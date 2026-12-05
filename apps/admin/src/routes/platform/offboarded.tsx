@@ -18,7 +18,11 @@ import { Text } from "@grasp-os/ui/components/text";
 import { ArchiveIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { useState } from "react";
 
 import {
@@ -32,20 +36,18 @@ import {
   offboardRefusals,
   takeBackRefusals,
 } from "../../admin/hosting-refusals.ts";
-import { NotLive, useLive } from "../../admin/live.tsx";
 import { PlatformPage, platformCrumb } from "../../admin/platform-nav.tsx";
 import { Actions, Failure, FormStack } from "../../admin/setup-parts.tsx";
-import { takingBackWords } from "../../admin/taking-back.ts";
 import { thenRefresh, useAction } from "../../use-action.ts";
 
 /**
- * Taking one offboarded organization back while its retention runs: its
- * current release goes up onto everything it kept. It stays on this page,
- * taken back now, until that completes, then leaves it; one that didn't
- * complete is stopped again, saying why, and can be taken back again. A
+ * Taking one offboarded organization back while its retention runs: it's
+ * set up again onto its current release, with everything it kept, and
+ * staff follow that on its Setup, where it shows as being taken back. A
  * refusal leaves the page as it is, saying why.
  */
 const TakeBack = ({ client }: { client: OffboardedClient }) => {
+  const navigate = useNavigate();
   const router = useRouter();
   const { busy, failure, run } = useAction(takeBackRefusals);
   const takeBack = () => {
@@ -54,24 +56,25 @@ const TakeBack = ({ client }: { client: OffboardedClient }) => {
         data: { clientId: client.clientId },
       });
       if (result.refused === null) {
+        await navigate({
+          to: "/organizations/$clientId/setup",
+          params: { clientId: client.clientId },
+        });
+        // Read again: what the frame knew of it said offboarded.
         await router.invalidate({ sync: true });
       }
       return result;
     });
   };
-  const said =
-    takingBackWords(client.takingBack) ??
-    "Taking it back deploys its current release onto the data it kept, and its people can sign in again.";
-  // While it's being taken back, that's all there is to say.
-  if (client.takingBack?.state === "running") {
-    return <Text size="sm">{said}</Text>;
-  }
   return (
     <FormStack>
-      <Text size="sm">{said}</Text>
+      <Text size="sm">
+        Taking it back deploys its current release onto the data it kept, and
+        its people can sign in again.
+      </Text>
       <Actions>
         <Button disabled={busy} onClick={takeBack} size="sm" variant="outline">
-          {client.takingBack?.state === "failed" ? "Try again" : "Take it back"}
+          Take it back
         </Button>
         <Failure failure={failure} />
       </Actions>
@@ -90,15 +93,9 @@ const standingOf = (client: OffboardedClient, begun: boolean): string => {
       ? "Its Grasp and its data are deleted."
       : `Deleting its Grasp and its data has begun. ${left}`;
   }
-  if (client.takingBack?.state === "running") {
-    return `Its Grasp is being taken back. ${left}`;
-  }
-  // A take-back that didn't finish says it's stopped again, below.
-  const stopped =
-    client.takingBack?.state === "failed" ? "" : "Its Grasp is stopped. ";
   return client.deletable
     ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data may be deleted now. ${left}`
-    : `${stopped}Its data is kept until ${formatTime(client.deletableFrom)} UTC. ${left}`;
+    : `Its Grasp is stopped. Its data is kept until ${formatTime(client.deletableFrom)} UTC. ${left}`;
 };
 
 /**
@@ -211,23 +208,12 @@ const DeleteResources = ({ client }: { client: OffboardedClient }) => {
  */
 const OffboardedPage = () => {
   const offboarded = Route.useLoaderData();
-  const router = useRouter();
-  const refresh = async () => {
-    await router.invalidate({ sync: true });
-  };
-  // Follows each organization here, a take-back as it goes and ends, as
-  // a Setup follows its setting up (src/admin/live.tsx).
-  const live = useLive(
-    (topic) => topic === "platform" || topic.startsWith("org:"),
-    refresh
-  );
   return (
     <PlatformPage
       description={`Organizations offboarded from a hosting destination: each one's Grasp is stopped, and only its data is kept. For ${retentionDays} days an organization can be taken back; after that, someone at Grasp deletes its data here, one organization at a time.`}
       parents={[platformCrumb]}
       title="Offboarded"
     >
-      {live ? null : <NotLive read={refresh} />}
       {offboarded.length === 0 ? (
         <Empty>
           <EmptyHeader>

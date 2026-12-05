@@ -79,7 +79,7 @@ export const operationWords: Readonly<
   snapshot_unavailable:
     "Its data couldn't be backed up before the update, so nothing was changed.",
   phase_out_of_order:
-    "The update's steps ran out of order, so it stopped. Trying again runs them in order.",
+    "The update's steps ran out of order, so it stopped. Resuming it runs every step in order.",
   probe_starts_open:
     "The release's core doesn't start a company closed for its onboarding, so its address stays unpublished: put it on a release that does.",
   runner_replaced:
@@ -108,7 +108,7 @@ export const operationWords: Readonly<
   restore_failed:
     "The release failed once it started installing, and putting the release before back failed too: it may serve nothing. Look at both releases' failures in its history now.",
   attempt_lost:
-    "It stopped without saying why, most often because it ran out of time or memory.",
+    "It stopped without saying why, most often because it ran out of time or memory. The admin Worker's logs in Cloudflare from then show what happened.",
 };
 
 /**
@@ -162,7 +162,7 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
   smoke_check_failed:
     "The new version didn't answer when it was checked. Trying again usually works.",
   hostname_taken:
-    "Its address belongs to another organization, so nothing was changed there.",
+    "Its address belongs to another organization, so nothing was changed there. Look at the router's map before trying again.",
   generation_behind:
     "The router's map is at a later secrets generation than this deploy. This usually passes on a retry.",
   router_entry_invalid:
@@ -176,7 +176,8 @@ const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
 };
 
 /** What an error the deploy didn't expect (`unexpected`) is said as. */
-const unexpectedWords = "It stopped on an error Grasp didn't expect.";
+const unexpectedWords =
+  "It stopped on an error Grasp didn't expect. The admin Worker's logs in Cloudflare from then show what it was.";
 
 const knownWords: Readonly<Record<string, string>> = {
   ...inventoryWords,

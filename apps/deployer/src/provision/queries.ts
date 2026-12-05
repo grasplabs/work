@@ -10,7 +10,7 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import { provisionOf } from "../hosting/operation.ts";
+import { hasBeenLive, provisionOf } from "../hosting/operation.ts";
 import { clientHostingOf } from "../hosting/organization.ts";
 import { stageDestinationOf } from "../hosting/placement.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
@@ -58,10 +58,12 @@ export const getProvisioning = async (
     return null;
   }
   const domain = clientDomain(env);
+  const operation = await provisionOf(db, clientId);
   const view = {
     clientId,
     hostname: domain === null ? null : `${clientId}.${domain}`,
     client,
+    returning: hasBeenLive(operation),
   };
   if (client.status !== "provisioning") {
     return {
@@ -72,7 +74,6 @@ export const getProvisioning = async (
       phase: "active",
     };
   }
-  const operation = await provisionOf(db, clientId);
   if (operation === undefined) {
     return {
       ...view,

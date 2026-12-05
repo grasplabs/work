@@ -156,6 +156,11 @@ export interface ProvisioningProgress {
   hosting: "grasp_cloud" | "on_prem";
   /** `<id>.<domain>`; null while the admin has no domain. */
   hostname: string | null;
+  /**
+   * Whether it was live before (apps/deployer/src/hosting/operation.ts,
+   * `hasBeenLive`): provisioned again, it's being taken back, not set up.
+   */
+  returning: boolean;
   lines: ProgressLine[];
   /** Where it all stands: still going, live, or waiting on someone. */
   state: "working" | "ready" | "needs_attention" | "waiting";
@@ -199,15 +204,6 @@ export interface OffboardedClient {
   /** Its resources deleted from its destination: more than none once deleting it began. */
   deleted: number;
   /**
-   * A take-back of it started since it was offboarded: going on, or
-   * stopped without completing, with its operation's code (null when it
-   * ended with none, as when it was cut off); null when none was.
-   */
-  takingBack:
-    | { state: "running" }
-    | { state: "failed"; code: string | null }
-    | null;
-  /**
    * Its buckets a deletion found holding objects and emptied, still
    * recorded in its destination: read from what was audited
    * (`client.empty_bucket`), so a reload says it as the deletion did.
@@ -236,7 +232,7 @@ export const offboardingErrorCodes = [
   "routing_unconfigured",
   /** The router's map gives its hostname another client: left as it is. */
   "hostname_not_ours",
-  /** Taking back a client with no release to run: its channel has none, and it ran none. */
+  /** Taking back a client that was never live: there's nothing to take back. */
   "nothing_deployed",
   /** Taking back a client whose retention is over: its resources may be deleted. */
   "retention_over",
@@ -320,6 +316,11 @@ export interface ProvisioningView {
     /** The release promotions leave it on, if it's pinned (apps/deployer/src/rollout/channels.ts). */
     pinnedReleaseId: string | null;
   };
+  /**
+   * Whether it was live before (apps/deployer/src/hosting/operation.ts,
+   * `hasBeenLive`): provisioned again, it's being taken back, not set up.
+   */
+  returning: boolean;
   /**
    * Why its operation stopped: the last step it finished and the error's
    * code; for an attempt that ended without recording why, `run_<how it

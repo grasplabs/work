@@ -98,7 +98,6 @@ const offboarded = (
     deletable: false,
     remaining: 3,
     deleted: 0,
-    takingBack: null,
     emptying: [],
     ...overrides,
   };
@@ -557,30 +556,16 @@ describe("Platform's Offboarded and Releases", () => {
     }).toStrictEqual({ confirm: false, waits: false, emptying: true });
   });
 
-  it("offers taking an organization back while its retention runs, asks the deployer for it, and says it's being taken back, with no button, until that's done; not once its retention is over, nor once deleting it began", async () => {
-    let listed = [offboarded()];
+  it("offers taking an organization back while its retention runs, asks the deployer for it, and opens its Setup; not once its retention is over, nor once deleting it began", async () => {
     const page = await openAdmin("/platform/offboarded", {
-      fetchOffboardedClients: () => listed,
-      takeBackPlacedClientFn: () => {
-        // The deployer lists it as being taken back from then.
-        listed = [offboarded({ takingBack: { state: "running" } })];
-        return { runId: "gone-p1", refused: null };
-      },
+      fetchOffboardedClients: [offboarded()],
+      takeBackPlacedClientFn: { runId: "gone-p1", refused: null },
     });
     const offer = page
       .main()
       .includes("Taking it back deploys its current release");
     await takeBackOn(page);
-    // Read before another page opens in its place.
-    const item = offboardedItem(page.container, "gone").text;
-    const button = [
-      ...page.container.querySelectorAll<HTMLButtonElement>("main button"),
-    ].find((each) => each.textContent === "Take it back");
-    const after = {
-      says: item.includes("Taking it back now."),
-      standing: item.includes("Its Grasp is being taken back."),
-      offered: button !== undefined,
-    };
+    const opened = page.router.state.location.pathname;
     const asked = page.calls
       .filter(({ fn }) => fn === "takeBackPlacedClientFn")
       .map(({ data }) => data);
@@ -595,7 +580,7 @@ describe("Platform's Offboarded and Releases", () => {
     expect({
       offer,
       asked,
-      after,
+      opened,
       due: dueOffer,
       begun: {
         offer: begun.main().includes("Take it back"),
@@ -606,62 +591,10 @@ describe("Platform's Offboarded and Releases", () => {
     }).toStrictEqual({
       offer: true,
       asked: [{ clientId: "gone" }],
-      after: { says: true, standing: true, offered: false },
+      opened: "/organizations/gone/setup",
       due: false,
       begun: { offer: false, says: true },
     });
-  });
-
-  it("follows a take-back as it ends, told by the admin, with no reload", async () => {
-    let listed = [offboarded({ takingBack: { state: "running" } })];
-    const page = await openAdmin("/platform/offboarded", {
-      fetchOffboardedClients: () => listed,
-    });
-    await act(() => {
-      FakeLiveSocket.opened.at(-1)?.open();
-    });
-    await settle();
-    const before = offboardedItem(page.container, "gone").text;
-    // Its take-back stopped, and the admin tells its pages.
-    listed = [
-      offboarded({
-        takingBack: { state: "failed", code: "probe_release_mismatch" },
-      }),
-    ];
-    await act(() => {
-      FakeLiveSocket.opened.at(-1)?.tell("org:gone");
-    });
-    await settle();
-
-    expect({
-      before: before.includes("Taking it back now."),
-      after: offboardedItem(page.container, "gone").text.includes(
-        "Taking it back didn't finish, so its Grasp is stopped again. The new version didn't come up correctly."
-      ),
-    }).toStrictEqual({ before: true, after: true });
-  });
-
-  it("says why a take-back didn't finish, the organization stopped again, and offers to try again", async () => {
-    const page = await openAdmin("/platform/offboarded", {
-      fetchOffboardedClients: [
-        offboarded({
-          takingBack: { state: "failed", code: "probe_unanswered" },
-        }),
-      ],
-    });
-    const item = offboardedItem(page.container, "gone").text;
-
-    expect({
-      says: item.includes(
-        "Taking it back didn't finish, so its Grasp is stopped again. The new version didn't answer after it was installed."
-      ),
-      stoppedOnce: item.split("stopped").length - 1,
-      retry: [
-        ...page.container.querySelectorAll<HTMLButtonElement>("main button"),
-      ].some(
-        (button) => button.textContent === "Try again" && !button.disabled
-      ),
-    }).toStrictEqual({ says: true, stoppedOnce: 1, retry: true });
   });
 
   it("says why taking an organization back was refused, the organization still listed", async () => {

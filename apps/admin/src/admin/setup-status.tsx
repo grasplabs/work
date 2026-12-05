@@ -296,7 +296,7 @@ const needWords = (need: PlatformNeed): ReactNode => {
 };
 
 /** How a company's platform stands, as one word. */
-type Standing = "setup" | "healthy" | "attention" | "offboarded";
+type Standing = "setup" | "returning" | "healthy" | "attention" | "offboarded";
 
 const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
   if (setup.provisioning.client?.status === "offboarded") {
@@ -305,11 +305,16 @@ const standingOf = (setup: ClientSetup, needs: PlatformNeed[]): Standing => {
   if (needs.length > 0) {
     return "attention";
   }
-  return setup.provisioning.client?.status === "active" ? "healthy" : "setup";
+  if (setup.provisioning.client?.status === "active") {
+    return "healthy";
+  }
+  // Live before, it's set up again: being taken back, not brand new.
+  return setup.provisioning.returning ? "returning" : "setup";
 };
 
 const standingWords: Record<Standing, string> = {
   setup: "Being set up",
+  returning: "Being taken back",
   healthy: "Healthy",
   attention: "Needs a look",
   offboarded: "Offboarded",
@@ -518,6 +523,7 @@ const styles = stylex.create({
 
 const standingTones: Readonly<Record<Standing, BadgeVariant>> = {
   setup: "default",
+  returning: "default",
   healthy: "success",
   attention: "warning",
   offboarded: "default",

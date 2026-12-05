@@ -84,7 +84,7 @@ const readers: {
   hosting: async (env, { clientId }) => await getClientHosting(env, clientId),
   provisioning: async (env, { clientId }) =>
     await provisioningProgress(env, clientId),
-  offboarded: async (env) => await offboardedClients(env),
+  offboarded: async (env) => await offboardedClients(adminDatabase(env.DB)),
   teamsPackage: async (env, { clientId }) =>
     await clientTeamsPackage(adminDatabase(env.DB), clientId),
   releases: async (env) => {

@@ -458,7 +458,6 @@ describe("an organization's sections without its core", () => {
     remaining: 9,
     deleted: 0,
     emptying: [],
-    takingBack: null,
   };
 
   /** Gone's page at `path`, Platform listing it as `kept`. */
@@ -495,7 +494,7 @@ describe("an organization's sections without its core", () => {
     }
   );
 
-  it("says what is true of an offboarded organization once its retention is over, once its data is being deleted or deleted, and while it's being taken back or once that didn't finish", async () => {
+  it("says what is true of an offboarded organization once its retention is over, and once its data is being deleted or deleted", async () => {
     const over = await openGone("", { ...goneKept, deletable: true });
     const overSays = over.main();
     const deleting = await openGone("", { ...goneKept, deleted: 3 });
@@ -506,15 +505,6 @@ describe("an organization's sections without its core", () => {
       remaining: 0,
     });
     const deletedSays = deleted.main();
-    const going = await openGone("", {
-      ...goneKept,
-      takingBack: { state: "running" },
-    });
-    const goingSays = going.main();
-    const failed = await openGone("", {
-      ...goneKept,
-      takingBack: { state: "failed", code: null },
-    });
 
     expect({
       over: overSays.includes(
@@ -525,21 +515,11 @@ describe("an organization's sections without its core", () => {
       ),
       deleted: deletedSays.includes("Its Grasp and its data are deleted."),
       stoppedOnceDeleted: deletedSays.includes("Its Grasp is stopped"),
-      going: goingSays.includes(
-        "Taking it back now. Its people can sign in again once it's done."
-      ),
-      failed: failed
-        .main()
-        .includes(
-          "Taking it back didn't finish, so its Grasp is stopped again. It was cut off before it finished. It can be taken back again from Platform's Offboarded page until 1 Mar 2027, 09:30 UTC."
-        ),
     }).toStrictEqual({
       over: true,
       deleting: true,
       deleted: true,
       stoppedOnceDeleted: false,
-      going: true,
-      failed: true,
     });
   });
 

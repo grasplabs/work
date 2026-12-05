@@ -14,9 +14,10 @@
  * gone, as nothing sets it again. Uploaded with an immediate code update,
  * so a busy object stops now rather than finishing on the release's code,
  * and its WebSockets close; one it kept through hibernation closes at its
- * next message. Taking the client back uploads its release again over it
- * (src/clients/apply.ts), which finds everything as it was. All of this
- * was tried on Cloudflare with a throwaway Worker in December 2026. An
+ * next message. Taking the client back provisions its release again over
+ * it (src/hosting/offboarding.ts), which finds everything as it was. All
+ * of this was tried on Cloudflare in December 2026, inside a dispatch
+ * namespace too, with throwaway scripts. An
  * invocation that was running already (a tab's open connection to core)
  * goes on with the version it began on until it ends, which no upload
  * changes; the objects it calls answer it as stopped.

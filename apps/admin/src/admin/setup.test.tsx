@@ -39,6 +39,7 @@ const setupOf = (overrides: Partial<ClientSetup> = {}): ClientSetup => ({
       createdAt: at,
       pinnedReleaseId: null,
     },
+    returning: false,
     stopped: null,
     notStarted: null,
     needsAttention: null,
@@ -451,6 +452,63 @@ const bot = {
   tenantId: "00000000-0000-4000-8000-000000000002",
   secretExpiresOn: "2027-01-01",
 };
+
+describe("an organization being taken back", () => {
+  /** Acme provisioning again after it was live (`returning`), its steps at `state`. */
+  const takenBack = async (state: "working" | "needs_attention") => {
+    const setup = setupOf();
+    return await openSetup(
+      {
+        ...setup,
+        provisioning: {
+          ...setup.provisioning,
+          client: { ...setup.provisioning.client, status: "provisioning" },
+          returning: true,
+          phase: state === "working" ? "provisioning" : "failed",
+        },
+      },
+      undefined,
+      {
+        fetchProvisioningProgress: {
+          hosting: "grasp_cloud",
+          hostname: acme.hostname,
+          returning: true,
+          lines: [],
+          state,
+          notice: null,
+          code: null,
+          startedAt: at,
+          readyAt: null,
+          admins: [],
+        },
+      }
+    );
+  };
+
+  it("says it's being taken back, not set up, while that goes on, and when it stopped", async () => {
+    const goingPage = await takenBack("working");
+    const going = goingPage.main();
+    const stoppedPage = await takenBack("needs_attention");
+    const stopped = stoppedPage.main();
+
+    expect({
+      going: {
+        standing: going.includes("Being taken back"),
+        headline: going.includes("Being taken back ("),
+        setUp:
+          going.includes("Being set up") ||
+          going.includes(`Setting up ${acme.hostname}`),
+      },
+      stopped: {
+        headline: stopped.includes("Stopped: it needs a look"),
+        setUp: stopped.includes("Being set up"),
+      },
+    }).toStrictEqual({
+      going: { standing: true, headline: true, setUp: false },
+      stopped: { headline: true, setUp: false },
+    });
+  });
+});
 
 describe("an organization's Setup", () => {
   it("opens on how it stands for a tab it doesn't have", async () => {

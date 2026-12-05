@@ -129,14 +129,9 @@ import type {
   TargetState,
   WorkerUpload,
 } from "../cloudflare/workers.ts";
-import { actIfChanged, auditIfChanged } from "../db/act.ts";
+import { actIfChanged } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
-import {
-  clientProvisions,
-  clientResources,
-  clients,
-  clientWorkers,
-} from "../db/schema.ts";
+import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
 import { coreAddressOf } from "../deploy/core-address.ts";
 import type { ClientDispatcher } from "../deploy/core-address.ts";
 import { derivedCoreConfig } from "../deploy/core-config.ts";
@@ -537,6 +532,26 @@ export const provisionOf = async (db: AdminDatabase, clientId: string) =>
     .get();
 
 /**
+ * Whether the client whose operation is `operation` has been live before:
+ * its first provisioning completed. True because of how an operation
+ * counts its changes: its first provisioning records change 1
+ * (`startClientProvision`), which resuming it or switching its release
+ * keeps, and only a release start raises it (`startClientRelease`),
+ * which refuses a client that hasn't been live, as only completing the
+ * first provisioning (`complete`) makes a client active. So an operation
+ * at change 1 done, or past change 1, has been live; at change 1 not done
+ * (going, or stopped part way, whatever it uploaded), or none, never.
+ * What tells a client that has served people, and keeps their data, from
+ * a new one, whatever its status says: a client taken back from
+ * offboarded is provisioning again (src/hosting/offboarding.ts).
+ */
+export const hasBeenLive = (
+  operation: { change: number; status: string } | undefined
+): boolean =>
+  operation !== undefined &&
+  (operation.change > 1 || operation.status === "done");
+
+/**
  * Refuses release `releaseId` (its `manifest`) unless its core reads
  * exactly the shape of the config the deployer writes
  * (deployment-config.ts `coreConfigShape`): a core that reads another
@@ -636,6 +651,16 @@ const assertCanGo = async (
 };
 
 /**
+ * Whether a client of `status`, with `operation`, takes a release: active,
+ * or provisioning again after it was live (`hasBeenLive`): taken back.
+ */
+const releasable = (
+  status: string | undefined,
+  operation: { change: number; status: string } | undefined
+): boolean =>
+  status === "active" || (status === "provisioning" && hasBeenLive(operation));
+
+/**
  * Throws unless client `clientId`'s operation may go to `releaseId`
  * (`assertCanGo`): what a start checks under its claim, for a caller that
  * checks before it claims, so a refusal records nothing.
@@ -726,69 +751,6 @@ const switchProvisionRelease = async (
   }
 };
 
-/**
- * Records the operation that provisions client `held.clientId` with
- * release `releaseId`, as `actor`, and returns its id: the one it has
- * already when it has one, so starting again resumes it (spec 40.1). One
- * of another release is switched to `releaseId` while nothing of the
- * client is live (`switchProvisionRelease`), so a client started on a
- * release that can't finish takes a fixed one, and one whose channel was
- * set back follows it; a live client's is refused
- * (`operation_release_changed`). Only while runner `held` holds the
- * client, in the same statement: a start that lost the client writes
- * nothing.
- */
-export const startClientProvision = async (
-  db: AdminDatabase,
-  store: ManifestStore,
-  actor: Actor,
-  held: HeldClient,
-  releaseId: string
-): Promise<string> => {
-  const { clientId } = held;
-  const now = new Date();
-  const id = crypto.randomUUID();
-  await actIfChanged(
-    db,
-    actor,
-    db
-      .insert(clientProvisions)
-      .select(
-        sql`SELECT ${id}, ${clientId}, ${releaseId}, NULL, 'running', NULL, NULL, NULL, ${held.runId}, NULL, 1, 'release', ${actorName(actor)}, ${now.getTime()}, ${now.getTime()} WHERE ${stillHolds(held)}`
-      )
-      .onConflictDoNothing(),
-    {
-      action: "provision.start",
-      clientId,
-      target: releaseId,
-      detail: { operation: id },
-    }
-  );
-  const operation = await provisionOf(db, clientId);
-  if (operation === undefined) {
-    throw new Error(`${clientId} has no operation after starting one`);
-  }
-  if (operation.releaseId !== releaseId) {
-    await switchProvisionRelease(db, store, actor, held, operation, releaseId);
-  } else if (operation.runId !== held.runId && operation.status !== "done") {
-    // Resumed by this runner, the one that holds it: running from now,
-    // so how long it goes without a step recorded is this run's
-    // (src/hosting/reconcile.ts), and what it records is its own. Never
-    // over a newer runner's: only while this one holds the client.
-    await db
-      .update(clientProvisions)
-      .set({
-        status: "running",
-        error: null,
-        runId: held.runId,
-        startedBy: actorName(actor),
-        updatedAt: now,
-      })
-      .where(and(eq(clientProvisions.id, operation.id), stillHolds(held)));
-  }
-  return operation.id;
-};
-
 /** How a release start is audited: a rollback, a run again of what runs, or a release. */
 const releaseAction = ({
   rollback,
@@ -860,59 +822,6 @@ export const startedAs = (started: {
   sql`EXISTS (SELECT 1 FROM ${clientProvisions} WHERE ${clientProvisions.id} = ${started.operationId} AND ${clientProvisions.change} = ${started.change})`;
 
 /**
- * The status a start expects of client `held.clientId`, whether it finds
- * the change started already (`hasAlready`), what else it is conditional
- * on, and the kind of change it records when it says. One that takes the
- * client back (`takeBack`) expects it offboarded, always starts, only
- * while it's still offboarded within its retention with none of its
- * resources deleted, and records a take-back (`take_back`): the client
- * stays offboarded until its run completes (`complete`). Any other
- * expects it active.
- */
-const startState = (
-  held: HeldClient,
-  {
-    takeBack,
-    rollback,
-    again,
-  }: {
-    takeBack: { keptSince: Date } | undefined;
-    rollback: boolean | undefined;
-    again: boolean | undefined;
-  }
-): {
-  expected: "active" | "offboarded";
-  already: (operation: Operation, target: string) => boolean;
-  condition: SQL | undefined;
-  /** The change it records, going to `target` from `running`, `asked` what a run again takes live. */
-  what: (target: string, running: string, asked?: ChangeKind) => ChangeKind;
-} => {
-  if (takeBack === undefined) {
-    return {
-      expected: "active",
-      already: (operation, target) =>
-        hasAlready(operation, target, { rollback, again }),
-      condition: undefined,
-      what: (target, running, asked) =>
-        target === running ? (asked ?? "settings") : "release",
-    };
-  }
-  return {
-    expected: "offboarded",
-    already: () => false,
-    condition: sql`EXISTS (SELECT 1 FROM ${clients} WHERE ${and(
-      eq(clients.id, held.clientId),
-      eq(clients.status, "offboarded"),
-      gt(clients.offboardedAt, takeBack.keptSince)
-    )}) AND NOT EXISTS (SELECT 1 FROM ${clientResources} WHERE ${and(
-      eq(clientResources.clientId, held.clientId),
-      isNotNull(clientResources.deletedAt)
-    )})`,
-    what: () => "take_back",
-  };
-};
-
-/**
  * Takes active client `held.clientId`'s one operation to release
  * `releaseId`, as `actor`, and returns its id (spec 40.3): a later
  * release, or with `rollback` the one it ran before (spec 40.4). Every
@@ -934,7 +843,8 @@ const startState = (
  * against the Durable Object migrations each script was seen at
  * (`assertCanGo`), before anything is uploaded.
  *
- * Refused for a client that isn't active (`client_not_active`), for a
+ * Refused for a client that isn't active, or provisioning again after it
+ * was live (`hasBeenLive`: taken back), (`client_not_active`), for a
  * rollback with nothing before (`nothing_to_roll_back`), when the release
  * it runs isn't imported (`release_not_imported`), past a migration a
  * script ran (`rollback_past_migration`, `release_behind_migration`), to
@@ -945,11 +855,6 @@ const startState = (
  * the claim or the operation changed as it started
  * (`operation_running`). `cause` goes in the audit event, as when a
  * failed rollout restores the release before (src/rollout/org-rollout.ts).
- *
- * With `takeBack`, the client is offboarded rather than active, offboarded
- * after `takeBack.keptSince` (src/hosting/offboarding.ts): the start
- * always starts, as a take-back (`startState`), and the client stays
- * offboarded until its run completes.
  */
 export const startClientRelease = async (
   db: AdminDatabase,
@@ -963,13 +868,12 @@ export const startClientRelease = async (
     what,
     cause,
     alongside,
-    takeBack,
   }: {
     releaseId?: string;
     rollback?: boolean;
     again?: boolean;
     /** What a run again takes live: its settings unless said. */
-    what?: Exclude<ChangeKind, "take_back">;
+    what?: ChangeKind;
     cause?: string;
     /**
      * What the starter records of the change in the same batch as its
@@ -982,26 +886,23 @@ export const startClientRelease = async (
       operationId: string;
       change: number;
     }) => BatchItem<"sqlite">[];
-    /** Taking back a client offboarded after `keptSince`. */
-    takeBack?: { keptSince: Date };
   }
 ): Promise<{ operationId: string; releaseId: string; change: number }> => {
   const { clientId } = held;
-  const now = new Date();
-  const state = startState(held, { takeBack, rollback, again });
-  const { expected } = state;
-  const client = await db
-    .select({ status: clients.status })
-    .from(clients)
-    .where(eq(clients.id, clientId))
-    .get();
-  if (client?.status !== expected) {
+  const [client, operation] = await Promise.all([
+    db
+      .select({ status: clients.status })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .get(),
+    provisionOf(db, clientId),
+  ]);
+  if (!releasable(client?.status, operation)) {
     throw new ProvisionOperationError(
       "client_not_active",
-      `${clientId} isn't ${expected}`
+      `${clientId} isn't active`
     );
   }
-  const operation = await provisionOf(db, clientId);
   if (operation === undefined) {
     throw new ProvisionOperationError(
       "client_not_active",
@@ -1032,7 +933,7 @@ export const startClientRelease = async (
       `${clientId} has no release before ${operation.releaseId}`
     );
   }
-  if (state.already(operation, target)) {
+  if (hasAlready(operation, target, { rollback, again })) {
     return {
       operationId: operation.id,
       releaseId: target,
@@ -1052,6 +953,7 @@ export const startClientRelease = async (
   if (target === operation.releaseId) {
     ({ previousReleaseId } = operation);
   }
+  const now = new Date();
   // Conditional on the claim, and the operation as read: a start that lost
   // either starts nothing.
   const started = await actIfChanged(
@@ -1071,7 +973,7 @@ export const startClientRelease = async (
         runId: held.runId,
         // A change of its own, counted.
         change: operation.change + 1,
-        what: state.what(target, operation.releaseId, what),
+        what: target === operation.releaseId ? (what ?? "settings") : "release",
         startedBy: actorName(actor),
         createdAt: now,
         updatedAt: now,
@@ -1082,8 +984,7 @@ export const startClientRelease = async (
           eq(clientProvisions.status, operation.status),
           eq(clientProvisions.releaseId, operation.releaseId),
           eq(clientProvisions.change, operation.change),
-          stillHolds(held),
-          state.condition
+          stillHolds(held)
         )
       ),
     {
@@ -1110,6 +1011,92 @@ export const startClientRelease = async (
     releaseId: target,
     change: operation.change + 1,
   };
+};
+
+/**
+ * Records the operation that provisions client `held.clientId` with
+ * release `releaseId`, as `actor`, and returns its id: the one it has
+ * already when it has one, so starting again resumes it (spec 40.1). One
+ * of another release is switched to `releaseId` while nothing of the
+ * client is live (`switchProvisionRelease`), so a client started on a
+ * release that can't finish takes a fixed one, and one whose channel was
+ * set back follows it; a live client's is refused
+ * (`operation_release_changed`). Only while runner `held` holds the
+ * client, in the same statement: a start that lost the client writes
+ * nothing. A client that has been live (`hasBeenLive`) goes to the
+ * release as a live one does (`startClientRelease`).
+ */
+export const startClientProvision = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  actor: Actor,
+  held: HeldClient,
+  releaseId: string
+): Promise<string> => {
+  const { clientId } = held;
+  const now = new Date();
+  const id = crypto.randomUUID();
+  await actIfChanged(
+    db,
+    actor,
+    db
+      .insert(clientProvisions)
+      .select(
+        sql`SELECT ${id}, ${clientId}, ${releaseId}, NULL, 'running', NULL, NULL, NULL, ${held.runId}, NULL, 1, 'release', ${actorName(actor)}, ${now.getTime()}, ${now.getTime()} WHERE ${stillHolds(held)}`
+      )
+      .onConflictDoNothing(),
+    {
+      action: "provision.start",
+      clientId,
+      target: releaseId,
+      detail: { operation: id },
+    }
+  );
+  const operation = await provisionOf(db, clientId);
+  if (operation === undefined) {
+    throw new Error(`${clientId} has no operation after starting one`);
+  }
+  // One that has been live, taken back from offboarded, keeps what it
+  // stored: it goes to the release as a live client does, its databases
+  // snapshotted before they're migrated, and resumes as one does.
+  if (hasBeenLive(operation)) {
+    const client = await db
+      .select({ status: clients.status })
+      .from(clients)
+      .where(eq(clients.id, clientId))
+      .get();
+    // Never what a live client runs: provisioning is for one not live.
+    if (client?.status !== "provisioning") {
+      throw new ProvisionOperationError(
+        "operation_release_changed",
+        `${clientId} is ${client?.status ?? "unknown"}: provisioning never changes what it runs`
+      );
+    }
+    const started = await startClientRelease(db, store, actor, held, {
+      releaseId,
+      again: releaseId === operation.releaseId,
+    });
+    return started.operationId;
+  }
+  if (operation.releaseId !== releaseId) {
+    await switchProvisionRelease(db, store, actor, held, operation, releaseId);
+  } else if (operation.runId !== held.runId && operation.status !== "done") {
+    // Resumed by this runner, the one that holds it: running from now,
+    // so how long it goes without a step recorded is this run's
+    // (src/hosting/reconcile.ts), and what it records is its own. Never
+    // over a newer runner's: only while this one holds the client.
+    await db
+      .update(clientProvisions)
+      .set({
+        status: "running",
+        error: null,
+        runId: held.runId,
+        startedBy: actorName(actor),
+        updatedAt: now,
+      })
+      .where(and(eq(clientProvisions.id, operation.id), stillHolds(held)));
+  }
+  return operation.id;
 };
 
 /** What a run of the operation works on, loaded once. */
@@ -1478,6 +1465,34 @@ const othersSettled = async (
 };
 
 /**
+ * Waits until no call any runner sent to client `clientId`'s Workers may
+ * still land: every mark on its operation (`clientProvisions.sending`)
+ * cleared, or aged out under `sendSettleMs`, whatever change it's for.
+ * What stopping the client (src/hosting/offboarding.ts) waits for, holding
+ * the client, so an upload a timed-out attempt still had on its way lands
+ * before the stop, never after it. Holding it, no runner sends anew: each
+ * marks its call conditional on its claim (`sendHolding`).
+ */
+export const sendsSettled = async (
+  db: AdminDatabase,
+  clientId: string,
+  delayMs = defaultObserveDelayMs
+): Promise<void> => {
+  // oxlint-disable no-await-in-loop -- reads in turn, waiting between
+  while (
+    othersSending(
+      await sendMarks(db, clientId),
+      Number.MAX_SAFE_INTEGER,
+      "",
+      Date.now()
+    )
+  ) {
+    await scheduler.wait(delayMs);
+  }
+  // oxlint-enable no-await-in-loop
+};
+
+/**
  * Sends `send`, a call that changes client `loaded.held.clientId`'s
  * Workers, while `loaded.held` holds the client, marked on its operation
  * under its own sender (`clientProvisions.sending`: this attempt at its
@@ -1663,12 +1678,8 @@ const coreVarsOf = (
   return configuredCoreVars(loaded.held.clientId, derived, {
     by: loaded.operation.startedBy,
     // What started it: a release, or new settings or secrets on the
-    // release it runs, as its core records it in its Activity. Taken
-    // back, its core went onto a release.
-    what:
-      loaded.operation.what === null || loaded.operation.what === "take_back"
-        ? "release"
-        : loaded.operation.what,
+    // release it runs, as its core records it in its Activity.
+    what: loaded.operation.what ?? "release",
     release: loaded.operation.releaseId,
     // When the operation started: the same however often it's resumed.
     at: loaded.operation.createdAt.toISOString(),
@@ -1753,11 +1764,12 @@ const load = async (
     );
   }
   // An offboarded client is served no more: no attempt runs for it, so
-  // none puts its hostname back (src/hosting/offboarding.ts), but the one
-  // that takes it back, which it stays offboarded through until done.
+  // none puts its hostname back (src/hosting/offboarding.ts).
   const { status, ...settings } = row;
-  const client = { ...settings, unpublished: status === "provisioning" };
-  if (status === "offboarded" && operation.what !== "take_back") {
+  // One that has never been live has served nobody: nothing of it to keep
+  // or tell (`hasBeenLive`), whatever its status.
+  const client = { ...settings, unpublished: !hasBeenLive(operation) };
+  if (status === "offboarded") {
     throw new ProvisionOperationError(
       "client_not_active",
       `${held.clientId} is offboarded`
@@ -3165,10 +3177,7 @@ const route = async (
         .from(clients)
         .where(eq(clients.id, held.clientId))
         .get();
-      if (
-        now?.status === "offboarded" &&
-        loaded.operation.what !== "take_back"
-      ) {
+      if (now?.status === "offboarded") {
         throw new ProvisionOperationError(
           "client_not_active",
           `${held.clientId} was offboarded`
@@ -3208,41 +3217,6 @@ const route = async (
     generation: loaded.client.generation,
   });
 };
-
-/**
- * What completing a take-back records (`complete`): the client active
- * again, while it's still offboarded and the run holds it, and, only
- * then, `client.take_back` by whoever started it.
- */
-const takenBack = (
-  db: AdminDatabase,
-  operation: Operation,
-  held: HeldClient,
-  now: Date
-): BatchItem<"sqlite">[] => [
-  db
-    .update(clients)
-    .set({ status: "active", offboardedAt: null, updatedAt: now })
-    .where(
-      and(
-        eq(clients.id, held.clientId),
-        eq(clients.status, "offboarded"),
-        stillHolds(held)
-      )
-    ),
-  auditIfChanged(
-    db,
-    operation.startedBy === "system"
-      ? "system"
-      : { email: operation.startedBy },
-    {
-      action: "client.take_back",
-      clientId: held.clientId,
-      target: operation.releaseId,
-      detail: { operation: operation.id },
-    }
-  ),
-];
 
 /**
  * Step 9: the operation done, the client active and the runner's claim
@@ -3293,11 +3267,6 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
             stillHolds(held)
           )
         ),
-      // Taken back: active again only now, its release live and routed,
-      // and audited as taken back by whoever started it.
-      ...(operation.what === "take_back"
-        ? takenBack(db, operation, held, now)
-        : []),
       // Only while this attempt holds the client: one that timed out and
       // finishes late leaves its retry's claim be.
       releaseRun(db, held.clientId, held.runId, held.attempt, held.attemptKey),

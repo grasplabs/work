@@ -36,6 +36,7 @@ import { needsAttentionOf } from "./attention.ts";
 import {
   attemptLostAction,
   attemptLostCode,
+  hasBeenLive,
   provisionOf,
   provisionSteps,
   stepReached,
@@ -154,6 +155,7 @@ const onPremProgress = (
 ): ProvisioningProgress => ({
   hosting: "on_prem",
   hostname,
+  returning: false,
   lines: onPremLines(null),
   state: "waiting",
   notice:
@@ -436,6 +438,7 @@ export const provisioningProgress = async (
   return {
     hosting: "grasp_cloud",
     hostname,
+    returning: hasBeenLive(operation),
     lines,
     // A live client whose release stopped isn't ready: it runs the one before.
     state: overallState(

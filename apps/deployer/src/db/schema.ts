@@ -636,18 +636,10 @@ export const clientProvisions = sqliteTable("client_provisions", {
   /**
    * What the change started is, as the client's core records it
    * (`platform.updated`): a release, or new settings or secrets, or both,
-   * on the release it runs; or taking an offboarded client back onto a
-   * release (src/hosting/offboarding.ts), which its core records as a
-   * release. Null before its first change.
+   * on the release it runs. Null before its first change.
    */
   what: text({
-    enum: [
-      "release",
-      "secrets",
-      "settings",
-      "settings_and_secrets",
-      "take_back",
-    ],
+    enum: ["release", "secrets", "settings", "settings_and_secrets"],
   }),
   /** The staff member who started it. */
   startedBy: text("started_by").notNull(),
