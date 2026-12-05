@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A table's cell edit shows as saving, not as done
+
+Surface: d399e97d6c031117
+
+- Nothing to change: `DataTable`'s columns take `edit` as before.
+- Behaviour: a `DataTable` cell no longer treats an edit as done before Grasp has it. Its editor closes, and the cell shows its row as the App's query does, marked busy (`aria-busy`) with the kit's `Spinner`, until the save answers; then Grasp's value. Other cells stay editable meanwhile; the cell itself takes its next edit once the save answers. A refused save shows the cell's value again with its reason under it, as before. An App that wants a cell's edit to show at once passes its own `optimisticUpdate` in the column's `edit`: `edit: async (row, name) => await rename({ id: row._id, name })` → `edit: async (row, name) => await rename({ id: row._id, name }, { optimisticUpdate: (localStore) => { … } })`.
+
 ## A mutation's call can show its result at once
 
 Surface: d399e97d6c031117
