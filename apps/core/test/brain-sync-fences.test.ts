@@ -33,6 +33,8 @@ import {
   sync,
   ownSourcesOnly,
   parkWorkerSources,
+  clockAt,
+  relistsAt,
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
@@ -173,6 +175,10 @@ describe("native sync", () => {
       await sync();
       later(pollMs);
       await sync();
+      // Every relist a day on: none before the day's step below, whose
+      // relist of a finds `swept` gone.
+      const day = 24 * 60 * 60 * 1000;
+      await relistsAt(connectionId, clockAt() + day);
       const found = async () => ({
         held: await finds(owner.userId, marks.held),
         finished: await finds(owner.userId, marks.finished),
@@ -239,7 +245,7 @@ describe("native sync", () => {
       // A day on, a's names-only relist doesn't name `swept`; b (failing
       // until then) brings it over before a's sweep takes it out.
       await set(["b"]);
-      later(24 * 60 * 60 * 1000);
+      later(day);
       await syncOn(
         interleaving(
           { pattern: leaveStatement, bound: connectionId },

@@ -14,6 +14,7 @@ import {
   companyLogin,
   companyNetworkKey,
   companySession,
+  systemOfItsOwn,
 } from "./company-network-fake.ts";
 import type { CompanyRequest } from "./company-network-fake.ts";
 import { auditEvents, outcome, someone } from "./connect.ts";
@@ -48,11 +49,6 @@ import { callTool } from "./tool-calls.ts";
 // CN-F  A connector made from a URL inside the network: a person's own
 //       connection to it, or its sign-in read from the public internet.
 
-/** The system inside the network, as the tests reach it. */
-const address = z
-  .string()
-  .parse(Reflect.get(env, "COMPANY_NETWORK_TEST_ORIGIN"));
-
 const companyNetwork = (): Fetcher => {
   const route = env.COMPANY_NETWORK;
   if (route === undefined) {
@@ -60,6 +56,12 @@ const companyNetwork = (): Fetcher => {
   }
   return route;
 };
+
+/** The system inside the network, as the tests reach it: this file's own. */
+const address = await systemOfItsOwn(
+  companyNetwork(),
+  z.string().parse(Reflect.get(env, "COMPANY_NETWORK_TEST_ORIGIN"))
+);
 
 const sentSchema = z.array(
   z.object({
