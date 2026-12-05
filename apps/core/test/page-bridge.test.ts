@@ -364,7 +364,11 @@ describe("pages", { timeout: 60_000 }, () => {
       served: true,
       missing: {
         status: 404,
-        policy: { sandbox: [], "default-src": ["'none'"] },
+        policy: {
+          sandbox: [],
+          "default-src": ["'none'"],
+          "frame-ancestors": ["'none'"],
+        },
         cache: "no-store",
       },
     });

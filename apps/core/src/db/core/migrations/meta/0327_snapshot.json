@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2202fd44-8a15-4229-b8b2-d686dc9c761e",
+  "id": "6ce2d662-61b3-45d5-bab6-feecc2aa0a0e",
   "prevId": "b76231ff-9e80-4682-88e1-208682e3bd9a",
   "tables": {
     "access_revocations": {
@@ -1036,9 +1036,9 @@
           "notNull": true,
           "autoincrement": false
         },
-        "draft": {
-          "name": "draft",
-          "type": "integer",
+        "kind": {
+          "name": "kind",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -1148,6 +1148,87 @@
         "app_form_submissions_app_id_apps_id_fk": {
           "name": "app_form_submissions_app_id_apps_id_fk",
           "tableFrom": "app_form_submissions",
+          "tableTo": "apps",
+          "columnsFrom": [
+            "app_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "app_frame_codes": {
+      "name": "app_frame_codes",
+      "columns": {
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "use": {
+          "name": "use",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "app_id": {
+          "name": "app_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "grant": {
+          "name": "grant",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "binding": {
+          "name": "binding",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "app_frame_codes_expires_at": {
+          "name": "app_frame_codes_expires_at",
+          "columns": [
+            "expires_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "app_frame_codes_app_id_apps_id_fk": {
+          "name": "app_frame_codes_app_id_apps_id_fk",
+          "tableFrom": "app_frame_codes",
           "tableTo": "apps",
           "columnsFrom": [
             "app_id"

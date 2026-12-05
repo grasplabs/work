@@ -1,3 +1,4 @@
+import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
 import { appWebhookEvents } from "@grasp-os/shared/app-webhooks";
 import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import type { AgentProposer } from "@grasp-os/shared/apps";
@@ -1431,9 +1432,42 @@ export const appAddresses = sqliteTable("app_addresses", {
   appId: text("app_id")
     .notNull()
     .references(() => apps.id, { onDelete: "cascade" }),
-  /** Whether it runs the App's draft's preview, rather than its published pages. */
-  draft: integer({ mode: "boolean" }).notNull(),
+  /**
+   * What it runs: the App's published pages (`published`), its draft's
+   * preview (`draft`), or its card picture (`picture`), each an origin of
+   * its own (@grasp-os/shared/app-addresses).
+   */
+  kind: text().$type<AppAddressKind>().notNull(),
 });
+
+/**
+ * The one-time codes, keys and seals a frame opens and enters an App's
+ * address with (app-hosts.ts), by their hash, each taken once (`DELETE …
+ * RETURNING`) and gone a minute after it was made.
+ */
+export const appFrameCodes = sqliteTable(
+  "app_frame_codes",
+  {
+    hash: text().primaryKey(),
+    /** What it does: opens the document (`open`), begins the entry (`enter`), finishes it (`seal`). */
+    use: text().$type<"open" | "enter" | "seal">().notNull(),
+    appId: text("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    /** What it opens, as JSON: whose, on which host, which build. */
+    grant: text().notNull(),
+    /** An open's: the hash of the key it goes with. */
+    key: text(),
+    /**
+     * A key's and a seal's: the hash of the value its own document's
+     * start-up script holds, set as that document's open takes its code.
+     * Unset, nothing enters with it.
+     */
+    binding: text(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [index("app_frame_codes_expires_at").on(table.expiresAt)]
+);
 
 export const appVersions = sqliteTable(
   "app_versions",

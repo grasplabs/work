@@ -5,12 +5,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appAddress } from "../src/app-addresses.ts";
+import { frameKey } from "../src/page-frame.ts";
 import { testApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
 import type { Framed } from "./page-frames.ts";
 import {
+  bindingFor,
+  bindingOf,
   cookieOf,
   enterFrame,
   sealFrame,
@@ -116,7 +119,13 @@ const keyAt = async (bundle: Framed, address: string): Promise<Response> =>
   await routedTo(
     `${address}/_grasp/enter`,
     { "content-type": "application/json", "sec-fetch-site": "same-origin" },
-    { method: "POST", body: JSON.stringify({ key: bundle.frame.key }) }
+    {
+      method: "POST",
+      body: JSON.stringify({
+        key: bundle.frame.key,
+        binding: bindingFor(bundle),
+      }),
+    }
   );
 
 /** An address's page that forgets, framed with no cookie of its own. */
@@ -419,11 +428,19 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       },
       { method: "POST", body: JSON.stringify({ key: bundle.frame.key }) }
     );
-    const entering = await enterFrame(bundle, { cookie: cookie ?? "" });
+    // With what this document's open handed its start-up script.
+    const binding = bindingOf(page) ?? "";
+    const entering = await enterFrame(bundle, {
+      cookie: cookie ?? "",
+      binding,
+    });
     const answer = await entering.json();
     const { seal } = sealSchema.parse(answer);
     // Once the frame forgot what the address kept, its seal enters.
-    const entered = await sealFrame(bundle, seal, { cookie: cookie ?? "" });
+    const entered = await sealFrame(bundle, seal, {
+      cookie: cookie ?? "",
+      binding,
+    });
     const twice = await enterFrame(bundle);
     await Promise.all(
       [withCode, fromElsewhere, twice].map(async (response) => {
@@ -476,7 +493,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     const address = await appAddress(
       { ...env, APPS_ORIGIN: asSet },
       app,
-      false
+      "published"
     );
 
     expect(address.origin).toBe(`https://${address.host}`);
@@ -832,6 +849,24 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     const draftsAtPublished = await enteredStatus(
       keyAt(draft, unspent.frame.address)
     );
+    // The draft's seal, once it entered, at the published address.
+    const sealed = await builder.api.apps.preview.open(app);
+    await openedStatus(sealed);
+    const draftEntering = await enterFrame(sealed);
+    const { seal: draftSeal } = sealSchema.parse(await draftEntering.json());
+    const draftSealAtPublished = await enteredStatus(
+      routedTo(
+        `${unspent.frame.address}/_grasp/entered`,
+        { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        {
+          method: "POST",
+          body: JSON.stringify({
+            seal: draftSeal,
+            binding: bindingFor(sealed),
+          }),
+        }
+      )
+    );
     // Asked with no word on where it came from.
     await openedStatus(unmarked);
     const noSite = await enteredStatus(
@@ -849,6 +884,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       pastItsMinute,
       anotherApps,
       draftsAtPublished,
+      draftSealAtPublished,
       noSite,
       stillHeld,
     }).toStrictEqual({
@@ -857,6 +893,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       pastItsMinute: 403,
       anotherApps: 403,
       draftsAtPublished: 403,
+      draftSealAtPublished: 403,
       noSite: 403,
       // Refused unasked, the key was still there for its own frame.
       stillHeld: 200,
@@ -965,18 +1002,24 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
 
   it("tells an admin where Apps open on an install on its own premises alone, never where Grasp hosts it", async () => {
     const admin = await signedInWithRole(idp, "admin");
-    const asked = async (profile: string | undefined) => {
+    const asked = async (
+      profile: string | undefined,
+      appsOrigin = testAppsOrigin
+    ) => {
       const { core } = await openRpc(admin.session, {
-        coreEnv: { ...env, RUNTIME_PROFILE: profile },
+        coreEnv: { ...env, RUNTIME_PROFILE: profile, APPS_ORIGIN: appsOrigin },
       });
       return await core.authenticate().orgSettings.appsAddress();
     };
 
     expect({
       onPremises: await asked("workerd"),
+      // Below Grasp's own domain: one site with it, which it says.
+      sharingSite: await asked("workerd", "https://*.apps.grasp.test"),
       hosted: await asked("cloudflare"),
     }).toStrictEqual({
-      onPremises: { origin: testAppsOrigin },
+      onPremises: { origin: testAppsOrigin, sharesSite: false },
+      sharingSite: { origin: "https://*.apps.grasp.test", sharesSite: true },
       hosted: null,
     });
   });
@@ -1045,6 +1088,17 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       "sec-fetch-dest": "iframe",
       "sec-fetch-site": "same-origin",
     };
+    // Another App's build, one of its modules spoiled.
+    const spoiled = await published();
+    const spoiledFrame = await loadFrame(
+      await spoiled.builder.api.pages.open(spoiled.app)
+    );
+    const spoiledEntry = spoiledFrame?.page.entry ?? "";
+    const spoiledKey = moduleKeyOf(spoiledEntry);
+    const spoiledKept = await env.FILES.head(spoiledKey);
+    await env.FILES.put(spoiledKey, "export default 1;", {
+      customMetadata: spoiledKept?.customMetadata ?? {},
+    });
     const asked: Record<string, () => Promise<Response>> = {
       frameDocument: async () => await frameDocument(fresh),
       spentCode: async () => await frameDocument(spent),
@@ -1074,6 +1128,16 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       kitAsFrame: async () => await routedTo(kitFile, { ...asFrame, cookie }),
       moduleAsFrame: async () =>
         await routedTo(entry.href, { ...asFrame, cookie }),
+      moduleMissing: async () =>
+        await routedTo(
+          `${origin}/_app/${modulePartsOf(entry.href).scope}/${"0".repeat(64)}.js`,
+          { ...asFrame, cookie }
+        ),
+      moduleSpoiled: async () =>
+        await routedTo(spoiledEntry, {
+          ...asFrame,
+          cookie: spoiledFrame?.cookie ?? "",
+        }),
       elsewhereAsFrame: async () =>
         await routedTo(`${origin}/anything`, { ...asFrame, cookie }),
       serviceWorker: async () =>
@@ -1121,6 +1185,105 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       { name: "frameDocument", startUp: true },
       { name: "forgetSignedOut", startUp: true },
     ]);
+  });
+
+  it("enters only for the document its own open served, with what that open handed its start-up script, never with a key alone", async () => {
+    const { builder, app } = await published();
+    const mine = await builder.api.pages.open(app);
+    const theirs = await builder.api.pages.open(app);
+    const neverOpened = await builder.api.pages.open(app);
+    const mineOpened = await frameDocument(mine);
+    const theirsOpened = await frameDocument(theirs);
+    await Promise.all(
+      [mineOpened, theirsOpened].map(async (response) => {
+        await response.body?.cancel();
+      })
+    );
+
+    // A key replayed by an App's code elsewhere: its open never served a
+    // document here, or served another one, whose value it hasn't.
+    const unbound = await enteredStatus(
+      enterFrame(neverOpened, { binding: "A".repeat(16) })
+    );
+    const otherDocuments = await enteredStatus(
+      enterFrame(theirs, { binding: bindingFor(mine) })
+    );
+    // Its own document's: in, and the seal finishes only with it too.
+    const entering = await enterFrame(mine);
+    const { seal } = sealSchema.parse(await entering.json());
+    const sealElsewhere = await enteredStatus(
+      sealFrame(mine, seal, { binding: "C".repeat(16) })
+    );
+    const theirsStill = await enteredStatus(enterFrame(theirs));
+
+    expect({
+      unbound,
+      otherDocuments,
+      entering: entering.status,
+      sealElsewhere,
+      theirsStill,
+    }).toStrictEqual({
+      unbound: 403,
+      otherDocuments: 403,
+      entering: 200,
+      sealElsewhere: 403,
+      // Refused with another's value, its own still enters.
+      theirsStill: 200,
+    });
+  });
+
+  it("takes a build away from nobody for a module it never listed", async () => {
+    const { builder, app } = await published();
+    const someoneElse = await signedInApi(idp, "admin");
+    const loaded = await loadFrame(await builder.api.pages.open(app));
+    const entry = new URL(loaded?.page.entry ?? "");
+    const { scope } = modulePartsOf(entry.href);
+    const preview = await builder.api.apps.preview.open(app);
+    const previewFrame = await loadFrame(preview);
+    const previewEntry = new URL(previewFrame?.page.entry ?? "");
+    const unknown = "0".repeat(64);
+
+    const asked = await statusFromFrame(
+      `${entry.origin}/_app/${scope}/${unknown}.js`,
+      loaded?.cookie ?? ""
+    );
+    const askedOfPreview = await statusFromFrame(
+      `${previewEntry.origin}/_app/${modulePartsOf(previewEntry.href).scope}/${unknown}.js`,
+      previewFrame?.cookie ?? ""
+    );
+    // Someone else opens it all the same, from the build as it was staged.
+    const theirs = await loadFrame(await someoneElse.api.pages.open(app));
+
+    expect({
+      asked,
+      askedOfPreview,
+      published: (await env.FILES.head(frameKey(scope))) !== null,
+      preview: (await env.FILES.head(frameKey(preview.artifact))) !== null,
+      theirs: await statusFromFrame(
+        theirs?.page.entry ?? "",
+        theirs?.cookie ?? ""
+      ),
+    }).toStrictEqual({
+      asked: 404,
+      askedOfPreview: 404,
+      published: true,
+      preview: true,
+      theirs: 200,
+    });
+  });
+
+  it("opens an App's card picture at an address of its own, apart from its draft's", async () => {
+    const { builder, app } = await published();
+    const draft = await builder.api.apps.preview.open(app);
+    const picture = await builder.api.apps.preview.capture(app);
+    const draftHost = new URL(draft.frame.address).hostname;
+    const pictureHost = new URL(picture?.frame.address ?? "").hostname;
+
+    expect({
+      draft: draftHost.startsWith("draft-"),
+      picture: pictureHost.startsWith("picture-"),
+      apart: draftHost !== pictureHost,
+    }).toStrictEqual({ draft: true, picture: true, apart: true });
   });
 
   it("lets Grasp's own page frame the Apps' addresses and nothing else", async () => {

@@ -90,10 +90,16 @@ export interface SignInProvider {
  * set it up: the wildcard name every App's address is one label of
  * (`origin`, such as `https://*.apps.example.com`), or null while none is
  * set, when no App opens. Only an install on its own premises has it to
- * set and check: a deployment Grasp hosts has it set by Grasp.
+ * set: a deployment Grasp hosts has it set by Grasp.
  */
 export interface AppsAddressSettings {
   origin: string | null;
+  /**
+   * Whether the Apps' address shares a site with Grasp's own
+   * (`appsShareSiteWith`): set up so, Apps are kept less apart from Grasp
+   * than on a domain of their own.
+   */
+  sharesSite: boolean;
 }
 
 export interface SignInSettings {

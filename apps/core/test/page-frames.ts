@@ -111,7 +111,7 @@ export const openedStaged = async (
   artifact,
   frame: await openFrame(env, by, {
     app: appIdSchema.parse(app),
-    draft,
+    kind: draft ? "draft" : "published",
     frame: artifact,
     artifact,
     updates,
@@ -120,7 +120,7 @@ export const openedStaged = async (
 
 /** App `app`'s published address, its origin, as its frames are opened at. */
 export const addressOf = async (app: string): Promise<string> => {
-  const { origin } = await appAddress(env, appIdSchema.parse(app), false);
+  const { origin } = await appAddress(env, appIdSchema.parse(app), "published");
   return origin;
 };
 
@@ -225,6 +225,21 @@ export interface Framed {
   frame: PageFrameOpen;
 }
 
+/** The value a frame's document `html` hands its start-up script to enter with, if any. */
+export const bindingOf = (html: string): string | undefined => {
+  const page = z
+    .object({ binding: z.string().optional() })
+    .safeParse(jsonIn(pagePattern, html));
+  return page.success ? page.data.binding : undefined;
+};
+
+/** What each frame's document was handed to enter with, by the frame's key. */
+const bindings = new Map<string, string>();
+
+/** What `framed`'s document was handed to enter with, once it was opened (`frameDocument`). */
+export const bindingFor = ({ frame }: Pick<Framed, "frame">): string =>
+  bindings.get(frame.key) ?? "";
+
 /**
  * The frame's document for a build, as the page frames it: once, with its
  * code, as a frame (`Sec-Fetch-Dest: iframe`), with `cookie`, the one the
@@ -242,11 +257,20 @@ export const frameDocument = async (
     load: "test",
     ...extra,
   }).toString();
-  return await routedTo(`${frame.address}${pageOpenPath}?${query}`, {
+  const response = await routedTo(`${frame.address}${pageOpenPath}?${query}`, {
     "sec-fetch-dest": "iframe",
     "sec-fetch-site": "cross-site",
     ...(cookie === undefined ? {} : { cookie }),
   });
+  // What the document's start-up script holds to enter with, kept for the
+  // entry as that script keeps it (`enterFrame`, `sealFrame`).
+  const binding = response.ok
+    ? bindingOf(await response.clone().text())
+    : undefined;
+  if (binding !== undefined) {
+    bindings.set(frame.key, binding);
+  }
+  return response;
 };
 
 /**
@@ -256,7 +280,11 @@ export const frameDocument = async (
  */
 export const enterFrame = async (
   { frame }: Pick<Framed, "frame">,
-  { cookie, key = frame.key }: { cookie?: string; key?: string } = {}
+  {
+    cookie,
+    key = frame.key,
+    binding = bindings.get(frame.key) ?? "",
+  }: { cookie?: string; key?: string; binding?: string } = {}
 ): Promise<Response> =>
   await routedTo(
     `${frame.address}${pageEnterPath}`,
@@ -266,7 +294,7 @@ export const enterFrame = async (
       "sec-fetch-site": "same-origin",
       ...(cookie === undefined ? {} : { cookie }),
     },
-    { method: "POST", body: JSON.stringify({ key }) }
+    { method: "POST", body: JSON.stringify({ key, binding }) }
   );
 
 /**
@@ -276,7 +304,10 @@ export const enterFrame = async (
 export const sealFrame = async (
   { frame }: Pick<Framed, "frame">,
   seal: string,
-  { cookie }: { cookie?: string } = {}
+  {
+    cookie,
+    binding = bindings.get(frame.key) ?? "",
+  }: { cookie?: string; binding?: string } = {}
 ): Promise<Response> =>
   await routedTo(
     `${frame.address}${pageEnteredPath}`,
@@ -286,7 +317,7 @@ export const sealFrame = async (
       "sec-fetch-site": "same-origin",
       ...(cookie === undefined ? {} : { cookie }),
     },
-    { method: "POST", body: JSON.stringify({ seal }) }
+    { method: "POST", body: JSON.stringify({ seal, binding }) }
   );
 
 /** What an enter answers: the seal that finishes it. */

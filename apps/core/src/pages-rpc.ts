@@ -210,7 +210,7 @@ const openPage = async (
     artifact,
     frame: await openFrame(env, by, {
       app: id,
-      draft: false,
+      kind: "published",
       frame,
       artifact,
       updates: false,

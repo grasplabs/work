@@ -242,9 +242,11 @@ export interface ServedAt {
  * to (app-hosts.ts `atAppAddress`): should a frame be sent to it, a
  * document of an origin of none, which runs nothing and no other frame
  * reaches into: no page of the App's can use its window's own browser
- * interfaces (a cookie setter the frame's start-up script never locked).
+ * interfaces (a cookie setter the frame's start-up script never locked),
+ * and no page frames it at all.
  */
-export const inertAppPolicy = "sandbox; default-src 'none'";
+export const inertAppPolicy =
+  "sandbox; default-src 'none'; frame-ancestors 'none'";
 
 /**
  * Sets the security headers on a response core sends for `url`, as

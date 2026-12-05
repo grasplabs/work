@@ -92,17 +92,22 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   /**
    * Where `by`'s frame of App `app`'s draft opens the build staged as
    * `artifact` (its frame's, `previewFrame`), taking the draft's updates
-   * or not (app-hosts.ts `openFrame`): the draft's own address.
+   * or not (app-hosts.ts `openFrame`): the draft's own address, or its
+   * card picture's (`kind`).
    */
   async #frameOpen(
     by: Identity,
     app: AppId,
-    { artifact, updates }: { artifact: string; updates: boolean }
+    {
+      artifact,
+      updates,
+      kind = "draft",
+    }: { artifact: string; updates: boolean; kind?: "draft" | "picture" }
   ): Promise<PageFrameOpen> {
     return await openFrame(
       this.#env,
       { userId: by.userId, sessionId: this.#sessionId },
-      { app, draft: true, frame: artifact, artifact, updates }
+      { app, kind, frame: artifact, artifact, updates }
     );
   }
 
@@ -289,9 +294,16 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         return null;
       }
       const { id, name } = pictured.app;
-      const { artifact, frame } = await this.#openReadOnly(by, id, name, {
-        version: pictured.version,
-      });
+      // At the card picture's own address: never a second frame of the
+      // draft's origin beside its preview on the page
+      // (@grasp-os/shared/app-addresses).
+      const { artifact, frame } = await this.#openReadOnly(
+        by,
+        id,
+        name,
+        { version: pictured.version },
+        "picture"
+      );
       return { app: id, version: pictured.version, artifact, frame };
     });
   }
@@ -368,7 +380,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     by: Identity,
     id: AppId,
     name: string,
-    asked: { checkpoint?: number | undefined; version?: number | undefined }
+    asked: { checkpoint?: number | undefined; version?: number | undefined },
+    kind: "draft" | "picture" = "draft"
   ): Promise<PreviewBundle> {
     const draft = await this.#readOnlyDraft(id, asked);
     const built = await previewBuild(this.#env, id, {
@@ -383,7 +396,11 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       name,
       revision: readOnlyRevision,
       artifact,
-      frame: await this.#frameOpen(by, id, { artifact, updates: false }),
+      frame: await this.#frameOpen(by, id, {
+        artifact,
+        updates: false,
+        kind,
+      }),
       ...(staged ? { cold: true } : {}),
     };
   }

@@ -1,3 +1,4 @@
+import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
 import {
   fromBase64Url,
   sha256Hex,
@@ -30,7 +31,15 @@ import { memberFrom, memberReads } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
 import { apps, sessions } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
-import { appHost } from "./durable-objects.ts";
+import {
+  bindFrameKey,
+  dropFrameKey,
+  frameSecret,
+  keepFrameCodes,
+  keepFrameSeal,
+  takeFrameKey,
+  takeFrameOpen,
+} from "./frame-codes.ts";
 import {
   forgetDocument,
   kitFileResponse,
@@ -49,8 +58,10 @@ import { inertAppPolicy } from "./security-headers.ts";
 // there) opens a build of the App over its connection, with every check
 // an open makes, and core hands it the App's address, a one-time code and
 // a one-time key for it (`openFrame`): 96 random bits each, kept by their
-// hash in the App's own object for a minute, bound to the person, their
-// Grasp session, the App's host and the build. The frame loads
+// hash in core's database for a minute (frame-codes.ts), bound to the
+// person, their Grasp session, the App's host and the build. The key
+// enters only for the document its own open served, with a value that
+// open handed that document's start-up script alone. The frame loads
 // `/_grasp/open?code=…`, the only way to a document; core takes the code
 // (once) and answers the build's document, which sets nothing and wipes
 // nothing. The document then waits for the page's start, a message only
@@ -323,7 +334,7 @@ const setCookie = (value: string, maxAge = cookieKeptS): string =>
 
 /**
  * Where App `app`'s frame opens a build, for `by` and their session: the
- * App's address (its draft's, `draft`), recorded as it is first asked for
+ * App's address of `kind`, recorded as it is first asked for
  * (app-addresses.ts), a code that opens the build staged as `frame`,
  * which the page knows as `artifact`, taking the draft's updates
  * (`updates`) or not, and a key that enters the address for them. Called
@@ -334,25 +345,28 @@ export const openFrame = async (
   by: { userId: string; sessionId: string },
   {
     app,
-    draft,
+    kind,
     frame,
     artifact,
     updates,
   }: {
     app: AppId;
-    draft: boolean;
+    kind: AppAddressKind;
     frame: string;
     artifact: string;
     updates: boolean;
   }
 ): Promise<PageFrameOpen> => {
-  const address = await appAddress(env, app, draft);
-  const code = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
-  const key = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
-  await appHost(env, app).keepFrameCode(
+  const address = await appAddress(env, app, kind);
+  const code = frameSecret();
+  const key = frameSecret();
+  await keepFrameCodes(
+    env,
+    app,
     { code: await sha256Hex(code), key: await sha256Hex(key) },
     {
-      ...by,
+      userId: by.userId,
+      sessionId: by.sessionId,
       host: address.host,
       frame,
       artifact,
@@ -425,11 +439,11 @@ const openResponse = async (
   { app, draft, host }: { app: AppId; draft: boolean; host: string }
 ): Promise<Response> => {
   const code = url.searchParams.get("code") ?? "";
-  const object = appHost(env, app);
   const opened =
     code === ""
       ? undefined
-      : await object.takeFrameOpen(
+      : await takeFrameOpen(
+          env,
           await sha256Hex(code),
           url.host,
           await cookieSession(env, request, url.host)
@@ -439,12 +453,15 @@ const openResponse = async (
     !(await mayUse(env, opened.grant, { app, draft }))
   ) {
     if (opened !== undefined) {
-      await object.dropFrameKey(opened.grant.key);
+      await dropFrameKey(env, opened.key);
     }
     log.info("app_host.open_refused", { appId: app });
     return refusal(403);
   }
-  const { grant, entered } = opened;
+  const { grant, key, entered } = opened;
+  // The key enters for this document alone: its start-up script is handed
+  // the value the entry must show, which leaves it no further.
+  const binding = entered ? undefined : await bindFrameKey(env, key);
   const response = await pageFrameResponse(env, {
     origin: url.origin,
     host,
@@ -453,8 +470,13 @@ const openResponse = async (
     updates: grant.updates,
     draft,
     entered,
+    ...(binding === undefined ? {} : { binding }),
     language: url.searchParams.get("lang") ?? "",
   });
+  if (!response.ok) {
+    // No document: nothing enters with its key.
+    await dropFrameKey(env, key);
+  }
   if (response.ok) {
     // Chromium holds the document to its own origin: no request, no
     // WebRTC, no navigation elsewhere.
@@ -467,28 +489,44 @@ const openResponse = async (
 /** The most bytes of an enter's body read: a key's JSON is a few dozen. */
 const enterBytes = 256;
 
-/** What a frame's document posts to enter its App's address: the key the page handed it. */
-const enterSchema = z.strictObject({ key: z.string().max(64) });
+/**
+ * What a frame's document posts to enter its App's address: the key the
+ * page handed it, and the value its own open handed its start-up script.
+ */
+const enterSchema = z.strictObject({
+  key: z.string().max(64),
+  binding: z.string().max(64),
+});
 
-/** What it posts to finish: the seal the enter answered. */
-const enteredSchema = z.strictObject({ seal: z.string().max(64) });
+/** What it posts to finish: the seal the enter answered, and the same value. */
+const enteredSchema = z.strictObject({
+  seal: z.string().max(64),
+  binding: z.string().max(64),
+});
 
 /** The grant `request`'s body names for `use`, read no further than a little: no session has been seen yet. */
 const takenGrant = async (
   env: Env,
   request: Request,
-  app: AppId,
   use: "enter" | "seal"
-): Promise<FrameGrant | undefined> => {
+): Promise<{ grant: FrameGrant; binding: string } | undefined> => {
   const text = await boundedText(request.body, enterBytes);
   const json = text === undefined ? undefined : jsonOf(text);
   const asked =
     use === "enter"
-      ? enterSchema.safeParse(json).data?.key
-      : enteredSchema.safeParse(json).data?.seal;
-  return asked === undefined
-    ? undefined
-    : await appHost(env, app).takeFrameKey(use, await sha256Hex(asked));
+      ? enterSchema.safeParse(json).data
+      : enteredSchema.safeParse(json).data;
+  if (asked === undefined) {
+    return undefined;
+  }
+  const secret = "key" in asked ? asked.key : asked.seal;
+  const grant = await takeFrameKey(
+    env,
+    use,
+    await sha256Hex(secret),
+    asked.binding
+  );
+  return grant === undefined ? undefined : { grant, binding: asked.binding };
 };
 
 /**
@@ -507,20 +545,23 @@ const enterResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
-  const grant = await takenGrant(env, request, app, "enter");
+  const taken = await takenGrant(env, request, "enter");
   if (
-    grant === undefined ||
-    grant.host !== url.host ||
-    !(await mayUse(env, grant, { app, draft }))
+    taken === undefined ||
+    taken.grant.host !== url.host ||
+    !(await mayUse(env, taken.grant, { app, draft }))
   ) {
     log.info("app_host.enter_refused", { appId: app });
     return refusal(403);
   }
-  const seal = toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
-  await appHost(env, app).keepFrameSeal(await sha256Hex(seal), {
-    ...grant,
-    until: Date.now() + codeMs,
-  });
+  const seal = frameSecret();
+  await keepFrameSeal(
+    env,
+    app,
+    await sha256Hex(seal),
+    { ...taken.grant, until: Date.now() + codeMs },
+    taken.binding
+  );
   return Response.json(
     { seal },
     {
@@ -545,7 +586,8 @@ const enteredResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
-  const grant = await takenGrant(env, request, app, "seal");
+  const taken = await takenGrant(env, request, "seal");
+  const grant = taken?.grant;
   if (
     grant === undefined ||
     grant.host !== url.host ||
@@ -654,7 +696,11 @@ const ownAnswer = async (
       ? await enterResponse(env, request, url, { app, draft })
       : await enteredResponse(env, request, url, { app, draft });
   }
-  if (url.pathname === pageSignedOutPath && dest === "iframe") {
+  if (
+    url.pathname === pageSignedOutPath &&
+    dest === "iframe" &&
+    request.method === "GET"
+  ) {
     return await forgetResponse(env, request, url, host);
   }
   // Everything else is the frame's own: never another origin's request.
@@ -712,7 +758,13 @@ const answerAt = async (
   const found = await appAtHost(env, url.host);
   return found === undefined
     ? refusal(404)
-    : await ownAnswer(env, request, url, { ...found, host });
+    : await ownAnswer(env, request, url, {
+        app: found.app,
+        // A draft's preview and its card picture run the draft's builds,
+        // for those who build the App alone.
+        draft: found.kind !== "published",
+        host,
+      });
 };
 
 /**

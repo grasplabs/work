@@ -259,6 +259,7 @@ describe("security headers on the page frame", () => {
     expect(Object.fromEntries(policyOf(response))).toStrictEqual({
       sandbox: [],
       "default-src": ["'none'"],
+      "frame-ancestors": ["'none'"],
     });
     expect(response.headers.get("cross-origin-resource-policy")).toBe(
       "same-origin"

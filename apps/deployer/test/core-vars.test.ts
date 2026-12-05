@@ -123,7 +123,7 @@ describe("a placed client's Apps' addresses", () => {
         }).APPS_ORIGIN;
         const parsed = appsOriginSchema.safeParse(appsOrigin);
         const draft = new URL(
-          appOriginOf(String(appsOrigin), await appLabel("app_1", true))
+          appOriginOf(String(appsOrigin), await appLabel("app_1", "draft"))
         );
         const label = draft.hostname.slice(0, -`.${appsDomain(stage)}`.length);
         return {

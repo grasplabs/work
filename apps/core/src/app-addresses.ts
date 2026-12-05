@@ -1,3 +1,4 @@
+import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
 import {
   appLabel,
   appOriginOf,
@@ -48,17 +49,17 @@ export const isAppHost = (
   );
 };
 
-/** An App's address, and whether it runs the App's draft. */
+/** An App's address, and what it runs. */
 export interface AppAddress {
   app: AppId;
   /** Its origin: `https://<label>-acme.graspusercontent.com`. */
   origin: string;
   host: string;
-  draft: boolean;
+  kind: AppAddressKind;
 }
 
 /**
- * App `app`'s address on this deployment (its draft's, `draft`), recorded
+ * App `app`'s address of `kind` on this deployment, recorded
  * in `app_addresses` the first time it is asked for under the deployment's
  * `APPS_ORIGIN`: one read when it is there, one write more when it isn't.
  * `page.no_address` when the deployment has no `APPS_ORIGIN`: no App can
@@ -68,7 +69,7 @@ export interface AppAddress {
 export const appAddress = async (
   env: Pick<Env, "APPS_ORIGIN" | "DB">,
   app: AppId,
-  draft: boolean
+  kind: AppAddressKind
 ): Promise<AppAddress> => {
   const appsOrigin = appsOriginOf(env);
   if (appsOrigin === undefined) {
@@ -76,7 +77,7 @@ export const appAddress = async (
   }
   // As the browser has it: a port its scheme has anyway (`:443`) goes.
   const { origin, host } = new URL(
-    appOriginOf(appsOrigin, await appLabel(app, draft))
+    appOriginOf(appsOrigin, await appLabel(app, kind))
   );
   const db = drizzle(env.DB);
   const where = eq(appAddresses.host, host);
@@ -84,26 +85,26 @@ export const appAddress = async (
   if (row === undefined) {
     await db
       .insert(appAddresses)
-      .values({ host, appId: app, draft })
+      .values({ host, appId: app, kind })
       .onConflictDoNothing();
     [row] = await db.select().from(appAddresses).where(where);
   }
-  if (row?.appId !== app || row.draft !== draft) {
+  if (row?.appId !== app || row.kind !== kind) {
     throw pageErrors.create("page.no_address");
   }
-  return { app, origin, host, draft };
+  return { app, origin, host, kind };
 };
 
-/** The App whose address `host` is, and whether its draft's; undefined for none. */
+/** The App whose address `host` is, and what it runs there; undefined for none. */
 export const appAtHost = async (
   env: Pick<Env, "DB">,
   host: string
-): Promise<{ app: AppId; draft: boolean } | undefined> => {
+): Promise<{ app: AppId; kind: AppAddressKind } | undefined> => {
   const [row] = await drizzle(env.DB)
     .select()
     .from(appAddresses)
     .where(eq(appAddresses.host, host.toLowerCase()));
   return row === undefined
     ? undefined
-    : { app: appIdSchema.parse(row.appId), draft: row.draft };
+    : { app: appIdSchema.parse(row.appId), kind: row.kind };
 };

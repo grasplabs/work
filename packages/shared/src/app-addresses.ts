@@ -2,12 +2,20 @@ import { z } from "zod";
 
 import { toBase32 } from "./encoding.ts";
 
-// Every App, and its draft's preview, runs at an address of its own, on a
-// domain apart from Grasp's (core's app-hosts.ts): a published App at
-// `<key>…`, its draft at `draft-<key>…`, both shown inside Grasp's frame.
-// Each address is its own origin, so what one App keeps in the browser
-// (its cookie, its storage, its workers') no other App and no page of
-// Grasp's reaches.
+// Every App, its draft's preview and its card picture run at addresses of
+// their own, on a domain apart from Grasp's (core's app-hosts.ts): a
+// published App at `<key>…`, its draft at `draft-<key>…`, its card
+// picture at `picture-<key>…`, each shown inside Grasp's frame. Each
+// address is its own origin, so what one keeps in the browser (its
+// cookie, its storage, its workers') no other App, no other address of
+// the same App, and no page of Grasp's reaches.
+//
+// A page never holds two frames of one App origin: an App's published
+// pages, its draft's preview and its card picture are three origins, and
+// each view mounts at most one frame of each. Two frames of one origin
+// could reach into each other's windows, past what each frame's start-up
+// script locks (core's page-frame.ts); the browser keeps frames of two
+// origins apart.
 //
 // Where those addresses are is one setting of core's, `APPS_ORIGIN`: the
 // origin every App's address is made from, `*` standing for its label.
@@ -64,29 +72,36 @@ const partsOf = (appsOrigin: string): AppsOriginParts | undefined => {
   };
 };
 
-/** What marks a draft's address: its label begins with it. */
-const draftMark = "draft-";
+/** What an App's address runs: its published pages, its draft's preview, or its card picture. */
+export type AppAddressKind = "published" | "draft" | "picture";
+
+/** What marks each kind's label: it begins with it. */
+const kindMarks: Readonly<Record<AppAddressKind, string>> = {
+  published: "",
+  draft: "draft-",
+  picture: "picture-",
+};
 
 /** How many bytes of the App id's hash its key is: 80 bits, 16 base32 characters. */
 const keyBytes = 10;
 
 /**
- * The label of App `app`'s address (`draft`: its draft's): its key, the
- * first 80 bits of a hash of its id in base32, the same every time, so
- * its address needs nothing stored to be known; `draft-` before it for
- * its draft. Nothing of the App but its id goes in, and the id can't be
- * read back out.
+ * The label of App `app`'s address of `kind`: its key, the first 80 bits
+ * of a hash of its id in base32, the same every time, so its address
+ * needs nothing stored to be known; `draft-` before it for its draft's,
+ * `picture-` for its card picture's. Nothing of the App but its id goes
+ * in, and the id can't be read back out.
  */
 export const appLabel = async (
   app: string,
-  draft: boolean
+  kind: AppAddressKind
 ): Promise<string> => {
   const hash = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(`grasp app address\n${app}`)
   );
   const key = toBase32(new Uint8Array(hash, 0, keyBytes));
-  return `${draft ? draftMark : ""}${key}`;
+  return `${kindMarks[kind]}${key}`;
 };
 
 /** The origin of the App whose label is `label`, under `appsOrigin`. */
@@ -114,6 +129,33 @@ export const appsFrameSource = (appsOrigin: string): string | undefined => {
 const appsDomainOf = (appsOrigin: string): string | undefined =>
   partsOf(appsOrigin)?.domain.slice(1);
 
+/** `host`'s last two labels: `example.com` of `apps.example.com`. */
+const lastTwoLabels = (host: string): string =>
+  host.split(".").slice(-2).join(".");
+
+/**
+ * Whether the Apps' addresses under `appsOrigin` look to share a site
+ * with Grasp's own host name, `grasp`: their last two labels the same, as
+ * a registrable domain's are (`grasp.example.com` and
+ * `*.apps.example.com`). A guess with no list of public suffixes, for a
+ * warning alone: never a decision anything rests on. Set up so, an App's
+ * frame and Grasp's page are of one site to the browser, which keeps them
+ * less apart than Grasp's hosted domains, which are two.
+ */
+export const appsShareSiteWith = (
+  appsOrigin: string,
+  grasp: string
+): boolean => {
+  const domain = appsDomainOf(appsOrigin);
+  if (domain === undefined) {
+    return false;
+  }
+  return (
+    grasp.split(".").length >= 2 &&
+    lastTwoLabels(domain) === lastTwoLabels(grasp)
+  );
+};
+
 /**
  * Whether `host` (a URL's `host`) is on or under the domain every App's
  * address under `appsOrigin` is below, whatever its port, trailing dots
@@ -140,12 +182,12 @@ export const isUnderAppsDomain = (
 
 /**
  * The client whose core answers the hosted App label `label`: what follows
- * the App's key (`appLabel`), `draft-` or not, as the deployer's
+ * the App's key (`appLabel`), of any kind, as the deployer's
  * `APPS_ORIGIN` puts it (`*-<client id>`). Undefined for any other label.
  * Only the router reads this, to find the core; core finds the App by the
  * whole host.
  */
 export const clientOfAppLabel = (label: string): string | undefined =>
-  /^(?:draft-)?[a-z2-7]{16}-(?<client>[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$/u.exec(
+  /^(?:draft-|picture-)?[a-z2-7]{16}-(?<client>[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$/u.exec(
     label
   )?.groups?.client;

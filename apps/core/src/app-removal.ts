@@ -14,6 +14,7 @@ import { appFor } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import {
   appAddresses,
+  appFrameCodes,
   appIntegrations,
   appMembers,
   appResourceBindings,
@@ -151,6 +152,8 @@ const endedWith = (
     db.delete(appMembers).where(and(eq(appMembers.appId, appId), gone)),
     // Its addresses answer nothing from now on (app-hosts.ts).
     db.delete(appAddresses).where(and(eq(appAddresses.appId, appId), gone)),
+    // Nor do the codes handed out to open or enter them.
+    db.delete(appFrameCodes).where(and(eq(appFrameCodes.appId, appId), gone)),
     db
       .delete(appIntegrations)
       .where(and(eq(appIntegrations.appId, appId), gone)),

@@ -47,7 +47,8 @@ import { derivedHmacKey } from "./derived-keys.ts";
 import { appPreview } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
-import { pageFramePolicy } from "./security-headers.ts";
+import { jsonOf } from "./request-body.ts";
+import { inertAppPolicy, pageFramePolicy } from "./security-headers.ts";
 
 // The document an App's page runs in, and the only code it can run.
 //
@@ -1204,51 +1205,84 @@ const refused = (status: 403 | 404): Response =>
   new Response(status === 404 ? "Not found" : "Not allowed", {
     status,
     headers: {
-      "content-security-policy": pageFramePolicy(),
+      // Inert, whoever sends a frame to it (security-headers.ts).
+      "content-security-policy": inertAppPolicy,
+      "x-content-type-options": "nosniff",
       "cache-control": "no-store",
     },
   });
 
 /**
- * Lets go of the manifest that stands for `owner`'s modules kept in
- * `scope`, one of which is gone or not as core staged it, so the next
- * open stages that build again rather than take the manifest for its
- * modules (`stageFrame`). Where each kind of frame keeps its manifest: a
+ * Deletes the manifest at `key` when it lists the module `hash` and is
+ * `owner`'s, so the next open of its build stages it again: a module it
+ * doesn't list, or another App's manifest, is left as it is, so nobody
+ * asking for a module that was never there takes a build away from
+ * anyone. Whether it did.
+ */
+export const dropManifestListing = async (
+  env: Env,
+  key: string,
+  hash: string,
+  owner?: ModuleOwner
+): Promise<boolean> => {
+  const manifest = await env.FILES.get(key);
+  if (manifest === null) {
+    return false;
+  }
+  if (
+    manifest.size > frameObjectMaxBytes ||
+    (owner !== undefined &&
+      (manifest.customMetadata?.app !== owner.app ||
+        manifest.customMetadata.address !== addressMark(owner.draft)))
+  ) {
+    await manifest.body.cancel();
+    return false;
+  }
+  const listed = z
+    .object({ app: z.record(z.string(), z.string()) })
+    .safeParse(jsonOf(await manifest.text()));
+  if (!listed.success || !Object.values(listed.data.app).includes(hash)) {
+    return false;
+  }
+  await env.FILES.delete(key);
+  return true;
+};
+
+/**
+ * Lets go of the manifest that stands for `owner`'s module `hash`, kept in
+ * `scope`, which is gone or not as core staged it, so the next open
+ * stages that build again rather than take the manifest for its modules
+ * (`stageFrame`). Where each kind of frame keeps its manifest: a
  * published build, and a draft's version opened read-only, under their
  * scope, which is their artifact; the preview of the draft as it is now,
  * which shares one scope among its builds, under the build its object
- * keeps, which the object lets go of (app-preview.ts `dropKeptFrame`), so
- * its next open builds it again, the draft unchanged. Only `owner`'s own:
- * another App's frame asking for a module never takes away its manifest.
+ * keeps, which the object lets go of when it lists the module
+ * (app-preview.ts `dropKeptFrame`), so its next open builds it again,
+ * the draft unchanged. Only a manifest that lists the module, and only
+ * `owner`'s own (`dropManifestListing`).
  */
 const dropManifestOf = async (
   env: Env,
-  { app, draft }: ModuleOwner,
-  scope: string
+  owner: ModuleOwner,
+  scope: string,
+  hash: string
 ): Promise<void> => {
-  const preview = await previewFrame(app, "", { updates: true });
-  if (draft && scope === preview.scope) {
-    await appPreview(env, appIdSchema.parse(app)).dropKeptFrame();
+  const preview = await previewFrame(owner.app, "", { updates: true });
+  if (owner.draft && scope === preview.scope) {
+    await appPreview(env, appIdSchema.parse(owner.app)).dropKeptFrame(hash);
     return;
   }
-  const manifest = await env.FILES.head(frameKey(scope));
-  if (
-    manifest?.customMetadata?.app === app &&
-    manifest.customMetadata.address === addressMark(draft)
-  ) {
-    await env.FILES.delete(frameKey(scope));
-  }
+  await dropManifestListing(env, frameKey(scope), hash, owner);
 };
 
 /** Deletes `owner`'s module at `key`, in `scope`, not as core staged it, and the manifest standing for it (`dropManifestOf`). */
 const dropCorrupt = async (
   env: Env,
   owner: ModuleOwner,
-  scope: string,
-  key: string
+  { scope, hash, key }: { scope: string; hash: string; key: string }
 ): Promise<void> => {
   await env.FILES.delete(key);
-  await dropManifestOf(env, owner, scope);
+  await dropManifestOf(env, owner, scope, hash);
 };
 
 /**
@@ -1280,7 +1314,7 @@ export const pageModuleResponse = async (
     // Swept from under a manifest that still stands for it (the sweep
     // can't delete only what is old): the build's manifest goes too, so
     // the next open stages the build again.
-    await dropManifestOf(env, owner, scope);
+    await dropManifestOf(env, owner, scope, hash);
     return refused(404);
   }
   if (
@@ -1296,7 +1330,7 @@ export const pageModuleResponse = async (
     // Larger than core stages: not read.
     await module.body.cancel();
     log.error("page_frame.module_corrupt", { hash, bytes: module.size });
-    await dropCorrupt(env, owner, scope, key);
+    await dropCorrupt(env, owner, { scope, hash, key });
     return refused(404);
   }
   const bytes = new Uint8Array(await module.arrayBuffer());
@@ -1311,7 +1345,7 @@ export const pageModuleResponse = async (
     // Not what core staged here: never served. Gone, and the build's
     // manifest with it, so the next open stages the build again.
     log.error("page_frame.module_corrupt", { hash });
-    await dropCorrupt(env, owner, scope, key);
+    await dropCorrupt(env, owner, { scope, hash, key });
     return refused(404);
   }
   return new Response(bytes, {
@@ -2013,9 +2047,23 @@ lock(EventTarget.prototype, "dispatchEvent", {
 const post = MessagePort.prototype.postMessage;
 const repeatOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repeat").get;
 const load = new URLSearchParams(location.search).get("load");
-const bundle = JSON.parse(document.getElementById("page").textContent);
+// What core said of this document, read once and taken out of it, with
+// the value its open handed this script alone (\`binding\`, which the
+// entry shows): no code of the page's finds it in the document after.
+const said = document.getElementById("page");
+const bundle = JSON.parse(said.textContent);
+const binding = bundle.binding;
+said.remove();
+// Its spent code goes from its own address as well.
+const opened = new URL(location.href);
+opened.searchParams.delete("code");
+apply(History.prototype.replaceState, history, [null, "", opened.href]);
+// What the entry uses, taken before any code of the page's runs: none of
+// it read through a prototype the page's code could fill.
 const send = fetch;
 const toJson = Response.prototype.json;
+const okOf = Object.getOwnPropertyDescriptor(Response.prototype, "ok").get;
+const then = Promise.prototype.then;
 const stringify = JSON.stringify;
 // Enters the App's address with the key the page's start handed over
 // (core's app-hosts.ts), unless this document's open was entered already:
@@ -2024,26 +2072,32 @@ const stringify = JSON.stringify;
 // the page's code runs, and only then hands the seal back, for the cookie.
 // Then the build's own modules are asked for at once, as the document's
 // links ask for the kit's: only now, with the address's cookie.
+const after = (promise, fulfilled, rejected) => apply(then, promise, [fulfilled, rejected]);
 const posted = (address, body) =>
-  apply(send, window, [address, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: apply(stringify, JSON, [body]),
-  }]).then((answer) => {
-    if (!answer.ok) {
-      throw new Error("The page's frame wasn't let in.");
+  after(
+    apply(send, window, [address, {
+      __proto__: null,
+      method: "POST",
+      headers: { __proto__: null, "content-type": "application/json" },
+      body: apply(stringify, JSON, [body]),
+    }]),
+    (answer) => {
+      if (apply(okOf, answer, []) !== true) {
+        throw new Error("The page's frame wasn't let in.");
+      }
+      return apply(toJson, answer, []);
     }
-    return answer;
-  });
+  );
 const entering = (key) =>
-  (bundle.entered
-    ? Promise.resolve()
-    : posted("${pageEnterPath}", { __proto__: null, key })
-        .then((answer) => apply(toJson, answer, []))
-        .then(({ seal }) =>
-          (${storageWipe})().then(() => posted("${pageEnteredPath}", { __proto__: null, seal }))
-        )
-  ).then(() => {
+  after(
+    bundle.entered
+      ? Promise.resolve()
+      : after(posted("${pageEnterPath}", { __proto__: null, key, binding }), (answer) =>
+          after((${storageWipe})(), () =>
+            posted("${pageEnteredPath}", { __proto__: null, seal: answer.seal, binding })
+          )
+        ),
+    () => {
     for (const { address, integrity } of bundle.preload) {
       const link = apply(createElement, document, ["link"]);
       link.rel = "modulepreload";
@@ -2087,11 +2141,12 @@ const standStill = () => {
   lock(window, "Date", { value: Still, writable: false });
 };
 const start = (event) => {
-  const { data, ports } = event;
+  const data = apply(dataOf, event, []);
+  const ports = apply(portsOf, event, []);
   const pictured = ports.length === 5 && bundle.preview === true;
   if (
-    event.source !== parent ||
-    event.origin !== bundle.host ||
+    apply(sourceOf, event, []) !== parent ||
+    apply(originOf, event, []) !== bundle.host ||
     data?.type !== "${pageFrameMessage}" ||
     data.load !== load ||
     data.artifact !== bundle.artifact ||
@@ -2112,7 +2167,8 @@ const start = (event) => {
   const style = document.createElement("style");
   style.textContent = bundle.css;
   document.head.append(style);
-  entering(data.key).then(
+  after(
+    entering(data.key),
     () =>
       import(bundle.runtime).then((runtime) =>
         runtime.runPage(
@@ -2140,6 +2196,7 @@ const start = (event) => {
 const sourceOf = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "source").get;
 const originOf = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "origin").get;
 const dataOf = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "data").get;
+const portsOf = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "ports").get;
 const stopNow = Event.prototype.stopImmediatePropagation;
 const page = parent;
 const own = window;
@@ -2424,6 +2481,11 @@ export interface FrameDocument {
    * the frame runs at once, without entering (app-hosts.ts).
    */
   entered: boolean;
+  /**
+   * What its open handed it to show as it enters (app-hosts.ts): its
+   * start-up script's alone. None for an entered open.
+   */
+  binding?: string;
   /** The page's language (its `lang`). */
   language: string;
 }
@@ -2528,6 +2590,7 @@ export const pageFrameResponse = async (
     preview: manifest.preview,
     host: document.host,
     entered: document.entered,
+    ...(document.binding === undefined ? {} : { binding: document.binding }),
     preload: document.entered ? [] : app,
   });
   // The document's own inline scripts by hash, the App's modules by the

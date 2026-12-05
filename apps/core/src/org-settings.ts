@@ -1,3 +1,4 @@
+import { appsShareSiteWith } from "@grasp-os/shared/app-addresses";
 import { actorOf } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import {
@@ -337,9 +338,18 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
       requireReader(by);
       // Hosted, Grasp sets it with every deploy: nothing for the
       // organization to check.
-      return this.#env.RUNTIME_PROFILE === "cloudflare"
-        ? null
-        : { origin: appsOriginOf(this.#env) ?? null };
+      if (this.#env.RUNTIME_PROFILE === "cloudflare") {
+        return null;
+      }
+      const origin = appsOriginOf(this.#env) ?? null;
+      const grasp = signInConfig(this.#env)?.origin;
+      return {
+        origin,
+        sharesSite:
+          origin !== null &&
+          grasp !== undefined &&
+          appsShareSiteWith(origin, new URL(grasp).hostname),
+      };
     });
   }
 }
