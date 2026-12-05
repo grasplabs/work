@@ -386,4 +386,3 @@ patchedDependencies:
   # upstream: https://github.com/better-auth/better-auth/issues/13071
   "@better-auth/sso@1.7.14": patches/@better-auth__sso@1.7.14.patch
   esbuild-wasm@0.28.2: patches/esbuild-wasm@0.28.2.patch
-  miniflare@5.20261113.0-beta: patches/miniflare@5.20261113.0-beta.patch
