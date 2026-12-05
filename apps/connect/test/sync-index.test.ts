@@ -8,6 +8,7 @@ import type {
   IndexedRecord,
   IndexPage,
   IndexSource,
+  ReadPosition,
   StageOutcome,
   SyncIndex,
 } from "../src/sync-index.ts";
@@ -55,7 +56,8 @@ const listing = async (
   {
     checkpoint = null,
     restart = false,
-  }: { checkpoint?: string | null; restart?: boolean } = {}
+    last = checkpoint === null,
+  }: { checkpoint?: string | null; restart?: boolean; last?: boolean } = {}
 ): Promise<IndexPage> => {
   const at = await index().checkpoint("listing");
   return {
@@ -65,7 +67,7 @@ const listing = async (
     records: pageRecords,
     deleted: [],
     checkpoint,
-    hasMore: checkpoint !== null,
+    hasMore: !last,
   };
 };
 
@@ -151,6 +153,7 @@ const tables = [
   "state",
   "staged",
   "staged_records",
+  "listing_checkpoints",
 ];
 
 const uuidPattern =
@@ -249,9 +252,19 @@ const undisturbed = async <Prepared extends { index: Index }>(
   return { before, after: await contents(prepared.index(), known) };
 };
 
+/** Where a read of `stub`'s listing beginning now stands. */
+const here = async (stub: {
+  checkpoint: SyncIndex["checkpoint"];
+}): Promise<ReadPosition> => {
+  const at = await stub.checkpoint("listing");
+  return { stream: "listing", from: at.checkpoint, after: at.after };
+};
+
 /** Abandons the listing under way, as the caller does past its retries. */
 const abandon = async ({ index }: { index: Index }): Promise<void> => {
-  await expect(index().abandonListing()).resolves.toBe("abandoned");
+  await expect(index().abandonListing(await here(index()))).resolves.toBe(
+    "abandoned"
+  );
 };
 
 /** Restarts the object, as a deploy or a crash does: what is in flight fails. */
@@ -583,7 +596,9 @@ describe("a sync source's index", () => {
       listing(index, await records(["b"])),
       listing(index, await records(["b"]), { restart: true }),
     ]);
-    await expect(index().abandonListing()).resolves.toBe("abandoned");
+    await expect(index().abandonListing(await here(index()))).resolves.toBe(
+      "abandoned"
+    );
     await expect(
       Promise.all(late.map(async (page) => await index().stage(page)))
     ).resolves.toStrictEqual([{ outcome: "stale" }, { outcome: "stale" }]);
@@ -610,7 +625,7 @@ describe("a sync source's index", () => {
       index,
       await listing(index, await records(["a", "b"]), { checkpoint: "p2" })
     );
-    await index().abandonListing();
+    await index().abandonListing(await here(index()));
     await apply(
       index,
       await changes(index, [await record("c", 2)], { checkpoint: "d1" })
@@ -625,9 +640,28 @@ describe("a sync source's index", () => {
     const index = await fullSource();
     const known = randomIdsIn(await rawContents(index()));
     const before = await contents(index(), known);
+    const fresh = freshSource();
     await expect(
-      Promise.all([index().abandonListing(), freshSource()().abandonListing()])
+      Promise.all([
+        index().abandonListing(await here(index())),
+        fresh().abandonListing(await here(fresh())),
+      ])
     ).resolves.toStrictEqual(["none", "none"]);
+    await expect(contents(index(), known)).resolves.toBe(before);
+  });
+
+  it("gives up nothing, and answers stale, for a read the index moved on from since it began", async () => {
+    const { index } = await listingSource();
+    const began = await here(index());
+    await apply(
+      index,
+      await listing(index, await records(["b"]), { checkpoint: "p3" })
+    );
+    const known = randomIdsIn(await rawContents(index()));
+    const before = await contents(index(), known);
+    await expect(
+      Promise.all([index().restart(began), index().abandonListing(began)])
+    ).resolves.toStrictEqual(["stale", "stale"]);
     await expect(contents(index(), known)).resolves.toBe(before);
   });
 
@@ -638,7 +672,7 @@ describe("a sync source's index", () => {
     const runs = await killedFrom(
       1,
       listingSource,
-      async (instance) => await instance.abandonListing(),
+      async (instance) => await instance.abandonListing(await here(instance)),
       reference
     );
     expect(
@@ -651,17 +685,31 @@ describe("a sync source's index", () => {
     expect(runs.at(-1)).toMatchObject({ ended: "answered", wokeAs: "after" });
   });
 
-  it("anchors the changes with an empty page from none before a first listing, and reads on from it", async () => {
+  it("reads the changes on from where a finished listing ends, a listing from the start again too", async () => {
     const index = freshSource();
-    const anchor = await changes(index, [], { checkpoint: "c0" });
-    await expect(apply(index, anchor)).resolves.toStrictEqual({
-      changed: [],
-      deleted: [],
-    });
-    await listAll(index, [await records(["a"]), await records(["b"])]);
-    // From none again, now that the changes have a checkpoint: stale.
-    const { after } = await index().checkpoint("changes");
-    await expect(index().stage({ ...anchor, after })).resolves.toStrictEqual({
+    await apply(
+      index,
+      await listing(index, await records(["a"]), { checkpoint: "p2" })
+    );
+    await apply(
+      index,
+      await listing(index, await records(["b"]), {
+        checkpoint: "c0",
+        last: true,
+      })
+    );
+    await expect(
+      Promise.all([
+        index().checkpoint("listing"),
+        index().checkpoint("changes"),
+      ])
+    ).resolves.toMatchObject([{ checkpoint: null }, { checkpoint: "c0" }]);
+    // From none, now that the changes have a checkpoint: stale.
+    const fromNone = {
+      ...(await changes(index, [], { checkpoint: "c1" })),
+      from: null,
+    };
+    await expect(index().stage(fromNone)).resolves.toStrictEqual({
       outcome: "stale",
     });
     await expect(
@@ -670,8 +718,18 @@ describe("a sync source's index", () => {
         await changes(index, [await record("a", 2)], { checkpoint: "c1" })
       )
     ).resolves.toStrictEqual({ changed: ["a"], deleted: [] });
+    // A listing from the start, its changes checkpoint lost: where it ends
+    // is where the changes go on from, the one before replaced.
+    await apply(
+      index,
+      await listing(index, [await record("a", 2)], {
+        checkpoint: "c5",
+        last: true,
+        restart: true,
+      })
+    );
     await expect(index().checkpoint("changes")).resolves.toMatchObject({
-      checkpoint: "c1",
+      checkpoint: "c5",
     });
   });
 
@@ -936,8 +994,10 @@ describe("a sync source's index", () => {
             ["seen", 0],
             ["sequence", 4],
             ["committed", "<new id>"],
+            ["restart", "none"],
           ],
         ],
+        [],
         [],
         [],
       ])

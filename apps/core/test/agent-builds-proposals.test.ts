@@ -20,7 +20,7 @@ import { codeResults, codeStep, says } from "./agent-chat.ts";
 import { mockIdpWith } from "./idp.ts";
 import { defineNotes, notesCode } from "./notes-client-app.ts";
 
-// `env.build` in a chat's code: the chat's agent building Apps for its
+// the `build` API in a chat's code: the chat's agent building Apps for its
 // person in the App's shared draft, and repairing what its checks report,
 // and a builder publishing what it wrote.
 // These tests start from the ways it can fail: the agent builds past what
@@ -38,8 +38,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       [
         codeStep(`export default async (self, env) => {
         ${findApp}
-        await env.build.write(app.id, ${JSON.stringify({ "src/routes/index.tsx": restyled })}, { revision: (await env.build.files(app.id)).revision });
-        return { passed: (await env.build.check(app.id)).passed };
+        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": restyled })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        return { passed: (await env.buildCheck({ app: app.id })).passed };
       };`),
         says("It doesn't pass yet."),
       ],
@@ -110,10 +110,10 @@ export const titles = action({
         ${defineNotes}
         // What the check says of the server code (its pages apart).
         const server = (check) => ({ errors: check.server.diagnostics.filter(({ severity }) => severity === "error").length, diagnostics: check.server.diagnostics.map(({ file, rule }) => ({ file, rule })) });
-        await env.build.write(app.id, ${JSON.stringify({ ...sound, "server/notes.ts": wrongCall })}, { revision: (await env.build.files(app.id)).revision });
-        const wrongCall = server(await env.build.check(app.id));
-        await env.build.write(app.id, ${JSON.stringify({ "server/notes.ts": mistyped })}, { revision: (await env.build.files(app.id)).revision });
-        const checked = await env.build.check(app.id);
+        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ ...sound, "server/notes.ts": wrongCall })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const wrongCall = server(await env.buildCheck({ app: app.id }));
+        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "server/notes.ts": mistyped })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const checked = await env.buildCheck({ app: app.id });
         const mistyped = server(checked);
         return { wrongCall, mistyped, checked: { passed: checked.passed, server: checked.server.status } };
       };`),
@@ -162,11 +162,11 @@ export const titles = action({
         codeStep(`export default async (self, env) => {
         ${findApp}
         ${defineNotes}
-        const written = await env.build.write(app.id, ${JSON.stringify(unused)}, { revision: (await env.build.files(app.id)).revision });
-        const called = await env.build.call(app.id, "notes.echo", { word: "hi" });
-        const refused = await env.build.check(app.id);
-        const fixed = await env.build.write(app.id, ${JSON.stringify(notesCode)}, { revision: (await env.build.files(app.id)).revision });
-        const passed = await env.build.check(app.id);
+        const written = await env.buildWrite({ app: app.id, changes: ${JSON.stringify(unused)}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const called = await env.buildCall({ app: app.id, method: "notes.echo", args: { word: "hi" } });
+        const refused = await env.buildCheck({ app: app.id });
+        const fixed = await env.buildWrite({ app: app.id, changes: ${JSON.stringify(notesCode)}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const passed = await env.buildCheck({ app: app.id });
         const statuses = (check) => ({ passed: check.passed, pages: check.pages.status, server: check.server.status, lint: check.lint.status });
         return {
           written: written.errors,
@@ -241,11 +241,11 @@ export const shout = action({
         codeStep(`export default async (self, env) => {
         ${findApp}
         ${defineNotes}
-        await env.build.write(app.id, ${JSON.stringify(notesCode)}, { revision: (await env.build.files(app.id)).revision });
-        const current = await env.build.call(app.id, "notes.echo", { word: "hi" });
-        await env.build.write(app.id, ${JSON.stringify(added)}, { revision: (await env.build.files(app.id)).revision });
-        const older = await env.build.call(app.id, "notes.echo", { word: "hi" });
-        const missing = await env.build.call(app.id, "notes.shout", { word: "hi" });
+        await env.buildWrite({ app: app.id, changes: ${JSON.stringify(notesCode)}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const current = await env.buildCall({ app: app.id, method: "notes.echo", args: { word: "hi" } });
+        await env.buildWrite({ app: app.id, changes: ${JSON.stringify(added)}, revision: (await env.buildFiles({ app: app.id })).revision });
+        const older = await env.buildCall({ app: app.id, method: "notes.echo", args: { word: "hi" } });
+        const missing = await env.buildCall({ app: app.id, method: "notes.shout", args: { word: "hi" } });
         return { current, older, missing: { ok: missing.ok, code: missing.code, olderBuild: missing.olderBuild } };
       };`),
         says("The newest change doesn't pass yet."),
@@ -268,7 +268,7 @@ export const shout = action({
     // The attack: code the agent writes under workflows/ would run as the
     // App's own workflow, its calls read from the code rather than from a
     // definition an admin approves binding by binding.
-    const ledger = `const [app] = (await env.apps.list()).filter(({ name }) => name === "Ledger");`;
+    const ledger = `const [app] = (await env.appsList()).filter(({ name }) => name === "Ledger");`;
     const calls = {
       added: writing(
         Object.fromEntries(
@@ -304,7 +304,7 @@ export const shout = action({
               `results[${JSON.stringify(name)}] = await refusal(async () => ${call});`
           )
           .join("\n        ")}
-        results.unchanged = (await env.build.files(app.id)).changed;
+        results.unchanged = (await env.buildFiles({ app: app.id })).changed;
         return results;
       };`),
       says("Done."),

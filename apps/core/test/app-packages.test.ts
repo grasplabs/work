@@ -1613,8 +1613,8 @@ export const Route = createFileRoute("/")({
     const code = await buildAppCode(env, files.files, fixture.app);
 
     expect({
-      pages: saidOf(pages).includes("env.build.resolveDependencies"),
-      server: saidOf(code).includes("env.build.resolveDependencies"),
+      pages: saidOf(pages).includes("env.buildResolveDependencies"),
+      server: saidOf(code).includes("env.buildResolveDependencies"),
     }).toStrictEqual({ pages: true, server: true });
   });
 

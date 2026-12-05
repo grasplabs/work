@@ -57,7 +57,7 @@ const importNow = async (env: Env): Promise<ImportResult> => {
       db,
       "releases",
       invocationLeaseMs,
-      async () => await importReleases(env.RELEASES, db)
+      async () => await importReleases(env.RELEASES, db, env.STAGE)
     );
     return result ?? nothingImported;
   } catch (error) {

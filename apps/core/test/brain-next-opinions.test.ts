@@ -27,6 +27,7 @@ import {
   openLinkAs,
   participate,
 } from "./interview-link.ts";
+import { objectIn } from "./loaded-object.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import {
@@ -501,7 +502,7 @@ const alarmOnce = async (
   });
   const { requests } = await answeringWith(model, async () => {
     await runInDurableObject(onboardingStore(env), async (instance) => {
-      await Onboarding.prototype.alarm.call(instance);
+      await Onboarding.prototype.alarm.call(objectIn(instance));
     });
   });
   const at = await runInDurableObject(

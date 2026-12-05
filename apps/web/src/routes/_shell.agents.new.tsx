@@ -141,9 +141,8 @@ export const Route = createFileRoute("/_shell/agents/new")({
   // Whether the company lets people have agents of their own: on when core
   // won't say, as core still refuses what it refuses.
   // The choice of two ways needs none of it, so it stands at once: what a
-  // way offers is read once it is picked (each list read is audited, so
-  // never ahead), and only whether the company lets people have their own
-  // agents before.
+  // way offers is read once it is pointed at or picked (navigation.ts),
+  // and only whether the company lets people have their own agents before.
   loaderDeps: ({ search: { way } }) => ({ way }),
   loader: async ({
     context: { core, identity },
@@ -191,10 +190,10 @@ export const Route = createFileRoute("/_shell/agents/new")({
     }
     // The models an agent can be given: without them there is no setup to
     // show, so the page says core can't be reached, as every page does.
-    const modelsRead = loadFromCore(
-      core,
-      async (session) => await session.chats.models()
-    );
+    const modelsRead = loadFromCore(core, async (session) => {
+      const { models } = await session.chats.offered();
+      return models;
+    });
     const [agents, own, connections, catalog, reach] = await Promise.allSettled(
       [
         core.withSession(

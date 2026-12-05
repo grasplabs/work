@@ -23,6 +23,7 @@ import {
   onLink,
   participate,
 } from "./interview-link.ts";
+import { objectIn } from "./loaded-object.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import {
@@ -1218,7 +1219,10 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
     // The alarm, with releasing the links failing on its way.
     const { failed, alarm } = await runInDurableObject(
       onboardingStore(env),
-      async (instance, state) => {
+      async (held, state) => {
+        // SAFETY: the onboarding's object is the store's (onboarding/object.ts).
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        const instance = objectIn(held) as Onboarding;
         const release = vi
           .spyOn(instance, "releaseDue")
           .mockRejectedValue(new Error("Releasing failed."));

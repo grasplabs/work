@@ -1234,7 +1234,7 @@ describe(ChatThread, () => {
           id: 2,
           role: "assistant",
           text: "",
-          code: [{ callId: "run", code: "await env.brain.recall();" }],
+          code: [{ callId: "run", code: "await env.brainRecall();" }],
           tools: [],
           end: "done",
           at,
@@ -1422,7 +1422,7 @@ describe(ChatThread, () => {
         code: [
           {
             callId: "call",
-            code: "await env.build.call('app_1', 'notes.list')",
+            code: "await env.buildCall({ app: 'app_1', method: 'notes.list' })",
           },
         ],
         tools: [

@@ -45,6 +45,10 @@ export const Route = createFileRoute("/_shell/inbox")({
   validateSearch: (search: Record<string, unknown>): { item?: string } =>
     typeof search.item === "string" ? { item: search.item } : {},
   pendingComponent: InboxPending,
+  // Read only once opened, never as its link is pointed at
+  // (navigation.ts): its read marks what it shows read, and lists
+  // everyone's unknown outcomes for an admin, which core audits.
+  preload: false,
   loader: async ({ abortController, context: { core, identity } }) => {
     const [waiting, read] = await Promise.all([
       // Everyone's unknown outcomes too, for an admin to follow up: here

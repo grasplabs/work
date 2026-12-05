@@ -48,6 +48,8 @@ import { fixturePeople } from "./app-people.ts";
 import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { releaseIdsOf } from "./apps.ts";
+import { sweptBoth } from "./cleanup.ts";
+import type { Swept } from "./cleanup.ts";
 import { discardFixtureStore, openFixtureStore } from "./data-stores.ts";
 import type { OpenStore } from "./data-stores.ts";
 import { appTestFixtures } from "./db/core/schema.ts";
@@ -133,7 +135,7 @@ import type { FixtureRunStarted } from "./workflows/fixture-runs.ts";
 //   systems aren't the tests' to touch.
 // - A test run dies half-way and leaves its stores: each is recorded
 //   (`app_test_fixtures`) before its object is first touched, and the row
-//   goes only once the object is discarded, so the quarter-hour sweep
+//   goes only once the object is discarded, so the clock's daily cleanup
 //   discards what a run left (`sweepTestFixtures`).
 // - Test code spins, hangs or answers nonsense: its isolate has a CPU
 //   limit; each test, each suite and the whole run a deadline (`limitsOf`),
@@ -501,17 +503,19 @@ const createFixtureStore = async (
 };
 
 /**
- * Discards fixture store `id`, then forgets it. Failing, it is left
- * recorded, for the sweep.
+ * Discards fixture store `id`, then forgets it: whether it went. Failing,
+ * it is left recorded, for the sweep.
  */
-const discardFixture = async (env: Env, id: StoreId): Promise<void> => {
+const discardFixture = async (env: Env, id: StoreId): Promise<boolean> => {
   try {
     await discardFixtureStore(env, id);
     await drizzle(env.DB)
       .delete(appTestFixtures)
       .where(eq(appTestFixtures.storeId, id));
+    return true;
   } catch (error) {
     log.error("app_tests.discard_failed", { store: id, ...errorFields(error) });
+    return false;
   }
 };
 
@@ -2276,12 +2280,16 @@ export const requireAppTestsPass = async (
 
 /**
  * Discards the fixture stores test runs left: recorded longer ago than
- * any run takes, at most a page at a time. Run every quarter hour.
+ * any run takes, at most a page at a time. From the clock's daily
+ * cleanup.
  */
-export const sweepTestFixtures = async (env: Env, now: Date): Promise<void> => {
+export const sweepTestFixtures = async (
+  env: Env,
+  now: Date
+): Promise<Swept> => {
   // The runs dead tests left first, past their tests' deadlines: nothing of
   // them runs on against a store discarded below, nor waits behind it.
-  await sweepFixtureRuns(env, now);
+  const runs = await sweepFixtureRuns(env, now);
   const left = await drizzle(env.DB)
     .select({ storeId: appTestFixtures.storeId })
     .from(appTestFixtures)
@@ -2293,9 +2301,16 @@ export const sweepTestFixtures = async (env: Env, now: Date): Promise<void> => {
     )
     .limit(sweepPage)
     .all();
+  let discarded = 0;
   for (const { storeId } of left) {
     // One at a time: each is a store object's whole storage.
     // oxlint-disable-next-line no-await-in-loop -- see above
-    await discardFixture(env, storeIdSchema.parse(storeId));
+    if (await discardFixture(env, storeIdSchema.parse(storeId))) {
+      discarded += 1;
+    }
   }
+  return sweptBoth(runs, {
+    done: discarded,
+    full: left.length === sweepPage,
+  });
 };

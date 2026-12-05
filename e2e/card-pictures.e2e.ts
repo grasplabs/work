@@ -121,12 +121,17 @@ test("a builder's workspace takes the picture of the App's published version onc
     await expect(picture).toHaveCount(0, pictured);
     await expect
       .poll(async () => await cardPicture(api, app.id), pictured)
-      .toBe(`/api/app-pictures/${encodeURIComponent(app.id)}/1`);
+      .toMatch(
+        new RegExp(
+          `^/api/app-pictures/${encodeURIComponent(app.id)}/1/[^/]+$`,
+          "u"
+        )
+      );
     await page.goto("/apps");
     const shown = page
       .locator("article")
       .filter({ hasText: name })
-      .locator(`img[src$="/${app.id}/1"]`);
+      .locator(`img[src*="/${app.id}/1/"]`);
     await expect(shown).toBeVisible();
     await expect
       .poll(

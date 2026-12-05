@@ -130,7 +130,7 @@ const sendingTurn = async (
   };
   await fakeProvider(
     codeStep(
-      `export default async (self, env) => { try { const { pending } = await env.connections.call(${JSON.stringify(binding)}, "users.sendMail", ${JSON.stringify(mail)}); return pending === null ? "sent" : "held"; } catch (error) { return error.message; } };`
+      `export default async (self, env) => { try { const { pending } = await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "users.sendMail", input: ${JSON.stringify(mail)} }); return pending === null ? "sent" : "held"; } catch (error) { return error.message; } };`
     ),
     says("Done.")
   );

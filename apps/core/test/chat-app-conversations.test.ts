@@ -25,6 +25,7 @@ import {
   workedOf,
 } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
@@ -91,7 +92,7 @@ const ink = (text: string): string => text.replaceAll(/\s/gu, "");
 
 /** A conversation's object's env, as the test reaches into it. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The conversation's object has no env");
   }
@@ -722,7 +723,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
   it("asks for no connection of the person's own, which only a chat in Grasp can grant, and tells them where", async () => {
     const provider = await fakeProvider(
       codeStep(
-        `export default async (self, env) => { const own = (await env.connections.available()).find(({ scope }) => scope === "personal"); return await env.connections.request({ connectionId: own?.connectionId ?? "", actions: ["mail.search"], binding: "MINE", reason: "To find the invoice." }).then(({ binding }) => binding, (error) => error.message); };`
+        `export default async (self, env) => { const own = (await env.connectionsAvailable()).find(({ scope }) => scope === "personal"); return await env.requestConnection({ connectionId: own?.connectionId ?? "", actions: ["mail.search"], binding: "MINE", reason: "To find the invoice." }).then(({ binding }) => binding, (error) => error.message); };`
       ),
       says("I can't ask for that here.")
     );
@@ -753,7 +754,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
   it("shows no tool of the person's own connection to ask for, which only a chat in Grasp can grant", async () => {
     const provider = await fakeProvider(
       codeStep(
-        `export default async (self, env) => (await env.connections.search({ queries: ["search mail"] }))[0].matches.map(({ connection }) => connection);`
+        `export default async (self, env) => (await env.connectionsSearch({ queries: ["search mail"] }))[0].matches.map(({ connection }) => connection);`
       ),
       says("Only the shared one.")
     );
@@ -786,7 +787,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     const name = named("dates");
     await publish(plain(name, "1.0.0"));
     const builder = await api.whoami();
-    // Its agent asks for the package, as its code does (env.build).
+    // Its agent asks for the package, as its code does (buildResolveDependencies).
     const request = await resolveDependencies(
       env,
       {

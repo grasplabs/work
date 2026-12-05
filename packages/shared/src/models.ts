@@ -82,7 +82,7 @@ export type ModelErrorCode = Parameters<typeof modelErrors.create>[0];
 /**
  * How hard a model thinks before it answers, least first: the levels
  * Claude and OpenAI both take. A model takes some, all or none of them
- * (`ChatsApi.efforts`).
+ * (`ChatsApi.offered`).
  */
 export const modelEfforts = ["low", "medium", "high", "xhigh", "max"] as const;
 
@@ -107,6 +107,15 @@ export interface ModelEfforts {
    * medium, the level it gets instead. Null for one that doesn't think.
    */
   default: ModelEffort | null;
+}
+
+/**
+ * The models a question may name, the default first, and the efforts each
+ * takes, read together (`ChatsApi.offered`).
+ */
+export interface OfferedModels {
+  models: string[];
+  efforts: Record<string, ModelEfforts>;
 }
 
 /**

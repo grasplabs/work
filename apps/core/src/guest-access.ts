@@ -72,13 +72,15 @@ export const identifyAppUser = async (
 /**
  * The session behind a connection's cookie and who it is (rpc.ts), a
  * guest's included: what the connection then lets them call is
- * `membersOnly`'s and `openToGuests`' to decide.
+ * `membersOnly`'s and `openToGuests`' to decide. `of`, once the
+ * connection knows whose it was, as `signedInSession` takes it.
  */
 export const connectionSession = async (
   env: Env,
-  headers: Headers
+  headers: Headers,
+  of?: string
 ): Promise<SignedInSession | undefined> =>
-  await signedInSession(env, headers, { guests: true });
+  await signedInSession(env, headers, { guests: true, of });
 
 /** `check` as a `SessionCheck`, its `forget` kept. */
 const checked = (

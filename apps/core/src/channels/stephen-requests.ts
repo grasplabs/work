@@ -554,8 +554,8 @@ export const sweepStephenRequests = async (
   // The topics, likewise, once no question points at them either: a name
   // rests on one person's message, so it goes with the last request that
   // points at it, swept or erased (GRA-1923). An older topic that just lost
-  // its last request and is sorted into again within the same quarter
-  // hour can go before the new request is kept with its id: that one
+  // its last request and is sorted into again as the sweep runs can go
+  // before the new request is kept with its id: that one
   // request then points at a topic that is gone. Harmless: nothing shows a
   // topic's name.
   await db.delete(stephenRequestTopics).where(

@@ -157,8 +157,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // An App draft's seals (draft-seals.ts) are derived from it: its code
   // sealed, kept in R2 rather than a table, the company's as the draft is.
   // They go with the App (its preview's discard, app-removal.ts) and 30
-  // days after they were last read (the build cache's sweep); an
-  // organisation's deletion deletes its bucket.
+  // to 31 days after they were last read (the build cache's daily sweep);
+  // an organisation's deletion deletes its bucket.
   // An App's or a workflow's draft in its own object (draft-store.ts),
   // the company's; erased with the App or workflow, never with a person.
   "draftStore.draft": { company: "drafts of Apps and workflows they wrote" },

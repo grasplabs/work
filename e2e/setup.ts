@@ -37,13 +37,13 @@ const warmUpRanIn = (file: string): boolean => {
     const hasTasks =
       database
         .prepare(
-          "select 1 from sqlite_master where type = 'table' and name = 'clock_tasks'"
+          "select 1 from sqlite_master where type = 'table' and name = 'clock_schedule'"
         )
         .get() !== undefined;
     return (
       hasTasks &&
       database
-        .prepare("select 1 from clock_tasks where name = ? and runs > 0")
+        .prepare("select 1 from clock_schedule where name = ? and runs > 0")
         .get(embedderWarmUp) !== undefined
     );
   } finally {
@@ -142,7 +142,7 @@ const clockTasksNow = async (): Promise<Record<string, unknown>[]> => {
         const hasTasks =
           database
             .prepare(
-              "select 1 from sqlite_master where type = 'table' and name = 'clock_tasks'"
+              "select 1 from sqlite_master where type = 'table' and name = 'clock_schedule'"
             )
             .get() !== undefined;
         if (!hasTasks) {
@@ -150,7 +150,7 @@ const clockTasksNow = async (): Promise<Record<string, unknown>[]> => {
         }
         return database
           .prepare(
-            "select name, runs, outcome, failures, running_since from clock_tasks order by running_since desc, name"
+            "select name, runs, outcome, failures, running_since from clock_schedule order by running_since desc, name"
           )
           .all()
           .map(({ name, runs, outcome, failures, running_since: since }) => ({

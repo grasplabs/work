@@ -8,7 +8,7 @@ import type {
 import { env } from "cloudflare:workers";
 
 import { bindingsFor } from "../src/bindings.ts";
-import type { ConnectionBinding } from "../src/bindings.ts";
+import type { ConnectionBinding } from "../src/connection-binding.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 

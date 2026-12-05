@@ -23,7 +23,7 @@ import {
 import { mockIdpWith } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 
-// `env.build` in a chat's code: the chat's agent building Apps for its
+// the `build` API in a chat's code: the chat's agent building Apps for its
 // person in the App's shared draft, and repairing what its checks report.
 // These tests start from the ways it can fail: the agent builds past what
 // its person may do (an App they don't build, or any App for someone who
@@ -39,7 +39,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const { chat, existing } = await setUp([]);
     await fakeProvider(
       codeStep(`export default async (self, env) => {
-          await env.build.write(${JSON.stringify(existing)}, { "src/routes/late.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/late\\")({ component: Page });\\n" }, { revision: (await env.build.files(${JSON.stringify(existing)})).revision });
+          await env.buildWrite({ app: ${JSON.stringify(existing)}, changes: { "src/routes/late.tsx": "import { createFileRoute } from \\"@tanstack/react-router\\";\\nconst Page = () => null;\\n\\nexport const Route = createFileRoute(\\"/late\\")({ component: Page });\\n" }, revision: (await env.buildFiles({ app: ${JSON.stringify(existing)} })).revision });
         };`),
       says("It ran out of time.")
     );

@@ -14,7 +14,7 @@ import { readsOnly } from "./tool-classes.ts";
 // GRA-2219, GRA-2322; the plans and the threat models are on the issues).
 // Only a person's own chat has connections, in a turn they asked or one a
 // schedule or an event woke: a chat others share gets no
-// `env.connections` (agent-apis.ts `sharedApis`). In order, what holds:
+// the `connections` API (agent-apis.ts `sharedApis`). In order, what holds:
 //
 // - A person's own personal connection (their mailbox, their drive): only
 //   in a turn of their own chat they asked there and then

@@ -1131,8 +1131,8 @@ describe("a workflow started from Slack", () => {
     await fakeProvider(
       codeStep(
         `export default async (self, env) => {
-  const [first] = await env.workflows.askable();
-  return await env.workflows.offer(first.id, { who: "Ada" });
+  const [first] = await env.workflowsAskable();
+  return await env.workflowsOffer({ workflow: first.id, args: { who: "Ada" } });
 };`
       ),
       says("There's a card for it.")
@@ -1178,9 +1178,9 @@ describe("a workflow offered in Slack", () => {
     await fakeProvider(
       codeStep(
         `export default async (self, env) => {
-  const [first] = await env.workflows.askable();
-  await env.workflows.offer(first.id, { ${JSON.stringify(cut)}: "Ada" });
-  return await env.workflows.offer(first.id, { ${JSON.stringify(fits)}: "Ada" });
+  const [first] = await env.workflowsAskable();
+  await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
+  return await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });
 };`
       ),
       says("There are cards for it.")
@@ -1227,7 +1227,7 @@ const heldInSlack = async (subject: string) => {
   const { slackUser } = await linkedPerson();
   await fakeProvider(
     codeStep(
-      `export default async (self, env) => { await env.connections.call(${JSON.stringify(binding)}, "MAIL_SEND", ${JSON.stringify({ to: "ben@acme.test", subject })}); return "held"; };`
+      `export default async (self, env) => { await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject })} }); return "held"; };`
     ),
     says("It waits for you to confirm it.")
   );
@@ -1346,9 +1346,9 @@ const heldAppWriteInSlack = async (title: string, body?: string) => {
     body === undefined
       ? writesNote(app, release, title)
       : codeStep(
-          `export default async (self, env) => await env.apps.call(${JSON.stringify(app)}, new Blob([${JSON.stringify(
+          `export default async (self, env) => await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
             callOf(release, "notes.createWith", { title, body })
-          )}]).stream());`
+          )}) });`
         ),
     says("It waits for you to confirm it.")
   );
@@ -1706,7 +1706,7 @@ describe("a linked person's held write in Slack, on a paused connection", () => 
     });
     const { slackUser } = await linkedPerson();
     const call = (action: string, input: unknown) =>
-      `await env.connections.call(${JSON.stringify(binding)}, ${JSON.stringify(action)}, ${JSON.stringify(input)});`;
+      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
     await fakeProvider(
       codeStep(
         `export default async (self, env) => { ${call("mail.search", { query: "agenda" })} ${call("MAIL_SEND", { to: "ben@acme.test", subject: "Agenda" })} return "held"; };`
