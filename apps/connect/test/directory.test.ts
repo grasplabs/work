@@ -1207,7 +1207,7 @@ describe("a directory read", () => {
     });
   });
 
-  it("says Google's 403 that asks to wait, or whose reason is a rate limit, is throttling, not a refusal, and the next read waits without asking until the pause is over", async () => {
+  it("says Google's 403 that asks to wait, or whose reason is a rate limit or a quota used up for now, is throttling, not a refusal, and the next read waits without asking until the pause is over", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     onTestFinished(() => {
       vi.useRealTimers();
@@ -1232,6 +1232,10 @@ describe("a directory read", () => {
       };
     };
     const refused = await readTwice(googleForbidden("forbidden"));
+    // A quota no wait mends, such as a full Drive: still a refusal.
+    const storageFull = await readTwice(
+      googleForbidden("storageQuotaExceeded")
+    );
     // Google's usual rate limit: its reason alone, no `retry-after`.
     const rateLimited = await readTwice(googleForbidden("rateLimitExceeded"));
     // It named no wait: the connection waits a minute.
@@ -1243,22 +1247,64 @@ describe("a directory read", () => {
     const afterPause = await readTwice(
       googleForbidden("userRateLimitExceeded")
     );
+    // A quota used up for now, with no `retry-after` either: the Cloud
+    // project's daily cap, the Admin SDK's concurrent requests, and a rate
+    // quota the newer APIs name only in their `ErrorInfo`. Each waits the
+    // minute out.
+    vi.setSystemTime(Date.now() + 60_000);
+    const dailyCap = await readTwice(googleForbidden("dailyLimitExceeded"));
+    vi.setSystemTime(Date.now() + 60_000);
+    const concurrent = await readTwice(googleForbidden("quotaExceeded"));
+    vi.setSystemTime(Date.now() + 60_000);
+    const rateQuota = await readTwice(() =>
+      Response.json(
+        {
+          error: {
+            code: 403,
+            message: "Quota exceeded",
+            status: "PERMISSION_DENIED",
+            details: [
+              {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                reason: "RATE_LIMIT_EXCEEDED",
+                domain: "googleapis.com",
+              },
+            ],
+          },
+        },
+        { status: 403 }
+      )
+    );
     const throttled = {
       first: "directory.throttled",
       sentFirst: 1,
       next: "directory.throttled",
       sentNext: 0,
     };
-    expect({ refused, rateLimited, askedToWait, afterPause }).toStrictEqual({
-      refused: {
-        first: "directory.not_admin",
-        sentFirst: 1,
-        next: "ok",
-        sentNext: 1,
-      },
+    const notAdmin = {
+      first: "directory.not_admin",
+      sentFirst: 1,
+      next: "ok",
+      sentNext: 1,
+    };
+    expect({
+      refused,
+      storageFull,
+      rateLimited,
+      askedToWait,
+      afterPause,
+      dailyCap,
+      concurrent,
+      rateQuota,
+    }).toStrictEqual({
+      refused: notAdmin,
+      storageFull: notAdmin,
       rateLimited: throttled,
       askedToWait: throttled,
       afterPause: throttled,
+      dailyCap: throttled,
+      concurrent: throttled,
+      rateQuota: throttled,
     });
   });
 });

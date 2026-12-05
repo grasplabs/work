@@ -767,18 +767,20 @@ describe("Google Workspace connector events", () => {
     });
   });
 
-  it("never hold Google's rate limit by its reason alone against the connection, however often it comes, and pause the connection for every caller, so a call on it waits without reaching Google", async () => {
+  it("never hold Google's rate limit or used-up daily cap by its reason alone against the connection, however often it comes, and pause the connection for every caller, so a call on it waits without reaching Google", async () => {
     const gmail = await connected();
     await sync([listener(gmail)]);
-    // Google's usual rate limit: a 403 whose reason says so, and no
+    // Google's usual rate limit, and the Cloud project's daily cap, by
+    // turns, the cap last: a 403 whose reason says so, and no
     // `retry-after`.
+    let reason = "rateLimitExceeded";
     refusalOf = () =>
       Response.json(
         {
           error: {
             code: 403,
             status: "PERMISSION_DENIED",
-            ...reasonOf("rateLimitExceeded"),
+            ...reasonOf(reason),
           },
         },
         { status: 403 }
@@ -795,6 +797,10 @@ describe("Google Workspace connector events", () => {
     };
     let failedAt = 0;
     for (let attempt = 1; attempt <= failedLimit; attempt += 1) {
+      reason =
+        attempt % 2 === failedLimit % 2
+          ? "dailyLimitExceeded"
+          : "rateLimitExceeded";
       // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
       failedAt = await tryWhenDue();
     }

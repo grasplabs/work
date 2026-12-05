@@ -10,10 +10,12 @@ import type { Session } from "../core.ts";
 // agent was made (manual-agent.tsx, new-agent.tsx), handed to the agent's page, which opens
 // on Instructions with them as the editor's unsaved draft and why they
 // weren't saved, so nothing typed is dropped. In this tab's memory alone,
-// until the page's route takes them, which it does only along with the
-// file it read for the editor (`agentInstructionsFor`): while the file
-// can't be read, the editor isn't shown, and they wait for a read that
-// shows them.
+// until its Instructions tab shows them (`forgetUnsaved`). The page's route
+// reads them only along with the file it read for the editor
+// (`agentInstructionsFor`), and reading leaves them: a read whose page
+// isn't opened (a link pointed at, navigation.ts) drops nothing, and while
+// the file can't be read, the editor isn't shown, and they wait for a
+// read that shows them.
 
 /** What was typed, the change its save was tried under, and why it failed. */
 export interface UnsavedInstructions {
@@ -29,11 +31,9 @@ const keepUnsaved = (agentId: string, unsaved: UnsavedInstructions): void => {
   kept.set(agentId, unsaved);
 };
 
-/** What was kept for the agent `agentId`'s page, once: taken, it is gone. */
-const takeUnsaved = (agentId: string): UnsavedInstructions | undefined => {
-  const found = kept.get(agentId);
+/** Forgets what was kept for the agent `agentId`'s page: its editor showed it. */
+export const forgetUnsaved = (agentId: string): void => {
   kept.delete(agentId);
-  return found;
 };
 
 /**
@@ -67,7 +67,7 @@ export const saveFirstInstructions = async (
 
 /**
  * The agent `agentId`'s instruction file for its page's editor, and what
- * its New agent page couldn't save, taken only along with the file: the
+ * its New agent page couldn't save, read only along with the file: the
  * file undefined where core refuses it to the person or can't read it
  * now, and what was typed then left waiting for the next read, never
  * dropped behind an editor that isn't shown.
@@ -88,5 +88,5 @@ export const agentInstructionsFor = async (
   } catch {
     return { instructions: undefined, unsaved: undefined };
   }
-  return { instructions, unsaved: takeUnsaved(agentId) };
+  return { instructions, unsaved: kept.get(agentId) };
 };

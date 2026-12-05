@@ -99,7 +99,7 @@ const watchProductPages = async (
  * app's CSP: on its own `page`, and on the product pages of the browser
  * contexts it opens (`newContext`, `pageOf`), where most journeys sign in. An
  * `eval` the policy refuses counts too, caught or not: Zod probes for one
- * unless it is jitless (apps/web/public/theme.js).
+ * unless it is jitless (apps/web/src/theme.js).
  */
 export const test = base.extend<{ cspViolations: string[] }>({
   cspViolations: [

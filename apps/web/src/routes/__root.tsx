@@ -1,3 +1,4 @@
+import type { Identity } from "@grasp-os/shared/rpc";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { lazy, Suspense, useSyncExternalStore } from "react";
 
@@ -30,9 +31,14 @@ const Root = () => {
   );
 };
 
-/** What every route gets from the router: the tab's connection to core. */
+/**
+ * What every route gets from the router: the tab's connection to core,
+ * and, in the app's router, how the shell says who is signed in for links
+ * to read ahead (navigation.ts).
+ */
 interface RouterContext {
   core: CoreConnection;
+  readAhead?: (identity: Identity) => void;
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({

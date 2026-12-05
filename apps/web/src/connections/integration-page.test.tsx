@@ -39,7 +39,8 @@ import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
 // choices are each connection's, in the page's "What Grasp may do" card
 // (GRA-2383): picked in the card's head, chosen by group or by tool,
 // every read allowed in one press, and, for its admin, blocked over every
-// connection from the head's entry set apart.
+// connection from the head's entry set apart. Each page sends its reads
+// at once, and Recommended reads of the Brain only its tools and teams.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -308,6 +309,37 @@ const notHere = async (): Promise<never> => {
 };
 
 /**
+ * Everything the pages asked of core, in the order it went out, each with
+ * how many answers core had given before it: none, for what a page sends
+ * at once.
+ */
+const coreAsks: {
+  sent: { asked: string; afterAnswers: number }[];
+  answers: number;
+} = { sent: [], answers: 0 };
+
+/** What the pages asked of core at once, and what only after core had answered something. */
+const sendings = () => ({
+  atOnce: coreAsks.sent
+    .filter(({ afterAnswers }) => afterAnswers === 0)
+    .map(({ asked }) => asked)
+    .toSorted(),
+  later: coreAsks.sent
+    .filter(({ afterAnswers }) => afterAnswers > 0)
+    .map(({ asked }) => asked)
+    .toSorted(),
+});
+
+/**
+ * The Brain's tools and teams, as core gives them: the company's
+ * documents name HubSpot, in the Sales team's.
+ */
+const brainTools = {
+  tools: [{ name: "HubSpot", teamIds: ["t-sales"] }],
+  teams: [{ id: "t-sales", name: "Sales" }],
+};
+
+/**
  * A faked core whose session answers what the pages read, from
  * `connections`, and records every disconnect asked of it.
  */
@@ -405,15 +437,28 @@ const coreOf = (
     workflows: { byConnection: async () => await Promise.resolve([]) },
     permissions: { list: async () => await Promise.resolve([]) },
     apps: { list: async () => await Promise.resolve([]) },
+    brain: { tools: async () => await Promise.resolve(brainTools) },
   };
-  // What the test gives, else refused.
+  // What the test gives, else refused; each ask noted as it goes out.
   const session = new Proxy(known, {
     get: (target, name) => {
       const part: unknown = Reflect.get(target, name);
       return new Proxy(typeof part === "object" && part !== null ? part : {}, {
         get: (methods, method) => {
           const given: unknown = Reflect.get(methods, method);
-          return given ?? notHere;
+          return async (...args: unknown[]): Promise<unknown> => {
+            coreAsks.sent.push({
+              asked: `${String(name)}.${String(method)}`,
+              afterAnswers: coreAsks.answers,
+            });
+            try {
+              return typeof given === "function"
+                ? await Reflect.apply(given, methods, args)
+                : await notHere();
+            } finally {
+              coreAsks.answers += 1;
+            }
+          };
         },
       });
     },
@@ -558,6 +603,8 @@ const unmounted = (): void => {
   choiceAsks.held = Promise.resolve();
   choiceAsks.audiences = [];
   catalogOrder.linear = undefined;
+  coreAsks.sent = [];
+  coreAsks.answers = 0;
 };
 
 /** What a reader hears of `element`: its text, leaving out what is hidden from them. */
@@ -717,6 +764,62 @@ describe("the Connectors pages, back from a sign-in", () => {
       said: alerts.some((each) => each.includes("The catalog can't be read.")),
       searched: document.body.textContent.includes("No apps match"),
     }).toStrictEqual({ app: true, said: true, searched: false });
+  });
+
+  it("recommends the apps the company's documents name from the Brain's tools and teams alone, with every read of the list sent at once", async () => {
+    await shown("/connectors", []);
+
+    expect({
+      recommended: [
+        ...document.querySelectorAll('ul[aria-label="Recommended"] li'),
+      ].map((tile) => wordsOf(tile)),
+      sent: sendings(),
+    }).toStrictEqual({
+      recommended: ["HubSpotIn Sales documents"],
+      // An admin's: the suites the kickoff names, and what to revoke by hand.
+      sent: {
+        atOnce: [
+          "brain.tools",
+          "connections.appRequests",
+          "connections.catalog",
+          "connections.list",
+          "connections.revocationsByHand",
+          "onboarding.view",
+          "workflows.byConnection",
+        ],
+        later: [],
+      },
+    });
+  });
+
+  it("sends the reads of an admin's page of a connector or a suite at once, its tools to block with them", async () => {
+    await shown(`/connectors/connector:${linear.id}`, [sharedLinear]);
+    const connector = sendings().atOnce;
+    unmounted();
+    await shown("/connectors/native:microsoft", [
+      mailbox("support@example.com", "active"),
+    ]);
+
+    expect({ connector, suite: sendings().atOnce }).toStrictEqual({
+      connector: [
+        "apps.list",
+        "connections.catalog",
+        "connections.catalogTools",
+        "connections.connectorTools",
+        "connections.list",
+        "permissions.list",
+        "workflows.byConnection",
+      ],
+      suite: [
+        "apps.list",
+        "connections.catalog",
+        "connections.catalogTools",
+        "connections.list",
+        "connections.suiteTools",
+        "permissions.list",
+        "workflows.byConnection",
+      ],
+    });
   });
 
   it("disconnects nothing back from a sign-in that made a new connection beside a stopped one, and says it is connected again", async () => {
