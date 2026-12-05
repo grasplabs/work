@@ -126,8 +126,13 @@ const unread = (
   error,
 });
 
-/** Every section but the Setup, the admin's own record, read whatever its core does. */
-const coreSections = orgSections.filter((each) => each !== "setup");
+/**
+ * Every section but the Setup, the admin's own record, and Monitoring,
+ * Cloudflare's: both read whatever its core does.
+ */
+const coreSections = orgSections.filter(
+  (each) => each !== "setup" && each !== "monitoring"
+);
 
 const downRow = gridRow({ id: "down", name: "Down" });
 const downAdmin = unread(downRow, "timeout");
@@ -440,6 +445,12 @@ describe("an organization's sections without its core", () => {
       expect(main()).toContain(says);
     }
   );
+
+  it("opens the Monitoring of an organization whose core didn't answer: Cloudflare's figures, read whatever its core does", async () => {
+    const { main } = await openAt(downRow, downAdmin, "/monitoring");
+
+    expect(main()).toContain("Cloudflare’s own figures");
+  });
 
   it("opens the Setup of an organization whose core didn't answer: the admin's own record, read whatever its core does", async () => {
     const { main } = await openAt(downRow, downAdmin, "/setup");
