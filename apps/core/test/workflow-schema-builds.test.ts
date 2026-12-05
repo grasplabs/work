@@ -343,8 +343,8 @@ describe("a skipped step's result", () => {
 });
 
 /**
- * `everyOperator` with optional args `held` (a list) and `cfg` (an
- * object), its one step a mail to `to`.
+ * `everyOperator` with optional args `held` (a list), `cfg` and `a`
+ * (objects, nested), its one step a mail to `to`.
  */
 const mailing = (to: string) => {
   const document = everyOperator();
@@ -365,6 +365,36 @@ const mailing = (to: string) => {
           fields: {
             limit: { kind: "number" },
             items: { kind: "array", item: withLink },
+            nested: {
+              kind: "object",
+              optional: true,
+              fields: {
+                limit: { kind: "number" },
+                items: { kind: "array", item: withLink },
+              },
+            },
+          },
+        },
+        a: {
+          kind: "object",
+          optional: true,
+          fields: {
+            limit: { kind: "number" },
+            b: {
+              kind: "object",
+              optional: true,
+              fields: {
+                limit: { kind: "number" },
+                c: {
+                  kind: "object",
+                  optional: true,
+                  fields: {
+                    limit: { kind: "number" },
+                    items: { kind: "array", item: withLink },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -388,12 +418,13 @@ describe("a `?.` chain past a field named like a built-in's method", () => {
         "args.held?.at(args.held.length - 1)?.link ?? 'none'",
         "args.cfg?.items.slice(0, args.cfg.limit)[0].link ?? 'none'",
         "args.cfg?.items.at(0)?.link.slice(0, args.cfg.limit) ?? 'none'",
+        "(args.cfg?.nested)?.items?.at(0)?.link.slice(0, args.cfg.nested.limit) ?? 'none'",
+        "(args.a?.b)?.c?.items.at(0)?.link.slice(0, args.a.b.c.limit) ?? 'none'",
+        "((args.cfg)?.nested)?.items?.at(0)?.link.slice(0, args.cfg.limit) ?? 'none'",
       ].map(async (to) => await checkedAndBuilt(mailing(to)))
     );
-    expect(built).toStrictEqual([
-      { problems: [], builds: true },
-      { problems: [], builds: true },
-      { problems: [], builds: true },
-    ]);
+    expect(built).toStrictEqual(
+      Array.from({ length: 6 }, () => ({ problems: [], builds: true }))
+    );
   });
 });

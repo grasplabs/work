@@ -500,9 +500,12 @@ describe("splicing into the generated code", () => {
   });
 });
 
-/** A value of a call, in `count` parentheses, each closed by `?.at`: `((args.list.at(0))?.at)?.at`. */
+/**
+ * A value of a call in `count` parentheses, each closed by `?.at` and
+ * read on: `((args.list.at(0)?.at).x?.at).x`.
+ */
 const nestedLinks = (count: number): string =>
-  `${"(".repeat(count)}args.list.at(0)${")?.at".repeat(count)}`;
+  `${"(".repeat(count)}args.list.at(0)${"?.at).x".repeat(count)}`;
 
 /** A value of a call read through `?.at` `count` times: `args.list.at(0)?.at?.at`. */
 const flatLinks = (count: number): string =>
@@ -572,7 +575,7 @@ describe("the code generated from an expression", () => {
     });
   });
 
-  it("evaluates each value before a `?.` once, in the order written", () => {
+  it("evaluates each value holding a call before a `?.` once, in the order written", () => {
     const log: string[] = [];
     const args = {
       get list() {
@@ -591,7 +594,7 @@ describe("the code generated from an expression", () => {
     };
     expect({
       read: evaluated("args.list.at(0)?.at.b?.at.c", args),
-      nested: evaluated("((args.list.at(0))?.at.b)?.at.c", args),
+      nested: evaluated("((args.list.at(0)?.at).b?.at).c", args),
       log,
     }).toStrictEqual({
       read: 1,
@@ -643,6 +646,55 @@ describe("the code generated from an expression", () => {
       nativeAfter: undefined,
       nativeAfterRead: 1,
       nativeAfterMissing: "threw",
+    });
+  });
+
+  it("reads a chain in parentheses before a `?.` as one chain, as JavaScript does", () => {
+    const thrown = (source: string, args: unknown): string => {
+      try {
+        evaluated(source, args);
+        return "read";
+      } catch {
+        return "threw";
+      }
+    };
+    expect({
+      code: generated("(args.a?.b)?.c"),
+      nested: generated("((args.a)?.b)?.c"),
+      held: generated("(args.a?.b).c"),
+    }).toStrictEqual({
+      code: "(args.a?.b?.c)",
+      nested: "(args.a?.b?.c)",
+      held: "((args.a?.b).c)",
+    });
+    expect({
+      nothing: evaluated("(args.a?.b)?.c.d", { a: null }),
+      nothingInside: evaluated("(args.a?.b)?.c.d", { a: { b: null } }),
+      read: evaluated("(args.a?.b)?.c.d", { a: { b: { c: { d: 1 } } } }),
+      missing: thrown("(args.a?.b)?.c.d", { a: { b: {} } }),
+      index: evaluated("(args.a?.b)?.[0]", { a: null }),
+      indexRead: evaluated("(args.a?.b)?.[0]", { a: { b: [5] } }),
+      call: evaluated("(args.a?.b)?.at(0)", { a: null }),
+      callRead: evaluated("(args.a?.b)?.at(0)", { a: { b: [6] } }),
+      own: evaluated("((args.a)?.b)?.at", { a: null }),
+      ownRead: evaluated("((args.a)?.b)?.at", { a: { b: { at: 7 } } }),
+      called: evaluated("(args.list.at(0))?.at", { list: [] }),
+      calledRead: evaluated("(args.list.at(0))?.at", { list: [{ at: 8 }] }),
+      throughFirst: thrown("(args.a?.b).c", { a: null }),
+    }).toStrictEqual({
+      nothing: undefined,
+      nothingInside: undefined,
+      read: 1,
+      missing: "threw",
+      index: undefined,
+      indexRead: 5,
+      call: undefined,
+      callRead: 6,
+      own: undefined,
+      ownRead: 7,
+      called: undefined,
+      calledRead: 8,
+      throughFirst: "threw",
     });
   });
 

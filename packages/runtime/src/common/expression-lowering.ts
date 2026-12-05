@@ -392,9 +392,13 @@ class Lowering {
 
   /**
    * The base of the chain `node` and its links, from the base out. With
-   * `parentheses`, a chain in parentheses is a base of its own: `(a?.b).c`
-   * reads `.c` of what `a?.b` gives, `undefined` included, and throws
-   * there.
+   * `parentheses`, a chain in parentheses is a base of its own where a
+   * link without `?.` follows it: `(a?.b).c` reads `.c` of what `a?.b`
+   * gives, `undefined` included, and throws there. Before a `?.` the
+   * parentheses change nothing (`(a?.b)?.c` reads as `a?.b?.c`: what
+   * short-circuits inside gives `undefined`, which the `?.` short-circuits
+   * on), so the chain goes on through them, and TypeScript narrows it
+   * whole.
    */
   private linksOf(
     node: Expression,
@@ -403,7 +407,12 @@ class Lowering {
     const links: Link[] = [];
     let base = node;
     for (;;) {
-      if (parentheses && base !== node && this.parenthesized.has(base)) {
+      if (
+        parentheses &&
+        base !== node &&
+        this.parenthesized.has(base) &&
+        links[0]?.optional !== true
+      ) {
         return { base, links };
       }
       if (base.type === "MemberExpression") {
