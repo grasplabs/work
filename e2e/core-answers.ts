@@ -78,7 +78,7 @@ const refusalOf = (value: unknown): string => {
       return code;
     }
   }
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? "undefined";
 };
 
 /** How a call a step waits on ended. */

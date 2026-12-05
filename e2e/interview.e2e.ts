@@ -28,23 +28,22 @@ import { origin } from "./stack.ts";
 // onboarding's (playwright.config.ts): sending a link tells the team, and
 // nothing undoes that.
 
-/**
- * How many conversations core read back from ElevenLabs' fake, which keeps
- * every request the stack sent it.
- */
-const conversationsRead = async (): Promise<number> => {
+/** The conversations core read back from ElevenLabs' fake, by their IDs. */
+const conversationsRead = async (): Promise<Set<string>> => {
   const requests = await fakeModelRequests();
-  return requests.filter(({ path }) =>
-    path.startsWith("/v1/convai/conversations/")
-  ).length;
+  return new Set(
+    requests.flatMap(({ path }) => {
+      const id = /^\/v1\/convai\/conversations\/(?<id>conv_\w+)$/u.exec(path)
+        ?.groups?.id;
+      return id === undefined ? [] : [id];
+    })
+  );
 };
 
 test("someone has their interview typed, stops for now and carries on, puts the summary right and agrees to it", async ({
   page,
 }) => {
   const staff = await signInStaff();
-  // Counted from here: a try of this test's before read some too.
-  const readBefore = await conversationsRead();
   const run = crypto.randomUUID().slice(0, 8);
   const person = `noor-${run}`;
   const link = await invited(staff, person, "Noor");
@@ -193,10 +192,15 @@ test("someone has their interview typed, stops for now and carries on, puts the 
     })
     .toStrictEqual({ agreed: true, facts: 2 });
   // Each conversation core opened is read back from ElevenLabs once the
-  // page left it, for what it didn't use of its charge.
+  // page left it, for what it didn't use of its charge: its two, by their
+  // IDs, so a read left over from an earlier try never counts.
+  expect(played.conversations).toHaveLength(2);
   await expect
-    .poll(async () => (await conversationsRead()) - readBefore)
-    .toBeGreaterThanOrEqual(2);
+    .poll(async () => {
+      const read = await conversationsRead();
+      return played.conversations.filter((id) => read.has(id));
+    })
+    .toStrictEqual(played.conversations);
   expect({
     failed: played.failed,
     opened: played.opened,

@@ -150,7 +150,7 @@ const answer = (
   // and the log says why.
   upstream.on("error", (error) => {
     console.error(
-      `router stand-in: ${request.method ?? "GET"} ${request.url ?? ""} didn't reach core: ${error.message}`
+      `router stand-in: ${request.method ?? "GET"} ${new URL(request.url ?? "/", "https://stack.invalid").pathname} didn't reach core: ${error.message}`
     );
     if (response.headersSent) {
       response.destroy();
