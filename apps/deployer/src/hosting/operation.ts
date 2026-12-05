@@ -636,6 +636,27 @@ const assertCanGo = async (
 };
 
 /**
+ * Throws unless client `clientId`'s operation may go to `releaseId`
+ * (`assertCanGo`): what a start checks under its claim, for a caller that
+ * checks before it claims, so a refusal records nothing.
+ */
+export const assertReleaseCanGo = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  clientId: string,
+  releaseId: string
+): Promise<void> => {
+  const operation = await provisionOf(db, clientId);
+  if (operation === undefined) {
+    throw new ProvisionOperationError(
+      "client_not_active",
+      `${clientId} has no operation`
+    );
+  }
+  await assertCanGo(db, store, operation, releaseId, false);
+};
+
+/**
  * Switches client `held.clientId`'s provisioning `operation` to release
  * `releaseId`, newer or older, as `actor`, audited
  * (`provision.switch_release`): only while the client is still being
@@ -948,7 +969,7 @@ export const startClientRelease = async (
     rollback?: boolean;
     again?: boolean;
     /** What a run again takes live: its settings unless said. */
-    what?: ChangeKind;
+    what?: Exclude<ChangeKind, "take_back">;
     cause?: string;
     /**
      * What the starter records of the change in the same batch as its

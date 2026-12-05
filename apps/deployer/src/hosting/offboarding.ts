@@ -86,6 +86,7 @@ import type { AdminDatabase } from "../db/act.ts";
 import {
   auditEvents,
   clientPlacements,
+  clientProvisions,
   clientResources,
   clients,
 } from "../db/schema.ts";
@@ -104,12 +105,18 @@ import {
   holdsClient,
   releaseRun,
   stillHolds,
+  takeAttempt,
 } from "../runners.ts";
+import type { HeldClient } from "../runners.ts";
+import { startAttempt } from "./attempts.ts";
 import { clientInventory, destinationOf, placementOf } from "./inventory.ts";
 import type { ClientPlacement, ClientResource } from "./inventory.ts";
-import { startClientRelease } from "./operation.ts";
+import {
+  assertReleaseCanGo,
+  provisionOf,
+  startClientRelease,
+} from "./operation.ts";
 import { stoppedUpload } from "./stopped.ts";
-import { startAttempt } from "./workflow.ts";
 
 /** How long an offboarded client's resources are kept before they may be deleted (`retentionDays`). */
 export const retentionMs = retentionDays * 24 * 60 * 60 * 1000;
@@ -466,11 +473,13 @@ export const offboardPlacedClient = async (
 /**
  * Throws unless client `clientId` can be taken back as of `now`, and
  * answers the release it goes back onto and when its retention began:
- * offboarded (`not_offboarded`), once live, with a release (its pin's or
- * its channel's, or with neither the one it ran) to run
- * (`nothing_deployed`), inside its retention and with none of its
+ * offboarded (`not_offboarded`), deployed once (any of its Workers ran a
+ * release: `nothing_deployed`), inside its retention and with none of its
  * resources deleted (`retention_over`: from then deleting it is allowed,
- * and once it began nothing can come back).
+ * and once it began nothing can come back). The release is its pin's or
+ * its channel's, else the one its Workers ran together, else its
+ * operation's: Workers split between releases by a take-back that
+ * stopped part way still go back.
  */
 const takeBackOf = async (
   db: AdminDatabase,
@@ -484,9 +493,10 @@ const takeBackOf = async (
       `${clientId} isn't offboarded`
     );
   }
-  const [workers, target, deleted] = await Promise.all([
+  const [workers, target, operation, deleted] = await Promise.all([
     targetClient(db, clientId),
     targetReleaseOf(db, clientId),
+    provisionOf(db, clientId),
     db
       .select({ role: clientResources.role })
       .from(clientResources)
@@ -498,11 +508,14 @@ const takeBackOf = async (
       )
       .get(),
   ]);
-  const ran =
-    workers === undefined || workers.workers.length === 0
-      ? null
-      : runningRelease(workers);
-  const releaseId = ran === null ? null : (target?.releaseId ?? ran);
+  const deployed =
+    workers?.workers.some(({ releaseId }) => releaseId !== null) ?? false;
+  const releaseId = deployed
+    ? (target?.releaseId ??
+      (workers === undefined ? null : runningRelease(workers)) ??
+      operation?.releaseId ??
+      null)
+    : null;
   if (releaseId === null) {
     throw new OffboardingError(
       "nothing_deployed",
@@ -531,9 +544,9 @@ const takeBackOf = async (
  * attempt then runs it as any deploy does: migrations, both scripts
  * uploaded whole over the stopped ones, its core probed, its hostname
  * routed. The client stays offboarded throughout, and is recorded active,
- * and taken back (`client.take_back`), only as its run completes: a run
- * that fails part way leaves it offboarded, and taking it back again, or
- * offboarding it again, goes on from there.
+ * and taken back (`client.take_back`), only as its run completes. A run
+ * that doesn't complete is stopped again by its rollback
+ * (`stopTakeBack`): it ends exactly as stopped as it began.
  */
 export const takeBackPlacedClient = async (
   env: Env,
@@ -543,7 +556,9 @@ export const takeBackPlacedClient = async (
 ): Promise<string> => {
   const db = adminDatabase(env.DB);
   const client = await placedClientOf(db, clientId);
-  await takeBackOf(db, clientId, now);
+  const checked = await takeBackOf(db, clientId, now);
+  // A release it can't go to is refused before anything is recorded.
+  await assertReleaseCanGo(db, env.RELEASES, clientId, checked.releaseId);
   return await startAttempt(
     env,
     staff,
@@ -555,8 +570,58 @@ export const takeBackPlacedClient = async (
         releaseId,
         takeBack: { keptSince },
       });
-    }
+    },
+    { takeBack: true }
   );
+};
+
+/**
+ * The rollback of a take-back's provisioning run `held.runId`
+ * (src/hosting/workflow.ts): run when the run ends without completing
+ * (a step that failed for good, a timeout, staff terminating it). While
+ * the client's operation is still that run's take-back and it's still
+ * offboarded (a run that completed has it active), it takes the client
+ * for itself (`takeAttempt`, as the run's next step: a timed-out attempt
+ * of the provisioning acts no more), then stops it as offboarding does
+ * (`stopClient`), takes its hostname out of the router's map, and gives
+ * the claim back. Whatever the run did, the client then is as stopped as
+ * it was before it began. Each part done again does the same.
+ */
+export const stopTakeBack = async (
+  env: Env,
+  held: HeldClient & { attempt: number; attemptKey: string }
+): Promise<void> => {
+  const { clientId } = held;
+  const db = adminDatabase(env.DB);
+  const [operation, client] = await Promise.all([
+    provisionOf(db, clientId),
+    placedClientOf(db, clientId),
+  ]);
+  if (
+    operation?.what !== "take_back" ||
+    operation.runId !== held.runId ||
+    client.status !== "offboarded"
+  ) {
+    return;
+  }
+  if (!(await takeAttempt(db, held))) {
+    return;
+  }
+  const domain = clientDomain(env);
+  if (domain === null) {
+    throw new OffboardingError(
+      "routing_unconfigured",
+      `No client domain is set, so ${clientId}'s hostname can't be unrouted`
+    );
+  }
+  await stopClient(
+    await whereOf(env, db, client.placement),
+    db,
+    clientId,
+    client.placement
+  );
+  await unrouted(env, db, held, `${clientId}.${domain}`);
+  await releaseRun(db, clientId, held.runId, held.attempt, held.attemptKey);
 };
 
 /** The order resources go in: scripts (and their objects) first, then databases, then buckets. */
@@ -918,11 +983,46 @@ const emptyingBuckets = async (
   return byClient;
 };
 
+/**
+ * Where a take-back of offboarded client `clientId` stands
+ * (`OffboardedClient.takingBack`): its operation's take-back, started since
+ * it was offboarded at `offboardedAt`, going on while its run does, and
+ * stopped, with why, once it ended without completing; null when none was
+ * started since.
+ */
+const takingBackOf = async (
+  env: Env,
+  operation:
+    | {
+        what: string | null;
+        status: string;
+        error: string | null;
+        runId: string | null;
+        createdAt: Date;
+      }
+    | undefined,
+  clientId: string,
+  offboardedAt: Date
+): Promise<OffboardedClient["takingBack"]> => {
+  if (
+    operation?.what !== "take_back" ||
+    operation.createdAt <= offboardedAt ||
+    operation.status === "done"
+  ) {
+    return null;
+  }
+  const run = await currentRun(env, clientId);
+  return run !== null && run.runId === operation.runId && !hasEnded(run.status)
+    ? { state: "running" }
+    : { state: "failed", code: operation.error };
+};
+
 /** Every offboarded placed client, the longest offboarded first, as of `now`. */
 export const offboardedClients = async (
-  db: AdminDatabase,
+  env: Env,
   now = new Date()
 ): Promise<OffboardedClient[]> => {
+  const db = adminDatabase(env.DB);
   const rows = await db
     .select({
       clientId: clients.id,
@@ -948,23 +1048,55 @@ export const offboardedClients = async (
       counted.map(({ clientId, resources }) => [clientId, resources])
     );
   };
-  const [left, gone] = await Promise.all([countBy(false), countBy(true)]);
+  const [left, gone, operations] = await Promise.all([
+    countBy(false),
+    countBy(true),
+    db
+      .select({
+        clientId: clientProvisions.clientId,
+        what: clientProvisions.what,
+        status: clientProvisions.status,
+        error: clientProvisions.error,
+        runId: clientProvisions.runId,
+        createdAt: clientProvisions.createdAt,
+      })
+      .from(clientProvisions)
+      .innerJoin(clients, eq(clients.id, clientProvisions.clientId))
+      .where(
+        and(
+          eq(clients.status, "offboarded"),
+          eq(clientProvisions.what, "take_back")
+        )
+      ),
+  ]);
   const emptying = await emptyingBuckets(db);
-  return rows.flatMap(({ offboardedAt, ...row }) => {
-    if (offboardedAt === null) {
-      return [];
-    }
-    const deletableFrom = new Date(offboardedAt.getTime() + retentionMs);
-    return [
-      {
-        ...row,
-        offboardedAt,
-        deletableFrom,
-        deletable: now >= deletableFrom,
-        remaining: left.get(row.clientId) ?? 0,
-        deleted: gone.get(row.clientId) ?? 0,
-        emptying: emptying.get(row.clientId) ?? [],
-      },
-    ];
-  });
+  const listed = await Promise.all(
+    rows.map(async ({ offboardedAt, ...row }) => {
+      if (offboardedAt === null) {
+        return [];
+      }
+      const deletableFrom = new Date(offboardedAt.getTime() + retentionMs);
+      const operation = operations.find(
+        ({ clientId }) => clientId === row.clientId
+      );
+      return [
+        {
+          ...row,
+          offboardedAt,
+          deletableFrom,
+          deletable: now >= deletableFrom,
+          remaining: left.get(row.clientId) ?? 0,
+          deleted: gone.get(row.clientId) ?? 0,
+          emptying: emptying.get(row.clientId) ?? [],
+          takingBack: await takingBackOf(
+            env,
+            operation,
+            row.clientId,
+            offboardedAt
+          ),
+        },
+      ];
+    })
+  );
+  return listed.flat();
 };

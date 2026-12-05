@@ -34,13 +34,15 @@ import {
 } from "../../admin/hosting-refusals.ts";
 import { PlatformPage, platformCrumb } from "../../admin/platform-nav.tsx";
 import { Actions, Failure, FormStack } from "../../admin/setup-parts.tsx";
+import { takingBackWords } from "../../admin/taking-back.ts";
 import { thenRefresh, useAction } from "../../use-action.ts";
 
 /**
- * Taking one offboarded organization back while its retention runs: the
- * release it should run now goes up onto everything it kept, and once
- * that started it leaves this page. A refusal leaves the page as it is,
- * saying why.
+ * Taking one offboarded organization back while its retention runs: its
+ * current release goes up onto everything it kept. It stays on this page,
+ * taken back now, until that completes, then leaves it; one that didn't
+ * complete is stopped again, saying why, and can be taken back again. A
+ * refusal leaves the page as it is, saying why.
  */
 const TakeBack = ({ client }: { client: OffboardedClient }) => {
   const router = useRouter();
@@ -56,15 +58,22 @@ const TakeBack = ({ client }: { client: OffboardedClient }) => {
       return result;
     });
   };
+  const going = client.takingBack?.state === "running";
+  const failed = client.takingBack?.state === "failed";
   return (
     <FormStack>
       <Text size="sm">
-        Taking it back deploys its current release onto the data it kept, and
-        its people can sign in again.
+        {takingBackWords(client.takingBack) ??
+          "Taking it back deploys its current release onto the data it kept, and its people can sign in again."}
       </Text>
       <Actions>
-        <Button disabled={busy} onClick={takeBack} size="sm" variant="outline">
-          Take it back
+        <Button
+          disabled={busy || going}
+          onClick={takeBack}
+          size="sm"
+          variant="outline"
+        >
+          {failed ? "Try again" : "Take it back"}
         </Button>
         <Failure failure={failure} />
       </Actions>
@@ -82,6 +91,9 @@ const standingOf = (client: OffboardedClient, begun: boolean): string => {
     return client.remaining === 0
       ? "Its Grasp and its data are deleted."
       : `Deleting its Grasp and its data has begun. ${left}`;
+  }
+  if (client.takingBack?.state === "running") {
+    return `Its Grasp is being taken back. ${left}`;
   }
   return client.deletable
     ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data may be deleted now. ${left}`

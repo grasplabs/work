@@ -8,31 +8,25 @@
  * another.
  *
  * Parameters and step results are identifiers only: the run's journal
- * keeps them (threat model R17).
+ * keeps them (threat model R17). A run that takes an offboarded client
+ * back and doesn't complete stops it again, as its rollback.
  */
 import type { WorkflowDefinition } from "@grasp-os/workerflow/contracts";
-import { z } from "zod";
 
 import { adminDatabase } from "../db/act.ts";
 import type { Actor } from "../db/act.ts";
 import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
-import { ProvisionError } from "../provision/errors.ts";
-import {
-  claimRun,
-  currentRun,
-  hasEnded,
-  releaseRun,
-  takeAttempt,
-} from "../runners.ts";
-import type { HeldClient } from "../runners.ts";
-import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
+import { takeAttempt } from "../runners.ts";
 import {
   asOperationStepError,
   deployStepConfig,
   endedEarlier,
+  guarded,
 } from "../workflow-steps.ts";
+import { provisionPlacedParamsSchema, startAttempt } from "./attempts.ts";
+import { stopTakeBack } from "./offboarding.ts";
 import {
   ProvisionOperationError,
   provisionOf,
@@ -40,19 +34,6 @@ import {
   runClientProvision,
   startClientProvision,
 } from "./operation.ts";
-
-/** What an attempt is started with. */
-const provisionPlacedParamsSchema = z.object({ clientId: z.string() });
-export type ProvisionPlacedParams = z.infer<typeof provisionPlacedParamsSchema>;
-
-/** The attempts' runs. */
-export const provisionAttempts = (
-  env: Pick<Env, "ADMIN_RUNS" | "DURABLE_OBJECT_JURISDICTION">
-) =>
-  adminWorkflow<ProvisionPlacedParams>(
-    env,
-    adminWorkflows.provisionPlacedClient
-  );
 
 /**
  * An attempt: the client's operation, run as one step. Each try of the
@@ -66,7 +47,9 @@ export const provisionAttempts = (
  */
 export const provisionPlacedClientRun = (env: Env): WorkflowDefinition => ({
   run: async (event, step): Promise<void> => {
-    const { clientId } = provisionPlacedParamsSchema.parse(event.payload);
+    const { clientId, takeBack } = provisionPlacedParamsSchema.parse(
+      event.payload
+    );
     await step.do(
       "provision",
       deployStepConfig,
@@ -107,66 +90,27 @@ export const provisionPlacedClientRun = (env: Env): WorkflowDefinition => ({
         } catch (error) {
           throw asOperationStepError(error);
         }
-      }
+      },
+      // A take-back that doesn't complete is stopped again, whatever it got
+      // to: as stopped as it began (src/hosting/offboarding.ts).
+      takeBack === true
+        ? {
+            rollback: guarded(async ({ attempt, idempotencyKey }) => {
+              await stopTakeBack(env, {
+                clientId,
+                runId: event.instanceId,
+                attempt,
+                attemptKey: idempotencyKey,
+                // The run's next step: the provisioning's attempts act no more.
+                step: 1,
+              });
+            }),
+            rollbackConfig: deployStepConfig,
+          }
+        : undefined
     );
   },
 });
-
-/** A new attempt's instance id: the client's, and a random part of its own. */
-const newAttemptId = (clientId: string): string =>
-  `${clientId}-p${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
-
-/**
- * Claims client `clientId` for a new attempt in place of its current
- * runner once that has ended, recording `event`, then, holding it, starts
- * the operation (`start`, every write of which is conditional on the
- * claim) and the attempt that runs it. The claim comes first: a start
- * that doesn't win it changes nothing, so it never rewrites the operation
- * another attempt runs. A start refused once claimed gives the claim
- * back. Refused (`already_running`) while another runner is still going,
- * and when another claim got there first. Returns the attempt's id.
- */
-export const startAttempt = async (
-  env: Env,
-  staff: Actor,
-  clientId: string,
-  event: { action: string; target: string },
-  start: (held: HeldClient) => Promise<void>
-): Promise<string> => {
-  const db = adminDatabase(env.DB);
-  const running = new ProvisionError(
-    "already_running",
-    `Client ${clientId} is being worked on already`
-  );
-  const run = await currentRun(env, clientId);
-  if (run !== null && !hasEnded(run.status)) {
-    throw running;
-  }
-  const runId = await claimRun(
-    db,
-    staff,
-    clientId,
-    run?.runId ?? null,
-    {
-      ...event,
-      clientId,
-      ...(run === null ? {} : { detail: { replaces: run.runId } }),
-    },
-    { kind: "provision_placed", runId: newAttemptId(clientId) }
-  );
-  if (runId === undefined) {
-    throw running;
-  }
-  try {
-    await start({ clientId, runId });
-    await provisionAttempts(env).create({ id: runId, params: { clientId } });
-  } catch (error) {
-    // Nothing runs for it: the client is free for the next start.
-    await releaseRun(db, clientId, runId);
-    throw error;
-  }
-  return runId;
-};
 
 /**
  * Starts provisioning placed client `clientId` with release `releaseId`,

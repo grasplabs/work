@@ -89,6 +89,7 @@ import { Ago, useSettled } from "./settled.tsx";
 import type { Deferred } from "./settled.tsx";
 import { standingOfView, standingTones, standingWords } from "./standing.ts";
 import type { Standing } from "./standing.ts";
+import { takingBackWords } from "./taking-back.ts";
 import { organizationOf, unreadWhy, whyUnread } from "./views.ts";
 import { plural } from "./words.ts";
 
@@ -602,6 +603,12 @@ const offboardedWords = (kept: OffboardedClient | null): string => {
     return kept.remaining === 0
       ? "Its Grasp and its data are deleted."
       : "Deleting its Grasp and its data has begun.";
+  }
+  const takingBack = takingBackWords(kept.takingBack);
+  if (takingBack !== null) {
+    return kept.takingBack?.state === "running"
+      ? `${takingBack} Its people can sign in again once it's done.`
+      : `${takingBack} It can be taken back again from Platform's Offboarded page until ${formatTime(kept.deletableFrom)} UTC.`;
   }
   return kept.deletable
     ? `Its Grasp is stopped, and its ${retentionDays} days are over: its data is kept until someone at Grasp deletes it from Platform's Offboarded page. It can't be taken back any more.`

@@ -1,10 +1,11 @@
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { mailIngressRequest } from "@grasp-os/shared/mail-ingress";
 import { platformAccountId } from "@grasp-os/shared/names";
 import { routerHostKey } from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { actors } from "../src/actors.ts";
@@ -31,7 +32,7 @@ import {
   placedRelease,
   scriptsOf,
 } from "./placed.ts";
-import { ended } from "./runs.ts";
+import { ended, followAdminRuns, hurry, wrapBindingOf } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 
 // Offboarding stops a client, and taking it back deploys it again
@@ -218,9 +219,11 @@ const takeBackAct = async (clientId: string) =>
   await actors.takeBack(env, staff, { kind: "takeBack", clientId });
 
 /** Whether Platform's Offboarded page lists client `clientId`. */
-const listed = async (clientId: string): Promise<boolean> => {
-  const offboarded = await offboardedClients(db);
-  return offboarded.some((row) => row.clientId === clientId);
+const listed = async (
+  clientId: string
+): Promise<OffboardedClient | undefined> => {
+  const offboarded = await offboardedClients(env);
+  return offboarded.find((row) => row.clientId === clientId);
 };
 
 /** Client `clientId`'s status, and whether it's recorded offboarded. */
@@ -265,6 +268,40 @@ const withSessions = await placedRelease(
     ],
   })
 );
+
+/** A later release of the same shape, for a channel that moved on while an organization was offboarded. */
+const laterRelease = await placedRelease(
+  "feat(core): later",
+  { migrations: { "0000_init.sql": "CREATE TABLE sessions (id TEXT);" } },
+  (core) => ({
+    ...core,
+    durableObjectMigrations: [
+      {
+        tag: "v1",
+        new_sqlite_classes: ["Workspace", "AuditLog", "ModelLedger"],
+      },
+      { tag: "v2", deleted_classes: ["ModelLedger"] },
+    ],
+  })
+);
+
+/** `binding` with its member `name` answered by `member`, and every other as it is. */
+const withMember = <Binding extends object>(
+  binding: Binding,
+  name: keyof Binding,
+  member: unknown
+): Binding =>
+  new Proxy(binding, {
+    get: (target, key): unknown => {
+      if (key === name) {
+        return member;
+      }
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
 
 /** Whether `call` uploads, or takes secrets off, the script `script`. */
 const isUploadOf = (script: string) => (call: ApiCall) =>
@@ -538,8 +575,11 @@ describe("taking an organization back", () => {
       route: await routedTo(client.clientId),
       standing: await standing(client.clientId),
       takenBack: await countOf(client.clientId, "client.take_back"),
+      // Refused before it's claimed: nothing of any of them recorded.
+      claimed: await countOf(client.clientId, "client.taking_back"),
     }).toStrictEqual({
       takenBack: 0,
+      claimed: 0,
       live: { runId: null, refused: "not_offboarded" },
       over: "retention_over",
       cannotGo: { runId: null, refused: "release_older_than_config" },
@@ -618,23 +658,32 @@ describe("taking an organization back", () => {
   });
 
   it.each(["taken back again", "offboarded again"] as const)(
-    "leaves one whose take-back fails part way offboarded, listed and unrouted, connect on the release and core stopped; %s, it ends whole",
+    "stops again one whose take-back onto a newer release fails part way, listed with why; %s, it ends whole",
     async (then) => {
       await onChannel(withSessions);
       const client = await livePlacedClient(cloudflare, withSessions);
       const scripts = await scriptsOf(client.clientId);
       await offboardPlacedClient(env, staff, client.clientId);
+      // Its channel moved on while it was offboarded; core's upload of it
+      // fails once connect's went up.
+      await onChannel(laterRelease);
       cloudflare.failNext(isUploadOf(scripts.core), "400-uncoded");
 
       const first = await takeBackPlacedClient(env, staff, client.clientId);
       const failed = await ended(adminWorkflows.provisionPlacedClient, first);
+      const shown = await listed(client.clientId);
+      const connectNow = runsNow(client.account, scripts.connect);
       const partWay = {
         run: failed.status,
-        connect: runsNow(client.account, scripts.connect).tag,
+        connect: {
+          tag: connectNow.tag,
+          bindings: connectNow.bindings,
+          secrets: connectNow.secrets,
+        },
         core: runsNow(client.account, scripts.core).tag,
         route: await routedTo(client.clientId),
         standing: await standing(client.clientId),
-        listed: await listed(client.clientId),
+        takingBack: shown?.takingBack?.state ?? null,
         takenBack: await countOf(client.clientId, "client.take_back"),
       };
       if (then === "taken back again") {
@@ -643,7 +692,7 @@ describe("taking an organization back", () => {
       } else {
         await offboardPlacedClient(env, staff, client.clientId);
       }
-      const whole = then === "taken back again" ? withSessions : "stopped";
+      const whole = then === "taken back again" ? laterRelease : "stopped";
 
       expect({
         partWay,
@@ -654,11 +703,11 @@ describe("taking an organization back", () => {
       }).toStrictEqual({
         partWay: {
           run: "errored",
-          connect: withSessions,
+          connect: { tag: "stopped", bindings: [], secrets: [] },
           core: "stopped",
           route: null,
           standing: { status: "offboarded", offboarded: true },
-          listed: true,
+          takingBack: "failed",
           takenBack: 0,
         },
         connect: whole,
@@ -668,6 +717,93 @@ describe("taking an organization back", () => {
           then === "taken back again"
             ? { status: "active", offboarded: false }
             : { status: "offboarded", offboarded: true },
+      });
+    }
+  );
+
+  it.each([
+    ["its probe finds core answering as another release", "probe"],
+    ["its route is written but never answered", "route"],
+    ["it can't record itself done once routed", "complete"],
+  ] as const)(
+    "stops again one whose take-back fails when %s: both scripts stopped, no secret, no route, still offboarded",
+    async (_, failing) => {
+      await onChannel(withSessions);
+      const client = await livePlacedClient(cloudflare, withSessions);
+      const scripts = await scriptsOf(client.clientId);
+      await offboardPlacedClient(env, staff, client.clientId);
+      if (failing === "probe") {
+        client.core.coreProbe = { asRelease: "26.01.1" };
+      }
+      let routed = false;
+      await using _runs = followAdminRuns(async (stub, workflow) => {
+        if (workflow !== adminWorkflows.provisionPlacedClient) {
+          return;
+        }
+        if (failing === "probe") {
+          return;
+        }
+        await wrapBindingOf(stub, "ROUTER_HOSTS", (hosts) =>
+          withMember(
+            hosts,
+            "put",
+            async (...args: Parameters<KVNamespace["put"]>) => {
+              await hosts.put(...args);
+              routed = true;
+              if (failing === "route") {
+                throw new TypeError("Network connection lost.");
+              }
+            }
+          )
+        );
+        if (failing === "complete") {
+          await wrapBindingOf(stub, "DB", (database) =>
+            withMember(
+              database,
+              "batch",
+              async (...args: Parameters<D1Database["batch"]>) => {
+                if (routed) {
+                  throw new TypeError("D1 is overloaded.");
+                }
+                return await database.batch(...args);
+              }
+            )
+          );
+        }
+      });
+
+      const runId = await takeBackPlacedClient(env, staff, client.clientId);
+      const run = await vi.waitFor(
+        async () => {
+          await hurry(adminWorkflows.provisionPlacedClient, runId);
+          return await ended(adminWorkflows.provisionPlacedClient, runId, 200);
+        },
+        { timeout: 60_000, interval: 50 }
+      );
+      const stoppedNow = {
+        tag: "stopped",
+        bindings: [],
+        secrets: [],
+        migrations: null,
+        update: { mode: "immediate" },
+      };
+      const core = runsNow(client.account, scripts.core);
+      const connect = runsNow(client.account, scripts.connect);
+
+      expect({
+        run: run.status,
+        core: { ...core, classes: [] },
+        connect: { ...connect, classes: [] },
+        route: await routedTo(client.clientId),
+        standing: await standing(client.clientId),
+        takenBack: await countOf(client.clientId, "client.take_back"),
+      }).toStrictEqual({
+        run: "errored",
+        core: { ...stoppedNow, classes: [] },
+        connect: { ...stoppedNow, classes: [] },
+        route: null,
+        standing: { status: "offboarded", offboarded: true },
+        takenBack: 0,
       });
     }
   );

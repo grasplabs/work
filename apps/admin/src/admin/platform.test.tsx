@@ -98,6 +98,7 @@ const offboarded = (
     deletable: false,
     remaining: 3,
     deleted: 0,
+    takingBack: null,
     emptying: [],
     ...overrides,
   };
@@ -556,12 +557,13 @@ describe("Platform's Offboarded and Releases", () => {
     }).toStrictEqual({ confirm: false, waits: false, emptying: true });
   });
 
-  it("offers taking an organization back while its retention runs, asks the deployer for it, and shows the list as it is after; not once its retention is over, nor once deleting it began", async () => {
+  it("offers taking an organization back while its retention runs, asks the deployer for it, and says it's being taken back, its button off, until that's done; not once its retention is over, nor once deleting it began", async () => {
     let listed = [offboarded()];
     const page = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: () => listed,
       takeBackPlacedClientFn: () => {
-        listed = [];
+        // The deployer lists it as being taken back from then.
+        listed = [offboarded({ takingBack: { state: "running" } })];
         return { runId: "gone-p1", refused: null };
       },
     });
@@ -570,7 +572,15 @@ describe("Platform's Offboarded and Releases", () => {
       .includes("Taking it back deploys its current release");
     await takeBackOn(page);
     // Read before another page opens in its place.
-    const after = page.main().includes("No organization is offboarded");
+    const item = offboardedItem(page.container, "gone").text;
+    const button = [
+      ...page.container.querySelectorAll<HTMLButtonElement>("main button"),
+    ].find((each) => each.textContent === "Take it back");
+    const after = {
+      says: item.includes("Taking it back now."),
+      standing: item.includes("Its Grasp is being taken back."),
+      off: button?.disabled ?? null,
+    };
     const asked = page.calls
       .filter(({ fn }) => fn === "takeBackPlacedClientFn")
       .map(({ data }) => data);
@@ -596,10 +606,33 @@ describe("Platform's Offboarded and Releases", () => {
     }).toStrictEqual({
       offer: true,
       asked: [{ clientId: "gone" }],
-      after: true,
+      after: { says: true, standing: true, off: true },
       due: false,
       begun: { offer: false, says: true },
     });
+  });
+
+  it("says why a take-back didn't finish, the organization stopped again, and offers to try again", async () => {
+    const page = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [
+        offboarded({
+          takingBack: { state: "failed", code: "probe_unanswered" },
+        }),
+      ],
+    });
+    const item = offboardedItem(page.container, "gone").text;
+
+    expect({
+      says: item.includes(
+        "Taking it back didn't finish, so its Grasp is stopped again."
+      ),
+      why: item.length > "Taking it back didn't finish".length,
+      retry: [
+        ...page.container.querySelectorAll<HTMLButtonElement>("main button"),
+      ].some(
+        (button) => button.textContent === "Try again" && !button.disabled
+      ),
+    }).toStrictEqual({ says: true, why: true, retry: true });
   });
 
   it("says why taking an organization back was refused, the organization still listed", async () => {

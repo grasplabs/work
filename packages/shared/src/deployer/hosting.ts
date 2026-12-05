@@ -199,6 +199,15 @@ export interface OffboardedClient {
   /** Its resources deleted from its destination: more than none once deleting it began. */
   deleted: number;
   /**
+   * A take-back of it started since it was offboarded: going on, or
+   * stopped without completing, with its operation's code (null when it
+   * ended with none, as when it was cut off); null when none was.
+   */
+  takingBack:
+    | { state: "running" }
+    | { state: "failed"; code: string | null }
+    | null;
+  /**
    * Its buckets a deletion found holding objects and emptied, still
    * recorded in its destination: read from what was audited
    * (`client.empty_bucket`), so a reload says it as the deletion did.
