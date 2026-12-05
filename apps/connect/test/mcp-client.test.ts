@@ -172,6 +172,40 @@ const olderServer = ({
   return { server, seen };
 };
 
+/** An event stream of `messages`, one event each, then its end. */
+const streamOf = (...messages: unknown[]): Response =>
+  new Response(
+    messages.map((message) => `data: ${JSON.stringify(message)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } }
+  );
+
+/** A request of the server's own, carrying the ID of connect's request `id`. */
+const askedBack = (id: number) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "sampling/createMessage",
+  params: {},
+});
+
+/** The answer to tool call `id`. */
+const answerTo = (id: number) => ({
+  jsonrpc: "2.0",
+  id,
+  result: { content: [{ type: "text", text: "Done" }] },
+});
+
+/** What a tool call of `server` returned, or "failed". */
+const outputOf = async (
+  server: ReturnType<typeof modernMcpServer>
+): Promise<string> => {
+  try {
+    const { output } = await server.call("notes.create", {}, {});
+    return output;
+  } catch {
+    return "failed";
+  }
+};
+
 /** Settles once `signal` aborts, failing with its reason, as fetch does. */
 const untilAborted = async (signal: AbortSignal): Promise<never> => {
   const { promise, reject } = Promise.withResolvers<never>();
@@ -188,7 +222,11 @@ describe("the session of a server that speaks only older revisions", () => {
 
   it.each(
     Object.entries({
-      answered: { answer: undefined, ended: ["session-1"] },
+      answered: {
+        answer: undefined,
+        output: JSON.stringify("Done"),
+        ended: ["session-1"],
+      },
       refusedInItsAnswer: {
         answer: async (_request: Request, id: number) =>
           await Promise.resolve(
@@ -198,44 +236,76 @@ describe("the session of a server that speaks only older revisions", () => {
               error: { code: -32_603, message: "Refused" },
             })
           ),
+        output: "failed",
         ended: ["session-1"],
       },
       refusedByItsStatus: {
         answer: async () =>
+          await Promise.resolve(new Response("Bad Request", { status: 400 })),
+        output: "failed",
+        ended: ["session-1"],
+      },
+      askedBackThenAnswered: {
+        answer: async (_request: Request, id: number) =>
+          await Promise.resolve(streamOf(askedBack(id), answerTo(id))),
+        output: JSON.stringify("Done"),
+        ended: ["session-1"],
+      },
+      failing: {
+        answer: async () =>
           await Promise.resolve(
             new Response("Internal error", { status: 500 })
           ),
-        ended: ["session-1"],
+        output: "failed",
+        ended: [],
+      },
+      failingBehindAProxy: {
+        answer: async () =>
+          await Promise.resolve(new Response("Bad Gateway", { status: 502 })),
+        output: "failed",
+        ended: [],
       },
       dropped: {
         answer: async () => {
           await Promise.resolve();
           throw new TypeError("Network connection lost.");
         },
+        output: "failed",
         ended: [],
       },
       cutOff: {
-        answer: async () =>
-          await Promise.resolve(
-            new Response("", {
-              headers: { "content-type": "text/event-stream" },
-            })
-          ),
+        answer: async () => await Promise.resolve(streamOf()),
+        output: "failed",
+        ended: [],
+      },
+      onlyAskedBack: {
+        answer: async (_request: Request, id: number) =>
+          await Promise.resolve(streamOf(askedBack(id))),
+        output: "failed",
+        ended: [],
+      },
+      answeredWithNothing: {
+        answer: async (_request: Request, id: number) =>
+          await Promise.resolve(streamOf({ jsonrpc: "2.0", id })),
+        output: "failed",
         ended: [],
       },
     })
   )(
     "is ended after a call only once the call was answered: %s",
-    async (_how, { answer, ended }) => {
+    async (_how, { answer, output, ended }) => {
       const { server, seen } = olderServer({
         session: "session-1",
         call: answer,
       });
 
-      await server.call("notes.create", {}, {}).catch(() => "failed");
+      const answered = await outputOf(server);
       await server.close();
 
-      expect(seen.deletes).toStrictEqual(ended);
+      expect({ answered, deletes: seen.deletes }).toStrictEqual({
+        answered: output,
+        deletes: ended,
+      });
     }
   );
 

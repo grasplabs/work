@@ -1102,11 +1102,12 @@ describe("the session of a connector's server that speaks only older revisions",
   });
 
   it("is not ended once the call's answer paused the connection", async () => {
-    clock();
+    const { later } = clock();
     const server = olderServer();
     server.sessions = true;
+    // Its first tool call alone is answered 429.
     server.first = (_request, { method, modern }) =>
-      !modern && method === "tools/call"
+      !modern && method === "tools/call" && toolCalls(server.asked) === 1
         ? new Response("Too Many Requests", {
             status: 429,
             headers: { "retry-after": "60" },
@@ -1114,8 +1115,6 @@ describe("the session of a connector's server that speaks only older revisions",
         : undefined;
     const anna = someone();
     const [connectionId = ""] = await connected(server.url, [anna]);
-    await server.endedBy(2);
-
     const read = async () =>
       await outcome(
         callAs(chatAgent(anna), {
@@ -1125,18 +1124,27 @@ describe("the session of a connector's server that speaks only older revisions",
         })
       );
 
-    const first = await read();
-    // The gate refuses its end in the same turn as the call is answered:
-    // ending the session reaches the gate before anything is awaited.
-    const ended = bySession(server.ended).map(({ session }) => session);
-    const next = await read();
+    const paused = await read();
+    const during = await read();
+    // Past the pause and the list's freshness: its list (session 4) and
+    // its call (session 5) go out again, and their sessions end.
+    later();
+    const after = await read();
+    await server.endedBy(4);
 
-    expect({ first, next, issued: server.issued, ended }).toStrictEqual({
-      first: "connect.server_unavailable",
-      // Paused by that answer.
-      next: "connect.rate_limited",
-      issued: ["session-1", "session-2", "session-3"],
-      ended: ["session-1", "session-2"],
+    expect({
+      paused,
+      during,
+      after,
+      issued: server.issued,
+      ended: bySession(server.ended).map(({ session }) => session),
+    }).toStrictEqual({
+      paused: "connect.server_unavailable",
+      // Paused by that answer: nothing goes out.
+      during: "connect.rate_limited",
+      after: "ok",
+      issued: ["session-1", "session-2", "session-3", "session-4", "session-5"],
+      ended: ["session-1", "session-2", "session-4", "session-5"],
     });
   });
 
@@ -1187,7 +1195,7 @@ describe("the session of a connector's server that speaks only older revisions",
   it.each(
     Object.entries({
       refusedByItsStatus: async () =>
-        await Promise.resolve(new Response("Internal error", { status: 500 })),
+        await Promise.resolve(new Response("Bad Request", { status: 400 })),
       refusedInItsAnswer: async (request: Request) =>
         Response.json({
           jsonrpc: "2.0",

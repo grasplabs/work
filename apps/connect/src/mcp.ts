@@ -7,6 +7,7 @@ import {
   provenanceMetaKey,
   provenanceSchema,
 } from "@grasp-os/runtime/connector";
+import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
 
@@ -269,9 +270,23 @@ const reportedProvenanceSchema = provenanceSchema.default([]);
 const sseEventEnd = /\r?\n\r?\n/u;
 const sseLine = /\r?\n/u;
 
+/**
+ * The JSON-RPC response `text` is: one with exactly one of `result` and
+ * `error`, and no `method`. A request or notification of the server's
+ * (which may carry the same ID as connect's request) is none, so it is
+ * never taken for the answer.
+ */
 const parseMessage = (text: string): RpcResponse | undefined => {
   try {
-    const message = rpcResponseSchema.safeParse(JSON.parse(text));
+    const raw: unknown = JSON.parse(text);
+    if (
+      !isRecord(raw) ||
+      Object.hasOwn(raw, "method") ||
+      Object.hasOwn(raw, "result") === Object.hasOwn(raw, "error")
+    ) {
+      return undefined;
+    }
+    const message = rpcResponseSchema.safeParse(raw);
     return message.success ? message.data : undefined;
   } catch {
     return undefined;
@@ -584,8 +599,10 @@ export const mcpServer = (
   let nextId = 1;
   let sessionId: string | null = null;
   // Whether a `tools/call` went out and got no answer: neither its
-  // JSON-RPC answer nor an HTTP status refusing it (it timed out, its
-  // connection dropped, its answer was cut off or too large to read).
+  // JSON-RPC answer nor a 4xx refusing it (it timed out, its connection
+  // dropped, its answer was cut off or too large to read, or a 5xx came
+  // back, which a proxy in front of the server may send while the tool
+  // still runs behind it).
   let callUnanswered = false;
   // The version agreed, which every request after `initialize` names in
   // its header (basic/transports, "Protocol Version Header", 2025-06-18
@@ -698,7 +715,12 @@ export const mcpServer = (
     } catch (error) {
       if (
         method === "tools/call" &&
-        !(error instanceof McpError && error.status !== undefined)
+        !(
+          error instanceof McpError &&
+          error.status !== undefined &&
+          error.status >= 400 &&
+          error.status < 500
+        )
       ) {
         callUnanswered = true;
       }
@@ -860,9 +882,10 @@ export const mcpServer = (
       // MCP endpoint with its ID (basic/transports, "Session Management",
       // 2025-03-26 to 2025-11-25), and the version agreed, as every
       // request after `initialize` names it. Ended once its tool call, if
-      // it made one, was answered (a result, an error, an HTTP refusal);
+      // it made one, was answered (a result, a JSON-RPC error, a 4xx);
       // after a list, whatever became of it: a read has nothing to cut.
-      // Never after a tool call that got no answer (`callUnanswered`):
+      // Never after a tool call that got no answer (`callUnanswered`; a
+      // 5xx counts as none, as a proxy may send one while the tool runs):
       // the server may still be running it, a dropped connection isn't
       // the client cancelling (basic/transports, 2025-06-18 and
       // 2025-11-25), and a server that ends a session's work with it could
