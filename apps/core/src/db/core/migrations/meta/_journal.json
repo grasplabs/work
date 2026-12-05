@@ -2269,6 +2269,13 @@
       "when": 1796437831298,
       "tag": "0323_erasure_key",
       "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "6",
+      "when": 1796471507519,
+      "tag": "0324_projects_removed",
+      "breakpoints": true
     }
   ]
 }
