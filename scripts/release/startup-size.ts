@@ -42,26 +42,31 @@ export const startupSizeBudget = 6_925_000;
 
 /**
  * The most JavaScript the app's page may load as it starts, in bytes: it
- * loaded 2,427,574 once the Members page's skeleton stopped bringing
+ * loaded 2,393,155 once the Members page's loading state stopped bringing
  * the data table, with the table library under it (125 KB), into it
- * (December 2026). About 72 KB above that, under the 125 KB, for the
- * same reason as core's budget above. Change it here, saying why in the
- * pull request.
+ * (December 2026). About 92 KB above that: room for what ordinary changes
+ * add to the route tree, yet under 125 KB, so a slip the size of the table
+ * library still fails, for the same reason as core's budget above. Change
+ * it here, saying why in the pull request.
  */
-export const pageStartupSizeBudget = 2_500_000;
+export const pageStartupSizeBudget = 2_485_000;
 
 /** The script index.html runs to preload the page's files (apps/web/boot-preload.ts). */
 const bootPreload = /^\/assets\/boot-preload-[\w-]+\.js$/u;
+/** index.html's module scripts and the modules it preloads, by their path. */
+const pageModule =
+  /<script\b[^>]*\btype="module"[^>]*\bsrc="(?<src>[^"]+)"|<link\b[^>]*\brel="modulepreload"[^>]*\bhref="(?<href>[^"]+)"/gu;
 
 /**
  * The JavaScript the app's page loads as it starts, in `release`, each
- * file with its size: what the preload script of `worker`'s static files
- * (apps/web/boot-preload.ts) asks for at the app's addresses, run as the
- * page runs it. That is the app's entry and its route tree, with all they
- * import statically: every route's loader, its checks and what stands in
- * its place while it loads, fails or isn't found, but no route's page,
- * which is a file of its own (apps/web/vite.config.ts). A file it asks for
- * that the release doesn't ship fails.
+ * file with its size, once: the module scripts index.html runs and the
+ * modules it preloads, then what its preload script (apps/web/boot-preload.ts)
+ * asks for at the app's addresses, run as the page runs it. That is the
+ * app's entry and its route tree, with all they import statically: every
+ * route's loader, its checks and what stands in its place while it loads,
+ * fails or isn't found, but no route's page, which is a file of its own
+ * (apps/web/vite.config.ts). A file named that the release doesn't ship
+ * fails.
  */
 export const pageStartupFiles = (
   { manifest, blobs }: VerifiedRelease,
@@ -70,20 +75,26 @@ export const pageStartupFiles = (
   const files = new Map(
     Object.entries(manifest.workers[worker]?.assets?.manifest ?? {})
   );
-  const scripts = [...files].filter(([name]) => bootPreload.test(name));
+  const text = (name: string): string => {
+    const file = files.get(name);
+    const bytes =
+      file === undefined ? undefined : blobs.get(assetKey(file.hash));
+    if (bytes === undefined) {
+      throw new Error(`the release lacks ${worker}'s ${name}`);
+    }
+    return bytes.toString("utf-8");
+  };
+  const scripts = [...files.keys()].filter((name) => bootPreload.test(name));
   const [script] = scripts;
   if (script === undefined || scripts.length > 1) {
     throw new Error(
       `${worker} ships ${scripts.length} preload scripts for the page, not one`
     );
   }
-  const [scriptName, { hash }] = script;
-  const source = blobs.get(assetKey(hash));
-  if (source === undefined) {
-    throw new Error(`the release lacks ${worker}'s ${scriptName}`);
-  }
-  const asked: string[] = [];
-  runInNewContext(source.toString("utf-8"), {
+  const asked = [...text("/index.html").matchAll(pageModule)].map(
+    ({ groups }) => String(groups?.src ?? groups?.href)
+  );
+  runInNewContext(text(script), {
     document: {
       createElement: () => ({}),
       head: {
@@ -94,12 +105,10 @@ export const pageStartupFiles = (
     },
     location: { pathname: "/" },
   });
-  return asked.map((name) => {
+  return [...new Set(asked)].map((name) => {
     const file = files.get(name);
     if (file === undefined) {
-      throw new Error(
-        `${scriptName} preloads ${name}, which ${worker} doesn't ship`
-      );
+      throw new Error(`the page loads ${name}, which ${worker} doesn't ship`);
     }
     return { name, size: file.size };
   });

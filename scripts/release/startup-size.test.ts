@@ -155,11 +155,21 @@ describe("what the app's page loads as it starts", () => {
     return await verifyRelease(out);
   };
 
-  it("is what the preload script asks for at the app's addresses, each by its size, never the interview's", async () => {
+  it("is what index.html runs and preloads, then what its preload script asks for at the app's addresses, each once by its size, never the interview's", async () => {
     const files = {
-      "index.html": "<!doctype html>",
+      "index.html": [
+        "<!doctype html><head>",
+        '<script src="/theme.js"></script>',
+        '<script type="module" crossorigin src="/assets/index.js"></script>',
+        '<link rel="modulepreload" crossorigin href="/assets/react.js">',
+        '<link rel="stylesheet" href="/assets/index.css">',
+        "</head>",
+      ].join("\n"),
+      "theme.js": "document.documentElement.dataset.theme = 'light';\n",
+      "assets/index.js": 'import "./react.js";\n',
+      "assets/react.js": `export const react = "${"r".repeat(300)}";\n`,
+      "assets/index.css": "body { margin: 0; }\n",
       "assets/app-routes.js": 'import "./index.js";\n',
-      "assets/index.js": "export const main = 1;\n",
       "assets/interview-routes.js": `export const talk = "${"t".repeat(500)}";\n`,
       "assets/members.js": `export const page = "${"m".repeat(900)}";\n`,
     };
@@ -173,24 +183,28 @@ describe("what the app's page loads as it starts", () => {
 
     expect(pageStartupFiles(release, "core")).toStrictEqual([
       {
-        name: "/assets/app-routes.js",
-        size: Buffer.byteLength(files["assets/app-routes.js"]),
-      },
-      {
         name: "/assets/index.js",
         size: Buffer.byteLength(files["assets/index.js"]),
+      },
+      {
+        name: "/assets/react.js",
+        size: Buffer.byteLength(files["assets/react.js"]),
+      },
+      {
+        name: "/assets/app-routes.js",
+        size: Buffer.byteLength(files["assets/app-routes.js"]),
       },
     ]);
   });
 
-  it("fails on a file the preload script asks for that the release doesn't ship", async () => {
+  it("fails on a file the page loads that the release doesn't ship", async () => {
     const release = await releaseWith(
       { app: ["/assets/app-routes-GONE.js"], interview: [] },
       { "index.html": "<!doctype html>" }
     );
 
     expect(() => pageStartupFiles(release, "core")).toThrow(
-      "/assets/boot-preload-Ab1_c-2.js preloads /assets/app-routes-GONE.js, which core doesn't ship"
+      "the page loads /assets/app-routes-GONE.js, which core doesn't ship"
     );
   });
 });
