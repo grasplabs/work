@@ -89,13 +89,6 @@ const renewPerson = reference(
   v.null()
 );
 
-const activatePerson = reference(
-  "mutation",
-  "people.activate",
-  v.object({ id: v.id("people"), active: v.boolean() }),
-  v.null()
-);
-
 const scorePerson = reference(
   "mutation",
   "people.score",
@@ -235,29 +228,11 @@ const PeopleTable = ({
 const peopleTable = <PeopleTable opened={[]} selected={[]} />;
 
 /**
- * The data table with names, scores and whether each is active edited
- * through mutations that show themselves at once in the list's pages (an
- * optimistic update).
+ * The data table with names edited through a mutation whose App asked for
+ * it to show at once in the list's pages (an optimistic update).
  */
 const OptimisticPeople = () => {
   const rename = useMutation(renamePerson);
-  const score = useMutation(scorePerson);
-  const activate = useMutation(activatePerson);
-  /** Shows `fields` of the row `id` at once, in every page of the list. */
-  const shownAtOnce =
-    (id: string, fields: Partial<Person>) =>
-    (localStore: OptimisticLocalStore): void => {
-      for (const page of localStore.getAllQueries(listPeople)) {
-        if (page.value !== undefined) {
-          localStore.setQuery(listPeople, page.args, {
-            ...page.value,
-            items: page.value.items.map((item) =>
-              item._id === id ? { ...item, ...fields } : item
-            ),
-          });
-        }
-      }
-    };
   return (
     <DataTable
       args={argsOf}
@@ -267,23 +242,20 @@ const OptimisticPeople = () => {
           edit: async (row, name) =>
             await rename(
               { id: row._id, name },
-              { optimisticUpdate: shownAtOnce(row._id, { name }) }
-            ),
-        },
-        {
-          field: "score",
-          edit: async (row, value) =>
-            await score(
-              { id: row._id, score: value },
-              { optimisticUpdate: shownAtOnce(row._id, { score: value }) }
-            ),
-        },
-        {
-          field: "active",
-          edit: async (row, active) =>
-            await activate(
-              { id: row._id, active },
-              { optimisticUpdate: shownAtOnce(row._id, { active }) }
+              {
+                optimisticUpdate: (localStore: OptimisticLocalStore) => {
+                  for (const page of localStore.getAllQueries(listPeople)) {
+                    if (page.value !== undefined) {
+                      localStore.setQuery(listPeople, page.args, {
+                        ...page.value,
+                        items: page.value.items.map((item) =>
+                          item._id === row._id ? { ...item, name } : item
+                        ),
+                      });
+                    }
+                  }
+                },
+              }
             ),
         },
       ]}
@@ -470,12 +442,66 @@ describe("a data table", () => {
     ).toBeNull();
   });
 
-  it("says why an edit its App showed at once failed, without taking the person back or saving it again", async () => {
+  it("marks a cell busy while its edit saves, its value as the query shows it, and leaves every other cell editable", async () => {
+    const { client, calls, release } = heldSaves();
+    await rendered(client, peopleTable);
+    await click(named("Edit Name for Ada"));
+    await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
+    await press(named("Edit Name for Ada"), "Enter");
+    const cell = named("Edit Name for Ada");
+    const saving = {
+      tag: cell.tagName,
+      shown: cell.textContent,
+      busy: cell.getAttribute("aria-busy"),
+      spinners: cell.querySelectorAll('[data-slot="spinner"]').length,
+      focused: document.activeElement === cell,
+    };
+    // The cell opens no second edit while its first saves.
+    await click(cell);
+    const reopened = named("Edit Name for Ada").tagName;
+    // Another cell opens as ever.
+    await click(named("Edit Name for Grace"));
+    const other = named("Edit Name for Grace").tagName;
+    await press(named("Edit Name for Grace"), "Escape");
+    await release();
+    const saved = named("Edit Name for Ada");
+
+    expect({
+      saving,
+      reopened,
+      other,
+      saved: {
+        busy: saved.getAttribute("aria-busy"),
+        spinners: document.querySelectorAll('[data-slot="spinner"]').length,
+      },
+      sent: calls.map(({ input }) => input.name),
+    }).toStrictEqual({
+      saving: {
+        tag: "BUTTON",
+        shown: "Ada",
+        busy: "true",
+        spinners: 1,
+        focused: true,
+      },
+      reopened: "BUTTON",
+      other: "INPUT",
+      saved: { busy: "false", spinners: 0 },
+      sent: ["Ada Lovelace"],
+    });
+  });
+
+  it("shows an edit at once when its App's mutation asks for it, and the old value with the reason when it fails, without taking the person back", async () => {
     const { client, calls, release } = heldSaves();
     await rendered(client, <OptimisticPeople />);
     await click(named("Edit Name for Ada"));
     await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
     await press(named("Edit Name for Ada"), "Enter");
+    // The row shows its new name at once, so the cell is named by it.
+    const renamed = named("Edit Name for Ada Lovelace");
+    const saving = {
+      shown: renamed.textContent,
+      busy: renamed.getAttribute("aria-busy"),
+    };
     // The person moves on, to another cell, before the refusal comes.
     const elsewhere = named("Edit Name for Grace");
     elsewhere.focus();
@@ -494,10 +520,12 @@ describe("a data table", () => {
     await click(named("Edit Name for Ada"));
 
     expect({
+      saving,
       refused,
       sent,
       opened: valueOf(named("Edit Name for Ada")).value,
     }).toStrictEqual({
+      saving: { shown: "Ada Lovelace", busy: "true" },
       refused: {
         focused: true,
         alert: "Ada's record is locked.",
@@ -505,75 +533,6 @@ describe("a data table", () => {
       },
       sent: 1,
       opened: "Ada Lovelace",
-    });
-  });
-
-  it("shows an edit its App shows at once as done and usable, and a second edit at once too, sent after the first", async () => {
-    const { client, calls, release } = heldSaves();
-    await rendered(client, <OptimisticPeople />);
-    await click(named("Edit Name for Ada"));
-    await typeInto(named("Edit Name for Ada"), "Ada Lovelace");
-    await press(named("Edit Name for Ada"), "Enter");
-    // The row shows its new name at once, so the cell is named by it.
-    const renamed = named("Edit Name for Ada Lovelace");
-    const first = {
-      shown: renamed.textContent,
-      tag: renamed.tagName,
-      disabled: renamed.hasAttribute("disabled"),
-      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
-    };
-    // A second edit while the first is still being saved.
-    await click(renamed);
-    await typeInto(named("Edit Name for Ada Lovelace"), "Ada King");
-    await press(named("Edit Name for Ada Lovelace"), "Enter");
-    const second = {
-      shown: named("Edit Name for Ada King").textContent,
-      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
-      sent: calls.map(({ input }) => input.name),
-    };
-    await release();
-    await release();
-
-    expect({
-      first,
-      second,
-      sent: calls.map(({ input }) => input.name),
-    }).toStrictEqual({
-      first: {
-        shown: "Ada Lovelace",
-        tag: "BUTTON",
-        disabled: false,
-        spinners: 0,
-      },
-      // The second waits for the first to answer: the last edit is kept.
-      second: { shown: "Ada King", spinners: 0, sent: ["Ada Lovelace"] },
-      sent: ["Ada Lovelace", "Ada King"],
-    });
-  });
-
-  it("shows a number and a switch its App shows at once as done, however the number was typed", async () => {
-    const { client, release } = heldSaves();
-    await rendered(client, <OptimisticPeople />);
-    await click(named("Edit Score for Ada"));
-    await typeInto(named("Edit Score for Ada"), "1.50");
-    await press(named("Edit Score for Ada"), "Enter");
-    await click(named("Edit Active for Ada"));
-    const shown = {
-      score: named("Edit Score for Ada").textContent,
-      scoreCell: named("Edit Score for Ada").tagName,
-      active: named("Edit Active for Ada").getAttribute("aria-checked"),
-      activeDisabled: named("Edit Active for Ada").hasAttribute("disabled"),
-      spinners: document.querySelectorAll('[data-slot="spinner"]').length,
-    };
-    await release();
-    await release();
-
-    expect(shown).toStrictEqual({
-      score: new Intl.NumberFormat().format(1.5),
-      scoreCell: "BUTTON",
-      active: "false",
-      activeDisabled: false,
-      spinners: 0,
     });
   });
 

@@ -82,16 +82,16 @@ export type { DataTableText } from "../internal/data-table-text.ts";
 //   selected by their `_id` (a data table with bulk actions needs one), and the
 //   selection is of the rows loaded now; a row gone from the list drops out.
 // - An inline edit saved twice, lost, or overtaken: Enter and the blur
-//   after it are one edit; the App's client sends edits with an
-//   optimistic update in the order made, so the last is the one kept;
-//   only the latest edit's outcome is the cell's.
+//   after it are one edit, and a cell saves one edit at a time, so a
+//   later edit never lands before an earlier one.
 // - A failure that takes the person back, or saves again on its own: it
 //   is said under the cell (announced, and the cell described by it),
 //   which takes no focus and opens nothing; what was typed waits for the
 //   person to open the cell again.
-// - An edit that looks like it is still loading: one the row shows at
-//   once (an optimistic update) leaves the cell as it is, usable, with no
-//   spinner; only one whose value the row doesn't show yet waits visibly.
+// - An edit that shows as saved before Grasp has it: a cell always shows
+//   its row as the App's query does (an App's own optimistic update
+//   included), and while its edit saves it is marked busy with the kit's
+//   spinner, as a submit button is; every other cell stays editable.
 // - An action failing unseen: a row's or bulk action's failure is shown
 //   above the table, as an edit's is in its cell.
 // - A failed query blanking the page: the data table shows the failure in its
@@ -196,7 +196,8 @@ interface ColumnOf<Row, Name extends FieldOf<Row>> {
    * Saves a new value the person gave in the cell, with a mutation of the
    * App's: the cell becomes editable, as the query declares the field
    * (text, an enum's values, a number, a moment or a day, a yes or no).
-   * Its rejection is shown in the cell. Other fields stay read-only, their
+   * While it saves, the cell shows its row as the query does, marked as
+   * saving; its rejection is shown in the cell. Other fields stay read-only, their
    * `edit` never called: a record's ID (typed `never`), a file, money, a
    * duration, a list or an object. Don't combine it with a `cell` that
    * renders something interactive (a link, a button): the cell is the
@@ -346,10 +347,6 @@ const CellValue = <Row,>({
   );
 };
 
-/** Whether a cell's value is `saved`, as an edit saved it. */
-const shows = (value: unknown, saved: unknown): boolean =>
-  JSON.stringify(value ?? null) === JSON.stringify(saved ?? null);
-
 /** The input an editor types into, by what it edits. */
 const inputTypes: Readonly<Record<EditorKind, string>> = {
   text: "text",
@@ -377,14 +374,8 @@ const EditableCell = <Row,>({
   const value = valueOf(row, column.field);
   const { descriptor } = column;
   const [draft, setDraft] = useState<string>();
-  // The cell's latest edit while it is saved: as typed, and as saved. The
-  // App's client sends edits in the order made; each has its own outcome,
-  // and only the latest's is the cell's.
-  const [saving, setSaving] = useState<{
-    readonly typed: string;
-    readonly value: unknown;
-  }>();
-  const edits = useRef(0);
+  // Whether an edit of the cell is being saved: one at a time.
+  const [saving, setSaving] = useState(false);
   // Whether the editor is open for an edit not yet saved: Enter and the
   // blur that follows it are one edit.
   const open = useRef(false);
@@ -400,9 +391,7 @@ const EditableCell = <Row,>({
     if (column.edit === undefined) {
       return;
     }
-    edits.current += 1;
-    const edit = edits.current;
-    setSaving({ typed, value: next });
+    setSaving(true);
     setFailure(undefined);
     setKept(undefined);
     setDraft(undefined);
@@ -412,11 +401,7 @@ const EditableCell = <Row,>({
     } catch (error) {
       failed = messageOf(error, text);
     }
-    // A newer edit of the cell has its own outcome.
-    if (edit !== edits.current) {
-      return;
-    }
-    setSaving(undefined);
+    setSaving(false);
     if (failed !== undefined) {
       // Said under the cell, which takes no focus and opens nothing: the
       // person may be elsewhere by now. What was typed is kept for when
@@ -427,11 +412,7 @@ const EditableCell = <Row,>({
       }
     }
   };
-  // A save the row doesn't show yet (its App has no optimistic update):
-  // shown as it is saved. One the row shows leaves the cell as it is,
-  // usable.
-  const waiting =
-    saving !== undefined && !shows(value, saving.value) ? saving : undefined;
+  const busy = saving ? <Spinner aria-hidden /> : null;
   const describedBy = failure === undefined ? undefined : failureId;
   const failureShown =
     failure === undefined ? null : (
@@ -442,28 +423,35 @@ const EditableCell = <Row,>({
   if (kind === "boolean") {
     return (
       <div className="flex flex-col gap-1">
-        <Switch
-          aria-describedby={describedBy}
-          aria-label={name}
-          checked={
-            waiting === undefined ? value === true : waiting.value === true
-          }
-          disabled={waiting !== undefined}
-          onCheckedChange={(checked) => {
-            void save(String(checked), checked);
-          }}
-        />
+        <div className="flex items-center gap-2">
+          <Switch
+            aria-busy={saving}
+            aria-describedby={describedBy}
+            aria-label={name}
+            checked={value === true}
+            onCheckedChange={(checked) => {
+              if (!saving) {
+                void save(String(checked), checked);
+              }
+            }}
+          />
+          {busy}
+        </div>
         {failureShown}
       </div>
     );
   }
-  if (draft === undefined && waiting === undefined) {
+  if (draft === undefined) {
     return (
       <div className="flex flex-col gap-1">
         <Button
+          aria-busy={saving}
           aria-describedby={describedBy}
           aria-label={name}
           onClick={() => {
+            if (saving) {
+              return;
+            }
             open.current = true;
             setDraft(kept ?? draftOf(value, kind));
             setKept(undefined);
@@ -479,6 +467,7 @@ const EditableCell = <Row,>({
           variant="ghost"
         >
           <CellValue column={column} row={row} text={text} />
+          {busy}
         </Button>
         {failureShown}
       </div>
@@ -505,7 +494,7 @@ const EditableCell = <Row,>({
     if (event.key === "Enter") {
       event.preventDefault();
       refocus.current = true;
-      commit(draft ?? "");
+      commit(draft);
     }
     if (event.key === "Escape") {
       event.preventDefault();
@@ -516,69 +505,61 @@ const EditableCell = <Row,>({
     }
   };
   const choices = descriptor?.kind === "enum" ? descriptor.values : [];
-  // Saving a value the row doesn't show yet: shown as typed, until saved.
-  const shown = draft ?? waiting?.typed ?? "";
-  const disabled = draft === undefined;
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        {kind === "choice" ? (
-          <NativeSelect
-            aria-describedby={describedBy}
-            aria-invalid={failure !== undefined}
-            aria-label={name}
-            autoFocus
-            disabled={disabled}
-            onBlur={() => {
-              // Left without choosing: closed, the cell not taking focus.
-              if (open.current) {
-                refocus.current = false;
-                open.current = false;
-                setDraft(undefined);
-              }
-            }}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              refocus.current = true;
-              commit(event.target.value);
-            }}
-            onKeyDown={keys}
-            value={shown}
-          >
-            {descriptor?.nullable === true ? (
-              <NativeSelectOption value="" />
-            ) : null}
-            {choices.map((choice) => (
-              <NativeSelectOption key={choice} value={choice}>
-                {choice}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        ) : (
-          <Input
-            aria-describedby={describedBy}
-            aria-invalid={failure !== undefined}
-            aria-label={name}
-            autoFocus
-            disabled={disabled}
-            onBlur={() => {
-              // Left for elsewhere, an edit still open: saved, and the cell
-              // doesn't take focus back.
-              if (open.current) {
-                refocus.current = false;
-                commit(shown);
-              }
-            }}
-            onChange={(event) => {
-              setDraft(event.target.value);
-            }}
-            onKeyDown={keys}
-            type={inputTypes[kind]}
-            value={shown}
-          />
-        )}
-        {disabled ? <Spinner aria-hidden /> : null}
-      </div>
+      {kind === "choice" ? (
+        <NativeSelect
+          aria-describedby={describedBy}
+          aria-invalid={failure !== undefined}
+          aria-label={name}
+          autoFocus
+          onBlur={() => {
+            // Left without choosing: closed, the cell not taking focus.
+            if (open.current) {
+              refocus.current = false;
+              open.current = false;
+              setDraft(undefined);
+            }
+          }}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            refocus.current = true;
+            commit(event.target.value);
+          }}
+          onKeyDown={keys}
+          value={draft}
+        >
+          {descriptor?.nullable === true ? (
+            <NativeSelectOption value="" />
+          ) : null}
+          {choices.map((choice) => (
+            <NativeSelectOption key={choice} value={choice}>
+              {choice}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      ) : (
+        <Input
+          aria-describedby={describedBy}
+          aria-invalid={failure !== undefined}
+          aria-label={name}
+          autoFocus
+          onBlur={() => {
+            // Left for elsewhere, an edit still open: saved, and the cell
+            // doesn't take focus back.
+            if (open.current) {
+              refocus.current = false;
+              commit(draft);
+            }
+          }}
+          onChange={(event) => {
+            setDraft(event.target.value);
+          }}
+          onKeyDown={keys}
+          type={inputTypes[kind]}
+          value={draft}
+        />
+      )}
       {failureShown}
     </div>
   );
