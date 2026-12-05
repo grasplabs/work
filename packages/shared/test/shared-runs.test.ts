@@ -14,6 +14,17 @@ import type { SharedRun, Turns } from "../src/shared-runs.ts";
 /** How long the work here may take before it is taken for abandoned. */
 const abandonAfterMs = 50;
 
+/**
+ * Holds the isolate for `ms`, as a busy machine may: no timer runs
+ * meanwhile, and every one due runs only after it.
+ */
+const holdIsolate = (ms: number): void => {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    // Held: nothing else runs.
+  }
+};
+
 describe("work shared across requests", () => {
   it("starts one replacement for an abandoned run, however many wait on it", async () => {
     // Another request's build, abandoned: it never notes an end.
@@ -48,11 +59,10 @@ describe("work shared across requests", () => {
     ]);
     let starts = 0;
     // Every waiter asks at once, while the build is still within its time,
-    // each with a time of its own a moment longer than the one before: so
-    // theirs run out one after the other, after the first one's replacement
-    // finished. Asked only after a pause, as a busy machine may run it late,
-    // a waiter could find the replacement finished and gone, and rightly
-    // start its own.
+    // so each waits on it, with a time of its own a moment longer than the
+    // one before: theirs run out one after the other, after the first one's
+    // replacement finished. One that asked only once that replacement had
+    // finished and gone would be a new request, and start its own.
     const answers = await Promise.all(
       Array.from(
         { length: 10 },
@@ -74,6 +84,61 @@ describe("work shared across requests", () => {
       answers: new Set(answers),
       left: runs.size,
     }).toStrictEqual({ starts: 1, answers: new Set(["rebuilt"]), left: 0 });
+  });
+
+  it("shares a replacement that finished before a waiter came back to it, however late, rather than replacing it again", async () => {
+    // Another request's build, abandoned: it never notes an end.
+    const runs = new Map<string, SharedRun<string>>([
+      ["build", { started: Date.now(), abandonAfterMs }],
+    ]);
+    let starts = 0;
+    // The replacement holds the isolate past its own time, as a busy one
+    // may: the other waiter's timer runs only once it finished, and then
+    // finds every time it had past.
+    const start = async (): Promise<string> => {
+      starts += 1;
+      holdIsolate(2 * abandonAfterMs);
+      return await Promise.resolve("rebuilt");
+    };
+
+    const answers = await Promise.all(
+      [1, 2].map(
+        async () => await sharedRun(runs, "build", abandonAfterMs, start)
+      )
+    );
+
+    expect({ starts, answers }).toStrictEqual({
+      starts: 1,
+      answers: ["rebuilt", "rebuilt"],
+    });
+  });
+
+  it("hands a replacement's failure to a waiter that came back to it late, rather than starting its own", async () => {
+    // Another request's build, abandoned: it never notes an end.
+    const runs = new Map<string, SharedRun<string>>([
+      ["build", { started: Date.now(), abandonAfterMs }],
+    ]);
+    let starts = 0;
+    // As above, but the replacement fails.
+    const start = async (): Promise<string> => {
+      starts += 1;
+      holdIsolate(2 * abandonAfterMs);
+      return await Promise.reject(new Error("The build failed."));
+    };
+
+    const answers = await Promise.all(
+      [1, 2].map(
+        async () =>
+          await sharedRun(runs, "build", abandonAfterMs, start).catch(
+            (error: unknown) => (error instanceof Error ? error.message : "?")
+          )
+      )
+    );
+
+    expect({ starts, answers }).toStrictEqual({
+      starts: 1,
+      answers: ["The build failed.", "The build failed."],
+    });
   });
 
   it("shares a run that settles in time, and hands its failure to every waiter", async () => {
@@ -130,11 +195,17 @@ describe("work shared across requests", () => {
       first = error instanceof Error ? error.message : String(error);
     }
     const startsThen = starts;
-    // Another waiter still replaces the abandoned build, and shares it.
-    const other = await sharedRun(runs, "build", abandonAfterMs, start);
-    expect({ first, startsThen, other, starts }).toStrictEqual({
+    // Another waiter still replaces the abandoned build, and shares it: at
+    // once, as the build is past its time, with nothing left behind by the
+    // one given up on for it to wait on first.
+    const asked = sharedRun(runs, "build", abandonAfterMs, start);
+    await sleep(0);
+    const startsAtOnce = starts;
+    const other = await asked;
+    expect({ first, startsThen, startsAtOnce, other, starts }).toStrictEqual({
       first: "lost its lease",
       startsThen: 0,
+      startsAtOnce: 1,
       other: "rebuilt",
       starts: 1,
     });
@@ -148,10 +219,11 @@ describe("work shared across requests", () => {
       started: now - 2 * abandonAfterMs - 1,
       abandonAfterMs,
     });
-    // Abandoned, but a waiter may still be about to follow its link.
+    // Abandoned, but a waiter may still be about to follow its link: for a
+    // minute yet, however long the call below takes to look.
     runs.set("just abandoned", {
-      started: now - abandonAfterMs - 1,
-      abandonAfterMs,
+      started: now - 60_000 - 1,
+      abandonAfterMs: 60_000,
     });
     // Within its own time, however short the caller's.
     runs.set("running", {
@@ -212,18 +284,18 @@ describe("work run in turn", () => {
   });
 
   it("takes a turn that never ends, as a cancelled request's, for abandoned once its time is up", async () => {
+    const started = Date.now();
     const turns: Turns = {
       last: {
-        endsBy: Date.now() + abandonAfterMs,
+        endsBy: started + abandonAfterMs,
       },
     };
-    const started = Date.now();
 
     const answer = await inTurn(turns, abandonAfterMs, reading);
 
     expect({
       answer,
-      waited: Date.now() - started >= abandonAfterMs - 5,
+      waited: Date.now() - started >= abandonAfterMs,
     }).toStrictEqual({ answer: "read", waited: true });
   });
 
