@@ -1,10 +1,13 @@
 import { log } from "@grasp-os/shared/log";
 
+import type { Swept } from "../cleanup.ts";
+import { sweptNothing } from "../cleanup.ts";
+
 // What of the mail an email trigger received (inbound-email.ts) waits in
 // R2 (`FILES`, in the EU): an attachment a delivery's start copies into
 // its run (`stagedAttachmentKey`), under the UTC day it was staged. Only
-// its day's name says when it goes: the 15-minute clock deletes a day's
-// objects once 30 days have passed since that day ended
+// its day's name says when it goes: the clock's daily cleanup deletes a
+// day's objects once 30 days have passed since that day ended
 // (`deleteExpiredEmail`), so a copy its start never deleted is gone 30 to
 // 31 days on.
 
@@ -45,31 +48,38 @@ const maxDeletedPerRun = 1000;
  * Deletes kept messages once their days are over: up to
  * `maxDeletedPerRun` of the oldest day's at `now`, so a day of any size is
  * gone within a few runs, and days missed (an outage) one after another.
- * R2 lists a day only while it holds a message.
+ * R2 lists a day only while it holds a message. Full when it deleted
+ * as many as it may, or an expired day is left behind the one it
+ * deleted from.
  */
 export const deleteExpiredEmail = async (
   env: Env,
   now: Date
-): Promise<void> => {
+): Promise<Swept> => {
   const { delimitedPrefixes } = await env.FILES.list({
     prefix: keptPrefix,
     delimiter: "/",
   });
   const firstKept = `${keptPrefix}${firstKeptDay(now)}/`;
-  const [oldest] = delimitedPrefixes.toSorted();
-  if (oldest === undefined || oldest >= firstKept) {
-    return;
+  const expired = delimitedPrefixes.toSorted().filter((day) => day < firstKept);
+  const [oldest] = expired;
+  if (oldest === undefined) {
+    return sweptNothing;
   }
   const { objects } = await env.FILES.list({
     prefix: oldest,
     limit: maxDeletedPerRun,
   });
   if (objects.length === 0) {
-    return;
+    return sweptNothing;
   }
   await env.FILES.delete(objects.map(({ key }) => key));
   log.info("workflow.email_deleted", {
     day: oldest.slice(keptPrefix.length, -1),
     messages: objects.length,
   });
+  return {
+    done: objects.length,
+    full: objects.length === maxDeletedPerRun || expired.length > 1,
+  };
 };

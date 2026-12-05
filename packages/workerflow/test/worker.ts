@@ -1542,6 +1542,9 @@ export class MistimedRuns extends TestRuns {
 // The run object of a host that misconfigured it, bound as MISCONFIGURED.
 export { MisconfiguredRuns } from "./misconfigured.ts";
 
+// A clock with daily tasks only, bound as DAILY_CLOCK.
+export { DailyClock } from "./daily-clock.ts";
+
 export default {
   fetch: (): Response => new Response(null, { status: 404 }),
 };

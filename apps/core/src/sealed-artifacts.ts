@@ -3,6 +3,8 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { sweptBoth, sweptNothing } from "./cleanup.ts";
+import type { Swept } from "./cleanup.ts";
 import { sdkArtifactRefs, sdkArtifacts } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
@@ -316,7 +318,7 @@ const strayKeyPattern =
  * last key the previous sweep listed (`strayCursorKey`), and from the start
  * once the listing ended, so the whole prefix is covered in turn.
  */
-export const sweepStrayKeys = async (env: Env): Promise<void> => {
+export const sweepStrayKeys = async (env: Env): Promise<Swept> => {
   const saved = await env.FILES.get(strayCursorKey);
   const startAfter = saved === null ? undefined : await saved.text();
   const page = await env.FILES.list({
@@ -335,8 +337,12 @@ export const sweepStrayKeys = async (env: Env): Promise<void> => {
       ? []
       : [{ key, sha256, generation }];
   });
+  const read: Swept = {
+    done: page.objects.length,
+    full: page.truncated && last !== undefined,
+  };
   if (keys.length === 0) {
-    return;
+    return read;
   }
   const live = await generationsOf(
     env,
@@ -355,6 +361,7 @@ export const sweepStrayKeys = async (env: Env): Promise<void> => {
       });
     }
   }
+  return read;
 };
 
 /** The most unreferenced artifact rows one statement of the sweep deletes. */
@@ -370,7 +377,7 @@ const collectBatches = 20;
  * checking in the statement that deletes, and their bytes; then one page
  * of stray keys (`sweepStrayKeys`).
  */
-export const sweepArtifacts = async (env: Env, now: Date): Promise<void> => {
+export const sweepArtifacts = async (env: Env, now: Date): Promise<Swept> => {
   const db = drizzle(env.DB);
   await db
     .delete(sdkArtifactRefs)
@@ -380,6 +387,7 @@ export const sweepArtifacts = async (env: Env, now: Date): Promise<void> => {
         unnamedSql
       )
     );
+  let collected = sweptNothing;
   for (let batch = 0; batch < collectBatches; batch += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
     const gone = await db
@@ -397,9 +405,13 @@ export const sweepArtifacts = async (env: Env, now: Date): Promise<void> => {
       });
     // oxlint-disable-next-line no-await-in-loop -- as above
     await deleteKeys(env, gone);
-    if (gone.length < collectBatch) {
+    collected = {
+      done: collected.done + gone.length,
+      full: gone.length === collectBatch,
+    };
+    if (!collected.full) {
       break;
     }
   }
-  await sweepStrayKeys(env);
+  return sweptBoth(collected, await sweepStrayKeys(env));
 };
