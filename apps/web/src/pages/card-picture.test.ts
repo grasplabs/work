@@ -11,7 +11,8 @@ import type { TakePicture } from "./card-picture.ts";
 // answers, before the picture or after it, never keeps the tab from
 // taking the next, and nothing is saved past it; one picture at a time,
 // the latest asked for meanwhile next; none while the tab is hidden; and
-// none of a workspace left before its picture started.
+// none of a workspace left, before its picture started or while it is
+// taken.
 
 const stuck = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001");
 const waiting = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000002");
@@ -180,6 +181,33 @@ describe(takeCardPicture, () => {
     expect({ whileLeft, asked }).toStrictEqual({
       whileLeft: [`capture ${stuck}`],
       asked: [`capture ${stuck}`, `capture ${next}`, `capture ${waiting}`],
+    });
+  });
+
+  it("stops a picture under way when its workspace is left, saving nothing of it, and takes the one asked for behind it at once", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("build");
+    // The picture under way: taken only once its workspace is gone.
+    const { promise: held, resolve: take } =
+      Promise.withResolvers<Uint8Array>();
+    let stopped = false;
+    const slow: TakePicture = async (_capture, _write, signal) => {
+      signal.addEventListener("abort", () => {
+        stopped = true;
+      });
+      return await held;
+    };
+
+    const leave = takeCardPicture(core, stuck, 7, slow);
+    await pass(0);
+    takeCardPicture(core, next, 7, taken);
+    leave();
+    take(new Uint8Array([0x89]));
+    await pass(0);
+
+    expect({ stopped, asked }).toStrictEqual({
+      stopped: true,
+      asked: [`capture ${stuck}`, `capture ${next}`],
     });
   });
 });

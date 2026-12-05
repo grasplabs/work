@@ -8,9 +8,9 @@ import type { WriteSamples } from "./page-picture.ts";
 // picture (`AppPreviewApi.capture`, null when there is none to take) and
 // takes it in the background: once idle, one at a time (the latest asked
 // for meanwhile runs next), once per version in this tab, only while the
-// tab shows and never when saving data. Leaving the workspace drops a
-// picture not started yet; one started finishes within its deadline, so a
-// test whose core answers `capture` must settle it.
+// tab shows and never when saving data. Leaving the workspace drops its
+// picture, started or not: nothing of it runs on once the workspace is
+// gone, and the picture asked for next starts at once.
 
 /** How long a browser without idle callbacks (Safari) waits instead. */
 const idleFallbackMs = 3000;
@@ -73,6 +73,11 @@ let taking = false;
 /** The picture waiting for the browser to be idle, and how to stop the wait. */
 let idling: { readonly picture: Asked; readonly stop: () => void } | undefined;
 
+/** The picture being taken, and how to stop it. */
+let current:
+  | { readonly picture: Asked; readonly stop: AbortController }
+  | undefined;
+
 /** The latest picture asked for while another was being taken: run next. */
 let waiting: Asked | undefined;
 
@@ -125,9 +130,10 @@ const cardPicture = async (
   }
 };
 
-/** Under one deadline: no picture past it. */
+/** Under one deadline, or until its workspace is left: no picture past either. */
 const withinDeadline = async (picture: Asked): Promise<void> => {
   const stopped = new AbortController();
+  current = { picture, stop: stopped };
   const timer = setTimeout(() => {
     stopped.abort();
   }, pictureMs);
@@ -138,6 +144,7 @@ const withinDeadline = async (picture: Asked): Promise<void> => {
   } finally {
     clearTimeout(timer);
     stopped.abort();
+    current = undefined;
   }
 };
 
@@ -170,10 +177,17 @@ const run = (picture: Asked): void => {
   idling = { picture, stop };
 };
 
-/** Leaves a picture: dropped while it waits its turn or for the browser to be idle. */
+/**
+ * Leaves a picture: dropped while it waits its turn or for the browser to
+ * be idle, and stopped while it is taken, which then goes on to the next.
+ */
 const left = (picture: Asked): void => {
   if (waiting === picture) {
     waiting = undefined;
+    return;
+  }
+  if (current?.picture === picture) {
+    current.stop.abort();
     return;
   }
   if (idling?.picture !== picture) {
@@ -189,7 +203,7 @@ const left = (picture: Asked): void => {
 
 /**
  * Asks for `app`'s card picture of `version`; call what it returns when
- * the workspace goes away, to drop the picture if it hasn't started.
+ * the workspace goes away, to drop the picture, or stop it if it started.
  */
 export const takeCardPicture = (
   core: Core,
