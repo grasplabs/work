@@ -50,11 +50,11 @@ const markerOf = (): string => `ans${crypto.randomUUID().replaceAll("-", "")}`;
 
 /** Code that calls `action` on `binding` with `input`, giving its output. */
 const calling = (binding: string, action: string, input: unknown) =>
-  `(await env.connections.call(${JSON.stringify(binding)}, ${JSON.stringify(action)}, ${JSON.stringify(input)})).output`;
+  `(await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output`;
 
 /** As `calling`, giving what the call threw instead of throwing it. */
 const tryCalling = (binding: string, action: string, input: unknown) =>
-  `(await env.connections.call(${JSON.stringify(binding)}, ${JSON.stringify(action)}, ${JSON.stringify(input)}).then((answer) => answer.output, (error) => String(error)))`;
+  `(await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} }).then((answer) => answer.output, (error) => String(error)))`;
 
 /** A code step running `calls` in order, returning what the last gave. */
 const step = (...calls: string[]) =>

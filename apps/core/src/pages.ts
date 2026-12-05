@@ -462,7 +462,7 @@ const checkKeyOf = async (request: TypeCheckRequest): Promise<string> =>
 /**
  * What the type checker finds in `request`, through the cache: a check of
  * the same request with the same release finds the same, so each is run
- * once, whichever check asks (a write's turn, `env.build.check`, the
+ * once, whichever check asks (a write's turn, `env.buildCheck`, the
  * publish button's, publishing's production build). Its key is all the
  * result depends on: the request whole (every file it reads, by path and
  * its bytes' SHA-256, the compiler options, the modules App files may

@@ -48,7 +48,7 @@ const definition = (
 
 /**
  * Creates a blank workflow of `person`'s, as the agent would for a
- * question (`env.workflowBuild.create`), and opens it on `page`: its name,
+ * question (Build it, from a plan), and opens it on `page`: its name,
  * once its page shows it. Making one from Make something asks Grasp first
  * (the last test here).
  */

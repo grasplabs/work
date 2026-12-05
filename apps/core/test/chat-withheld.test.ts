@@ -369,9 +369,9 @@ describe("a result a chat can no longer read", setUpTime, () => {
       reads(suffix),
       // The model mails what it read: the send waits for the person.
       codeStep(
-        `export default async (self, env) => (await env.connections.call("MAIL", "mail.send", ${JSON.stringify(
+        `export default async (self, env) => (await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(
           { to: "ben@acme.test", subject: canary }
-        )})).pending?.id ?? null;`
+        )} })).pending?.id ?? null;`
       ),
       says("Stopped."),
       says("I can't read that any more.")

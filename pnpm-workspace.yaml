@@ -195,9 +195,14 @@ catalog:
   # agent as a pi-durable extension (apps/core/src/chat-agent.ts).
   "@earendil-works/pi-durable": 1.6.1
   "@earendil-works/chord": 1.6.1
+  # pi's code mode, moved with pi-durable: the declarations of the chat
+  # agent's capabilities are rendered from their schemas by its renderer
+  # (apps/core/src/agent-capabilities.ts).
+  "@earendil-works/pi-codemode": 1.6.1
   # pi's JSON Schema builders and validator, moved with pi-durable: the
-  # schemas of the chat agent's tools (apps/core/src/agent-tools.ts),
-  # checked without echoing their input.
+  # schemas of the chat agent's capabilities
+  # (apps/core/src/agent-capabilities.ts), checked without echoing their
+  # input.
   "@earendil-works/pi-schema": 1.6.1
   "@modelcontextprotocol/sdk": 1.32.2
   better-auth: 1.7.14

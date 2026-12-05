@@ -1,5 +1,9 @@
+import { arr, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
+import type { Properties } from "@earendil-works/pi-schema";
 import { log } from "@grasp-os/shared/log";
 
+import { defineCapability } from "./agent-capabilities.ts";
+import type { CapabilityCall } from "./agent-capabilities.ts";
 import { usableConnections } from "./agent-connections.ts";
 import {
   auditedCall,
@@ -25,7 +29,7 @@ import { heldNothing } from "./skill-needs.ts";
 import type { HeldCapabilities } from "./skill-needs.ts";
 
 // Skills for a chat's code (GRA-1826, GRA-1754, GRA-1844): `await
-// env.skills.select({ task })` and `await env.skills.read({ skill })`,
+// env.skillsSelect({ task })` and `await env.skillsRead({ skill })`,
 // from the Brain (brain-skills.ts), as the chat's agent acting for its
 // person. Skills are guidance, so every chat gets this API, a shared one
 // too, with no grant; and none grants one: what the code does after
@@ -43,7 +47,7 @@ import type { HeldCapabilities } from "./skill-needs.ts";
  * What the chat's agent holds now, as a skill's needs are met against it
  * (skill-needs.ts): the providers of the active connections it may use
  * for its person here, granted or with no grant (`usableConnections`,
- * what `env.connections.list()` lists), and the actions it may call on
+ * what `env.connectionsList()` lists), and the actions it may call on
  * them. Holds nothing when that can't be read (connect out of reach): a
  * skill that needs anything is then left out, never given.
  */
@@ -142,68 +146,120 @@ export class SkillsApi extends RunApi<SkillsScope> {
   }
 }
 
-/** The scopes a skills API lists, as its declaration types them. */
-const scopesOf = (personal: boolean): string =>
-  personal ? `"grasp" | "company" | "team" | "person"` : `"grasp" | "company"`;
-
 /** What each scope means, as the model reads it. */
 const scopesDoc = (personal: boolean): string =>
   personal
     ? "`grasp`: Grasp's own; `company`: the company's; `team`: one of your person's teams' (`team` is its ID); `person`: your person's own, for their chats alone."
     : "`grasp`: Grasp's own; `company`: the company's.";
 
-/** A skill's team, as its declaration types it: a team's skill names it. */
-const teamOf = (personal: boolean): string =>
+/** A skill's scope, as a chat at `personal` reaches them. */
+const scopeOf = (personal: boolean) =>
   personal
-    ? "\n  /** A team's skill only: the team's ID, which a read names. */\n  team?: string;\n  /** A team's skill only: the team's name. */\n  teamName?: string;"
-    : "";
+    ? oneOf(["grasp", "company", "team", "person"], {
+        description: scopesDoc(true),
+      })
+    : oneOf(["grasp", "company"], { description: scopesDoc(false) });
 
-/** The types `env.skills` names. */
-const skillsTypes = (
-  personal: boolean
-): string => `/** A skill: how something is done here, at one version. Keep it for the whole task, and read that version. */
-interface Skill {
-  /** ${scopesDoc(personal)} */
-  scope: ${scopesOf(personal)};${teamOf(personal)}
-  name: string;
-  version: number;
-  /** When to use it. */
-  description: string;
-}`;
+/** A team's skill names its team: only where a chat reaches teams' skills. */
+const teamOf = (personal: boolean): Properties =>
+  personal
+    ? {
+        team: opt(
+          str({
+            description:
+              "A team's skill only: the team's ID, which a read names.",
+          })
+        ),
+      }
+    : {};
 
-/** What the model reads of `env.skills`. */
-const skillsDeclaration = (
-  personal: boolean
-): string => `/** How things are done here: Grasp's skills, the company's${personal ? ", your person's teams' and your person's own" : ""}. A skill is guidance for a task; it grants no access. */
-skills: {
-  /** The skills that apply to a task, in your words, best first, a few at most; none when none shares the task's words: then go without, never with a skill that only seems close. */
-  select(input: { task: string }): Promise<{ skills: Skill[] }>;
-  /** A skill at exactly the version listed or selected: its whole SKILL.md. */
-  read(input: { skill: { scope: ${scopesOf(personal)};${personal ? " team?: string;" : ""} name: string; version: number } }): Promise<{ scope: ${scopesOf(personal)};${personal ? " team?: string;" : ""} name: string; version: number; text: string }>;
-};`;
+/** A team's skill names its team's name too, where a chat reaches teams' skills. */
+const teamNameOf = (personal: boolean): Properties =>
+  personal
+    ? {
+        teamName: opt(
+          str({ description: "A team's skill only: the team's name." })
+        ),
+      }
+    : {};
+
+/** The skills capabilities of a chat at `personal`, its skills' reach as `reach` says. */
+const skillsCapabilities = (personal: boolean) => {
+  const scope = scopeOf(personal);
+  const team = teamOf(personal);
+  const serve = (call: CapabilityCall): SkillsApi =>
+    new SkillsApi(call.env, {
+      ...call.scope,
+      reach: skillsReachOf(call.scope, !personal),
+    });
+  return [
+    defineCapability({
+      name: "skillsSelect",
+      callers: ["code"],
+      description:
+        "The skills that apply to a task, in your words, best first, a few at most; none when none shares the task's words: then go without, never with a skill that only seems close. A skill is how something is done here, at one version: keep it for the whole task, and read that version.",
+      parameters: obj({ task: str({ minLength: 1 }) }),
+      returns: obj({
+        skills: arr(
+          obj({
+            scope,
+            ...team,
+            ...teamNameOf(personal),
+            name: str(),
+            version: int(),
+            description: str({ description: "When to use it." }),
+          })
+        ),
+      }),
+      run: async (call, input) => await serve(call).select(input),
+    }),
+    defineCapability({
+      name: "skillsRead",
+      callers: ["code"],
+      description:
+        "A skill at exactly the version listed or selected: its whole SKILL.md.",
+      parameters: obj({
+        skill: obj(
+          { scope, ...team, name: str(), version: int() },
+          {
+            open: true,
+            description:
+              "A skill as `env.skillsSelect` gave it, or as the chat's skills list it.",
+          }
+        ),
+      }),
+      returns: obj({
+        scope,
+        ...team,
+        name: str(),
+        version: int(),
+        text: str(),
+      }),
+      run: async (call, input) => await serve(call).read(input),
+    }),
+  ];
+};
 
 const summary =
   "How things are done here: find the skills for a task and read one before you start. Guidance only: a skill grants no access.";
 
 /**
- * `env.skills` in a person's own chat: their teams' skills too, and their
+ * `env.skills*` in a person's own chat: their teams' skills too, and their
  * own in a turn they asked for there (`skillsReachOf`).
  */
 export const skillsApi: AgentApi = {
   name: "skills",
   summary,
-  types: skillsTypes(true),
-  declaration: skillsDeclaration(true),
-  serve: (env, scope) =>
-    new SkillsApi(env, { ...scope, reach: skillsReachOf(scope, false) }),
+  instructions:
+    "How things are done here: Grasp's skills, the company's, your person's teams' and your person's own. A skill is guidance for a task; it grants no access.",
+  capabilities: skillsCapabilities(true),
 };
 
-/** `env.skills` in a chat others share: Grasp's and the company's alone. */
+/** `env.skills*` in a chat others share: Grasp's and the company's alone. */
 export const sharedSkillsApi: AgentApi = {
   name: "skills",
   summary,
-  types: skillsTypes(false),
-  declaration: skillsDeclaration(false),
-  serve: (env, scope) =>
-    new SkillsApi(env, { ...scope, reach: skillsReachOf(scope, true) }),
+  instructions:
+    "How things are done here: Grasp's skills and the company's. A skill is guidance for a task; it grants no access.",
+  capabilities: skillsCapabilities(false),
 };

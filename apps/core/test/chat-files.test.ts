@@ -275,7 +275,7 @@ describe("files attached to a question", slow, () => {
     });
     const provider = await fakeProvider(
       codeStep(
-        `export default async (self, env) => [await env.chat.files(), await env.chat.readFile(${JSON.stringify(notes.id)}), (await env.chat.readFile(${JSON.stringify(policy.id)})).text.length];`
+        `export default async (self, env) => [await env.chatFiles(), await env.chatReadFile({ id: ${JSON.stringify(notes.id)} }), (await env.chatReadFile({ id: ${JSON.stringify(policy.id)} })).text.length];`
       ),
       says("Read them.")
     );
@@ -677,7 +677,7 @@ describe("files attached to a question", slow, () => {
     await fakeProvider(
       says("Read it."),
       codeStep(
-        `export default async (self, env) => await env.chat.readFile(${JSON.stringify(file.id)});`
+        `export default async (self, env) => await env.chatReadFile({ id: ${JSON.stringify(file.id)} });`
       ),
       says("Not here.")
     );

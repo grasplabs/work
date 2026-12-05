@@ -81,7 +81,7 @@ const grantStart = async (
   });
 
 /**
- * A chat of `person`'s, and `env.workflows` as its code reaches it, in a
+ * A chat of `person`'s, and the `workflows` API as its code reaches it, in a
  * code run of its own; through a chat app when `via` says.
  */
 const chatOf = async (
@@ -91,7 +91,7 @@ const chatOf = async (
 ) => {
   const { chat } = await chats.newChat();
   const chatId = chatIdSchema.parse(chat.id);
-  /** `env.workflows` in a new code run of the chat. */
+  /** the `workflows` API in a new code run of the chat. */
   const inRun = async () => {
     const runId = await openTestRun(chats.stub, chatId, person.userId);
     const scope: AgentScope = {
