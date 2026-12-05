@@ -587,7 +587,7 @@
   "@grasp-os/core test/stephen-reach.test.ts": 3.9,
   "@grasp-os/core test/stephen-requests.test.ts": 13.5,
   "@grasp-os/core test/stephen-setup.test.ts": 5.1,
-  "@grasp-os/core test/still-open.test.ts": 2.4,
+  "@grasp-os/core test/told-work.test.ts": 2.4,
   "@grasp-os/core test/storage-reset.test.ts": 21.6,
   "@grasp-os/core test/store-cursors.test.ts": 7.6,
   "@grasp-os/core test/store-expressions.test.ts": 8.1,

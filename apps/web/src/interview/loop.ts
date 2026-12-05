@@ -1,9 +1,7 @@
+import { checkInNote } from "@grasp-os/shared/interview-check-in";
+import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
-import type {
-  FactTag,
-  InterviewPhase,
-  VoiceTag,
-} from "@grasp-os/shared/interview-turn";
+import type { FactTag, VoiceTag } from "@grasp-os/shared/interview-turn";
 import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
 
@@ -37,6 +35,7 @@ import { checkedNotes, toldBack } from "./notes.ts";
 import {
   afterTurn,
   approved,
+  budgetMinutes,
   isReading,
   minutesAt,
   openingEvent,
@@ -357,6 +356,21 @@ let sumUpOnJoin = false;
 let switching: "language" | "type" | null = null;
 /** Whether he was told the minutes are over, in this conversation: once. */
 let toldTimeUp = false;
+/**
+ * The last minute mark he was given a check-in at (`checkIn`), and whether he had the one before
+ * his last part: each once, until the interview is agreed to.
+ */
+let toldCheckIn = 0;
+let toldLastCheckIn = false;
+/**
+ * The area of their work each fact belongs to, by its ID, as he named it with the fact (the `note`
+ * tool's `area`): for the check-ins, held by this page only and never kept with the interview,
+ * which the release before reads strictly (shared test/interview-rollback.test.ts). Back after a
+ * reload, a check-in counts the pieces of work that come back instead.
+ */
+const factAreas = new Map<string, string>();
+/** The part he said he went to last, his pass over the other areas (`others`) included, which the kept interview doesn't hold. */
+let partNow: CheckInPart | null = null;
 
 /**
  * How a conversation opens: his first line, in the language on screen
@@ -635,6 +649,12 @@ const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
   );
   const had = new Set(before.facts.map(({ id }) => id));
   const added = progressNow().facts.filter(({ id }) => !had.has(id));
+  for (const fact of added) {
+    const area = turn.facts.find(({ text }) => text === fact.text)?.area;
+    if (area !== undefined) {
+      factAreas.set(fact.id, area);
+    }
+  }
   if (added.length > 0 && on) {
     wroteDown();
   }
@@ -832,8 +852,56 @@ const liveDoing = (doing: LiveDoing): void => {
   show("listening");
 };
 
+/**
+ * Tells him where the interview stands against his checklist, in the conversation, as context: the
+ * minutes used, the areas of their work written down so far and what is still open
+ * (@grasp-os/shared/interview-check-in). A few lines in the conversation already open, no request
+ * of its own: he finished one area up close and forgot the others they named (the owner's test,
+ * 2026-12-05).
+ */
+const tellCheckIn = (minutes: number): void => {
+  const now = progressNow();
+  live?.nudge(
+    checkInNote({
+      kind: kindNow(),
+      facts: now.facts
+        .filter(({ out }) => out !== true)
+        .map(({ id, tag }) => {
+          const area = factAreas.get(id);
+          return area === undefined ? { tag } : { tag, area };
+        }),
+      phase: partNow === "others" ? partNow : now.phase,
+      minutes,
+      budget: budgetMinutes,
+    })
+  );
+};
+
+/**
+ * The interview reached `mark` minutes (`checkInMinutes`): a check-in, once, while a conversation
+ * is open and isn't at its end. A mark passed while none was open is let go: the next one comes.
+ */
+export const checkIn = (mark: number): void => {
+  if (live === null || mark <= toldCheckIn || toldTimeUp || liveSumsUp) {
+    return;
+  }
+  toldCheckIn = mark;
+  tellCheckIn(mark);
+};
+
 /** He goes to another part: the screen follows; at the end, his summary takes the stage. */
-const livePart = (part: InterviewPhase): void => {
+const livePart = (part: CheckInPart): void => {
+  partNow = part;
+  if (part === "others") {
+    // His and the page's only: the kept interview stays at the part before it.
+    return;
+  }
+  if (part === "you" && !toldLastCheckIn) {
+    // His last part before the summary: what is still open, so it is asked now and not after it.
+    toldLastCheckIn = true;
+    const at = Date.now();
+    tellCheckIn(minutesAt(ticked(progressNow(), at), at));
+  }
   if (part === "readback") {
     // He sums it up himself, in the conversation: what he says is the one summary, shown on
     // the stage as he says it, and their yes or change goes back to him (the owner's ask,
@@ -943,6 +1011,8 @@ export const doneNow = async (): Promise<void> => {
   await leaving;
   toldTimeUp = false;
   sumUpOnJoin = false;
+  toldCheckIn = 0;
+  toldLastCheckIn = false;
   update(approved);
   approveWhenKept();
 };
@@ -983,6 +1053,8 @@ const toEnd = async (): Promise<void> => {
   // Agreed: back to add something later is a conversation of its own.
   toldTimeUp = false;
   sumUpOnJoin = false;
+  toldCheckIn = 0;
+  toldLastCheckIn = false;
   update(approved);
   approveWhenKept();
 };

@@ -1,9 +1,7 @@
 import type { PartialOptions, VoiceConversation } from "@elevenlabs/client";
-import {
-  interviewLimits,
-  interviewPhases,
-} from "@grasp-os/shared/interview-links";
-import type { InterviewPhase } from "@grasp-os/shared/interview-turn";
+import { checkInParts } from "@grasp-os/shared/interview-check-in";
+import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import type {
   InterviewVoiceRequest,
@@ -63,8 +61,11 @@ export interface LiveSegment {
 export interface LiveHandlers {
   segment: (segment: LiveSegment) => void;
   doing: (doing: LiveDoing) => void;
-  /** Stephen goes to another part of the interview (`partFunction`). */
-  part: (part: InterviewPhase) => void;
+  /**
+   * Stephen goes to another part of the interview (`partFunction`), his pass over the other areas
+   * of their work (`others`) included.
+   */
+  part: (part: CheckInPart) => void;
   /**
    * Stephen writes down what was just said (`noteFunction`), with what the
    * agent sent, unchecked: what is kept of it is checked against what the
@@ -130,8 +131,8 @@ export interface Live {
   close: () => Promise<void>;
 }
 
-const isPhase = (value: unknown): value is InterviewPhase =>
-  interviewPhases.some((phase) => phase === value);
+const isPart = (value: unknown): value is CheckInPart =>
+  checkInParts.some((part) => part === value);
 
 /**
  * How long his first line may take to come once the conversation began,
@@ -427,7 +428,7 @@ export const joinAgent = async (
             "part" in parameters
               ? parameters.part
               : null;
-          if (!closed && isPhase(part)) {
+          if (!closed && isPart(part)) {
             if (part === "readback") {
               // His summary starts: only their answer to it makes his hang-up the end.
               summaryAt = turns;

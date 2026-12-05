@@ -32,7 +32,8 @@ import { prepare, say, soundIsOn, stopSpeaking, useSaying } from "./speech.ts";
 // The guide before the first question: a quick walk round for whoever has
 // never talked to an AI, once, after they agreed and before Stephen asks
 // anything. Nothing to press: it plays by itself. Each real control in turn
-// lights up where it is, with an even dotted outline (guide-light.ts),
+// lights up where it is, the rest of the window dimmed round it and an
+// even dotted outline on it (guide-light.ts),
 // while he says what it is for: the answer box, "type instead", the
 // language, the transcript and the pause. Nothing travels across the
 // window (the owner's ask, 2026-11-27). On the stage stands his orb, as in
@@ -80,7 +81,7 @@ const pressReady = (): void => {
 };
 
 const styles = stylex.create({
-  // The outline over the whole window: seen, never pressed, never read out.
+  // The spotlight over the whole window: seen, never pressed, never read out.
   light: {
     position: "fixed",
     inset: 0,
@@ -316,13 +317,15 @@ const useGuideWords = (
       shown: t`Just talk, as you would to a colleague.`,
       spoken: `${hello} ${t`First, let me quickly show you how everything works. You can just talk to me like you would to a colleague.`}`,
     },
+    // Where on the screen, said out loud: a lit button alone didn't draw the eye (the owner's test,
+    // 2026-12-05).
     type: {
       shown: t`Rather type? Press here.`,
-      spoken: t`Rather type? Press this button, and you can write your answers instead. Both work just as well.`,
+      spoken: t`Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well.`,
     },
     mute: {
       shown: t`Mute your microphone for a moment.`,
-      spoken: t`And with this one, you mute your microphone for a moment, whenever you need to.`,
+      spoken: t`And with the button right next to it, you mute your microphone for a moment, whenever you need to.`,
     },
     language: {
       shown: t`Switch languages anytime.`,
@@ -460,8 +463,10 @@ const Walk = ({
         }
         onMoved(place);
         setAt(place);
-        if (spot === "ready") {
-          // His orb is what to press: no outline goes round it.
+        if (spot === "answer" || spot === "ready") {
+          // His welcome lights nothing: the spotlight starts at typing instead, the first
+          // control he names (the owner's test, 2026-12-05). His orb is what to press at the
+          // end: no outline goes round it.
           target = null;
         }
         const { spoken } = wordsNow.current[spot];

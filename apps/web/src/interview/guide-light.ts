@@ -1,9 +1,11 @@
-// The guide's mark (guide.tsx): an even, dotted outline round the one
-// control Stephen is telling about, on a canvas over the whole window that
-// never catches a press. Square dots of the system's pixel, evenly spaced
-// along the control's own rounded shape a little apart from it, so its
-// corners are as clean as its sides. No glow, no fill: the control stays as
-// it is. The outline aimed at now blinks, slowly, so it is seen while the
+// The guide's mark (guide.tsx): a spotlight on the one control Stephen is
+// telling about, on a canvas over the whole window that never catches a
+// press. The rest of the window dims and the control stays bright, as
+// onboarding walk-throughs do: an outline alone was hard to see (the
+// owner's test, 2026-12-05). Round it an even, dotted outline: square dots
+// of the system's pixel, evenly spaced along the control's own rounded
+// shape a little apart from it, so its corners are as clean as its sides.
+// The control itself stays as it is. The outline aimed at now blinks, slowly, so it is seen while the
 // eye is on him. Aimed at the next control, the outline there fades in where it is
 // while the one before fades out: it never travels across the screen (the
 // owner's ask, 2026-11-27). With reduced motion it simply shows. Read from
@@ -21,6 +23,10 @@ const BLINK_LOW = 0.3;
 const GAP = 5;
 /** How quickly an outline fades in or out: a time constant, in ms. */
 const FADE_MS = 140;
+/** How dark the rest of the window gets round the control lit, at most: its words stay readable. */
+const DIM = 0.5;
+/** What the rest of the window is dimmed with. */
+const DIM_PAINT = "rgb(0 0 0)";
 
 interface Box {
   x: number;
@@ -125,6 +131,8 @@ export const startLight = (
   /** The outline aimed at now, and those fading out. */
   let current: Mark | null = null;
   let leaving: Mark[] = [];
+  /** How far the window is dimmed, 0 to 1: while a control is lit, and fading after. */
+  let dimmed = 0;
   let last = performance.now();
   let frame = 0;
   let paint = "";
@@ -146,18 +154,46 @@ export const startLight = (
   /** When it was last aimed: each blink counts from there, so a new outline starts bright. */
   let aimedAt = performance.now();
 
+  /** The control's box, `GAP` out from it, and its corner there. */
+  const around = (markBox: Box, markRadius: number) => {
+    const box = {
+      x: markBox.x - GAP,
+      y: markBox.y - GAP,
+      w: markBox.w + 2 * GAP,
+      h: markBox.h + 2 * GAP,
+    };
+    return { box, radius: Math.min(markRadius + GAP, box.w / 2, box.h / 2) };
+  };
+
+  /** The window dimmed, with the controls lit kept bright, each as far as it shows. */
+  const paintDim = (marks: readonly Mark[]): void => {
+    if (context === null || dimmed < 0.01) {
+      return;
+    }
+    context.globalAlpha = DIM * dimmed;
+    context.fillStyle = DIM_PAINT;
+    context.fillRect(0, 0, window.innerWidth, window.innerHeight);
+    context.globalCompositeOperation = "destination-out";
+    for (const mark of marks) {
+      if (mark.box === null || mark.alpha < 0.01) {
+        continue;
+      }
+      const { box, radius } = around(mark.box, mark.radius);
+      context.globalAlpha = mark.alpha;
+      context.beginPath();
+      context.roundRect(box.x, box.y, box.w, box.h, radius);
+      context.fill();
+    }
+    context.globalCompositeOperation = "source-over";
+    context.globalAlpha = 1;
+  };
+
   /** Its dots, evenly along the control's shape, `GAP` out from it, `shown` as bright. */
   const paintMark = (mark: Mark, ratio: number, shown: number): void => {
     if (context === null || mark.box === null || mark.alpha < 0.01) {
       return;
     }
-    const box = {
-      x: mark.box.x - GAP,
-      y: mark.box.y - GAP,
-      w: mark.box.w + 2 * GAP,
-      h: mark.box.h + 2 * GAP,
-    };
-    const radius = Math.min(mark.radius + GAP, box.w / 2, box.h / 2);
+    const { box, radius } = around(mark.box, mark.radius);
     const length =
       2 * (box.w - 2 * radius) +
       2 * (box.h - 2 * radius) +
@@ -195,6 +231,7 @@ export const startLight = (
       mark.alpha = approach(mark.alpha, 0, step);
     }
     leaving = leaving.filter((mark) => mark.alpha >= 0.01);
+    dimmed = approach(dimmed, current === null ? 0 : 1, step);
     if (now - paintAt > 400) {
       paint = colour();
       paintAt = now;
@@ -206,7 +243,7 @@ export const startLight = (
       : BLINK_LOW +
         (1 - BLINK_LOW) *
           (0.5 + 0.5 * Math.cos((2 * Math.PI * (now - aimedAt)) / BLINK_MS));
-    const key = `${paint}|${blink.toFixed(2)}|${marks
+    const key = `${paint}|${blink.toFixed(2)}|${dimmed.toFixed(3)}|${marks
       .map(({ box, alpha }) =>
         box === null
           ? "-"
@@ -220,6 +257,7 @@ export const startLight = (
     drawn = key;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    paintDim(marks);
     for (const mark of marks) {
       paintMark(mark, ratio, mark === current ? blink : 1);
     }
