@@ -1,5 +1,6 @@
 import {
   pageFrameNoCookie,
+  pageFrameNotEntered,
   pageFramePong,
   pageLimits,
   pageMountedSchema,
@@ -128,6 +129,17 @@ export const isNoCookie = (
   origin: string,
   load: string
 ): boolean => saysOfLoad(pageFrameNoCookie, message, frame, origin, load);
+
+/**
+ * Whether `message` is the frame of this `load` saying its App's address
+ * didn't let it in (`pageFrameNotEntered`).
+ */
+export const isNotEntered = (
+  message: FrameMessage,
+  frame: FrameWindow,
+  origin: string,
+  load: string
+): boolean => saysOfLoad(pageFrameNotEntered, message, frame, origin, load);
 
 /** Which start of the frame the page expects `mounted` for. */
 export type ExpectedStart = Omit<PageMounted, "type">;

@@ -21,6 +21,7 @@ import {
   pageEnterPath,
   pageErrors,
   pageFrameMessage,
+  pageFrameNotEntered,
   pageFramePing,
   pageFramePong,
   pictureMoment,
@@ -1993,6 +1994,7 @@ const load = new URLSearchParams(location.search).get("load");
 const bundle = JSON.parse(document.getElementById("page").textContent);
 const send = fetch;
 const toJson = Response.prototype.json;
+const stringify = JSON.stringify;
 // Enters the App's address with the key the page's start handed over
 // (core's app-hosts.ts), unless this document's open was entered already:
 // then what the App's address kept in this browser for a session before
@@ -2006,7 +2008,7 @@ const entering = (key) =>
     : apply(send, window, ["${pageEnterPath}", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ key }),
+        body: apply(stringify, JSON, [{ __proto__: null, key }]),
       }]).then((answer) => {
         if (!answer.ok) {
           throw new Error("The page's frame wasn't let in.");
@@ -2070,7 +2072,11 @@ const start = (event) => {
   ) {
     return;
   }
-  apply(unlisten, window, ["message", start]);
+  // Nothing after this listener hears the start, which carries the key:
+  // not one a frame of the same address beside it (a draft's card
+  // picture beside its preview) put on this window.
+  apply(stopNow, event, []);
+  apply(unlisten, window, ["message", start, true]);
   if (pictured) {
     standStill();
   }
@@ -2078,15 +2084,20 @@ const start = (event) => {
   const style = document.createElement("style");
   style.textContent = bundle.css;
   document.head.append(style);
-  entering(data.key).then(() => import(bundle.runtime)).then((runtime) =>
-    runtime.runPage(
-      ports[0],
-      bundle.entry,
-      { load, artifact: bundle.artifact, generation: data.generation, host: bundle.host },
-      ports[1],
-      ports[2],
-      ...(pictured ? [ports[4]] : [])
-    )
+  entering(data.key).then(
+    () =>
+      import(bundle.runtime).then((runtime) =>
+        runtime.runPage(
+          ports[0],
+          bundle.entry,
+          { load, artifact: bundle.artifact, generation: data.generation, host: bundle.host },
+          ports[1],
+          ports[2],
+          ...(pictured ? [ports[4]] : [])
+        )
+      ),
+    // Not let in: the page hears it now, rather than wait out its time.
+    () => page.postMessage({ type: "${pageFrameNotEntered}", load }, bundle.host)
   );
 };
 // A message from any window but the page, or the frame's own (which
@@ -2111,7 +2122,8 @@ apply(listen, window, ["message", (event) => {
   }
 }, true]);
 if (enforced) {
-  apply(listen, window, ["message", start]);
+  // In the capture phase, before any other listener of this window's.
+  apply(listen, window, ["message", start, true]);
 }
 // The page asks after a \`load\` of the frame whether this document is
 // still the one it started (a link to a part of it fires one in WebKit):
@@ -2196,9 +2208,9 @@ const scriptJson = (value: unknown): string =>
 //   production frame is staged under (pages.ts, `previewFrame`). A frame
 //   whose scope isn't its own artifact runs only if it takes updates.
 // - The frame runs a module of another App, another chat, or a release
-//   revoked since: the directory is its own preview's scope, under a
-//   token for that scope alone, and core serves a module there only with
-//   its MAC over that scope (`pageModuleResponse`), which only staging
+//   revoked since: the directory is its own preview's scope, on the
+//   draft's own address, and core serves a module there only with its
+//   MAC over its App, address and scope (`pageModuleResponse`), which only staging
 //   the preview's own draft puts there (chats-rpc.ts, which refuses
 //   anyone who doesn't build the App).
 // - The frame runs other bytes than core built: core checks its MAC over

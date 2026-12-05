@@ -1175,6 +1175,9 @@ const runFrame = <Bundle extends FrameCode>(
     }
     tell(state.status === "failed" ? state.reason : state.status);
     stop();
+    // Unloaded, not only left without an address: a document whose
+    // frame merely lost its `src` runs on.
+    frame.contentWindow?.location.replace("about:blank");
     frame.removeAttribute("src");
     onState(state);
   };
@@ -1346,6 +1349,12 @@ const runFrame = <Bundle extends FrameCode>(
     });
     if (framed === "unsupported" || framed === "no-cookie") {
       fail({ status: "failed", reason: framed });
+      return;
+    }
+    // Not let in (a key past its minute, an open refused): stopped at
+    // once, for the person to try again, which opens anew.
+    if (framed === "not-entered") {
+      fail({ status: "failed", reason: "unknown" });
       return;
     }
     if (framed === "stopped") {

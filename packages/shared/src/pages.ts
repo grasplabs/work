@@ -80,6 +80,7 @@ export {
   pictureMoment,
   pageFrameMounted,
   pageFrameNoCookie,
+  pageFrameNotEntered,
   pageFramePing,
   pageFramePong,
   pageFrameReady,

@@ -111,7 +111,7 @@ export const appsFrameSource = (appsOrigin: string): string | undefined => {
  * `graspusercontent.com` for `https://*-acme.graspusercontent.com`, or
  * undefined when it isn't one core takes.
  */
-export const appsDomainOf = (appsOrigin: string): string | undefined =>
+const appsDomainOf = (appsOrigin: string): string | undefined =>
   partsOf(appsOrigin)?.domain.slice(1);
 
 /**

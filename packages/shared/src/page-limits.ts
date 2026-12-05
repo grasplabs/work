@@ -307,6 +307,15 @@ export const pageFramePong = "grasp:page-pong";
  */
 export const pageFrameNoCookie = "grasp:page-no-cookie";
 
+/**
+ * What a frame's document tells the page, `{ type, load }`, when its App's
+ * address didn't let it in with the key the page handed it (core's
+ * app-hosts.ts): a key past its minute, as in a tab long in the
+ * background, a person who may no longer open the App, or a failure. The
+ * page stops the frame at once, and the person may try again.
+ */
+export const pageFrameNotEntered = "grasp:page-not-entered";
+
 /** Past any limit: what a value that can't be measured counts as. */
 const unmeasured = Number.POSITIVE_INFINITY;
 

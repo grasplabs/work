@@ -1,7 +1,6 @@
 import {
   appLabel,
   appOriginOf,
-  appsDomainOf as domainOf,
   appsOriginSchema,
   isUnderAppsDomain,
 } from "@grasp-os/shared/app-addresses";
@@ -25,14 +24,6 @@ export const appsOriginOf = (
 ): string | undefined => {
   const parsed = appsOriginSchema.safeParse(env.APPS_ORIGIN);
   return parsed.success ? parsed.data : undefined;
-};
-
-/** The domain the deployment's Apps' addresses are below, when it has them. */
-export const appsDomainOf = (
-  env: Pick<Env, "APPS_ORIGIN">
-): string | undefined => {
-  const appsOrigin = appsOriginOf(env);
-  return appsOrigin === undefined ? undefined : domainOf(appsOrigin);
 };
 
 /**

@@ -37,6 +37,7 @@ import {
   pageModuleResponse,
   storageWipe,
 } from "./page-frame.ts";
+import { boundedText, jsonOf } from "./request-body.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the
 // document a frame of the App runs in, its modules and the kit's files.
@@ -299,7 +300,8 @@ const mayUse = async (
 /**
  * How long a browser keeps the cookie: as long as browsers keep any (400
  * days), so it outlives the browser's restarts as the person's Grasp
- * session does, which is what decides whether it holds (`sessionStands`).
+ * session does, which, with the person's role, decides whether it holds
+ * (`mayUse`).
  */
 const cookieKeptS = 400 * 24 * 60 * 60;
 
@@ -395,13 +397,21 @@ const topLevelAnswer = (host: string, app: AppId): Response =>
     headers: { location: `${host}/apps/${app}`, "cache-control": "no-store" },
   });
 
+/** Whether `cookie`, the session a request's cookie names, is `grant`'s. */
+const isSessionOf = (
+  cookie: Pick<FrameGrant, "userId" | "sessionId"> | undefined,
+  grant: Pick<FrameGrant, "userId" | "sessionId">
+): boolean =>
+  cookie?.userId === grant.userId && cookie.sessionId === grant.sessionId;
+
 /**
  * The document a frame opens with its code (`pageOpenPath`): the build
  * the code was handed for, setting nothing and wiping nothing, which
  * enters the address once the page starts it (`enterResponse`), unless
  * the cookie this request carries is the code's session's already
  * (`entered`). A code that isn't this host's, was used or is past its
- * time, or one whose person may no longer use the App, opens nothing.
+ * time, or whose person may no longer use the App, opens nothing; nor
+ * does its key then, nor once the open was entered.
  */
 const openResponse = async (
   env: Env,
@@ -410,23 +420,26 @@ const openResponse = async (
   { app, draft, host }: { app: AppId; draft: boolean; host: string }
 ): Promise<Response> => {
   const code = url.searchParams.get("code") ?? "";
-  const grant =
+  const object = appHost(env, app);
+  const opened =
     code === ""
       ? undefined
-      : await appHost(env, app).takeFrameCode("open", await sha256Hex(code));
-  const before = await cookieSession(env, request, url.host);
-  const entered =
-    grant !== undefined &&
-    before?.userId === grant.userId &&
-    before.sessionId === grant.sessionId;
+      : await object.takeFrameOpen(
+          await sha256Hex(code),
+          url.host,
+          await cookieSession(env, request, url.host)
+        );
   if (
-    grant === undefined ||
-    grant.host !== url.host ||
-    (entered && !(await mayUse(env, grant, { app, draft })))
+    opened === undefined ||
+    !(await mayUse(env, opened.grant, { app, draft }))
   ) {
+    if (opened !== undefined) {
+      await object.dropFrameKey(opened.grant.key);
+    }
     log.info("app_host.open_refused", { appId: app });
     return refusal(403);
   }
+  const { grant, entered } = opened;
   const response = await pageFrameResponse(env, {
     origin: url.origin,
     host,
@@ -445,16 +458,8 @@ const openResponse = async (
   return response;
 };
 
-/** `request`'s body as JSON, when it is a little of it; undefined otherwise. */
-const smallJson = async (request: Request): Promise<unknown> => {
-  const text = await request.text();
-  try {
-    const parsed: unknown = text.length > 256 ? undefined : JSON.parse(text);
-    return parsed;
-  } catch {
-    return undefined;
-  }
-};
+/** The most bytes of an enter's body read: a key's JSON is a few dozen. */
+const enterBytes = 256;
 
 /** What a frame's document posts to enter its App's address: the key the page handed it. */
 const enterSchema = z.strictObject({ key: z.string().max(64) });
@@ -473,12 +478,13 @@ const enterResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
-  const asked = enterSchema.safeParse(await smallJson(request));
+  // Read no further than a key's worth: no session has been seen yet.
+  const text = await boundedText(request.body, enterBytes);
+  const asked = enterSchema.safeParse(
+    text === undefined ? undefined : jsonOf(text)
+  );
   const grant = asked.success
-    ? await appHost(env, app).takeFrameCode(
-        "enter",
-        await sha256Hex(asked.data.key)
-      )
+    ? await appHost(env, app).takeFrameKey(await sha256Hex(asked.data.key))
     : undefined;
   if (
     grant === undefined ||
@@ -490,7 +496,7 @@ const enterResponse = async (
   }
   const before = await cookieSession(env, request, url.host);
   return Response.json(
-    { wipe: before?.sessionId !== grant.sessionId },
+    { wipe: !isSessionOf(before, grant) },
     {
       headers: {
         "set-cookie": setCookie(await cookieValue(env, url.host, grant)),

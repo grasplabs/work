@@ -9,6 +9,7 @@ import { testApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { guardNetwork } from "./network-guard.ts";
+import type { Framed } from "./page-frames.ts";
 import {
   cookieOf,
   enterFrame,
@@ -92,6 +93,28 @@ const statusFromFrame = async (
   await response.body?.cancel();
   return response.status;
 };
+
+/** The status of `bundle`'s document, as its frame opens it. */
+const openedStatus = async (bundle: Framed): Promise<number> => {
+  const document = await frameDocument(bundle);
+  await document.body?.cancel();
+  return document.status;
+};
+
+/** The status of an enter, its body let go. */
+const enteredStatus = async (response: Promise<Response>): Promise<number> => {
+  const answered = await response;
+  await answered.body?.cancel();
+  return answered.status;
+};
+
+/** `bundle`'s key posted to the enter of `address`, as a frame there would. */
+const keyAt = async (bundle: Framed, address: string): Promise<Response> =>
+  await routedTo(
+    `${address}/_grasp/enter`,
+    { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    { method: "POST", body: JSON.stringify({ key: bundle.frame.key }) }
+  );
 
 describe("an App at its own address", { timeout: 120_000 }, () => {
   it("opens its published pages and its draft's at addresses of their own, apart from Grasp's, each a label of the deployment's Apps' domain", async () => {
@@ -655,6 +678,168 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       extraLabel: [404, 404, 404, 404],
       bareDomain: [404, 404, 404, 404],
       emptyLabel: [404, 404, 404, 404],
+    });
+  });
+
+  it("enters only with a key core still holds, for this App's address, from the address itself", async () => {
+    const { builder, app } = await published();
+    const other = await published();
+    const unspent = await builder.api.pages.open(app);
+    const late = await builder.api.pages.open(app);
+    const foreign = await other.builder.api.pages.open(other.app);
+    const draft = await builder.api.apps.preview.open(app);
+    const unmarked = await builder.api.pages.open(app);
+    // The code its open hasn't used yet, in place of the key.
+    const withUnspentCode = await enteredStatus(
+      enterFrame(unspent, { key: unspent.frame.code })
+    );
+    // A key past its minute.
+    const lateOpen = await openedStatus(late);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 });
+    let pastItsMinute: number;
+    try {
+      pastItsMinute = await enteredStatus(enterFrame(late));
+    } finally {
+      vi.useRealTimers();
+    }
+    // Another App's key, at this App's address; the draft's, at the
+    // published address.
+    await openedStatus(foreign);
+    const anotherApps = await enteredStatus(
+      keyAt(foreign, unspent.frame.address)
+    );
+    await openedStatus(draft);
+    const draftsAtPublished = await enteredStatus(
+      keyAt(draft, unspent.frame.address)
+    );
+    // Asked with no word on where it came from.
+    await openedStatus(unmarked);
+    const noSite = await enteredStatus(
+      routedTo(
+        `${unmarked.frame.address}/_grasp/enter`,
+        { "content-type": "application/json" },
+        { method: "POST", body: JSON.stringify({ key: unmarked.frame.key }) }
+      )
+    );
+    const stillHeld = await enteredStatus(enterFrame(unmarked));
+
+    expect({
+      withUnspentCode,
+      lateOpen,
+      pastItsMinute,
+      anotherApps,
+      draftsAtPublished,
+      noSite,
+      stillHeld,
+    }).toStrictEqual({
+      withUnspentCode: 403,
+      lateOpen: 200,
+      pastItsMinute: 403,
+      anotherApps: 403,
+      draftsAtPublished: 403,
+      noSite: 403,
+      // Refused unasked, the key was still there for its own frame.
+      stillHeld: 200,
+    });
+  });
+
+  it("takes an open's key away once nothing may enter with it: an open entered already, or one refused", async () => {
+    const { builder, app } = await published();
+    const first = await loadFrame(await builder.api.pages.open(app));
+    const cookie = first?.cookie ?? "";
+    const again = await builder.api.pages.open(app);
+    const document = await frameDocument(again, { cookie });
+    const page = await document.text();
+    const afterEntered = await enterFrame(again, { cookie });
+    // Refused at its open: another host's code.
+    const elsewhere = await builder.api.pages.open(app);
+    const draft = await builder.api.apps.preview.open(app);
+    const misplaced = await routedTo(
+      `${draft.frame.address}${openPath(elsewhere.frame.code)}`,
+      { "sec-fetch-dest": "iframe", "sec-fetch-site": "cross-site" }
+    );
+    const afterRefused = await enterFrame(elsewhere);
+    await Promise.all(
+      [afterEntered, misplaced, afterRefused].map(async (response) => {
+        await response.body?.cancel();
+      })
+    );
+
+    expect({
+      entered: /"entered":true/u.test(page),
+      afterEntered: afterEntered.status,
+      misplaced: misplaced.status,
+      afterRefused: afterRefused.status,
+    }).toStrictEqual({
+      entered: true,
+      afterEntered: 403,
+      misplaced: 403,
+      afterRefused: 403,
+    });
+  });
+
+  it("opens and enters nothing for a person unshared or signed out since core handed out the code, entered already or not", async () => {
+    const { builder, app } = await published();
+    const [unshared, signedOut] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const outcomes = async (
+      person: typeof unshared,
+      lose: () => Promise<unknown>
+    ) => {
+      await builder.api.apps.members.add(app, {
+        type: "person",
+        id: person.userId,
+        role: "user",
+      });
+      const kept = await loadFrame(await person.api.pages.open(app));
+      const cookie = kept?.cookie ?? "";
+      // Minted while they may still use it: one to open entered, one to
+      // open without the cookie, and one opened before they lose it.
+      const shortcut = await person.api.pages.open(app);
+      const fresh = await person.api.pages.open(app);
+      const openedFirst = await person.api.pages.open(app);
+      const before = await frameDocument(openedFirst);
+      await before.body?.cancel();
+      await lose();
+      const statuses = await Promise.all([
+        frameDocument(shortcut, { cookie }),
+        frameDocument(fresh),
+        enterFrame(fresh),
+        enterFrame(openedFirst, { cookie }),
+      ]);
+      await Promise.all(
+        statuses.map(async (response) => {
+          await response.body?.cancel();
+        })
+      );
+      const [entered, notEntered, freshKey, enter] = statuses.map(
+        (response) => response.status
+      );
+      return { opened: before.status, entered, notEntered, freshKey, enter };
+    };
+
+    const whenUnshared = await outcomes(unshared, async () => {
+      await builder.api.apps.members.remove(app, {
+        type: "person",
+        id: unshared.userId,
+      });
+    });
+    const whenSignedOut = await outcomes(signedOut, async () => {
+      await callAuth("/sign-out", signedOut.session, {});
+    });
+
+    const refused = {
+      opened: 200,
+      entered: 403,
+      notEntered: 403,
+      freshKey: 403,
+      enter: 403,
+    };
+    expect({ whenUnshared, whenSignedOut }).toStrictEqual({
+      whenUnshared: refused,
+      whenSignedOut: refused,
     });
   });
 

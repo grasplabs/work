@@ -589,9 +589,9 @@ export const handleRequest = async (
     ctx,
     requestId
   );
-  // One line per request. Only the path: query strings can carry tokens
-  // (a page module's), and so can an event
-  // source's path, without it.
+  // One line per request. Only the path: query strings can carry a
+  // secret (an App frame's one-time code), and so can an event source's
+  // path, without it.
   log[level]("request", {
     requestId,
     method: request.method,
