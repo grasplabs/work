@@ -93,8 +93,8 @@ interface __BaseEnv_Env {
    * The runtime connect runs on. `workerd` on plain workerd (on-prem): only
    * then may an organization's OpenAI-compatible endpoint be on the
    * deployment's own network, and only at a host `AI_PRIVATE_HOSTS` names
-   * (src/ai-endpoint-guard.ts). `cloudflare`, which the admin sets on
-   * every client's connect (apps/admin/src/hosting/operation.ts): only then
+   * (src/ai-endpoint-guard.ts). `cloudflare`, which the deployer sets on
+   * every client's connect (apps/deployer/src/hosting/operation.ts): only then
    * are a client's own connectors kept and approved
    * (src/client-connectors.ts), as only Cloudflare enforces a connector
    * isolate's CPU limit. Unset, as in local dev and tests, is neither.

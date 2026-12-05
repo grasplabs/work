@@ -21,13 +21,13 @@ import { auditEvents, connectWith, someone } from "./connect.ts";
 // A client's connector versions (src/client-connectors.ts), through
 // connect's RPC methods as core calls them, from the threat model there:
 // approved code swapped under its approval, code changed between the
-// admin reading it and approving, a live pointer to anything but an
-// approved version of its connector, a proposal posing as another
-// connector, two proposals racing for a number, approving against
-// withdrawing, acts retried after a lost answer, a non-admin approving,
-// code that imports as it runs or is too large, and a deployment that
-// doesn't enforce its isolates' limits. Versions are never deleted, so
-// each test has connectors of its own.
+// admin reading it and approving, a connector changed between a page
+// loading and an act from it, a live pointer to anything but an approved
+// version of its connector, a proposal posing as another connector,
+// approving against withdrawing, acts retried after a lost answer, a
+// non-admin approving, code that imports as it runs or is too large, and
+// a deployment that doesn't enforce its isolates' limits. Versions are
+// never deleted, so each test has connectors of its own.
 
 /** Connect as a hosted client's runs: on Cloudflare (the admin says so). */
 const connect = connectWith({ RUNTIME_PROFILE: "cloudflare" });
@@ -196,6 +196,16 @@ const liveOf = async (id: string): Promise<string | null | undefined> => {
   return row === null ? undefined : row.live_version;
 };
 
+/** Connector `id`'s revision, as a page loaded now would show it. */
+const revisionOf = async (id: string): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT revision FROM client_connectors WHERE id = ?"
+  )
+    .bind(id)
+    .first<{ revision: number }>();
+  return row?.revision ?? 0;
+};
+
 /** `person` proposes `code` for connector `id`. */
 const propose = async (
   person: ConnectionPerson,
@@ -209,22 +219,41 @@ const propose = async (
     compiler: "test",
   });
 
-/** `person` approves version `number` of connector `id`, its code's hash `codeSha256`. */
+/**
+ * `person` approves version `number` of connector `id`, its code's hash
+ * `codeSha256`, from a page at `revision`: one loaded now, unless given.
+ */
 const approve = async (
   person: ConnectionPerson,
   id: string,
-  { number, codeSha256 }: { number: number; codeSha256: string }
+  { number, codeSha256 }: { number: number; codeSha256: string },
+  revision?: number
 ): Promise<void> => {
-  await connect.approveConnectorVersion({ person, id, number, codeSha256 });
+  await connect.approveConnectorVersion({
+    person,
+    id,
+    number,
+    codeSha256,
+    revision: revision ?? (await revisionOf(id)),
+  });
 };
 
-/** `person` withdraws version `number` of connector `id`. */
+/**
+ * `person` withdraws version `number` of connector `id`, from a page at
+ * `revision`: one loaded now, unless given.
+ */
 const withdraw = async (
   person: ConnectionPerson,
   id: string,
-  number: number
+  number: number,
+  revision?: number
 ): Promise<void> => {
-  await connect.withdrawConnectorVersion({ person, id, number });
+  await connect.withdrawConnectorVersion({
+    person,
+    id,
+    number,
+    revision: revision ?? (await revisionOf(id)),
+  });
 };
 
 describe("a client connector's versions", () => {
@@ -274,6 +303,7 @@ describe("a client connector's versions", () => {
         provenance: jsonOf(row?.provenance ?? "null"),
       })),
       live: await liveOf(id),
+      revision: await revisionOf(id),
       event: event && {
         action: event.action,
         actor: event.actor,
@@ -286,11 +316,13 @@ describe("a client connector's versions", () => {
           id: `${id}+${firstHash.slice(0, 16)}`,
           number: 1,
           codeSha256: firstHash,
+          status: "proposed",
         },
         {
           id: `${id}+${secondHash.slice(0, 16)}`,
           number: 2,
           codeSha256: secondHash,
+          status: "proposed",
         },
       ],
       kept: [1, 2].map(() => ({
@@ -299,8 +331,9 @@ describe("a client connector's versions", () => {
         createdBy: builder.userId,
         provenance: { from: "client", compiler: "test" },
       })),
-      // Nothing is live until an admin approves.
+      // Nothing is live until an admin approves, and nothing was decided.
       live: null,
+      revision: 0,
       event: {
         action: "connector.version.proposed",
         actor: { type: "person", userId: builder.userId },
@@ -335,55 +368,85 @@ describe("a client connector's versions", () => {
     });
   });
 
-  it("answers the same code proposed again while it waits with the same version, recorded once", async () => {
+  it("gives the same person's same code back as its version, whatever it is now, recorded once", async () => {
     const builder = someone("builder");
-    const id = clientConnectorId();
+    const admin = someone("admin");
+    const waiting = clientConnectorId();
+    const approved = clientConnectorId();
+    const withdrawn = clientConnectorId();
+    const first = await propose(builder, waiting);
+    await approve(admin, approved, await propose(builder, approved));
+    await propose(builder, withdrawn);
+    await withdraw(builder, withdrawn, 1);
 
-    const first = await propose(builder, id);
-    const again = await propose(builder, id);
+    const again = [
+      await propose(builder, waiting),
+      await propose(builder, approved),
+      await propose(builder, withdrawn),
+    ];
 
+    const proposals = await doneOf("connector.version.proposed");
     expect({
-      again,
-      numbers: await numbersOf(id),
-      outcomes: await outcomes(),
+      again: again.map(({ number, status }) => ({ number, status })),
+      same: again[0],
+      numbers: [
+        await numbersOf(waiting),
+        await numbersOf(approved),
+        await numbersOf(withdrawn),
+      ],
+      proposals: proposals.length,
     }).toStrictEqual({
-      again: first,
-      numbers: [1],
-      outcomes: [{ action: "connector.version.proposed", outcome: "ok" }],
+      again: [
+        { number: 1, status: "proposed" },
+        { number: 1, status: "approved" },
+        { number: 1, status: "withdrawn" },
+      ],
+      same: first,
+      numbers: [[1], [1], [1]],
+      // One each, none for the code proposed again.
+      proposals: 3,
     });
   });
 
-  it("refuses the same code once its version was decided on, naming that version to approve again", async () => {
+  it("refuses the same code from someone else, naming its version, which stays its proposer's", async () => {
     const builder = someone("builder");
-    const admin = someone("admin");
-    const approvedId = clientConnectorId();
-    const withdrawnId = clientConnectorId();
-    const approved = await propose(builder, approvedId);
-    await approve(admin, approvedId, approved);
-    await propose(builder, withdrawnId);
-    await withdraw(builder, withdrawnId, 1);
+    const otherBuilder = someone("builder");
+    const id = clientConnectorId();
+    const first = await propose(builder, id);
 
-    const refusals = [
-      await errorOf(async () => await propose(builder, approvedId)),
-      await errorOf(async () => await propose(builder, withdrawnId)),
-    ];
+    const refusal = await errorOf(async () => await propose(otherBuilder, id));
+    const takingItBack = await refusalOf(async () => {
+      await withdraw(otherBuilder, id, 1);
+    });
 
-    const refused = await outcomes();
+    const all = await outcomes();
+    const [version] = await versionsOf(id);
     expect({
-      refusals,
-      numbers: [await numbersOf(approvedId), await numbersOf(withdrawnId)],
-      refused: refused.filter(({ outcome }) => outcome === "refused"),
+      refusal,
+      takingItBack,
+      proposer: version?.created_by,
+      numbers: await numbersOf(id),
+      refused: all.filter(({ outcome }) => outcome === "refused"),
     }).toStrictEqual({
-      refusals: [1, 2].map(() => ({
+      refusal: {
         code: "connection.connector_version_exists",
-        details: { number: 1 },
-      })),
-      numbers: [[1], [1]],
-      refused: [1, 2].map(() => ({
-        action: "connector.version.proposed",
-        outcome: "refused",
-        reason: "connection.connector_version_exists",
-      })),
+        details: { number: first.number },
+      },
+      takingItBack: "role.forbidden",
+      proposer: builder.userId,
+      numbers: [1],
+      refused: [
+        {
+          action: "connector.version.proposed",
+          outcome: "refused",
+          reason: "connection.connector_version_exists",
+        },
+        {
+          action: "connector.version.withdrawn",
+          outcome: "refused",
+          reason: "role.forbidden",
+        },
+      ],
     });
   });
 
@@ -438,6 +501,7 @@ describe("a client connector's versions", () => {
             id,
             number: 1,
             codeSha256: await sha256Hex(code),
+            revision: 0,
           });
         }),
         // oxlint-disable-next-line no-await-in-loop -- one deployment at a time
@@ -446,6 +510,7 @@ describe("a client connector's versions", () => {
             person: admin,
             id,
             number: 1,
+            revision: 0,
           });
         })
       );
@@ -460,33 +525,48 @@ describe("a client connector's versions", () => {
     });
   });
 
-  it("refuses code that imports a module as it runs, statically, by name or by a value, or that is larger than a row holds, before it is loaded", async () => {
+  it("refuses code that imports a module as it runs, that is larger than a row holds, or that answers no manifest, each saying what to change, before keeping anything", async () => {
     const builder = someone("builder");
     const id = clientConnectorId();
     const code = clientCode(id);
+    const imports =
+      "code: The connector's code loads a module as it runs. Bundle what it needs into its code instead.";
     const variants = [
-      `import "node:fs";\n${code}`,
-      `${code}\nexport const later = () => import("cloudflare:sockets");`,
-      `${code}\nexport const later = (name) => import(name);`,
+      [`import "node:fs";\n${code}`, imports],
+      [
+        `${code}\nexport const later = () => import("cloudflare:sockets");`,
+        imports,
+      ],
+      [`${code}\nexport const later = (name) => import(name);`, imports],
       // Under the length the schema takes, over the bytes a row holds.
-      `${code}\n// ${"é".repeat(600 * 1024)}`,
-    ];
+      [
+        `${code}\n// ${"é".repeat(600 * 1024)}`,
+        "code: The connector's built code is over 1 MiB. Make it smaller, for instance with fewer or shorter tools.",
+      ],
+      [
+        "export default {};",
+        "manifest: The connector's code didn't answer with its manifest. Define it with defineConnector from @grasp-os/sdk/connector.",
+      ],
+    ] as const;
 
     const refusals = [];
-    for (const variant of variants) {
+    for (const [variant] of variants) {
       refusals.push(
         // oxlint-disable-next-line no-await-in-loop -- one proposal at a time
-        await refusalOf(async () => await propose(builder, id, variant))
+        await errorOf(async () => await propose(builder, id, variant))
       );
     }
 
     expect({ refusals, kept: await versionsOf(id) }).toStrictEqual({
-      refusals: variants.map(() => "connection.invalid"),
+      refusals: variants.map(([, issue]) => ({
+        code: "connection.invalid",
+        details: { issues: [issue] },
+      })),
       kept: [],
     });
   });
 
-  it("refuses a manifest larger than a row holds beside its code, and keeps one within it", async () => {
+  it("refuses a manifest larger than a row holds beside its code, saying so, and keeps one within it", async () => {
     const builder = someone("builder");
     const id = clientConnectorId();
     const manifest = await manifestOf(id);
@@ -504,107 +584,161 @@ describe("a client connector's versions", () => {
       },
     });
 
-    const refusal = await refusalOf(
+    const refusal = await errorOf(
       async () => await propose(builder, id, answering(described(600 * 1024)))
     );
     const keptBefore = await numbersOf(id);
     const within = await propose(builder, id, answering(described(400 * 1024)));
 
     expect({ refusal, keptBefore, within: within.number }).toStrictEqual({
-      refusal: "connection.invalid",
+      refusal: {
+        code: "connection.invalid",
+        details: {
+          issues: [
+            "manifest: The connector's manifest is over 512 KiB. Describe its tools more briefly, or give it fewer.",
+          ],
+        },
+      },
       keptBefore: [],
       within: 1,
     });
   });
 
-  it("refuses a manifest that poses as another connector, or declares what v1 doesn't allow, and takes the same manifest as its own", async () => {
+  it("refuses a manifest that poses as another connector, or declares what v1 doesn't allow, each saying what to change, and takes the same manifest as its own", async () => {
     const builder = someone("builder");
     const id = clientConnectorId();
     const manifest = await manifestOf(id);
     const other = clientConnectorId();
     const signIn = z.looseObject({ name: z.string() }).parse(manifest.signIn);
-    const posing = [
+    // The one action's own routes, which a sync of its items reads too.
+    const itemRoutes = z
+      .object({
+        "items.list": z.looseObject({ routes: z.array(z.unknown()) }),
+      })
+      .parse(manifest.actions)["items.list"].routes;
+    const notNamed =
+      "manifest.name: The connector must be named, and provided, by its own ID, and by no other connector's.";
+    const signInNotKey =
+      "manifest.signIn: A connector built in Grasp signs in with an API key for now.";
+    const refused = [
       // Another client connector's ID, as its name or its provider.
-      { ...manifest, name: other, provider: other },
+      [{ ...manifest, name: other, provider: other }, notNamed],
+      // A built-in's name and provider.
+      [{ ...manifest, name: "linear", provider: "linear" }, notNamed],
+      // No sign-in of its own, or one that isn't a key.
+      [
+        Object.fromEntries(
+          Object.entries(manifest).filter(([key]) => key !== "signIn")
+        ),
+        signInNotKey,
+      ],
+      [
+        {
+          ...manifest,
+          signIn: {
+            kind: "oauth2",
+            name: signIn.name,
+            authorizationEndpoint: `https://${clientConnectorHost}/authorize`,
+            tokenEndpoint: `https://${clientConnectorHost}/token`,
+            scopes: ["openid"],
+            idToken: {
+              issuer: `https://${clientConnectorHost}`,
+              subject: "sub",
+            },
+          },
+        },
+        signInNotKey,
+      ],
+      [
+        { ...manifest, syncs: { items: { kind: "file", routes: itemRoutes } } },
+        "manifest.syncs: A connector built in Grasp can't sync yet.",
+      ],
+    ] as const;
+    // Refused by the manifest's own schema, which says why in its words.
+    const refusedBySchema = [
       { ...manifest, provider: other },
-      // A suite's provider, and a built-in's name.
       { ...manifest, provider: "google" },
       { ...manifest, provider: "microsoft" },
-      { ...manifest, name: "linear", provider: "linear" },
-      // A URL-made connector's ID.
       { ...manifest, provider: `mcp_${"a".repeat(32)}` },
-    ];
-    const notInV1 = [
-      // No sign-in of its own, or one that isn't a key.
-      Object.fromEntries(
-        Object.entries(manifest).filter(([key]) => key !== "signIn")
-      ),
-      {
-        ...manifest,
-        signIn: {
-          kind: "oauth2",
-          name: signIn.name,
-          authorizeUrl: `https://${clientConnectorHost}/authorize`,
-          tokenUrl: `https://${clientConnectorHost}/token`,
-          scopes: [],
-        },
-      },
-      // Its vendor's MCP server, events or syncs.
       { ...manifest, mcp: { url: "https://mcp.acme.test/mcp" } },
-      { ...manifest, events: { "item.created": { action: "items.list" } } },
-      {
-        ...manifest,
-        syncs: { items: { kind: "document", routes: [] } },
-      },
       { ...manifest, catalog: { group: "crm" } },
+      // Events as the schema doesn't take them.
+      { ...manifest, events: { "item.created": { action: "items.list" } } },
     ];
 
     const refusals = [];
-    for (const each of [...posing, ...notInV1]) {
+    for (const [each] of refused) {
       refusals.push(
         // oxlint-disable-next-line no-await-in-loop -- one proposal at a time
-        await refusalOf(async () => await propose(builder, id, answering(each)))
+        await errorOf(async () => await propose(builder, id, answering(each)))
+      );
+    }
+    const bySchema = [];
+    for (const each of refusedBySchema) {
+      bySchema.push(
+        // oxlint-disable-next-line no-await-in-loop -- one proposal at a time
+        await errorOf(async () => await propose(builder, id, answering(each)))
       );
     }
     const own = await propose(builder, id, answering(manifest));
 
     expect({
       refusals,
+      bySchema: bySchema.map(({ code, details }) => ({
+        code,
+        named: z
+          .object({ issues: z.array(z.string().startsWith("manifest")) })
+          .safeParse(details).success,
+      })),
       own: own.number,
       kept: await numbersOf(id),
     }).toStrictEqual({
-      refusals: [...posing, ...notInV1].map(() => "connection.invalid"),
+      refusals: refused.map(([, issue]) => ({
+        code: "connection.invalid",
+        details: { issues: [issue] },
+      })),
+      bySchema: refusedBySchema.map(() => ({
+        code: "connection.invalid",
+        named: true,
+      })),
       own: 1,
       kept: [1],
     });
   });
 
-  it("gives proposals at once the next numbers, whichever is kept first", async () => {
+  it("refuses code whose hash shares another version's ID, rather than answer with that version", async () => {
     const builder = someone("builder");
     const id = clientConnectorId();
+    const code = clientCode(id);
+    const hash = await sha256Hex(code);
+    // A version of other code whose hash has the same first 16 digits.
+    await env.DB.prepare(
+      "INSERT INTO connector_versions (id, connector, code, manifest, provenance, number, status, code_sha256, created_by, created_at) VALUES (?, ?, 'export default {}', '{}', '{}', 1, 'proposed', ?, ?, 0)"
+    )
+      .bind(
+        `${id}+${hash.slice(0, 16)}`,
+        id,
+        `${hash.slice(0, 16)}${"0".repeat(48)}`,
+        builder.userId
+      )
+      .run();
 
-    const proposed = await Promise.all([
-      propose(builder, id, clientCode(id, "One")),
-      propose(builder, id, clientCode(id, "Two")),
-      propose(builder, id, clientCode(id, "Three")),
-    ]);
+    const refusal = await errorOf(async () => await propose(builder, id, code));
 
-    const versions = await versionsOf(id);
-    expect({
-      numbers: proposed.map(({ number }) => number).toSorted((a, b) => a - b),
-      kept: versions.map(({ id: version, number }) => ({
-        version,
-        number,
-      })),
-    }).toStrictEqual({
-      numbers: [1, 2, 3],
-      kept: proposed
-        .toSorted((a, b) => a.number - b.number)
-        .map(({ id: version, number }) => ({ version, number })),
+    expect({ refusal, numbers: await numbersOf(id) }).toStrictEqual({
+      refusal: {
+        code: "connection.invalid",
+        details: {
+          issues: [
+            "code: Another version's code shares this code's ID. Change the code slightly and propose it again.",
+          ],
+        },
+      },
+      numbers: [1],
     });
   });
 
-  it("makes an approved version live, names who proposed it beside who approved it, and keeps the one live before approved and superseded", async () => {
+  it("makes an approved version live, names who proposed it beside who approved it and what it was approved from, and keeps the one live before approved and superseded", async () => {
     const builder = someone("builder");
     const admin = someone("admin");
     const id = clientConnectorId();
@@ -619,11 +753,13 @@ describe("a client connector's versions", () => {
     expect({
       liveAfterFirst,
       live: await liveOf(id),
+      revision: await revisionOf(id),
       kept: await decisionsOf(id),
       approvals: approvals.map(({ actor, detail }) => ({ actor, detail })),
     }).toStrictEqual({
       liveAfterFirst: first.id,
       live: second.id,
+      revision: 2,
       kept: [
         { status: "approved", approvedBy: admin.userId },
         { status: "approved", approvedBy: admin.userId },
@@ -634,11 +770,13 @@ describe("a client connector's versions", () => {
           detail: {
             connector: id,
             number: 1,
+            revision: 0,
             version: first.id,
             codeSha256: first.codeSha256,
             outcome: "ok",
             proposedBy: builder.userId,
-            replaced: null,
+            was: "proposed",
+            live: null,
           },
         },
         {
@@ -646,18 +784,20 @@ describe("a client connector's versions", () => {
           detail: {
             connector: id,
             number: 2,
+            revision: 1,
             version: second.id,
             codeSha256: second.codeSha256,
             outcome: "ok",
             proposedBy: builder.userId,
-            replaced: first.id,
+            was: "proposed",
+            live: 1,
           },
         },
       ],
     });
   });
 
-  it("goes back to an older version when an admin approves it again, after the newer one is withdrawn", async () => {
+  it("goes back to an older version when an admin approves it again from a page that shows it, after the newer one is withdrawn", async () => {
     const builder = someone("builder");
     const admin = someone("admin");
     const otherAdmin = someone("admin");
@@ -678,7 +818,8 @@ describe("a client connector's versions", () => {
       kept: await decisionsOf(id),
       approvals: approvals.map(({ detail }) => ({
         number: detail.number,
-        replaced: detail.replaced,
+        was: detail.was,
+        live: detail.live,
       })),
     }).toStrictEqual({
       liveAfterWithdrawal: null,
@@ -689,32 +830,41 @@ describe("a client connector's versions", () => {
         { status: "withdrawn", approvedBy: admin.userId },
       ],
       approvals: [
-        { number: 1, replaced: null },
-        { number: 2, replaced: first.id },
-        { number: 1, replaced: null },
+        { number: 1, was: "proposed", live: null },
+        { number: 2, was: "proposed", live: 1 },
+        { number: 1, was: "approved", live: null },
       ],
     });
   });
 
-  it("lets an admin approve an older version never approved over the live one, recorded with what it replaced", async () => {
+  it("lets an admin approve a withdrawn version, or an older one never approved over the live one, from a page that shows it", async () => {
     const builder = someone("builder");
     const admin = someone("admin");
-    const id = clientConnectorId();
-    const first = await propose(builder, id, clientCode(id, "One"));
-    const second = await propose(builder, id, clientCode(id, "Two"));
-    await approve(admin, id, second);
+    const withdrawnId = clientConnectorId();
+    const olderId = clientConnectorId();
+    const withdrawn = await propose(builder, withdrawnId);
+    await withdraw(builder, withdrawnId, 1);
+    const older = await propose(builder, olderId, clientCode(olderId, "One"));
+    const newer = await propose(builder, olderId, clientCode(olderId, "Two"));
+    await approve(admin, olderId, newer);
 
-    await approve(admin, id, first);
+    await approve(admin, withdrawnId, withdrawn);
+    await approve(admin, olderId, older);
 
     const approvals = await doneOf("connector.version.approved");
     expect({
-      live: await liveOf(id),
-      statuses: await statusesOf(id),
-      last: approvals.at(-1)?.detail.replaced,
+      live: [await liveOf(withdrawnId), await liveOf(olderId)],
+      statuses: [await statusesOf(withdrawnId), await statusesOf(olderId)],
+      was: approvals
+        .slice(1)
+        .map(({ detail }) => ({ was: detail.was, live: detail.live })),
     }).toStrictEqual({
-      live: first.id,
-      statuses: ["approved", "approved"],
-      last: second.id,
+      live: [withdrawn.id, older.id],
+      statuses: [["approved"], ["approved", "approved"]],
+      was: [
+        { was: "withdrawn", live: null },
+        { was: "proposed", live: 2 },
+      ],
     });
   });
 
@@ -784,22 +934,173 @@ describe("a client connector's versions", () => {
     });
   });
 
-  it("answers an approval of the version live already as done, recorded once", async () => {
-    const admin = someone("admin");
-    const id = clientConnectorId();
-    const proposed = await propose(someone("builder"), id);
+  it("approves nothing from a page loaded before the connector changed: a version withdrawn since, or another approved since", async () => {
+    const builder = someone("builder");
+    const adminA = someone("admin");
+    const adminB = someone("admin");
+    // A: the builder withdraws v3, which an admin's page still shows as
+    // proposed.
+    const withdrawnSince = clientConnectorId();
+    await propose(builder, withdrawnSince, clientCode(withdrawnSince, "One"));
+    await propose(builder, withdrawnSince, clientCode(withdrawnSince, "Two"));
+    const v3 = await propose(
+      builder,
+      withdrawnSince,
+      clientCode(withdrawnSince, "Three")
+    );
+    const pageA = await revisionOf(withdrawnSince);
+    await withdraw(builder, withdrawnSince, 3);
+    // B: admin B approves v4, which fixes v3; admin A's page was loaded
+    // before.
+    const fixedSince = clientConnectorId();
+    const fixed3 = await propose(
+      builder,
+      fixedSince,
+      clientCode(fixedSince, "Three")
+    );
+    const v4 = await propose(
+      builder,
+      fixedSince,
+      clientCode(fixedSince, "Four")
+    );
+    const pageB = await revisionOf(fixedSince);
+    await approve(adminB, fixedSince, v4);
 
-    await approve(admin, id, proposed);
-    const again = await refusalOf(async () => {
-      await approve(admin, id, proposed);
+    const refusals = [
+      await refusalOf(async () => {
+        await approve(adminA, withdrawnSince, v3, pageA);
+      }),
+      await refusalOf(async () => {
+        await approve(adminA, fixedSince, fixed3, pageB);
+      }),
+    ];
+
+    expect({
+      refusals,
+      live: [await liveOf(withdrawnSince), await liveOf(fixedSince)],
+      statuses: [
+        await statusesOf(withdrawnSince),
+        await statusesOf(fixedSince),
+      ],
+    }).toStrictEqual({
+      refusals: [
+        "connection.connector_version_stale",
+        "connection.connector_version_stale",
+      ],
+      live: [null, v4.id],
+      statuses: [
+        ["proposed", "proposed", "withdrawn"],
+        ["proposed", "approved"],
+      ],
     });
+  });
 
-    const approvals = await doneOf("connector.version.approved");
+  it("answers an act sent again after its answer was lost as done, recorded once, while nothing else happened since", async () => {
+    const builder = someone("builder");
+    const admin = someone("admin");
+    const approvedId = clientConnectorId();
+    const withdrawnId = clientConnectorId();
+    const toApprove = await propose(builder, approvedId);
+    await propose(builder, withdrawnId);
+    const approvalPage = await revisionOf(approvedId);
+    const withdrawalPage = await revisionOf(withdrawnId);
+    await approve(admin, approvedId, toApprove, approvalPage);
+    await withdraw(builder, withdrawnId, 1, withdrawalPage);
+
+    const again = [
+      await refusalOf(async () => {
+        await approve(admin, approvedId, toApprove, approvalPage);
+      }),
+      await refusalOf(async () => {
+        await withdraw(builder, withdrawnId, 1, withdrawalPage);
+      }),
+    ];
+
+    const all = await outcomes();
     expect({
       again,
-      live: await liveOf(id),
-      approvals: approvals.length,
-    }).toStrictEqual({ again: "kept", live: proposed.id, approvals: 1 });
+      live: await liveOf(approvedId),
+      status: await statusesOf(withdrawnId),
+      outcomes: all.filter(
+        ({ action }) => action !== "connector.version.proposed"
+      ),
+    }).toStrictEqual({
+      again: ["kept", "kept"],
+      live: toApprove.id,
+      status: ["withdrawn"],
+      outcomes: [
+        { action: "connector.version.approved", outcome: "ok" },
+        { action: "connector.version.withdrawn", outcome: "ok" },
+      ],
+    });
+  });
+
+  it("refuses an act sent again after someone else changed the connector, even back to the state its page showed", async () => {
+    const builder = someone("builder");
+    const adminA = someone("admin");
+    const adminB = someone("admin");
+    // (i) A approves v3 and withdraws it; B, on a page from before,
+    // approves it.
+    const reapproved = clientConnectorId();
+    const v3 = await propose(builder, reapproved);
+    const oldPage = await revisionOf(reapproved);
+    await approve(adminA, reapproved, v3);
+    await withdraw(adminA, reapproved, 1);
+    // (ii) A approves v2, whose answer is lost; B approves v3; A's
+    // approval comes again.
+    const overtaken = clientConnectorId();
+    const v2 = await propose(builder, overtaken, clientCode(overtaken, "Two"));
+    const next = await propose(
+      builder,
+      overtaken,
+      clientCode(overtaken, "Three")
+    );
+    const pageOfV2 = await revisionOf(overtaken);
+    await approve(adminA, overtaken, v2, pageOfV2);
+    await approve(adminB, overtaken, next);
+    // (iii) A withdraws the live v1, whose answer is lost; B approves it
+    // again, back to the state A's page showed; A's withdrawal comes
+    // again.
+    const restored = clientConnectorId();
+    const v1 = await propose(builder, restored);
+    await approve(adminA, restored, v1);
+    const pageOfWithdrawal = await revisionOf(restored);
+    await withdraw(adminA, restored, 1, pageOfWithdrawal);
+    await approve(adminB, restored, v1);
+
+    const refusals = [
+      await refusalOf(async () => {
+        await approve(adminB, reapproved, v3, oldPage);
+      }),
+      await refusalOf(async () => {
+        await approve(adminA, overtaken, v2, pageOfV2);
+      }),
+      await refusalOf(async () => {
+        await withdraw(adminA, restored, 1, pageOfWithdrawal);
+      }),
+    ];
+
+    const approvals = await doneOf("connector.version.approved");
+    const withdrawals = await doneOf("connector.version.withdrawn");
+    expect({
+      refusals,
+      live: [
+        await liveOf(reapproved),
+        await liveOf(overtaken),
+        await liveOf(restored),
+      ],
+      recorded: [approvals.length, withdrawals.length],
+    }).toStrictEqual({
+      refusals: [
+        "connection.connector_version_stale",
+        "connection.connector_version_stale",
+        "connection.connector_version_stale",
+      ],
+      live: [null, next.id, v1.id],
+      // (i) one approval and one withdrawal, (ii) two approvals, (iii)
+      // two approvals and one withdrawal: none of them twice.
+      recorded: [5, 2],
+    });
   });
 
   it("lets a builder withdraw only their own proposal, and an admin any version, leaving no live one when it was the live one", async () => {
@@ -826,7 +1127,6 @@ describe("a client connector's versions", () => {
       user: await tryWithdrawing(someone("user"), 3),
       unknown: await tryWithdrawing(admin, 9),
       own: await tryWithdrawing(builder, 3),
-      again: await tryWithdrawing(builder, 3),
       admin: await tryWithdrawing(admin, 2),
       live: await tryWithdrawing(admin, 1),
     };
@@ -839,7 +1139,7 @@ describe("a client connector's versions", () => {
       withdrawals: withdrawals.map(({ detail }) => ({
         number: detail.number,
         was: detail.was,
-        wasLive: detail.wasLive,
+        live: detail.live,
       })),
     }).toStrictEqual({
       results: {
@@ -848,8 +1148,6 @@ describe("a client connector's versions", () => {
         user: "role.forbidden",
         unknown: "connection.connector_version_stale",
         own: "kept",
-        // Done already: no second event.
-        again: "kept",
         admin: "kept",
         live: "kept",
       },
@@ -862,9 +1160,9 @@ describe("a client connector's versions", () => {
         { status: "withdrawn", approvedBy: null },
       ],
       withdrawals: [
-        { number: 3, was: "proposed", wasLive: false },
-        { number: 2, was: "proposed", wasLive: false },
-        { number: 1, was: "approved", wasLive: true },
+        { number: 3, was: "proposed", live: 1 },
+        { number: 2, was: "proposed", live: 1 },
+        { number: 1, was: "approved", live: 1 },
       ],
     });
   });
@@ -895,7 +1193,10 @@ describe("a client connector's versions", () => {
         await statusesOf(approvalFirst.id),
         await statusesOf(withdrawalFirst.id),
       ],
-      withdrawals: withdrawals.map(({ detail }) => detail.wasLive),
+      withdrawals: withdrawals.map(({ detail }) => ({
+        was: detail.was,
+        live: detail.live,
+      })),
     }).toStrictEqual({
       live: [approvalFirst.second.id, withdrawalFirst.second.id],
       statuses: [
@@ -903,11 +1204,14 @@ describe("a client connector's versions", () => {
         ["withdrawn", "approved"],
       ],
       // Superseded already, then live.
-      withdrawals: [false, true],
+      withdrawals: [
+        { was: "approved", live: 2 },
+        { was: "approved", live: 1 },
+      ],
     });
   });
 
-  it("decides a proposal by whichever of its approval and its builder's withdrawal comes first, and an admin may still approve it after", async () => {
+  it("decides a proposal by whichever of its approval and its builder's withdrawal comes first, and an admin may still approve it after, from a page that shows it withdrawn", async () => {
     const builder = someone("builder");
     const admin = someone("admin");
     const approvalFirst = clientConnectorId();
@@ -929,7 +1233,6 @@ describe("a client connector's versions", () => {
         await refusalOf(async () => {
           await withdraw(builder, withdrawalFirst, 1);
         }),
-        // The admin approves the version they were shown, by its hash.
         await refusalOf(async () => {
           await approve(admin, withdrawalFirst, withdrawnFirst);
         }),
@@ -953,7 +1256,7 @@ describe("a client connector's versions", () => {
     });
   });
 
-  it("never changes, replaces or deletes a kept version, and points a connector only at an approved version of its own", async () => {
+  it("never changes, replaces or deletes a kept version, writes one only as proposed, and moves a connector's live version only with an act", async () => {
     const builder = someone("builder");
     const admin = someone("admin");
     const id = clientConnectorId();
@@ -963,7 +1266,9 @@ describe("a client connector's versions", () => {
     await approve(admin, id, approved);
     const others = await propose(builder, otherId);
     await approve(admin, otherId, others);
-    const statements: [string, ...string[]][] = [
+    const insertVersion =
+      "INSERT INTO connector_versions (id, connector, code, manifest, provenance, number, status, code_sha256, approved_by, approved_at, created_by, created_at) VALUES (?, ?, 'export default {}', '{}', '{}', ?, ?, ?, ?, ?, 'someone', 0)";
+    const statements: [string, ...(string | number | null)[]][] = [
       [
         "UPDATE connector_versions SET code = 'export default {}' WHERE id = ?",
         approved.id,
@@ -977,20 +1282,64 @@ describe("a client connector's versions", () => {
         approved.id,
       ],
       ["UPDATE connector_versions SET number = 9 WHERE id = ?", approved.id],
+      // A second row of its ID, or of its number under another ID.
       [
         "INSERT OR REPLACE INTO connector_versions (id, connector, code, manifest, provenance, number, status, code_sha256, created_by, created_at) SELECT id, connector, 'export default {}', manifest, provenance, number, status, code_sha256, created_by, created_at FROM connector_versions WHERE id = ?",
         approved.id,
       ],
-      ["DELETE FROM connector_versions WHERE id = ?", proposed.id],
-      // The live pointer at a proposed version, at another connector's, or
-      // the live version's status changed under it.
       [
-        "UPDATE client_connectors SET live_version = ? WHERE id = ?",
+        `INSERT OR REPLACE ${insertVersion.slice("INSERT ".length)}`,
+        `${id}+${"e".repeat(16)}`,
+        id,
+        1,
+        "proposed",
+        "e".repeat(64),
+        null,
+        null,
+      ],
+      [
+        insertVersion,
+        `${id}+${"d".repeat(16)}`,
+        id,
+        1,
+        "proposed",
+        "d".repeat(64),
+        null,
+        null,
+      ],
+      // Written approved, or in a status of its own.
+      [
+        insertVersion,
+        `${id}+${"c".repeat(16)}`,
+        id,
+        7,
+        "approved",
+        "c".repeat(64),
+        "anyone",
+        1,
+      ],
+      [
+        insertVersion,
+        `${id}+${"b".repeat(16)}`,
+        id,
+        8,
+        "live",
+        "b".repeat(64),
+        null,
+        null,
+      ],
+      ["DELETE FROM connector_versions WHERE id = ?", proposed.id],
+      // The live pointer at a proposed version, at another connector's,
+      // the live version's status changed under it, or the pointer moved
+      // without its revision.
+      [
+        "UPDATE client_connectors SET live_version = ?, revision = revision + 1, decided_version = live_version WHERE id = ?",
         proposed.id,
         id,
       ],
       [
-        "UPDATE client_connectors SET live_version = ? WHERE id = ?",
+        "UPDATE client_connectors SET live_version = ?, revision = revision + 1, decided_version = ? WHERE id = ?",
+        others.id,
         others.id,
         id,
       ],
@@ -998,6 +1347,18 @@ describe("a client connector's versions", () => {
         "UPDATE connector_versions SET status = 'withdrawn' WHERE id = ?",
         approved.id,
       ],
+      ["UPDATE client_connectors SET live_version = NULL WHERE id = ?", id],
+      // The connector written again, under another ID, or gone while live.
+      [
+        "INSERT OR REPLACE INTO client_connectors (id, live_version, revision, decided_version) VALUES (?, NULL, 0, NULL)",
+        id,
+      ],
+      [
+        "UPDATE client_connectors SET id = ? WHERE id = ?",
+        clientConnectorId(),
+        id,
+      ],
+      ["DELETE FROM client_connectors WHERE id = ?", id],
       [
         "INSERT INTO client_connectors (id, live_version) VALUES (?, ?)",
         clientConnectorId(),
@@ -1013,10 +1374,10 @@ describe("a client connector's versions", () => {
           .bind(...values)
           .run()
           .then(
-            () => "changed",
+            () => `changed: ${statement}`,
             (error: unknown) =>
               error instanceof Error &&
-              /connector versions never change|a live version is/u.test(
+              /connector versions never change|a live version is|a client version is written as proposed|CHECK constraint failed/u.test(
                 error.message
               )
           )
@@ -1028,12 +1389,14 @@ describe("a client connector's versions", () => {
       refused,
       hashes: [row?.code_sha256, second?.code_sha256],
       live: await liveOf(id),
-      statuses: await statusesOf(id),
+      revision: await revisionOf(id),
+      numbers: await numbersOf(id),
     }).toStrictEqual({
       refused: statements.map(() => true),
       hashes: [proposed.codeSha256, approved.codeSha256],
       live: approved.id,
-      statuses: ["proposed", "approved"],
+      revision: 1,
+      numbers: [1, 2],
     });
   });
 });

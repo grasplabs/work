@@ -1,4 +1,5 @@
 import { auditRejectReasons } from "@grasp-os/shared/audit";
+import { connectorVersionStatuses } from "@grasp-os/shared/connect";
 /**
  * Connect D1 schema: the connection registry, OAuth and Composio flows under
  * way, the connections' sealed tokens, the stored answers of side effects, the side
@@ -252,9 +253,10 @@ export const connections = sqliteTable(
  * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
  * Never changed once written: migration 0055's triggers refuse an update
  * of its code, manifest, hash, connector or number, a second row of its ID
- * (an `INSERT OR REPLACE` too), and deleting a client's version. A rebuild
- * of this table drops its triggers: the migration that rebuilds it creates
- * them again.
+ * or of a client version's number (an `INSERT OR REPLACE` too), a client
+ * version written as anything but proposed, and deleting a client's
+ * version. A rebuild of this table drops its triggers: the migration that
+ * rebuilds it creates them again.
  *
  * A connector made from a URL (GRA-2325) has one version, which the
  * platform generated (`provenance`), with no number or status: its source
@@ -295,7 +297,7 @@ export const connectorVersions = sqliteTable(
     /** A client version's number among its connector's, from 1. */
     number: integer(),
     /** A client version's state; null for a URL-made connector's. */
-    status: text({ enum: ["proposed", "approved", "withdrawn"] }),
+    status: text({ enum: connectorVersionStatuses }),
     /** A client version's code's SHA-256, in hex, as connect computed it. */
     codeSha256: text("code_sha256"),
     /** The admin who approved it, and when: kept once it is withdrawn. */
@@ -305,17 +307,24 @@ export const connectorVersions = sqliteTable(
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
+  // The CHECKs name bare columns, as SQLite reads them in the table's own
+  // definition: drizzle-kit copies them into a rebuild as written.
   (table) => [
     // A client version has a number, a status and a hash and no source;
     // a URL-made one, a source and none of those.
     check(
       "connector_versions_kind_check",
-      sql`(${table.number} IS NULL) = (${table.status} IS NULL) AND (${table.number} IS NULL) = (${table.codeSha256} IS NULL) AND (${table.number} IS NULL) = (${table.source} IS NOT NULL)`
+      sql`(number IS NULL) = (status IS NULL) AND (number IS NULL) = (code_sha256 IS NULL) AND (number IS NULL) = (source IS NOT NULL)`
+    ),
+    // A client version's status is one of its three.
+    check(
+      "connector_versions_status_check",
+      sql`status IN ('proposed', 'approved', 'withdrawn')`
     ),
     // An approved version names who approved it; a proposed one, nobody.
     check(
       "connector_versions_approval_check",
-      sql`(${table.approvedBy} IS NULL) = (${table.approvedAt} IS NULL) AND CASE ${table.status} WHEN 'approved' THEN ${table.approvedBy} IS NOT NULL WHEN 'proposed' THEN ${table.approvedBy} IS NULL ELSE 1 END`
+      sql`(approved_by IS NULL) = (approved_at IS NULL) AND CASE status WHEN 'approved' THEN approved_by IS NOT NULL WHEN 'proposed' THEN approved_by IS NULL ELSE 1 END`
     ),
     // A connector's versions, and the next number taken in the insert
     // itself: two proposals at once can't take the same one.
@@ -330,7 +339,12 @@ export const connectorVersions = sqliteTable(
  * A connector a client builds in Grasp (GRA-1378), by the ID core made
  * for its draft (`clientConnectorIdSchema`), written as its first version
  * is proposed. Its title is its versions' manifests', never kept here; who
- * made it and when are its first version's.
+ * made it and when are its first version's. Migration 0055's triggers
+ * write it once, with no live version at revision 0 (no second row of its
+ * ID, an `INSERT OR REPLACE` too), never change its ID, never delete it
+ * while a version is live, and move its live pointer, its revision and
+ * the version decided last only together, the revision by one: by an
+ * approval or a withdrawal, each audited.
  */
 export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
@@ -342,6 +356,20 @@ export const clientConnectors = sqliteTable("client_connectors", {
    * and a status other than approved for the version it points to.
    */
   liveVersion: text("live_version").references(() => connectorVersions.id),
+  /**
+   * How many approvals and withdrawals it has had. An act names the
+   * revision its page showed, and is made only at that one: one the
+   * connector moved on from since is stale.
+   */
+  revision: integer().notNull().default(0),
+  /**
+   * The version the last approval or withdrawal decided on: with the
+   * revision, what tells the retry of an act whose answer was lost (the
+   * one act since its page, on its version) from a later one.
+   */
+  decidedVersion: text("decided_version").references(
+    () => connectorVersions.id
+  ),
 });
 
 /**

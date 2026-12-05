@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b53dae40-d5b7-40fc-989c-556749d7c446",
+  "id": "983df61e-4574-4063-a237-ec51927034b9",
   "prevId": "d3f69ad6-d834-46c8-b4a3-4c0791196617",
   "tables": {
     "ai_provider_keys": {
@@ -244,6 +244,21 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "decided_version": {
+          "name": "decided_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},
@@ -254,6 +269,19 @@
           "tableTo": "connector_versions",
           "columnsFrom": [
             "live_version"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "client_connectors_decided_version_connector_versions_id_fk": {
+          "name": "client_connectors_decided_version_connector_versions_id_fk",
+          "tableFrom": "client_connectors",
+          "tableTo": "connector_versions",
+          "columnsFrom": [
+            "decided_version"
           ],
           "columnsTo": [
             "id"
@@ -1265,11 +1293,15 @@
       "checkConstraints": {
         "connector_versions_kind_check": {
           "name": "connector_versions_kind_check",
-          "value": "(\"connector_versions\".\"number\" IS NULL) = (\"connector_versions\".\"status\" IS NULL) AND (\"connector_versions\".\"number\" IS NULL) = (\"connector_versions\".\"code_sha256\" IS NULL) AND (\"connector_versions\".\"number\" IS NULL) = (\"connector_versions\".\"source\" IS NOT NULL)"
+          "value": "(number IS NULL) = (status IS NULL) AND (number IS NULL) = (code_sha256 IS NULL) AND (number IS NULL) = (source IS NOT NULL)"
+        },
+        "connector_versions_status_check": {
+          "name": "connector_versions_status_check",
+          "value": "status IN ('proposed', 'approved', 'withdrawn')"
         },
         "connector_versions_approval_check": {
           "name": "connector_versions_approval_check",
-          "value": "(\"connector_versions\".\"approved_by\" IS NULL) = (\"connector_versions\".\"approved_at\" IS NULL) AND CASE \"connector_versions\".\"status\" WHEN 'approved' THEN \"connector_versions\".\"approved_by\" IS NOT NULL WHEN 'proposed' THEN \"connector_versions\".\"approved_by\" IS NULL ELSE 1 END"
+          "value": "(approved_by IS NULL) = (approved_at IS NULL) AND CASE status WHEN 'approved' THEN approved_by IS NOT NULL WHEN 'proposed' THEN approved_by IS NULL ELSE 1 END"
         }
       }
     },

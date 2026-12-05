@@ -532,24 +532,43 @@ export type ProposeConnectorVersion = z.input<
   typeof proposeConnectorVersionSchema
 >;
 
-/** A proposed version as connect numbered it, with its code's SHA-256 (hex). */
+/** The states a client connector's version can be in. */
+export const connectorVersionStatuses = [
+  "proposed",
+  "approved",
+  "withdrawn",
+] as const;
+
+/**
+ * A proposed version as connect numbered it, with its code's SHA-256
+ * (hex), and its status: `proposed` for a new one, and whatever it is now
+ * for the same person's code proposed again.
+ */
 export interface ProposedConnectorVersion {
   id: string;
   number: number;
   codeSha256: string;
+  status: (typeof connectorVersionStatuses)[number];
 }
 
-/** A client connector's version, by its connector and number. */
+/**
+ * A client connector's version, by its connector and number, and the
+ * connector's revision the person's page showed: how many approvals and
+ * withdrawals it had then. An act on a connector at another revision is
+ * not made: it changed since the page was loaded.
+ */
 const connectorVersionRefSchema = z.strictObject({
   person: connectionPersonSchema,
   id: clientConnectorIdSchema,
   number: z.int().min(1).max(Number.MAX_SAFE_INTEGER),
+  revision: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
 
 /**
  * An admin approving a client connector's version, named by its number
- * and the SHA-256 of the code they were shown: a version whose code
- * isn't that one is not approved.
+ * and the SHA-256 of the code they were shown, at the revision their page
+ * showed: a version whose code isn't that one, or a connector changed
+ * since, is not approved.
  */
 export const approveConnectorVersionSchema = connectorVersionRefSchema.extend({
   codeSha256: z.string().regex(/^[0-9a-f]{64}$/u),
@@ -2928,14 +2947,16 @@ export interface ConnectApi
     request: ProposeConnectorVersion
   ) => Promise<ProposedConnectorVersion>;
   /**
-   * Approves a proposed version and makes it its connector's live one,
-   * for an admin; audited, with who proposed it.
+   * Approves a version that isn't live and makes it its connector's live
+   * one, for an admin, while the connector is at the revision the page
+   * showed; audited, with who proposed it and what it was approved from.
    */
   approveConnectorVersion: (request: ApproveConnectorVersion) => Promise<void>;
   /**
    * Withdraws a version: a proposed one by whoever proposed it or an
    * admin, an approved one by an admin, which leaves its connector with
-   * no live version if it was the live one; audited.
+   * no live version if it was the live one, while the connector is at the
+   * revision the page showed; audited.
    */
   withdrawConnectorVersion: (
     request: WithdrawConnectorVersion
@@ -3432,18 +3453,18 @@ export const connectionErrors = defineErrorFamily({
   "connection.connector_built_in":
     "Grasp already has a connector for this server. Connect it from Connectors.",
   /**
-   * The same code is already a version of this connector that is no
-   * longer waiting for approval: its number is in the details.
+   * Someone else already proposed the same code for this connector: that
+   * version's number is in the details (`number`).
    */
   "connection.connector_version_exists":
-    "This code is already a version of this connector. To make it live again, approve that version.",
+    "This code is already a version of this connector, so it isn't proposed again. Look for that version among the connector's versions instead.",
   /**
-   * The version is no longer the one asked about: its code isn't the
-   * code shown, it was approved or withdrawn since, or a later one is
-   * live.
+   * The version asked about isn't there as the page showed it: no version
+   * of that number has that code, or the connector was approved or
+   * withdrawn from since the page was loaded (its revision moved on).
    */
   "connection.connector_version_stale":
-    "This version changed since you opened it. Reload the page to see where it stands now.",
+    "This connector changed since the page was loaded. Look at its versions again, then decide.",
   /**
    * Client connectors run only where the runtime enforces their isolate's
    * limits (Cloudflare), not on plain workerd until GRA-2352.

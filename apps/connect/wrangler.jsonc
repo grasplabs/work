@@ -51,8 +51,8 @@
   //
   // So is the runtime profile, `RUNTIME_PROFILE`: only `cloudflare` lets a
   // client's own connectors be kept and approved (src/client-connectors.ts).
-  // Not a var here, which local dev and tests read too: the admin sets it on
-  // every client deploy (apps/admin/src/hosting/operation.ts). Plain workerd
+  // Not a var here, which local dev and tests read too: the deployer sets it
+  // on every client deploy (apps/deployer/src/hosting/operation.ts). Plain workerd
   // and on-prem say `workerd` (scripts/workerd-smoke-config.ts).
   "secrets": { "required": ["CAPABILITY_SIGNING_KEY", "TOKEN_ENCRYPTION_KEY"] },
   // Vars the admin set through the API survive a deploy (keep_vars).
