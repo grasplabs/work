@@ -15,7 +15,8 @@ import type { WriteSamples } from "./page-picture.ts";
 // made-up answers of exactly those queries, any their answers lead to with
 // a second, and any after that with nothing; it is handed only what core
 // wrote for each, whatever it asks with; nothing else it asks for gets
-// anything; and a problem it reports is told, so no picture is taken.
+// anything; a problem it reports is told, so no picture is taken; and a
+// picture stopped asks core for nothing more.
 
 /** A value no answer may hold: one only the frame's own requests carry. */
 const secret = "Kantoorhuis Utrecht, IBAN NL91 ABNA 0417 1643 00";
@@ -44,8 +45,8 @@ const coreWriting = (answers: Record<string, unknown> | null) => {
 const closes: (() => void)[] = [];
 
 /** The picture's frame on its port, its reads answered by `write`. */
-const framed = (write: WriteSamples) => {
-  const reads = pictureReads(write);
+const framed = (write: WriteSamples, signal?: AbortSignal) => {
+  const reads = pictureReads(write, signal);
   const problems: string[] = [];
   const { port1, port2 } = new MessageChannel();
   closes.push(
@@ -185,6 +186,26 @@ describe(pictureTarget, () => {
 
     expect({ answered, failed: reads.failed() }).toStrictEqual({
       answered: { ok: true, value: null },
+      failed: true,
+    });
+  });
+
+  it("asks core for nothing once the picture is stopped while it gathers the page's reads", async () => {
+    const core = coreWriting({ "invoices.list": [{ total: 1 }] });
+    const stopped = new AbortController();
+    const { page, reads } = framed(core.write, stopped.signal);
+
+    const reading = outcome(page.callFunction(request("invoices.list")));
+    stopped.abort();
+    const answered = await reading;
+
+    expect({
+      answered,
+      asked: core.asked,
+      failed: reads.failed(),
+    }).toStrictEqual({
+      answered: { ok: true, value: null },
+      asked: [],
       failed: true,
     });
   });

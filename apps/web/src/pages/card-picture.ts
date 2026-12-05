@@ -6,11 +6,13 @@ import type { WriteSamples } from "./page-picture.ts";
 
 // When a builder has the App's workspace open, asks core for its card
 // picture (`AppPreviewApi.capture`, null when there is none to take) and
-// takes it in the background: once idle, one at a time (the latest asked
-// for meanwhile runs next), once per version in this tab, only while the
-// tab shows and never when saving data. Leaving the workspace drops its
-// picture, started or not: nothing of it runs on once the workspace is
-// gone, and the picture asked for next starts at once.
+// takes it in the background, once the browser is idle, only while the
+// tab shows and never when saving data. The picture belongs to the
+// workspace that asked: leaving it stops the picture, started or not, and
+// nothing of it runs on. A tab shows one workspace at a time; one asked
+// for while another's picture still runs stops that one. A version whose
+// picture was saved, or that had none to take, isn't asked about again in
+// this tab; one stopped or failed is, at the next open.
 
 /** How long a browser without idle callbacks (Safari) waits instead. */
 const idleFallbackMs = 3000;
@@ -30,6 +32,7 @@ export type TakePicture = (
 /** page-picture.ts's, loaded only when a picture is taken. */
 const takeLoaded: TakePicture = async (capture, write, signal) => {
   const { takePicture } = await import("./page-picture.ts");
+  // Left while it loaded: it makes no frame, and answers at once.
   return await takePicture(capture, write, signal);
 };
 
@@ -68,40 +71,31 @@ interface Asked {
   readonly take: TakePicture;
 }
 
-let taking = false;
+/** Each App's version whose picture was saved, or had none to take, in this tab. */
+const done = new Set<string>();
 
-/** The picture waiting for the browser to be idle, and how to stop the wait. */
-let idling: { readonly picture: Asked; readonly stop: () => void } | undefined;
-
-/** The picture being taken, and how to stop it. */
-let current:
-  | { readonly picture: Asked; readonly stop: AbortController }
-  | undefined;
-
-/** The latest picture asked for while another was being taken: run next. */
-let waiting: Asked | undefined;
-
-/** Each App's version taken in this tab. */
-const asked = new Set<string>();
+/** Stops the picture asked for last, while it runs. */
+let active: (() => void) | undefined;
 
 const keyOf = ({ app, version }: Asked): string => `${app}:${String(version)}`;
 
 /**
  * Asks core for `app`'s capture, takes its picture and hands it over,
- * each step only while `signal` allows. A save already sent can't be
- * called back once the deadline passes; core keeps a version's first
- * picture only (written while it has none), so a late one is still right.
+ * each step only while `signal` allows: whether its version now has its
+ * picture, or had none to take. A save already sent can't be called back
+ * once the signal stops; core keeps a version's first picture only
+ * (written while it has none), so a late one is still right.
  */
 const cardPicture = async (
   { core, app, take }: Asked,
   signal: AbortSignal
-): Promise<void> => {
+): Promise<boolean> => {
   const capture = await core.withSession(
     async (session) => await session.apps.preview.capture(app),
     signal
   );
   if (capture === null) {
-    return;
+    return true;
   }
   signal.throwIfAborted();
   const { version } = capture;
@@ -122,88 +116,42 @@ const cardPicture = async (
     signal
   );
   signal.throwIfAborted();
-  if (bytes !== undefined) {
-    await core.withSession(
-      async (session) => await session.apps.setPicture(app, version, bytes),
-      signal
-    );
+  if (bytes === undefined) {
+    return false;
   }
+  await core.withSession(
+    async (session) => await session.apps.setPicture(app, version, bytes),
+    signal
+  );
+  return true;
 };
 
-/** Under one deadline, or until its workspace is left: no picture past either. */
-const withinDeadline = async (picture: Asked): Promise<void> => {
+/** Takes `picture` until `signal` stops it or its deadline passes. */
+const taken = async (picture: Asked, signal: AbortSignal): Promise<void> => {
   const stopped = new AbortController();
-  current = { picture, stop: stopped };
   const timer = setTimeout(() => {
     stopped.abort();
   }, pictureMs);
+  const either = AbortSignal.any([signal, stopped.signal]);
   try {
-    await unlessAborted(cardPicture(picture, stopped.signal), stopped.signal);
+    if (
+      !either.aborted &&
+      mayTake() &&
+      (await unlessAborted(cardPicture(picture, either), either))
+    ) {
+      done.add(keyOf(picture));
+    }
   } catch {
     // The card keeps what it shows; a later open tries again.
   } finally {
     clearTimeout(timer);
     stopped.abort();
-    current = undefined;
-  }
-};
-
-/** Done with one picture: the one waiting, if it may be taken. */
-const nextToTake = (): Asked | undefined => {
-  taking = false;
-  const next = waiting;
-  waiting = undefined;
-  return next !== undefined && mayTake() && !asked.has(keyOf(next))
-    ? next
-    : undefined;
-};
-
-/** Takes `picture` once the browser is idle, then the one waiting. */
-const run = (picture: Asked): void => {
-  taking = true;
-  const stop = whenIdle(() => {
-    idling = undefined;
-    void (async () => {
-      if (mayTake() && !asked.has(keyOf(picture))) {
-        asked.add(keyOf(picture));
-        await withinDeadline(picture);
-      }
-      const next = nextToTake();
-      if (next !== undefined) {
-        run(next);
-      }
-    })();
-  });
-  idling = { picture, stop };
-};
-
-/**
- * Leaves a picture: dropped while it waits its turn or for the browser to
- * be idle, and stopped while it is taken, which then goes on to the next.
- */
-const left = (picture: Asked): void => {
-  if (waiting === picture) {
-    waiting = undefined;
-    return;
-  }
-  if (current?.picture === picture) {
-    current.stop.abort();
-    return;
-  }
-  if (idling?.picture !== picture) {
-    return;
-  }
-  idling.stop();
-  idling = undefined;
-  const next = nextToTake();
-  if (next !== undefined) {
-    run(next);
   }
 };
 
 /**
  * Asks for `app`'s card picture of `version`; call what it returns when
- * the workspace goes away, to drop the picture, or stop it if it started.
+ * the workspace goes away, to stop the picture, started or not.
  */
 export const takeCardPicture = (
   core: Core,
@@ -211,15 +159,29 @@ export const takeCardPicture = (
   version: number,
   take: TakePicture = takeLoaded
 ): (() => void) => {
+  active?.();
   const picture: Asked = { core, app, version, take };
-  if (!asked.has(keyOf(picture)) && mayTake()) {
-    if (taking) {
-      waiting = picture;
-    } else {
-      run(picture);
-    }
+  if (done.has(keyOf(picture)) || !mayTake()) {
+    return () => {
+      // Nothing was asked for.
+    };
   }
-  return () => {
-    left(picture);
+  const left = new AbortController();
+  const stop = (): void => {
+    left.abort();
+    if (active === stop) {
+      active = undefined;
+    }
   };
+  const stopIdle = whenIdle(() => {
+    void (async () => {
+      await taken(picture, left.signal);
+      if (active === stop) {
+        active = undefined;
+      }
+    })();
+  });
+  left.signal.addEventListener("abort", stopIdle, { once: true });
+  active = stop;
+  return stop;
 };
