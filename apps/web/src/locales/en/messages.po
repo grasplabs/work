@@ -23757,10 +23757,6 @@ msgstr "Your version runs on test data that only its builders see."
 msgid "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
 msgstr "Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data."
 
-#: src/apps/test-data.tsx
-msgid "Your version runs on test data, and there is none yet."
-msgstr "Your version runs on test data, and there is none yet."
-
 #: src/interview/start.tsx
 msgid "Your voice isn’t saved, only the text."
 msgstr "Your voice isn’t saved, only the text."
