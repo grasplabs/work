@@ -10,7 +10,10 @@ import { piTablePrefix } from "./chat-entries.ts";
 // takes it up again, and the arguments, which may quote anything the
 // script read or built (a secret, a source erased since), would stay at
 // rest for good. So they go then, as soon as the commit that settled it
-// is stored.
+// is stored. pi's storage runs nothing of ours inside its commit's
+// transaction, so a restart between the commit and that blanking would
+// leave them: every open of the storage blanks what a commit left so,
+// before pi reads anything.
 
 /** Every task `batches` settle: a call that may have made calls of its own. */
 const settledIn = (batches: readonly (readonly StorageWrite[])[]): TaskId[] =>
@@ -22,17 +25,29 @@ const settledIn = (batches: readonly (readonly StorageWrite[])[]): TaskId[] =>
     )
   );
 
+/** The arguments of a call within another call, kept as `{}` (`forgettingSettledCalls`). */
+const blanked = `UPDATE ${piTablePrefix}tasks SET record = json_set(record, '$.input.call.arguments', json('{}'))`;
+
+/** A settled call within another call (`$.input.parent`), as pi keeps it. */
+const settledNested = `status = 'terminal' AND json_extract(record, '$.input.kind') = 'nested'`;
+
 /**
  * pi's `storage` of a chat's object, keeping none of the arguments of a
  * call made within another call (a script's) once that other call has
  * settled: each is kept as `{}`. A call settles only once every call it
- * made has, so none of those runs or is checked again.
+ * made has, so none of those runs or is checked again. Opened, it first
+ * blanks those a restart kept from being blanked after their commit.
  */
 export const forgettingSettledCalls = (
   storage: Storage,
   sql: SqlStorage
-): Storage =>
-  new Proxy(storage, {
+): Storage => {
+  sql.exec(
+    `${blanked} WHERE ${settledNested}
+       AND json_extract(record, '$.input.call.arguments') <> '{}'
+       AND json_extract(record, '$.input.parent') IN (SELECT id FROM ${piTablePrefix}tasks WHERE status = 'terminal')`
+  );
+  return new Proxy(storage, {
     get: (target, property) => {
       const value: unknown = Reflect.get(target, property);
       if (property !== "commit") {
@@ -45,8 +60,7 @@ export const forgettingSettledCalls = (
         const settled = settledIn(batches.slice(0, result.stored));
         if (settled.length > 0) {
           sql.exec(
-            `UPDATE ${piTablePrefix}tasks SET record = json_set(record, '$.input.call.arguments', json('{}'))
-             WHERE id > ? AND status = 'terminal' AND json_extract(record, '$.input.kind') = 'nested'
+            `${blanked} WHERE id > ? AND ${settledNested}
                AND json_extract(record, '$.input.parent') IN (SELECT value FROM json_each(?))`,
             Math.min(...settled),
             JSON.stringify(settled)
@@ -57,3 +71,4 @@ export const forgettingSettledCalls = (
       return commit;
     },
   });
+};

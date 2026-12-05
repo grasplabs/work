@@ -29,6 +29,7 @@ import {
   refusalsIn,
   runRecords,
 } from "./agent-code-runs.ts";
+import { withHostedHarness } from "./chat-harness-host.ts";
 import { mockIdp } from "./idp.ts";
 
 // A chat's scripts, through the Workspace object, in pi's code mode: the
@@ -66,6 +67,27 @@ const chatKeeps = async (
       );
     }
   );
+
+/**
+ * `sql`, skipping the blanking pi's storage does after a commit that
+ * settled a script (settled-calls.ts) while `skip` says so, as a restart
+ * between that commit and the blanking does.
+ */
+const blankingSkipped =
+  (skip: () => boolean) =>
+  (sql: SqlStorage): SqlStorage =>
+    new Proxy(sql, {
+      get: (target, name): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        if (name !== "exec" || typeof value !== "function") {
+          return value;
+        }
+        return (query: string, ...bindings: unknown[]): unknown =>
+          skip() && query.includes("json_each")
+            ? undefined
+            : Reflect.apply(value, target, [query, ...bindings]);
+      },
+    });
 
 /** `env.LOADER`, recording the name of each isolate it is asked for. */
 const namingLoader = (): { loader: WorkerLoader; names: string[] } => {
@@ -351,6 +373,37 @@ describe("a chat's script", () => {
       // and documents included.
       kept: await chatKeeps(chat, "given-at-run"),
     }).toStrictEqual({ returned: 1, before: 1, after: 0, kept: false });
+  });
+
+  it("keeps nothing of what a script gave its calls though the object restarted between the commit that settled it and the blanking after", async () => {
+    const chat = await heldChat(
+      'const query = ["given", "at", "rest"].join("-"); const { output } = await tools.connectionsCall({ connection: "HOLD", action: "mail.search", input: { query } }); return output.messages.length;'
+    );
+    let skipping = true;
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      { sql: blankingSkipped(() => skipping) },
+      async (hosted) => {
+        /** How many of pi's tasks of a script's calls keep what it gave them. */
+        const given = (): number =>
+          hosted.sql
+            .exec<{ calls: number }>(
+              "SELECT count(*) AS calls FROM pi_tasks WHERE json_extract(record, '$.input.kind') = 'nested' AND json_extract(record, '$.input.call.arguments') LIKE '%given-at-rest%'"
+            )
+            .one().calls;
+        const end = await hosted.harness().run(await hosted.request("Run it."));
+        await hosted.settled();
+        // The commit that settled the script is stored; the blanking after
+        // it never ran, as the object restarted between the two.
+        const cut = given();
+        skipping = false;
+        await hosted.reopen();
+        return { outcome: end.outcome, cut, after: given() };
+      }
+    );
+
+    expect(seen).toStrictEqual({ outcome: "answered", cut: 1, after: 0 });
   });
 
   it("ends a script at the chat's wall clock, whatever it printed before, and the chat goes on", async () => {
