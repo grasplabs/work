@@ -24,9 +24,9 @@ export const connectionPrefix = "connection:";
 
 /**
  * That a personal connection's kept event has no use any more, as SQL on
- * `kept_events`: no active approval on its connection and part, through
- * its workflow's active grant, that its owner consented to
- * (`consented`). Deleted by the act that ended the last such approval
+ * `kept_events`: no active approval of a live workflow on its connection
+ * and part, through the workflow's active grant, that its owner consented
+ * to (`consented`). Deleted by the act that ended the last such approval
  * (`unusedKeptDeleted`), and by the sweep for whatever that left.
  */
 export const unusedSql =
@@ -39,7 +39,9 @@ export const unusedSql =
     AND held.status = 'active' AND held.object_type = 'connection'
     AND held.subject_id = approval.workflow_resource_id
     AND held.object_id = json_extract(substr(kept_events.origin, ${connectionPrefix.length + 1}), '$[0]')
-    AND held.resource IS json_extract(substr(kept_events.origin, ${connectionPrefix.length + 1}), '$[1]')))`);
+    AND held.resource IS json_extract(substr(kept_events.origin, ${connectionPrefix.length + 1}), '$[1]')
+    AND EXISTS (SELECT 1 FROM workflow_resources AS live
+      WHERE live.id = approval.workflow_resource_id AND live.deleted_at IS NULL)))`);
 
 /** A personal connection's kept event of one of `connections` (SQL: their IDs), as SQL on `kept_events`. */
 const personalOfSql = (connections: SQL): SQL =>

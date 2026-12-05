@@ -878,6 +878,9 @@ export const reviewedPersonColumns: Readonly<
     "approved_by",
     "revoked_by",
     "owner_consented_by",
+    // When the owner consented: a time, naming them only beside
+    // `owner_consented_by`.
+    "owner_consented_at",
   ],
   "core.workflow_candidate_runs": ["principal_id"],
   "core.workflow_catalog_contracts": ["published_by"],

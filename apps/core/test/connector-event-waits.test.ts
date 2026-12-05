@@ -1964,7 +1964,7 @@ describe("what one delivery hands, past its bound and its refusals", () => {
     await deleteWorkflowResource(env, owner, ending.workflow.id);
     const sweeping = interleaving(
       {
-        pattern: /^delete from "kept_event_takes"/u,
+        pattern: /^delete from "kept_event_takes"/iu,
         bound: await keptIdOf(connectionId, event.id),
       },
       async () => {
@@ -2004,7 +2004,8 @@ describe("a reply to its owner's own mailbox, end to end", () => {
     });
     // The clock tells connect to listen there: it reads from now on.
     await runMinuteTasks();
-    // The run's mail went out; its reply comes before the run waits.
+    // The reply comes before the run reaches its wait: here, before the
+    // run even starts.
     await arrives(mailbox, {
       ...invoiceMail(mailbox, 1, new Date().toISOString()),
       conversationId: "conv-reply",

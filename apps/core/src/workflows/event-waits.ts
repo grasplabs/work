@@ -845,7 +845,7 @@ const keyedIn = async (
 /**
  * That an active approval whose contract takes `type` (by the read action
  * `action`, as its approval kept it) names `connection`'s part `resource`
- * through an active grant of its workflow's allowing `action`, as SQL:
+ * through an active grant of its live workflow's allowing `action`, as SQL:
  * what keeping a connection's event requires, with the connection not
  * stopped (`notStoppedSql`) and, for a personal one, its owner's consent
  * to the approval (`consented`). A type only a trigger listens for on the
@@ -866,6 +866,8 @@ const connectionUsedSql = (
       AND held.object_type = 'connection' AND held.object_id = ${id}
       AND held.resource IS ${resource}
       AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = ${action})
+      AND EXISTS (SELECT 1 FROM workflow_resources AS live
+        WHERE live.id = approval.workflow_resource_id AND live.deleted_at IS NULL)
       AND ${consentedSql("approval")})
     AND ${notStoppedSql(id)}`;
 
@@ -1748,7 +1750,7 @@ const originOfBinding = async (
   /** A personal connection's owner, the person the run acts for. */
   owner: string | null;
   /** What connect listens by for each type, a connection's: its approval's. */
-  listeners: (type: string) => EventListener | undefined;
+  listeners?: (type: string) => EventListener | undefined;
 }> => {
   const target =
     frozen?.kind === "event" && frozen.target.kind === "event"
@@ -1759,7 +1761,6 @@ const originOfBinding = async (
       origin: sourceOriginOf(target.source),
       ingress: "webhook",
       owner: null,
-      listeners: () => {},
     };
   }
   if (frozen === undefined || target?.permissionId === undefined) {
@@ -1863,7 +1864,7 @@ export const enterMatchWait = async (
     throw workflowResourceErrors.create("workflow.event_denied");
   }
   const wanted = types.flatMap((type) => {
-    const listener = listeners(type);
+    const listener = listeners?.(type);
     return listener === undefined ? [] : [listener];
   });
   if (heard !== undefined && wanted.length > 0 && !(await heard(wanted))) {

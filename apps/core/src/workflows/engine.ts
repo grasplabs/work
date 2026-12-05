@@ -14,7 +14,7 @@ import type { RunStub } from "@grasp-os/workerflow/instance";
 import type { EventOutcome } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction, objectNamed } from "../durable-objects.ts";
 
 // The engine that runs workflow runs, behind the little core asks of
 // it: create a run, see where it is, terminate it, send it an event, remove
@@ -340,15 +340,16 @@ const runs = (
   env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">
 ) => inJurisdiction(env, env.WORKFLOW_RUNS);
 
-/** The run `id`'s object, whether or not it has a run. */
-/** The object run `id` lives in, as core's own class (run-object.ts). */
+/**
+ * The object run `id` lives in, as core's own class (run-object.ts),
+ * whether or not it has a run: within that run's own work the object
+ * itself, in process (`objectNamed`), as a wait it enters hands it an
+ * event it kept (event-waits.ts `enterMatchWait`).
+ */
 export const runObjectOf = (
   env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">,
   id: string
-) => {
-  const namespace = runs(env);
-  return namespace.get(namespace.idFromName(runObjectName(runDefinition, id)));
-};
+) => objectNamed(env, env.WORKFLOW_RUNS, runObjectName(runDefinition, id));
 
 const runStub = (env: Env, id: string): RunStub => runObjectOf(env, id);
 
