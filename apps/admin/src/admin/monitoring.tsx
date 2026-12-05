@@ -734,11 +734,7 @@ const Requests = ({
                 config={{ failed: { label: "Failed" } }}
                 data={rates}
                 height={120}
-                summary={
-                  worst.failed === 0
-                    ? "None failed."
-                    : `At most ${share(worst.failed)}, at ${worst.at}.`
-                }
+                summary={`At most ${share(worst.failed)}, at ${worst.at}.`}
                 xKey="at"
                 xLabel={bucketHead(read)}
               >
