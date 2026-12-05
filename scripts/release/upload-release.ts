@@ -307,6 +307,9 @@ const uploadBlobs = async (bucket: ReleasesBucket): Promise<void> => {
   );
 };
 
+/** How long GitHub's token service may take to give a proof. */
+const PROOF_TIMEOUT_MS = 15_000;
+
 /** SHA-256 of `bytes`, hex: what a proof's audience and key name. */
 const sha256Hex = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
@@ -332,6 +335,7 @@ const requestProof = async (manifestSha256: string): Promise<string> => {
   const response = await fetch(url, {
     headers: { Authorization: `bearer ${bearer}` },
     redirect: "error",
+    signal: AbortSignal.timeout(PROOF_TIMEOUT_MS),
   });
   if (!response.ok) {
     throw new Error(
@@ -389,13 +393,12 @@ const carriedProof = (manifestSha256: string): string => {
 const publishAsBuilt = async (bucket: ReleasesBucket): Promise<void> => {
   const published = manifestKey(manifest.releaseId);
   const manifestSha256 = sha256Hex(manifestBytes);
-  await putProof(bucket, manifestSha256, "ci", carriedProof(manifestSha256));
-  await putProof(
-    bucket,
-    manifestSha256,
-    "promotion",
-    await requestProof(manifestSha256)
-  );
+  // Both in hand before either is put: a run that can't have both puts
+  // neither.
+  const ci = carriedProof(manifestSha256);
+  const promotion = await requestProof(manifestSha256);
+  await putProof(bucket, manifestSha256, "ci", ci);
+  await putProof(bucket, manifestSha256, "promotion", promotion);
   const held = await putIfAbsent(
     bucket,
     published,

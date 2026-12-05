@@ -41,6 +41,7 @@
  * (5 December 2026): docs.github.com/en/actions/reference/security/oidc,
  * token.actions.githubusercontent.com/.well-known/openid-configuration.
  */
+import { readAtMost } from "@grasp-os/shared/http";
 import type { ReleaseProofKind } from "@grasp-os/shared/release";
 import { proofAudience } from "@grasp-os/shared/release";
 import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
@@ -97,19 +98,58 @@ const sources: Readonly<
 export const proofsNeeded = (stage: string): readonly ReleaseProofKind[] =>
   stage === "staging" ? ["ci"] : ["ci", "promotion"];
 
+/** The most of GitHub's key set read: it is about 4.5 KB. */
+const MAX_KEYS_BYTES = 64 * 1024;
+
+const keySetSchema = z.object({
+  keys: z.array(z.object({ kty: z.string() }).loose()),
+});
+
+/** A response's body, as the bytes it is. */
+const bodyOf = (response: Response): ReadableStream<Uint8Array> | null =>
+  response.body;
+
+/**
+ * GitHub's key set, fetched now: within `KEYS_TIMEOUT_MS` in all, at
+ * most `MAX_KEYS_BYTES` of it, never through a redirect.
+ */
+const fetchKeys = async (): Promise<JSONWebKeySet> => {
+  const response = await fetch(GITHUB_KEYS_URL, {
+    // Never followed: a redirect answers 3xx, which isn't the keys.
+    // Workers have no "error" mode.
+    redirect: "manual",
+    signal: AbortSignal.timeout(KEYS_TIMEOUT_MS),
+  });
+  const body = bodyOf(response);
+  if (!response.ok || body === null) {
+    await body?.cancel();
+    throw new Error(`it answered ${String(response.status)}`);
+  }
+  const bytes = await readAtMost(body, MAX_KEYS_BYTES, KEYS_TIMEOUT_MS);
+  if (bytes === undefined) {
+    throw new Error(`its answer is over ${String(MAX_KEYS_BYTES)} bytes`);
+  }
+  const keys = keySetSchema.safeParse(
+    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
+  );
+  if (!keys.success) {
+    throw new Error("its answer isn't a key set");
+  }
+  return keys.data;
+};
+
 /**
  * GitHub's signing keys, fetched at the first call and kept for the run
- * that made this: never kept across runs, as GitHub rotates them.
+ * that made this: never kept across runs, as GitHub rotates them. Any
+ * failure to fetch or read them is the one plain error, which fails the
+ * release's attempt, to be tried again later.
  */
 export const githubKeysOnce = (): (() => Promise<JSONWebKeySet>) => {
   let keys: Promise<JSONWebKeySet> | undefined;
   return async () => {
     keys ??= (async () => {
-      let response: Response;
       try {
-        response = await fetch(GITHUB_KEYS_URL, {
-          signal: AbortSignal.timeout(KEYS_TIMEOUT_MS),
-        });
+        return await fetchKeys();
       } catch (error) {
         // No `cause`: an alert tells a failure by its innermost cause
         // (`reasonOf`), and this says whose keys failed.
@@ -118,15 +158,6 @@ export const githubKeysOnce = (): (() => Promise<JSONWebKeySet>) => {
           `GitHub's signing keys couldn't be fetched (${error instanceof Error ? error.message : String(error)})`
         );
       }
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(
-          `GitHub's signing keys couldn't be fetched (it answered ${String(response.status)})`
-        );
-      }
-      return z
-        .object({ keys: z.array(z.object({ kty: z.string() }).loose()) })
-        .parse(await response.json());
     })();
     return await keys;
   };
@@ -180,6 +211,8 @@ export const checkProof = async (
     job_workflow_ref: source.workflow,
     event_name: source.event,
     environment: source.environment,
+    // Only GitHub's own runners: no machine of anyone's runs the job.
+    runner_environment: "github-hosted",
     // CI's run is the merge's own: its commit is the release's.
     ...(kind === "ci" ? { sha: commit } : {}),
   };

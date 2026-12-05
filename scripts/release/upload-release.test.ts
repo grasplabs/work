@@ -513,7 +513,7 @@ describe("publishing a release", () => {
     });
   });
 
-  it("publishes nothing it carries no proof of CI's for, or can't ask GitHub for its own", async () => {
+  it("publishes nothing, and puts no proof, when it carries no proof of CI's or can't ask GitHub for its own", async () => {
     rmSync(path.join(dir, "proofs"), { force: true, recursive: true });
     const unproven = await outcomeOf(upload());
     carryProof();
@@ -525,7 +525,13 @@ describe("publishing a release", () => {
       unproven: unproven.includes("carries no proof that CI published it"),
       noToken: noToken.includes("needs `permissions: id-token: write`"),
       published: bucket.objects.has(published),
-    }).toStrictEqual({ unproven: true, noToken: true, published: false });
+      proofs: bucket.puts.filter((key) => key.startsWith("proofs/")),
+    }).toStrictEqual({
+      unproven: true,
+      noToken: true,
+      published: false,
+      proofs: [],
+    });
   });
 
   it("skips blobs R2 has, and never replaces a published manifest", async () => {

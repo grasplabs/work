@@ -40,6 +40,7 @@ import {
   nextReleaseId,
   publishRelease,
   putBlobs,
+  putManifest,
 } from "./releases.ts";
 import type { TestRelease } from "./releases.ts";
 
@@ -54,11 +55,12 @@ const refusedLog = z.object({
   event: z.literal("release.import_failed"),
   releaseId: z.string(),
   code: z.string().optional(),
+  errorMessage: z.string(),
 });
 
 /**
  * Runs the import as a deployer of `stage` does, at `now`: what it
- * imported, and the code it refused each release with.
+ * imported, and the code and message it refused each release with.
  */
 const runImport = async (stage = "production", now = new Date()) => {
   const errors = vi.spyOn(console, "error").mockImplementation(() => {
@@ -66,15 +68,15 @@ const runImport = async (stage = "production", now = new Date()) => {
   });
   try {
     const result = await importReleases(env.RELEASES, db, stage, { now });
-    const codes = new Map(
-      errors.mock.calls.flatMap(([logged]) => {
-        const refused = refusedLog.safeParse(logged);
-        return refused.success
-          ? [[refused.data.releaseId, refused.data.code ?? null]]
-          : [];
-      })
-    );
-    return { ...result, codes };
+    const refusals = errors.mock.calls.flatMap(([logged]) => {
+      const refused = refusedLog.safeParse(logged);
+      return refused.success ? [refused.data] : [];
+    });
+    return {
+      ...result,
+      codes: new Map(refusals.map((r) => [r.releaseId, r.code ?? null])),
+      messages: new Map(refusals.map((r) => [r.releaseId, r.errorMessage])),
+    };
   } finally {
     errors.mockRestore();
   }
@@ -265,6 +267,12 @@ describe("a release's proof of where it came from", () => {
     ["another job's environment", "ci", { environment: "stephen-eval" }],
     ["another commit", "ci", { sha: "0".repeat(40) }],
     ["another issuer", "ci", { iss: "https://example.com" }],
+    ["a self-hosted runner", "ci", { runner_environment: "self-hosted" }],
+    [
+      "a promotion on a self-hosted runner",
+      "promotion",
+      { runner_environment: "self-hosted" },
+    ],
     ["a promotion nobody approved", "promotion", { environment: "staging" }],
     [
       "CI's run, as the promotion",
@@ -297,6 +305,33 @@ describe("a release's proof of where it came from", () => {
     await expect(isImported(release.id)).resolves.toBeFalsy();
   });
 
+  it("keeps Edge where it is for a real release built before Edge's, under a higher id", async () => {
+    // Someone who could write the bucket while it was published pushed its
+    // id up and held it back, to put older code on Edge later.
+    const current = await publishRelease({ notes: "feat(core): current" });
+    await runImport();
+    const built = await buildRelease({ notes: "feat(core): held back" });
+    const manifest = {
+      ...built.manifest,
+      createdAt: new Date(
+        Date.parse(current.manifest.createdAt) - 60_000
+      ).toISOString(),
+    };
+    const heldBack = {
+      ...built,
+      manifest,
+      manifestText: `${JSON.stringify(manifest, null, 2)}\n`,
+    };
+    await putBlobs(heldBack);
+    await putManifest(heldBack);
+
+    const result = await runImport();
+
+    // Its proofs hold: it imports, for staff to choose, but Edge stays.
+    expect(result.imported).toContain(heldBack.id);
+    await expect(edgeRelease()).resolves.toBe(current.id);
+  });
+
   it("refuses a proof that isn't a token", async () => {
     const release = await buildRelease({ notes: "feat(core): not a token" });
     const { ci } = await bothProofs(release);
@@ -324,19 +359,46 @@ describe("a release's proof of where it came from", () => {
     expect(result.imported).toContain(release.id);
   });
 
-  it("imports nothing while GitHub's keys can't be fetched, and imports once they can", async () => {
-    const release = await publishRelease({ notes: "feat(core): keys down" });
-    githubKeysAnswer.reachable = false;
+  it.each<[string, () => Response]>([
+    ["is down", () => new Response("Service Unavailable", { status: 503 })],
+    [
+      "answers a page instead",
+      () => new Response("<html>Unicorn!</html>", { status: 200 }),
+    ],
+    ["answers a cut-off key set", () => new Response('{"keys":[{"kty"')],
+    ["answers JSON that isn't a key set", () => Response.json({ keys: 1 })],
+    [
+      "answers more than a key set's size",
+      () => Response.json({ keys: [], padding: "x".repeat(70 * 1024) }),
+    ],
+    [
+      "redirects",
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://example.com/keys" },
+        }),
+    ],
+  ])(
+    "imports nothing while GitHub's key set %s, says so plainly, and imports once it answers",
+    async (_, answer) => {
+      const release = await publishRelease({ notes: "feat(core): keys" });
+      githubKeysAnswer.answer = answer;
 
-    const down = await runImport();
+      const down = await runImport();
 
-    expect(down.failed).toContain(release.id);
-    await expect(isImported(release.id)).resolves.toBeFalsy();
+      expect(down.failed).toContain(release.id);
+      expect(down.messages.get(release.id)).toMatch(
+        /^GitHub's signing keys couldn't be fetched \(.+\)$/u
+      );
+      await expect(isImported(release.id)).resolves.toBeFalsy();
+      expect(githubKeysAnswer.redirects).toStrictEqual(["manual"]);
 
-    githubKeysAnswer.reachable = true;
-    // Its next attempt, past the wait after a failed one.
-    const up = await runImport("production", new Date(Date.now() + DAY));
+      githubKeysAnswer.answer = undefined;
+      // Its next attempt, past the wait after a failed one.
+      const up = await runImport("production", new Date(Date.now() + DAY));
 
-    expect(up.imported).toContain(release.id);
-  });
+      expect(up.imported).toContain(release.id);
+    }
+  );
 });

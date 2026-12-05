@@ -85,8 +85,14 @@ export const githubProof = async (
     .setExpirationTime(issuedAt + 300)
     .sign(stranger ? strangerKeys.privateKey : githubKeys.privateKey);
 
-/** How GitHub's keys answer: served, or unreachable, as a test sets. */
-export const githubKeysAnswer = { reachable: true };
+/**
+ * How GitHub's key set answers: `answer`, when a test sets one, else the
+ * keys; and how each fetch of it asked to be redirected.
+ */
+export const githubKeysAnswer: {
+  answer: (() => Response) | undefined;
+  redirects: RequestRedirect[];
+} = { answer: undefined, redirects: [] };
 
 /**
  * Serves GitHub's keys at their address, for each test in the file and
@@ -97,18 +103,22 @@ export const githubKeysAnswer = { reachable: true };
  */
 export const mockGitHub = (): void => {
   const standIn = (): void => {
-    githubKeysAnswer.reachable = true;
+    githubKeysAnswer.answer = undefined;
+    githubKeysAnswer.redirects = [];
     const earlier = vi.isMockFunction(globalThis.fetch)
       ? vi.mocked(globalThis.fetch).getMockImplementation()
       : undefined;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const { url } = new Request(input, init);
+      const request = new Request(input, init);
+      const { url } = request;
       if (url === GITHUB_KEYS_URL) {
-        return githubKeysAnswer.reachable
-          ? Response.json({
-              keys: [{ ...publicJwk, kid: keyId, alg: algorithm, use: "sig" }],
-            })
-          : new Response("Service Unavailable", { status: 503 });
+        githubKeysAnswer.redirects.push(request.redirect);
+        return (
+          githubKeysAnswer.answer?.() ??
+          Response.json({
+            keys: [{ ...publicJwk, kid: keyId, alg: algorithm, use: "sig" }],
+          })
+        );
       }
       if (earlier === undefined) {
         throw new Error(`Unexpected outbound request to ${url}`);
