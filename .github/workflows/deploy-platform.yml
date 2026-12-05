@@ -63,38 +63,6 @@ permissions:
   contents: read
 
 jobs:
-  # From CI only (a push to main): deploys only main's head. A push that
-  # main has moved past, whether a newer push landed while it waited for
-  # its turn or it is a rerun of an older one, deploys nothing, and CI
-  # publishes nothing for it either (the `current` output): deploying it
-  # would roll the platform back under newer releases, and publishing it
-  # would let the old deployer roll out a release without its platform. The
-  # newer push deploys and publishes everything, since a release is a
-  # build of all of main. Main's head, not "not older than what's
-  # deployed": the newest push deploys anyway, and nothing records what's
-  # deployed. A run by hand deploys whatever commit of main it was started
-  # on, on purpose.
-  head:
-    name: head
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      current: ${{ steps.head.outputs.current }}
-    steps:
-      - id: head
-        run: |
-          set -euo pipefail
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [ "$head" = "$GITHUB_SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Not deploying $GITHUB_SHA: main's head is $head now, which deploys the platform itself"
-            echo "current=false" >> "$GITHUB_OUTPUT"
-          fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
   # The deployer and the admin built for the stage, and staging's package
   # builder's image context (.github/actions/platform-build), with the
   # workspace's whole toolchain, Vite and Rolldown among it, in a job that
@@ -104,8 +72,7 @@ jobs:
   # can write main's caches.
   build:
     name: build
-    needs: head
-    if: ${{ !cancelled() && !inputs.secrets-only && github.ref == 'refs/heads/main' && needs.head.result != 'failure' && needs.head.outputs.current != 'false' }}
+    if: ${{ !inputs.secrets-only && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -132,10 +99,9 @@ jobs:
   # build's context.
   deploy-platform:
     name: deploy-platform
-    needs: [head, build]
-    # Head is skipped on a run by hand, so its output is empty there; the
-    # build is skipped for a secrets-only run.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.head.result != 'failure' && needs.head.outputs.current != 'false' && (inputs.secrets-only || needs.build.result == 'success') }}
+    needs: build
+    # The build is skipped for a secrets-only run.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (inputs.secrets-only || needs.build.result == 'success') }}
     # One deploy per stage at a time, by hand or from CI: a newer one
     # replaces one still waiting, and never cancels one that's deploying.
     # On the job, not the workflow, so CI's call doesn't wait on CI's own
@@ -144,21 +110,27 @@ jobs:
       group: deploy-platform-${{ inputs.stage }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment: ${{ inputs.stage }}
     outputs:
       current: ${{ steps.head.outputs.current }}
     env:
       STAGE: ${{ inputs.stage }}
     steps:
-      # From CI: still main's head, asked again here, not taken from head's
-      # `current`: "Re-run failed jobs" keeps the outputs of the jobs it
-      # doesn't re-run, so a re-run of an older push whose deploy failed
-      # would deploy the older platform over the newer one. Asked once the
-      # job holds its stage's group (concurrency, above), so a newer push's
-      # deploy goes after this one's. Its `current` gates every step after
-      # it, and CI's publish: one main has moved past writes nothing and
-      # ends green. A run by hand deploys its commit.
+      # From CI (a push to main): deploys only main's head. A push that
+      # main has moved past, whether a newer push landed while it waited for
+      # its turn or it is a rerun of an older one, deploys nothing, and CI
+      # publishes nothing for it either (the `current` output): deploying it
+      # would roll the platform back under newer releases, and publishing it
+      # would let the old deployer roll out a release without its platform.
+      # The newer push deploys and publishes everything, since a release is
+      # a build of all of main. Main's head, not "not older than what's
+      # deployed": the newest push deploys anyway, and nothing records
+      # what's deployed. Asked once the job holds its stage's group
+      # (concurrency, above), so a newer push's deploy goes after this
+      # one's. Its `current` gates every step after it, and CI's publish:
+      # one main has moved past writes nothing and ends green. A run by
+      # hand deploys whatever commit of main it was started on, on purpose.
       - id: head
         name: Check the commit is still main's head
         run: |
@@ -370,53 +342,27 @@ jobs:
           STORED_SECRETS=$(cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
           export STORED_SECRETS
           env -u ALERTS_MAIL_FROM -u ALERTS_MAIL_TO node ../../scripts/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA"
-
-  # The package builder's smoke test (scripts/builder-smoke.ts): a small
-  # App's packages built by the deployed builder, in its container, the
-  # same bytes as its code answered in the build, or red. Apart from the
-  # deploy, and never holding the release back while no core builds
-  # through it yet (core's cutover makes it part of the deploy): a failure
-  # shows as a failed job and an error on the run's summary, not as a
-  # failed run. Staging's alone, where the builder is. It needs the
-  # deploy's token: a Wrangler remote binding uploads a preview Worker of
-  # its own, which only Workers Scripts Edit allows, the same permission
-  # that deploys any Worker. So it runs as the deploy does: no install
-  # script, and the builder's code ran in the build, not here.
-  builder-smoke:
-    name: builder-smoke
-    needs: [build, deploy-platform]
-    if: ${{ !cancelled() && !inputs.secrets-only && inputs.stage == 'staging' && needs.deploy-platform.result == 'success' && needs.deploy-platform.outputs.current == 'true' }}
-    continue-on-error: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: ${{ inputs.stage }}
-    env:
-      STAGE: ${{ inputs.stage }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          secrets: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ needs.build.outputs.artifact-id }}
-          path: ${{ runner.temp }}/platform
-          skip-decompress: true
-      - run: node scripts/platform-artifact.ts "$STAGE" "$RUNNER_TEMP/platform/platform-$STAGE.tar"
-      - uses: ./.github/actions/load-1password
-        with:
-          environment: ${{ inputs.stage }}
-          service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          secrets: CLOUDFLARE_API_TOKEN
-          required: CLOUDFLARE_API_TOKEN
-      - run: |
-          set -euo pipefail
-          echo "CLOUDFLARE_ACCOUNT_ID=$(node scripts/platform-names.ts "$STAGE" accountId)" >> "$GITHUB_ENV"
-      - run: node scripts/builder-smoke.ts --stage "$STAGE" --expect packages/builder/smoke-answer.json
+      # The package builder's smoke test (scripts/builder-smoke.ts): a
+      # small App's packages built by the deployed builder, in its
+      # container, the same bytes as its code answered in the build (the
+      # artifact's packages/builder/smoke-answer.json), or red: the
+      # builder's code ran in the build, not here. Last, and never holding
+      # the release back while no core builds through it yet (core's
+      # cutover makes it part of the deploy): a failure shows as a failed
+      # step and an error on the run's summary, not as a failed job, so
+      # CI's publish-release doesn't wait on it beyond its few seconds.
+      # Staging's alone, where the builder is. It needs the deploy's token:
+      # a Wrangler remote binding uploads a preview Worker of its own, which
+      # only Workers Scripts Edit allows, the same permission that deploys
+      # any Worker.
+      - id: smoke
+        name: Smoke-test the deployed package builder
+        if: ${{ !inputs.secrets-only && inputs.stage == 'staging' && steps.head.outputs.current == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/builder-smoke.ts --stage "$STAGE" --expect packages/builder/smoke-answer.json
       - name: Say the deployed builder failed
-        if: failure()
+        if: ${{ steps.smoke.outcome == 'failure' }}
         run: |
           echo "::error title=Package builder::The deployed package builder failed its smoke test on $STAGE"
           echo "### The deployed package builder failed its smoke test on $STAGE" >> "$GITHUB_STEP_SUMMARY"

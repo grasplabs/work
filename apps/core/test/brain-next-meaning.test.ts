@@ -281,7 +281,7 @@ describe("recall by meaning, through core", () => {
       });
     }
     await embedEverything();
-    // Loaded once, as core's clock warms it, so no question waits for it.
+    // Loaded once, as the clock warms it, so no question waits for it.
     await questions().embed("Warm-up.");
   };
 

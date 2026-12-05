@@ -30,19 +30,15 @@ export const useAgentSection = (): SidebarSection | undefined => {
     return undefined;
   }
   const page = match.loaderData;
-  const agentId = match.params.agent;
-  const read = page?.state === "ready" ? page.data : null;
-  const agent =
-    read?.own.find(({ id }) => id === agentId) ??
-    read?.managed?.agents.find(({ id }) => id === agentId);
+  const agent = page?.state === "ready" ? page.data?.agent : undefined;
   // Until the agent is read, and for one that isn't there: the page says so.
-  if (read === null || read === undefined || agent === undefined) {
+  if (agent === undefined) {
     return undefined;
   }
   const { name } = agent;
   const own = agent.ownerId !== null;
   const tab = agentTabOf(match.search.tab);
-  const scheduled = wakesOn(read.managed?.wakes[agent.id] ?? []).length;
+  const scheduled = wakesOn(agent.wakes).length;
   const row = (
     value: AgentTab,
     label: string,

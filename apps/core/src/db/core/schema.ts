@@ -3270,7 +3270,7 @@ export const improvementSignals = sqliteTable(
 );
 
 /**
- * Every version of core the clock has seen running (src/platform-updates.ts),
+ * Every version of core an isolate has seen running (src/platform-updates.ts),
  * each recorded once: the insert of a version not here is audited as
  * `platform.updated` in the same batch.
  */

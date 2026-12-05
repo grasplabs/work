@@ -18,9 +18,10 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { formatSince } from "../format.ts";
+import { loadFromCore } from "../load-from-core.tsx";
+import type { Loaded } from "../load-from-core.tsx";
 import { useTabShown } from "../use-tab-shown.ts";
 
 // What the organization's admins see over every page while one of its
@@ -144,28 +145,9 @@ const FailingLine = ({ failing }: { failing: FailingProvider }) => {
 /** The organization's providers as core lists them, read over `core`. */
 export const providersOf =
   (core: Pick<CoreConnection, "withSession">) =>
-  async (): Promise<AiProvidersListing> =>
-    await readWithin(core, async (session) => await session.aiProviders.list());
-
-/**
- * The failing providers `identity` is shown, read before the page shows.
- * Unread (undefined), which leaves it to the banner, for anyone but the
- * organization's admins (the banner reads at once should they become
- * one while on the page) and when core doesn't answer in time.
- */
-export const failingUpFront = async (
-  identity: Identity,
-  providers: () => Promise<AiProvidersListing>
-): Promise<FailingProvider[] | undefined> => {
-  if (!isAdmin(identity.role)) {
-    return undefined;
-  }
-  try {
-    return failingProviders(await providers());
-  } catch {
-    return undefined;
-  }
-};
+  // oxlint-disable-next-line typescript/promise-function-async -- `loadFromCore`'s own promise, as a loader hands it on
+  (): Promise<Loaded<AiProvidersListing>> =>
+    loadFromCore(core, async (session) => await session.aiProviders.list());
 
 /**
  * A banner across the top of the page's card (Damsko's Alert, as a
@@ -176,51 +158,46 @@ export const failingUpFront = async (
 export const AiKeyBanner = ({
   identity,
   providers,
-  failing: readBefore,
+  entered,
 }: {
   identity: Identity;
   /** The organization's providers as core lists them (`aiProviders.list`). */
-  providers: () => Promise<AiProvidersListing>;
+  providers: () => Promise<Loaded<AiProvidersListing>>;
   /**
-   * The failing providers, read before the page showed (`failingUpFront`):
-   * the banner then comes with the page, and never pushes it down under
-   * the person's pointer as it arrives. Without it, read once mounted.
-   * Only what it had as it mounted counts: after that it reads again
-   * itself, every minute while the tab is shown, and as it is shown again.
+   * Its first read, which the shell started as it was entered, beside the
+   * page's own reads and not waited for: the page shows without it, and
+   * the banner as it comes. Only what it had as it mounted counts: after
+   * that it reads again itself, every minute while the tab is shown, and
+   * as it is shown again.
    */
-  failing?: FailingProvider[];
+  entered?: Promise<Loaded<AiProvidersListing>>;
 }) => {
-  const [failing, setFailing] = useState<FailingProvider[]>(readBefore ?? []);
+  const [failing, setFailing] = useState<FailingProvider[]>([]);
   const shown = isAdmin(identity.role);
   // As it was mounted: the shell hands it over once, as it is entered.
-  const readAtMount = useRef(readBefore !== undefined);
+  const first = useRef(entered);
   // A hidden tab asks nothing on a timer, as the connection makes no
   // reconnect for it: it reads again at once as it is shown.
   const tabShown = useTabShown();
-  const wasHidden = useRef(false);
   useEffect(() => {
     if (!shown) {
       return noTimer;
     }
     if (!tabShown) {
-      wasHidden.current = true;
+      // Read afresh as it is shown, not what was read before it was hidden.
+      first.current = undefined;
       return noTimer;
     }
     let live = true;
     const read = async () => {
-      try {
-        const listing = await providers();
-        if (live) {
-          setFailing(failingProviders(listing));
-        }
-      } catch {
-        // Not read just now: the banner stays as it was until the next read.
+      const loaded = await (first.current ?? providers());
+      first.current = undefined;
+      // Not read just now: the banner stays as it was until the next read.
+      if (live && loaded.state === "ready") {
+        setFailing(failingProviders(loaded.data));
       }
     };
-    if (!readAtMount.current || wasHidden.current) {
-      void read();
-    }
-    wasHidden.current = false;
+    void read();
     const timer = setInterval(() => {
       void read();
     }, refreshMs);
