@@ -114,6 +114,7 @@ const shop: EventSource = {
   createdBy: "admin",
   delivery: null,
   activity: null,
+  workflows: null,
 };
 
 const ownWebhook: WorkflowTrigger = {

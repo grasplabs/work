@@ -95,7 +95,6 @@ import {
   BrandTeams,
 } from "../frame/brands.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { SecretOnce, ShownOnceDialog } from "../shown-once.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -165,39 +164,6 @@ const styles = stylex.create({
  */
 const urlOf = (token: string): string =>
   `${globalThis.location.origin}${eventSourcePath}/${token}`;
-
-/** The workflows each source starts, by the source's ID. */
-export type SourceStarts = Readonly<
-  Record<string, readonly { id: string; name: string }[]>
->;
-
-/**
- * The workflows each of `sources` starts, as the admin sees them: only
- * the listed sources' triggers, read once for the page, each workflow
- * named once per source.
- */
-export const sourceStartsOf = async (
-  core: Pick<CoreConnection, "withSession">,
-  sources: readonly EventSource[]
-): Promise<Loaded<SourceStarts>> =>
-  await loadFromCore(core, async (session) => {
-    const triggered = await Promise.all(
-      sources.map(async ({ id }) => ({
-        id,
-        triggers: await session.workflowResources.sources.triggers(id),
-      }))
-    );
-    return Object.fromEntries(
-      triggered.map(({ id, triggers }) => [
-        id,
-        [
-          ...new Map(
-            triggers.map(({ workflow }) => [workflow.id, workflow])
-          ).values(),
-        ].map(({ id: workflowId, name }) => ({ id: workflowId, name })),
-      ])
-    );
-  });
 
 /**
  * How a sender signs and sends one event, in the shell: the three headers
@@ -410,12 +376,9 @@ const SourceMenu = ({
   );
 };
 
-/** How many workflows a source starts, said in a row; nothing when they couldn't be read. */
-const useStartsLine = (count: number | undefined): string | undefined => {
+/** How many workflows a source starts, said in a row. */
+const useStartsLine = (count: number): string => {
   const { t } = useLingui();
-  if (count === undefined) {
-    return undefined;
-  }
   return count === 0
     ? t`Starts no workflow yet`
     : t`${plural(count, { one: "Starts # workflow", other: "Starts # workflows" })}`;
@@ -430,7 +393,7 @@ const SourceRow = ({
   onChanged,
 }: {
   source: EventSource;
-  starts: number | undefined;
+  starts: number;
   onOpen: () => void;
   onSecret: (secret: string) => void;
   onChanged: () => Promise<void>;
@@ -461,7 +424,7 @@ const SourceRow = ({
           ) : null}
           <RefusedBadge source={source} />
         </ItemTitle>
-        {line === undefined ? null : <ItemDescription>{line}</ItemDescription>}
+        <ItemDescription>{line}</ItemDescription>
         {changes.failure === undefined ? null : (
           <Alert variant="destructive">{changes.failure}</Alert>
         )}
@@ -612,7 +575,7 @@ const SourceInspector = ({
   onChanged,
 }: {
   source: EventSource;
-  starts: readonly { id: string; name: string }[] | undefined;
+  starts: readonly { id: string; name: string }[];
   framed: boolean;
   onClose: () => void;
   onSecret: (secret: string) => void;
@@ -625,9 +588,7 @@ const SourceInspector = ({
   const { name } = source;
   const url =
     source.delivery === null ? undefined : urlOf(source.delivery.token);
-  const names = new Map(
-    (starts ?? []).map((workflow) => [workflow.id, workflow.name])
-  );
+  const names = new Map(starts.map((workflow) => [workflow.id, workflow.name]));
   const openWorkflow = (workflow: string, runsView: boolean): void => {
     void navigate({
       to: "/workflows/$workflow",
@@ -668,7 +629,7 @@ const SourceInspector = ({
     ),
   };
   const workflows: InspectorSection =
-    starts !== undefined && starts.length > 0
+    starts.length > 0
       ? {
           id: "workflows",
           title: t`Workflows it starts`,
@@ -686,9 +647,7 @@ const SourceInspector = ({
           title: t`Workflows it starts`,
           content: (
             <CardWords>
-              {starts === undefined
-                ? t`The workflows couldn't be loaded. Reload the page to try again.`
-                : t`None yet: a workflow starts on its events from the workflow's Triggers tab.`}
+              {t`None yet: a workflow starts on its events from the workflow's Triggers tab.`}
             </CardWords>
           ),
         };
@@ -872,20 +831,24 @@ const AddSource = ({
   );
 };
 
+/**
+ * The workflows `source` starts: an admin's listing names them, and
+ * anyone else's (null) never reaches this page.
+ */
+const startsOf = (source: EventSource) => source.workflows ?? [];
+
 /** How wide the page must be for a source to open beside the list. */
 const besideFrom = 60 * 16;
 
 /**
- * The organization's event sources, for an admin, as their list's read
- * came to (`page`), with the workflows each starts (`starts`): the list, or
- * why it couldn't be read, in its place.
+ * The organization's event sources, for an admin, each with the workflows
+ * it starts, as their list's read came to (`page`): the list, or why it
+ * couldn't be read, in its place.
  */
 export const EventSourcesSettings = ({
   page,
-  starts,
 }: {
   page: Loaded<readonly EventSource[]>;
-  starts: Loaded<SourceStarts>;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
@@ -927,8 +890,6 @@ export const EventSourcesSettings = ({
   const changed = async (): Promise<void> => {
     await router.invalidate({ sync: true });
   };
-  const startsOf = (id: string) =>
-    starts.state === "ready" ? (starts.data[id] ?? []) : undefined;
   const sources = page.state === "ready" ? page.data : [];
   const open = sources.find(({ id }) => id === opened);
   const inspector = (framed: boolean) =>
@@ -942,7 +903,7 @@ export const EventSourcesSettings = ({
         }}
         onSecret={setSecret}
         source={open}
-        starts={startsOf(open.id)}
+        starts={startsOf(open)}
       />
     );
   const list = (
@@ -983,7 +944,7 @@ export const EventSourcesSettings = ({
               }}
               onSecret={setSecret}
               source={source}
-              starts={startsOf(source.id)?.length}
+              starts={startsOf(source).length}
             />
           ))}
         </ItemGroup>
