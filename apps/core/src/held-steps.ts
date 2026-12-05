@@ -8,12 +8,15 @@ import {
 } from "@earendil-works/pi-durable";
 import type { AfterToolsDecision, Extension } from "@earendil-works/pi-durable";
 import { connectErrors } from "@grasp-os/shared/connect";
-import type { HeldOutcome as ConnectOutcome } from "@grasp-os/shared/connect";
+import type {
+  HeldOutcome as ConnectOutcome,
+  HeldCall,
+} from "@grasp-os/shared/connect";
 
 import { heldCallOf, heldReadOf } from "./agent-connections.ts";
+import type { HeldRead } from "./agent-connections.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
-import { memberOf } from "./connections.ts";
 
 // A script that made a change needing its person's OK ends with it, and
 // so does its turn (`heldEndsTurn`): the call answered `pending` at once,
@@ -78,12 +81,22 @@ const declined = (id: string, action: string): HeldAnswer => ({
   notRun: "the person declined it",
 });
 
+/**
+ * The answer of a call whose outcome isn't known: it may have gone out,
+ * so never that it didn't run, which would invite sending it again.
+ */
+const unknownAnswer = (id: string, action: string): HeldAnswer => ({
+  id,
+  action,
+  error: "connect.outcome_unknown",
+  output: null,
+});
+
 /** What the step hands on of how connect ended the held call `id`. */
 const answerOf = (
   id: string,
   action: string,
-  outcome: Exclude<ConnectOutcome, { state: "waiting" }>,
-  told: HeldOutcome | undefined
+  outcome: Exclude<ConnectOutcome, { state: "waiting" | "sending" }>
 ): HeldAnswer => {
   if (outcome.state === "done") {
     return { id, action, output: JSON.parse(outcome.result.output) };
@@ -99,28 +112,9 @@ const answerOf = (
   if (outcome.state === "unknown" || outcome.state === "resolved") {
     return { id, action, error: outcome.reason, output: null };
   }
-  // Declined: connect keeps one that ended with its day so too.
-  return told === "expired" ? expired(id, action) : declined(id, action);
-};
-
-/**
- * Whether connect still holds the action `id` for `personId`, waiting;
- * `true` too while that can't be read.
- */
-const stillHeld = async (
-  env: Env,
-  personId: string,
-  id: string
-): Promise<boolean> => {
-  try {
-    const decider = await memberOf(env, personId);
-    return (
-      decider === null ||
-      (await env.CONNECT.pendingAction({ person: decider.person, id })) !== null
-    );
-  } catch {
-    return true;
-  }
+  return outcome.state === "expired"
+    ? expired(id, action)
+    : declined(id, action);
 };
 
 /** What a held call's answer rests on, to keep as a direct call's is. */
@@ -131,14 +125,68 @@ export interface HeldKept {
   read: string;
 }
 
+/** What connect told the chat of a held call, as the state it read. */
+const toldState = (
+  told: HeldOutcome | undefined
+): HeldCall["state"] | undefined => {
+  if (told === "declined" || told === "expired") {
+    return told;
+  }
+  return told === undefined ? undefined : "unknown";
+};
+
+/** Whether `read` is how connect says a held call stands (`heldCallOf`). */
+const isHeldCall = (read: unknown): read is HeldCall =>
+  typeof read === "object" && read !== null && "state" in read;
+
+/** Whether connect has no record of a held call at all, as `failure` says. */
+const notFound = (failure: unknown): boolean =>
+  connectErrors.codeOf(failure) === "connect.pending_not_found";
+
+/**
+ * What the chat hears of the held call `id` whose answer can't be read
+ * now (`error`: its permission gone, connect out of reach): how connect
+ * says it stands, which needs no capability (`heldCallOf`). Still waiting,
+ * or being sent, it is asked again later (`undefined`). Ended, its answer
+ * unread: declined or expired as connect says, else of unknown outcome.
+ * Connect out of reach too: as connect `told` the chat, if it did, else
+ * asked again later. Connect without any record of it: unknown.
+ */
+const unreadAnswer = async (
+  env: Env,
+  scope: Omit<AgentScope, "runId">,
+  id: string,
+  told: HeldOutcome | undefined,
+  failure: unknown
+): Promise<{ answer: HeldAnswer } | undefined> => {
+  const held = notFound(failure)
+    ? failure
+    : await heldCallOf(env, scope, id).catch((error: unknown) => error);
+  if (notFound(held)) {
+    return { answer: unknownAnswer(id, "") };
+  }
+  const read = isHeldCall(held) ? held : undefined;
+  const state = read?.state ?? toldState(told);
+  const action = read?.action ?? "";
+  if (state === undefined || state === "waiting" || state === "sending") {
+    return undefined;
+  }
+  if (state === "declined") {
+    return { answer: declined(id, action) };
+  }
+  return {
+    answer:
+      state === "expired" ? expired(id, action) : unknownAnswer(id, action),
+  };
+};
+
 /**
  * How connect ended the held call `id` of the chat of `scope`, read by
- * its key (`heldReadOf`): its answer, and, for one that ran, what to keep
- * of it; `undefined` while it isn't decided, or is being carried out. A
- * call connect no longer knows ended without running. What connect `told`
- * the chat, if it did, says it when the read fails: told, connect decided
- * it; asked, a read that fails leaves the chat waiting while connect still
- * holds it, else says its outcome isn't known.
+ * its key (`heldReadOf`) from connect's one record of it: its answer,
+ * and, for one that ran, what to keep of it; `undefined` while it waits
+ * for its person or is being sent. A call connect has no record of at all
+ * is of unknown outcome, never "not run". One whose answer can't be read
+ * now is heard as `unreadAnswer` says.
  */
 export const connectionAnswer = async (
   env: Env,
@@ -146,51 +194,24 @@ export const connectionAnswer = async (
   id: string,
   told: HeldOutcome | undefined
 ): Promise<{ answer: HeldAnswer; kept?: HeldKept } | undefined> => {
+  let read: HeldRead;
   try {
-    const { outcome, connectionId, action, read } = await heldReadOf(
-      env,
-      scope,
-      id
-    );
-    if (outcome.state === "waiting") {
-      return undefined;
-    }
-    const answer = answerOf(id, action, outcome, told);
-    return outcome.state === "done" || outcome.state === "failed"
-      ? { answer, kept: { connectionId, action, read } }
-      : { answer };
+    read = await heldReadOf(env, scope, id);
   } catch (error) {
-    if (connectErrors.codeOf(error) === "connect.pending_not_found") {
-      return {
-        answer: {
-          id,
-          action: "",
-          notRun:
-            "it no longer waits and was not run: ask for it afresh if it is still wanted",
-        },
-      };
-    }
-    // Asked, and unread (its permission gone, say): decided all the same
-    // once connect no longer holds it for its person, which it says.
-    if (told === undefined && (await stillHeld(env, scope.personId, id))) {
-      return undefined;
-    }
-    const action = await heldCallOf(env, scope, id).then(
-      (held) => held.action,
-      () => ""
-    );
-    if (told === "declined") {
-      return { answer: declined(id, action) };
-    }
-    if (told === "expired") {
-      return { answer: expired(id, action) };
-    }
-    // Taken by connect, and how it ended can't be read: it may have gone
-    // out, so its outcome isn't known, never that it didn't run.
-    return {
-      answer: { id, action, error: "connect.outcome_unknown", output: null },
-    };
+    return await unreadAnswer(env, scope, id, told, error);
   }
+  const { outcome, connectionId, action } = read;
+  if (outcome.state === "waiting" || outcome.state === "sending") {
+    return undefined;
+  }
+  const answer = answerOf(id, action, outcome);
+  // Only what the call itself answered rests on what it read.
+  const answered =
+    outcome.state === "done" ||
+    (outcome.state === "failed" && outcome.output !== null);
+  return answered
+    ? { answer, kept: { connectionId, action, read: read.read } }
+    : { answer };
 };
 
 /**

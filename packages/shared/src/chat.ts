@@ -1572,10 +1572,15 @@ export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
 ]);
 export type ChatHeldDecision = z.infer<typeof chatHeldDecisionSchema>;
 
-/** How one decision was taken (`ChatsApi.decide`): refused, with why, as an error's code. */
+/**
+ * How one decision was taken (`ChatsApi.decide`): decided; decided before
+ * (`duplicate`); refused before anything was taken, with why, as an
+ * error's code; or taken, and then sent with no word of whether it took
+ * effect (`unknown`), or failed with why (`failed`).
+ */
 export type ChatHeldDecided =
-  | { id: string; outcome: "decided" | "duplicate" }
-  | { id: string; outcome: "refused"; reason: string };
+  | { id: string; outcome: "decided" | "duplicate" | "unknown" }
+  | { id: string; outcome: "refused" | "failed"; reason: string };
 
 /**
  * How `ChatsApi.decide` took each decision, and the change of what waits
@@ -1714,12 +1719,17 @@ export interface ChatsApi {
    * Decides the write the chat waits on (`ChatWaits.step`), as the Inbox
    * decides one: with connect, which takes it once whoever decides it,
    * runs one approved with the input the person was shown (`inputHash`),
-   * and the chat then tells its agent in a turn of its own. Each answers
-   * once connect did: `decided`, `duplicate` for one decided already
-   * (another press, another tab, the Inbox: not an error, the decision
-   * that stands holds), or `refused` with why, for one that still waits
-   * (its permission gone, its input changed) or whose send failed. `at`:
-   * the change of what waits whose read first shows it (`ChatWaits.at`).
+   * and the chat then tells its agent in a turn of its own. Only a write
+   * held in that very chat, the person's own: another chat's or an App's
+   * is refused, and so is any through a chat that isn't theirs (or is
+   * being deleted), as no such chat. Each answers once connect did:
+   * `decided`, `duplicate` for one decided already (another press, another
+   * tab, the Inbox: not an error, the decision that stands holds),
+   * `refused` with why, before anything was taken (its permission gone,
+   * its input changed: it still waits); or, once connect took it,
+   * `unknown` when it was sent with no word of whether it took effect, and
+   * `failed` with why. `at`: the change of what waits whose read first
+   * shows it (`ChatWaits.at`), 0 should the chat not say.
    */
   decide: (
     chatId: string,

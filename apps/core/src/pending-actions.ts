@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatPlatform } from "@grasp-os/shared/chat";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
 import type {
@@ -8,6 +9,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
+import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
@@ -21,6 +23,7 @@ import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 import {
   callObject,
   channelConversation,
+  conversation,
   workspace,
 } from "./durable-objects.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
@@ -216,6 +219,52 @@ const withServiceWordsCut = (error: unknown): unknown => {
 };
 
 /**
+ * Where a decision on a held action comes from: the chat platform it was
+ * made on (`via`), and the chat whose card made it (`inChat`), which
+ * decides only that chat's own.
+ */
+interface Decided {
+  via?: ChatPlatform;
+  inChat?: ChatRef;
+}
+
+/** Whether `held` was held in chat `inChat`, when one is named. */
+const heldIn = (held: PendingAction, inChat: ChatRef | undefined): boolean =>
+  inChat === undefined ||
+  (held.context.type === "chat" &&
+    held.context.workspaceId === inChat.workspaceId &&
+    held.context.chatId === inChat.chatId);
+
+/**
+ * Asks the conversation the held action `held` came from after it, as
+ * its person decided it (`ConversationObject.askAfterHeld`): its word from
+ * connect (`tellChat`) may have been lost. A failure is logged: the
+ * decision stands, and the chat asks again as it opens and as its person
+ * writes.
+ */
+export const askChatAfter = async (
+  env: Env,
+  held: PendingAction,
+  userId: string
+): Promise<void> => {
+  if (held.context.type !== "chat") {
+    return;
+  }
+  const { workspaceId, chatId } = held.context;
+  try {
+    await callObject(async () => {
+      await conversation(env, { workspaceId, chatId }).askAfterHeld(userId);
+    });
+  } catch (error) {
+    log.warn("chat.held_unhealed", {
+      workspaceId,
+      chatId,
+      ...errorFields(error),
+    });
+  }
+};
+
+/**
  * Runs the held action `id` for the signed-in person it waits for, with
  * the input they were shown (`inputHash`): its answer, as the call would
  * have had it. Refused like any call once the App's or agent's permission
@@ -229,7 +278,7 @@ export const confirmPendingAction = async (
   identity: Identity,
   id: unknown,
   inputHash: unknown,
-  via?: ChatPlatform
+  { via, inChat }: Decided = {}
 ): Promise<ConnectResult> => {
   const person = await personOf(env, identity);
   const request = {
@@ -243,6 +292,10 @@ export const confirmPendingAction = async (
   const held = parsedId.success
     ? await env.CONNECT.pendingAction({ person, id: parsedId.data })
     : null;
+  if (held !== null && !heldIn(held, inChat)) {
+    // Another chat's, or an App's: nothing confirms it from here.
+    throw agentErrors.create("agent.held_call_not_found");
+  }
   if (held === null) {
     // Connect refuses it, and records who tried: nothing confirms it,
     // whatever connect answers.
@@ -266,7 +319,7 @@ export const declinePendingAction = async (
   env: Env,
   identity: Identity,
   id: string,
-  via?: ChatPlatform
+  { via, inChat }: Decided = {}
 ): Promise<void> => {
   const person = await personOf(env, identity);
   const request = { person, id, ...(via === undefined ? {} : { via }) };
@@ -274,6 +327,9 @@ export const declinePendingAction = async (
   const held = z.uuid().safeParse(id).success
     ? await env.CONNECT.pendingAction({ person, id })
     : null;
+  if (held !== null && !heldIn(held, inChat)) {
+    throw agentErrors.create("agent.held_call_not_found");
+  }
   await env.CONNECT.declineAction(request);
   if (held !== null) {
     await tellChat(env, held, identity.userId, "declined");

@@ -9,6 +9,7 @@ import type { ActionEvent, StateAdapter } from "chat";
 import { memberOf } from "../connections.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "../held-app-calls.ts";
 import {
+  askChatAfter,
   confirmPendingAction,
   declinePendingAction,
 } from "../pending-actions.ts";
@@ -65,7 +66,8 @@ import type { ChannelLocale } from "./words.ts";
 //   the card runs: the card says it changed, and the person asks again.
 // - [GRA-700 P?] A failure part way. The writes run in the card's order and
 //   stop at the first that fails, or whose outcome is unknown: the rest
-//   stay held, nothing after runs, and the card says so. One a
+//   are declined, nothing after runs, and the card says so, whether the
+//   one that stopped it was a connection's write or an App's. One a
 //   connection's pause refused before connect took it still waits, with
 //   the rest: the card says so, and a new card, pressed on its own, offers
 //   exactly those again. Connect checks the pause again once it has taken
@@ -384,9 +386,15 @@ const decide = async (
       : declineHeldAppCall(env, identity, where, id));
     return;
   }
-  await (confirm
-    ? confirmPendingAction(env, identity, id, inputHash, platform)
-    : declinePendingAction(env, identity, id, platform));
+  try {
+    await (confirm
+      ? confirmPendingAction(env, identity, id, inputHash, { via: platform })
+      : declinePendingAction(env, identity, id, { via: platform }));
+  } finally {
+    // Its chat asks connect after it, as the chat's card in Grasp has it
+    // do: connect's word to it may have been lost.
+    await askChatAfter(env, write.held, identity.userId);
+  }
 };
 
 /**
@@ -588,9 +596,11 @@ export const pressCard = async (
         return;
       }
       const { outcome } = ended;
-      for (const rest of writes.slice(index + 1)) {
-        rest.state = "skipped";
-      }
+      // The rest ran nothing, as the card says: declined, so none of them
+      // waits on behind a card that ended, whether a connection's or an
+      // App's comes first.
+      // oxlint-disable-next-line no-await-in-loop -- once, then out
+      await declineEach(env, identity, platform, held.slice(index + 1));
       log.warn("channel.press_stopped", {
         platform,
         outcome,

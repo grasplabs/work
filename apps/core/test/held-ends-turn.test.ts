@@ -917,6 +917,126 @@ describe(
         sent: 1,
       });
     });
+
+    it("is sent once though its person stops while connect sends it: the chat shows it sent and tells the agent, and no turn follows it", async () => {
+      const { person, mail, chat } = await setUp(["slow"], sendStep);
+      const { held } = await heldOnHost(person, chat);
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        {},
+        async (hosted) => {
+          // Approved in the Inbox: connect sends it, the mail server has it.
+          const deciding = decidedUntold(chat.personId, held, true);
+          await vi.waitFor(
+            async () => {
+              await expect(mail.holding()).resolves.toBeTruthy();
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+          // Its person stops: what is being sent can't be declined.
+          const stopped = await hosted.harness().abort();
+          const during = waitsOn(hosted);
+          await mail.release();
+          await deciding;
+          // Connect's word, as `tellChat` brings it once it was sent.
+          await hosted.harness().heldDecided(held.id, "confirmed");
+          await hosted.settled();
+          return {
+            stopped,
+            during,
+            waits: waitsOn(hosted),
+            step: hosted.harness().heldStep(),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps,
+          };
+        }
+      );
+
+      expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
+        stopped: [],
+        during: held.id,
+        waits: null,
+        step: null,
+        notes: 1,
+        followUps: [],
+        sent: 1,
+      });
+    });
+
+    it("starts the turn that follows it once the turn that held it settles, though connect told the chat as that turn ended", async () => {
+      const { mail, chat } = await setUp([], sendStep);
+      const gates: HostGates = {};
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        gates,
+        async (hosted) => {
+          const { identity, person: decider } = await deciderOf(chat.personId);
+          let confirmed: string | undefined;
+          // The script that held it ends: its person approves it in the
+          // Inbox at once, connect sending it before the turn ends.
+          gates.endRun = async () => {
+            const id = waitsOn(hosted);
+            if (confirmed !== undefined || id === null) {
+              return;
+            }
+            confirmed = id;
+            const held = await env.CONNECT.pendingAction({
+              person: decider,
+              id,
+            });
+            if (held === null) {
+              throw new Error("Expected a held change");
+            }
+            await confirmHeld(env, identity, held, {
+              person: decider,
+              id,
+              inputHash: held.inputHash,
+            });
+          };
+          // Connect's word reaches the chat as the turn ends with the round
+          // that held it, while the turn still settles.
+          const telling: Promise<void>[] = [];
+          gates.stored = (batches) => {
+            const ended = batches.some((writes) =>
+              writes.some(
+                (write) =>
+                  write.type === "task" &&
+                  write.value.state.status === "terminal" &&
+                  JSON.stringify(write.value).includes("grasp.held-ends-run")
+              )
+            );
+            if (ended && confirmed !== undefined && telling.length === 0) {
+              telling.push(
+                hosted.harness().heldDecided(confirmed, "confirmed")
+              );
+            }
+          };
+          await hosted
+            .harness()
+            .run(await hosted.request("Send Ben the mail."));
+          await Promise.all(telling);
+          await hosted.settled();
+          return {
+            told: telling.length,
+            waits: waitsOn(hosted),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps.map(({ turnId }) => turnId),
+            confirmed,
+          };
+        }
+      );
+
+      const { confirmed, ...rest } = seen;
+      expect({ ...rest, sent: await sentCalls(mail) }).toStrictEqual({
+        told: 1,
+        waits: null,
+        notes: 1,
+        followUps: [`follows:${confirmed ?? "none"}`],
+        sent: 1,
+      });
+    });
   }
 );
 

@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -11,7 +12,8 @@ import {
 } from "../src/channels/cards.tsx";
 import type { LineName } from "../src/channels/words.ts";
 import { say } from "../src/channels/words.ts";
-import { codeStep, decidedHeld, says } from "./agent-chat.ts";
+import { channelConversation } from "../src/durable-objects.ts";
+import { codeStep, conversationIn, decidedHeld, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -614,6 +616,54 @@ describe("the person's own press", setUpTime, () => {
       heard: [
         {
           id: turn.press[0]?.id,
+          action: "MAIL_SEND",
+          output: { messageId: "message-1" },
+        },
+      ],
+    });
+  });
+
+  it("heals a word to its conversation lost as its card was pressed: the press asks after it, and the turn after hears how it went", async () => {
+    const turn = await heldTurn(idp);
+    const [write] = await heldFor(turn.person, "chat_app");
+    if (write?.context.type !== "chat") {
+      throw new Error("Expected a write held in a conversation");
+    }
+    const { workspaceId, chatId } = write.context;
+    // Connect's word to the conversation that it was decided is lost on
+    // its way, every time it is sent.
+    await runInDurableObject(
+      channelConversation(env, { workspaceId, chatId }),
+      (instance) => {
+        Object.defineProperty(conversationIn(instance), "heldDecided", {
+          value: async () => {
+            await Promise.resolve();
+            throw new Error("Lost on its way");
+          },
+        });
+      }
+    );
+    const status = await post(pressOn(turn.person.teams, turn));
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
+
+    expect({
+      status,
+      carried: carried !== "",
+      mail: await mailOf(turn.mail),
+      waiting: await waitingOf(turn.person),
+      heard: decidedHeld(turn.person.provider),
+    }).toStrictEqual({
+      status: 200,
+      carried: true,
+      mail: { calls: 1, to: ["ben@acme.test"] },
+      waiting: [],
+      heard: [
+        {
+          id: write.id,
           action: "MAIL_SEND",
           output: { messageId: "message-1" },
         },

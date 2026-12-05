@@ -2901,6 +2901,10 @@ export class AgentConversation {
    * note of how they went kept for the next turn.
    */
   async #followUpOwed(model: TurnModel, turnId: string): Promise<void> {
+    // A turn this object still runs: asked again once it ends (`endLive`).
+    if (this.live !== undefined) {
+      return;
+    }
     try {
       await this.#surface.followUp(model, turnId);
     } catch (error) {
@@ -2964,7 +2968,28 @@ export class AgentConversation {
   /** The code step of `personId`'s own chat that waits on its held calls (`ChatHarness.heldStep`): what waits reads it (`ChatWaits.step`). */
   async heldStep(personId: string): Promise<ChatHeldStep | null> {
     await this.ownChat(personId);
+    // Nothing waits: read from the chat's own record, pi left closed.
+    if (this.write.get() === undefined) {
+      return null;
+    }
     return await this.work((harness) => harness.heldStep());
+  }
+
+  /**
+   * Asks after the write `personId`'s conversation waits on, wherever it
+   * was decided (`ChatHarness.askAfterHeld`), should its holder's word of
+   * it have been lost: after its person pressed a card in a chat app, as
+   * `heldAt` does after a press in Grasp. Nothing when it waits on none.
+   */
+  async askAfterHeld(personId: string): Promise<void> {
+    await this.ownedBy(personId);
+    if (this.write.get() === undefined) {
+      return;
+    }
+    await this.work(async (harness) => {
+      await harness.askAfterHeld();
+    });
+    this.#bump("held");
   }
 
   /**
@@ -3185,8 +3210,27 @@ export class AgentConversation {
     live.underWay.resolve(false);
     live.ended.resolve();
     this.live = undefined;
+    // The turn that follows a write its person decided meanwhile starts
+    // only now that none runs (`ChatHarness.followUpIfOwed`).
+    if (live.started && !this.erasing) {
+      this.#ctx.waitUntil(this.#followUpAfterTurn());
+    }
     if (live.started) {
       await this.#surface.tellList?.();
+    }
+  }
+
+  /** Asks the chat for the turn that follows a write, once a turn ended. */
+  async #followUpAfterTurn(): Promise<void> {
+    try {
+      await this.work(async (harness) => {
+        await harness.followUpIfOwed();
+      });
+    } catch (error) {
+      log.warn("chat.follow_up_failed", {
+        chatId: this.ref().chatId,
+        ...errorFields(error),
+      });
     }
   }
 

@@ -31,7 +31,7 @@ import type {
   ChatUpdate,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
-import { connectErrors } from "@grasp-os/shared/connect";
+import { wasTaken } from "@grasp-os/shared/connect";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -134,29 +134,41 @@ const refOf = (userId: string, chatId: ChatId): ChatRef => ({
 const heldDecisionsMax = 8;
 
 /**
- * `person`'s `decision` on a write held for them, made with connect as
- * the Inbox makes it (pending-actions.ts): `decided`; `duplicate` for one
- * connect no longer holds for them (decided already, by another press, a
- * tab or the Inbox, whose decision stands); or `refused` with why, which
- * leaves it waiting (its permission gone, its input changed).
+ * `person`'s `decision` on a write held for them in their chat `chat`,
+ * made with connect as the Inbox makes it (pending-actions.ts), only on
+ * one held in that chat: `decided`; `duplicate` for one connect no longer
+ * holds for them (decided already, by another press, a tab or the Inbox,
+ * whose decision stands); `refused` with why before connect took it, which
+ * leaves it waiting (its permission gone, its input changed) or, for one
+ * of another chat or an App, decides nothing; or, once connect took it,
+ * `unknown` when it was sent and nobody can tell whether it took effect,
+ * else `failed` with why.
  */
 const decidedWithConnect = async (
   env: Env,
   person: Identity,
+  chat: ChatRef,
   decision: ChatHeldDecision
 ): Promise<ChatHeldDecided> => {
   const { id } = decision;
   try {
     await (decision.decision === "approve"
-      ? confirmPendingAction(env, person, id, decision.inputHash)
-      : declinePendingAction(env, person, id));
+      ? confirmPendingAction(env, person, id, decision.inputHash, {
+          inChat: chat,
+        })
+      : declinePendingAction(env, person, id, { inChat: chat }));
     return { id, outcome: "decided" };
   } catch (error) {
-    if (connectErrors.codeOf(error) === "connect.pending_not_found") {
-      return { id, outcome: "duplicate" };
-    }
     if (!isExpectedError(error)) {
       throw error;
+    }
+    if (wasTaken(error)) {
+      return error.code === "connect.outcome_unknown"
+        ? { id, outcome: "unknown" }
+        : { id, outcome: "failed", reason: error.code };
+    }
+    if (error.code === "connect.pending_not_found") {
+      return { id, outcome: "duplicate" };
     }
     return { id, outcome: "refused", reason: error.code };
   }
@@ -1033,17 +1045,28 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       if (!parsed.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      const session = chatSession(
-        this.#env,
-        refOf(person.userId, await this.#idOf(chatId))
-      );
+      // Only the person's own chat, and in it only what it holds: never
+      // another chat's write, an App's, or one through a chat being deleted.
+      const chat = await this.#ownChat(person.userId, chatId);
       const decided: ChatHeldDecided[] = [];
       for (const decision of parsed.data) {
         // oxlint-disable-next-line no-await-in-loop -- one after another, as pressed
-        decided.push(await decidedWithConnect(this.#env, person, decision));
+        const one = await decidedWithConnect(this.#env, person, chat, decision);
+        decided.push(one);
       }
-      // Asked after should connect's word to the chat have been lost.
-      return { decided, at: await session.heldAt(person.userId) };
+      // Asked after should connect's word to the chat have been lost. What
+      // connect carried out stands should the ask fail: the chat asks
+      // again as it opens and as its person writes, and a read shows it.
+      let at = 0;
+      try {
+        at = await chatSession(this.#env, chat).heldAt(person.userId);
+      } catch (error) {
+        log.warn("chat.held_unhealed", {
+          chatId: chat.chatId,
+          ...errorFields(error),
+        });
+      }
+      return { decided, at };
     });
   }
 
