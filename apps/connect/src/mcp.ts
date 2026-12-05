@@ -35,7 +35,7 @@ export const callTimeoutMs = 30_000;
  * How long the request ending a session may take: it holds up no answer,
  * and a session it doesn't end, its server expires.
  */
-const closeTimeoutMs = 5000;
+export const closeTimeoutMs = 5000;
 
 /** Most `tools/list` pages read while looking for a tool. */
 const maxToolPages = 20;
@@ -484,7 +484,7 @@ export interface NativeMcpServer extends McpServer {
   send: (method: string, params: Record<string, Json>) => Promise<unknown>;
   /**
    * Ends the session the server gave, if it gave one, once nothing more
-   * is sent in it (`modernMcpServer`'s `close`). Never throws.
+   * is sent in it, unless a tool call in it went unanswered. Never throws.
    */
   close: () => Promise<void>;
 }
@@ -523,6 +523,17 @@ export const mcpHeaderValue = (value: string): string => {
   }
   return `=?base64?${btoa(binary)}?=`;
 };
+
+/** A session ID as the specification has it: visible ASCII alone. */
+const sessionIdValue = /^[!-~]+$/u;
+
+/**
+ * The session `header` names, as `Mcp-Session-Id` carries it; none for
+ * no header, or one that isn't an ID (empty, a space, beyond ASCII), so
+ * nothing but a well-formed ID is sent back.
+ */
+const sessionIdOf = (header: string | null): string | null =>
+  header !== null && sessionIdValue.test(header) ? header : null;
 
 /** What a call past its deadline fails with, as an aborted fetch does. */
 const tookTooLong = (): DOMException =>
@@ -572,6 +583,10 @@ export const mcpServer = (
 ): NativeMcpServer => {
   let nextId = 1;
   let sessionId: string | null = null;
+  // Whether a `tools/call` went out and got no answer: neither its
+  // JSON-RPC answer nor an HTTP status refusing it (it timed out, its
+  // connection dropped, its answer was cut off or too large to read).
+  let callUnanswered = false;
   // The version agreed, which every request after `initialize` names in
   // its header (basic/transports, "Protocol Version Header", 2025-06-18
   // and 2025-11-25): `initialize` proposes one in its body alone, so a
@@ -676,17 +691,24 @@ export const mcpServer = (
           signal
         );
         if (method === "initialize") {
-          sessionId = response.headers.get("mcp-session-id");
+          sessionId = sessionIdOf(response.headers.get("mcp-session-id"));
         }
         return await readResponse(response, id, maxBytes);
       });
     } catch (error) {
+      if (
+        method === "tools/call" &&
+        !(error instanceof McpError && error.status !== undefined)
+      ) {
+        callUnanswered = true;
+      }
       // A connection that failed or timed out may have delivered the request.
       throw error instanceof McpError
         ? error
         : new McpError(`${method} failed`, error);
     }
     if (message === undefined) {
+      callUnanswered ||= method === "tools/call";
       throw new McpError(`No readable answer to ${method}`);
     }
     if (message.error !== undefined) {
@@ -837,13 +859,19 @@ export const mcpServer = (
       // A client that no longer needs its session sends a DELETE to the
       // MCP endpoint with its ID (basic/transports, "Session Management",
       // 2025-03-26 to 2025-11-25), and the version agreed, as every
-      // request after `initialize` names it. Sent once, and never again:
-      // however it ends (a 405, the server not ending sessions on a
-      // client's word; a 404, the session gone already; any other answer,
-      // a timeout or a dropped connection), the server expires the
-      // session itself, and nothing of the call depends on it.
+      // request after `initialize` names it. Ended once its tool call, if
+      // it made one, was answered (a result, an error, an HTTP refusal);
+      // after a list, whatever became of it: a read has nothing to cut.
+      // Never after a tool call that got no answer (`callUnanswered`):
+      // the server may still be running it, a dropped connection isn't
+      // the client cancelling (basic/transports, 2025-06-18 and
+      // 2025-11-25), and a server that ends a session's work with it could
+      // stop a write halfway. Sent once, never again, however it ends (a
+      // 405, the server not ending sessions on a client's word; a 404, the
+      // session gone already; any other answer, a timeout or a dropped
+      // connection): a session not ended here, its server expires.
       const id = sessionId;
-      if (id === null) {
+      if (id === null || callUnanswered) {
         return;
       }
       sessionId = null;
@@ -1073,9 +1101,10 @@ export interface ModernMcpServer {
   ) => Promise<McpToolResult>;
   /**
    * Ends the session of the older revisions' handshake, if the server
-   * gave one: called once the client's last request settled, answered or
-   * failed. Never throws, and holds up nothing, so it is never awaited
-   * before an answer. A 2026-07-28 server keeps no session.
+   * gave one and no tool call in it went unanswered (`mcpServer`'s
+   * `close`): called once the client's last request settled. Never
+   * throws, and holds up nothing, so it is never awaited before an
+   * answer. A 2026-07-28 server keeps no session.
    */
   close: () => Promise<void>;
 }

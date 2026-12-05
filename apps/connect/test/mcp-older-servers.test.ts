@@ -1101,29 +1101,43 @@ describe("the session of a connector's server that speaks only older revisions",
     });
   });
 
-  it("is ended by nothing where its server gave none", async () => {
+  it("is not ended once the call's answer paused the connection", async () => {
     clock();
     const server = olderServer();
+    server.sessions = true;
+    server.first = (_request, { method, modern }) =>
+      !modern && method === "tools/call"
+        ? new Response("Too Many Requests", {
+            status: 429,
+            headers: { "retry-after": "60" },
+          })
+        : undefined;
     const anna = someone();
     const [connectionId = ""] = await connected(server.url, [anna]);
+    await server.endedBy(2);
+
     const read = async () =>
-      await callAs(chatAgent(anna), {
-        connectionId,
-        action: "list_notes",
-        input: {},
-      });
+      await outcome(
+        callAs(chatAgent(anna), {
+          connectionId,
+          action: "list_notes",
+          input: {},
+        })
+      );
 
-    await read();
-    // A DELETE for that call would have gone out with its answer, before
-    // anything of the next one: only the next one's session is ended.
-    server.sessions = true;
-    await read();
-    await server.endedBy(1);
+    const first = await read();
+    // The gate refuses its end in the same turn as the call is answered:
+    // ending the session reaches the gate before anything is awaited.
+    const ended = bySession(server.ended).map(({ session }) => session);
+    const next = await read();
 
-    expect({
-      issued: server.issued,
-      ended: server.ended.map(({ session }) => session),
-    }).toStrictEqual({ issued: ["session-1"], ended: ["session-1"] });
+    expect({ first, next, issued: server.issued, ended }).toStrictEqual({
+      first: "connect.server_unavailable",
+      // Paused by that answer.
+      next: "connect.rate_limited",
+      issued: ["session-1", "session-2", "session-3"],
+      ended: ["session-1", "session-2"],
+    });
   });
 
   it.each(
@@ -1172,17 +1186,21 @@ describe("the session of a connector's server that speaks only older revisions",
 
   it.each(
     Object.entries({
-      failing: () => new Response("Internal error", { status: 500 }),
-      dropped: () => {
-        throw new TypeError("Network connection lost.");
-      },
+      refusedByItsStatus: async () =>
+        await Promise.resolve(new Response("Internal error", { status: 500 })),
+      refusedInItsAnswer: async (request: Request) =>
+        Response.json({
+          jsonrpc: "2.0",
+          id: messageSchema.parse(await request.clone().json()).id,
+          error: { code: -32_603, message: "Refused" },
+        }),
     })
-  )("is ended when its call fails midway (%s)", async (_failure, fail) => {
+  )("is ended when its call fails answered (%s)", async (_failure, fail) => {
     clock();
     const server = olderServer();
     server.sessions = true;
-    server.first = (_request, { method, modern }) =>
-      !modern && method === "tools/call" ? fail() : undefined;
+    server.first = async (request, { method, modern }) =>
+      !modern && method === "tools/call" ? await fail(request) : undefined;
     const anna = someone();
     const [connectionId = ""] = await connected(server.url, [anna]);
 

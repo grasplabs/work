@@ -117,6 +117,11 @@ import { vaultFor } from "./vault.ts";
 //   older server's handshake where it speaks only that (mcp.ts), with the
 //   connection's credential added there and nowhere else; no redirect is
 //   followed, and every answer is capped and read as mcp.ts reads them;
+// - the one other request is a DELETE with no body to that URL, ending
+//   the session the handshake opened once nothing more goes in it: no
+//   JSON-RPC message, so it runs no tool and `allows` has nothing to
+//   check; never after a tool call that got no answer, which the server
+//   may still be running, nor once an answer paused the connection;
 // - what a server says of its own call (its provenance, that it did
 //   nothing, what it changed) isn't taken: a remote write that failed is
 //   of unknown outcome (policy.ts).
@@ -423,11 +428,13 @@ const toolOf = (listed: ListedServerTool): ConnectorTool | undefined => {
 
 /**
  * A client for `connection`'s server that sends only what `allows` lets
- * through, to the connector's own URL, with the connection's credential;
- * none once its connector moved from `admitted`, the server a call's tool
- * was read from. It speaks `speaks` alone, the protocol version that tool
- * was read in, or finds out which the server speaks (mcp.ts
- * `modernMcpServer`).
+ * through, an older server's handshake, and the bodyless DELETE ending
+ * the session that handshake opened (unless an answer of the server
+ * paused the connection), to the connector's own URL, with the
+ * connection's credential; none once its connector moved from
+ * `admitted`, the server a call's tool was read from. It speaks `speaks`
+ * alone, the protocol version that tool was read in, or finds out which
+ * the server speaks (mcp.ts `modernMcpServer`).
  */
 const serverFor = async (
   env: Env,
@@ -466,15 +473,20 @@ const serverFor = async (
     throw connectErrors.create("connect.server_unavailable");
   }
   const send = outbound(env, companyNetwork);
+  // Whether an answer of this server paused the connection: nothing more
+  // goes to it then, a session's end included (tokens.ts `pauseFor`).
+  let paused = false;
   return modernMcpServer(
     row.url,
     async (request) => {
       // The end of a session (`ModernMcpServer.close`): a DELETE with no
-      // body, so no method and no tool, which the server takes as the
-      // session's end alone.
+      // body, so no JSON-RPC message, no method and no tool, which runs
+      // nothing at the server and ends only the session this client was
+      // given (its ID), so `allows` has nothing to read in it.
       const ending = request.method === "DELETE" && request.body === null;
       if (
         request.url !== row.url ||
+        (ending && paused) ||
         !(
           ending ||
           (request.method === "POST" &&
@@ -496,9 +508,10 @@ const serverFor = async (
       // native connector's provider does at the egress; but for its answer
       // to a session's end, which nothing waits for: the call is answered.
       if (!ending) {
-        await pauseAsked(env.DB, connection.id, response, {
-          connector: connection.server,
-        });
+        paused ||=
+          (await pauseAsked(env.DB, connection.id, response, {
+            connector: connection.server,
+          })) !== undefined;
       }
       return response;
     },
