@@ -15,6 +15,7 @@ import type {
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowBindingTargetSchema } from "@grasp-os/shared/workflow-resources";
+import type { PendingWorkflowBindings } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -67,8 +68,10 @@ import { admitRunEvent } from "../src/workflows/run-events.ts";
 import { storeOfNewApp } from "./app-stores.ts";
 import { racingDb, standInBinding } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { countingRequests } from "./database-requests.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { connectModels } from "./model-provider.ts";
+import { seededWorkflows } from "./seeded-workflows.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { testBinding } from "./test-env.ts";
@@ -1205,6 +1208,313 @@ describe("bindings waiting on an admin", () => {
     );
 
     expect(refused).toStrictEqual(["role.forbidden", "role.forbidden"]);
+  });
+
+  it("list, of the 50 newest live workflows, each binding of the live version no active approval of that workflow serves, each offered what serves its own workflow", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const model = { kind: "model", model: allowedModel } as const;
+    const files = { kind: "files" } as const;
+    const ai = { alias: "ai", kind: "model", contract: "model-a" } as const;
+    const aiApproved = { ...ai, target: model };
+    const { workflows, grants } = await seededWorkflows(ada.userId, [
+      // Version 2 is live: one binding approved, two not, in alias order.
+      // One only version 1 declares is never listed.
+      {
+        live: 2,
+        bindings: [
+          { alias: "zeta", kind: "model", contract: "model-z" },
+          { alias: "alpha", kind: "model", contract: "model-a" },
+          { alias: "mid", kind: "decision", contract: "decide" },
+          { alias: "old", kind: "files", contract: "run-files", version: 1 },
+        ],
+        approvals: [
+          { alias: "zeta", kind: "model", contract: "model-z", target: model },
+        ],
+      },
+      // Every binding approved.
+      {
+        bindings: [
+          ai,
+          { alias: "events", kind: "event", contract: "jobs" },
+          { alias: "files", kind: "files", contract: "run-files" },
+        ],
+        approvals: [
+          aiApproved,
+          {
+            alias: "events",
+            kind: "event",
+            contract: "jobs",
+            target: { kind: "event" },
+          },
+          {
+            alias: "files",
+            kind: "files",
+            contract: "run-files",
+            target: files,
+          },
+        ],
+      },
+      // Its approval revoked.
+      {
+        bindings: [ai],
+        approvals: [{ ...aiApproved, status: "revoked" }],
+      },
+      // Approved as it was declared before its schema changed.
+      {
+        bindings: [{ ...ai, fingerprint: "h2" }],
+        approvals: [aiApproved],
+      },
+      // The same binding approved for another workflow alone.
+      {
+        bindings: [{ alias: "files", kind: "files", contract: "run-files" }],
+        approvals: [
+          {
+            alias: "files",
+            kind: "files",
+            contract: "run-files",
+            target: files,
+            of: 2,
+          },
+        ],
+      },
+      // Declared by the target it resolved to alone, approved as that.
+      {
+        bindings: [
+          {
+            alias: "files",
+            kind: "files",
+            contract: null,
+            target: "run-files",
+          },
+        ],
+        approvals: [
+          {
+            alias: "files",
+            kind: "files",
+            contract: "run-files",
+            target: files,
+          },
+        ],
+      },
+      // No live version.
+      { live: null, bindings: [{ ...ai, version: 1 }] },
+      // Deleted.
+      { deleted: true, bindings: [ai] },
+      // An App's store, which is no catalog binding.
+      {
+        bindings: [
+          { alias: "orders", kind: "store", contract: null, target: "store" },
+        ],
+      },
+      // A connector: offered nothing across workflows (slow to read).
+      { bindings: [{ alias: "mail", kind: "connector", contract: "mail" }] },
+      // The Brain, through each workflow's own grant alone.
+      {
+        bindings: [{ alias: "notes", kind: "brain", contract: "notes" }],
+        brainGrants: ["NOTES"],
+      },
+      { bindings: [{ alias: "notes", kind: "brain", contract: "notes" }] },
+      // Approved through a connection grant since gone: approved still,
+      // as a start checks its target itself.
+      {
+        bindings: [{ alias: "mail", kind: "connector", contract: "mail" }],
+        approvals: [
+          {
+            alias: "mail",
+            kind: "connector",
+            contract: "mail",
+            target: {
+              kind: "connector",
+              permissionId: "gone",
+              contract: "graph.mail@1",
+            },
+          },
+        ],
+      },
+      // Approved, up to the 50th live one.
+      ...Array.from({ length: 39 }, () => ({
+        bindings: [ai],
+        approvals: [aiApproved],
+      })),
+      // The 51st: it waits, but is older than the 50 read.
+      { bindings: [ai] },
+    ]);
+
+    const listed = (
+      index: number,
+      version: number,
+      bindings: PendingWorkflowBindings["bindings"]
+    ) => ({ workflow: workflows[index], version, bindings });
+    const offeredModel = [{ target: model, label: allowedModel }];
+    await expect(pendingWorkflowBindings(env, admin)).resolves.toStrictEqual([
+      listed(0, 2, [
+        {
+          alias: "alpha",
+          kind: "model",
+          contractId: "model-a",
+          offered: offeredModel,
+        },
+        { alias: "mid", kind: "decision", contractId: "decide", offered: [] },
+      ]),
+      listed(2, 1, [
+        {
+          alias: "ai",
+          kind: "model",
+          contractId: "model-a",
+          offered: offeredModel,
+        },
+      ]),
+      listed(3, 1, [
+        {
+          alias: "ai",
+          kind: "model",
+          contractId: "model-a",
+          offered: offeredModel,
+        },
+      ]),
+      listed(4, 1, [
+        {
+          alias: "files",
+          kind: "files",
+          contractId: "run-files",
+          offered: [{ target: files, label: "" }],
+        },
+      ]),
+      listed(9, 1, [
+        { alias: "mail", kind: "connector", contractId: "mail", offered: [] },
+      ]),
+      listed(10, 1, [
+        {
+          alias: "notes",
+          kind: "brain",
+          contractId: "notes",
+          offered: [
+            {
+              target: {
+                kind: "brain",
+                permissionId: grants.get("NOTES") ?? "",
+              },
+              label: "NOTES",
+            },
+          ],
+        },
+      ]),
+      listed(11, 1, [
+        { alias: "notes", kind: "brain", contractId: "notes", offered: [] },
+      ]),
+    ]);
+  });
+
+  it("are read in one request while none waits, however many bindings the 50 newest live workflows declare", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const declared = [
+      { alias: "ai", kind: "model", contract: "model-a" },
+      { alias: "events", kind: "event", contract: "jobs" },
+      { alias: "files", kind: "files", contract: "run-files" },
+    ] as const;
+    const targets = {
+      ai: { kind: "model", model: allowedModel },
+      events: { kind: "event" },
+      files: { kind: "files" },
+    } as const;
+    await seededWorkflows(
+      ada.userId,
+      Array.from({ length: 51 }, () => ({
+        bindings: [...declared],
+        approvals: declared.map((binding) => ({
+          ...binding,
+          target: targets[binding.alias],
+        })),
+      }))
+    );
+    const { db, asked } = countingRequests();
+
+    const pending = await pendingWorkflowBindings({ ...env, DB: db }, admin);
+
+    expect({ pending, requests: asked.length }).toStrictEqual({
+      pending: [],
+      requests: 1,
+    });
+  });
+
+  it("are read from the newest live workflows, each one's bindings and approvals by their keys, on a database never analysed", async () => {
+    const admin = await person("admin");
+    const ada = await person("builder");
+    const {
+      workflows: [workflow],
+    } = await seededWorkflows(ada.userId, [
+      {
+        bindings: [{ alias: "ai", kind: "model", contract: "model-a" }],
+        approvals: [
+          {
+            alias: "ai",
+            kind: "model",
+            contract: "model-a",
+            target: { kind: "model", model: allowedModel },
+          },
+        ],
+      },
+    ]);
+    // What each read sends the database, with what it binds.
+    const sent: { query: string; values: unknown[] }[] = [];
+    const db = new Proxy(env.DB, {
+      get: (target, key): unknown => {
+        if (key === "prepare") {
+          return (query: string) => {
+            const statement = target.prepare(query);
+            return new Proxy(statement, {
+              get: (inner, name): unknown => {
+                const value: unknown = Reflect.get(inner, name);
+                if (name === "bind") {
+                  return (...values: unknown[]) => {
+                    sent.push({ query, values });
+                    return inner.bind(...values);
+                  };
+                }
+                return typeof value === "function" ? value.bind(inner) : value;
+              },
+            });
+          };
+        }
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    await pendingWorkflowBindings({ ...env, DB: db }, admin);
+    await workflowPendingBindings({ ...env, DB: db }, admin, workflow?.id);
+    // SQLite's plan for each, as core sends it: on the tables of the
+    // bindings and approvals, where a plan from the wrong end reads every
+    // binding of every workflow.
+    const plans = await Promise.all(
+      sent
+        .filter(({ query }) => query.includes("sdk_resource_bindings"))
+        .map(async ({ query, values }) => {
+          const { results } = await env.DB.prepare(
+            `EXPLAIN QUERY PLAN ${query}`
+          )
+            .bind(...values)
+            .all<{ detail: string }>();
+          return results
+            .map(({ detail }) => detail)
+            .filter((detail) =>
+              /sdk_resource_bindings|workflow_binding_approvals/u.test(detail)
+            );
+        })
+    );
+    const { results: statistics } = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_stat%'"
+    ).all();
+
+    const byKeys = [
+      "SEARCH sdk_resource_bindings USING INDEX sqlite_autoindex_sdk_resource_bindings_1 (resource_id=? AND resource_version=?)",
+      "SEARCH workflow_binding_approvals USING COVERING INDEX workflow_binding_approvals_binding_idx (workflow_resource_id=? AND alias=? AND kind=? AND contract_id=? AND fingerprint=?)",
+    ];
+    expect({ statistics, plans }).toStrictEqual({
+      statistics: [],
+      plans: [byKeys, byKeys],
+    });
   });
 });
 
