@@ -19,22 +19,21 @@ import {
   askIn,
   chatObjectOf,
   chatOf,
-  codeResults,
   codeStep,
+  decidedHeld,
+  decidedNotes,
+  decidedTurnEnded,
   model,
   pausedReply,
   personalChatsOf,
-  readResult,
   says,
   setObjectEnv,
   transcript,
-  turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
-import { runRecords } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { followedChat, heldStepOf } from "./chat-follow.ts";
+import { followedChat } from "./chat-follow.ts";
 import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "json" };
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { inboxHeld } from "./held-in-connect.ts";
@@ -565,22 +564,19 @@ describe("a chat's ChatSession", () => {
     }
   );
 
-  it("takes a decision told twice, after both objects restarted, as one signal, and waits on for the step's other call", async () => {
+  it("takes a decision told twice, after both objects restarted, as one signal: the change runs once and the agent hears it once", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], ["mail.send"], {
       audience: "everyone",
     });
-    const mails = ["One", "Two"].map((subject) => ({
-      to: "ben@acme.test",
-      subject,
-    }));
+    const sent = { to: "ben@acme.test", subject: "One" };
     const asking = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { for (const mail of ${JSON.stringify(mails)}) { await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: mail }); } };`
+        `await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(sent)} });`
       ),
-      says("Both sent.")
+      says("Sent.")
     );
     await requestGranted(idp, admin, {
       subject: asking.agent,
@@ -589,12 +585,12 @@ describe("a chat's ChatSession", () => {
       binding: "MAIL",
     });
     const { session } = sessionOf(asking, person.userId);
-    const waiting = await asking.ask("Send Ben both mails.");
+    const waiting = await asking.ask("Send Ben the mail.");
     const {
-      held: [first, second],
-    } = await waitingStep(person, asking.chat.id, 2);
-    if (first === undefined || second === undefined) {
-      throw new Error("Expected two held calls");
+      held: [held],
+    } = await waitingStep(person, asking.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held call");
     }
     // Both objects restart while the step waits, as an eviction does.
     for (const stub of [session(), workspace(env, asking.id)]) {
@@ -609,52 +605,28 @@ describe("a chat's ChatSession", () => {
     // decider tells it again, as it does when its call broke
     // (pending-actions.ts `tellChat`). A stub of its own: one to an
     // object that restarted stays broken.
-    await person.api.pendingActions.confirm(first.id, first.inputHash);
+    await person.api.pendingActions.confirm(held.id, held.inputHash);
     await workspace(env, asking.id).heldDecided(
       asking.chat.id,
       person.userId,
-      { id: first.id },
+      { id: held.id },
       "confirmed"
     );
-    const read = await heldStepOf(person.api.chats, asking.chat.id);
-    const meanwhile = {
-      read: read?.calls.map(({ id, state }) => ({ id, state })),
-      asked: asking.provider.requests.length,
-    };
-    await person.api.pendingActions.confirm(second.id, second.inputHash);
-    const answer = await turnEnded(asking);
+    const answer = await decidedTurnEnded(asking);
 
-    const results = await codeResults(
-      workspace(env, asking.id),
-      asking.chat.id
-    );
     expect({
       outcome: waiting.outcome,
-      meanwhile,
       answer,
-      asked: asking.provider.requests.length - meanwhile.asked,
-      results: results.length,
-      held: readResult(results[0]?.text).held,
+      notes: decidedNotes(asking.provider).length,
+      held: decidedHeld(asking.provider),
       sent: await mail.did(),
       waiting: await inboxHeld(person),
     }).toStrictEqual({
       outcome: "waiting",
-      meanwhile: {
-        read: [
-          { id: first.id, state: "decided" },
-          { id: second.id, state: "waiting" },
-        ],
-        asked: 1,
-      },
-      answer: "Both sent.",
-      asked: 1,
-      results: 1,
-      held: [first, second].map(({ id }) => ({
-        id,
-        action: "mail.send",
-        output: anAnswer,
-      })),
-      sent: { calls: 2, sent: mails },
+      answer: "Sent.",
+      notes: 1,
+      held: [{ id: held.id, action: "mail.send", output: anAnswer }],
+      sent: { calls: 1, sent: [sent] },
       waiting: [],
     });
   });
@@ -1463,49 +1435,6 @@ describe("a turn a restart cuts off", () => {
     }
   });
 
-  it("ends a code step a restart cut off as failed, never runs it again, and asks the model on", async () => {
-    const { userId } = await signedInWithRole(idp, "user");
-    const asking = await chatOf(userId);
-    const provider = await fakeProviderFor(
-      [model],
-      codeStep(
-        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(5_000); return 1; };"
-      ),
-      says("Done.")
-    );
-    const { session, request } = sessionOf(asking, userId);
-    void session()
-      .run(request("turn-a", "Run it."))
-      .catch(() => "cut short");
-    await vi.waitFor(
-      async () => {
-        await expect(
-          runRecords(asking.stub, asking.chat.id).then(
-            (records) => records.length
-          )
-        ).resolves.toBe(1);
-      },
-      { timeout: 10_000 }
-    );
-    await restart(session());
-    const end = await session().run(request("turn-a", "Run it."));
-    const [results, runs] = await Promise.all([
-      codeResults(asking.stub, asking.chat.id),
-      runRecords(asking.stub, asking.chat.id),
-    ]);
-    expect({
-      answer: end.answer,
-      requests: provider.requests.length,
-      failed: results.map(({ isError }) => isError),
-      runs: runs.length,
-    }).toStrictEqual({
-      answer: "Done.",
-      requests: 2,
-      failed: [true],
-      runs: 1,
-    });
-  });
-
   it("asks again at most four times in a row, then ends the turn as cut off too often", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId);
@@ -1789,7 +1718,7 @@ describe("what a question's entry keeps", () => {
       unknownRecall: questionDataOf({
         files: ["file-1", "file-2"],
         built,
-        recall: { code: "await env.brainRecall({ query })" },
+        recall: { code: "await tools.brainRecall({ query })" },
       }),
       unknownBuilt: questionDataOf({
         files: ["file-1"],

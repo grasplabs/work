@@ -1048,8 +1048,12 @@ describe(ChatThread, () => {
             ms: 2000,
           },
           code: [
-            { callId: "count", code: "return 12;" },
-            { callId: "send", code: "await env.mail.send();" },
+            { callId: "count", code: "return 12;", description: "" },
+            {
+              callId: "send",
+              code: "await tools.mailSend();",
+              description: "",
+            },
           ],
           tools: [
             {
@@ -1234,7 +1238,13 @@ describe(ChatThread, () => {
           id: 2,
           role: "assistant",
           text: "",
-          code: [{ callId: "run", code: "await env.brainRecall();" }],
+          code: [
+            {
+              callId: "run",
+              code: "await tools.brainRecall();",
+              description: "",
+            },
+          ],
           tools: [],
           end: "done",
           at,
@@ -1337,7 +1347,13 @@ describe(ChatThread, () => {
           id: 2,
           role: "assistant",
           text: "",
-          code: [{ callId: "run", code: "return await env.gmail.list();" }],
+          code: [
+            {
+              callId: "run",
+              code: "return await tools.gmailList();",
+              description: "",
+            },
+          ],
           tools: [],
           end: "done",
           at,
@@ -1422,7 +1438,8 @@ describe(ChatThread, () => {
         code: [
           {
             callId: "call",
-            code: "await env.buildCall({ app: 'app_1', method: 'notes.list' })",
+            code: "await tools.buildCall({ app: 'app_1', method: 'notes.list' })",
+            description: "",
           },
         ],
         tools: [

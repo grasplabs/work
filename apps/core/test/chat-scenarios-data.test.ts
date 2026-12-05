@@ -121,7 +121,7 @@ const chatThatRead = async (
   const asked = { question: topic, budget: { tokens: 800 } };
   const provider = await fakeProvider(
     codeStep(
-      `export default async (self, env) => (await env.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" | ");`
+      `return (await tools.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" | ");`
     ),
     says("Noted."),
     ...after
@@ -468,7 +468,7 @@ const callsApp = (
   input: unknown = {}
 ) =>
   codeStep(
-    `export default async (self, env) => await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+    `return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
       callOf(release, path, input)
     )}) });`
   );
@@ -1123,7 +1123,7 @@ export const closed = query({
 
       const [step] = await codeResults(chats.stub, chat.id);
       const plain: unknown = expect.stringMatching(
-        /^Error: Something went wrong\. Try again, and contact Grasp support if it keeps happening\.\n/u
+        /^Script error:\nError: Something went wrong\. Try again, and contact Grasp support if it keeps happening\.\n/u
       );
       const { result } = await callAppFunction(
         env,

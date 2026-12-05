@@ -849,7 +849,7 @@ describe("a chat's own page", () => {
     // The turn's step was under way when core stopped it: no answer failed.
     const midStep: Partial<ChatMessage> = {
       text: "Let me look.",
-      code: [{ callId: "call-1", code: "export default async () => 1;" }],
+      code: [{ callId: "call-1", code: "return 1;", description: "" }],
     };
     // Core's code for why, which the page says in its own words.
     const overdue = "This answer took too long, so it was stopped.";

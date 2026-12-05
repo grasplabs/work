@@ -271,12 +271,10 @@ const searchesThenWrites = (
   title: string
 ) =>
   codeStep(
-    `export default async (self, env) => {
-      await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "mail.search", input: { query: "invoice" } });
-      return await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+    `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "mail.search", input: { query: "invoice" } });
+      return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
         callOf(release, "notes.create", { title })
-      )}) });
-    };`
+      )}) });`
   );
 
 /** A code step reading `read`'s notes, then writing a note to the chat's own App. */
@@ -284,14 +282,12 @@ const copiesNotes =
   (read: Awaited<ReturnType<typeof liveNotes>>, title: string) =>
   (app: string, release: Release) => [
     codeStep(
-      `export default async (self, env) => {
-        await env.appsCall({ app: ${JSON.stringify(read.app)}, request: JSON.parse(${JSON.stringify(
-          callOf(read.release, "notes.titles", {})
-        )}) });
-        return await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+      `await tools.appsCall({ app: ${JSON.stringify(read.app)}, request: JSON.parse(${JSON.stringify(
+        callOf(read.release, "notes.titles", {})
+      )}) });
+        return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
           callOf(release, "notes.create", { title })
-        )}) });
-      };`
+        )}) });`
     ),
     says("Done."),
   ];
@@ -665,14 +661,12 @@ describe("what a chat writes for others once it used something only its person m
       const skill = word();
       const notes = await notesChat((app, release) => [
         codeStep(
-          `export default async (self, env) => {
-            const [file] = await env.chatFiles();
-            await env.chatReadFile({ id: file.id });
-            await env.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(skill)}, version: 1 } });
-            return await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+          `const [file] = await tools.chatFiles();
+            await tools.chatReadFile({ id: file.id });
+            await tools.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(skill)}, version: 1 } });
+            return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
               callOf(release, "notes.create", { title })
-            )}) });
-          };`
+            )}) });`
         ),
         says("Written."),
       ]);
@@ -1022,7 +1016,7 @@ describe("what a chat writes for others once it used something only its person m
       const title = `after-send-${unique()}`;
       const notes = await notesChat((app, release) => [
         codeStep(
-          `export default async (self, env) => await env.connectionsCall({ connection: "MYMAIL", action: "mail.send", input: ${JSON.stringify(
+          `return await tools.connectionsCall({ connection: "MYMAIL", action: "mail.send", input: ${JSON.stringify(
             { to: "ben@acme.test", subject: "Invoice" }
           )} });`
         ),
@@ -1044,7 +1038,7 @@ describe("what a chat writes for others once it used something only its person m
       let markedWhileHeld: boolean | undefined;
       const answer = await askHolding(
         person,
-        { id: chats.id, stub: chats.stub, chat },
+        { id: chats.id, stub: chats.stub, chat, provider: chats.provider },
         ask("Send ben@acme.test the invoice."),
         async ({ step, held: [sent] }) => {
           markedWhileHeld = await chatObjectOf(
@@ -1124,14 +1118,12 @@ describe("what a chat writes for others once it used something only its person m
       const readsThenWrites =
         (title: string) => (app: string, release: Release) => [
           codeStep(
-            `export default async (self, env) => {
-              await env.appsCall({ app: ${JSON.stringify(unplaced.app)}, request: JSON.parse(${JSON.stringify(
-                callOf(unplaced.release, "notes.titles", {})
-              )}) });
-              return await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+            `await tools.appsCall({ app: ${JSON.stringify(unplaced.app)}, request: JSON.parse(${JSON.stringify(
+              callOf(unplaced.release, "notes.titles", {})
+            )}) });
+              return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
                 callOf(release, "notes.create", { title })
-              )}) });
-            };`
+              )}) });`
           ),
           says("Done."),
         ];

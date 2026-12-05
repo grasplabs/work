@@ -966,8 +966,6 @@ jobs:
       - uses: ./.github/actions/setup
       - run: vp run --filter @grasp-os/web build
       - run: vp run smoke:workerd
-      # Code Mode's executor, with a Worker Loader, on plain workerd.
-      - run: vp run smoke:code-mode
 
   # The package builder's image (packages/builder), as the gateway's deploy
   # builds it, with no Cloudflare access: its build context written, the

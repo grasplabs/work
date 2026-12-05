@@ -185,15 +185,13 @@ export const writesNote = (
   path = "notes.create"
 ) =>
   codeStep(
-    `export default async (self, env) => {
-      try {
-        return await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+    `try {
+        return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
           callOf(release, path, { title })
         )}) });
       } catch (error) {
         return { refused: error.code ?? error.message, message: error.message };
-      }
-    };`
+      }`
   );
 
 /** The notes of `app` (running `release`), as its builder `builderId`'s page reads them. */

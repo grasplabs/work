@@ -55,10 +55,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         app,
         files: { "src/routes/index.tsx": fixed, "notes.md": "Desk notes" },
       }),
-      codeStep(`export default async (self, env) => {
-        const { files } = await env.buildFiles({ app: ${JSON.stringify(app)} });
-        return { agents: files["AGENTS.md"], desk: files["src/routes/index.tsx"], notes: files["notes.md"] };
-      };`),
+      codeStep(`const { files } = await tools.buildFiles({ app: ${JSON.stringify(app)} });
+        return { agents: files["AGENTS.md"], desk: files["src/routes/index.tsx"], notes: files["notes.md"] };`),
       says("Done."),
       // The next question's edit, which the person's discard overtakes.
       toolStep("editFile", {
@@ -584,7 +582,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       toolStep("writeFile", { app: existing, files: { "a.md": "a" } }),
       codeStep(
         tryEach({
-          write: `await env.buildWrite({ app: ${JSON.stringify(existing)}, changes: { "a.md": "a" }, revision: (await env.buildFiles({ app: ${JSON.stringify(existing)} })).revision })`,
+          write: `await tools.buildWrite({ app: ${JSON.stringify(existing)}, changes: { "a.md": "a" }, revision: (await tools.buildFiles({ app: ${JSON.stringify(existing)} })).revision })`,
         })
       ),
       says("No.")
@@ -697,15 +695,13 @@ export const list = query({ args: {}, handler: async () => [] });
       }),
       codeStep(
         tryEach({
-          write: `await env.buildWrite({ app: ${JSON.stringify(app)}, changes: { ${JSON.stringify(api)}: ${JSON.stringify(forged)} }, revision: (await env.buildFiles({ app: ${JSON.stringify(app)} })).revision })`,
-          remove: `await env.buildWrite({ app: ${JSON.stringify(app)}, changes: { ${JSON.stringify(api)}: null }, revision: (await env.buildFiles({ app: ${JSON.stringify(app)} })).revision })`,
+          write: `await tools.buildWrite({ app: ${JSON.stringify(app)}, changes: { ${JSON.stringify(api)}: ${JSON.stringify(forged)} }, revision: (await tools.buildFiles({ app: ${JSON.stringify(app)} })).revision })`,
+          remove: `await tools.buildWrite({ app: ${JSON.stringify(app)}, changes: { ${JSON.stringify(api)}: null }, revision: (await tools.buildFiles({ app: ${JSON.stringify(app)} })).revision })`,
         })
       ),
       toolStep("writeFile", { app, files: { "server/tasks.ts": tasks } }),
-      codeStep(`export default async (self, env) => {
-        const { files } = await env.buildFiles({ app: ${JSON.stringify(app)} });
-        return { api: files[${JSON.stringify(api)}] };
-      };`),
+      codeStep(`const { files } = await tools.buildFiles({ app: ${JSON.stringify(app)} });
+        return { api: files[${JSON.stringify(api)}] };`),
       says("Done."),
     ]);
 

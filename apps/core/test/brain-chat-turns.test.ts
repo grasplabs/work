@@ -574,7 +574,7 @@ describe("a person's chat turn", () => {
       {
         role: "assistant",
         content: [
-          { type: "toolCall", id: "c1", name: "executeCode", arguments: {} },
+          { type: "toolCall", id: "c1", name: "codemode", arguments: {} },
         ],
         ...by,
         stopReason: "toolUse",
@@ -583,7 +583,7 @@ describe("a person's chat turn", () => {
       {
         role: "toolResult",
         toolCallId: "c1",
-        toolName: "executeCode",
+        toolName: "codemode",
         content: [{ type: "text", text: secret }],
         isError: false,
         timestamp: 3,

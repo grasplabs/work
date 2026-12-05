@@ -9,7 +9,7 @@ import {
   pressOf,
 } from "../src/channels/cards.tsx";
 import { say } from "../src/channels/words.ts";
-import { codeStep, says } from "./agent-chat.ts";
+import { codeStep, decidedHeld, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { pause } from "./connection-pause.ts";
@@ -38,15 +38,17 @@ import {
 import type { Turn } from "./teams-press.ts";
 import { connectDb } from "./test-env.ts";
 
-// A press on a Teams card of held writes (src/channels/press.ts), D2: "a
-// verified Teams press confirms exactly the held writes on its card,
-// once". The ways it can fail come first, each named by what it defends
-// against (GRA-700's ids to follow): another person's press, a second
-// press, Teams sending the press again, a card whose write changed since
-// it was shown, and a failure part way. Then the press that runs exactly
-// the card's writes, once, in order, recorded as the person's own via
-// Teams. Presses come in through the Worker, as Teams sends them, with the
-// real connect and the fake Bot Connector behind it.
+// A press on a Teams card of a held write (src/channels/press.ts), D2: "a
+// verified Teams press confirms exactly the held write on its card,
+// once". A turn holds one change at most, so its card carries one. The
+// ways it can fail come first, each named by what it defends against
+// (GRA-700's ids to follow): another person's press, a second press, Teams
+// sending the press again, a card whose write changed or went since it was
+// shown, and a write whose day ended. Then the press that runs the card's
+// write, once, recorded as the person's own via Teams, after which the
+// turn that hears how it went answers. Presses come in through the Worker,
+// as Teams sends them, with the real connect and the fake Bot Connector
+// behind it.
 
 const idp = mockIdp();
 
@@ -60,21 +62,15 @@ const endOf = (writes: readonly { endsAt?: string }[]): number =>
 
 /**
  * A member whose Teams turn read their mail, or, given `reads`, only with
- * that tool of a connection of that provider, then held two mails on one
- * card: to Ben through `mail`, then to Cleo through `other`, another mail
- * connection when `connections` is 2, else the same.
+ * that tool of a connection of that provider, then held a mail to Ben
+ * through `mail` on its card.
  */
-const heldMails = async (
-  connections: 1 | 2,
-  reads?: { provider: string; tool: string }
-) => {
+const heldMail = async (reads?: { provider: string; tool: string }) => {
   const admin = await signedInApi(idp, "admin");
   const tools = ["MAIL_SEND", { name: "mail.search", read: true }];
   // Opened to everyone, as an admin chooses on their cards (GRA-2322).
   const opened = { audience: "everyone" } as const;
   const mail = await mailConnection([], tools, opened);
-  const other =
-    connections === 1 ? mail : await mailConnection([], tools, opened);
   const read = reads?.tool ?? "mail.search";
   const reader =
     reads === undefined
@@ -87,10 +83,7 @@ const heldMails = async (
     await reader.serves([{ name: read, inputSchema: { type: "object" } }]);
     await reader.answer(read, { content: [{ type: "text", text: "[]" }] });
   }
-  const actions = new Map([
-    [mail.id, ["MAIL_SEND"]],
-    [other.id, ["MAIL_SEND"]],
-  ]);
+  const actions = new Map([[mail.id, ["MAIL_SEND"]]]);
   actions.set(reader.id, [...(actions.get(reader.id) ?? []), read]);
   const bindings = new Map<string, string>();
   for (const [id, granted] of actions) {
@@ -105,26 +98,19 @@ const heldMails = async (
     bindings.set(id, binding);
   }
   const call = (on: { id: string }, action: string, input: unknown) =>
-    `await env.connectionsCall({ connection: ${JSON.stringify(bindings.get(on.id))}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
+    `await tools.connectionsCall({ connection: ${JSON.stringify(bindings.get(on.id))}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
   const code = [
     call(reader, read, { query: "invoice" }),
     call(mail, "MAIL_SEND", { to: "ben@acme.test", subject: "Invoice INV-7" }),
-    call(other, "MAIL_SEND", {
-      to: "cleo@acme.test",
-      subject: "Invoice INV-7",
-    }),
   ].join(" ");
   const person = await member(
     idp,
-    codeStep(`export default async (self, env) => { ${code} return "held"; };`),
-    says(carriedOnWith),
-    // For a turn of the member before, whose provider this one replaced
-    // (`member`), going on once its card is decided.
+    codeStep(`${code} return "held";`),
     says(carriedOnWith)
   );
   await post(
     messageFrom(person.teams, {
-      text: "Find the invoice, and mail it to ben@acme.test and cleo@acme.test.",
+      text: "Find the invoice, and mail it to ben@acme.test.",
     })
   );
   const { sent } = await reached(person.teams.conversation);
@@ -142,7 +128,6 @@ const heldMails = async (
   return {
     person,
     mail,
-    other,
     cardId: card.id,
     card: { id: card.id, json: JSON.stringify(card.activity) },
     press,
@@ -253,7 +238,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     // Teams sends the same activity again, then the person presses again.
     await post(press);
     await post(pressOn(turn.person.teams, turn));
-    // Both decided, the turn went on once: its answer after the card.
+    // Decided, the turn went on once: its answer after the card.
     const carried = await carriedOn(
       turn.person.teams.conversation,
       turn.cardId,
@@ -264,50 +249,49 @@ describe("a press that mustn't run anything", setUpTime, () => {
       lines: await linesAfterCard(turn),
       carried: carried !== "",
     }).toStrictEqual({
-      mail: { calls: 2, to: ["ben@acme.test", "cleo@acme.test"] },
+      mail: { calls: 1, to: ["ben@acme.test"] },
       lines: [say("alreadyAnswered", "en")],
       carried: true,
     });
   });
 
   it("[GRA-700 P?] a card whose write changed or went since it was shown runs nothing", async () => {
-    const turn = await heldTurn(idp);
-    const [first, second] = turn.press;
-    if (first === undefined || second === undefined) {
-      throw new Error("Expected two held writes");
+    const changed = await heldTurn(idp);
+    const [write] = changed.press;
+    if (write === undefined) {
+      throw new Error("Expected a held write");
     }
-    // The second write was declined in Grasp's own app meanwhile, and the
-    // first's hash on the card isn't the one held.
-    await turn.person.api.pendingActions.decline(second.id);
+    // The write's hash on the card isn't the one held.
     await post(
-      pressOn(turn.person.teams, {
-        cardId: turn.cardId,
-        press: [{ id: first.id, inputHash: "0".repeat(64) }],
+      pressOn(changed.person.teams, {
+        cardId: changed.cardId,
+        press: [{ id: write.id, inputHash: "0".repeat(64) }],
       })
     );
-    const elsewhere = await heldTurn(idp);
-    await elsewhere.person.api.pendingActions.decline(
-      elsewhere.press[1]?.id ?? ""
-    );
-    await post(pressOn(elsewhere.person.teams, elsewhere));
+    // The write was declined in Grasp's own Inbox meanwhile: the turn went
+    // on to hear it, and its card is pressed after.
+    const gone = await heldTurn(idp);
+    await gone.person.api.pendingActions.decline(gone.press[0]?.id ?? "");
+    await carriedOn(gone.person.teams.conversation, gone.cardId, carriedOnWith);
+    await post(pressOn(gone.person.teams, gone));
     expect({
-      changed: await mailOf(turn.mail),
-      gone: await mailOf(elsewhere.mail),
-      stillHeld: await waitingOf(elsewhere.person),
+      changed: await mailOf(changed.mail),
+      gone: await mailOf(gone.mail),
+      // Nothing of the card ran: its write still waits.
+      stillHeld: await waitingOf(changed.person),
       said: [
-        ...(await linesAfterCard(turn)),
-        ...(await linesAfterCard(elsewhere)),
+        ...(await linesAfterCard(changed)),
+        ...(await linesAfterCard(gone)),
       ],
     }).toStrictEqual({
       changed: { calls: 0, to: [] },
       gone: { calls: 0, to: [] },
-      // Nothing of the card ran: its first write still waits.
-      stillHeld: [elsewhere.press[0]?.id],
+      stillHeld: [write.id],
       said: [say("changedSince", "en"), say("changedSince", "en")],
     });
   });
 
-  it("[GRA-700 P?] a card Confirmed after the day its writes were asked on ended runs nothing and ends as expired, and its Cancel still declines what waits", async () => {
+  it("[GRA-700 P?] a card Confirmed after the day its write was asked on ended runs nothing and ends as expired, and its Cancel still declines what waits", async () => {
     const confirmed = await heldTurn(idp);
     const cancelled = await heldTurn(idp);
     // A test can't wait out a day: the card's own press, its end passed.
@@ -330,6 +314,12 @@ describe("a press that mustn't run anything", setUpTime, () => {
     // Its card ended: a second press runs nothing either.
     await lapsed(confirmed, confirmAction);
     await lapsed(cancelled, cancelAction);
+    // Declined, so decided: its turn went on to hear it.
+    await carriedOn(
+      cancelled.person.teams.conversation,
+      cancelled.cardId,
+      carriedOnWith
+    );
     const edits = await editsOf(confirmed);
     const cancelledCard = await lastEditOf(cancelled);
     expect({
@@ -343,7 +333,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
       declined: await waitingOf(cancelled.person),
       cancelledCard: cancelledCard.includes(inJson(say("cancelled", "en"))),
     }).toStrictEqual({
-      // When the first of its writes lapses, as connect holds them.
+      // When its write lapses, as connect holds it.
       endsAt: endOf(await heldFor(confirmed.person, "chat_app")),
       mail: { calls: 0, to: [] },
       card: [true, false],
@@ -353,34 +343,25 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
-  it("[GRA-700 P?] a write whose day ended as its card was pressed runs nothing: the card says it expired when nothing on it ran, else that it stopped there", async () => {
-    const first = await heldTurn(idp);
-    const second = await heldTurn(idp);
-    await dayEnded(first.press[0]?.id);
-    await dayEnded(second.press[1]?.id);
-    await post(pressOn(first.person.teams, first));
-    await post(pressOn(second.person.teams, second));
-    const [firstCard, secondCard] = [
-      await lastEditOf(first),
-      await lastEditOf(second),
-    ];
+  it("[GRA-700 P?] a write whose day ended as its card was pressed runs nothing, and the card says it expired", async () => {
+    const turn = await heldTurn(idp);
+    await dayEnded(turn.press[0]?.id);
+    await post(pressOn(turn.person.teams, turn));
+    // Ended, so decided: the turn went on to hear it.
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    const card = await lastEditOf(turn);
     expect({
-      mail: [await mailOf(first.mail), await mailOf(second.mail)],
-      first: [
-        firstCard.includes(inJson(say("expired", "en"))),
-        firstCard.includes(inJson(say("stopped", "en"))),
-      ],
-      second: [
-        secondCard.includes(inJson(say("expired", "en"))),
-        secondCard.includes(inJson(say("stopped", "en"))),
+      mail: await mailOf(turn.mail),
+      waiting: await waitingOf(turn.person),
+      card: [
+        card.includes(inJson(say("expired", "en"))),
+        card.includes(inJson(say("stopped", "en"))),
+        card.includes(confirmAction),
       ],
     }).toStrictEqual({
-      mail: [
-        { calls: 0, to: [] },
-        { calls: 1, to: ["ben@acme.test"] },
-      ],
-      first: [true, false],
-      second: [false, true],
+      mail: { calls: 0, to: [] },
+      waiting: [],
+      card: [true, false, false],
     });
   });
 
@@ -415,30 +396,28 @@ describe("a press that mustn't run anything", setUpTime, () => {
     }).toStrictEqual({ mail: { calls: 0, to: [] }, said: true });
   });
 
-  it("[GRA-700 P?] when the first write ends badly, nothing after it runs, and the card says how", async () => {
+  it("says on the card when a confirmed write's server took it and answered nothing usable: it may have gone out, so its outcome is unknown, never failed", async () => {
     const turn = await heldTurn(idp, ["invalid"]);
     await post(pressOn(turn.person.teams, turn));
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
     const edits = await editsOf(turn);
     expect({
       mail: await mailOf(turn.mail),
-      // The second still waits for the person.
       waiting: await waitingOf(turn.person),
-      // The server took it and answered nothing usable: it may have gone
-      // out, so it is said to be unknown, never failed.
       said: edits.at(-1)?.includes(say("unknownOutcome", "en")),
     }).toStrictEqual({
       mail: { calls: 1, to: [] },
-      waiting: [turn.press[1]?.id],
+      waiting: [],
       said: true,
     });
   });
 });
 
 describe("the person's own press", setUpTime, () => {
-  it("runs exactly the card's writes, once, in order, ticks the card and records it via Teams", async () => {
+  it("runs the card's write once, ticks the card, records it via Teams, and the turn after hears how it went", async () => {
     const turn = await heldTurn(idp);
     const status = await post(pressOn(turn.person.teams, turn));
-    // The turn went on once both were decided: its answer after the card.
+    // The turn went on once it was decided: its answer after the card.
     const carried = await carriedOn(
       turn.person.teams.conversation,
       turn.cardId,
@@ -455,27 +434,32 @@ describe("the person's own press", setUpTime, () => {
       status,
       mail: await mailOf(turn.mail),
       waiting: await waitingOf(turn.person),
-      // Running the first, running the second, then all done.
+      // Running it, then done.
       edits: edits.length,
       done: edits.at(-1)?.includes(say("allDone", "en")),
       confirmed: confirmed.map(({ actor }) => actor),
       carried: carried !== "",
+      heard: decidedHeld(turn.person.provider),
     }).toStrictEqual({
       status: 200,
-      mail: { calls: 2, to: ["ben@acme.test", "cleo@acme.test"] },
+      mail: { calls: 1, to: ["ben@acme.test"] },
       waiting: [],
-      edits: 3,
+      edits: 2,
       done: true,
-      confirmed: [
-        { type: "person", userId: turn.person.userId, via: "teams" },
-        { type: "person", userId: turn.person.userId, via: "teams" },
-      ],
+      confirmed: [{ type: "person", userId: turn.person.userId, via: "teams" }],
       carried: true,
+      heard: [
+        {
+          id: turn.press[0]?.id,
+          action: "MAIL_SEND",
+          output: { messageId: "message-1" },
+        },
+      ],
     });
   });
 
-  it("waits out a paused connection: the card says when to confirm again, and a new card for its writes, warning of what the turn read, runs them after the pause", async () => {
-    const turn = await heldMails(1);
+  it("waits out a paused connection: the card says when to confirm again, and a new card for its write, warning of what the turn read, runs it after the pause", async () => {
+    const turn = await heldMail();
     await pause(turn.mail.id, Date.now() + 90_000);
     await post(pressOnCard(turn.person.teams, turn.card));
     const pausedEdits = await editsOf(turn);
@@ -488,9 +472,9 @@ describe("the person's own press", setUpTime, () => {
       // The turn's code read mail: its card says so (GRA-2367).
       warned: turn.card.json.includes(inJson(say("checkMail", "en"))),
       mail: await mailOf(turn.mail),
-      waiting: new Set(await waitingOf(turn.person)),
+      waiting: await waitingOf(turn.person),
       said: [
-        paused.includes(inJson(say("pausedManyMinutes", "en", { minutes: 2 }))),
+        paused.includes(inJson(say("pausedOneMinutes", "en", { minutes: 2 }))),
         paused.includes(inJson(say("checkMail", "en"))),
         paused.includes(confirmAction),
       ],
@@ -523,7 +507,7 @@ describe("the person's own press", setUpTime, () => {
       whilePaused: {
         warned: true,
         mail: { calls: 0, to: [] },
-        waiting: new Set(turn.press.map(({ id }) => id)),
+        waiting: turn.press.map(({ id }) => id),
         // The pressed card, with no buttons, warns no more.
         said: [true, false, false],
         more: 0,
@@ -536,7 +520,7 @@ describe("the person's own press", setUpTime, () => {
         failedTools: 0,
       },
       after: {
-        mail: { calls: 2, to: ["ben@acme.test", "cleo@acme.test"] },
+        mail: { calls: 1, to: ["ben@acme.test"] },
         waiting: [],
         done: true,
         answered: true,
@@ -545,99 +529,8 @@ describe("the person's own press", setUpTime, () => {
     });
   });
 
-  it("runs the writes before a paused connection's, and offers only the one still waiting on a new card, which Confirm runs and Cancel declines", async () => {
-    const confirmed = await heldMails(2);
-    const cancelled = await heldMails(2);
-    const [, second] = confirmed.press;
-    for (const turn of [confirmed, cancelled]) {
-      // oxlint-disable-next-line no-await-in-loop -- one card at a time
-      await pause(turn.other.id, Date.now() + 30_000);
-      // oxlint-disable-next-line no-await-in-loop -- one card at a time
-      await post(pressOnCard(turn.person.teams, turn.card));
-    }
-    const pressedEdits = await editsOf(confirmed);
-    const pressed = pressedEdits.at(-1) ?? "";
-    const [card] = await cardsAfter(confirmed);
-    const [cancelCard] = await cardsAfter(cancelled);
-    if (card === undefined || cancelCard === undefined) {
-      throw new Error("Expected a new card of held writes");
-    }
-    const whilePaused = {
-      mail: [await mailOf(confirmed.mail), await mailOf(confirmed.other)],
-      waiting: await waitingOf(confirmed.person),
-      pressed: [
-        pressed.includes(inJson(say("stepDone", "en"))),
-        pressed.includes(inJson(say("pausedOneMinute", "en"))),
-        pressed.includes(confirmAction),
-      ],
-      offered: pressOf(valueIn(card, confirmAction))?.writes,
-    };
-    await pause(confirmed.other.id, Date.now() - 1000);
-    await post(pressOnCard(confirmed.person.teams, card));
-    await post(pressOnCard(cancelled.person.teams, cancelCard, cancelAction));
-    // Each turn went on once its writes were all decided.
-    const carried = [
-      await carriedOn(
-        confirmed.person.teams.conversation,
-        card.id,
-        carriedOnWith
-      ),
-      await carriedOn(
-        cancelled.person.teams.conversation,
-        cancelCard.id,
-        carriedOnWith
-      ),
-    ].map((posted) => posted !== "");
-    const confirmedEdits = await editsOf({ ...confirmed, cardId: card.id });
-    const cancelledEdits = await editsOf({
-      ...cancelled,
-      cardId: cancelCard.id,
-    });
-    expect({
-      whilePaused,
-      confirmed: {
-        mail: [await mailOf(confirmed.mail), await mailOf(confirmed.other)],
-        waiting: await waitingOf(confirmed.person),
-        done: confirmedEdits.at(-1)?.includes(say("allDone", "en")),
-      },
-      cancelled: {
-        mail: [await mailOf(cancelled.mail), await mailOf(cancelled.other)],
-        waiting: await waitingOf(cancelled.person),
-        said: cancelledEdits.at(-1)?.includes(say("cancelled", "en")),
-      },
-      carried,
-    }).toStrictEqual({
-      whilePaused: {
-        mail: [
-          { calls: 1, to: ["ben@acme.test"] },
-          { calls: 0, to: [] },
-        ],
-        waiting: [second?.id],
-        pressed: [true, true, false],
-        offered: [second],
-      },
-      confirmed: {
-        mail: [
-          { calls: 1, to: ["ben@acme.test"] },
-          { calls: 1, to: ["cleo@acme.test"] },
-        ],
-        waiting: [],
-        done: true,
-      },
-      cancelled: {
-        mail: [
-          { calls: 1, to: ["ben@acme.test"] },
-          { calls: 0, to: [] },
-        ],
-        waiting: [],
-        said: true,
-      },
-      carried: [true, true],
-    });
-  });
-
-  it("declines a paused connection's writes that can't get a new card, and says to ask again", async () => {
-    const turn = await heldMails(1);
+  it("declines a paused connection's write that can't get a new card, and says to ask again", async () => {
+    const turn = await heldMail();
     await pause(turn.mail.id, Date.now() + 90_000);
     await failsOnce(turn.person.teams.conversation, confirmAction);
     await post(pressOnCard(turn.person.teams, turn.card));
@@ -650,10 +543,10 @@ describe("the person's own press", setUpTime, () => {
     const edits = await editsOf(turn);
     expect({
       carried: carried !== "",
-      said: edits.at(-1)?.includes(inJson(say("pausedManyAskAgain", "en"))),
+      said: edits.at(-1)?.includes(inJson(say("pausedOneAskAgain", "en"))),
       cards: await cardsAfter(turn),
       mail: await mailOf(turn.mail),
-      // No card can confirm them: asked again, they are held once.
+      // No card can confirm it: asked again, it is held once.
       waiting: await waitingOf(turn.person),
     }).toStrictEqual({
       carried: true,
@@ -665,7 +558,7 @@ describe("the person's own press", setUpTime, () => {
   });
 
   it("warns of nothing on the card of a turn that read only what isn't mail", async () => {
-    const turn = await heldMails(1, {
+    const turn = await heldMail({
       provider: "crm",
       tool: "CRM_LIST_CONTACTS",
     });

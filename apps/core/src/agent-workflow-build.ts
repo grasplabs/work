@@ -59,7 +59,7 @@ import {
   startCandidateRun,
 } from "./workflows/candidate-runs.ts";
 
-// Building independent workflows from a chat: `await env.editWorkflow({
+// Building independent workflows from a chat: `await tools.editWorkflow({
 // workflow, revision, source })`. The chat's agent edits the
 // draft of a JSON workflow its person builds (Build it made it, or they
 // did: the agent creates none, chats-rpc.ts `build`), each edit a
@@ -422,14 +422,14 @@ export class WorkflowBuildApi extends RunApi {
   }
 }
 
-/** What the model reads of `env.workflowBuild*` before their declarations. */
+/** What the model reads of `tools.workflowBuild*` before their declarations. */
 const workflowBuildInstructions = lazy(
   () => `Independent JSON workflows: a grasp-workflow/2 document (\`"$schema": "${workflowSchemaUrl}"\`),
 which an App binds under the alias its app.ts declares
 (\`permissions: { workflows: [permission.workflow("alias", { args, returns })] }\`). Nothing here grants or approves
 anything: each permission a workflow declares outside itself waits for an admin to approve
 it (once, for every version that declares it the same), and an App starts it only once an admin grants
-the App \`start\` on it (ask with \`env.buildRequestPermission\`,
+the App \`start\` on it (ask with \`tools.buildRequestPermission\`,
 \`{ type: "workflow", workflowId }\`). Say so.
 
 A document is \`{ $schema, args?, returns?, result?, params?, permissions?, state?, steps }\`:
@@ -454,7 +454,7 @@ shown or read by code, its type without a default, literal or enum anywhere) unl
 connections?: { [alias]: { contract, title? } }, decisions?: { [alias]: { contract } },
 events?: { [alias]: { contract } }, files?: { [alias]: { contract } }, brain?: { [alias]: { contract } } }\`.
 \`ai\` is the workflow's one model (its alias is \`ai\`); a connection, decision or event permission names a contract of its kind from
-\`env.workflowBuildCatalog\` (an event contract's \`events\` are the types a wait for it takes), a files permission a
+\`tools.workflowBuildCatalog\` (an event contract's \`events\` are the types a wait for it takes), a files permission a
 \`files\` one and a brain permission a \`brain\` one. An apps permission names an App by its ID and each
 of its queries or mutations the workflow calls by the stable ID the App's definition gives it (its
 \`functions\` list), with the function's path (\`notes.create\`) as a hint the code's member is named by;
@@ -464,7 +464,7 @@ within the App's roles and row rules. Each alias is used once across every kind.
 the run's own files, and a brain permission the Brain, read as only what everyone in the company may
 read (never a team's content, nor anyone's own), whoever the run acts for: today nothing readable by the whole company is
 in the Brain, so a recall returns an empty pack (say so, and build nothing that depends on it finding something); served by the workflow's own grant of the platform's \`brain\`
-(\`env.workflowBuildRequestPermission\`): a \`call\` step reaches each (below). A file is handed on by its reference \`{ file, name, type, size,
+(\`tools.workflowBuildRequestPermission\`): a \`call\` step reaches each (below). A file is handed on by its reference \`{ file, name, type, size,
 sha256 }\`, never its content, and found by its \`file\` ID in its own run alone.
 \`state\` declares what the workflow keeps between its runs: \`{ [key]: <descriptor> }\`, at
 most 64 KB in all.
@@ -573,7 +573,7 @@ const revisionParameter = int({
     "The draft's revision you read, or the one your last write answered: refused with `draft.conflict` if anyone saved since.",
 });
 
-/** `env.workflowBuild*`. */
+/** `tools.workflowBuild*`. */
 export const workflowBuildApi: AgentApi = {
   name: "workflowBuild",
   summary:
@@ -636,7 +636,7 @@ export const workflowBuildApi: AgentApi = {
       name: "editWorkflow",
       callers: ["model", "code"],
       description:
-        "Saves a workflow's draft (its whole workflow.json, `source`) over the revision you read (`env.workflowBuildDraft`), and returns the draft as saved, with its problems. Refused with `draft.conflict` if anyone saved since: read the draft again, redo your change on what it has now, and write over its revision. The person publishes it in Grasp.",
+        "Saves a workflow's draft (its whole workflow.json, `source`) over the revision you read (`tools.workflowBuildDraft`), and returns the draft as saved, with its problems. Refused with `draft.conflict` if anyone saved since: read the draft again, redo your change on what it has now, and write over its revision. The person publishes it in Grasp.",
       parameters: obj({
         workflow: workflowParameter,
         revision: revisionParameter,

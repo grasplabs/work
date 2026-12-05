@@ -37,6 +37,7 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
+import type { TurnModel } from "./chat-harness.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
@@ -223,6 +224,20 @@ export class ChatSession extends ConversationObject {
     },
     // A settled turn, a step that waits and what a turn said are shown
     // from the transcript and the step, as the page reads them.
+    // The changes its last turn waited on were carried out: its Workspace
+    // starts the turn that hears how they went, as it starts every turn.
+    followUp: async (model) => {
+      const { workspaceId, chatId } = this.conversation.ref();
+      const personId = this.conversation.transcript.facts?.personId;
+      if (personId === undefined) {
+        return;
+      }
+      await workspace(this.ownEnv, workspaceId).followUp(
+        chatId,
+        personId,
+        model
+      );
+    },
     factsOf: async (ref) =>
       await workspace(this.ownEnv, ref.workspaceId).chatFacts(ref),
     captured: async (capture) => {
@@ -616,7 +631,7 @@ export class ChatSession extends ConversationObject {
 
   /**
    * The files of `personId`'s chat, as its agent lists them
-   * (`env.chatFiles()`): never what they hold.
+   * (`tools.chatFiles()`): never what they hold.
    */
   async files(
     personId: string
@@ -627,7 +642,7 @@ export class ChatSession extends ConversationObject {
 
   /**
    * One of the files of `personId`'s chat with its text, for its agent
-   * (`env.chatReadFile`); `undefined` for none the chat has.
+   * (`tools.chatReadFile`); `undefined` for none the chat has.
    */
   async file(
     personId: string,
@@ -1008,6 +1023,26 @@ export class ChatSession extends ConversationObject {
   }
 
   /**
+   * Starts the turn in which `personId`'s own chat's agent hears how the
+   * changes they decided went (`AgentConversation.followUp`), with `model`
+   * at its effort: resolves once pi has it, as `continueTurn` does.
+   */
+  async followUp(
+    personId: string,
+    listed: TurnListed,
+    model: TurnModel
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    const chat = await this.conversation.turnChat(personId);
+    await this.conversation.followUp(
+      chat,
+      listed,
+      model,
+      this.#turnEnded(chat.ref.chatId)
+    );
+  }
+
+  /**
    * How a turn of chat `chatId` that ended is shown: why one under way
    * stopped short, where that says something its person can act on
    * (`turnStopReason`; else the page says it was cut off), only while no
@@ -1057,10 +1092,14 @@ export class ChatSession extends ConversationObject {
     // as it is claimed.
     const turnId =
       (await this.conversation.activeTurn()) ?? this.conversation.live?.id;
-    if (turnId === undefined) {
-      return false;
+    if (turnId !== undefined) {
+      return { dropped: await this.abort(turnId) };
     }
-    return { dropped: await this.abort(turnId) };
+    // Only its person's decision is awaited: nothing waits after the stop.
+    if ((await this.conversation.settled()) === "parked") {
+      return { dropped: await this.abort() };
+    }
+    return false;
   }
 
   /**
@@ -1606,6 +1645,14 @@ export class ChatSession extends ConversationObject {
 
   async openCodeRun(...args: Parameters<AgentConversation["openCodeRun"]>) {
     return await this.conversation.openCodeRun(...args);
+  }
+
+  async openRunOfCall(...args: Parameters<AgentConversation["openRunOfCall"]>) {
+    return await this.conversation.openRunOfCall(...args);
+  }
+
+  async heldOfTurn(...args: Parameters<AgentConversation["heldOfTurn"]>) {
+    return await this.conversation.heldOfTurn(...args);
   }
 
   async endTurnRun(...args: Parameters<AgentConversation["endTurnRun"]>) {

@@ -53,7 +53,7 @@ import { turnNotedEvent } from "./brain-next-origins.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
-import type { TurnCapture } from "./chat-harness.ts";
+import type { TurnCapture, TurnModel } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import { ChatSearchIndex } from "./chat-search-index.ts";
 import { searchTermsOf } from "./chat-search.ts";
@@ -2165,7 +2165,9 @@ export class Workspace extends CoreObject {
    * for them (pending-actions.ts), so the code step that waits on it reads
    * how it ended and goes on (`ChatSession.heldDecided`): from connect,
    * but for a call that ended with its day, which connect keeps as
-   * declined. Told twice, the step reads it once. No turn starts here.
+   * declined. Told twice, the step reads it once. Once every change the
+   * chat's last turn waits on is decided, the turn that hears how they went
+   * starts (`followUp`).
    */
   async heldDecided(
     chatId: unknown,
@@ -2180,6 +2182,22 @@ export class Workspace extends CoreObject {
     }
     await this.#toSession(chat.id, async (session) => {
       await session.heldDecided(personId, id, outcome === "expired");
+    });
+  }
+
+  /**
+   * Starts the turn in which `personId`'s own chat's agent hears how the
+   * changes they decided went (`ChatSession.followUp`), with `model` at its
+   * effort: as `continueTurn` starts one.
+   */
+  async followUp(
+    chatId: unknown,
+    personId: string,
+    model: TurnModel
+  ): Promise<void> {
+    const chat = this.#graspChat(chatId, personId);
+    await this.#whileTaken(chat.id, async () => {
+      await this.#session(chat.id).followUp(personId, listedOf(chat), model);
     });
   }
 
@@ -2230,7 +2248,7 @@ export class Workspace extends CoreObject {
     await this.#note(
       chat.id,
       decision === "granted"
-        ? `The connection you asked for as "${name}" was granted, in this chat only: \`env.connectionsCall({ connection: "${name}", … })\` works now.`
+        ? `The connection you asked for as "${name}" was granted, in this chat only: \`tools.connectionsCall({ connection: "${name}", … })\` works now.`
         : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`
     );
   }

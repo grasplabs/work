@@ -1,6 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { SessionFailed } from "@earendil-works/pi-durable";
 import type { Wake } from "@earendil-works/pi-durable";
+import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
@@ -63,6 +64,7 @@ import type {
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
+  TurnModel,
   TurnWaiting,
 } from "./chat-harness.ts";
 import {
@@ -115,6 +117,7 @@ import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import { forgettingSettledCalls } from "./settled-calls.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
 
@@ -324,6 +327,12 @@ export interface ConversationSurface {
   /** The turn's code step `step` waits on its person (`ChatHost.parked`). */
   parked?: (step: string) => void;
   /**
+   * Starts the turn in which the conversation's agent hears how the
+   * changes its person decided went (`ChatHost.followUp`), with `model`
+   * at its effort, where the conversation's turns start.
+   */
+  followUp: (model: TurnModel) => Promise<void>;
+  /**
    * What the conversation is, as the record that holds it says now
    * (`factsOrNone`): its person, where it came through and its thread;
    * `undefined` once it holds it no more. May throw: the caller is
@@ -516,9 +525,12 @@ export class AgentConversation {
     };
     this.#host = {
       storage: async () =>
-        await openDurableObjectSqliteStorage(this.#ctx.storage, {
-          prefix: piTablePrefix,
-        }),
+        forgettingSettledCalls(
+          await openDurableObjectSqliteStorage(this.#ctx.storage, {
+            prefix: piTablePrefix,
+          }),
+          this.#ctx.storage.sql
+        ),
       arm: (wake) => {
         this.#ctx.waitUntil(
           (async () => {
@@ -567,6 +579,9 @@ export class AgentConversation {
       parked: (step) => {
         this.#surface.parked?.(step);
       },
+      followUp: (model) => {
+        this.#ctx.waitUntil(this.#followUpOwed(model));
+      },
       heldChanged: () => {
         this.#bump("held");
       },
@@ -581,6 +596,10 @@ export class AgentConversation {
       own: {
         openCodeRun: async (_personId, turnId, opening) =>
           await Promise.resolve(this.#openRun(turnId, opening)),
+        openRunOfCall: async (_personId, toolCallId) =>
+          await Promise.resolve(this.runs.openOf(toolCallId)),
+        heldOfTurn: async (_personId, turnId) =>
+          await Promise.resolve(this.runs.heldOfTurn(turnId)),
         endTurnRun: async (_personId, runId, status) =>
           await this.#endRun(runId, status),
         turnGuard: async (personId) => await this.#guardOf(personId),
@@ -908,9 +927,35 @@ export class AgentConversation {
   }
 
   /**
+   * The open code run of the chat's tool call `toolCallId`, if it has one
+   * (`ChatCodeRuns.openOf`): a script's calls run in it.
+   */
+  async openRunOfCall(
+    personId: string,
+    toolCallId: string
+  ): Promise<string | undefined> {
+    await this.ownedBy(personId);
+    return this.runs.openOf(toolCallId);
+  }
+
+  /**
+   * The change the code of the chat's turn `turnId` had held for its
+   * person, if any (`ChatCodeRuns.heldOfTurn`): what the turn waits on.
+   */
+  async heldOfTurn(
+    personId: string,
+    turnId: string
+  ): Promise<ReturnType<ChatCodeRuns["heldOfTurn"]>> {
+    await this.ownedBy(personId);
+    return this.runs.heldOfTurn(turnId);
+  }
+
+  /**
    * Opens a code run of the chat's turn `turnId`: its lease, and its
-   * record, as `running` on this runtime. Its ID is random, and the only
-   * way its stubs reach it.
+   * record, as `running` on this runtime; or, for a tool call whose run a
+   * restart cut off, that run again, as pi resumes its script
+   * (`ChatCodeRuns.open`). Its ID is random, and the only way its calls
+   * reach it.
    */
   async openCodeRun(
     personId: string,
@@ -970,7 +1015,8 @@ export class AgentConversation {
    * Ends a code run of the chat's turn. Its lease closes first, at once
    * and whatever follows, so nothing it still does is admitted from here
    * on. Then revocations since it opened are read once more, so one its
-   * code never called after is still noticed: the run is recorded as
+   * code never called after is still noticed, whether it ran to its end
+   * or waits on a change it held: the run is recorded as
    * revoked (once), and the turn hands on nothing of it. A read that
    * fails is no revocation, and is never audited as one: the run ends
    * the same way, withheld and its held calls declined (`revoked` is how
@@ -981,13 +1027,13 @@ export class AgentConversation {
     runId: string,
     status: CodeRunStatus
   ): Promise<{ ended: CodeRunStatus; unchecked: boolean }> {
-    const admission = this.runs.admit(runId);
+    const openedAt = this.runs.openedAt(runId);
     const ended = this.runs.close(runId, status);
-    if (admission.call !== "open" || ended === "revoked") {
+    if (openedAt === undefined || ended === "revoked") {
       return { ended, unchecked: false };
     }
     const scope = this.#scope();
-    const found = await this.#revokedSince(runId, admission.openedAt);
+    const found = await this.#revokedSince(runId, openedAt);
     if (found === "open") {
       return { ended, unchecked: false };
     }
@@ -996,7 +1042,7 @@ export class AgentConversation {
     this.#audited(
       agentCallEntry(
         scope,
-        { method: "executeCode" },
+        { method: CODEMODE_TOOL_NAME },
         found === "unchecked"
           ? { outcome: "failed", reason: "agent.turn_unchecked" }
           : { outcome: "refused", reason: "agent.run_revoked" }
@@ -2622,7 +2668,7 @@ export class AgentConversation {
     chat: TurnChat,
     listed: TurnListed,
     question: Question,
-    options: { key?: string; continues?: true },
+    options: { key?: string; continues?: true; followsUp?: true },
     started: PromiseWithResolvers<boolean>,
     ended: TurnEnded
   ): void {
@@ -2796,7 +2842,9 @@ export class AgentConversation {
   /**
    * `personId`'s decisions on the calls their own chat's code step `step`
    * waits on (`ChatHarness.decide`): each taken at once, and carried out
-   * by the step once every call is decided.
+   * once every call is decided. `goOn` is the model and effort the turn
+   * that hears how they went takes, once they all ran: its Workspace
+   * starts it (workspace.ts `followUp`).
    */
   async decide(
     personId: string,
@@ -2833,6 +2881,48 @@ export class AgentConversation {
   }
 
   /**
+   * Has the conversation's surface start the turn in which its agent hears
+   * how the changes its person decided went: logged should it fail, the
+   * note of how they went kept for the next turn.
+   */
+  async #followUpOwed(model: TurnModel): Promise<void> {
+    try {
+      await this.#surface.followUp(model);
+    } catch (error) {
+      log.warn("chat.follow_up_failed", {
+        chatId: this.ref().chatId,
+        ...errorFields(error),
+      });
+    }
+  }
+
+  /**
+   * Starts the turn in which `chat`'s agent hears how the changes its
+   * person decided went (`decide`), with `model` at its effort: a turn of
+   * its own, as `continueTurn` starts one, that asks nothing new, the note
+   * of how they went (`ChatHarness.decide`) before it. Never queued.
+   */
+  async followUp(
+    chat: TurnChat,
+    listed: TurnListed,
+    model: TurnModel,
+    ended: TurnEnded
+  ): Promise<void> {
+    const text = (await this.transcript.lastQuestion()) ?? "";
+    const started = Promise.withResolvers<boolean>();
+    const { model: asked, effort } = model;
+    this.#begin(
+      chat,
+      listed,
+      { model: asked, ...(effort === undefined ? {} : { effort }), text },
+      { continues: true, followsUp: true },
+      started,
+      ended
+    );
+    await started.promise;
+  }
+
+  /**
    * Tells the step of `personId`'s chat that waits on the held call `id`
    * that connect decided it outside the chat (`ChatHarness.heldDecided`):
    * a Teams card, the Inbox. As no such
@@ -2850,6 +2940,7 @@ export class AgentConversation {
     await this.work(async (harness) => {
       await harness.heldDecided(id, expired);
     });
+    this.#bump("held");
   }
 
   /** The code step of `personId`'s own chat that waits on its held calls (`ChatHarness.heldStep`): what waits reads it (`ChatWaits.step`). */
@@ -2894,6 +2985,7 @@ export class AgentConversation {
       started,
       key,
       continues = false,
+      followsUp = false,
     }: {
       /** Its ID: the request ID of its question, so a retry finds it. */
       turnId?: string;
@@ -2902,6 +2994,11 @@ export class AgentConversation {
       key?: string;
       /** It continues the last turn (`TurnRequest.continues`). */
       continues?: boolean;
+      /**
+       * It continues after its person decided the changes the last turn
+       * waits on (`followUp`): taken though nothing was cut off.
+       */
+      followsUp?: boolean;
     } = {}
   ): Promise<TurnOver> {
     // What the turn's record times from (turn-records.ts).
@@ -2936,6 +3033,7 @@ export class AgentConversation {
           }
           if (
             continues &&
+            !followsUp &&
             !(await this.work(async (harness) => await harness.cutOff()))
           ) {
             throw agentErrors.create("agent.nothing_to_continue");
@@ -3011,7 +3109,9 @@ export class AgentConversation {
             listed.make,
             key
           ),
-          ...(continues ? { continues: {} } : {}),
+          ...(continues
+            ? { continues: followsUp ? { decided: true } : {} }
+            : {}),
           shared,
           audience,
           personal,

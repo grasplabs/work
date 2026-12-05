@@ -54,12 +54,14 @@ export const codeRunRecordsKept = 1000;
 
 /**
  * A code run as the object keeps its lease: open, with the API calls it
- * has made and when it opened (a revocation after that ends it), or
- * closed, by its end or a revocation, and whether a call after that was
- * logged yet.
+ * has made and when it opened (a revocation after that ends it); waiting
+ * on the change it held, which a revocation since it opened still ends
+ * (`openedAt`); or closed, by its end or a revocation. Closed or waiting,
+ * whether a call after that was logged yet.
  */
 export type CodeRunLease =
   | { calls: number; openedAt: number }
+  | { closed: "waits"; reported: boolean; openedAt: number }
   | { closed: "ended" | "revoked"; reported: boolean };
 
 /** What a code run's record keeps of its module, as it opens. */
@@ -139,17 +141,14 @@ const mailedSchema = z.array(z.string());
 const outsideReadKey = "outside-read";
 
 /**
- * Where the chat keeps the calls its latest code run had held for its
- * person, by the run: kept as each is held (`keepHeld`), for the run's
- * step to wait on once its code ends (`held`). A chat runs one step at a
- * time, so its latest run's alone.
+ * Where the chat keeps the call its turn's code had held for its person,
+ * by the run that held it: kept as it is held (`keepHeld`), for the turn
+ * to wait on once it ends (`heldOfTurn`). One change of a turn waits at
+ * most, so the latest alone.
  */
 const heldRunKey = "held-run";
 
-const heldRunSchema = z.object({
-  runId: z.string(),
-  ids: z.array(z.uuid()),
-});
+const heldRunSchema = z.object({ runId: z.string(), id: z.uuid() });
 
 /** The code runs of the chat whose object holds `db`. */
 export class ChatCodeRuns {
@@ -206,6 +205,10 @@ export class ChatCodeRuns {
     { continues, ...opening }: CodeRunOpening,
     runtime: ReturnType<typeof codeRuntime>
   ): string {
+    const again = this.#reopened(opening.toolCallId);
+    if (again !== undefined) {
+      return again;
+    }
     const id = crypto.randomUUID();
     this.#storage.transactionSync(() => {
       // A run that carries on another's step rests on what that one read.
@@ -253,10 +256,100 @@ export class ChatCodeRuns {
     return id;
   }
 
-  /** The calls run `runId` had held for its person, as held (`keepHeld`). */
+  /**
+   * The run of tool call `toolCallId` taken up again where a restart cut
+   * it off, as pi resumes its script: as it was, from when it first opened
+   * (so a revocation since then closes it, as it would have): open with
+   * the calls it made counted, or waiting on the change it held, so
+   * nothing after that runs. Undefined when the call has no such run.
+   */
+  #reopened(toolCallId: string): string | undefined {
+    const cut = this.#db
+      .select({ id: codeRuns.id, startedAt: codeRuns.startedAt })
+      .from(codeRuns)
+      .where(
+        and(
+          eq(codeRuns.toolCallId, toolCallId.slice(0, maxToolCallIdChars)),
+          eq(codeRuns.status, "interrupted")
+        )
+      )
+      .orderBy(desc(codeRuns.startedAt))
+      .get();
+    if (cut === undefined) {
+      return undefined;
+    }
+    this.#db
+      .update(codeRuns)
+      .set({ status: "running", endedAt: null })
+      .where(eq(codeRuns.id, cut.id))
+      .run();
+    const calls = this.#db
+      .select({ count: sql<number>`count(*)` })
+      .from(toolEvents)
+      .where(eq(toolEvents.callId, toolCallId))
+      .get();
+    const openedAt = cut.startedAt.getTime();
+    this.#leases.set(
+      cut.id,
+      this.#heldRun()?.runId === cut.id
+        ? { closed: "waits", reported: true, openedAt }
+        : { calls: calls?.count ?? 0, openedAt }
+    );
+    return cut.id;
+  }
+
+  /**
+   * The run of tool call `toolCallId` not yet closed, if it has one: its
+   * calls are its run's, refused by its lease once that closed (a change
+   * that waits, a revocation). One a restart cut off is taken up again,
+   * as pi resumes its script (`#reopened`).
+   */
+  openOf(toolCallId: string): string | undefined {
+    return this.#running(toolCallId) ?? this.#reopened(toolCallId);
+  }
+
+  /** The run of tool call `toolCallId` its record says is running. */
+  #running(toolCallId: string): string | undefined {
+    return this.#db
+      .select({ id: codeRuns.id })
+      .from(codeRuns)
+      .where(
+        and(
+          eq(codeRuns.toolCallId, toolCallId.slice(0, maxToolCallIdChars)),
+          eq(codeRuns.status, "running")
+        )
+      )
+      .orderBy(desc(codeRuns.startedAt))
+      .get()?.id;
+  }
+
+  /** The call run `runId` had held for its person, if any (`keepHeld`). */
   held(runId: string): string[] {
+    const kept = this.#heldRun();
+    return kept?.runId === runId ? [kept.id] : [];
+  }
+
+  /**
+   * The change turn `turnId`'s code had held for its person, if it had
+   * one: the run that held it, that run's tool call, and the call held.
+   */
+  heldOfTurn(
+    turnId: string
+  ): { runId: string; callId: string; id: string } | undefined {
+    const kept = this.#heldRun();
+    if (kept === undefined) {
+      return undefined;
+    }
+    const run = this.codeRunOf(kept.runId);
+    return run.turnId === turnId && run.callId !== null
+      ? { ...kept, callId: run.callId }
+      : undefined;
+  }
+
+  /** The run whose call was held last, and that call (`keepHeld`). */
+  #heldRun(): z.infer<typeof heldRunSchema> | undefined {
     const kept = heldRunSchema.safeParse(this.#storage.kv.get(heldRunKey));
-    return kept.success && kept.data.runId === runId ? kept.data.ids : [];
+    return kept.success ? kept.data : undefined;
   }
 
   /**
@@ -266,19 +359,44 @@ export class ChatCodeRuns {
    * pending reference on.
    */
   keepHeld(runId: string, id: string): CodeRunAdmission["call"] {
-    const { call } = this.admit(runId);
-    if (call !== "open") {
-      return call;
+    // One change of a run waits for its person at most: another, even
+    // one under way as the first came to wait, is declined and refused,
+    // so what waits never depends on which call came first.
+    const lease = this.#leases.get(runId);
+    if (lease === undefined || "closed" in lease) {
+      return lease?.closed ?? "ended";
     }
-    const ids = this.held(runId);
-    if (!ids.includes(id)) {
-      this.#storage.kv.put(heldRunKey, {
-        runId,
-        ids: [...ids, z.uuid().parse(id)],
-      });
+    // And one of a turn, whichever run of it held the first: a script run
+    // beside the one whose change waits, or the same one taken up again
+    // after a restart, makes none that waits too.
+    const { turnId } = this.codeRunOf(runId);
+    const other = this.#heldRun();
+    if (other !== undefined && this.codeRunOf(other.runId).turnId === turnId) {
+      return "waits";
     }
+    this.#storage.kv.put(heldRunKey, { runId, id: z.uuid().parse(id) });
     this.heldNow(id);
-    return call;
+    // Nothing the script does after a change that waits for its person
+    // runs: it acts on what hasn't happened yet (agent.ts `codeSection`).
+    // A revocation since it opened still ends it (`openedAt`).
+    this.#leases.set(runId, {
+      closed: "waits",
+      reported: true,
+      openedAt: lease.openedAt,
+    });
+    return "open";
+  }
+
+  /**
+   * When run `runId` opened, while a revocation since then still ends it:
+   * open, or waiting on the change it held. Undefined once it closed.
+   */
+  openedAt(runId: string): number | undefined {
+    const lease = this.#leases.get(runId);
+    return lease === undefined ||
+      ("closed" in lease && lease.closed !== "waits")
+      ? undefined
+      : lease.openedAt;
   }
 
   /**
@@ -352,13 +470,13 @@ export class ChatCodeRuns {
   }
 
   /**
-   * Closes open run `runId` because a permission of its agent was revoked
-   * after it opened: none of its calls or writes is admitted from then
-   * on. `false` when it was closed already.
+   * Closes run `runId`, open or waiting on the change it held, because a
+   * permission of its agent was revoked after it opened: none of its
+   * calls or writes is admitted from then on. `false` when it was closed
+   * already.
    */
   revoke(runId: string): boolean {
-    const lease = this.#leases.get(runId);
-    if (lease === undefined || "closed" in lease) {
+    if (this.openedAt(runId) === undefined) {
       return false;
     }
     this.#closeLease(runId, "revoked");

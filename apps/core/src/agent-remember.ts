@@ -395,6 +395,8 @@ export const rememberTool = (
 ) =>
   defineTool<typeof parameters, ChatSavedMemory>({
     name: rememberName,
+    // The model's own: a script never calls it.
+    callers: ["model"],
     outputLimits: resultLimits,
     description: [
       "Keeps something the person told you that will still matter in their later chats: a lasting fact about them, their work or the people and things they deal with, a decision, or how they want you to work. It is kept as their own word, for them alone; they see a notice of it and can undo it.",

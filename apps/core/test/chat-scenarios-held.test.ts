@@ -184,7 +184,8 @@ describe("a call held for its person", slow, () => {
       waitingNow: await heldStepOf(chats, chatId),
     }).toStrictEqual({
       waiting: {
-        running: true,
+        // Its turn ended with the change waiting: nothing runs meanwhile.
+        running: false,
         inbox: step.calls.map(({ id }) => ({ id, action: "mail.send" })),
         sent: { calls: 0, sent: [] },
       },
@@ -497,7 +498,7 @@ const ownGmail = async (person: Person, messages: unknown[]) => {
 
 /** A code call of `action` through `binding` with `input`, as a statement. */
 const calling = (binding: string, action: string, input: unknown): string =>
-  `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
+  `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
 
 describe(
   "a mail call held after its chat read its person's own mail",
@@ -526,7 +527,7 @@ describe(
       };
       await fakeProvider(
         codeStep(
-          `export default async (self, env) => { ${calling(binding, "gmail.users.messages.get", { userId: mailbox, id })} return ${calling(binding, "gmail.users.drafts.create", draft)} };`
+          `${calling(binding, "gmail.users.messages.get", { userId: mailbox, id })} return ${calling(binding, "gmail.users.drafts.create", draft)}`
         ),
         says("Done.")
       );
@@ -610,7 +611,7 @@ describe("a Microsoft 365 event held for its person", slow, () => {
     };
     await fakeProvider(
       codeStep(
-        `export default async (self, env) => ${calling(binding, "users.events.create", event).replace(/;$/u, "")};`
+        `return ${calling(binding, "users.events.create", event).replace(/;$/u, "")};`
       ),
       says("Done.")
     );

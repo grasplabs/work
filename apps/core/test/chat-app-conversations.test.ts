@@ -723,7 +723,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
   it("asks for no connection of the person's own, which only a chat in Grasp can grant, and tells them where", async () => {
     const provider = await fakeProvider(
       codeStep(
-        `export default async (self, env) => { const own = (await env.connectionsAvailable()).find(({ scope }) => scope === "personal"); return await env.requestConnection({ connectionId: own?.connectionId ?? "", actions: ["mail.search"], binding: "MINE", reason: "To find the invoice." }).then(({ binding }) => binding, (error) => error.message); };`
+        `const own = (await tools.connectionsAvailable()).find(({ scope }) => scope === "personal"); return await tools.requestConnection({ connectionId: own?.connectionId ?? "", actions: ["mail.search"], binding: "MINE", reason: "To find the invoice." }).then(({ binding }) => binding, (error) => error.message);`
       ),
       says("I can't ask for that here.")
     );
@@ -754,7 +754,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
   it("shows no tool of the person's own connection to ask for, which only a chat in Grasp can grant", async () => {
     const provider = await fakeProvider(
       codeStep(
-        `export default async (self, env) => (await env.connectionsSearch({ queries: ["search mail"] }))[0].matches.map(({ connection }) => connection);`
+        `return (await tools.connectionsSearch({ queries: ["search mail"] }))[0].matches.map(({ connection }) => connection);`
       ),
       says("Only the shared one.")
     );

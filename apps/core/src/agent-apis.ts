@@ -40,7 +40,7 @@ import { isChannelWorkspace } from "./personal-workspace.ts";
 /** A file ID, as core makes them. */
 const fileIdSchema = z.uuid();
 
-/** The chat the code runs in, for the code: `await env.chatInfo()`. */
+/** The chat the code runs in, for the code: `await tools.chatInfo()`. */
 export class ChatApi extends RunApi {
   /** The chat, the person it acts for, and the time now. */
   async info(): Promise<{ chatId: string; personId: string; now: string }> {

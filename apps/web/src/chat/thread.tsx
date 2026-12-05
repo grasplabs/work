@@ -381,7 +381,8 @@ const apiKinds: Readonly<Record<string, StepKind>> = {
  */
 const useCallStep = (): ((
   call: ChatToolEvent,
-  held: boolean
+  held: boolean,
+  sourceNames: ReadonlyMap<string, SourceName>
 ) => AnswerStep) => {
   const { t } = useLingui();
   const wordsOf = (api: string): string => {
@@ -406,9 +407,36 @@ const useCallStep = (): ((
       }
     }
   };
-  return ({ id, method, target, summary, outcome, reason }, held) => {
+  /**
+   * A connection's call, by the name the person knows the connection by:
+   * "Used Outlook" (`summary.connectionId`, whatever the code named it by).
+   */
+  const usedOf = (
+    summary: ChatToolEvent["summary"],
+    sourceNames: ReadonlyMap<string, SourceName>
+  ): string | undefined => {
+    const { connectionId } = summary;
+    const name =
+      typeof connectionId === "string"
+        ? sourceNames.get(connectionId)?.name
+        : undefined;
+    return name === undefined
+      ? undefined
+      : t({
+          message: `Used ${name}`,
+          comment:
+            "A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.",
+        });
+  };
+  return (
+    { id, method, target, summary, outcome, reason },
+    held,
+    sourceNames
+  ) => {
     const [api] = method.split(".");
-    const words = wordsOf(api ?? "");
+    const words =
+      (api === "connections" ? usedOf(summary, sourceNames) : undefined) ??
+      wordsOf(api ?? "");
     return {
       id: `call-${id}`,
       kind: (api === undefined ? undefined : apiKinds[api]) ?? "tool",
@@ -462,21 +490,25 @@ const useAnswerSteps = (): ((
             calls: [],
           };
         }
+        // What the script does, in the model's words for the person; a
+        // step without them says what it is.
+        const said = step.code.description.trim();
+        const running = said === "" ? t`Running a code step` : said;
+        const ran = said === "" ? t`Ran a code step` : said;
         return {
           id: callId,
           kind: "code",
-          label: finished ? t`Ran a code step` : t`Running a code step`,
-          active:
-            status === "writing"
-              ? t`Writing a code step`
-              : t`Running a code step`,
+          label: finished ? ran : running,
+          active: status === "writing" ? t`Writing a code step` : running,
           status,
           input: step.code.code,
           from: "code",
           result: result?.text,
           calls: context.tools
             .filter((call) => call.callId === callId)
-            .map((call) => callStep(call, context.held.has(callId))),
+            .map((call) =>
+              callStep(call, context.held.has(callId), context.sourceNames)
+            ),
         };
       })
     );

@@ -92,7 +92,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 // The one recall code reaches (GRA-1731, and GRA-1842 for an App's grant
 // naming teams; the threat models are on the issues): an App's action (`ctx.brain.recall`), a workflow's step
-// (`ctx.brain.<alias>.recall`) and a chat's code (`env.brainRecall`)
+// (`ctx.brain.<alias>.recall`) and a chat's code (`tools.brainRecall`)
 // send the same request and get the same pack, from core's
 // brain-recall.ts. How it can fail, and what each test holds it to:
 // 1. Code without the grant to read the Brain recalls: a declaration or
@@ -588,10 +588,10 @@ const ranOf = async (
 
 // A chat.
 
-/** Code that returns what `env.brainRecall(request)` answered, or its code. */
+/** Code that returns what `tools.brainRecall(request)` answered, or its code. */
 const recallCode = (request: unknown) =>
   codeStep(
-    `export default async (self, env) => { try { return await env.brainRecall(${JSON.stringify(request)}); } catch (error) { return { failed: error.code ?? "no code", message: String(error.message) }; } };`
+    `try { return await tools.brainRecall(${JSON.stringify(request)}); } catch (error) { return { failed: error.code ?? "no code", message: String(error.message) }; }`
   );
 
 /** The `brain.recall` audit events of `onBehalfOf`, once `count` are kept. */

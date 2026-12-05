@@ -368,11 +368,11 @@ describe("a chat's turn", slow, () => {
   it("shows the words between its steps the same in a tab that joined and one that followed again at a step's end", async () => {
     const ann = await member(idp);
     const between = pausedReply(
-      { ...codeStep("export default async () => 2 * 3;"), text: "One more." },
+      { ...codeStep("return 2 * 3;"), text: "One more." },
       4
     );
     const provider = await fakeProvider(
-      { ...codeStep("export default async () => 1 + 1;"), text: "Let me." },
+      { ...codeStep("return 1 + 1;"), text: "Let me." },
       between.reply,
       says("Two and six.")
     );

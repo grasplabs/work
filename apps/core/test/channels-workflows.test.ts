@@ -78,11 +78,9 @@ const sharedWorkflow = async (
 
 /** The agent's code: offers the first workflow it may, for Ada. */
 const offersFirst = codeStep(
-  `export default async (self, env) => {
-  const [first] = await env.workflowsAskable();
+  `const [first] = await tools.workflowsAskable();
   if (first === undefined) return "none";
-  return await env.workflowsOffer({ workflow: first.id, args: { who: "Ada" } });
-};`
+  return await tools.workflowsOffer({ workflow: first.id, args: { who: "Ada" } });`
 );
 
 const cardSchema = z.object({
@@ -141,11 +139,9 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
     const ann = await member(
       idp,
       codeStep(
-        `export default async (self, env) => {
-  const [first] = await env.workflowsAskable();
+        `const [first] = await tools.workflowsAskable();
   if (first === undefined) return "none";
-  return await env.workflowsOffer({ workflow: first.id, args: { who: ${JSON.stringify(who)} } });
-};`
+  return await tools.workflowsOffer({ workflow: first.id, args: { who: ${JSON.stringify(who)} } });`
       ),
       says("There's a card for it.")
     );
@@ -175,12 +171,10 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
     const ann = await member(
       idp,
       codeStep(
-        `export default async (self, env) => {
-  const [first] = await env.workflowsAskable();
+        `const [first] = await tools.workflowsAskable();
   if (first === undefined) return "none";
-  await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
-  return await env.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });
-};`
+  await tools.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(cut)}: "Ada" } });
+  return await tools.workflowsOffer({ workflow: first.id, args: { ${JSON.stringify(fits)}: "Ada" } });`
       ),
       says("There are cards for it.")
     );
@@ -321,15 +315,13 @@ describe("a workflow its owner didn't open to asking", setUpTime, () => {
     const workflow = await sharedWorkflow(await owner(), ann.userId, false);
     replies.push(
       codeStep(
-        `export default async (self, env) => {
-  const listed = await env.workflowsAskable();
+        `const listed = await tools.workflowsAskable();
   try {
-    await env.workflowsOffer({ workflow: ${JSON.stringify(workflow.id)}, args: { who: "Ada" } });
+    await tools.workflowsOffer({ workflow: ${JSON.stringify(workflow.id)}, args: { who: "Ada" } });
     return { listed, offered: true };
   } catch {
     return { listed, offered: false };
-  }
-};`
+  }`
       ),
       says("Nothing to offer.")
     );

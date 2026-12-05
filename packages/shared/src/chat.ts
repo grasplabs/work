@@ -4,6 +4,7 @@ import type { ChatSavedMemory } from "./brain-memories.ts";
 import type { PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
+import { lazy } from "./lazy.ts";
 import type {
   ModelEffort,
   ModelErrorCode,
@@ -261,7 +262,7 @@ export interface ChatSearchHit {
 // Files attached to a question: the person attaches each to the chat
 // (`ChatsApi.attachFile`), core reads its text then, with Knowledge's
 // extractor, and the question that names it (`ChatQuestion.files`) carries
-// it. Its agent reads the text as data (`env.chatReadFile`), never as its
+// it. Its agent reads the text as data (`tools.chatReadFile`), never as its
 // instructions. Only the text is kept, with the chat, and goes with it.
 // A picture (a pasted screenshot) is kept whole instead, told by its
 // bytes, never its name: the model sees it with the question, where it
@@ -544,11 +545,49 @@ export interface PreviewProblem {
   stack?: string;
 }
 
+/** Most characters of a code step's description (`scriptDescription`). */
+export const chatCodeDescriptionMax = 100;
+
+// On first use: making the first segmenter of a kind loads its break rules.
+const characters = lazy(
+  () => new Intl.Segmenter(undefined, { granularity: "grapheme" })
+);
+
+/** pi's line of options a script may start with (pi-codemode's source.ts). */
+const scriptOptionsLine = /^\s*\/\/ @options:/u;
+
+/**
+ * What a script says it does: its first comment line (`// Counting this
+ * month's invoices`, as core's agent.ts `codeSection` asks), after pi's
+ * line of options if it starts with one, without control and format
+ * characters; cut to
+ * {@link chatCodeDescriptionMax} characters. Empty for a script that
+ * starts with none, or as far as it has streamed in.
+ */
+export const scriptDescription = (code: string): string => {
+  const [first = "", second = ""] = code.trimStart().split("\n");
+  const line = scriptOptionsLine.test(first) ? second : first;
+  // Without characters nobody sees, which could hide or turn its words.
+  const said = (/^\s*\/\/(?<said>.*)$/u.exec(line)?.groups?.said ?? "")
+    .replaceAll(/[\p{Cc}\p{Cf}]/gu, "")
+    .trim();
+  // Cut between characters, never inside one.
+  const kept = [...characters().segment(said)].slice(0, chatCodeDescriptionMax);
+  return kept.map(({ segment }) => segment).join("");
+};
+
 /** Code the agent ran, or is writing, in a code step. */
+
 export interface ChatCode {
   /** Pairs the code with its result. */
   callId: string;
   code: string;
+  /**
+   * What the step does, in the model's words for the person: the step's
+   * label (`scriptDescription`). Empty while it hasn't arrived yet, or for
+   * a step without one.
+   */
+  description: string;
 }
 
 /**
@@ -1110,8 +1149,11 @@ export interface ChatProvenance {
 export interface ChatPartialUpdate {
   from: number;
   text: string;
-  /** Every code step of the response, each as its own text is. */
-  code: { callId: string; from: number; code: string }[];
+  /**
+   * Every code step of the response, each as its own text is, and its
+   * description, sent whole: it is short.
+   */
+  code: { callId: string; from: number; code: string; description: string }[];
   /** Every other tool call of the response, whole: their texts are cut short. */
   tools: ChatToolCall[];
   /** What the model thought, as `from` and `text` are for its answer. */
@@ -1135,13 +1177,14 @@ export const applyPartial = (
   }
   return {
     text: extended(shown?.text ?? "", update.from, update.text),
-    code: update.code.map(({ callId, from, code }) => ({
+    code: update.code.map(({ callId, from, code, description }) => ({
       callId,
       code: extended(
         shown?.code.find((step) => step.callId === callId)?.code ?? "",
         from,
         code
       ),
+      description,
     })),
     tools: update.tools,
     reasoning: extended(
