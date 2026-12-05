@@ -4725,10 +4725,6 @@ msgstr "Prüfen Sie die Rechnungsdaten: eine gültige E-Mail-Adresse, den Firmen
 msgid "Check the connection, then try again."
 msgstr "Prüfen Sie die Verbindung und versuchen Sie es erneut."
 
-#: src/chat/thread.tsx
-msgid "Checked how to use your connections"
-msgstr "Nachgesehen, wie deine Verbindungen funktionieren"
-
 #: src/activity/audit-words.ts
 msgid "Checked the audit trail's chain"
 msgstr "Die Kette des Audit-Trails geprüft"
@@ -4736,10 +4732,6 @@ msgstr "Die Kette des Audit-Trails geprüft"
 #: src/settings/audit-chain.tsx
 msgid "Checking"
 msgstr "Wird geprüft"
-
-#: src/chat/thread.tsx
-msgid "Checking how to use your connections"
-msgstr "Sieht nach, wie deine Verbindungen funktionieren"
 
 #: src/drafts/share-with-team.tsx
 msgid "Checking it…"
@@ -10951,6 +10943,14 @@ msgstr "Den von Hand zu entfernenden Zugriff angesehen"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Hat sich die mit einem Team oder allen geteilten Uploads angesehen"
 
+#: src/chat/thread.tsx
+msgid "Looked at this chat"
+msgstr "Diesen Chat angesehen"
+
+#: src/chat/thread.tsx
+msgid "Looked in the brain"
+msgstr "Im Gehirn nachgesehen"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Nachgesehen, ob etwas aus dem Brain gelöscht wurde"
@@ -14979,6 +14979,10 @@ msgstr "Wiederholt"
 #: src/frame/part-not-loaded.tsx
 msgid "Reference for support"
 msgstr "Referenz für den Support"
+
+#: src/chat/answer-steps.tsx
+msgid "Refused"
+msgstr "Abgelehnt"
 
 #: src/frame/ui-words.tsx
 msgid "Reject"
@@ -21300,6 +21304,18 @@ msgstr "Eigenen API-Schlüssel nutzen"
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"
 msgstr "Ein verbundenes Tool verwendet"
+
+#: src/chat/thread.tsx
+msgid "Used a connection"
+msgstr "Eine Verbindung genutzt"
+
+#: src/chat/thread.tsx
+msgid "Used a workflow"
+msgstr "Einen Workflow genutzt"
+
+#: src/chat/thread.tsx
+msgid "Used an App"
+msgstr "Eine App genutzt"
 
 #: src/connections/app/words.ts
 msgid "Used by"

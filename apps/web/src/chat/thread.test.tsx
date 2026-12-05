@@ -27,10 +27,11 @@ import { newLineRow } from "./unread.ts";
 
 // All of an answer's work as one line in the thread: "Thinking" while the
 // model thinks, the step at work while one runs, and once the answer is
-// kept "Thought for 5s", folded. Opened, it holds what the model
-// thought, each step in plain words, and what it asked: never code, a
-// tool's name or what went in and came back. While an answer is written,
-// it is busy; a kept one is done.
+// kept "Thought for 5s", folded. Opened, it holds everything in the order
+// it happened: what the model thought, each step in plain words opening to
+// its detail (its code and data behind Show more), and what it asked. A
+// failed step, or one waiting for the person, stays in view while it is
+// folded. While an answer is written, it is busy; a kept one is done.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -82,7 +83,9 @@ const thread = async (
   /** Whether the box under it shows how hard the model thinks. */
   thinkingControl?: boolean,
   /** The steps waiting for the person's OK, as the page passes them. */
-  held?: ReadonlySet<string>
+  held?: ReadonlySet<string>,
+  /** What waits for the person, as the page passes it. */
+  forYou?: ReactNode
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -137,6 +140,7 @@ const thread = async (
         pending={pending}
         sourceNames={sourceNames ?? new Map()}
         held={held ?? new Set()}
+        forYou={forYou}
         thinkingControl={thinkingControl}
       />
     ),
@@ -1106,11 +1110,12 @@ describe(ChatThread, () => {
     const closed = {
       line: firstStep().line,
       kept: stepLines(),
-      // How each stands: in words beside it, or, where the card under the
-      // answer says it, to a screen reader alone.
-      says: [...document.querySelectorAll('[role="listitem"]')].map((each) =>
-        each.textContent.replace(/^.*?, /u, "")
-      ),
+      // Each step's line as it reads: Failed beside it for the eye (Trace
+      // says it to a screen reader), and that it waits, to a screen reader
+      // alone, as the card under the answer says what waits.
+      says: [
+        ...document.querySelectorAll('[role="listitem"] button[aria-expanded]'),
+      ].map((each) => each.textContent),
     };
     await openSteps();
     const opened = stepLines();
@@ -1143,9 +1148,10 @@ describe(ChatThread, () => {
     }).toStrictEqual({
       // Closed, the failed step and the one waiting for the person stay in view.
       closed: {
-        line: "Thought for 5s",
-        kept: ["Read notes.md", "Running a code step"],
-        says: ["Failed", "Waiting for you"],
+        // The work waits on the person, and its line says so.
+        line: "Waiting for you",
+        kept: ["Read notes.md", "Ran a code step"],
+        says: ["Read notes.mdFailed", "Ran a code step, Waiting for you"],
       },
       // Opened, all of it, as it happened: the thought, then each step.
       opened: [
@@ -1153,12 +1159,102 @@ describe(ChatThread, () => {
         "Searched the brain for open invoices",
         "Ran a code step",
         "Read notes.md",
-        "Running a code step",
+        "Ran a code step",
       ],
       plain: null,
       input: true,
       why: true,
     });
+  });
+
+  it("lists the calls a code step's code made in its detail, in order, each with how it ended", async () => {
+    const at = "2026-10-27T09:00:05.000Z";
+    const call = (
+      id: number,
+      method: string,
+      outcome: "ok" | "refused"
+    ): ChatToolEvent => ({
+      id,
+      callId: "run",
+      method,
+      target: null,
+      summary: {},
+      outcome,
+      reason: outcome === "refused" ? "agent.permission_denied" : null,
+      at,
+    });
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [{ callId: "run", code: "await env.brain.recall();" }],
+          tools: [],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "run",
+          text: '{"returned":null}',
+          failed: false,
+          at,
+        },
+      ],
+      null,
+      [call(1, "brain.recall", "ok"), call(2, "connections.call", "refused")]
+    );
+    await openSteps();
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[role="listitem"] button[aria-expanded]')
+        ?.click();
+      await Promise.resolve();
+    });
+    const code = document.querySelector('[role="listitem"]');
+
+    expect(
+      [...(code?.querySelectorAll('[role="listitem"]') ?? [])].map(
+        (each) => each.querySelector("button")?.textContent
+      )
+    ).toStrictEqual(["Looked in the brain", "Used a connection, Refused"]);
+  });
+
+  it("shows what waits for the person in the last answer, under its words", async () => {
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Both wait for your OK.",
+          code: [],
+          tools: [],
+          end: "done",
+          at: "2026-10-27T09:00:05.000Z",
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      <p>2 things wait for your OK</p>
+    );
+
+    expect(answer()?.textContent).toContain(
+      "Both wait for your OK.2 things wait for your OK"
+    );
   });
 
   it("says on its one line the step Grasp is at while it works", async () => {

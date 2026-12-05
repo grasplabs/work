@@ -64,15 +64,15 @@ import type { StepResult } from "./step-result.ts";
 // work in the order it happened, each with a quiet mark of its kind: what
 // the model thought (its words under its own title), each step it took
 // (a search, a file, a connection, a code step, a tool) and what it asked
-// the person. A step says how it stands in words beside it: Failed,
-// Waiting for you, Retried, or struck through when the answer stopped
-// before it finished. A step that failed or waits for the person stays in
-// view under the closed line too. A step with an input or a result opens
-// to them, each under its small label: what went in, and what it
-// returned, as Damsko's code block (JSON coloured, folded when long); the
-// systems it read from, as a quiet line; what it logged, and any other
-// text on the soft ground, cut to six lines with Show more; and, in
-// words, when part of it was left out to fit.
+// the person. A step says how it stands beside it: Failed, Refused or
+// Retried in words, an hourglass while it waits for the person (the card
+// under the answer says what waits, and the line over the work says it
+// waits), struck through when the answer stopped before it finished. A
+// step that failed or waits for the person stays in view under the closed
+// line too. A step opens to its detail, plain words first (where it read
+// from, why it failed in its own words, the calls its code made, a line
+// each as any step), its code and data behind Show more: what went in,
+// what it logged, what it returned, the whole error.
 
 /** What kind of step it is: its mark. */
 export type StepKind =
@@ -99,6 +99,8 @@ export interface AnswerStep {
   from: "code" | "tool";
   /** What it gave back, as core gave it to the model (step-result.ts). */
   result: string | undefined;
+  /** The calls a code step's code made, in order, each a step of its own. */
+  calls: readonly AnswerStep[];
 }
 
 /** One line of an answer's work, in the order it happened. */
@@ -122,6 +124,7 @@ const traceStatuses: Readonly<Record<StepStatus, TraceLineStatus | undefined>> =
     done: undefined,
     retried: undefined,
     failed: "error",
+    refused: undefined,
     stopped: undefined,
   };
 
@@ -139,6 +142,10 @@ const kindIcons: Readonly<Record<StepKind, IconData>> = {
 /** Whether a step is at work: its input still written, or running. */
 export const stepWorking = (status: StepStatus): boolean =>
   status === "writing" || status === "running";
+
+/** Whether a step failed, at its end or before a later step recovered: its result is why. */
+const failedOnce = (status: StepStatus): boolean =>
+  status === "failed" || status === "retried";
 
 /** Whether a step needs the person: it failed, or waits for their OK. */
 const needsYou = (status: StepStatus): boolean =>
@@ -237,9 +244,12 @@ const styles = stylex.create({
     display: "inline-flex",
     alignSelf: "center",
     color: colors.mutedForeground,
+    // Trace's own: to the words' end while closed, down once open.
     transform: {
-      default: null,
-      ":is([aria-expanded=true] > *)": "rotate(0.5turn)",
+      default: "rotate(-0.25turn)",
+      ":is([aria-expanded=true] > *)": "none",
+      ":is(:dir(rtl) > *)": "rotate(0.25turn)",
+      ":is([aria-expanded=true]:dir(rtl) > *)": "none",
     },
     transitionProperty: "transform",
     transitionDuration: duration.ui,
@@ -481,7 +491,7 @@ const StepRaw = ({
     returned === undefined || typeof returned === "string" ? null : (
       <ReturnedValue key="returned" label={gave} value={returned} />
     ),
-    result?.kind !== "text" || step.status === "failed" ? null : (
+    result?.kind !== "text" || failedOnce(step.status) ? null : (
       <StepOutput key="text" label={gave} text={result.text} />
     ),
     error === undefined || error === failureWords(error) ? null : (
@@ -526,9 +536,12 @@ const StepRaw = ({
 const StepDetail = ({
   step,
   sourceNames,
+  children,
 }: {
   step: AnswerStep;
   sourceNames: ReadonlyMap<string, SourceName>;
+  /** The calls its code made, a line each, after its own words. */
+  children: ReactNode;
 }) => {
   const { t } = useLingui();
   const result =
@@ -538,7 +551,7 @@ const StepDetail = ({
   const run = result?.kind === "run" ? result : undefined;
   const error =
     run?.error ??
-    (result?.kind === "text" && step.status === "failed"
+    (result?.kind === "text" && failedOnce(step.status)
       ? result.text
       : undefined);
   const returned = run?.returned?.value;
@@ -558,6 +571,7 @@ const StepDetail = ({
           text={returned}
         />
       ) : null}
+      {children}
       {result?.cut === true ? (
         <span {...stylex.props(styles.label)}>
           {t`Part of what came back was left out, to fit what the model reads.`}
@@ -602,13 +616,19 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
           words
         )}
       </TraceTitle>
+      {/* Trace says Failed to a screen reader already: these are for the eye. */}
       {step.status === "failed" ? (
+        <span aria-hidden="true" {...stylex.props(styles.failed)}>
+          {t`Failed`}
+        </span>
+      ) : null}
+      {step.status === "refused" ? (
         <TraceDescription>
-          <span {...stylex.props(styles.failed)}>{t`Failed`}</span>
+          <span {...stylex.props(styles.failed)}>{t`Refused`}</span>
         </TraceDescription>
       ) : null}
       {/* The card under the answer says what waits, and is where to act: the
-        mark says it here, the words only to a screen reader. */}
+        hourglass says it here, the words only to a screen reader. */}
       {step.status === "waiting" ? (
         <span
           {...stylex.props(visuallyHidden)}
@@ -632,11 +652,9 @@ const StepLine = ({
   step: AnswerStep;
   sourceNames: ReadonlyMap<string, SourceName>;
 }) => {
-  // Opened once: its detail is drawn from then on, never before.
-  const [opened, setOpened] = useState(false);
   const status = traceStatuses[step.status];
   const result = step.result ?? "";
-  if (step.input === "" && result === "") {
+  if (step.input === "" && result === "" && step.calls.length === 0) {
     return (
       <TraceLine status={status}>
         <StepMark step={step} />
@@ -650,13 +668,7 @@ const StepLine = ({
     <TraceLine status={status}>
       <StepMark step={step} />
       <Item>
-        <TraceCollapsible
-          onOpenChange={(open) => {
-            if (open) {
-              setOpened(true);
-            }
-          }}
-        >
+        <TraceCollapsible>
           <TraceCollapsibleTrigger asChild>
             <button
               type="button"
@@ -670,9 +682,22 @@ const StepLine = ({
             </button>
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent>
-            {opened ? (
-              <StepDetail sourceNames={sourceNames} step={step} />
-            ) : null}
+            <StepDetail sourceNames={sourceNames} step={step}>
+              {step.calls.length === 0 ? null : (
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Trace draws its lines in divs, which a ul can't hold; its lines are the list's items (Item)
+                <div role="list">
+                  <Trace>
+                    {step.calls.map((call) => (
+                      <StepLine
+                        key={call.id}
+                        sourceNames={sourceNames}
+                        step={call}
+                      />
+                    ))}
+                  </Trace>
+                </div>
+              )}
+            </StepDetail>
           </TraceCollapsibleContent>
         </TraceCollapsible>
       </Item>
@@ -765,8 +790,7 @@ const WorkLines = ({
  * All of an answer's work behind one line: `line` once it is done; while
  * it goes on (`live`), the step at work, else `workingLabel`, in the
  * shimmer. Opened: every line of `work`, in the order it happened; closed,
- * the steps that failed or wait for the person still show under it. A run
- * that ends while nobody opened or closed it settles back into its line.
+ * the steps that failed or wait for the person still show under it.
  */
 export const AnswerSteps = ({
   work,
@@ -784,22 +808,14 @@ export const AnswerSteps = ({
 }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
-  const [chosen, setChosen] = useState(false);
   // Opened once: the lines are drawn from then on, so they close as they opened.
   const [opened, setOpened] = useState(false);
-  const [wasLive, setWasLive] = useState(live);
-  if (wasLive !== live) {
-    setWasLive(live);
-    if (!live && !chosen) {
-      setOpen(false);
-    }
-  }
   const steps = work.flatMap((each) =>
     each.kind === "step" ? [each.step] : []
   );
   const current = steps.find(({ status }) => stepWorking(status));
   // A step whose calls wait for the person: the work waits on them, not on
-  // Grasp, and the card under the answer says so.
+  // Grasp, and its line says so; the card under the answer says what.
   const waits =
     current === undefined && steps.some(({ status }) => status === "waiting");
   const working = (live || current !== undefined) && !waits;
@@ -811,7 +827,6 @@ export const AnswerSteps = ({
       <Trace size="sm">
         <TraceCollapsible
           onOpenChange={(next) => {
-            setChosen(true);
             setOpen(next);
             if (next) {
               setOpened(true);
@@ -825,7 +840,8 @@ export const AnswerSteps = ({
                 {working ? (
                   <Shimmer>{current?.active ?? workingLabel}</Shimmer>
                 ) : null}
-                {working ? null : line}
+                {waits ? t`Waiting for you` : null}
+                {working || waits ? null : line}
               </TraceTitle>
             </TraceLine>
           </TraceCollapsibleTrigger>

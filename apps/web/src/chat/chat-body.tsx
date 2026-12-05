@@ -140,7 +140,6 @@ const continuesNow = (
 const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
   stopped === null ? null : failureText(stopped, "own");
 
-/** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 /** The steps whose calls wait for the person's OK now (`ChatHeldStep`), by their call's ID. */
 const heldStepsOf = (waits: ChatWaits | undefined): ReadonlySet<string> => {
   const steps = waits === undefined ? undefined : waitingOf(waits, "step");
@@ -153,6 +152,7 @@ const heldStepsOf = (waits: ChatWaits | undefined): ReadonlySet<string> => {
   );
 };
 
+/** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
   showsThinking(composer);
 
@@ -286,6 +286,33 @@ export const ChatConversation = ({
           effort: composer.effort,
           onChangePlan: focusBox,
         }}
+        forYou={
+          <WaitingForYou
+            chatId={chatId}
+            // One pause per chat: what is answered in one never holds another's.
+            key={chatId}
+            // Approved, the work the agent stopped for goes on, in a turn
+            // the person's own message starts: the thread says why it did.
+            onApproved={() => {
+              if (!view.running) {
+                void ask(t`The packages are approved. Carry on.`);
+              }
+            }}
+            // A held App write confirmed: the agent reads how it ended and
+            // goes on, in a turn the person's own message starts, as for
+            // approved packages: the decision itself reaches it as a note
+            // (GRA-2224). A held connection write needs none: the step that
+            // held it waits for it and goes on in the same turn.
+            onConfirmed={() => {
+              if (!view.running) {
+                void ask(t`Confirmed. Carry on.`);
+              }
+            }}
+            running={view.running}
+            sourceNames={sourceNames}
+            waits={view.waits}
+          />
+        }
       >
         {failure === undefined && stopped === null ? null : (
           <div {...stylex.props(styles.stack)}>
@@ -312,31 +339,6 @@ export const ChatConversation = ({
             ) : null}
           </div>
         )}
-        <WaitingForYou
-          chatId={chatId}
-          // One pause per chat: what is answered in one never holds another's.
-          key={chatId}
-          // Approved, the work the agent stopped for goes on, in a turn
-          // the person's own message starts: the thread says why it did.
-          onApproved={() => {
-            if (!view.running) {
-              void ask(t`The packages are approved. Carry on.`);
-            }
-          }}
-          // A held App write confirmed: the agent reads how it ended and
-          // goes on, in a turn the person's own message starts, as for
-          // approved packages: the decision itself reaches it as a note
-          // (GRA-2224). A held connection write needs none: the step that
-          // held it waits for it and goes on in the same turn.
-          onConfirmed={() => {
-            if (!view.running) {
-              void ask(t`Confirmed. Carry on.`);
-            }
-          }}
-          running={view.running}
-          sourceNames={sourceNames}
-          waits={view.waits}
-        />
       </ChatThread>
     </Suspense>
   );

@@ -4725,10 +4725,6 @@ msgstr "Controleer de factuurgegevens: een geldig e-mailadres, de bedrijfsnaam o
 msgid "Check the connection, then try again."
 msgstr "Controleer de verbinding en probeer het opnieuw."
 
-#: src/chat/thread.tsx
-msgid "Checked how to use your connections"
-msgstr "Bekeken hoe je koppelingen werken"
-
 #: src/activity/audit-words.ts
 msgid "Checked the audit trail's chain"
 msgstr "De keten van het auditlogboek gecontroleerd"
@@ -4736,10 +4732,6 @@ msgstr "De keten van het auditlogboek gecontroleerd"
 #: src/settings/audit-chain.tsx
 msgid "Checking"
 msgstr "Bezig met controleren"
-
-#: src/chat/thread.tsx
-msgid "Checking how to use your connections"
-msgstr "Bekijkt hoe je koppelingen werken"
 
 #: src/drafts/share-with-team.tsx
 msgid "Checking it…"
@@ -10951,6 +10943,14 @@ msgstr "De handmatig te verwijderen toegang bekeken"
 msgid "Looked at the uploads shared with a team or everyone"
 msgstr "Heeft de uploads bekeken die met een team of iedereen gedeeld zijn"
 
+#: src/chat/thread.tsx
+msgid "Looked at this chat"
+msgstr "Deze chat bekeken"
+
+#: src/chat/thread.tsx
+msgid "Looked in the brain"
+msgstr "In het brein gekeken"
+
 #: src/activity/audit-words.ts
 msgid "Looked up whether something was erased from the Brain"
 msgstr "Opgezocht of iets uit het Brain is gewist"
@@ -14979,6 +14979,10 @@ msgstr "Opnieuw gedaan"
 #: src/frame/part-not-loaded.tsx
 msgid "Reference for support"
 msgstr "Referentie voor support"
+
+#: src/chat/answer-steps.tsx
+msgid "Refused"
+msgstr "Geweigerd"
 
 #: src/frame/ui-words.tsx
 msgid "Reject"
@@ -21300,6 +21304,18 @@ msgstr "Je eigen API-sleutel gebruiken"
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"
 msgstr "Een gekoppelde tool gebruikt"
+
+#: src/chat/thread.tsx
+msgid "Used a connection"
+msgstr "Een verbinding gebruikt"
+
+#: src/chat/thread.tsx
+msgid "Used a workflow"
+msgstr "Een workflow gebruikt"
+
+#: src/chat/thread.tsx
+msgid "Used an App"
+msgstr "Een App gebruikt"
 
 #: src/connections/app/words.ts
 msgid "Used by"

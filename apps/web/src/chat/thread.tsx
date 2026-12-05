@@ -70,6 +70,7 @@ import type { ThreadBuild } from "./build-progress.tsx";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { answerStatusOf, stepFinished, stepStatusOf } from "./chat-states.ts";
+import type { StepStatus } from "./chat-states.ts";
 import { modelName } from "./composer.tsx";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
 import { CutOff } from "./cut-off.tsx";
@@ -246,11 +247,6 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "remember": {
         return done ? t`Saved to memory` : t`Saving to memory`;
       }
-      case "readApi": {
-        return done
-          ? t`Checked how to use your connections`
-          : t`Checking how to use your connections`;
-      }
       // A tool's own name is code: a person reads that a step was taken.
       default: {
         return done ? t`Took a step` : t`Taking a step`;
@@ -334,6 +330,8 @@ interface StepContext {
   recovered: ReadonlySet<string>;
   /** The steps whose calls wait for the person's OK, by their call's ID. */
   held: ReadonlySet<string>;
+  /** The calls of the chat's code, oldest first, each under the code step that made it. */
+  tools: readonly ChatToolEvent[];
   /** Whether the agent is working on the chat now. */
   running: boolean;
 }
@@ -342,7 +340,6 @@ interface StepContext {
 const toolKinds: Readonly<Record<string, StepKind>> = {
   readFile: "read",
   readDocs: "read",
-  readApi: "read",
   writeFile: "write",
   editFile: "write",
   createApp: "write",
@@ -354,6 +351,67 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   searchDocs: "search",
 };
 
+/** How each call of the chat's code ended, as its line says it. */
+const callStatuses: Readonly<Record<ChatToolEvent["outcome"], StepStatus>> = {
+  ok: "done",
+  pending: "waiting",
+  refused: "refused",
+  failed: "failed",
+};
+
+/** What kind of step each of the code's APIs is, for its mark; any other is a tool. */
+const apiKinds: Readonly<Record<string, StepKind>> = {
+  connections: "connect",
+  brain: "search",
+  chat: "read",
+};
+
+/**
+ * A call of the chat's code, as a step under the code step that made it:
+ * what it used, by its API, in plain words; what core recorded of it
+ * (identifiers and counts, never content) as its data.
+ */
+const useCallStep = (): ((call: ChatToolEvent) => AnswerStep) => {
+  const { t } = useLingui();
+  const wordsOf = (api: string): string => {
+    switch (api) {
+      case "connections": {
+        return t`Used a connection`;
+      }
+      case "brain": {
+        return t`Looked in the brain`;
+      }
+      case "chat": {
+        return t`Looked at this chat`;
+      }
+      case "apps": {
+        return t`Used an App`;
+      }
+      case "workflows": {
+        return t`Used a workflow`;
+      }
+      default: {
+        return t`Took a step`;
+      }
+    }
+  };
+  return ({ id, method, target, summary, outcome, reason }) => {
+    const [api] = method.split(".");
+    const words = wordsOf(api ?? "");
+    return {
+      id: `call-${id}`,
+      kind: (api === undefined ? undefined : apiKinds[api]) ?? "tool",
+      label: words,
+      active: words,
+      status: callStatuses[outcome],
+      input: JSON.stringify({ method, target, summary, reason }, null, 2),
+      from: "tool",
+      result: undefined,
+      calls: [],
+    };
+  };
+};
+
 /** An answer's steps, from what it called and ran: each reply's own, in order. */
 const useAnswerSteps = (): ((
   replies: readonly Stepped[],
@@ -362,6 +420,7 @@ const useAnswerSteps = (): ((
 ) => AnswerStep[][]) => {
   const { t } = useLingui();
   const summary = useToolSummary();
+  const callStep = useCallStep();
   return (replies, writing, context) =>
     replies.map((reply, at) =>
       stepsOf(reply).map((step): AnswerStep => {
@@ -376,8 +435,9 @@ const useAnswerSteps = (): ((
           held: context.held.has(callId),
         });
         // A step that never finished reads as it went: "Searching the brain",
-        // stopped; one that failed, as what it did, with that it failed.
-        const finished = stepFinished(status) || status === "failed";
+        // stopped; one that failed or waits for the person, as what it did.
+        const finished =
+          stepFinished(status) || status === "failed" || status === "waiting";
         if (step.kind === "tool") {
           return {
             id: callId,
@@ -388,6 +448,7 @@ const useAnswerSteps = (): ((
             input: JSON.stringify(step.call.input, null, 2),
             from: "tool",
             result: result?.text,
+            calls: [],
           };
         }
         return {
@@ -402,6 +463,9 @@ const useAnswerSteps = (): ((
           input: step.code.code,
           from: "code",
           result: result?.text,
+          calls: context.tools
+            .filter((call) => call.callId === callId)
+            .map(callStep),
         };
       })
     );
@@ -507,6 +571,12 @@ interface AnswerTurn {
    * its own: it is where the thread goes, as a question's row is.
    */
   again?: true;
+  /**
+   * What waits for the person (`ChatThread`'s `forYou`), when this answer
+   * is the thread's last: in the answer, a block of it like its words, at
+   * the answer's own rhythm, not a row's room and its unseen actions away.
+   */
+  forYou?: ReactNode;
 }
 
 /** One row of the thread. */
@@ -1480,6 +1550,7 @@ const AnswerRow = ({
             onContinue={onContinue}
           />
         ) : null}
+        {turn.forYou}
         <AnswerFoot
           at={last?.at}
           copyText={status === "error" ? "" : copyText}
@@ -1508,6 +1579,21 @@ const answersAbove = (
   running: boolean,
   pending: PendingQuestion | undefined
 ): boolean => running && (pending === undefined || pending.queues);
+
+/**
+ * `items` with what waits for the person in the last answer, where the
+ * thread's last messages are one; else a row of its own after them.
+ */
+const withForYou = (items: Row[], forYou: ReactNode): Row[] => {
+  if (forYou === undefined || forYou === null) {
+    return items;
+  }
+  const at = items.findLastIndex(({ kind }) => kind !== "after");
+  const last = items[at];
+  return last?.kind === "answer"
+    ? items.with(at, { ...last, forYou })
+    : [...items, { kind: "after", id: "for-you", children: forYou }];
+};
 
 /** What the thread shows after its messages, as a row, if anything. */
 const afterRow = (children: ReactNode): Row | undefined =>
@@ -1706,6 +1792,7 @@ export const ChatThread = ({
   sourceNames,
   held,
   older,
+  forYou,
   children,
 }: {
   /** The chat, whose answers' sources core is asked for. */
@@ -1777,7 +1864,9 @@ export const ChatThread = ({
   held: ReadonlySet<string>;
   /** The chat's earlier messages, while it has some the thread hasn't. */
   older?: ThreadOlder | undefined;
-  /** Shown after the messages, in the thread: what is held, why it stopped. */
+  /** What waits for the person: in the last answer, else after the messages. */
+  forYou?: ReactNode;
+  /** Shown after the messages, in the thread: why it stopped. */
   children?: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -1868,6 +1957,7 @@ export const ChatThread = ({
       sourceNames,
       recovered,
       held,
+      tools,
       running,
       doing: turn.live ? doing : undefined,
       workingLabel,
@@ -1895,15 +1985,18 @@ export const ChatThread = ({
     text,
     onSendNow: running && index === queued.length - 1 ? onSendNow : undefined,
   }));
-  const items = withLast(
-    withNewLine(withDayLines(rows), newLineBefore),
-    pending,
-    { running, partial: shown },
-    waitingRows,
-    // Continue under the answer it cut off, else after the thread.
-    afterRow(
-      withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
-    )
+  const items = withForYou(
+    withLast(
+      withNewLine(withDayLines(rows), newLineBefore),
+      pending,
+      { running, partial: shown },
+      waitingRows,
+      // Continue under the answer it cut off, else after the thread.
+      afterRow(
+        withCutOff(children, lastFailed ? undefined : onContinue, cutOffWhy)
+      )
+    ),
+    forYou
   );
   const column: { style?: LayoutStyle } = compact
     ? {}
