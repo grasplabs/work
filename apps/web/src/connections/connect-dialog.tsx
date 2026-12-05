@@ -490,9 +490,9 @@ const loginFields = (login: CatalogLogin): ToolkitKeyField[] =>
 /**
  * What an admin types to connect with more than a key: a Composio
  * toolkit's fields, as Composio describes each, or a native app's login
- * fields. A secret one is masked (`SecretInput`), never filled back in
- * and never offered to a password manager; the others are typed in the
- * clear, with nothing suggested. The values
+ * fields. A secret one is a password, never filled back in; the others
+ * are typed in the clear; nothing is suggested in either. Each value goes
+ * on exactly as typed or pasted. The values
  * stay in this form until they go to core, and the form never submits
  * itself: its submit (Enter in a field, or the dialog's main action naming
  * it by `id`) is `onSubmit`, so they never reach an address or the
@@ -529,28 +529,20 @@ const KeyFields = ({
       {fields.map(({ name, label, description, required, secret }) => (
         <Field key={name}>
           <FieldLabel>{required ? label : t`${label} (optional)`}</FieldLabel>
-          {secret ? (
-            <SecretInput
-              disabled={disabled}
-              onValueChange={(value) => {
-                onChange(name, value);
-              }}
-              required={required}
-              value={values[name] ?? ""}
-            />
-          ) : (
-            <Input
-              autoComplete="off"
-              disabled={disabled}
-              onValueChange={(value) => {
-                onChange(name, value);
-              }}
-              required={required}
-              spellCheck={false}
-              type="text"
-              value={values[name] ?? ""}
-            />
-          )}
+          {/* Not a SecretInput, which trims what is pasted: a password
+              reaches its app exactly as given, spaces and all. */}
+          <Input
+            autoComplete="off"
+            disabled={disabled}
+            onValueChange={(value) => {
+              onChange(name, value);
+            }}
+            required={required}
+            secret={secret}
+            spellCheck={false}
+            type={secret ? "password" : "text"}
+            value={values[name] ?? ""}
+          />
           {description === null ? null : (
             <FieldDescription>{description}</FieldDescription>
           )}

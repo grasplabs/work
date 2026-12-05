@@ -3,6 +3,7 @@ import type {
   CatalogTool,
   ComposioToolRule,
   ListedConnection,
+  ToolkitKeyField,
 } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
@@ -269,6 +270,37 @@ const type = async (input: Element | null, text: string): Promise<void> => {
   await settled();
 };
 
+/**
+ * Pastes `text` into `input`, as a browser does: a paste event, and, unless
+ * the page took it over, the text put in.
+ */
+const paste = async (input: Element | null, text: string): Promise<void> => {
+  if (!(input instanceof HTMLInputElement)) {
+    throw new TypeError("Nothing to paste into");
+  }
+  await act(async () => {
+    const data = new DataTransfer();
+    data.setData("text", text);
+    const event = new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: data,
+    });
+    if (input.dispatchEvent(event)) {
+      Reflect.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** A password with a space before, inside and after it, as some are. */
+const spacedPassword = " pass word ";
+
 describe("connecting a connector whose server takes a key", () => {
   afterEach(() => {
     act(() => {
@@ -481,6 +513,32 @@ describe("connecting an app that signs in with a login", () => {
     expect(typed()).toStrictEqual(["", "", ""]);
   });
 
+  it("sends a password exactly as it was pasted or typed, its spaces kept", async () => {
+    const asked: unknown[] = [];
+    await opened(erp, {
+      connectWithKey: async (request: unknown): Promise<{ url: string }> => {
+        asked.push(request);
+        return await Promise.reject(new Error("Not now"));
+      },
+    });
+    await type(field("userName"), "erp-user");
+    await paste(field("password"), spacedPassword);
+    await type(field("tenantKey"), spacedPassword);
+    await press(button("Connect Erp"));
+    expect(asked).toStrictEqual([
+      {
+        provider: "erp",
+        scope: "shared",
+        fields: {
+          userName: "erp-user",
+          password: spacedPassword,
+          tenantKey: spacedPassword,
+        },
+        returnTo: "/connectors/native:erp",
+      },
+    ]);
+  });
+
   it("connects on Enter in any field once every one is filled, once, and not while one is empty", async () => {
     const asked: unknown[] = [];
     await opened(erp, {
@@ -662,6 +720,38 @@ describe("choosing what Grasp may do in a toolkit", () => {
     expect(sent).toStrictEqual([
       [{ name: "HUBSPOT_LIST_CONTACTS", read: true }],
     ]);
+  });
+
+  it("sends a toolkit's password exactly as it was pasted, its spaces kept", async () => {
+    const [keyed] = integrationsOf(
+      [{ ...entry("composio", "acme", "Acme"), auth: "key" }],
+      []
+    );
+    const values: unknown[] = [];
+    await opened(keyed, {
+      keyFields: async (): Promise<ToolkitKeyField[]> =>
+        await Promise.resolve([
+          {
+            name: "password",
+            label: "Password",
+            description: null,
+            required: true,
+            secret: true,
+          },
+        ]),
+      connectToolkitWithKey: async (request: {
+        values: unknown;
+      }): Promise<{ url: string }> => {
+        values.push(request.values);
+        return await Promise.reject(new Error("Not now"));
+      },
+    });
+    await paste(
+      document.querySelector('input[type="password"]'),
+      spacedPassword
+    );
+    await press(button("Allow and connect"));
+    expect(values).toStrictEqual([{ password: spacedPassword }]);
   });
 
   it("shows what a refused start names for support under its refusal, only in its form", async () => {
