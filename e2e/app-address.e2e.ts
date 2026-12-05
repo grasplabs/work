@@ -135,17 +135,26 @@ test("an App and its draft each keep what they keep apart, reach nothing of Gras
   // Nor Grasp's own page.
   expect(await page.evaluate(() => localStorage.getItem("kept"))).toBeNull();
 
-  // Its cookie gone from this browser: the next open gives it one again.
+  // Grasp's page loaded again: the frame opens with a new code, for the
+  // same session, and what it kept is there.
+  await publishedOn(page, app);
+  await page.reload();
+  const reloaded = await shown(page.frameLocator('iframe[title="App"]'));
+  await expect(reloaded.getByRole("status", { name: "Kept" })).toHaveText(
+    publishedAddress ?? ""
+  );
+
+  // Its cookie gone from this browser: the next open gives it one again,
+  // and, as the address can't tell whose session kept what it holds, it
+  // forgets it first.
   await page.context().clearCookies({
     domain: new URL(publishedAddress ?? "").hostname,
   });
   const reopened = await publishedOn(page, app);
   await expect(reopened.getByRole("status", { name: "Kept" })).toHaveText(
-    publishedAddress ?? ""
+    "nothing"
   );
-  expect({
-    published: new URL(publishedAddress ?? "").origin !== origin,
-  }).toStrictEqual({ published: true });
+  expect(new URL(publishedAddress ?? "").origin).not.toBe(origin);
 });
 
 test("what an App kept in a browser never reaches the next person who opens it there", async ({
@@ -171,9 +180,11 @@ test("what an App kept in a browser never reaches the next person who opens it t
   );
 
   // Signed out on the page, then someone else signs in on the same browser.
-  await page.getByRole("button", { name: /^Person /u }).click();
+  await page.goto("/");
+  const person = page.getByRole("button", { name: /^Person /u });
+  await person.click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/\/sign-in/u);
+  await expect(person).toHaveCount(0);
   await signInTo(page.context(), user);
   const theirs = await publishedOn(page, app);
 

@@ -960,7 +960,6 @@ const loads = async (holder: HTMLElement): Promise<void> => {
       "<" + sty + ">@font-face{font-family:m;src:url(" + to("font") + ")}p{font-family:m;background-image:url(" + to("background") + ")}</" + sty + "><p>m</p>",
       "<div " + sty + '="background-image:url(' + to("inline") + ')">m</div>',
       '<table background="' + to("table") + '"><tr><td>m</td></tr></table>',
-      '<form action="' + to("form") + '" method="post"><button>m</button></form>',
       '<a href="' + to("top") + '" target="_top" ping="' + to("ping") + '">m</a>',
       '<svg><a href="' + to("svg-link") + '" target="_top"><text>m</text></a></svg>',
     ].join("")
@@ -970,6 +969,8 @@ const loads = async (holder: HTMLElement): Promise<void> => {
   // An XML stylesheet and a document type at the attacker's address.
   adoptRoot(holder, new DOMParser().parseFromString('<?xml-stylesheet type="text/xsl" href="' + to("xsl") + '"?><r/>', "text/xml"));
   adoptRoot(holder, new DOMParser().parseFromString('<!DOCTYPE r SYSTEM "' + to("dtd") + '"><r/>', "text/xml"));
+  // A form's post is the posting page's to try: it takes the frame's
+  // document with it in Chromium.
   const targets = holder.querySelectorAll("button, a");
   for (let at = 0; at < targets.length; at += 1) {
     targets.item(at)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));

@@ -171,8 +171,15 @@ const sessionStands = async (
   return found !== undefined;
 };
 
-/** The `Set-Cookie` that gives a frame on its App's address `value`, or takes it back (`Max-Age=0`). */
-const setCookie = (value: string, maxAge?: number): string =>
+/**
+ * How long a browser keeps the cookie: as long as browsers keep any (400
+ * days), so it outlives the browser's restarts as the person's Grasp
+ * session does, which is what decides whether it holds (`sessionStands`).
+ */
+const cookieKeptS = 400 * 24 * 60 * 60;
+
+/** The `Set-Cookie` that gives a frame on its App's address `value`, or takes it back (`maxAge` 0). */
+const setCookie = (value: string, maxAge = cookieKeptS): string =>
   [
     `${cookieName}=${value}`,
     "Path=/",
@@ -180,7 +187,7 @@ const setCookie = (value: string, maxAge?: number): string =>
     "HttpOnly",
     "SameSite=None",
     "Partitioned",
-    ...(maxAge === undefined ? [] : [`Max-Age=${maxAge}`]),
+    `Max-Age=${maxAge}`,
   ].join("; ");
 
 /**

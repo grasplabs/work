@@ -38,10 +38,11 @@ import {
 
 /**
  * What the browser's own sandbox and policy hold, run in every browser
- * engine: a page's attacks on its frame, and the product page's refusal
- * of page modules.
+ * engine: a page's attacks on its frame, and how browsers keep an App's
+ * own address apart from Grasp's and every other App's.
  */
-const browserPolicyTests = /(?:page-attacks|card-pictures)\.e2e\.ts$/u;
+const browserPolicyTests =
+  /(?:page-attacks|card-pictures|app-address)\.e2e\.ts$/u;
 // The origin's certificate (e2e/stack.ts): made as the run starts, in
 // Playwright's own process, which loads this file first and passes it on
 // to every process it starts, the stack's servers and its workers among

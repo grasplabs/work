@@ -194,8 +194,11 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       attributes,
     }).toStrictEqual({
       name: "__Host-grasp-app",
+      // Kept as long as browsers keep any, past a restart: the session it
+      // names decides whether it holds.
       attributes: [
         "HttpOnly",
+        "Max-Age=34560000",
         "Partitioned",
         "Path=/",
         "SameSite=None",
