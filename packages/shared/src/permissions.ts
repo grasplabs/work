@@ -314,7 +314,6 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // src/mail.ts).
   "MAIL_FROM",
   "MAIL_INBOX",
-  "MICROSOFT_CLIENT_ID",
   // The directory's Entra app (connect's providers.ts).
   "MICROSOFT_DIRECTORY_CLIENT_ID",
   "MICROSOFT_DIRECTORY_CLIENT_SECRET",
