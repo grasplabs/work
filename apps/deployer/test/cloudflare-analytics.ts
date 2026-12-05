@@ -3,8 +3,10 @@
  * what an account's datasets hold, as samples a test adds, each at a time,
  * and the answer to the deployer's monitoring query
  * (src/clients/monitoring.ts), read by its variables and by the datasets
- * it names. Each dataset under its alias is filtered to the ids and the
- * span the query asks, and summed into its buckets as the API sums them:
+ * it names. Each dataset under its alias is filtered by the clauses its
+ * own filter in the query names (a clause left out filters nothing, as
+ * the API's), each against the variable it names, and to the span the
+ * query asks, and summed into its buckets as the API sums them:
  * the hour or the day its `at` asks, with the dimensions the alias groups
  * by. A quantile or a maximum is the largest of the samples in a group.
  *
@@ -76,10 +78,9 @@ const longestMs = 30 * 24 * 60 * 60 * 1000;
 /** How a group's values combine: sums add, a quantile or a maximum keeps the largest. */
 type Combine = "sum" | "max";
 
-/** One dataset as the query asks it: its samples, which of them it keeps, and how it groups and answers them. */
+/** One dataset as the query asks it: its samples, and how it groups and answers them. */
 interface Alias {
   samples: (state: AnalyticsState) => Sample[];
-  keep: (sample: Sample, variables: Variables) => boolean;
   /** Whether its groups are by bucket. */
   bucketed: boolean;
   /** The dimensions it groups by, besides its bucket. */
@@ -88,14 +89,48 @@ interface Alias {
   blocks: Record<string, { fields: string[]; combine: Combine }>;
 }
 
-const workerFilter = (sample: Sample, variables: Variables) =>
-  sample.of.namespace === variables.namespace &&
-  variables.scripts?.includes(sample.of.scriptName ?? "") === true;
+/** The filter clauses the fake applies, each to the dimension of a sample it filters on. */
+const clauses: Record<string, string> = {
+  dispatchNamespaceName: "namespace",
+  scriptName_in: "scriptName",
+  namespaceId_in: "namespaceId",
+  databaseId_in: "databaseId",
+  bucketName_in: "bucketName",
+};
+
+/**
+ * What `alias`'s own filter in `query` keeps: a sample that each clause
+ * it names lets through, against the variable that clause names (one
+ * value, or a list for `_in`).
+ */
+const filterOf = (
+  query: string,
+  alias: string,
+  variables: Readonly<Record<string, unknown>>
+) => {
+  const filter =
+    new RegExp(
+      `\\b${alias}: \\w+\\([^)]*filter: \\{(?<filter>[^}]*)\\}`,
+      "u"
+    ).exec(query)?.groups?.filter ?? "";
+  const applied = [
+    ...filter.matchAll(/(?<clause>\w+): \$(?<variable>\w+)/gu),
+  ].flatMap(({ groups }) => {
+    const dimension = clauses[groups?.clause ?? ""];
+    return dimension === undefined
+      ? []
+      : [{ dimension, value: variables[groups?.variable ?? ""] }];
+  });
+  return (sample: Sample) =>
+    applied.every(({ dimension, value }) => {
+      const of = sample.of[dimension];
+      return Array.isArray(value) ? value.includes(of) : of === value;
+    });
+};
 
 const aliases: Record<string, Alias> = {
   workers: {
     samples: (state) => state.workers,
-    keep: workerFilter,
     bucketed: true,
     dimensions: ["scriptName", "status"],
     blocks: {
@@ -107,7 +142,6 @@ const aliases: Record<string, Alias> = {
   },
   speed: {
     samples: (state) => state.workers,
-    keep: workerFilter,
     bucketed: true,
     dimensions: ["scriptName"],
     blocks: {
@@ -116,7 +150,6 @@ const aliases: Record<string, Alias> = {
   },
   workerSpeed: {
     samples: (state) => state.workers,
-    keep: workerFilter,
     bucketed: false,
     dimensions: ["scriptName"],
     blocks: {
@@ -128,7 +161,6 @@ const aliases: Record<string, Alias> = {
   },
   previous: {
     samples: (state) => state.workers,
-    keep: workerFilter,
     bucketed: false,
     dimensions: ["scriptName"],
     blocks: {
@@ -138,17 +170,12 @@ const aliases: Record<string, Alias> = {
   },
   objects: {
     samples: (state) => state.objects,
-    keep: (sample, variables) =>
-      variables.scripts?.includes(sample.of.scriptName ?? "") === true,
     bucketed: true,
     dimensions: ["scriptName", "namespaceId"],
     blocks: { sum: { fields: ["requests"], combine: "sum" } },
   },
   objectUse: {
     samples: (state) => state.objectUse,
-    keep: (sample, variables) =>
-      variables.objectNamespaces?.includes(sample.of.namespaceId ?? "") ===
-      true,
     bucketed: true,
     dimensions: ["namespaceId"],
     blocks: {
@@ -160,17 +187,12 @@ const aliases: Record<string, Alias> = {
   },
   objectStorage: {
     samples: (state) => state.objectStorage,
-    keep: (sample, variables) =>
-      variables.objectNamespaces?.includes(sample.of.namespaceId ?? "") ===
-      true,
     bucketed: true,
     dimensions: ["namespaceId"],
     blocks: { max: { fields: ["storedBytes"], combine: "max" } },
   },
   databases: {
     samples: (state) => state.databases,
-    keep: (sample, variables) =>
-      variables.databases?.includes(sample.of.databaseId ?? "") === true,
     bucketed: true,
     dimensions: ["databaseId"],
     blocks: {
@@ -182,16 +204,12 @@ const aliases: Record<string, Alias> = {
   },
   databaseSize: {
     samples: (state) => state.databaseSize,
-    keep: (sample, variables) =>
-      variables.databases?.includes(sample.of.databaseId ?? "") === true,
     bucketed: true,
     dimensions: ["databaseId"],
     blocks: { max: { fields: ["databaseSizeBytes"], combine: "max" } },
   },
   fileStorage: {
     samples: (state) => state.fileStorage,
-    keep: (sample, variables) =>
-      variables.stores?.includes(sample.of.bucketName ?? "") === true,
     bucketed: true,
     dimensions: ["bucketName"],
     blocks: {
@@ -203,8 +221,6 @@ const aliases: Record<string, Alias> = {
   },
   fileOperations: {
     samples: (state) => state.fileOperations,
-    keep: (sample, variables) =>
-      variables.stores?.includes(sample.of.bucketName ?? "") === true,
     bucketed: true,
     dimensions: ["bucketName", "actionType"],
     blocks: { sum: { fields: ["requests"], combine: "sum" } },
@@ -234,17 +250,14 @@ const groupsOf = (
   alias: Alias,
   state: AnalyticsState,
   variables: Variables,
+  keep: (sample: Sample) => boolean,
   byHour: boolean
 ) => {
   const [from, to] = [variables.since, variables.until ?? ""];
   const grouped = new Map<string, Record<string, unknown>>();
   for (const sample of alias.samples(state)) {
     const at = Date.parse(sample.at);
-    if (
-      at < Date.parse(from) ||
-      at > Date.parse(to) ||
-      !alias.keep(sample, variables)
-    ) {
+    if (at < Date.parse(from) || at > Date.parse(to) || !keep(sample)) {
       continue;
     }
     const bucket = byHour
@@ -291,6 +304,9 @@ export const answerAnalytics = (
   account: { analytics: AnalyticsState } | undefined
 ): Response => {
   const { query, variables } = askedSchema.parse(body);
+  const given = z
+    .object({ variables: z.record(z.string(), z.unknown()) })
+    .parse(body).variables;
   if (account === undefined) {
     return refused("not authorized for that account");
   }
@@ -327,7 +343,13 @@ export const answerAnalytics = (
           Object.fromEntries(
             named.map(([name, alias]) => [
               name,
-              groupsOf(alias, account.analytics, variables, byHour),
+              groupsOf(
+                alias,
+                account.analytics,
+                variables,
+                filterOf(query, name, given),
+                byHour
+              ),
             ])
           ),
         ],

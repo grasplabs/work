@@ -13,13 +13,16 @@
  * so in its place, and never shows a zero that reads as no use. A count of
  * zero is one Cloudflare answered.
  *
- * Damsko's charts draw a series in its value colour and tell a second
- * apart by colour and dash at once, a comparison quieter and dashed, never
- * a second hue. So no chart here asks a reader to tell two hues apart:
- * each draws one thing over time (requests, the share that failed), or
- * one Worker's median beside its slowest 1%, the slowest drawn as that
- * comparison; what splits a total (by Worker, database, bucket or kind)
- * stands in a table or a bar list, with its numbers.
+ * Damsko's charts draw a series in its value colour. Most charts here
+ * draw one thing over time (requests, the share that failed); the speed
+ * charts draw core as the value and connect as its peer, in the peer
+ * colour and dashed, each named at its end. What splits a total (by
+ * Worker, database, bucket or kind) stands in a table or a bar list,
+ * with its numbers.
+ *
+ * Every chart has a point for every bucket of the period, so the days and
+ * hours along the bottom are always there; a bucket nothing ran in has no
+ * value, never a zero, and its line passes over it.
  */
 import type {
   DatabaseRow,
@@ -685,14 +688,22 @@ const Requests = ({
           requests: (row) => row.requests,
           errors: (row) => row.errors,
         });
-  const rates = counts.map((row) => ({
-    at: String(row.at),
-    failed:
-      Number(row.requests) === 0
-        ? 0
-        : Number(row.errors) / Number(row.requests),
-  }));
-  const [worst = { at: "", failed: 0 }] = rates.toSorted(
+  // A bucket nothing ran in has no share, never a share of 0.
+  const shares = counts.flatMap((row) =>
+    Number(row.requests) === 0
+      ? []
+      : [
+          {
+            at: String(row.at),
+            failed: Number(row.errors) / Number(row.requests),
+          },
+        ]
+  );
+  const rates: Record<string, string | number>[] = counts.map(
+    (row) =>
+      shares.find(({ at }) => at === String(row.at)) ?? { at: String(row.at) }
+  );
+  const [worst = { at: "", failed: 0 }] = shares.toSorted(
     (one, other) => other.failed - one.failed
   );
   return (
@@ -801,8 +812,8 @@ const Requests = ({
 
 /**
  * One measure of time to answer, bucket by bucket: core's in the value
- * colour, connect's beside it as the quieter dashed line, the same two
- * everywhere; none where neither ran anything.
+ * colour, connect's beside it as its peer, the same two everywhere; a
+ * Worker that ran nothing in a bucket has no value there.
  */
 const SpeedChart = ({
   read,
@@ -815,17 +826,12 @@ const SpeedChart = ({
   title: string;
   field: (row: SpeedRow) => number;
 }) => {
-  const data = read.buckets.flatMap((at) => {
-    const inIt = rows.filter((row) => row.at === at);
-    return inIt.length === 0
-      ? []
-      : [
-          {
-            at: bucketLabel(read, at),
-            ...Object.fromEntries(inIt.map((row) => [row.worker, field(row)])),
-          },
-        ];
-  });
+  const data = read.buckets.map((at) => ({
+    at: bucketLabel(read, at),
+    ...Object.fromEntries(
+      rows.filter((row) => row.at === at).map((row) => [row.worker, field(row)])
+    ),
+  }));
   return (
     <div {...stylex.props(styles.block)}>
       <ChartTitle>{title}</ChartTitle>
@@ -850,7 +856,7 @@ const SpeedChart = ({
         <ChartLine dataKey="core" />
         <ChartLine dataKey="connect" variant="peer" />
         <ChartTooltip valueFormatter={duration} />
-        {/* Named at each line's end: the legend's swatch can't show the quieter dashed line. */}
+        {/* Named at each line's end, in place of a legend. */}
         <ChartLabels />
       </ChartContainer>
     </div>
@@ -1222,16 +1228,14 @@ const Files = ({
               <ChartContainer
                 aria-label="What its buckets hold"
                 config={{ bytes: { label: "Stored" } }}
-                data={read.buckets.flatMap((at) => {
+                data={read.buckets.map((at) => {
                   const inIt = storage.filter((row) => row.at === at);
-                  return inIt.length === 0
-                    ? []
-                    : [
-                        {
-                          at: bucketLabel(read, at),
-                          bytes: sum(inIt, (row) => row.bytes),
-                        },
-                      ];
+                  return {
+                    at: bucketLabel(read, at),
+                    ...(inIt.length === 0
+                      ? {}
+                      : { bytes: sum(inIt, (row) => row.bytes) }),
+                  };
                 })}
                 height={200}
                 summary={`${byteSize(sum([...now.values()], (row) => row.bytes))} now.`}

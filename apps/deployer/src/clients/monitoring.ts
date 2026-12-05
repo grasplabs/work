@@ -352,6 +352,7 @@ const objectKindsOf = async (
     const settings = await Promise.all(
       workers.map(async ({ worker, scriptName }) => ({
         worker,
+        scriptName,
         settings: await targetSettings(api, {
           accountId: platformAccountId,
           namespace,
@@ -360,12 +361,17 @@ const objectKindsOf = async (
       }))
     );
     return new Map(
-      settings.flatMap(({ worker, settings: { bindings } }) =>
+      settings.flatMap(({ worker, scriptName, settings: { bindings } }) =>
         bindings.flatMap((binding) => {
           const bound = objectBinding.safeParse(binding);
-          return bound.success &&
+          // Its own class: no script named, or itself named. A class of
+          // another script it binds is counted under that script.
+          const own =
+            bound.success &&
             (bound.data.script_name === null ||
-              bound.data.script_name === undefined)
+              bound.data.script_name === undefined ||
+              bound.data.script_name === scriptName);
+          return bound.success && own
             ? [
                 [
                   bound.data.namespace_id,

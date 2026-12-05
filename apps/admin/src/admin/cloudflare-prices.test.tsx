@@ -9,7 +9,7 @@ import { costOf, operationClass } from "./cloudflare-prices.ts";
 /** A week with nothing in it, every dataset read: `more` sets what a test needs. */
 const readOf = (more: Partial<MonitoringRead> = {}): MonitoringRead => ({
   period: "week",
-  since: "2026-11-28T12:01:00.000Z",
+  since: "2026-11-28T12:00:00.000Z",
   until: "2026-12-05T12:00:00.000Z",
   bucket: "hour",
   buckets: [],
@@ -136,7 +136,7 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
     });
   });
 
-  it("prices its databases' rows, size and count", () => {
+  it("prices its databases' rows and size, and nothing a database", () => {
     const read = readOf({
       databaseNames: ["grasp-os-connect", "grasp-os-core"],
       databases: {
@@ -161,13 +161,12 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
       },
     });
 
-    // 500 million × $0.001; 2 million × $1.00; 3 GB × $0.75 × 7/30; 2 ×
-    // $0.10 × 7/30.
+    // 500 million × $0.001; 2 million × $1.00; 3 GB × $0.75 × 7/30; no
+    // fee for the two databases, inside the account's first 100,000.
     expect(partsOf(read, "databases")).toStrictEqual({
       "Rows read": 0.5,
       "Rows written": 2,
       Storage: 0.525,
-      Databases: 0.046667,
     });
   });
 
@@ -238,15 +237,15 @@ describe("what an organization's use costs at Cloudflare's list prices", () => {
         partial: workers?.partial,
       },
       partial: estimate.partial,
-      // Only the scripts and the database count were read.
+      // Only the scripts were read: 2 × $0.02 × 7/30.
       total: Math.round(estimate.total * 1e6) / 1e6,
       perMonth: Math.round(estimate.perMonth * 1e6) / 1e6,
     }).toStrictEqual({
       requests: null,
       workers: { dollars: 0.009333, partial: true },
       partial: true,
-      total: 0.032667,
-      perMonth: 0.14,
+      total: 0.009333,
+      perMonth: 0.04,
     });
   });
 });

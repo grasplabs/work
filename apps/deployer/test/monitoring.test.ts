@@ -409,41 +409,58 @@ describe("an organization's Monitoring", () => {
     });
   });
 
-  it("reads only its own Workers, never another organization's or Grasp's own in the same account", async () => {
+  it("reads only its own Workers, stores, databases and buckets, never another organization's or Grasp's own in the same account", async () => {
     const release = await placedRelease("feat(core): monitor its own");
     const acme = await livePlacedClient(cloudflare, release);
     const globex = await livePlacedClient(cloudflare, release);
-    const at = hoursBack(3);
-    await samplesOf(acme, at);
-    await samplesOf(globex, at);
-    acme.account.analytics.workers.push({
-      at,
-      of: { scriptName: "grasp-router", namespace: "", status: "success" },
-      values: { requests: 10_000, errors: 0, subrequests: 0, cpuTimeUs: 0 },
-    });
+    // In the day read, and in the day before it.
+    for (const at of [hoursBack(3), hoursBack(27)]) {
+      // oxlint-disable-next-line no-await-in-loop -- one day after the other
+      await samplesOf(acme, at);
+      // oxlint-disable-next-line no-await-in-loop -- one day after the other
+      await samplesOf(globex, at);
+      acme.account.analytics.workers.push({
+        at,
+        of: { scriptName: "grasp-router", namespace: "", status: "success" },
+        values: { requests: 10_000, errors: 0, subrequests: 0, cpuTimeUs: 0 },
+      });
+    }
+    const { databases, buckets } = await resourcesOf(acme);
 
     const read = await readMonitoring(acme.clientId, "day");
 
-    const { core, connect } = await scriptsOf(acme.clientId);
+    const total = <Row>(
+      sampled: Parameters<typeof valueOf<Row[]>>[0],
+      field: (row: Row) => number
+    ) => valueOf(sampled)?.reduce((sum, row) => sum + field(row), 0);
+    // Each figure as Acme's samples alone make it, in all five queries.
     expect({
-      requests: valueOf(read?.workers)?.reduce(
-        (sum, { requests }) => sum + requests,
-        0
-      ),
-      scripts: z
-        .array(z.string())
-        .parse(
-          analyticsCalls().findLast(({ query }) =>
-            query.startsWith("query Workers(")
-          )?.variables.scripts
-        )
-        .toSorted((one, other) => one.localeCompare(other)),
+      workers: total(read?.workers, (row) => row.requests),
+      speed: valueOf(read?.speed)?.length,
+      workerSpeed: valueOf(read?.workerSpeed)?.length,
+      previous: valueOf(read?.previous)?.requests,
+      objects: total(read?.objects, (row) => row.requests),
+      objectUse: total(read?.objectUse, (row) => row.rowsRead),
+      objectStorage: total(read?.objectStorage, (row) => row.bytes),
+      databases: total(read?.databases, (row) => row.rowsRead),
+      databaseSize: valueOf(read?.databaseSize)?.length,
+      fileStorage: valueOf(read?.fileStorage)?.length,
+      fileOperations: total(read?.fileOperations, (row) => row.requests),
     }).toStrictEqual({
-      requests: 140,
-      scripts: [core, connect].toSorted((one, other) =>
-        one.localeCompare(other)
-      ),
+      workers: 140,
+      speed: 2,
+      workerSpeed: 2,
+      previous: 140,
+      objects: 500,
+      objectUse: 7000,
+      objectStorage: 5_000_000,
+      databases: 12_000 * databases.length,
+      databaseSize: databases.length,
+      fileStorage: buckets.length,
+      fileOperations: 6 * buckets.length,
     });
+    expect(databases.length).toBeGreaterThan(0);
+    expect(buckets.length).toBeGreaterThan(0);
   });
 
   it("says the resource Cloudflare refuses can't be read, on its own, while every other still reads", async () => {
@@ -494,6 +511,48 @@ describe("an organization's Monitoring", () => {
       objectStorage: "unread",
       objects: [["core", ""]],
       databases: "read",
+    });
+  });
+
+  it("counts a Durable Object binding that names its own script as its own", async () => {
+    const acme = await livePlacedClient(
+      cloudflare,
+      await placedRelease("feat(core): monitor a binding that names itself")
+    );
+    const { core } = await samplesOf(acme, hoursBack(3));
+    const script = acme.account.namespaces
+      .get(clientsNamespace(testStage))
+      ?.get(core);
+    const latest = script?.versions.at(-1);
+    if (latest === undefined) {
+      throw new Error("core has no version");
+    }
+    latest.metadata = {
+      ...latest.metadata,
+      bindings: z
+        .array(z.record(z.string(), z.unknown()))
+        .parse(latest.metadata.bindings)
+        .map((binding) =>
+          binding.type === "durable_object_namespace"
+            ? { ...binding, script_name: core }
+            : binding
+        ),
+    };
+
+    const read = await readMonitoring(acme.clientId, "day");
+
+    expect({
+      objects: valueOf(read?.objects)?.map(({ worker, kind }) => [
+        worker,
+        kind,
+      ]),
+      objectStorage: valueOf(read?.objectStorage)?.map(({ kind, bytes }) => [
+        kind,
+        bytes,
+      ]),
+    }).toStrictEqual({
+      objects: [["core", "Workspace"]],
+      objectStorage: [["Workspace", 5_000_000]],
     });
   });
 

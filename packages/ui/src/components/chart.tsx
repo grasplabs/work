@@ -149,7 +149,7 @@ export type ChartConfig = Record<string, ChartSeries>;
 
 /**
  * How a ChartLine is drawn: told apart by weight and dash, never by colour alone; `peer` is a
- * second series beside the value, in the peer colour.
+ * second series beside the value, dashed, and in the peer colour too.
  */
 export type ChartLineVariant =
   | "solid"
@@ -1251,8 +1251,9 @@ export interface ChartLineProps {
   /**
    * How it is drawn, so several are told apart without colour: `solid` (the value), `dashed`,
    * `dotted`, `thin`, or `muted` for an earlier period (muted, thinner, dashed); or `peer`, a
-   * second series beside the value (another service beside the first), told apart by hue and
-   * named at its end by ChartLabels as every line is.
+   * second series of the same kind beside the value (another service beside the first), long
+   * dashed and in the peer colour, so it is told apart by its dash in every mode and by its hue
+   * where there is colour. ChartLabels names it at its end, as every line.
    * @default "solid"
    */
   variant?: ChartLineVariant;
@@ -1273,7 +1274,7 @@ const LINE_VARIANTS: Record<
   dotted: { width: LINE, dash: "0.1 4.5" },
   thin: { width: 1, dash: undefined },
   muted: { width: 1.5, dash: "4 4" },
-  peer: { width: LINE, dash: undefined },
+  peer: { width: LINE, dash: "9 4" },
 };
 
 const lineStyles = stylex.create({
@@ -1284,7 +1285,7 @@ const lineStyles = stylex.create({
     strokeLinecap: "round",
   },
   muted: { stroke: { default: colors.chartMuted, [FORCED]: "GrayText" } },
-  // In forced colours it keeps the text colour, as the value does: its name at its end tells it.
+  // In forced colours it keeps the text colour, as the value does: its dash tells it apart.
   peer: { stroke: { default: colors.chartPeer, [FORCED]: "CanvasText" } },
   // The faint wash, opaque on the card's own ground, so the grid's lines stop at the area and do not
   // run through it: 16% of the line on a light card, 12% on a dark one, where the same share
@@ -1482,8 +1483,9 @@ export interface ChartXAxisProps {
   /** Writes a name along the bottom as people read it ("Jan"). */
   valueFormatter?: (value: string | number) => string;
   /**
-   * The points along the bottom that are named, each a value of the chart's `xKey` (a day's first
-   * hour, a month's first day), every one of them shown. Left out, the axis names as many as fit.
+   * The points along the bottom that are named (a day's first hour, a month's first day), every
+   * one of them shown. Each must be one of the data's `xKey` values: one that isn't is dropped.
+   * Left out, the axis names as many as fit.
    */
   ticks?: readonly (string | number)[];
 }
@@ -2015,8 +2017,16 @@ const legendStyles = stylex.create({
     borderRadius: radius.full,
     backgroundColor: colors.chart1,
   },
-  // A line's swatch in its own colour: the peer's, or the quieter comparison's.
-  swatchPeer: { backgroundColor: colors.chartPeer },
+  // A line's swatch in its own colour: the peer's, dashed as its line is, or the quieter
+  // comparison's.
+  swatchPeer: {
+    backgroundColor: "transparent",
+    backgroundImage: {
+      default: `repeating-linear-gradient(to right, ${colors.chartPeer} 0 5px, transparent 5px 7px)`,
+      [FORCED]:
+        "repeating-linear-gradient(to right, CanvasText 0 5px, transparent 5px 7px)",
+    },
+  },
   swatchMuted: { backgroundColor: colors.chartMuted },
 });
 

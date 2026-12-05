@@ -520,7 +520,7 @@ export const objectNamespaceId = (scriptName: string, className: string) =>
  * bindings, its secrets by name and type alone, its compatibility, limits
  * and observability. A Durable Object binding of its own class carries
  * its namespace's id (`objectNamespaceId`), as Cloudflare's does, when
- * the script is named.
+ * the script is named: one that names no script, or names itself.
  */
 const settingsOf = (
   script: ScriptState | Response,
@@ -543,7 +543,8 @@ const settingsOf = (
         .map((binding) =>
           scriptName !== undefined &&
           binding.type === "durable_object_namespace" &&
-          binding.script_name === undefined &&
+          (binding.script_name === undefined ||
+            binding.script_name === scriptName) &&
           typeof binding.class_name === "string"
             ? {
                 ...binding,

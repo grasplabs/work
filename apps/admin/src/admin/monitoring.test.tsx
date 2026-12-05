@@ -180,6 +180,17 @@ const partOf = (root: Element, title: string): string =>
     (part) => part.querySelector("h2")?.textContent === title
   )?.textContent ?? "";
 
+/** The rows of the first table in the part headed `title`, each its cells' words. */
+const tableOf = (root: Element, title: string): string[][] =>
+  [
+    ...([...root.querySelectorAll("main section")]
+      .find((part) => part.querySelector("h2")?.textContent === title)
+      ?.querySelector("table")
+      ?.querySelectorAll("tbody tr") ?? []),
+  ].map((row) =>
+    [...row.querySelectorAll("th, td")].map((cell) => cell.textContent ?? "")
+  );
+
 describe("an organization's Monitoring", () => {
   it("sums up its requests, failures, time to answer and estimate, each against the period before, short", async () => {
     const { container, calls } = await openMonitoring(readOf());
@@ -210,9 +221,8 @@ describe("an organization's Monitoring", () => {
       unread: databases.includes(
         "Cloudflare couldn’t give these figures now. Reload to try again."
       ),
-      size: databases.includes("252 MB"),
-      // Never a zero for rows not read.
-      rows: databases.includes("Not read"),
+      // Its size was read; its queries and rows weren't, and are never a zero.
+      rows: tableOf(container, "Databases"),
       partial: cost.includes(
         "Not included, as Cloudflare couldn’t give it now: Databases: Rows read; Databases: Rows written."
       ),
@@ -222,8 +232,7 @@ describe("an organization's Monitoring", () => {
       files: partOf(container, "Files").includes("5.9 GB"),
     }).toStrictEqual({
       unread: true,
-      size: true,
-      rows: true,
+      rows: [["Core", "252 MB", "Not read", "Not read", "Not read"]],
       partial: true,
       stores: true,
       files: true,

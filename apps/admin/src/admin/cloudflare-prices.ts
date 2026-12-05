@@ -15,11 +15,12 @@
  *   $12.50 per million GB-seconds, SQLite storage $0.001 per million rows
  *   read, $1.00 per million rows written, $0.20 per GB-month stored. D1:
  *   $0.001 per million rows read, $1.00 per million rows written, $0.75
- *   per GB-month stored, $0.10 per database a month.
+ *   per GB-month stored.
  * - R2 Standard storage: developers.cloudflare.com/r2/pricing/ (modified
  *   30 Oct 2026): $0.015 per GB-month, $4.50 per million Class A
- *   operations, $0.36 per million Class B, deletes free; nothing per
- *   bucket, as D1 charges per database.
+ *   operations, $0.36 per million Class B, deletes free.
+ * - No fee per database or bucket: both pages include the first 100,000
+ *   per account, then $0.10 each a month, and no organization comes near.
  *
  * What it is: its use at those list prices, before each product's monthly
  * allowance (10 million Worker requests, 25 billion rows read, …), which
@@ -53,7 +54,6 @@ export const prices = {
     rowsRead: 0.001,
     rowsWritten: 1,
     storedGbMonth: 0.75,
-    databaseMonth: 0.1,
   },
   files: { storedGbMonth: 0.015, classA: 4.5, classB: 0.36 },
 } as const;
@@ -295,13 +295,6 @@ export const costOf = (read: MonitoringRead): CostEstimate => {
           prices.databases.storedGbMonth,
           days
         ),
-      },
-      {
-        label: "Databases",
-        dollars:
-          read.databaseNames.length *
-          prices.databases.databaseMonth *
-          (days / monthDays),
       },
     ]),
     resourceOf("files", [
