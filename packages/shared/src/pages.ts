@@ -483,6 +483,14 @@ export interface PageFrameApi {
   /** Whether the frame's build gets the App's data now. */
   delivery: () => Promise<PageDelivery>;
   /**
+   * Calls one of the App's public functions (spec 32.6): `request` is the
+   * call as the page's client writes it (its reference, input and
+   * idempotency key, as JSON text), run on what the frame's lease names
+   * as the person. Answers core's `{ result }` whatever the function
+   * answered; rejects with core's refusal of the call itself.
+   */
+  call: (request: string) => Promise<unknown>;
+  /**
    * What the trusted host decision UI shows the person before they
    * confirm the page's answer to the decision `decision` of one of the
    * runs the App started (`DecisionsApi.review`).

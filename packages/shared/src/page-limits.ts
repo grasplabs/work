@@ -26,10 +26,10 @@ export const pageLanguageOf = (value: unknown): PageLanguage =>
   pageLanguages.find((language) => language === value) ?? "en";
 
 /**
- * Where every page calls one of its App's functions (core's
- * page-calls.ts): a running App's and a builder's preview of a draft
- * alike, `POST <path>/<app ID>`, the request as the body; the lease says
- * what it runs on.
+ * Where a page's streaming actions go (core's page-calls.ts), a running
+ * App's and a builder's preview of a draft alike, each a request of its
+ * own under the frame's lease: `POST <path>/<app ID>/<what>`. Every other
+ * call of its functions goes over the page's connection (`pages.frame`).
  */
 export const appFunctionPath = "/api/app-functions";
 
@@ -45,13 +45,13 @@ export const streamCallActions = ["stream", "attach", "cancel"] as const;
 /** One of `streamCallActions`. */
 export type StreamCallAction = (typeof streamCallActions)[number];
 
-/** The header that carries the frame's lease on a function call. */
+/** The header that carries the frame's lease on a streaming call or a file or link request. */
 export const pageLeaseHeader = "x-grasp-page-lease";
 
 /**
- * The header that names, on a function call, the person the page's frame
- * was opened for: core refuses the call when the session cookie is
- * someone else's (`auth.principal_changed`).
+ * The header that names, on a streaming call or a file request, the
+ * person the page's frame was opened for: core refuses it when the
+ * session cookie is someone else's (`auth.principal_changed`).
  */
 export const pagePersonHeader = "x-grasp-page-person";
 
