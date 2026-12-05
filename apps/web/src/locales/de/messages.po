@@ -21297,6 +21297,11 @@ msgstr "Nutze das Arbeitskonto, an das dein Link geschickt wurde."
 msgid "Use your own API key"
 msgstr "Eigenen API-Schlüssel nutzen"
 
+#. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
+#: src/chat/thread.tsx
+msgid "Used {name}"
+msgstr "{name} verwendet"
+
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"
 msgstr "Ein verbundenes Tool verwendet"
