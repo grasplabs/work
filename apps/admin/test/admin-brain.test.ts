@@ -623,10 +623,8 @@ describe("how an organization's Brain is doing", () => {
     expect({
       month: text.includes("Nov 2026, as the model gateway recorded"),
       purposes: [
-        text.includes("brain.extract 120 2.4 million 36 thousand $4.22"),
-        text.includes(
-          "brain.recall_analysis 900 312 thousand 9 thousand under $0.01"
-        ),
+        text.includes("brain.extract 120 2.4M 36K $4.22"),
+        text.includes("brain.recall_analysis 900 312K 9K under $0.01"),
       ],
       dearestFirst:
         text.indexOf("brain.extract ") < text.indexOf("brain.recall_analysis"),

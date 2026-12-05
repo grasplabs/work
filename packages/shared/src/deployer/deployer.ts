@@ -27,6 +27,8 @@ import type {
   PlaceResult,
   ProvisioningProgress,
 } from "./hosting.ts";
+import { monitoringPeriods } from "./monitoring.ts";
+import type { MonitoringRead } from "./monitoring.ts";
 import {
   provisionInputSchema,
   sealedSecretInputSchema,
@@ -124,6 +126,8 @@ export const readQuerySchemas = {
   trail: organizationSchema,
   /** Its mail: its daily limit, whether it is stopped, and today's count. */
   mail: organizationSchema,
+  /** Its resources on Cloudflare over a period, from Cloudflare's analytics. */
+  monitoring: organizationSchema.extend({ period: z.enum(monitoringPeriods) }),
   /** Any id as staff typed it: its answer says what's wrong with it. */
   clientIdAvailable: z.object({ clientId: z.string().max(100) }),
 } as const;
@@ -148,6 +152,8 @@ export interface ReadAnswers {
   setup: ClientSetup | null;
   /** Null for no such client. */
   mail: MailLimits | null;
+  /** Null for no such client, or one with nothing deployed. */
+  monitoring: MonitoringRead | null;
   hosting: ClientHostingView | null;
   provisioning: ProvisioningProgress | null;
   offboarded: OffboardedClient[];
