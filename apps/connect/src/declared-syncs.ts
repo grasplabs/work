@@ -55,26 +55,27 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //    changed records and deleted IDs as `records.changed`, in as many
 //    parts as keep each within what core takes of an event
 //    (`maxEventPayloadLength`), and where the source stands.
-// 5. Committed only once core took the whole page: in connect's ack of
-//    the page's last event still in the outbox, before its rows go
-//    (events.ts `ackConnectorEvents`, `commitTakenPage`). A page with no
-//    events never reaches the outbox and is committed at once (`commit`),
-//    only if that batch wrote. The source reads its next page only once
-//    no event of the one before is left in the outbox, so its pages reach
-//    core in order, one at a time.
+// 5. Committed only once core took the whole page: by connect's ack that
+//    removes the page's last event from the outbox (events.ts
+//    `ackConnectorEvents`, `commitTakenPage`). A page with no events never
+//    reaches the outbox and is committed at once (`commit`), only if that
+//    batch wrote. The source reads its next page only once no event of
+//    the one before is left in the outbox, so its pages reach core in
+//    order, one at a time.
 //
 // The ways it can go wrong, and how each is closed:
 //
 // - A crash between staging and the outbox: the staged page is replaced
 //   by the next stage, read from the same place. Nothing was sent.
 // - A page core never takes in full: one of its events rejected, failed
-//   too often, or dropped with its connection. The index doesn't move, and
-//   the rest of the page goes with it (events.ts): the same page is read
-//   again from the same place, staged again with a higher sequence, and
-//   its changes sent again.
-// - A crash in the ack between the commit and removing the page's events:
-//   core takes them again, as the same events, and their next ack's commit
-//   answers `replayed`: records twice, nothing lost.
+//   too often, or dropped with its connection. The index doesn't move: the
+//   ack discards the page (`discardPage`) before the rest of it goes with
+//   the event dropped, so no ack that overlaps it commits it. The same
+//   page is read again from the same place, staged again with a higher
+//   sequence, and its changes sent again.
+// - A crash in the ack between removing the page's last events and the
+//   commit, or a commit that fails: the index didn't move, and the page is
+//   read again and sent again: records twice, nothing lost.
 // - Two syncs reading one source at once: the first holds the source's
 //   lease until it kept its page, or, for a page with no events, until
 //   its commit. Should it outlive the lease before it kept its page, it
@@ -95,12 +96,12 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   one batch, and the index commits the page once.
 // - A listing that goes round, its checkpoints coming back: the index
 //   refuses the page (`cycle`), and the source fails at once.
-// - A listing that saw nothing while the index holds records: its commit
-//   answers `empty` and changes nothing, whether the poll commits it or
-//   the ack (a last page that only names deletions has events); connect
-//   counts it a failed read (events.ts `failEmptyListing`), and the next
-//   poll reads the listing's last page again, from the same checkpoint,
-//   never deleting everything (GRA-2471 decides more).
+// - A listing that saw nothing while the index holds records: its last
+//   page has no events (a listing names no deletions), so the poll
+//   commits it, which answers `empty` and changes nothing; this poll
+//   counts it a failed read, and the next reads the listing's last page
+//   again, from the same checkpoint, never deleting everything (GRA-2471
+//   decides more).
 
 /**
  * The most characters of a part's JSON around its records and IDs: the
@@ -422,6 +423,23 @@ export const commitTakenPage = async (
     feed: source.type,
     place: source.resource,
   }).commit(pageId);
+
+/**
+ * Discards the page `pageId` of `source`, which core won't take in full
+ * (events.ts `ackConnectorEvents`), before any more of its events go: a
+ * commit of it is refused from then on.
+ */
+export const discardPage = async (
+  env: Env,
+  source: Pick<EventSource, "connectionId" | "type" | "resource">,
+  pageId: string
+): Promise<void> => {
+  await syncIndex(env, {
+    connectionId: source.connectionId,
+    feed: source.type,
+    place: source.resource,
+  }).discard(pageId);
+};
 
 /** The page an event of a sync's page belongs to, by its ID (`commitTakenPage`). */
 export const pageOfEvent = (eventId: string): string =>

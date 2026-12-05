@@ -44,7 +44,9 @@ const erasedTables = Object.values(schema).filter(
 // - Commit a page only once the consumer has durably taken its event; the
 //   consumer drops a page whose sequence is older than one it took of the
 //   same source. A page with nothing to tell (`changed` and `deleted` both
-//   empty) may be committed without an event.
+//   empty) may be committed without an event. A page the consumer won't
+//   take in full is discarded (`discard`) before the caller lets go of
+//   any more of it, so a commit that races the drop is refused.
 // - Hash only a record's stable fields (`recordHash`), or every listing
 //   reports it changed.
 // - Read a listing as a consistent snapshot or in the order of a stable
@@ -734,6 +736,29 @@ export class SyncIndex extends DurableObject<Env> {
       tx.delete(stagedRecords).run();
       tx.update(state).set({ committed: pageId }).where(eq(state.id, 1)).run();
       return outcome;
+    });
+  }
+
+  /**
+   * Discards the staged page `pageId`, one the consumer won't take in
+   * full, so it is never committed: a commit of it is refused (`stale`)
+   * from then on, and the next stage reads from where the index stands.
+   * Whether it was staged; another page, or none, changes nothing.
+   */
+  async discard(pageId: string): Promise<boolean> {
+    const db = await this.#open();
+    return db.transaction((tx) => {
+      const page = tx
+        .select({ pageId: staged.pageId })
+        .from(staged)
+        .where(eq(staged.pageId, pageId))
+        .get();
+      if (page === undefined) {
+        return false;
+      }
+      tx.delete(staged).run();
+      tx.delete(stagedRecords).run();
+      return true;
     });
   }
 
