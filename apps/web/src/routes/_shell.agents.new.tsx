@@ -190,10 +190,10 @@ export const Route = createFileRoute("/_shell/agents/new")({
     }
     // The models an agent can be given: without them there is no setup to
     // show, so the page says core can't be reached, as every page does.
-    const modelsRead = loadFromCore(
-      core,
-      async (session) => await session.chats.models()
-    );
+    const modelsRead = loadFromCore(core, async (session) => {
+      const { models } = await session.chats.offered();
+      return models;
+    });
     const [agents, own, connections, catalog, reach] = await Promise.allSettled(
       [
         core.withSession(

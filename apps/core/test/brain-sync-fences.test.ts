@@ -21,8 +21,6 @@ import {
   feedPage,
   finds,
   later,
-  clockAt,
-  dailyWorkAt,
   syncOn,
   overlappingRun,
   holdStatement,
@@ -35,13 +33,15 @@ import {
   sync,
   ownSourcesOnly,
   parkWorkerSources,
+  clockAt,
+  relistsAt,
 } from "./brain-sync-world.ts";
 import { interleaving } from "./d1-interleaving.ts";
 import { mockIdpWith } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 
-/** A day: by then every source's daily relist is due. */
-const dayMs = 24 * 60 * 60 * 1000;
+/** A day, past which a test's relists are set (`relistsAt`). */
+const day = 24 * 60 * 60 * 1000;
 
 const runs = async (count: number) => {
   for (let run = 0; run < count; run += 1) {
@@ -74,6 +74,8 @@ const restoredDuring = async (pattern: RegExp, secondErase: boolean) => {
   await set(["a", "b"]);
   later(pollMs);
   await sync();
+  // No relist but the listings asked for below.
+  await relistsAt(connectionId, clockAt() + day);
   later(pollMs);
   await sync();
   // a deleted: its daily listing drops it.
@@ -176,12 +178,11 @@ describe("native sync", () => {
       await set();
       later(pollMs);
       await sync();
-      // Its relists a day on, not at the time of day a hash and the wall
-      // clock give them (`dailyWorkAt`): a's listing names only `kept`,
-      // true only by then. A relist of
-      // a before then takes out what b is to bring back before b has it;
-      // one of b has b read before a, which the steps below rely on.
-      await dailyWorkAt(connectionId, clockAt() + dayMs);
+      // Every relist a day on: a's listing names only `kept`, true only by
+      // then. A relist of a before the day's step below takes out what b is
+      // to bring back before b has it; one of b has b read before a, which
+      // the steps below rely on.
+      await relistsAt(connectionId, clockAt() + day);
       later(pollMs);
       await sync();
       const found = async () => ({
@@ -250,7 +251,7 @@ describe("native sync", () => {
       // A day on, a's names-only relist doesn't name `swept`; b (failing
       // until then) brings it over before a's sweep takes it out.
       await set(["b"]);
-      later(dayMs);
+      later(day);
       await syncOn(
         interleaving(
           { pattern: leaveStatement, bound: connectionId },
@@ -298,6 +299,8 @@ describe("native sync", () => {
       await set(["a", "b"]);
       later(pollMs);
       await sync();
+      // No relist but the listing asked for below.
+      await relistsAt(connectionId, clockAt() + day);
       later(pollMs);
       await sync();
       // a's next page brings `late`; the folder is deleted meanwhile.

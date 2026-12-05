@@ -5,7 +5,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { nextScheduledRun } from "@grasp-os/shared/workflows";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { companyAgent } from "./agents.ts";
@@ -35,7 +35,8 @@ const value = <T>(literal: T, column: string) => sql<T>`${literal}`.as(column);
 
 type WakeRow = typeof agentWakes.$inferSelect;
 
-const wakeOf = (row: WakeRow): AgentWake => ({
+/** A wake-up as its row says it. */
+export const wakeOf = (row: WakeRow): AgentWake => ({
   id: row.id,
   agentId: row.agentId,
   cron: row.cron,
@@ -116,24 +117,6 @@ const requireWake = async (env: Env, wakeId: unknown): Promise<WakeRow> => {
     throw agentErrors.create("agent.wake_unknown");
   }
   return row;
-};
-
-/** The agent `agentId`'s wake-ups, the oldest first. Its admins' alone. */
-export const listAgentWakes = async (
-  env: Env,
-  identity: Identity,
-  agentId: unknown
-): Promise<AgentWake[]> => {
-  requireAdmin(identity);
-  if (typeof agentId !== "string") {
-    throw agentErrors.create("agent.unknown");
-  }
-  const rows = await drizzle(env.DB)
-    .select()
-    .from(agentWakes)
-    .where(eq(agentWakes.agentId, agentId))
-    .orderBy(asc(agentWakes.madeAt), asc(agentWakes.id));
-  return rows.map(wakeOf);
 };
 
 /**

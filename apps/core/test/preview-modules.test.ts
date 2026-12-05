@@ -153,6 +153,10 @@ const namedAddresses = (frame: LoadedFrame): string[] => [
     ),
 ];
 
+/** When a module's address stops holding: its token's expiry. */
+const expiresOf = ({ token }: ModuleParts): number =>
+  Number(token.split(".")[0]);
+
 /** What a test reads of an answer's headers. */
 const headersOf = (response: Response) => ({
   status: response.status,
@@ -674,37 +678,85 @@ describe(
       });
     });
 
-    it("serves a module privately and immutably, and lets neither it nor its frame send a referrer", async () => {
+    it("serves a module privately and immutably for as long as its address holds, never past it, and lets neither it nor its frame send a referrer", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);
-      const opened = await builder.api.apps.preview.open(app);
-      const frame = await framed(opened);
-      const own = modulePartsOf(pageModuleOf(frame));
-      const [document, served, refused, missing] = await Promise.all([
-        frameDocument(opened),
-        routed(modulePath(own)),
-        routed(modulePath({ ...own, token: "1.AAAA" })),
-        // A hash kept nowhere, under the frame's own valid token.
-        routed(modulePath({ ...own, hash: "0".repeat(64) })),
-      ]);
-      expect({
-        document: {
-          cache: headersOf(document).cache,
-          referrer: headersOf(document).referrer,
-        },
-        served: headersOf(served),
-        refused: headersOf(refused),
-        missing: headersOf(missing),
-      }).toStrictEqual({
-        document: { cache: "no-store", referrer: "no-referrer" },
-        served: {
-          status: 200,
-          cache: "private, max-age=3600, immutable",
-          referrer: "no-referrer",
-        },
-        refused: { status: 403, cache: "no-store", referrer: "no-referrer" },
-        missing: { status: 404, cache: "no-store", referrer: "no-referrer" },
-      });
+      // One instant from the first open on: each token is made and read
+      // at it, so how long each module is kept is to the second.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const now = Date.now();
+        const opened = await builder.api.apps.preview.open(app);
+        const own = modulePartsOf(pageModuleOf(await framed(opened)));
+        // The App's published build, whose module addresses hold longer.
+        const published = modulePartsOf(
+          pageModuleOf(await framed(await builder.api.pages.open(app)))
+        );
+        const [document, served, publishedServed, refused, missing] =
+          await Promise.all([
+            frameDocument(opened),
+            routed(modulePath(own)),
+            routed(modulePath(published)),
+            routed(modulePath({ ...own, token: "1.AAAA" })),
+            // A hash kept nowhere, under the frame's own valid token.
+            routed(modulePath({ ...own, hash: "0".repeat(64) })),
+          ]);
+        /** The seconds a module's address still holds, as asked now. */
+        const holds = (parts: ModuleParts): number =>
+          Math.floor((expiresOf(parts) - now) / 1000);
+        // Asked with a whole second left, then with less.
+        vi.setSystemTime(expiresOf(own) - 1500);
+        const lastSecond = headersOf(await routed(modulePath(own)));
+        vi.setSystemTime(expiresOf(own) - 500);
+        const underASecond = headersOf(await routed(modulePath(own)));
+        expect({
+          document: {
+            cache: headersOf(document).cache,
+            referrer: headersOf(document).referrer,
+          },
+          served: headersOf(served),
+          published: headersOf(publishedServed),
+          // A preview's address holds for 30 to 60 minutes, a published
+          // build's for 3 to 6 hours: kept the whole time either way.
+          holdsLong: {
+            preview: holds(own) >= 30 * 60 && holds(own) <= 60 * 60,
+            published:
+              holds(published) >= 180 * 60 && holds(published) <= 360 * 60,
+          },
+          lastSecond,
+          underASecond,
+          refused: headersOf(refused),
+          missing: headersOf(missing),
+        }).toStrictEqual({
+          document: { cache: "no-store", referrer: "no-referrer" },
+          served: {
+            status: 200,
+            cache: `private, max-age=${holds(own)}, immutable`,
+            referrer: "no-referrer",
+          },
+          published: {
+            status: 200,
+            cache: `private, max-age=${holds(published)}, immutable`,
+            referrer: "no-referrer",
+          },
+          holdsLong: { preview: true, published: true },
+          lastSecond: {
+            status: 200,
+            cache: "private, max-age=1, immutable",
+            referrer: "no-referrer",
+          },
+          // Served, as its token still holds, but kept by nothing.
+          underASecond: {
+            status: 200,
+            cache: "no-store",
+            referrer: "no-referrer",
+          },
+          refused: { status: 403, cache: "no-store", referrer: "no-referrer" },
+          missing: { status: 404, cache: "no-store", referrer: "no-referrer" },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("keeps no token from a reported stack or message in the App's error log or a preview's reports", async () => {

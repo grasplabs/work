@@ -19,7 +19,7 @@ import {
   finds,
   later,
   clockAt,
-  dailyWorkAt,
+  relistsAt,
   sync,
   ownSourcesOnly,
   parkWorkerSources,
@@ -32,7 +32,7 @@ const dayMs = 24 * 60 * 60 * 1000;
 
 /**
  * A day on, and runs through it: its relists then, and the next ones a
- * day on again (`dailyWorkAt`), never at the time of day their hash gives
+ * day on again (`relistsAt`), never at the time of day their hash gives
  * them once a relist ends, which may be within these runs.
  */
 const day = async (connectionId: string) => {
@@ -41,7 +41,7 @@ const day = async (connectionId: string) => {
     // oxlint-disable-next-line no-await-in-loop -- one run after another
     await sync();
     // oxlint-disable-next-line no-await-in-loop -- one run after another
-    await dailyWorkAt(connectionId, clockAt() + dayMs);
+    await relistsAt(connectionId, clockAt() + dayMs);
     later(pollMs);
   }
 };
@@ -108,9 +108,9 @@ describe("native sync", () => {
       later(pollMs);
       await sync();
       // Each day's relists on that day, not at the time of day a hash and
-      // the wall clock give them (`dailyWorkAt`, `day`): this counts what
+      // the wall clock give them (`relistsAt`, `day`): this counts what
       // each day's relist fetches.
-      await dailyWorkAt(connectionId, clockAt() + dayMs);
+      await relistsAt(connectionId, clockAt() + dayMs);
       later(pollMs);
       await sync();
       await day(connectionId);
@@ -202,9 +202,9 @@ describe("native sync", () => {
       later(pollMs);
       await sync();
       // Its relist a day on, not at the time of day a hash and the wall
-      // clock give it (`dailyWorkAt`): the listing doesn't name the
+      // clock give it (`relistsAt`): the listing doesn't name the
       // message that went, which is to be read before it goes.
-      await dailyWorkAt(connectionId, clockAt() + dayMs);
+      await relistsAt(connectionId, clockAt() + dayMs);
       later(pollMs);
       await sync();
       const found = async () => ({

@@ -500,16 +500,18 @@ export const listFoldersNow = async (connectionId: string): Promise<void> => {
 };
 
 /**
- * `connectionId`'s next daily work due at `time` and not before: each
- * place's relist, and the daily listing of its folders, unless it is due
- * or under way already. Otherwise each is due at a time of day hashed
- * from its connection's ID, sync and place together (`nextRelistAt`),
+ * `connectionId`'s next daily relists at `time`: each place's own, and its
+ * places listing's next listing (`due_at`, as it has no relist), but none
+ * already due or under way. Each comes at a time of day of its own, hashed
+ * from the connection's ID, sync and place together (`nextRelistAt`) and
  * read on a fake clock that starts at the wall clock (`later`): anywhere
- * in the day after the test's first run, or after a relist ends, so now
- * and then within a test's next minutes, whatever the ID. For a test
- * whose world holds only until the day is up.
+ * in the day after it was listed, or after a relist ends, so now and then
+ * within the minutes a test's clock moves, whatever the ID. Set right
+ * after a test's first run, before any of them can come due, or between
+ * runs; a test lists or relists on purpose (`listFoldersNow`, a day on) as
+ * it means to.
  */
-export const dailyWorkAt = async (
+export const relistsAt = async (
   connectionId: string,
   time: number
 ): Promise<void> => {

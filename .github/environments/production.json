@@ -1,0 +1,14 @@
+{
+  "wait_timer": 0,
+  "prevent_self_review": true,
+  "reviewers": [
+    { "type": "User", "id": 26059083 },
+    { "type": "User", "id": 59150336 }
+  ],
+  "can_admins_bypass": false,
+  "deployment_branch_policy": {
+    "protected_branches": false,
+    "custom_branch_policies": true
+  },
+  "branch_policies": [{ "name": "main", "type": "branch" }]
+}

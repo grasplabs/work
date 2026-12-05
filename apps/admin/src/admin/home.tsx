@@ -50,7 +50,7 @@ import type { ClientSummary } from "../clients/summary.ts";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { LoadingFigure } from "./figures.tsx";
-import { needCount, summaryNeedsOf } from "./needs.ts";
+import { billingUnread, needCount, summaryNeedsOf } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import { microsPerDollar, nearLimit } from "./platform-spend-sums.ts";
 import type {
@@ -274,6 +274,13 @@ const AiFigure = ({ rows, spend }: { rows: Row[]; spend: Spend }) => {
   );
 };
 
+/**
+ * What is said when nothing is known to wait on Grasp: never that nothing
+ * does while Stripe can't be read, which may hide an overdue invoice.
+ */
+const noneWaiting = (unsure: boolean): string =>
+  unsure ? "Stripe can’t be read now" : "Nothing waits on Grasp";
+
 const Figures = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => {
   const live = rows.filter(({ standing }) => standing === "live").length;
   const onboarding = rows.filter(
@@ -284,6 +291,7 @@ const Figures = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => {
   ).length;
   const needing = rows.filter(({ needs }) => needs.length > 0);
   const needs = needing.reduce((sum, row) => sum + needCount(row.needs), 0);
+  const unsure = rows.some(({ entry }) => billingUnread(entry));
   return (
     <StatGroup aria-label="How Grasp is doing" columns={4}>
       <Stat
@@ -300,7 +308,7 @@ const Figures = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => {
       <Stat
         change={
           needing.length === 0
-            ? "Nothing waits on Grasp"
+            ? noneWaiting(unsure)
             : `at ${needing.length} ${plural(needing.length, "organization", "organizations")}`
         }
         label="Needs Grasp"
@@ -332,6 +340,7 @@ const NeedsGrasp = ({ rows }: { rows: Row[] }) => {
     })
   ).flat();
   const more = all.length - needsShown;
+  const unsure = rows.some(({ entry }) => billingUnread(entry));
   return (
     <section {...stylex.props(styles.part)}>
       <SectionHeader
@@ -343,11 +352,14 @@ const NeedsGrasp = ({ rows }: { rows: Row[] }) => {
       {all.length === 0 ? (
         <Empty>
           <EmptyHeader>
-            <EmptyMedia icon={CircleCheckIcon} />
-            <EmptyTitle>Nothing needs Grasp now</EmptyTitle>
+            {unsure ? null : <EmptyMedia icon={CircleCheckIcon} />}
+            <EmptyTitle>
+              {unsure ? "Stripe can’t be read now" : "Nothing needs Grasp now"}
+            </EmptyTitle>
             <EmptyDescription>
-              What waits on Grasp at an organization shows here, and in the
-              sidebar’s Inbox.
+              {unsure
+                ? "Overdue invoices may be missing here and in the sidebar’s Inbox."
+                : "What waits on Grasp at an organization shows here, and in the sidebar’s Inbox."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -571,7 +583,7 @@ const progressWords = (row: Row): string => {
 const nextWords = (row: Row): string => {
   const [first] = row.needs;
   if (first === undefined) {
-    return "Nothing waits on Grasp";
+    return noneWaiting(billingUnread(row.entry));
   }
   const more = needCount(row.needs) - first.count;
   return more > 0 ? `${needText(first)}, and ${more} more` : needText(first);

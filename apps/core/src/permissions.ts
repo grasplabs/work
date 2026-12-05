@@ -5,7 +5,7 @@ import type {
   AuditEntry,
 } from "@grasp-os/shared/audit";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
-import { appIdSchema, permissionIdSchema } from "@grasp-os/shared/ids";
+import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, PermissionId, TriggerId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -1351,29 +1351,20 @@ export const grantPermission = async (
     ...(found.objectType === "workflow"
       ? [workflowGenerationMoved(db, found.objectId, storedEvent(event.id))]
       : []),
-    // More access for an App is more for every App that reaches it
-    // through workflows: their data, if an admin had said it may go to
-    // code Grasp didn't serve, is sensitive again, and their data policy
-    // moves on (data-policy.ts). More for a workflow is
-    // more for every App that starts it, or a workflow that binds it.
-    ...(isApp
-      ? widenedByGrant(
+    // More access for an App, a workflow or a trigger is more for every
+    // App that may hold its data, read as the grant lands: their data, if
+    // an admin had said it may go to code Grasp didn't serve, is
+    // sensitive again, and their data policy moves on (data-policy.ts).
+    // An agent's reaches no App.
+    ...(found.subjectType === "agent"
+      ? []
+      : widenedByGrant(
           db,
           by,
-          { type: "app", appId: appIdSchema.parse(found.subjectId) },
+          { kind: found.subjectType, id: found.subjectId },
           storedEvent(event.id),
           { permission: found.id }
-        )
-      : []),
-    ...(found.subjectType === "workflow"
-      ? widenedByGrant(
-          db,
-          by,
-          { type: "workflow", workflowId: found.subjectId },
-          storedEvent(event.id),
-          { permission: found.id }
-        )
-      : []),
+        )),
   ]);
   if (!granted) {
     await requireStillAdmin(env, by);

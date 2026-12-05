@@ -83,8 +83,9 @@ export const deployerBindings = (): Required<
 /** The deployer's settings in tests, over its wrangler.jsonc's. */
 export const deployerTestOptions = {
   bindings: {
-    // The Access team test/access.ts stands in for.
+    // The Access team test/access.ts stands in for, and its applications.
     CF_ACCESS_AUD: accessTeam.audience,
+    CF_ACCESS_MCP_AUD: accessTeam.mcpAudience,
     CF_ACCESS_ISS: accessTeam.issuer,
     // Off whatever a developer's .dev.vars sets.
     DEV_ACCESS_EMAIL: "",

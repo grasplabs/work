@@ -101,12 +101,16 @@ const failedWake: AgentWake = {
 };
 
 const managed: ManagedAgents = {
-  agents: [stephen, claire, milan],
-  settings: {
-    [claire.id]: settingsOf({ who: "teams", teams: ["team-finance"] }, 3),
-    [milan.id]: settingsOf({ who: "nobody" }, 0),
-  },
-  wakes: { [claire.id]: [wake] },
+  agents: [
+    // The first agent's settings are Settings › Stephen's.
+    { ...stephen, settings: null, wakes: [] },
+    {
+      ...claire,
+      settings: settingsOf({ who: "teams", teams: ["team-finance"] }, 3),
+      wakes: [wake],
+    },
+    { ...milan, settings: settingsOf({ who: "nobody" }, 0), wakes: [] },
+  ],
   usage: {
     [claire.id]: {
       agentId: claire.id,
@@ -133,11 +137,16 @@ const managed: ManagedAgents = {
 /** Every agent answers someone: none is only the admin's. */
 const allShared: ManagedAgents = {
   ...managed,
-  settings: {
-    ...managed.settings,
-    [milan.id]: settingsOf({ who: "everyone" }, 0),
-  },
+  agents: managed.agents.map((agent) =>
+    agent.id === milan.id
+      ? { ...agent, settings: settingsOf({ who: "everyone" }, 0) }
+      : agent
+  ),
 };
+
+/** What the admin's read has of the agent `id`. */
+const managedOf = (id: string) =>
+  managed.agents.find((agent) => agent.id === id);
 
 /** The first agent's access, as core keeps it for a company that changed nothing. */
 const firstAccess: FirstAgentAccess = {
@@ -370,11 +379,11 @@ const page = (agent: Agent, tab: AgentTab) => (
     instructions={{ version: 3, text: `${agent.name}'s instructions.` }}
     models={["anthropic/claude-sonnet-4-5", "anthropic/claude-opus-4-6"]}
     people={[]}
-    settings={managed.settings[agent.id]}
+    settings={managedOf(agent.id)?.settings ?? undefined}
     tab={tab}
     teams={teams}
     userId="user-admin"
-    wakes={managed.wakes[agent.id] ?? []}
+    wakes={managedOf(agent.id)?.wakes ?? []}
   />
 );
 
@@ -579,7 +588,11 @@ describe("the company's agents, on pages of their own", () => {
           makes
           managed={{
             ...managed,
-            wakes: { ...managed.wakes, [stephen.id]: [failedWake] },
+            agents: managed.agents.map((agent) =>
+              agent.id === stephen.id
+                ? { ...agent, wakes: [failedWake] }
+                : agent
+            ),
           }}
           // The admin isn't in Claire's teams; Milan is paused.
         />
@@ -717,7 +730,7 @@ describe("the company's agents, on pages of their own", () => {
           instructions={undefined}
           models={[]}
           people={[]}
-          settings={managed.settings[claire.id]}
+          settings={managedOf(claire.id)?.settings ?? undefined}
           tab="overview"
           teams={teams}
           userId="user-admin"
@@ -783,8 +796,11 @@ describe("the company's agents, on pages of their own", () => {
     });
 
     it("says nothing of whom an agent answers where core didn't say it, never that it answers everyone", async () => {
-      // As when core's read of it fails.
-      const unread: ManagedAgents = { ...managed, settings: {} };
+      // As where core doesn't say it.
+      const unread: ManagedAgents = {
+        ...managed,
+        agents: managed.agents.map((agent) => ({ ...agent, settings: null })),
+      };
       await mounted(
         <Overview makes={false} makesOwn={false} managed={unread} own={[]} />
       );

@@ -96,8 +96,8 @@
   // `model.no_provider`.
   //
   // So is `PLATFORM_CHANGE` (src/platform-updates.ts): who made this
-  // version, and what they changed, which the clock records in the audit log
-  // once per version.
+  // version, and what they changed, which core records in the audit log
+  // once per version, the first time an isolate sees it.
   //
   // And who the mail core sends is from, `MAIL_FROM` (src/mail.ts): a
   // name and an address on a sending domain, hosted the stage's one sender
@@ -251,7 +251,7 @@
   // (src/mail-ingress.ts); on-prem, from whatever the install's mail
   // server posts there the same way.
   "send_email": [{ "name": "EMAIL" }],
-  // The running version's ID, which the clock records once per version to
+  // The running version's ID, which core records once per version to
   // audit platform updates (src/platform-updates.ts).
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "services": [{ "binding": "CONNECT", "service": "grasp-os-connect" }],

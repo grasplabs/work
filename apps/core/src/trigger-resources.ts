@@ -12,6 +12,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionStatusSchema } from "@grasp-os/shared/permissions";
 import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import {
   connectorTriggerConfigSchema,
   emailTriggerConfigSchema,
@@ -20,6 +21,7 @@ import {
   workflowTriggerCreateSchema,
 } from "@grasp-os/shared/workflow-triggers";
 import type {
+  ListedTrigger,
   TriggerKind,
   TriggerSource,
   TriggerSummary,
@@ -960,17 +962,11 @@ const configOf = (row: TriggerRow): Json | null => {
     : { source: row.eventSourceId, type: row.eventType };
 };
 
-const viewOf = (row: TriggerRow, eventChanged: boolean): WorkflowTrigger => ({
-  id: row.id,
+/** What a workflow's listing carries of a trigger (`ListedTrigger`). */
+const listedOf = (row: TriggerRow): ListedTrigger => ({
   kind: row.kind,
-  owner: row.owner,
-  workflowId: row.workflowId,
-  principal: row.principal,
-  enabled: row.enabled,
-  createdAt: row.createdAt.toISOString(),
   config: configOf(row),
   nextAt: row.kind === "schedule" ? (row.nextAt?.toISOString() ?? null) : null,
-  address: row.emailAddress,
   source: sourceOf(row),
   // Stopped by its own failing starts (workflows/schedule-triggers.ts):
   // no next time, after `maxFailedStarts` in a row.
@@ -980,6 +976,17 @@ const viewOf = (row: TriggerRow, eventChanged: boolean): WorkflowTrigger => ({
     (row.failedStarts ?? 0) >= maxFailedStarts,
   start: permissionStatusSchema.nullable().parse(row.start),
   events: permissionStatusSchema.nullable().parse(row.events),
+});
+
+const viewOf = (row: TriggerRow, eventChanged: boolean): WorkflowTrigger => ({
+  ...listedOf(row),
+  id: row.id,
+  owner: row.owner,
+  workflowId: row.workflowId,
+  principal: row.principal,
+  enabled: row.enabled,
+  createdAt: row.createdAt.toISOString(),
+  address: row.emailAddress,
   eventAction: row.eventAction,
   eventDescription: row.eventDescription,
   eventChanged,
@@ -1053,12 +1060,12 @@ const reportedEvents = async (
   return new Map(read.flat());
 };
 
-/** The live triggers `where` finds, oldest first. */
-const triggersWhere = async (
+/** The rows of the live triggers `where` finds, oldest first. */
+const triggerRowsWhere = async (
   env: Env,
   where: SQL | undefined
-): Promise<WorkflowTrigger[]> => {
-  const rows = await drizzle(env.DB)
+): Promise<TriggerRow[]> =>
+  await drizzle(env.DB)
     .select({
       id: triggerResources.id,
       kind: triggerResources.kind,
@@ -1095,6 +1102,13 @@ const triggersWhere = async (
     .where(and(isNull(triggerResources.deletedAt), where))
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
     .all();
+
+/** The live triggers `where` finds, oldest first. */
+const triggersWhere = async (
+  env: Env,
+  where: SQL | undefined
+): Promise<WorkflowTrigger[]> => {
+  const rows = await triggerRowsWhere(env, where);
   const reported = await reportedEvents(
     env,
     rows.flatMap(({ kind, connectionId }) =>
@@ -1233,6 +1247,41 @@ export const workflowTrigger = async (
     throw unavailable();
   }
   return view;
+};
+
+/**
+ * The enabled triggers of each of `workflows` (as listed to a reader, with
+ * the reader's `role`) whose triggers the reader manages, oldest first, by
+ * workflow, as their listing carries them
+ * (`ListedWorkflowResource.triggers`), in one read. A reader manages them
+ * where they build the workflow, as an admin builds every one: whom
+ * `listWorkflowTriggers` lists all of them to. A workflow they don't
+ * manage has no entry; one they do with no enabled trigger, an empty list.
+ */
+export const enabledTriggersOf = async (
+  env: Env,
+  workflows: readonly Pick<WorkflowResource, "id" | "role">[]
+): Promise<Map<string, ListedTrigger[]>> => {
+  const managed = workflows.flatMap(({ id, role }) =>
+    role === "builder" ? [id] : []
+  );
+  if (managed.length === 0) {
+    return new Map();
+  }
+  const rows = await triggerRowsWhere(
+    env,
+    and(
+      inList(triggerResources.workflowResourceId, managed),
+      eq(triggerResources.enabled, true)
+    )
+  );
+  const listed = new Map(
+    managed.map((id): [string, ListedTrigger[]] => [id, []])
+  );
+  for (const row of rows) {
+    listed.get(row.workflowId)?.push(listedOf(row));
+  }
+  return listed;
 };
 
 /**

@@ -1,8 +1,4 @@
-import {
-  appPictureMaxBytes,
-  appPictureMaxPixels,
-  appPicturePath,
-} from "@grasp-os/shared/apps";
+import { appPictureMaxBytes, appPictureMaxPixels } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -12,7 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { picturePrompt, validSamples } from "../src/app-picture-samples.ts";
 import { setPicture } from "../src/app-pictures.ts";
 import { loadRelease } from "../src/app-releases.ts";
-import { modelUsage } from "../src/db/core/schema.ts";
+import { appVersions, modelUsage } from "../src/db/core/schema.ts";
 import { says } from "./agent-chat.ts";
 import {
   commitApp,
@@ -184,7 +180,7 @@ const guardedAnswer = (status: number) => ({
 const pictureAnswer = (type: string, bytes: Uint8Array) => ({
   status: 200,
   type,
-  cache: "private, no-store",
+  cache: "private, max-age=31536000, immutable",
   nosniff: "nosniff",
   policy: "default-src 'none'; sandbox",
   bytes: [...bytes],
@@ -333,7 +329,6 @@ describe("an App's card picture", slow, () => {
         .filter(({ action }) => action === "model.call")
         .map(({ detail }) => [detail.purpose, detail.platform, detail.app]),
       spent: spent.filter(({ person }) => person === owner.userId).length,
-      path,
       // Taken: nothing more to take, and no call more.
       again: await owner.api.apps.preview.capture(app),
       samplesAgain: await owner.api.apps.preview.pictureSamples(
@@ -356,11 +351,10 @@ describe("an App's card picture", slow, () => {
       prompted: true,
       audited: [["app.picture", "app_picture", app]],
       spent: 1,
-      path: appPicturePath(app, 1),
       again: null,
       samplesAgain: null,
       callsAfter: 1,
-      usersCard: appPicturePath(app, 1),
+      usersCard: path,
       read: pictureAnswer("image/png", realPng),
     });
   });
@@ -561,8 +555,7 @@ describe("an App's card picture", slow, () => {
       id: colleague.userId,
       role: "user",
     });
-    await owner.api.apps.setPicture(app, 1, realPng);
-    const path = appPicturePath(app, 1);
+    const path = await owner.api.apps.setPicture(app, 1, realPng);
     const shown = pictureAnswer("image/png", realPng);
     const before = await served(path, user.session);
     await owner.api.apps.members.remove(app, {
@@ -608,6 +601,35 @@ describe("an App's card picture", slow, () => {
     });
   });
 
+  it("is read at a path that names it, so a browser keeps it: one taken again is at another, and the one before is not found", async () => {
+    const [owner, user] = await Promise.all([
+      signedInApi(idp, "builder"),
+      signedInApi(idp, "user"),
+    ]);
+    const app = await liveApp(owner, user);
+    const first = await owner.api.apps.setPicture(app, 1, realPng);
+    // Cleared, as a migration once cleared every version's (0312), and
+    // taken again.
+    await drizzle(env.DB)
+      .update(appVersions)
+      .set({ picture: null })
+      .where(eq(appVersions.appId, appIdSchema.parse(app)))
+      .run();
+    const second = await owner.api.apps.setPicture(app, 1, realWebp);
+
+    expect({
+      moved: second !== first,
+      card: await overviewPicture(user, app),
+      before: await served(first, user.session),
+      now: await served(second, user.session),
+    }).toStrictEqual({
+      moved: true,
+      card: second,
+      before: guardedAnswer(404),
+      now: pictureAnswer("image/webp", realWebp),
+    });
+  });
+
   it("is left as it was when a set is refused between its check and its write", async () => {
     const [owner, builder] = await Promise.all([
       signedInApi(idp, "builder"),
@@ -645,13 +667,13 @@ describe("an App's card picture", slow, () => {
       audited: events.filter(
         ({ action }) => action === "app.version.picture_set"
       ).length,
-      served: await served(appPicturePath(app, 1), owner.session),
+      overview: await overviewPicture(owner, app),
       // Its own object went.
       kept: await keptPictures(app),
     }).toStrictEqual({
       refused: "app.not_found",
       audited: 0,
-      served: guardedAnswer(404),
+      overview: null,
       kept: 0,
     });
   });

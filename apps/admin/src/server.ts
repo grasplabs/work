@@ -13,8 +13,8 @@
  * admin reaches through its binding alone (src/deployer.ts).
  *
  * `/mcp` is the admin's MCP server for Grasp's staff (src/admin/mcp.ts),
- * behind the same Access check, as `/live` is, where staff's open pages
- * hear what changed (src/live.ts).
+ * behind the same Access check for its own Access application, and
+ * `/live` is where staff's open pages hear what changed (src/live.ts).
  */
 import "@tanstack/react-start/server-only";
 import type { Staff } from "@grasp-os/shared/deployer/access-token";

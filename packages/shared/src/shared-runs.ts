@@ -157,10 +157,12 @@ export const sharedRun = async <T>(
   let replaced: SharedRun<T> | undefined;
   while (running !== undefined) {
     const left = running.started + abandonAfterMs - Date.now();
-    // One wait after the other: each on the work running now.
-    const settled =
-      // oxlint-disable-next-line no-await-in-loop
-      left > 0 ? await settledWithin(running, left) : "elapsed";
+    // One wait after the other: each on the work running now. Its outcome
+    // is read even once this waiter's time on it is past, as a replacement
+    // that settled before this waiter came back to it is shared, not
+    // replaced again.
+    // oxlint-disable-next-line no-await-in-loop
+    const settled = await settledWithin(running, left);
     if (settled !== "elapsed") {
       return settled.value;
     }

@@ -83,6 +83,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "keeps someone erased out, as keyed hashes of their sign-in subjects",
   },
   "core.channel_accounts": { erased: "channels" },
+  // The links they used go. One sent to their account they didn't use
+  // (replaced, expired) keeps the platform's name for them and a keyed
+  // hash of their address, never the address, until the sweep deletes it
+  // a day after it stopped working (channels/accounts.ts).
   "core.channel_links": { erased: "channels" },
   "core.channel_conversations": { erased: "channels" },
   // Which object holds each of their chat app conversations
@@ -279,6 +283,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.kept_run_evidence": noPerson,
   "core.brain_default_reads": {
     none: "which App or workflow read the Brain by default: its subject is one of those, by id, never a person",
+  },
+  "core.brain_outside_reads": {
+    none: "which App or workflow the Brain handed what it kept of a connection: its subject is one of those, by id, never a person",
   },
   "core.run_state_writers": {
     none: "which runs a run started from the kept state of: its writer is a run, by id, never a person",
@@ -788,6 +795,8 @@ export const reviewedPersonColumns: Readonly<
   "core.blueprints": ["marked_by"],
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
+  // An App or a workflow, never a person (`brain_outside_reads` above).
+  "core.brain_outside_reads": ["subject_id", "subject_type"],
   "core.brain_gap_states": ["answered_by"],
   "core.brain_run_sources": ["person_id"],
   "core.brain_uploads": ["uploaded_by"],
@@ -795,7 +804,7 @@ export const reviewedPersonColumns: Readonly<
   "core.channel_accounts": ["platform_user_id", "user_id"],
   "core.channel_conversations": ["user_id"],
   "core.channel_threads": ["user_id"],
-  "core.channel_links": ["platform_user_id", "used_by"],
+  "core.channel_links": ["email_hash", "platform_user_id", "used_by"],
   "core.chat_audiences": ["members"],
   "core.chat_workflow_offers": ["user_id"],
   "core.connection_brain_audiences": ["changed_by"],

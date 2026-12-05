@@ -27,7 +27,7 @@ import {
   quietHookMs,
 } from "./background-calls.ts";
 import { installBuiltinsFirst } from "./builtins-first.ts";
-import { configuredEnv } from "./configured-env.ts";
+import { restoreConfiguredEnv } from "./configured-env.ts";
 import { traceD1Calls } from "./d1-calls.ts";
 import { stopModelProviders } from "./model-provider.ts";
 import { loadEachImportItself } from "./module-loads.ts";
@@ -71,21 +71,14 @@ const startEmpty = async (): Promise<void> => {
   // Real timers first: a file that faked them and stopped mid-test would
   // otherwise hold the reset's own timers (reset-storage.ts).
   vi.useRealTimers();
+  // The env as configured, before the reset, which looks core's namespaces
+  // up in it.
+  restoreConfiguredEnv();
   // Every Durable Object's storage, and with it every D1 database, R2 bucket
   // and workflow, connect's included: they are all Durable Objects locally.
   // Objects that went quiet are woken first, or the reset misses them
   // (reset-storage.ts).
   await resetStorage();
-
-  // What a test changed in the env and didn't put back: restore it.
-  for (const name of Object.keys(env)) {
-    if (!configuredEnv.has(name)) {
-      Reflect.deleteProperty(env, name);
-    }
-  }
-  for (const [name, value] of configuredEnv) {
-    Reflect.set(env, name, value);
-  }
 
   vi.restoreAllMocks();
 
@@ -158,5 +151,9 @@ afterAll(backgroundCallsQuiet, quietHookMs);
 
 // Before that wait (Vitest runs a file's afterAll hooks last registered
 // first): the alarms the file's objects still have set, which would fire
-// once it ended (reset-storage.ts).
-afterAll(clearAlarms);
+// once it ended (reset-storage.ts), the env as configured first, as the
+// reset's.
+afterAll(async () => {
+  restoreConfiguredEnv();
+  await clearAlarms();
+});

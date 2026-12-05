@@ -8,7 +8,8 @@
  * that takes a key in a header, at `/mcp`. It records every request it
  * gets, so a test reads back what went through the company network, and
  * nothing else does. Its own paths for the tests are under `/__test/`:
- * `sent` reads the record, `reset` empties it.
+ * `sent` reads the record, `reset` empties it, `system` starts another
+ * system with a record of its own.
  */
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -168,6 +169,11 @@ const bodyOf = async (incoming: IncomingMessage): Promise<string> => {
 /**
  * Starts the system on 127.0.0.1, at a port of its own: its origin. It
  * doesn't keep the process up once the tests are done.
+ *
+ * Test files run at once, in workers of their own, and all reach this one
+ * process. A file that reads the record asks for a system of its own
+ * (`/__test/system`, answered with its origin), so what another file sends
+ * or empties at the same time never lands in its record.
  */
 export const startCompanyNetwork = async (): Promise<string> => {
   const sent: CompanyRequest[] = [];
@@ -184,6 +190,8 @@ export const startCompanyNetwork = async (): Promise<string> => {
         } else if (url.pathname === "/__test/reset") {
           sent.length = 0;
           response = json({ reset: true });
+        } else if (url.pathname === "/__test/system") {
+          response = json({ origin: await startCompanyNetwork() });
         } else {
           sent.push({
             method,
@@ -216,4 +224,18 @@ export const startCompanyNetwork = async (): Promise<string> => {
     throw new Error("The company network's system has no port");
   }
   return `http://127.0.0.1:${address.port}`;
+};
+
+/**
+ * A system of the calling test file's own, started by the one at `origin`
+ * and reached through `network` (the tests' `COMPANY_NETWORK`): its origin.
+ */
+export const systemOfItsOwn = async (
+  network: Fetcher,
+  origin: string
+): Promise<string> => {
+  const response = await network.fetch(`${origin}/__test/system`, {
+    method: "POST",
+  });
+  return z.object({ origin: z.string() }).parse(await response.json()).origin;
 };

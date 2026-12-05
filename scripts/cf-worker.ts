@@ -14,20 +14,27 @@
  * - declares where it answers: wrangler.jsonc's Custom Domain routes as
  *   cf's `domains`, any other route as a fetch trigger, so every deploy
  *   applies them (without them it is uploaded and served nowhere);
- * - fills in what a deploy passes (the account's Secrets Store, the
- *   stage's hostname map, the store's secrets and the account's queues,
- *   `DeployInputs`), leaving out bindings to optional secrets the store
- *   doesn't have yet, and stopping on a required one, and leaving out the
- *   consumer of a queue the account doesn't have yet;
  * - passes the Durable Objects' `code_update_strategy` as upload metadata,
  *   cf's `unsafe.metadata`, as cf's config has no field of its own for it
- *   and its deploy takes the strategy from there;
- * - stops a deploy whose stage sets no Access application in its vars
- *   (`CF_ACCESS_AUD`, `CF_ACCESS_ISS`): every request would be refused.
+ *   and its deploy takes the strategy from there.
  *
- * Pure: the deploy (deploy-platform) passes what it looked up in `inputs`.
- * The alert mail (`ALERTS_MAIL`) is bound only once the deploy passes who
- * it's from and the one staff mailbox it goes to, and to those alone.
+ * A build (`vp build --mode <stage>`, in a job without secrets) knows
+ * nothing of the account: the store and the hostname map stay
+ * placeholders, every secret and queue consumer stays bound. The deploy
+ * fills in what only it can look up (`deployedWorker`, through
+ * scripts/cf-deploy.ts) in the config the build wrote, whose bindings and
+ * triggers have the shapes cf's builders give them here:
+ *
+ * - the account's Secrets Store, the stage's hostname map, the store's
+ *   secrets and the account's queues (`DeployInputs`), leaving out bindings
+ *   to optional secrets the store doesn't have yet, and stopping on a
+ *   required one, and leaving out the consumer of a queue the account
+ *   doesn't have yet;
+ * - the alert mail (`ALERTS_MAIL`), bound only once the deploy passes who
+ *   it's from and the one staff mailbox it goes to, and to those alone;
+ * - and it stops a deploy whose stage sets no Access application in its
+ *   vars (`CF_ACCESS_AUD`, `CF_ACCESS_MCP_AUD`, `CF_ACCESS_ISS`): every
+ *   request, or every MCP call, would be refused.
  */
 import { bindings, exports, triggers } from "cf/config";
 import type { WorkerConfig } from "cf/config";
@@ -35,7 +42,7 @@ import type { WorkerConfig } from "cf/config";
 import { parseJsonc } from "./jsonc.ts";
 import { optionalSecrets } from "./optional-secrets.ts";
 
-/** What a deploy passes; all unset for a build. */
+/** What a deploy looked up, which a build doesn't know. */
 export interface DeployInputs {
   /** The account's Secrets Store id (the names module's, `secretsStoreId`). */
   SECRETS_STORE_ID?: string;
@@ -55,11 +62,15 @@ export interface DeployInputs {
 }
 
 /**
- * The vars without which the admin refuses every request (its
- * src/access.ts), and the deployer every read and act (its
- * src/access-token.ts).
+ * The vars without which the admin refuses every request, or every MCP
+ * call (its src/access.ts), and the deployer every read and act (its
+ * src/deployer.ts).
  */
-const accessVars = ["CF_ACCESS_AUD", "CF_ACCESS_ISS"] as const;
+const accessVars = [
+  "CF_ACCESS_AUD",
+  "CF_ACCESS_MCP_AUD",
+  "CF_ACCESS_ISS",
+] as const;
 
 type Stage = "production" | "staging";
 type Json = Record<string, unknown>;
@@ -157,7 +168,7 @@ const textBindings = (config: Json): Env => {
 };
 
 /** Its D1 databases, R2 buckets, KV namespaces, dispatch namespaces and the Workers it binds. */
-const storageBindings = (config: Json, inputs: DeployInputs): Env => {
+const storageBindings = (config: Json): Env => {
   const env: Env = {};
   for (const database of list(config.d1_databases)) {
     env[text(database.binding)] = bindings.d1({
@@ -173,10 +184,7 @@ const storageBindings = (config: Json, inputs: DeployInputs): Env => {
     });
   }
   for (const namespace of list(config.kv_namespaces)) {
-    const id = text(namespace.id);
-    env[text(namespace.binding)] = bindings.kv({
-      id: id === hostsPlaceholder ? (inputs.ROUTER_HOSTS_ID ?? id) : id,
-    });
+    env[text(namespace.binding)] = bindings.kv({ id: text(namespace.id) });
   }
   for (const namespace of list(config.dispatch_namespaces)) {
     env[text(namespace.binding)] = bindings.dispatchNamespace({
@@ -195,101 +203,39 @@ const storageBindings = (config: Json, inputs: DeployInputs): Env => {
   return env;
 };
 
-/** The names a deploy passed in `names`, comma-separated; undefined when it passed none (a build). */
-const namesIn = (names: string | undefined): Set<string> | undefined =>
-  names === undefined
-    ? undefined
-    : new Set(
-        names
-          .split(",")
-          .map((name) => name.trim())
-          .filter(Boolean)
-      );
+/**
+ * Its queue consumers, each one the build declares: the deploy leaves out
+ * one of a queue the account doesn't have (`deployedWorker`).
+ */
+const queueTriggers = (config: Json): NonNullable<WorkerConfig["triggers"]> =>
+  list(objectOf(config.queues).consumers).map((consumer) =>
+    triggers.queue({
+      name: text(consumer.queue),
+      ...(consumer.max_batch_timeout === undefined
+        ? {}
+        : { maxBatchTimeout: Number(consumer.max_batch_timeout) }),
+      ...(consumer.max_concurrency === undefined
+        ? {}
+        : { maxConcurrency: Number(consumer.max_concurrency) }),
+      ...(consumer.max_retries === undefined
+        ? {}
+        : { maxRetries: Number(consumer.max_retries) }),
+    })
+  );
 
 /**
- * Its queue consumers: one of a queue the account doesn't have is left
- * out, as a deploy that names it stops. Without QUEUES (a build), each
- * stays.
+ * Its Secrets Store bindings, each one wrangler.jsonc names, in the store
+ * it names (the placeholder, which the deploy fills in).
  */
-const queueTriggers = (
-  config: Json,
-  inputs: DeployInputs
-): NonNullable<WorkerConfig["triggers"]> => {
-  const queues = namesIn(inputs.QUEUES);
-  return list(objectOf(config.queues).consumers)
-    .filter((consumer) => queues?.has(text(consumer.queue)) ?? true)
-    .map((consumer) =>
-      triggers.queue({
-        name: text(consumer.queue),
-        ...(consumer.max_batch_timeout === undefined
-          ? {}
-          : { maxBatchTimeout: Number(consumer.max_batch_timeout) }),
-        ...(consumer.max_concurrency === undefined
-          ? {}
-          : { maxConcurrency: Number(consumer.max_concurrency) }),
-        ...(consumer.max_retries === undefined
-          ? {}
-          : { maxRetries: Number(consumer.max_retries) }),
-      })
-    );
-};
-
-/**
- * Its Secrets Store bindings, in the deploy's store: one to an optional
- * secret the store lacks is left out; a required one it lacks stops it.
- * Without STORED_SECRETS (a build), every binding stays.
- */
-const secretBindings = (config: Json, inputs: DeployInputs): Env => {
-  const stored = namesIn(inputs.STORED_SECRETS);
+const secretBindings = (config: Json): Env => {
   const env: Env = {};
-  const missing: string[] = [];
   for (const secret of list(config.secrets_store_secrets)) {
-    const secretName = text(secret.secret_name);
-    if (stored !== undefined && !stored.has(secretName)) {
-      // Optional by its binding: its store name is the stage's.
-      if (!optionalSecrets.has(text(secret.binding))) {
-        missing.push(secretName);
-      }
-      continue;
-    }
-    const storeId = text(secret.store_id);
     env[text(secret.binding)] = bindings.secretsStoreSecret({
-      storeId:
-        storeId === storePlaceholder
-          ? (inputs.SECRETS_STORE_ID ?? storeId)
-          : storeId,
-      secretName,
+      storeId: text(secret.store_id),
+      secretName: text(secret.secret_name),
     });
   }
-  if (missing.length > 0) {
-    throw new Error(
-      `Secrets Store doesn't have ${missing.join(", ")}: put them in, then deploy again`
-    );
-  }
   return env;
-};
-
-/**
- * The deployer's alert mail's binding (its src/alerts/senders.ts), for
- * the Worker that sends alerts, once the deploy passes
- * who it's from and the one staff mailbox it goes to: it may send from
- * that address and to that mailbox alone, which the Worker reads as
- * `ALERTS_MAIL_FROM` and `ALERTS_MAIL_TO`. Without both, no binding: the
- * mail channel says it isn't set up.
- */
-const mailBindings = (inputs: DeployInputs): Env => {
-  const from = inputs.ALERTS_MAIL_FROM ?? "";
-  const to = inputs.ALERTS_MAIL_TO ?? "";
-  return from === "" || to === ""
-    ? {}
-    : {
-        ALERTS_MAIL: bindings.sendEmail({
-          destinationAddress: to,
-          allowedSenderAddresses: [from],
-        }),
-        ALERTS_MAIL_FROM: bindings.text(from),
-        ALERTS_MAIL_TO: bindings.text(to),
-      };
 };
 
 /** Where it answers: its Custom Domains, and its other routes. */
@@ -358,26 +304,10 @@ const classBindings = (
   return { env, exports: declared };
 };
 
-/**
- * A Worker for cf in `stage`, from `wranglerText` (its wrangler.jsonc)
- * and what the deploy passed in `inputs`.
- */
-export const cfWorker = (
-  wranglerText: string,
-  stage: Stage,
-  inputs: DeployInputs
-): WorkerConfig => {
+/** A Worker for cf in `stage`, as it builds, from `wranglerText` (its wrangler.jsonc). */
+export const cfWorker = (wranglerText: string, stage: Stage): WorkerConfig => {
   const config = stageView(objectOf(parseJsonc(wranglerText)), stage);
   const name = text(config.name);
-  const vars = objectOf(config.vars);
-  const unset = accessVars.filter(
-    (key) => typeof vars[key] !== "string" || vars[key] === ""
-  );
-  if (inputs.STORED_SECRETS !== undefined && unset.length > 0) {
-    throw new Error(
-      `Set ${unset.join(" and ")} in ${name}'s wrangler.jsonc for ${stage}: without them it refuses everyone, so nothing is deployed`
-    );
-  }
   const observability = objectOf(config.observability);
   // The stage's share of requests traced, held to
   // @grasp-os/shared/trace-sampling by check:wrangler-configs, as this
@@ -415,7 +345,7 @@ export const cfWorker = (
       ...strings(objectOf(config.triggers).crons).map((schedule) =>
         triggers.scheduled({ schedule })
       ),
-      ...queueTriggers(config, inputs),
+      ...queueTriggers(config),
     ],
     ...(objectOf(config.limits).cpu_ms === undefined
       ? {}
@@ -425,11 +355,118 @@ export const cfWorker = (
       : { unsafe: { metadata: { code_update_strategy: codeUpdate } } }),
     env: {
       ...textBindings(config),
-      ...storageBindings(config, inputs),
-      ...secretBindings(config, inputs),
-      ...mailBindings(inputs),
+      ...storageBindings(config),
+      ...secretBindings(config),
       ...classes.env,
     },
     exports: classes.exports,
+  };
+};
+
+/** The names the deploy looked up in `names`, comma-separated. */
+const namesIn = (input: keyof DeployInputs, names: string | undefined) => {
+  if (names === undefined) {
+    throw new Error(`${input} isn't set: the deploy looks it up`);
+  }
+  return new Set(
+    names
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean)
+  );
+};
+
+/** An id the deploy looked up, by its input's name. */
+const idIn = (input: keyof DeployInputs, id: string | undefined): string => {
+  if (id === undefined || id === "") {
+    throw new Error(`${input} isn't set: the deploy looks it up`);
+  }
+  return id;
+};
+
+/**
+ * The deployer's alert mail's binding (its src/alerts/senders.ts), for
+ * the Worker that sends alerts, once the deploy passes
+ * who it's from and the one staff mailbox it goes to: it may send from
+ * that address and to that mailbox alone, which the Worker reads as
+ * `ALERTS_MAIL_FROM` and `ALERTS_MAIL_TO`. Without both, no binding: the
+ * mail channel says it isn't set up.
+ */
+const mailBindings = (inputs: DeployInputs): Env => {
+  const from = inputs.ALERTS_MAIL_FROM ?? "";
+  const to = inputs.ALERTS_MAIL_TO ?? "";
+  return from === "" || to === ""
+    ? {}
+    : {
+        ALERTS_MAIL: bindings.sendEmail({
+          destinationAddress: to,
+          allowedSenderAddresses: [from],
+        }),
+        ALERTS_MAIL_FROM: bindings.text(from),
+        ALERTS_MAIL_TO: bindings.text(to),
+      };
+};
+
+/**
+ * `built`, a Worker's config as its build wrote it (`cfWorker`'s, in
+ * `.cloudflare/output`), with what the deploy looked up in `inputs`: the
+ * store and the hostname map filled in; a binding to an optional secret the
+ * store lacks left out, and a required one it lacks stopping the deploy;
+ * a consumer of a queue the account lacks left out, as a deploy that
+ * names it stops; and the alert mail bound. A stage without its Access
+ * application stops it: every request would be refused.
+ */
+export const deployedWorker = (built: Json, inputs: DeployInputs): Json => {
+  const name = text(built.name);
+  const env = objectOf(built.env);
+  const unset = accessVars.filter(
+    (key) => text(objectOf(env[key]).value) === ""
+  );
+  if (unset.length > 0) {
+    throw new Error(
+      `Set ${unset.join(" and ")} in ${name}'s wrangler.jsonc: without them it refuses everyone, so nothing is deployed`
+    );
+  }
+  const filled: Json = {};
+  const missing: string[] = [];
+  for (const [binding, value] of Object.entries(env)) {
+    const each = objectOf(value);
+    if (each.type === "kv" && each.id === hostsPlaceholder) {
+      filled[binding] = {
+        ...each,
+        id: idIn("ROUTER_HOSTS_ID", inputs.ROUTER_HOSTS_ID),
+      };
+    } else if (each.type !== "secrets-store-secret") {
+      filled[binding] = value;
+    } else if (
+      namesIn("STORED_SECRETS", inputs.STORED_SECRETS).has(
+        text(each.secretName)
+      )
+    ) {
+      filled[binding] = {
+        ...each,
+        storeId:
+          each.storeId === storePlaceholder
+            ? idIn("SECRETS_STORE_ID", inputs.SECRETS_STORE_ID)
+            : each.storeId,
+      };
+    } else if (!optionalSecrets.has(binding)) {
+      // Optional by its binding: its store name is the stage's.
+      missing.push(text(each.secretName));
+    }
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `Secrets Store doesn't have ${missing.join(", ")}: put them in, then deploy again`
+    );
+  }
+  return {
+    ...built,
+    env: { ...filled, ...mailBindings(inputs) },
+    triggers: list(built.triggers).filter(
+      (trigger) =>
+        trigger.type !== "queue" ||
+        namesIn("QUEUES", inputs.QUEUES).has(text(trigger.name))
+    ),
   };
 };
