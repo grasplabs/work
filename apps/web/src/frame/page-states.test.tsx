@@ -319,8 +319,11 @@ describe("where a page can't stand", () => {
 // the first two drop under the page's read, as a socket does (one drop
 // alone the read gets past, read again on the next: core-connection.ts),
 // and the next ones answer, or fail, as the test says. The page coming
-// back online cuts the pause before each attempt short, so the test, not
-// a clock, says when the tab tries again.
+// back online cuts the pause before each attempt short. That pause is a
+// real timer of up to a second or two, full jitter, so it can run out by
+// itself at any moment, even at once: a connection the tab opens after a
+// pause gets nowhere until the page comes back (`online`), so the test,
+// not that clock, says when the tab is answered.
 
 /** How each connection after the first two does: answers, or fails as core down does. */
 type Attempt = "answers" | "down";
@@ -329,13 +332,36 @@ type Attempt = "answers" | "down";
  * A tab on a stand-in core, its connections after the first two doing as
  * `attempts` says. On the first two, every read drops the connection; or,
  * given `refusal`, every read on the first is refused with that code,
- * core's answer.
+ * core's answer. The first `atOnce` connections the tab opens without a
+ * pause (the first; the second too where the page's read asks again at
+ * once, as a route's loader does); each after them is answered once the
+ * page has come back as many times as it waited (`online`).
  */
-const tabOnCore = (attempts: Attempt[], refusal?: string) => {
+const tabOnCore = (
+  attempts: Attempt[],
+  { refusal, atOnce = 1 }: { refusal?: string; atOnce?: number } = {}
+) => {
   const breaks: ((error: unknown) => void)[] = [];
   const reads = { apps: 0, work: 0 };
   let connections = 0;
   let back: (() => void) | undefined;
+  /** How often the page came back, and the connections that wait for it. */
+  let cameBack = 0;
+  const waiting: { after: number; go: () => void }[] = [];
+  /** Until the page came back more than `after` times. */
+  const pageBack = async (after: number): Promise<void> => {
+    if (cameBack > after) {
+      return;
+    }
+    const { promise, resolve } = Promise.withResolvers<null>();
+    waiting.push({
+      after,
+      go: () => {
+        resolve(null);
+      },
+    });
+    await promise;
+  };
   const core = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
@@ -386,7 +412,9 @@ const tabOnCore = (attempts: Attempt[], refusal?: string) => {
       };
       return coreStandIn({
         authenticate: async () => {
-          await Promise.resolve();
+          await (connection > atOnce
+            ? pageBack(connection - atOnce - 1)
+            : Promise.resolve());
           if (attempt !== "answers") {
             throw new Error("The socket closed.");
           }
@@ -402,6 +430,14 @@ const tabOnCore = (attempts: Attempt[], refusal?: string) => {
   const online = async (): Promise<void> => {
     await act(async () => {
       back?.();
+      cameBack += 1;
+      for (const each of waiting.splice(0)) {
+        if (cameBack > each.after) {
+          each.go();
+        } else {
+          waiting.push(each);
+        }
+      }
       await Promise.resolve();
     });
     await settled();
@@ -501,7 +537,10 @@ describe("a page that found Grasp out of reach", () => {
   });
 
   it("reads again by itself once Grasp answers, and says it can't be reached only until then", async () => {
-    const { core, reads, online } = tabOnCore(["down", "answers"]);
+    // Its read asks again at once, on the second connection.
+    const { core, reads, online } = tabOnCore(["down", "answers"], {
+      atOnce: 2,
+    });
     await appsPage(core);
     const dropped = { heading: heading(), reads: reads.apps };
     // The next connection fails: still out of reach, and nothing is read.
@@ -553,7 +592,7 @@ describe("a page that found Grasp out of reach", () => {
     async (_answer, code) => {
       const { core, reads, online, drop, connections } = tabOnCore(
         ["answers"],
-        code
+        { refusal: code }
       );
       await appsPage(core);
       drop();
