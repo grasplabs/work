@@ -27,7 +27,7 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
-// The company brain for a chat's code (`env.brain`): read as the chat's
+// The company brain for a chat's code (the `brain` API): read as the chat's
 // person, by every agent with no grant (GRA-2203), and every call
 // recorded as the chat's agent's. Its open questions are the brain's gaps
 // (GRA-527): an answered or closed one is no longer open, and an answer
@@ -38,9 +38,9 @@ const idp = mockIdp();
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
-/** What `env.brain.gaps()` answered, or the message it was refused with. */
+/** What `env.brainGaps()` answered, or the message it was refused with. */
 const askGaps = codeStep(
-  "export default async (self, env) => { try { return await env.brain.gaps(); } catch (error) { return error.message; } };"
+  "export default async (self, env) => { try { return await env.brainGaps(); } catch (error) { return error.message; } };"
 );
 
 /** The chat agent's `brain.gaps` calls, once `count` are recorded. */
@@ -162,7 +162,7 @@ describe("a chat's brain", setUpTime, () => {
     ]);
   });
 
-  it("is offered with no grant, as the search tool and `env.brain` from the first request, and both find what the person's team may read", async () => {
+  it("is offered with no grant, as the search tool and the `brain` API from the first request, and both find what the person's team may read", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const word = `zq${crypto.randomUUID().replaceAll(/[^a-f]/gu, "")}`;
@@ -185,7 +185,7 @@ describe("a chat's brain", setUpTime, () => {
       const sent = JSON.stringify(body);
       return {
         tool: sent.includes('"name":"searchBrain"'),
-        api: sent.includes("env.brain:"),
+        api: sent.includes("- brain: "),
       };
     });
     const searched = [

@@ -102,8 +102,8 @@ import * as codeRecall from "../src/brain-recall.ts";
 import * as brainSkills from "../src/brain-skills.ts";
 import { BrainSourcesRpc } from "../src/brain-sources-rpc.ts";
 import { producersOf } from "../src/brain-sources.ts";
+import { BrainStore } from "../src/brain-store.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { BrainStore } from "../src/index.ts";
 import * as instructionFiles from "../src/instruction-files.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
 import * as skillShares from "../src/skill-shares.ts";
@@ -4470,6 +4470,13 @@ export const coreProbes = {
     await answer(
       "the most sources one removal takes",
       async () => await Promise.resolve(coreBrain.removalsMax)
+    ),
+  ],
+  // A list of words, the kinds of memory a pack names: the same for everyone.
+  memoryTypes: async () => [
+    await answer(
+      "the kinds of memory",
+      async () => await Promise.resolve(coreBrain.memoryTypes)
     ),
   ],
   // A removal of some of one person's own sources, as `removeSource` (above):

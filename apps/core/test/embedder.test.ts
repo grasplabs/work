@@ -1,3 +1,4 @@
+import { Embedder } from "@grasp-os/embed/embedder";
 import { modelFileKey, shippedModel } from "@grasp-os/embed/model-files";
 import type { EmbedModel } from "@grasp-os/embed/model-files";
 import { sha256OfBytes } from "@grasp-os/shared/release";
@@ -11,11 +12,11 @@ import {
 } from "../../../packages/embed/test/test-models.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
-  Embedder,
   holdsModelFiles,
   questionEmbedderOf,
   warmQuestionEmbedder,
 } from "../src/embedder.ts";
+import { objectIn } from "./loaded-object.ts";
 
 // Core's embedder (src/embedder.ts): the Embedder class bound as EMBEDDER,
 // reading the model's files from MODEL_FILES, and what the probe asks of
@@ -33,7 +34,8 @@ const embeddedBy = async (
   embedder: DurableObjectStub<Embedder>,
   text: string
 ): Promise<{ vector: number[]; model: string } | string> =>
-  await runInDurableObject(embedder, async (instance) => {
+  await runInDurableObject(embedder, async (held) => {
+    const instance = objectIn(held);
     if (!(instance instanceof Embedder)) {
       throw new TypeError("EMBEDDER isn't the embedder");
     }

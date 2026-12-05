@@ -48,6 +48,7 @@ import { actionsIn, heldStepOf, stepIn } from "./chat-follow.ts";
 import { connectionIn } from "./contexts.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { mailConnection } from "./mail-connection.ts";
 import {
   answeringProvider,
@@ -109,7 +110,7 @@ const answering = async (
 
 /** A Workspace object's env, to point it elsewhere. */
 const envOf = (instance: object): object => {
-  const objectEnv: unknown = Reflect.get(instance, "env");
+  const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
   if (typeof objectEnv !== "object" || objectEnv === null) {
     throw new TypeError("The Workspace object has no env");
   }
@@ -1022,7 +1023,7 @@ describe("chats", () => {
     await answering(
       ann,
       codeStep(
-        'export default async (self, env) => await env.connections.call("HELD_MAIL", "mail.send", { to: "ben@acme.test", subject: "Invoice" });'
+        'export default async (self, env) => await env.connectionsCall({ connection: "HELD_MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } });'
       ),
       says("It wasn't sent.")
     );
@@ -1098,7 +1099,7 @@ describe("chats", () => {
     const gateway = await answering(
       ann,
       codeStep(
-        `export default async (self, env) => { for (const name of ${JSON.stringify(Object.keys(mails))}) { await env.connections.call(name, "mail.send", { to: "ben@acme.test", subject: name }); } };`
+        `export default async (self, env) => { for (const name of ${JSON.stringify(Object.keys(mails))}) { await env.connectionsCall({ connection: name, action: "mail.send", input: { to: "ben@acme.test", subject: name } }); } };`
       ),
       says("Noted.")
     );
@@ -1236,7 +1237,7 @@ describe("chats", () => {
     await answering(
       ann,
       codeStep(
-        'export default async (self, env) => await env.connections.call("RACED_MAIL", "mail.send", { to: "ben@acme.test", subject: "Raced" });'
+        'export default async (self, env) => await env.connectionsCall({ connection: "RACED_MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Raced" } });'
       ),
       says("Sent.")
     );

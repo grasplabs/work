@@ -522,7 +522,7 @@ export const appCodeImport = (
   return {
     error:
       packageRefusal(bundled, specifier, "in the App's server code") ??
-      `"${specifier}" can't be imported here. ${described[kind]}, or an npm package the App's builder approved: ask for one (again, if it was removed) with env.build.resolveDependencies.`,
+      `"${specifier}" can't be imported here. ${described[kind]}, or an npm package the App's builder approved: ask for one (again, if it was removed) with env.buildResolveDependencies.`,
   };
 };
 

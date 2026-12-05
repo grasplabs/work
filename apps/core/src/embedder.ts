@@ -47,8 +47,6 @@ import { inJurisdiction } from "./durable-objects.ts";
 // at its first request or its clock's first alarm, never in a question's
 // way.
 
-export { Embedder } from "@grasp-os/embed/embedder";
-
 /** The question embedder, in core's jurisdiction. */
 export const questionEmbedderOf = (
   env: Pick<Env, "EMBEDDER" | "DURABLE_OBJECT_JURISDICTION">

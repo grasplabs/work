@@ -17,7 +17,7 @@ const pollMs = 250;
 /**
  * A chat named `title`, App `app`'s own, whose agent asked for the App's
  * packages (`modelScripts.asksPackages`) as its code does
- * (`env.build.resolveDependencies`), once its turn ended: where the
+ * (`env.buildResolveDependencies`), once its turn ended: where the
  * request it left waits, as a request is only ever asked for in a turn.
  */
 export const chatAskingForPackages = async (

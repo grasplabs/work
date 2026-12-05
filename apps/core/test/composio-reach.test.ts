@@ -73,8 +73,8 @@ const triedIn = async (
     codeStep(
       `export default async (self, env) => {
         const id = ${JSON.stringify(connectionId)};
-        const listed = (await env.connections.list()).find((each) => each.name === id);
-        const tried = async (action, input) => { try { const { pending } = await env.connections.call(id, action, input); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
+        const listed = (await env.connectionsList()).find((each) => each.name === id);
+        const tried = async (action, input) => { try { const { pending } = await env.connectionsCall({ connection: id, action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         const ends = {};
         for (const [name, [action, input]] of Object.entries(${JSON.stringify(calls)})) {
           ends[name] = await tried(action, input);
