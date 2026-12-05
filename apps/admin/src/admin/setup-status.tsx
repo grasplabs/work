@@ -15,6 +15,7 @@ import type { DriftCheck } from "@grasp-os/shared/deployer";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type {
   ClientHostingView,
+  HostingUseRead,
   ProvisioningProgress,
   ProvisioningView,
 } from "@grasp-os/shared/deployer/hosting";
@@ -75,6 +76,7 @@ import { fetchDrift } from "./deployer-reads.ts";
 import { UnreadSection } from "./failure.tsx";
 import { formatTime } from "./format.ts";
 import { placeRefusals } from "./hosting-refusals.ts";
+import { HostingUsePart } from "./hosting-use.tsx";
 import { useOrgReadNow } from "./organization.tsx";
 import { attentionWords } from "./platform-parts.tsx";
 import { ProvisioningProgressView, ReadySteps } from "./progress-view.tsx";
@@ -1037,6 +1039,7 @@ export const Status = ({
   setup,
   needs,
   aiStatus,
+  hostingUse,
   progress,
 }: {
   clientId: string;
@@ -1044,6 +1047,8 @@ export const Status = ({
   needs: PlatformNeed[];
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
+  /** Its use as Cloudflare counts it, read apart and not awaited; null when unknown. */
+  hostingUse: Promise<HostingUseRead | null>;
   /** Its setting up, line by line; null when there's no such client. */
   progress: Part<ProvisioningProgress | null>;
 }) => {
@@ -1107,6 +1112,9 @@ export const Status = ({
       ) : null}
       <StephenPart signals={stephen} />
       <WorkersPart clientId={clientId} setup={setup} />
+      {active && setup.workers.length > 0 ? (
+        <HostingUsePart clientId={clientId} read={hostingUse} />
+      ) : null}
     </div>
   );
 };

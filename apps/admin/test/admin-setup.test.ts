@@ -1,6 +1,7 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import { clientsNamespace } from "@grasp-os/shared/names";
 import { env } from "cloudflare:workers";
 import { eq, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -12,8 +13,13 @@ import { rotateClientSecrets } from "../../deployer/src/deploy/rotation.ts";
 import { importReleases } from "../../deployer/src/releases/import.ts";
 import { mockAccess } from "../../deployer/test/access.ts";
 import { moveTo } from "../../deployer/test/edge.ts";
+import { testStage } from "../../deployer/test/grasp-account.ts";
 import { onChannel } from "../../deployer/test/hosting.ts";
-import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import {
+  livePlacedClient,
+  placedRelease,
+  scriptsOf,
+} from "../../deployer/test/placed.ts";
 import { publishRelease } from "../../deployer/test/releases.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import {
@@ -398,6 +404,50 @@ describe("an organization's Setup", () => {
     expect(textOf(sectionOf(html, "ai"))).toContain(
       "Its own providercouldn’t be read just now."
     );
+  });
+
+  it("shows what its Workers and databases used over the last 30 days as Cloudflare counts them, and says so when that can't be read, never a zero", async () => {
+    const client = await livePlacedClient(
+      cloudflare,
+      await placedRelease("feat(core): count its use"),
+      { signIn: null }
+    );
+    const { core, connect } = await scriptsOf(client.clientId);
+    for (const script of [core, connect]) {
+      client.account.analytics.scripts.set(script, {
+        namespace: clientsNamespace(testStage),
+        requests: 1500,
+        errors: 0,
+        cpuTimeUs: 45_000_000,
+        objectRequests: 600,
+      });
+    }
+    const database = client.account.d1.find(({ name }) =>
+      name.includes(client.deploymentId)
+    );
+    client.account.analytics.databases.set(database?.uuid ?? "", {
+      rowsRead: 2_500_000,
+      rowsWritten: 400,
+    });
+
+    // The page's whole text: a part read apart renders after its placeholder.
+    const counted = textOf((await setupPage(client.clientId)) ?? "");
+    cloudflare.failNext(({ path }) => path === "/graphql", 400);
+    const unread = textOf((await setupPage(client.clientId)) ?? "");
+    const title =
+      "Use, last 30 daysCloudflare’s estimates, a few minutes behind. Its Durable Objects’ time and storage aren’t in them.";
+
+    expect({
+      counted: [
+        title,
+        "Requests3 thousand, none failedCPU time1.5 minDurable Object requests1 thousandDatabase rows read2.5 millionDatabase rows written400",
+      ].every((text) => counted.includes(text)),
+      unread: [title, "Its use can’t be read now."].every((text) =>
+        unread.includes(text)
+      ),
+      // Never a figure for a read that failed.
+      figures: /Requests\d/u.test(unread),
+    }).toStrictEqual({ counted: true, unread: true, figures: false });
   });
 
   // A tab it doesn't have opens on how it stands: src/admin/setup.test.tsx.

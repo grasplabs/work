@@ -1,4 +1,5 @@
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
+import type { HostingUseRead } from "@grasp-os/shared/deployer/hosting";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vite-plus/test";
@@ -730,7 +731,7 @@ describe("Home", () => {
       container
         .querySelector(`main table a[href="/organizations/${id}"]`)
         ?.closest("tr")
-        ?.querySelectorAll("td")[4]?.textContent;
+        ?.querySelectorAll("td")[5]?.textContent;
 
     expect({
       health: rows.map(({ id }) => health(id)),
@@ -916,6 +917,70 @@ describe("Home", () => {
       row: true,
       live: "Live1of 1 organization",
       ai: true,
+    });
+  });
+
+  it("says what each organization's Workers used over the last 30 days, and never a zero for one not counted", async () => {
+    const busy = row("busy", { name: "Busy Co" });
+    const quiet = row("quiet", { name: "Quiet Co" });
+    const added = row("added", { name: "Added Co" });
+    const rows = [busy, quiet, added];
+    const open = { stage: "open", open: true, openedAt: daysAgo(9) } as const;
+    const frame = {
+      fetchClientGrid: rows,
+      fetchClientSummaries: rows.map((client) => summaryWith(client, open)),
+      fetchPlatformSpend: null,
+    };
+    const counted = {
+      requests: 0,
+      errors: 0,
+      cpuMs: 0,
+      objectRequests: 0,
+      rowsRead: 0,
+      rowsWritten: 0,
+    };
+    const read = await openAdmin("/", {
+      ...frame,
+      fetchHostingUse: {
+        state: "read",
+        byClient: {
+          busy: { ...counted, requests: 1_250_000, cpuMs: 5_400_000 },
+          quiet: counted,
+        },
+      } satisfies HostingUseRead,
+    });
+    const shown = {
+      busy: rowText(read.container, "busy"),
+      quiet: rowText(read.container, "quiet"),
+      added: rowText(read.container, "added"),
+      asked: read.calls.filter(({ fn }) => fn === "fetchHostingUse"),
+    };
+    const failed = await openAdmin("/", {
+      ...frame,
+      fetchHostingUse: { state: "unread" } satisfies HostingUseRead,
+    });
+
+    expect({
+      busy: ["1.3 million requests", "1.5 h CPU"].every((text) =>
+        shown.busy.includes(text)
+      ),
+      quiet: ["0 requests", "0 s CPU"].every((text) =>
+        shown.quiet.includes(text)
+      ),
+      added: shown.added.includes("Nothing deployed"),
+      // One read for every organization, never one each.
+      asked: shown.asked.length,
+      failed: rows.map(({ id }) =>
+        rowText(failed.container, id).includes("Not read now")
+      ),
+      noZero: rowText(failed.container, "quiet").includes("0 requests"),
+    }).toStrictEqual({
+      busy: true,
+      quiet: true,
+      added: true,
+      asked: 1,
+      failed: [true, true, true],
+      noZero: false,
     });
   });
 

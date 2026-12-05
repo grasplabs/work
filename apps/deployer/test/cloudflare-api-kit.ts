@@ -103,6 +103,23 @@ export interface AccountState {
    * the account's scripts was live on at that moment.
    */
   scriptUploads: { script: string; live: Record<string, string | undefined> }[];
+  /** What its analytics count, as the GraphQL Analytics API sums it: a test sets them. */
+  analytics: {
+    /** Each user Worker's, by script name. */
+    scripts: Map<string, ScriptAnalytics>;
+    /** Each D1 database's, by id. */
+    databases: Map<string, { rowsRead: number; rowsWritten: number }>;
+  };
+}
+
+/** What the analytics count of one user Worker: its own invocations, and its Durable Objects'. */
+export interface ScriptAnalytics {
+  /** The dispatch namespace it runs in. */
+  namespace: string;
+  requests: number;
+  errors: number;
+  cpuTimeUs: number;
+  objectRequests: number;
 }
 
 /** How a request reached a client's core: the namespace, the router, or its public address. */

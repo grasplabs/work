@@ -22,6 +22,7 @@ import type {
   ClientHostingView,
   CreateResult,
   DiscardResult,
+  HostingUseRead,
   OffboardedClient,
   OffboardResult,
   PlaceResult,
@@ -124,6 +125,8 @@ export const readQuerySchemas = {
   trail: organizationSchema,
   /** Its mail: its daily limit, whether it is stopped, and today's count. */
   mail: organizationSchema,
+  /** Every client's hosting use, or the one `clientId` names: one read of Cloudflare's analytics. */
+  hostingUse: z.object({ clientId: clientIdSchema.optional() }),
   /** Any id as staff typed it: its answer says what's wrong with it. */
   clientIdAvailable: z.object({ clientId: z.string().max(100) }),
 } as const;
@@ -148,6 +151,7 @@ export interface ReadAnswers {
   setup: ClientSetup | null;
   /** Null for no such client. */
   mail: MailLimits | null;
+  hostingUse: HostingUseRead;
   hosting: ClientHostingView | null;
   provisioning: ProvisioningProgress | null;
   offboarded: OffboardedClient[];

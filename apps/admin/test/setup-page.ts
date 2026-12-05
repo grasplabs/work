@@ -4,6 +4,7 @@ import {
   fetchClientSetup,
   fetchClientHosting,
   fetchClientMail,
+  fetchHostingUse,
   fetchProvisioningProgress,
 } from "../src/admin/deployer-reads.ts";
 import { OrgReadScope } from "../src/admin/organization.tsx";
@@ -47,6 +48,9 @@ export const setupPage = async (
     client,
     caller
   ).catch(() => null);
+  const hostingUse = await callServerFn(fetchHostingUse, client, caller).catch(
+    () => null
+  );
   return await rendered(
     createElement(
       OrgReadScope,
@@ -56,6 +60,7 @@ export const setupPage = async (
         setup: readPart(setup),
         tab,
         aiStatus: Promise.resolve(aiStatus),
+        hostingUse: Promise.resolve(hostingUse),
         hosting: readPart(hosting),
         mail: readPart(mail),
         progress: readPart(progress),

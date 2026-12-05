@@ -474,6 +474,7 @@ export const sectionReads: Answers = {
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,
+  fetchHostingUse: null,
   fetchOrganizationTrail: [],
   fetchBrainReport: null,
 };

@@ -5,10 +5,16 @@
  * Grasp, every organization in one table (cards below 84rem, as the
  * product's Workflows), and the runs every organization made. Drawn from
  * each organization's summary alone (counts and dates, which no core
- * audits) and what Grasp's AI cost on its keys: no person, nothing anyone
- * wrote, and no organization's snapshot read.
+ * audits), what Grasp's AI cost on its keys, and what each used of its
+ * hosting as Cloudflare counts it: no person, nothing anyone wrote, and no
+ * organization's snapshot read.
  */
 import type { AdminSummary } from "@grasp-os/shared/admin-summary";
+import { hostingUseDays } from "@grasp-os/shared/deployer/hosting";
+import type {
+  HostingUse,
+  HostingUseRead,
+} from "@grasp-os/shared/deployer/hosting";
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -50,6 +56,7 @@ import type { ClientSummary } from "../clients/summary.ts";
 import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { LoadingFigure } from "./figures.tsx";
+import { hostingLine, ownHostingUse } from "./hosting-use.tsx";
 import { needCount, summaryNeedsOf } from "./needs.ts";
 import type { OrgNeed } from "./needs.ts";
 import { microsPerDollar, nearLimit } from "./platform-spend-sums.ts";
@@ -69,7 +76,13 @@ import {
   whereWords,
 } from "./standing.ts";
 import type { Phase, Standing } from "./standing.ts";
-import { dollarsWhole, formatDay, plural } from "./words.ts";
+import {
+  computeTime,
+  dollarsWhole,
+  formatDay,
+  plural,
+  shortCount,
+} from "./words.ts";
 
 const WIDE = "@media (width >= 64rem)";
 
@@ -118,6 +131,9 @@ type Spend = PlatformSpend | null;
 /** What Grasp's AI cost as Home's loader has it: undefined while it isn't asked yet (a preload). */
 type SpendRead = Deferred<Spend> | undefined;
 
+/** Every organization's hosting use as Home's loader has it: null when it couldn't be read, undefined while it isn't asked. */
+type HostingRead = Deferred<HostingUseRead | null> | undefined;
+
 /** One organization as Home says it. */
 interface Row {
   entry: ClientSummary;
@@ -148,35 +164,37 @@ const spendOf = (
 ): OrganizationSpend | undefined =>
   spend.byOrganization.find(({ clientId }) => clientId === row.id);
 
-/** What spend shows until it is read: words for a cell, a figure's own skeleton. */
+/** What a read apart shows until it is in: words for a cell, a figure's own skeleton. */
 const Reading = () => <span {...stylex.props(styles.quiet)}>Reading…</span>;
 
-const SpendSettled = ({
-  spend,
+const ReadSettled = <Value,>({
+  read,
   children,
 }: {
-  spend: Deferred<Spend>;
-  children: (spend: Spend) => ReactElement | string;
-}) => children(useSettled(spend));
+  read: Deferred<Value>;
+  children: (value: Value) => ReactElement | string;
+}) => children(useSettled(read));
 
 /**
- * What Grasp's AI cost, in its own place once read: every core is asked,
- * so the rest of Home never waits on it. `fallback` until then.
+ * What Home reads apart, in its own place once read: what Grasp's AI
+ * cost (every core is asked) and each organization's hosting use (from
+ * Cloudflare), so the rest of Home never waits on either. `fallback`
+ * until then, and while it isn't asked (a preload).
  */
-const WithSpend = ({
-  spend,
+const WithRead = <Value,>({
+  read,
   fallback,
   children,
 }: {
-  spend: SpendRead;
+  read: Deferred<Value> | undefined;
   fallback: ReactElement | string;
-  children: (spend: Spend) => ReactElement | string;
+  children: (value: Value) => ReactElement | string;
 }) =>
-  spend === undefined ? (
+  read === undefined ? (
     fallback
   ) : (
     <Suspense fallback={fallback}>
-      <SpendSettled spend={spend}>{children}</SpendSettled>
+      <ReadSettled read={read}>{children}</ReadSettled>
     </Suspense>
   );
 
@@ -307,12 +325,12 @@ const Figures = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => {
         value={String(needs)}
         {...(needs > 0 ? { variant: "warning" as const } : {})}
       />
-      <WithSpend
+      <WithRead
         fallback={<LoadingFigure label="Grasp AI this month" />}
-        spend={spend}
+        read={spend}
       >
         {(read) => <AiFigure rows={rows} spend={read} />}
-      </WithSpend>
+      </WithRead>
     </StatGroup>
   );
 };
@@ -752,6 +770,40 @@ const Next = ({ row }: { row: Row }) => {
   );
 };
 
+/** Its hosting use, once read, or why it isn't there: never a zero for a read that failed. */
+const hostingOf = (
+  row: Row,
+  read: HostingUseRead | null
+): { use: HostingUse } | { missing: string } => {
+  if (read === null || read.state === "unread") {
+    return { missing: "Not read now" };
+  }
+  const own = ownHostingUse(read.byClient, row.id);
+  return own === undefined ? { missing: "Nothing deployed" } : { use: own };
+};
+
+/** Its requests over its hosting's CPU time: the column the costliest stand out in. */
+const Hosting = ({ row, read }: { row: Row; read: HostingUseRead | null }) => {
+  const shown = hostingOf(row, read);
+  if ("missing" in shown) {
+    return <span {...stylex.props(styles.quiet)}>{shown.missing}</span>;
+  }
+  return (
+    <span {...stylex.props(styles.cell)}>
+      <span>{`${shortCount(shown.use.requests)} requests`}</span>
+      <span
+        {...stylex.props(styles.quiet)}
+      >{`${computeTime(shown.use.cpuMs)} CPU`}</span>
+    </span>
+  );
+};
+
+/** Its hosting use in a line, for a card. */
+const hostingWords = (row: Row, read: HostingUseRead | null): string => {
+  const shown = hostingOf(row, read);
+  return "missing" in shown ? shown.missing : hostingLine(shown.use);
+};
+
 /** Its use in a line, for a card: runs, what failed, and last week's people. */
 const usageWords = (row: Row): string => {
   const activity = row.summary?.activity;
@@ -766,8 +818,14 @@ const usageWords = (row: Row): string => {
   return `${runs}; ${peopleLine(activity)}`;
 };
 
-/** The table's columns, each the same fact on a card: what Grasp's AI cost fills in apart. */
-const organizationColumns = (spend: SpendRead): DataColumn<Row>[] => [
+/**
+ * The table's columns, each the same fact on a card: what Grasp's AI cost
+ * and what each used of its hosting fill in apart.
+ */
+const organizationColumns = (
+  spend: SpendRead,
+  hosting: HostingRead
+): DataColumn<Row>[] => [
   {
     id: "state",
     head: "State",
@@ -791,14 +849,28 @@ const organizationColumns = (spend: SpendRead): DataColumn<Row>[] => [
     id: "ai",
     head: "Grasp AI",
     cell: (row) => (
-      <WithSpend fallback={<Reading />} spend={spend}>
+      <WithRead fallback={<Reading />} read={spend}>
         {(read) => <Ai row={row} spend={read} />}
-      </WithSpend>
+      </WithRead>
     ),
     fact: (row) => (
-      <WithSpend fallback="Reading…" spend={spend}>
+      <WithRead fallback="Reading…" read={spend}>
         {(read) => aiWords(row, read)}
-      </WithSpend>
+      </WithRead>
+    ),
+  },
+  {
+    id: "hosting",
+    head: `Hosting, ${hostingUseDays} days`,
+    cell: (row) => (
+      <WithRead fallback={<Reading />} read={hosting}>
+        {(read) => <Hosting read={read} row={row} />}
+      </WithRead>
+    ),
+    fact: (row) => (
+      <WithRead fallback="Reading…" read={hosting}>
+        {(read) => hostingWords(row, read)}
+      </WithRead>
     ),
   },
   {
@@ -828,7 +900,15 @@ const organizationName = (row: Row): string => row.name;
 
 const organizationKey = (row: Row): string => row.id;
 
-const Organizations = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => (
+const Organizations = ({
+  rows,
+  spend,
+  hosting,
+}: {
+  rows: Row[];
+  spend: SpendRead;
+  hosting: HostingRead;
+}) => (
   <section {...stylex.props(styles.part)}>
     <SectionHeader
       headingLevel={2}
@@ -837,7 +917,7 @@ const Organizations = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => (
       variant="group"
     />
     <DataRows
-      columns={organizationColumns(spend)}
+      columns={organizationColumns(spend, hosting)}
       label="Organizations"
       lead={organizationLead}
       link={organizationLink}
@@ -853,10 +933,13 @@ const Organizations = ({ rows, spend }: { rows: Row[]; spend: SpendRead }) => (
 export const HomeBody = ({
   summaries,
   spend,
+  hosting,
 }: {
   summaries: readonly ClientSummary[];
   /** Read from every core apart: each part that shows it fills in once it is in. */
   spend: SpendRead;
+  /** Read from Cloudflare apart: its column fills in once it is in. */
+  hosting: HostingRead;
 }) => {
   const rows = summaries
     .map(rowOf)
@@ -887,7 +970,7 @@ export const HomeBody = ({
         <NeedsGrasp rows={rows} />
         <Funnel rows={rows} />
       </div>
-      <Organizations rows={rows} spend={spend} />
+      <Organizations hosting={hosting} rows={rows} spend={spend} />
       <Runs rows={rows} />
     </>
   );

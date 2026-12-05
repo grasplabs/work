@@ -41,6 +41,7 @@ import { readMailLimits } from "./clients/settings.ts";
 import { getClientSetup } from "./clients/setup.ts";
 import { clientTeamsPackage } from "./clients/teams-package.ts";
 import { organizationTrail } from "./clients/trail.ts";
+import { hostingUse } from "./clients/use.ts";
 import { adminDatabase } from "./db/act.ts";
 import { clients, clientWorkers } from "./db/schema.ts";
 import { deploySecrets } from "./deploy/context.ts";
@@ -81,6 +82,7 @@ const readers: {
   setup: async (env, { clientId }) =>
     await getClientSetup(env, clientId, new Date()),
   mail: async (env, { clientId }) => await readMailLimits(env, clientId),
+  hostingUse: async (env, { clientId }) => await hostingUse(env, clientId),
   hosting: async (env, { clientId }) => await getClientHosting(env, clientId),
   provisioning: async (env, { clientId }) =>
     await provisioningProgress(env, clientId),

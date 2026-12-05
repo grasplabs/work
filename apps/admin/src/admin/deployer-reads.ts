@@ -62,6 +62,20 @@ export const fetchClientMail = createServerFn({ method: "GET" })
       })
   );
 
+/**
+ * Every client's hosting use over the last days, or client `clientId`'s
+ * alone: one read of Cloudflare's analytics either way.
+ */
+export const fetchHostingUse = createServerFn({ method: "GET" })
+  .validator(readQuerySchemas.hostingUse)
+  .handler(
+    async ({ data, context }) =>
+      await pipelineRead(env, context.accessToken, {
+        kind: "hostingUse",
+        ...data,
+      })
+  );
+
 /** Client `clientId`'s Teams app package, to download. */
 export const fetchTeamsPackageFn = createServerFn({ method: "GET" })
   .validator(organizationSchema)

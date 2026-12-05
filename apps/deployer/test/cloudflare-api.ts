@@ -1180,6 +1180,7 @@ export const fakeCloudflareApi = (token: string) => {
       completions: new Set(),
       spent: new Set(),
       scriptUploads: [],
+      analytics: { scripts: new Map(), databases: new Map() },
     };
     accounts.set(account.id, account);
     return account;
@@ -1279,12 +1280,81 @@ export const fakeCloudflareApi = (token: string) => {
     );
   };
 
+  /**
+   * The GraphQL Analytics API's answer to the deployer's hosting use query
+   * (src/clients/use.ts), read by its variables: what the account it names
+   * counts for the scripts asked, in the namespace asked, and for the
+   * databases asked, each a group as the API sums one. Errors alone, with
+   * no data, for a caller the account doesn't have, as the API answers.
+   */
+  const answerAnalytics = (call: ApiCall, caller: string | undefined) => {
+    const asked = z
+      .object({
+        query: z.string(),
+        variables: z.object({
+          account: z.string(),
+          namespace: z.string(),
+          scripts: z.array(z.string()),
+          databases: z.array(z.string()),
+          since: z.iso.datetime(),
+        }),
+      })
+      .parse(call.body);
+    const {
+      account: accountId,
+      namespace,
+      scripts,
+      databases,
+    } = asked.variables;
+    const account = accounts.get(accountId);
+    if (account === undefined || !isMember(account, caller)) {
+      return Response.json({
+        data: null,
+        errors: [{ message: "not authorized for that account" }],
+      });
+    }
+    const counted = scripts.flatMap((scriptName) => {
+      const each = account.analytics.scripts.get(scriptName);
+      return each === undefined ? [] : [{ scriptName, ...each }];
+    });
+    return Response.json({
+      data: {
+        viewer: {
+          accounts: [
+            {
+              workers: counted
+                .filter((each) => each.namespace === namespace)
+                .map(({ scriptName, requests, errors, cpuTimeUs }) => ({
+                  dimensions: { scriptName },
+                  sum: { requests, errors, cpuTimeUs },
+                })),
+              objects: counted.map(({ scriptName, objectRequests }) => ({
+                dimensions: { scriptName },
+                sum: { requests: objectRequests },
+              })),
+              databases: databases.flatMap((databaseId) => {
+                const sum = account.analytics.databases.get(databaseId);
+                return sum === undefined
+                  ? []
+                  : [{ dimensions: { databaseId }, sum }];
+              }),
+            },
+          ],
+        },
+      },
+      errors: null,
+    });
+  };
+
   /** Answers `call` as the API would. */
   const respond = async (
     request: Request,
     call: ApiCall
   ): Promise<Response> => {
     const caller = callers.get(request.headers.get("authorization") ?? "");
+    if (call.path === "/graphql" && call.method === "POST") {
+      return answerAnalytics(call, caller);
+    }
     const unscoped = answerUnscoped(call, caller);
     if (unscoped !== undefined) {
       return unscoped;

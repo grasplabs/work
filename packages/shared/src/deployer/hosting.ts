@@ -96,6 +96,41 @@ export interface ClientHostingView {
   going: boolean;
 }
 
+/** The days back from now a client's hosting use covers (`HostingUse`). */
+export const hostingUseDays = 30;
+
+/**
+ * What one client's own Workers and databases used over the last
+ * `hostingUseDays`, as Cloudflare's analytics count it: sampled, so
+ * estimates, and a few minutes behind (apps/deployer/src/clients/use.ts).
+ * Its Durable Objects' time, their own rows and what they and its
+ * buckets store aren't in it: Cloudflare counts those by namespace and
+ * bucket, which the deployer doesn't record.
+ */
+export interface HostingUse {
+  /** Requests its core and connect Workers ran. */
+  requests: number;
+  /** Of those, the ones that failed. */
+  errors: number;
+  /** CPU time its Workers spent, in milliseconds. */
+  cpuMs: number;
+  /** Requests its Durable Objects ran. */
+  objectRequests: number;
+  /** Rows its D1 databases read and wrote. */
+  rowsRead: number;
+  rowsWritten: number;
+}
+
+/**
+ * Every client's hosting use, by client id, or that Cloudflare's
+ * analytics couldn't be read now. A client with no Workers deployed yet
+ * isn't in it: it has nothing to count, which is not the same as a count
+ * of nothing.
+ */
+export type HostingUseRead =
+  | { state: "read"; byClient: Record<string, HostingUse> }
+  | { state: "unread" };
+
 export const placementErrorCodes = [
   /** The deployer's STAGE names no stage, so it has no destination to place in. */
   "no_destination",

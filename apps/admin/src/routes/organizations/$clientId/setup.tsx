@@ -4,6 +4,7 @@ import {
   fetchClientMail,
   fetchClientSetup,
   fetchClientHosting,
+  fetchHostingUse,
   fetchProvisioningProgress,
 } from "../../../admin/deployer-reads.ts";
 import { OrgSetup, setupTabs } from "../../../admin/setup.tsx";
@@ -12,7 +13,8 @@ import { fetchClientAiStatus } from "../../../clients/org-functions.ts";
 
 const Setup = () => {
   const { clientId } = Route.useParams();
-  const { setup, hosting, progress, mail, aiStatus } = Route.useLoaderData();
+  const { setup, hosting, progress, mail, aiStatus, hostingUse } =
+    Route.useLoaderData();
   const { tab = "status" } = Route.useSearch();
   // Shown whether or not its core answered: being set up, it has none yet.
   return (
@@ -20,6 +22,7 @@ const Setup = () => {
       aiStatus={aiStatus}
       clientId={clientId}
       hosting={hosting}
+      hostingUse={hostingUse}
       // Another company's Setup starts anew, its AI read for itself.
       key={clientId}
       mail={mail}
@@ -60,6 +63,17 @@ export const Route = createFileRoute("/organizations/$clientId/setup")({
         return null;
       }
     })();
+    // Its use, from Cloudflare's analytics, as apart and as seldom.
+    const hostingUse = (async () => {
+      if (cause === "stay") {
+        return null;
+      }
+      try {
+        return await fetchHostingUse({ data });
+      } catch {
+        return null;
+      }
+    })();
     // Each on its own: one that fails says so in its place, and the rest
     // of the Setup shows (src/admin/setup.tsx).
     const [setup, hosting, progress, mail] = await Promise.allSettled([
@@ -69,7 +83,7 @@ export const Route = createFileRoute("/organizations/$clientId/setup")({
       fetchClientMail({ data }),
     ]);
     if (setup.status === "rejected") {
-      return { setup, hosting, progress, mail, aiStatus };
+      return { setup, hosting, progress, mail, aiStatus, hostingUse };
     }
     if (setup.value === null) {
       throw notFound();
@@ -80,6 +94,7 @@ export const Route = createFileRoute("/organizations/$clientId/setup")({
       progress,
       mail,
       aiStatus,
+      hostingUse,
     };
   },
   // Never preloaded (a link pointed at, or focused): its reads are the

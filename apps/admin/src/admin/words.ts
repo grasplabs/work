@@ -139,8 +139,8 @@ const oneDecimal = new Intl.NumberFormat("en", {
   maximumFractionDigits: 1,
 });
 
-/** Tokens, said short: "17.2 million", "312 thousand", or the number itself. */
-export const tokens = (count: number): string => {
+/** A count said short, such as tokens or requests: "17.2 million", "312 thousand", or the number itself. */
+export const shortCount = (count: number): string => {
   if (count >= 1e6) {
     return `${oneDecimal.format(count / 1e6)} million`;
   }
@@ -148,6 +148,17 @@ export const tokens = (count: number): string => {
     return `${whole(count / 1e3)} thousand`;
   }
   return whole(count);
+};
+
+/** Time a computer spent, said short: "2.4 h", "13.5 min", "42 s", from milliseconds. */
+export const computeTime = (ms: number): string => {
+  if (ms >= 3_600_000) {
+    return `${oneDecimal.format(ms / 3_600_000)} h`;
+  }
+  if (ms >= 60_000) {
+    return `${oneDecimal.format(ms / 60_000)} min`;
+  }
+  return `${whole(ms / 1000)} s`;
 };
 
 const wholePercent = new Intl.NumberFormat("en", {

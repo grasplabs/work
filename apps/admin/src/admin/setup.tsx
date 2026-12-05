@@ -17,6 +17,7 @@ import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type {
   ClientHostingView,
+  HostingUseRead,
   ProvisioningProgress,
 } from "@grasp-os/shared/deployer/hosting";
 import type {
@@ -657,6 +658,7 @@ export const OrgSetup = ({
   setup: setupPart,
   tab,
   aiStatus,
+  hostingUse,
   progress,
   mail,
   hosting,
@@ -668,13 +670,17 @@ export const OrgSetup = ({
   mail: Part<MailLimits | null>;
   /** Its AI as its core reports it, read live and not awaited; null when unknown. */
   aiStatus: Promise<AiStatusReport | null>;
+  /** Its use as Cloudflare counts it, read apart and not awaited; null when unknown. */
+  hostingUse: Promise<HostingUseRead | null>;
   hosting: Part<ClientHostingView | null>;
   /** Its setting up, line by line; null when there's no such client. */
   progress: Part<ProvisioningProgress | null>;
 }) => {
-  // Its AI as first read, never replaced: the Setup reads itself again
-  // without asking its core again each time (the route's loader).
+  // Its AI and its use as first read, never replaced: the Setup reads
+  // itself again without asking its core or Cloudflare again each time
+  // (the route's loader).
   const [ai] = useReducer(keep, aiStatus);
+  const [hostingRead] = useReducer(keep, hostingUse);
   const refresh = useRefreshSetup();
   const setup = partValue(setupPart);
   const live = useLive(
@@ -699,6 +705,7 @@ export const OrgSetup = ({
         <Status
           aiStatus={ai}
           clientId={clientId}
+          hostingUse={hostingRead}
           needs={needsOf(setup)}
           progress={progress}
           setup={setup}
