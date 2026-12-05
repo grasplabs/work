@@ -8,12 +8,12 @@
  * frontend's output (`../web/dist`), which its build empties. Vite+ runs
  * `buildSteps` as the dependencies of core's `build` task
  * (vite.config.ts), and `lastBuildStep` as `build` itself, after them:
- * the agent's docs, then `dist/web` copied into the frontend's output, so
+ * the agent's docs, then `dist/web` moved into the frontend's output, so
  * only once the frontend is built. One after another the steps took 39 s
  * of the release build on CI, 19 s of it the compiler's and 17 s the
  * docs' (November 2026); after the frontend's, another 60 s.
  */
-import { cpSync } from "node:fs";
+import { readdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 
 /** What core adds to the frontend's static files, from core's folder. */
@@ -30,12 +30,16 @@ export const buildSteps = {
 /** The step `build` itself runs, once the others have ended. */
 export const lastBuildStep = "node build-agent-docs.ts && node build-steps.ts";
 
-// `node build-steps.ts`: `dist/web` into the frontend's output, beside
-// what its build wrote there.
+// `node build-steps.ts`: each of `dist/web`'s folders moves into the
+// frontend's output, in place of the one an earlier build put there, beside
+// what the frontend's build wrote. Moved, not copied: core's dist/ is part
+// of the stack the journeys download (e2e-build in ci.yml), which then
+// carries these files once.
 if (import.meta.main) {
-  cpSync(
-    path.join(import.meta.dirname, webParts),
-    path.join(import.meta.dirname, "../web/dist"),
-    { recursive: true }
-  );
+  const from = path.join(import.meta.dirname, webParts);
+  const to = path.join(import.meta.dirname, "../web/dist");
+  for (const part of readdirSync(from)) {
+    rmSync(path.join(to, part), { force: true, recursive: true });
+    renameSync(path.join(from, part), path.join(to, part));
+  }
 }
