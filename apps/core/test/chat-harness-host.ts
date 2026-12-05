@@ -90,6 +90,8 @@ export interface HostedHarness {
   shown: () => (ChatHeldStep | null)[];
   /** The object's SQL, to read what it keeps. */
   sql: SqlStorage;
+  /** The object's keys, as pi's storage keeps its own among them. */
+  kv: SyncKvStorage;
 }
 
 /** `storage`, telling `gates` of each commit once it is stored (`stored`). */
@@ -252,6 +254,7 @@ export const withHostedHarness = async <T>(
         armed: () => armed.at(-1),
         shown: () => shown,
         sql: state.storage.sql,
+        kv: state.storage.kv,
         settled,
         request,
       });

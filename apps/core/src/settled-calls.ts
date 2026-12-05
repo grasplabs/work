@@ -42,11 +42,31 @@ const settledNested = `status = 'terminal' AND json_extract(record, '$.input.kin
 const blankedFromKey = "settled-calls-from";
 
 /**
+ * Every status of a task pi keeps that isn't settled (pi's `TaskState`),
+ * each read on its own through pi's index on a task's status and ID, so
+ * finding the first unsettled reads one entry of each, never the settled.
+ */
+const unsettledStatuses = [
+  "pending",
+  "running",
+  "waiting",
+  "sleeping",
+  "completing",
+] as const;
+
+/**
  * The first task a later open must look at: the first not yet settled, or
  * past the last when every one is. A call within another is newer than
  * that other, so none before it waits on one not yet settled.
  */
-const firstUnsettled = `SELECT coalesce((SELECT min(id) FROM ${piTablePrefix}tasks WHERE status <> 'terminal'), (SELECT max(id) + 1 FROM ${piTablePrefix}tasks), 0) AS id`;
+const firstUnsettled = `SELECT coalesce((SELECT min(id) FROM (${unsettledStatuses
+  .map(
+    (status) =>
+      `SELECT min(id) AS id FROM ${piTablePrefix}tasks WHERE status = '${status}'`
+  )
+  .join(
+    " UNION ALL "
+  )})), (SELECT max(id) + 1 FROM ${piTablePrefix}tasks), 0) AS id`;
 
 /**
  * pi's `storage` of a chat's object (`durable`, its SQL and its keys),
@@ -57,10 +77,10 @@ const firstUnsettled = `SELECT coalesce((SELECT min(id) FROM ${piTablePrefix}tas
  * being blanked after their commit, among the tasks since the first an
  * open before found unsettled (`blankedFromKey`).
  */
-export const forgettingSettledCalls = (
-  storage: Storage,
+export const forgettingSettledCalls = <S extends Pick<Storage, "commit">>(
+  storage: S,
   { sql, kv }: Pick<DurableObjectStorage, "sql" | "kv">
-): Storage => {
+): S => {
   const from = kv.get<number>(blankedFromKey) ?? 0;
   sql.exec(
     `${blanked} WHERE id >= ? AND ${settledNested}
@@ -83,12 +103,21 @@ export const forgettingSettledCalls = (
       const commit: Storage["commit"] = async (batches, receive, context) => {
         const result = await target.commit(batches, receive, context);
         const settled = settledIn(batches.slice(0, result.stored));
+        // Those whose parent this commit settled, and those it settled whose
+        // parent had settled before (a call that settled after its
+        // parent, as an aborted script's may).
         if (settled.length > 0) {
+          const ids = JSON.stringify(settled);
           sql.exec(
             `${blanked} WHERE id > ? AND ${settledNested}
                AND json_extract(record, '$.input.parent') IN (SELECT value FROM json_each(?))`,
             Math.min(...settled),
-            JSON.stringify(settled)
+            ids
+          );
+          sql.exec(
+            `${blanked} WHERE id IN (SELECT value FROM json_each(?)) AND ${settledNested}
+               AND json_extract(record, '$.input.parent') IN (SELECT id FROM ${piTablePrefix}tasks WHERE status = 'terminal')`,
+            ids
           );
         }
         return result;

@@ -1,4 +1,6 @@
+import type { JsonValue } from "@earendil-works/chord/json";
 import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
+import type { StorageWrite, TaskRecord } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -13,6 +15,7 @@ import {
   codemodeRemote,
   exchangeRefusals,
 } from "../src/codemode/sandbox-host.ts";
+import { forgettingSettledCalls } from "../src/settled-calls.ts";
 import {
   chatObjectOf,
   codeResults,
@@ -438,6 +441,62 @@ describe("a chat's script", () => {
     );
 
     expect(seen).toStrictEqual({ settled: 0, unread: 1 });
+  });
+
+  it("keeps nothing of what a script gave a call whose commit settled it after the script itself had settled", async () => {
+    const chat = await heldChat(
+      'const query = ["hold", "given", "too", "late"].join("-"); const { output } = await tools.connectionsCall({ connection: "HOLD", action: "mail.search", input: { query } }); return output.messages.length;'
+    );
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      {},
+      async (hosted) => {
+        /** How many of pi's tasks of a script's calls keep what it gave them. */
+        const given = (): number =>
+          hosted.sql
+            .exec<{ calls: number }>(
+              "SELECT count(*) AS calls FROM pi_tasks WHERE json_extract(record, '$.input.kind') = 'nested' AND json_extract(record, '$.input.call.arguments') LIKE '%given-too-late%'"
+            )
+            .one().calls;
+        await hosted.harness().run(await hosted.request("Run it."));
+        await hosted.settled();
+        // The call as pi settled it, its arguments given back: as it stands
+        // once its own commit is stored, had its script settled before it.
+        const { id, record } = hosted.sql
+          .exec<{ id: number; record: string }>(
+            "SELECT id, record FROM pi_tasks WHERE json_extract(record, '$.input.kind') = 'nested'"
+          )
+          .one();
+        hosted.sql.exec(
+          `UPDATE pi_tasks SET record = json_set(record, '$.input.call.arguments', json('{"query":"hold-given-too-late"}')) WHERE id = ?`,
+          id
+        );
+        const before = given();
+        // An open before found every task up to it settled: the open of
+        // pi's storage below looks at none of them (settled-calls.ts).
+        hosted.kv.put("settled-calls-from", id + 1);
+        const stored: unknown = JSON.parse(record);
+        // SAFETY: pi's own record of the call, as it stored it, settled.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        const task = stored as TaskRecord<JsonValue, JsonValue, JsonValue>;
+        // The commit that settles that call, alone, through pi's storage as
+        // the chat's object opens it (settled-calls.ts).
+        const settling = forgettingSettledCalls(
+          {
+            commit: async (batches: readonly (readonly StorageWrite[])[]) => {
+              await Promise.resolve();
+              return { kind: "stored" as const, stored: batches.length };
+            },
+          },
+          { sql: hosted.sql, kv: hosted.kv }
+        );
+        await settling.commit([[{ type: "task", value: task }]]);
+        return { before, after: given() };
+      }
+    );
+
+    expect(seen).toStrictEqual({ before: 1, after: 0 });
   });
 
   it("ends a script at the chat's wall clock, whatever it printed before, and the chat goes on", async () => {
