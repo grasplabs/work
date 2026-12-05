@@ -33,6 +33,7 @@ const nonceOf = (response: Response): string =>
 
 /** The headers that keep a browser's hands off what the admin answers. */
 const securityHeadersOf = (response: Response) => ({
+  caching: response.headers.get("cache-control"),
   policy: response.headers
     .get("content-security-policy")
     ?.replace(nonceOf(response), "<nonce>"),
@@ -43,6 +44,7 @@ const securityHeadersOf = (response: Response) => ({
 });
 
 const secured = {
+  caching: "no-store",
   policy: [
     "default-src 'self'",
     "script-src 'self' 'nonce-<nonce>'",
@@ -63,7 +65,7 @@ const secured = {
 };
 
 describe("the admin's security headers", () => {
-  it("keep the page from being framed, sniffed or sent over http, and let only its own scripts run", async () => {
+  it("keep the page from being stored, framed, sniffed or sent over http, and let only its own scripts run", async () => {
     const [first, second] = await Promise.all([
       answer(await asStaff(`https://${adminHost}/`)),
       answer(await asStaff(`https://${adminHost}/organizations`)),
@@ -82,7 +84,7 @@ describe("the admin's security headers", () => {
     await second.body?.cancel();
   });
 
-  it("are on every other answer too: a server function's, the MCP's, a page moved to the admin's hostname, a refusal and a failure", async () => {
+  it("are on every other answer too: a server function's, the MCP's, a page moved to the admin's hostname, refusals and a failure", async () => {
     const id = serverFnId(fetchClientGrid);
     const responses = await Promise.all([
       answer(
@@ -97,6 +99,7 @@ describe("the admin's security headers", () => {
       answer(await asStaff(`https://${adminHost}/mcp`)),
       answer(await asStaff("https://ops.grasp.test/organizations")),
       answer(new Request(`https://${adminHost}/`)),
+      answer(await asStaff(`https://${adminHost}/live`)),
       answer(
         await asStaff(`https://${adminHost}/_serverFn/no-such-function`, {
           headers: {
@@ -117,7 +120,20 @@ describe("the admin's security headers", () => {
       [405, secured],
       [302, secured],
       [403, secured],
+      [403, secured],
       [500, secured],
     ]);
+  });
+
+  it("ask for https only when they came over it, as a browser ignores it over http", async () => {
+    const response = await worker.fetch(new Request("http://localhost/"), {
+      ...env,
+      DEV_ACCESS_EMAIL: "dev@grasp.test",
+    });
+    await response.body?.cancel();
+    expect(securityHeadersOf(response)).toStrictEqual({
+      ...secured,
+      transport: null,
+    });
   });
 });

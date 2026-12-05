@@ -64,6 +64,6 @@ export default {
     const response = await withStaff(nonce)(request, env, () =>
       adminHostRedirect(request, env)
     );
-    return withSecurityHeaders(response, nonce);
+    return withSecurityHeaders(response, new URL(request.url), nonce);
   },
 } satisfies ExportedHandler<Env>;

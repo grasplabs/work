@@ -56,25 +56,32 @@ const adminPolicy = (nonce: string): string =>
   });
 
 /**
- * `response` with the admin's security headers, its policy naming `nonce`.
- * HSTS goes on every answer: a browser ignores it over http, as on a
- * local run. A WebSocket upgrade (`/live`) is passed on as it came: it
- * can't be copied, and nothing a browser shows is in it.
+ * `response` to a request for `url` with the admin's security headers, its
+ * policy naming `nonce`. Never stored: everything the Worker answers is
+ * dynamic (the built files never reach it), a page carries a nonce that
+ * must not be served twice, and the rest is staff's alone. HSTS on https
+ * only: browsers ignore it over http. A WebSocket upgrade (`/live`) is
+ * passed on as it came: it can't be copied, and nothing a browser shows
+ * is in it.
  */
 export const withSecurityHeaders = (
   response: Response,
+  url: URL,
   nonce: string
 ): Response => {
-  if (response.webSocket !== null) {
+  if (response.webSocket) {
     return response;
   }
   const secured = new Response(response.body, response);
+  secured.headers.set("cache-control", "no-store");
   secured.headers.set("content-security-policy", adminPolicy(nonce));
   secured.headers.set("x-content-type-options", "nosniff");
-  secured.headers.set("strict-transport-security", strictTransportSecurity);
   secured.headers.set("referrer-policy", "strict-origin-when-cross-origin");
   // A page opened from another site keeps no handle on its opener, nor
   // that site on it.
   secured.headers.set("cross-origin-opener-policy", "same-origin");
+  if (url.protocol === "https:") {
+    secured.headers.set("strict-transport-security", strictTransportSecurity);
+  }
   return secured;
 };
