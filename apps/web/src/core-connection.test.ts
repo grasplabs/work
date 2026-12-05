@@ -66,6 +66,8 @@ type Answer =
 interface Fake {
   readonly answer: Answer;
   disposed: boolean;
+  /** Whether the page let go of the person's session on it. */
+  sessionDisposed: boolean;
   /** Breaks it, as a dropped socket does. */
   break: () => void;
   /** Breaks it as core does once the session ended (close code 4401). */
@@ -116,6 +118,10 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
       let silent = false;
       const held: (() => void)[] = [];
       const session = {
+        [Symbol.dispose]: () => {
+          // oxlint-disable-next-line no-use-before-define -- set below, before anyone lets go of it
+          fake.sessionDisposed = true;
+        },
         whoami: async () => {
           asked.push("whoami");
           if (typeof answer !== "object") {
@@ -134,6 +140,7 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
       const fake: Fake = {
         answer,
         disposed: false,
+        sessionDisposed: false,
         break: () => {
           broken?.(new Error(socketClosed));
         },
@@ -501,6 +508,20 @@ describe("the tab's one connection to core", () => {
     }).toThrow(AggregateError);
     expect(after.told).toStrictEqual(["signed-out"]);
     expect(ended).toStrictEqual(["page reloads"]);
+  });
+
+  it("lets go of the session core handed out when it then won't say who it is for, and counts nobody signed in", async () => {
+    const { core, opened } = tab([{ userId: "one", gone: true }]);
+
+    const refused = await refusal(core.session());
+
+    expect({
+      refused,
+      sessionDisposed: opened[0]?.sessionDisposed,
+    }).toStrictEqual({
+      refused: "auth.unauthenticated",
+      sessionDisposed: true,
+    });
   });
 
   it("lets go of a connection that answers after the session ended", async () => {
@@ -1025,10 +1046,12 @@ describe("the tab's one connection to core", () => {
   });
 });
 
-// Who the shell knows is signed in, on every way to a page: asked of core
-// once, not on every click. How it could go wrong, each tried below: a
-// round trip before every page's own reads; a changed name, role or team
-// never shown; nobody signed in remembered, so signing in never counts.
+// Who the shell knows is signed in, on every way to a page: as core said in
+// the round trip that opened the connection, not asked again on every
+// click. How it could go wrong, each tried below: a round trip before every
+// page's own reads; a changed name, role or team never shown; nobody
+// signed in remembered, so signing in never counts; someone core said is
+// gone still shown.
 describe("who the shell knows is signed in", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -1038,10 +1061,9 @@ describe("who the shell knows is signed in", () => {
     vi.useRealTimers();
   });
 
-  it("asks core once, then knows it on every page after without asking", async () => {
+  it("knows who is signed in from the round trip that opened the connection, on the first page and every page after, asking core nothing more", async () => {
     const { core, asked } = tab([one]);
     const first = await shellStatus(core);
-    asked.length = 0;
 
     const later = [
       await shellStatus(core),
@@ -1050,10 +1072,11 @@ describe("who the shell knows is signed in", () => {
     ];
 
     expect({ asked, later }).toStrictEqual({
-      asked: [],
+      // The connection's own, as it opened: once.
+      asked: ["whoami"],
       later: [first, first, first],
     });
-    expect(first.identity?.userId).toBe("one");
+    expect(first).toStrictEqual({ connected: true, identity: one });
   });
 
   it("shows what it knows at once once it's half a minute old, and asks again behind the page for the page after", async () => {
@@ -1074,28 +1097,23 @@ describe("who the shell knows is signed in", () => {
       asked: asked.toSorted(),
     }).toStrictEqual({
       names: ["One", "One", "Uno"],
-      // Asked once, however many pages were opened meanwhile.
-      asked: ["ping", "signInOptions", "whoami"],
+      // Asked once, however many pages were opened meanwhile, and only
+      // who is signed in.
+      asked: ["whoami"],
     });
   });
 
-  it("asks core on every page while nobody is signed in", async () => {
-    const { core, asked } = tab(["nobody"]);
+  it("keeps nobody signed in for no page: the page after a connection that finds someone shows them", async () => {
+    const { core, opened } = tab(["nobody", one]);
 
-    const statuses = [await shellStatus(core), await shellStatus(core)];
+    const before = await shellStatus(core);
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(30_000);
+    const after = await shellStatus(core);
 
-    expect({
-      signedIn: statuses.map(({ connected, identity }) => ({
-        connected,
-        identity,
-      })),
-      pings: asked.filter((name) => name === "ping"),
-    }).toStrictEqual({
-      signedIn: [
-        { connected: true, identity: undefined },
-        { connected: true, identity: undefined },
-      ],
-      pings: ["ping", "ping"],
+    expect({ before, after }).toStrictEqual({
+      before: { connected: true, identity: undefined },
+      after: { connected: true, identity: one },
     });
   });
 
@@ -1136,13 +1154,13 @@ describe("who the shell knows is signed in", () => {
       shown: shown.identity?.userId,
       after: after.identity,
       again: again.identity,
-      pings: asked.filter((name) => name === "ping"),
+      asked,
     }).toStrictEqual({
       shown: "one",
       after: undefined,
       again: undefined,
       // Nobody is never kept: each page asks.
-      pings: ["ping", "ping"],
+      asked: ["whoami", "whoami"],
     });
   });
 
