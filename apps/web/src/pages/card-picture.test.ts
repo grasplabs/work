@@ -37,9 +37,13 @@ const tooLate: TakePicture = async () => {
 /**
  * A fake core whose capture of `stuck` never answers, or answers a build,
  * as `captureOfStuck` says, whose other captures find nothing to take,
- * and whose `setPicture` never answers; what each was asked.
+ * and whose `setPicture` never answers, or saves when `saves`; what each
+ * was asked.
  */
-const coreWith = (captureOfStuck: "never" | "build") => {
+const coreWith = (
+  captureOfStuck: "never" | "build",
+  { saves = false } = {}
+) => {
   const asked: string[] = [];
   const session = {
     apps: {
@@ -62,7 +66,7 @@ const coreWith = (captureOfStuck: "never" | "build") => {
       },
       setPicture: async (app: string) => {
         asked.push(`setPicture ${app}`);
-        return await hanging();
+        return saves ? await Promise.resolve(null) : await hanging();
       },
     },
   };
@@ -223,37 +227,69 @@ describe(takeCardPicture, () => {
     });
   });
 
-  it("stops the picture under way when another workspace asks for its own before this one was left", async () => {
+  it("takes a version's picture once for a builder who stays, asks nothing at the next open of it, and takes the next version's", async () => {
+    vi.useFakeTimers();
+    const { core, asked } = coreWith("build", { saves: true });
+
+    takeCardPicture(core, stuck, 8, taken);
+    await pass(0);
+    takeCardPicture(core, stuck, 8, taken);
+    await pass(0);
+    const sameVersion = [...asked];
+    takeCardPicture(core, stuck, 9, taken);
+    await pass(0);
+
+    expect({ sameVersion, asked }).toStrictEqual({
+      sameVersion: [`capture ${stuck}`, `setPicture ${stuck}`],
+      asked: [
+        `capture ${stuck}`,
+        `setPicture ${stuck}`,
+        `capture ${stuck}`,
+        `setPicture ${stuck}`,
+      ],
+    });
+  });
+
+  it("asks nothing more of a version that had no picture to take", async () => {
     vi.useFakeTimers();
     const { core, asked } = coreWith("build");
-    const first = heldPicture();
 
-    takeCardPicture(core, stuck, 8, first.take);
+    takeCardPicture(core, next, 8, taken);
     await pass(0);
     takeCardPicture(core, next, 8, taken);
-    first.taken();
     await pass(0);
 
-    expect({ stopped: first.seen.stopped, asked }).toStrictEqual({
-      stopped: true,
-      asked: [`capture ${stuck}`, `capture ${next}`],
-    });
+    expect(asked).toStrictEqual([`capture ${next}`]);
   });
 
   it("makes no frame for a workspace left while the picture's code still loads", async () => {
     vi.useFakeTimers();
     const { core, asked } = coreWith("build");
 
+    // Every frame put on the page from here on.
+    let frames = 0;
+    const watching = new MutationObserver((changes) => {
+      for (const { addedNodes } of changes) {
+        for (const node of addedNodes) {
+          if (node.nodeName === "IFRAME") {
+            frames += 1;
+          }
+        }
+      }
+    });
+    watching.observe(document, { childList: true, subtree: true });
+
     // The picture's own code, loaded only once its capture is answered.
-    const leave = takeCardPicture(core, stuck, 9);
+    const leave = takeCardPicture(core, stuck, 10);
     await pass(0);
     leave();
     await import("./page-picture.ts");
     await pass(1000);
+    watching.disconnect();
 
-    expect({
-      frames: document.querySelectorAll("iframe").length,
-      asked,
-    }).toStrictEqual({ frames: 0, asked: [`capture ${stuck}`] });
+    expect({ frames, asked }).toStrictEqual({
+      frames: 0,
+      asked: [`capture ${stuck}`],
+    });
   });
 });

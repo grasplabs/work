@@ -9,8 +9,7 @@ import type { WriteSamples } from "./page-picture.ts";
 // takes it in the background, once the browser is idle, only while the
 // tab shows and never when saving data. The picture belongs to the
 // workspace that asked: leaving it stops the picture, started or not, and
-// nothing of it runs on. A tab shows one workspace at a time; one asked
-// for while another's picture still runs stops that one. A version whose
+// nothing of it runs on. A version whose
 // picture was saved, or that had none to take, isn't asked about again in
 // this tab; one stopped or failed is, at the next open.
 
@@ -73,9 +72,6 @@ interface Asked {
 
 /** Each App's version whose picture was saved, or had none to take, in this tab. */
 const done = new Set<string>();
-
-/** Stops the picture asked for last, while it runs. */
-let active: (() => void) | undefined;
 
 const keyOf = ({ app, version }: Asked): string => `${app}:${String(version)}`;
 
@@ -159,7 +155,6 @@ export const takeCardPicture = (
   version: number,
   take: TakePicture = takeLoaded
 ): (() => void) => {
-  active?.();
   const picture: Asked = { core, app, version, take };
   if (done.has(keyOf(picture)) || !mayTake()) {
     return () => {
@@ -167,21 +162,11 @@ export const takeCardPicture = (
     };
   }
   const left = new AbortController();
-  const stop = (): void => {
-    left.abort();
-    if (active === stop) {
-      active = undefined;
-    }
-  };
   const stopIdle = whenIdle(() => {
-    void (async () => {
-      await taken(picture, left.signal);
-      if (active === stop) {
-        active = undefined;
-      }
-    })();
+    void taken(picture, left.signal);
   });
-  left.signal.addEventListener("abort", stopIdle, { once: true });
-  active = stop;
-  return stop;
+  return () => {
+    stopIdle();
+    left.abort();
+  };
 };

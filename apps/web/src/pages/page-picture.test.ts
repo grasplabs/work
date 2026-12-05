@@ -1,12 +1,13 @@
 import { bridgeTransport } from "@grasp-os/runtime/page";
 import type { PageBridge } from "@grasp-os/runtime/page";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
 import { RpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { openBridge } from "./page-bridge.ts";
-import { pictureReads, pictureTarget } from "./page-picture.ts";
+import { pictureReads, pictureTarget, takePicture } from "./page-picture.ts";
 import type { WriteSamples } from "./page-picture.ts";
 
 // The frame an App's card picture is taken in (page-picture.ts), from its
@@ -196,6 +197,10 @@ describe(pictureTarget, () => {
     const { page, reads } = framed(core.write, stopped.signal);
 
     const reading = outcome(page.callFunction(request("invoices.list")));
+    // Its read has crossed the port: the gather wait is under way.
+    await vi.waitFor(() => {
+      expect(reads.calls()).toBe(1);
+    });
     stopped.abort();
     const answered = await reading;
 
@@ -207,6 +212,27 @@ describe(pictureTarget, () => {
       answered: { ok: true, value: null },
       asked: [],
       failed: true,
+    });
+  });
+
+  it("makes no frame and asks core for nothing for a picture already stopped", async () => {
+    const core = coreWriting({});
+
+    // This file runs without a DOM: making a frame would throw here.
+    const picture = await takePicture(
+      {
+        app: appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001"),
+        version: 1,
+        artifact: "build",
+        frameToken: "token",
+      },
+      core.write,
+      AbortSignal.abort()
+    );
+
+    expect({ picture, asked: core.asked }).toStrictEqual({
+      picture: undefined,
+      asked: [],
     });
   });
 });
