@@ -26,7 +26,11 @@ import {
   readFunctionRequest,
   refusalOf,
 } from "./app-functions.ts";
-import type { FunctionAnswer, FunctionRequest } from "./app-functions.ts";
+import type {
+  Commit,
+  FunctionAnswer,
+  FunctionRequest,
+} from "./app-functions.ts";
 import {
   answerPeople,
   isPeoplePath,
@@ -670,18 +674,18 @@ export interface DraftCallOptions {
 }
 
 /**
- * The answer to `request` once it ran, or why it was refused: a
- * mutation's with what its commit moved (`FunctionAnswer.generations`).
+ * The answer to `request` once it ran, or why it was refused: a page's
+ * mutation's with what its commit moved (`FunctionAnswer.commit`).
  */
 const answerOf = (
   result: FunctionResult,
   run?: DraftRun,
-  generations?: Record<string, number>
+  commit?: Commit
 ): FunctionAnswer => ({
   result,
   provenance: null,
   manifestHash: run?.release.manifestHash ?? null,
-  ...(generations === undefined || !result.ok ? {} : { generations }),
+  ...(commit === undefined || !result.ok ? {} : { commit }),
 });
 
 /**
@@ -781,7 +785,7 @@ export const callDraft = async (
   const { deadline, thrown: told } = options;
   const requestId = crypto.randomUUID();
   let thrown: string | undefined;
-  let generations: Record<string, number> | undefined;
+  let commit: Commit | undefined;
   let result: FunctionResult;
   try {
     const call = draftCallOf(request, options);
@@ -822,11 +826,11 @@ export const callDraft = async (
         draftFailure: (message) => {
           thrown = message;
         },
-        // Only a page waits for its commit to be read
-        // (client-optimistic.ts), never the agent.
+        // Only a page's answer waits for its commit to be read, never
+        // the agent's.
         observeCommit: (moved) => {
           if (options.origin === "page") {
-            generations = moved;
+            commit = { storeId: store.id, generations: moved };
           }
         },
       }),
@@ -840,7 +844,7 @@ export const callDraft = async (
   } else if (thrown !== undefined) {
     told(thrown);
   }
-  return answerOf(result, run, generations);
+  return answerOf(result, run, commit);
 };
 
 /**

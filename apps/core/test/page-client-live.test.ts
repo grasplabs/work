@@ -390,7 +390,6 @@ describe("live queries", { timeout: 120_000 }, () => {
     await opened.pages.frame(opened.app, opened.lease).watchQuery(
       requestOf(api.list, { pagination: { pageSize: 50 } }),
       // Core waits for what a page's callback answers: that is the point.
-      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- see above
       callback
     );
     await eventually(() => {
