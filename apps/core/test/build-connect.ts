@@ -5,6 +5,8 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+
 import { buildConnectors, connectorEntries } from "../../connect/build.ts";
 import { runNode } from "./run-node.ts";
 import { testRun } from "./test-run.ts";
@@ -46,12 +48,20 @@ export const testConnectorEntries = (): string[] => [
 const testConnectors = path.join(testRun, "connectors.js");
 
 /**
- * Bundles the connect Worker, its connectors in it, into `out`: its
- * index.js and the modules Wrangler writes beside it (its Durable
- * Objects' migrations, as text), as its release does.
+ * Builds the native connectors core's tests bundle (`testConnectorEntries`),
+ * for `bundleConnect`, and returns their manifests: the test kit's catalog
+ * is made of them, so each connector is built and read once.
+ */
+export const buildTestConnectors = async (): Promise<ConnectorManifest[]> =>
+  await buildConnectors(testConnectorEntries(), testConnectors);
+
+/**
+ * Bundles the connect Worker into `out`, the connectors
+ * `buildTestConnectors` built in it: its index.js and the modules Wrangler
+ * writes beside it (its Durable Objects' migrations, as text), as its
+ * release does.
  */
 export const bundleConnect = async (out: string): Promise<void> => {
-  await buildConnectors(testConnectorEntries(), testConnectors);
   rmSync(out, { recursive: true, force: true });
   // Its output is only shown if bundling fails, in the error. Not
   // blocking: the global setup builds the App compiler meanwhile.

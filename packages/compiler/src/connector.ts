@@ -33,9 +33,17 @@ export const sdkFormats = "@grasp-os/sdk/connector/formats";
 /** What a connector imports, besides its own files. */
 export const sdkEntries: readonly string[] = [sdkConnector, sdkFormats];
 
+/**
+ * Text a connector supplies (an import's specifier, a file's name, a
+ * recorded value, a name it gives), as a build's message holds it: one
+ * JSON string, so none of it starts a line of CI's log, where a runner
+ * reads a line that starts with `::` as a workflow command.
+ */
+export const quoted = (text: string): string => JSON.stringify(text);
+
 /** Why `importer`, a connector's file, may not import `source`. */
 export const importRefusalOf = (importer: string, source: string): string =>
-  `${importer} imports "${source}": a connector imports ${sdkEntries.join(" or ")} and its own files, nothing else.`;
+  `${quoted(importer)} imports ${quoted(source)}: a connector imports ${sdkEntries.join(" or ")} and its own files, nothing else.`;
 
 /**
  * The SDK's modules (build-connectors.ts): each file of its build by its
@@ -164,7 +172,7 @@ const connectorPlugin = (
       }
       const contents = read(path);
       if (contents === undefined) {
-        return { errors: [{ text: `${path} isn't among its files` }] };
+        return { errors: [{ text: `${quoted(path)} isn't among its files` }] };
       }
       return { contents, loader: path.endsWith(".ts") ? "ts" : "js" };
     });
@@ -185,7 +193,10 @@ export const buildConnector = async (
     withinPackage(files.entry) !== files.entry ||
     files.read(files.entry) === undefined
   ) {
-    return { ok: false, refusals: [`${files.entry} isn't among its files`] };
+    return {
+      ok: false,
+      refusals: [`${quoted(files.entry)} isn't among its files`],
+    };
   }
   try {
     const result = await esbuild({

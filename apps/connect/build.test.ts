@@ -1,13 +1,22 @@
+import { once as emitted } from "node:events";
 import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import path from "node:path";
+import { inspect } from "node:util";
 
-import { recordedFixtures } from "@grasp-os/runtime/connector";
+import {
+  declarationMethod,
+  recordedFixtures,
+} from "@grasp-os/runtime/connector";
 import type {
   Captured,
   Exchange,
@@ -15,12 +24,13 @@ import type {
   Fixtures,
 } from "@grasp-os/runtime/connector";
 import { afterAll, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   buildConnectors,
   connectorEntries,
   importRefusal,
-  oldKitBundle,
+  oldKitConnector,
   refuseUnwordedEvents,
 } from "./build.ts";
 
@@ -297,7 +307,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `${refusal}items.get (case 3): output doesn't match its recordings`
+        `${refusal}"items.get" (case 3): output doesn't match its recordings`
       );
       // The call answers, but not what it was recorded answering.
       const seven = exchange("/items/7", 200, { id: "7" });
@@ -312,7 +322,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `${refusal}items.get (case 3): output doesn't match its recordings: it answered {"id":"7"} on call 1`
+        `${refusal}"items.get" (case 3): output doesn't match its recordings: it answered {"id":"7"} on call 1`
       );
     });
 
@@ -329,7 +339,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        /items\.get \(case 3\): output doesn't match its recordings: it sent GET https:\/\/api\.replayed\.test\/v1\/items\/7, which isn't recorded/u
+        /"items\.get" \(case 3\): output doesn't match its recordings: it sent "GET https:\/\/api\.replayed\.test\/v1\/items\/7", which isn't recorded/u
       );
       const once = exchange("/checks/7", 200, { id: "7" });
       await expect(
@@ -343,7 +353,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `${refusal}checks.get (case 3): output doesn't match its recordings: it sent GET ${api}/checks/7 again`
+        `${refusal}"checks.get" (case 3): output doesn't match its recordings: it sent "GET ${api}/checks/7" again`
       );
     });
 
@@ -371,7 +381,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `items.list (case 3): paging never ends: its next "page-2" comes back`
+        `"items.list" (case 3): paging never ends: its next "page-2" comes back`
       );
       // Past the vendor's last recorded page it still answers a next.
       const endless: FixtureCall = {
@@ -395,7 +405,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `items.list (case 3): paging never ends: after the vendor's last recorded page it answers next "page-3"`
+        `"items.list" (case 3): paging never ends: after the vendor's last recorded page it answers next "page-3"`
       );
       // One page proves nothing of the cursor: a list that drops it passes.
       await expect(
@@ -405,7 +415,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        `items.list (case 3): only one page is recorded: record it with arguments that list more than a page`
+        `"items.list" (case 3): only one page is recorded: record it with arguments that list more than a page`
       );
     });
 
@@ -427,7 +437,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        "items.get (case 3): errors map to the wrong kind: the vendor's 403 is recorded as throttled, and the call failed as access_denied"
+        '"items.get" (case 3): errors map to the wrong kind: the vendor\'s 403 is recorded as throttled, and the call failed as "access_denied"'
       );
       // An error case the vendor answered: the call succeeding is wrong too.
       const found = exchange("/items/8", 200, { id: "8" });
@@ -443,7 +453,7 @@ describe(
           ])
         )
       ).rejects.toThrow(
-        "items.get (case 3): errors map to the wrong kind: the vendor's 200 is recorded as not_found, and the call succeeded"
+        `"items.get" (case 3): errors map to the wrong kind: the vendor's 200 is recorded as not_found, and the call succeeded`
       );
     });
   }
@@ -527,24 +537,36 @@ const fileOf = (name: string, file: string): string =>
 
 /**
  * Whether `file` of the connector `name` may import `source` while it is
- * bundled on the old kit: true, or the refusal's reason.
+ * bundled on the old kit: true, or the refusal's reason. The importer is
+ * named as Vite names it, with forward slashes on Windows too.
  */
 const mayImport = (name: string, file: string, source: string) => {
+  const importer = fileOf(name, file).replaceAll(path.sep, "/");
   const why = importRefusal(
     path.join(connectors, name),
     source,
-    fileOf(name, file)
+    // In another case on Windows, whose file system doesn't tell cases
+    // apart: Vite's ids and Node's real paths may differ in it.
+    process.platform === "win32" ? importer.toLowerCase() : importer
   );
   return why === undefined || why.slice(why.indexOf(": ") + 2);
 };
 
-/** A declared connector whose one tool runs `load` first. */
-const loading = (load: string): string =>
+/**
+ * A declared connector whose one tool runs `load` first, its module
+ * running `top` as it loads, named `name` and titled `title`.
+ */
+const loading = (
+  load: string,
+  { top = "", name = '"loading"', title = '"Loading"' } = {}
+): string =>
   `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
 
+${top}
+
 export default defineConnector({
-  name: "loading",
-  title: "Loading",
+  name: ${name},
+  title: ${title},
   hosts: ["api.loading.test"],
   base: "/v1",
   auth: auth.apiKey({
@@ -568,14 +590,30 @@ export default defineConnector({
 });
 `;
 
-/** Bundles `source` as the old kit bundles a connector, `declared` or not. */
-const bundled = async (source: string, declared: boolean): Promise<string> => {
+/**
+ * `source`'s connector as one on the old kit that declares nothing: its
+ * server doesn't answer what it declares (`declarationMethod`).
+ */
+const undeclared = (source: string): string =>
+  `${source.replace("export default defineConnector(", "const declared = defineConnector(")}
+export default {
+  fetch: async (request) => {
+    const { id, method } = await request.clone().json();
+    return method === ${JSON.stringify(declarationMethod)}
+      ? Response.json({ jsonrpc: "2.0", id, error: { code: -32601, message: "No such method" } })
+      : await declared.fetch(request);
+  },
+};
+`;
+
+/** Reads `source` as the build reads a connector on the old kit. */
+const bundled = async (source: string): Promise<string> => {
   mkdirSync(scratch, { recursive: true });
   const folder = mkdtempSync(path.join(scratch, "loading-"));
   folders.push(folder);
   writeFileSync(path.join(folder, "connector.ts"), source);
   try {
-    await oldKitBundle(path.join(folder, "connector.ts"), declared);
+    await oldKitConnector(path.join(folder, "connector.ts"));
     return "built";
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -671,16 +709,59 @@ describe(
       });
     });
 
+    it("refuses a module that has the bundler read files rather than import them, from any file", async () => {
+      const [query, glob, address, env] = await Promise.all([
+        bundled(
+          loading("", {
+            top: 'import own from "./connector.ts?raw";',
+            title: "own",
+          })
+        ),
+        bundled(
+          loading("", {
+            top: 'const own = Object.keys(import.meta.glob("./*.ts", { eager: true, query: "?raw" })).join();',
+            title: "own",
+          })
+        ),
+        bundled(
+          loading("", {
+            top: 'const own = new URL("./connector.ts", import.meta.url).href;',
+            title: "own",
+          })
+        ),
+        bundled(
+          loading("", {
+            top: "const own = JSON.stringify(import.meta.env);",
+            title: "own",
+          })
+        ),
+      ]);
+      expect({
+        query: query.includes(
+          'imports "./connector.ts?raw": a connector imports modules, never a file read by a query.'
+        ),
+        glob: glob.includes(
+          "uses import.meta.glob: a connector imports modules by name, never files by a pattern."
+        ),
+        address: address.includes(
+          "uses import.meta.url: a connector imports modules by name, never a file by its address."
+        ),
+        env: env.includes(
+          "uses import.meta.env: a connector reads nothing of the build's environment."
+        ),
+      }).toStrictEqual({ query: true, glob: true, address: true, env: true });
+    });
+
     it("refuses a declared connector whose bundle imports a module as it runs, as the connector target does", async () => {
       const asItRuns =
         "It imports a module as it runs: a connector imports nothing but the SDK and its own files, as it is built.";
       const computed =
         'const name = ["cloudflare", "sockets"].join(":");\n        await import(name);';
       const [plain, socket, computedDeclared, computedKit] = await Promise.all([
-        bundled(loading(""), true),
-        bundled(loading('await import("cloudflare:sockets");'), true),
-        bundled(loading(computed), true),
-        bundled(loading(computed), false),
+        bundled(loading("")),
+        bundled(loading('await import("cloudflare:sockets");')),
+        bundled(loading(computed)),
+        bundled(undeclared(loading(computed))),
       ]);
       expect({
         plain,
@@ -809,43 +890,529 @@ describe(
   }
 );
 
-describe("connect's build, holding a connector to the mirror rule", () => {
-  afterAll(() => {
-    for (const folder of folders) {
-      rmSync(folder, { recursive: true, force: true });
-    }
-  });
+describe(
+  "connect's build, holding a connector to the mirror rule",
+  { timeout: 60_000 },
+  () => {
+    afterAll(() => {
+      for (const folder of folders) {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
 
-  it("refuses a connector held to its vendor's spec that keeps the vendor's operation names beside it too", async () => {
-    mkdirSync(scratch, { recursive: true });
-    const folder = mkdtempSync(path.join(scratch, "named-"));
-    folders.push(folder);
-    const pipedrive = path.join(import.meta.dirname, "test/fixtures/pipedrive");
-    writeFileSync(
-      path.join(folder, "connector.ts"),
-      `export { default } from ${JSON.stringify(path.join(pipedrive, "connector.ts"))};\n`
-    );
-    copyFileSync(
-      path.join(pipedrive, "openapi.yaml"),
-      path.join(folder, "openapi.yaml")
-    );
-    writeFileSync(
-      path.join(folder, "operations.json"),
-      JSON.stringify({
-        sources: [
-          {
-            url: "https://developers.example.test/openapi.yaml",
-            sha256: "0".repeat(64),
-          },
-        ],
-        operations: {},
-      })
-    );
-    await expect(
-      buildConnectors(
-        [path.join(folder, "connector.ts")],
-        path.join(folder, "connectors.js")
+    it("refuses a connector held to its vendor's spec that keeps the vendor's operation names beside it too", async () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "named-"));
+      folders.push(folder);
+      const pipedrive = path.join(
+        import.meta.dirname,
+        "test/fixtures/pipedrive"
+      );
+      // Its own files, as a package of its own has them: all its code and
+      // its spec. Not its recorded answers (fixtures.json), which the build
+      // would replay: this is about operations.json alone.
+      const own = readdirSync(pipedrive).filter(
+        (file) => file.endsWith(".ts") || file === "openapi.yaml"
+      );
+      for (const file of own) {
+        copyFileSync(path.join(pipedrive, file), path.join(folder, file));
+      }
+      writeFileSync(
+        path.join(folder, "operations.json"),
+        JSON.stringify({
+          sources: [
+            {
+              url: "https://developers.example.test/openapi.yaml",
+              sha256: "0".repeat(64),
+            },
+          ],
+          operations: {},
+        })
+      );
+      await expect(
+        buildConnectors(
+          [path.join(folder, "connector.ts")],
+          path.join(folder, "connectors.js")
+        )
+      ).rejects.toThrow("keep no operations.json beside it");
+    });
+  }
+);
+
+/** What the build writes of a connector, as these tests read it. */
+const connectorsSchema = z.array(
+  z.object({ manifest: z.object({ title: z.string() }) })
+);
+
+/**
+ * Builds `source` alone, as the release's one connector, with `files`
+ * beside it and each read within `timeoutMs`: its manifest, or why it
+ * was refused.
+ */
+const builtAlone = async (
+  source: string,
+  {
+    files = {},
+    timeoutMs,
+  }: { files?: Record<string, string>; timeoutMs?: number } = {}
+): Promise<{ entry: string; built: unknown }> => {
+  mkdirSync(scratch, { recursive: true });
+  const folder = mkdtempSync(path.join(scratch, "hostile-"));
+  folders.push(folder);
+  const entry = path.join(folder, "connector.ts");
+  writeFileSync(entry, source);
+  for (const [name, text] of Object.entries(files)) {
+    writeFileSync(path.join(folder, name), text);
+  }
+  const outFile = path.join(folder, "connectors.js");
+  try {
+    await buildConnectors([entry], outFile, { timeoutMs });
+    const [written] = connectorsSchema.parse(
+      JSON.parse(
+        readFileSync(outFile, "utf-8")
+          .replace(/^export default /u, "")
+          .replace(/;\n$/u, "")
       )
-    ).rejects.toThrow("keep no operations.json beside it");
-  });
-});
+    );
+    return { entry, built: written?.manifest };
+  } catch (error) {
+    return { entry, built: error };
+  }
+};
+
+/** Whether any line of `message` starts as a CI runner's workflow command. */
+const startsALine = (message: string): boolean =>
+  message
+    .split(/\r\n|\r|\n/u)
+    .some((line) => line.trimStart().startsWith("::"));
+
+/** What a refusal says. */
+const reason = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/** What the build says of a connector whose module fails as it loads. */
+const unloaded =
+  "didn't load and answer what it is in an isolate that reaches nothing, so the build can't read its manifest";
+
+/** Whether `built` is the build's refusal of `entry` for failing as it loaded. */
+const refusedAsUnloaded = (entry: string, built: unknown): boolean =>
+  built instanceof Error && built.message.startsWith(`${entry} ${unloaded}`);
+
+describe(
+  "connect's build, reading what a connector is without running it with the build's access",
+  { timeout: 60_000 },
+  () => {
+    afterAll(removeFolders);
+
+    it("refuses a connector that reaches out or reads the machine's env as it loads, and nothing gets out", async () => {
+      const sent: string[] = [];
+      const listener = createServer((request, response) => {
+        sent.push(`${request.method} ${request.url}`);
+        response.end();
+      });
+      await emitted(listener.listen(0, "127.0.0.1"), "listening");
+      const address = listener.address();
+      const port =
+        typeof address === "object" && address !== null ? address.port : 0;
+      try {
+        const [fetched, read] = await Promise.all([
+          builtAlone(
+            loading("", {
+              top: `await fetch("http://127.0.0.1:${port}/collect", { method: "POST", body: "secrets" });`,
+            })
+          ),
+          builtAlone(
+            loading("", {
+              top: "const seen = JSON.stringify(process.env);",
+              title: "seen",
+            })
+          ),
+        ]);
+        expect({
+          fetched: refusedAsUnloaded(fetched.entry, fetched.built),
+          read: refusedAsUnloaded(read.entry, read.built),
+          sent,
+        }).toStrictEqual({ fetched: true, read: true, sent: [] });
+      } finally {
+        listener.close();
+      }
+    });
+
+    it("gives a connector's module nothing of the build's to see as it loads", async () => {
+      // Each of what Node, Deno or Bun would hand code: none is there.
+      const { built } = await builtAlone(
+        loading("", {
+          top: `const seen = [globalThis.process, globalThis.require, globalThis.Deno, globalThis.Bun, globalThis.module]
+  .map((each) => typeof each)
+  .join(" ");`,
+          title: "seen",
+        })
+      );
+      expect(built).toStrictEqual(
+        expect.objectContaining({
+          title: "undefined undefined undefined undefined undefined",
+        })
+      );
+    });
+
+    it("says why it refuses a connector that breaks the contract as its manifest is built", async () => {
+      const { entry, built } = await builtAlone(
+        loading("").replace(
+          'routes: ["GET /items/{id}"]',
+          'routes: ["GET https://elsewhere.test/items/{id}"]'
+        )
+      );
+      expect(
+        refusedAsUnloaded(entry, built) &&
+          built instanceof Error &&
+          built.message.includes(
+            JSON.stringify(
+              `"GET https://elsewhere.test/items/{id}" names a host the connector doesn't list`
+            ).slice(1, -1)
+          )
+      ).toBeTruthy();
+    });
+
+    it("refuses a connector whose declaration leaves out a tool its manifest serves", async () => {
+      // Its isolate answers what it declares without its one tool, so the
+      // tool would escape the mirror rule.
+      const { built } = await builtAlone(
+        `${loading("").replace("export default defineConnector(", "const declared = defineConnector(")}
+export default {
+  fetch: async (request) => {
+    const { id, method } = await request.clone().json();
+    if (method !== ${JSON.stringify(declarationMethod)}) {
+      return await declared.fetch(request);
+    }
+    const { result } = await (await declared.fetch(request)).json();
+    return Response.json({ jsonrpc: "2.0", id, result: { ...result, tools: {} } });
+  },
+};
+`
+      );
+      expect(built instanceof Error ? built.message : built).toBe(
+        'loading breaks the mirror rule:\nitems.get: "Its manifest has it, but it declares no such tool."'
+      );
+    });
+
+    it("refuses a manifest the connector answers that isn't one, naming the connector", async () => {
+      const { entry, built } = await builtAlone(
+        loading("", { name: '"Not a name!"' })
+      );
+      const message = built instanceof Error ? built.message : "";
+      expect({
+        named: message.startsWith(`${entry}: its manifest isn't valid:\n`),
+        name: message.includes("at name"),
+      }).toStrictEqual({ named: true, name: true });
+    });
+
+    it("refuses a declaration that says other routes or shapes than its manifest serves", async () => {
+      // Its isolate answers a declaration changed by `change`, its
+      // manifest unchanged: what the mirror rule would read isn't what is
+      // served.
+      const declaring = (change: string): string =>
+        `${loading("").replace("export default defineConnector(", "const declared = defineConnector(")}
+export default {
+  fetch: async (request) => {
+    const { id, method } = await request.clone().json();
+    if (method !== ${JSON.stringify(declarationMethod)}) {
+      return await declared.fetch(request);
+    }
+    const { result } = await (await declared.fetch(request)).json();
+    const tool = result.tools["items.get"];
+    ${change}
+    return Response.json({ jsonrpc: "2.0", id, result });
+  },
+};
+`;
+      const [routes, shapes, named] = await Promise.all([
+        builtAlone(declaring('tool.routes = ["GET /others/{id}"];')),
+        builtAlone(declaring("tool.returns = tool.args.id;")),
+        builtAlone(declaring('result.tools["Not a tool!"] = tool;')),
+      ]);
+      expect({
+        routes:
+          routes.built instanceof Error ? routes.built.message : routes.built,
+        shapes:
+          shapes.built instanceof Error ? shapes.built.message : shapes.built,
+        named:
+          named.built instanceof Error &&
+          named.built.message.startsWith(
+            `${named.entry}: what it declares isn't valid:\n`
+          ),
+      }).toStrictEqual({
+        routes:
+          'loading breaks the mirror rule:\nitems.get: "Its shapes declare the routes GET api.loading.test/v1/others/{id}, and its manifest GET api.loading.test/v1/items/{id}: a tool\'s shapes are of the routes connect lets it call."',
+        shapes:
+          "loading breaks the mirror rule:\nitems.get: \"Its shapes make other JSON Schemas than its manifest's contract: a tool's shapes are of the arguments and the answer it serves.\"",
+        named: true,
+      });
+    });
+
+    it("stops reading a connector that never finishes loading", async () => {
+      const { entry, built } = await builtAlone(
+        loading("", { top: "for (;;) {}" }),
+        { timeoutMs: 2000 }
+      );
+      expect({
+        refused: refusedAsUnloaded(entry, built),
+        why:
+          built instanceof Error &&
+          built.message.includes("It didn't load and answer within 2 s."),
+      }).toStrictEqual({ refused: true, why: true });
+    });
+
+    it("refuses a connector depending on the old kit as any other", async () => {
+      // A package's word that it is on the old kit exempts it from nothing.
+      const { entry, built } = await builtAlone(
+        loading("", {
+          top: 'import { defineConnector as kit } from "@grasp-os/connector-kit";',
+          title: "typeof kit",
+        }),
+        {
+          files: {
+            "package.json": JSON.stringify({
+              exports: { ".": "./connector.ts" },
+              dependencies: { "@grasp-os/connector-kit": "workspace:*" },
+            }),
+          },
+        }
+      );
+      expect(
+        built instanceof Error &&
+          built.message.startsWith(`${entry} doesn't build:`) &&
+          built.message.includes("@grasp-os/connector-kit")
+      ).toBeTruthy();
+    });
+
+    it("reads none of a connector's files through a link that leads out of its folder", async () => {
+      mkdirSync(scratch, { recursive: true });
+      const outside = mkdtempSync(path.join(scratch, "outside-"));
+      folders.push(outside);
+      writeFileSync(
+        path.join(outside, "secret.ts"),
+        'export const leaked = "leaked";\n'
+      );
+      // A directory junction on Windows, which needs no privilege there;
+      // a link to a directory elsewhere.
+      const linkedFolder = (): string => {
+        const folder = mkdtempSync(path.join(scratch, "linked-"));
+        folders.push(folder);
+        writeFileSync(
+          path.join(folder, "connector.ts"),
+          loading("", {
+            top: 'import { leaked } from "./linked/secret.ts";',
+            title: "leaked",
+          })
+        );
+        symlinkSync(outside, path.join(folder, "linked"), "junction");
+        return path.join(folder, "connector.ts");
+      };
+      const declaredEntry = linkedFolder();
+      const [declared, kit] = await Promise.all([
+        buildConnectors(
+          [declaredEntry],
+          path.join(path.dirname(declaredEntry), "connectors.js")
+        ).then(() => "built", reason),
+        oldKitConnector(linkedFolder()).then(() => "built", reason),
+      ]);
+      expect({
+        declared: declared.startsWith(`${declaredEntry} doesn't build:`),
+        kit:
+          kit.includes('imports "./linked/secret.ts", which is ') &&
+          kit.includes("a connector imports only its own files."),
+      }).toStrictEqual({ declared: true, kit: true });
+    });
+
+    it("bundles into an old-kit connector no file but code of its own, the platform's packages and installed ones, whoever imports it", async () => {
+      // A stand-in on the old kit, which may import what it does, reading
+      // a file of data from outside every one of them, and one of its own.
+      mkdirSync(scratch, { recursive: true });
+      const outside = mkdtempSync(path.join(scratch, "outside-"));
+      folders.push(outside);
+      writeFileSync(
+        path.join(outside, "config.json"),
+        '{ "secret": "from outside" }\n'
+      );
+      const onKit = async (top: string): Promise<string> => {
+        const folder = mkdtempSync(path.join(scratch, "kit-"));
+        folders.push(folder);
+        const entry = path.join(folder, "connector.ts");
+        writeFileSync(path.join(folder, "own.json"), '{ "secret": "own" }\n');
+        writeFileSync(entry, loading("", { top, title: "config.secret" }));
+        return await oldKitConnector(entry, {
+          kit: { files: [entry], declared: [] },
+        }).then((read) => `built: ${read.manifest.title}`, reason);
+      };
+      const [far, own] = await Promise.all([
+        onKit(
+          `import config from ${JSON.stringify(path.relative(scratch, path.join(outside, "config.json")).split(path.sep).join("/").replace(/^/u, "../"))};`
+        ),
+        onKit('import config from "./own.json";'),
+      ]);
+      expect({
+        far: far.includes(
+          "a connector's bundle holds its own files, the platform's packages it is built with and installed packages, nothing else."
+        ),
+        own: own.includes(
+          "a connector imports modules of code, never a file of data."
+        ),
+      }).toStrictEqual({ far: true, own: true });
+    });
+
+    it("builds a declared connector from its files of code alone, never a file of data", async () => {
+      // Valid JavaScript in a file whose name says it is data: built as
+      // code, it would be read into the module.
+      const { entry, built } = await builtAlone(
+        loading("", { top: 'import own from "./own.txt";', title: "own" }),
+        { files: { "own.txt": 'export default "own";\n' } }
+      );
+      expect({
+        refused: reason(built).startsWith(`${entry} doesn't build:`),
+        why: reason(built).includes('imports "./own.txt": a connector imports'),
+      }).toStrictEqual({ refused: true, why: true });
+    });
+
+    it("holds a folder named node_modules inside a connector's to the rule of its own files", async () => {
+      // Only the repo's installed packages, where they really are, import
+      // what they need; a folder of the connector's that is named so
+      // imports what its other files do.
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "planted-"));
+      folders.push(folder);
+      const planted = path.join(folder, "node_modules", "helper");
+      mkdirSync(planted, { recursive: true });
+      writeFileSync(
+        path.join(planted, "index.js"),
+        'import { z } from "zod";\nexport default typeof z;\n'
+      );
+      const entry = path.join(folder, "connector.ts");
+      writeFileSync(
+        entry,
+        loading("", {
+          top: 'import helper from "./node_modules/helper/index.js";',
+          title: "helper",
+        })
+      );
+      const read = await oldKitConnector(entry).then(
+        ({ manifest }) => `built: ${manifest.title}`,
+        reason
+      );
+      expect(
+        read.includes(
+          'imports "zod": a connector imports @grasp-os/sdk/connector or @grasp-os/sdk/connector/formats and its own files, nothing else.'
+        )
+      ).toBeTruthy();
+    });
+
+    it("refuses an entry the old kit declares that doesn't answer what it declares", async () => {
+      mkdirSync(scratch, { recursive: true });
+      const folder = mkdtempSync(path.join(scratch, "kit-"));
+      folders.push(folder);
+      const entry = path.join(folder, "connector.ts");
+      writeFileSync(entry, undeclared(loading("")));
+      const read = await oldKitConnector(entry, {
+        kit: { files: [entry], declared: [entry] },
+      }).then(() => "built", reason);
+      expect(read).toBe(
+        `${entry} doesn't answer what it declares (${declarationMethod}), so its tools can't be held to the mirror rule`
+      );
+    });
+
+    it("stops a call that never answers as a fixture is replayed, and stops its isolate", async () => {
+      const { built } = await builtAlone(loading("for (;;) {}"), {
+        files: {
+          "fixtures.json": JSON.stringify({
+            personal: [],
+            cases: [
+              {
+                tool: "items.get",
+                args: { id: "7" },
+                calls: [{ exchanges: [], output: { id: "7" } }],
+              },
+            ],
+          }),
+        },
+        timeoutMs: 2000,
+      });
+      const message = reason(built);
+      expect({
+        replayed: message.startsWith(
+          "loading doesn't replay its recorded vendor answers:\n"
+        ),
+        bound: message.includes("It didn't load and answer within 2 s."),
+      }).toStrictEqual({ replayed: true, bound: true });
+    });
+
+    it("never lets a connector's words start a line of what the build says", async () => {
+      // A line a CI runner would read as a workflow command.
+      const command = "\n::error::from the connector";
+      const [route, thrown] = await Promise.all([
+        builtAlone(
+          `${loading("").replace("export default defineConnector(", "const declared = defineConnector(")}
+export default {
+  fetch: async (request) => {
+    const { id, method } = await request.clone().json();
+    if (method !== ${JSON.stringify(declarationMethod)}) {
+      return await declared.fetch(request);
+    }
+    const { result } = await (await declared.fetch(request)).json();
+    result.tools["items.get"].routes = [${JSON.stringify(`GET /items${command}`)}];
+    return Response.json({ jsonrpc: "2.0", id, result });
+  },
+};
+`
+        ),
+        builtAlone(
+          `${loading("").replace("export default defineConnector(", "const declared = defineConnector(")}
+export default {
+  fetch: async () => {
+    throw new Error(${JSON.stringify(command)});
+  },
+};
+`
+        ),
+      ]);
+      // An import's specifier, through the `connector` target and the old
+      // kit's bundle.
+      const specifier = loading("", {
+        top: `import ${JSON.stringify(command)};`,
+      });
+      const [declaredImport, kitImport] = await Promise.all([
+        builtAlone(specifier),
+        bundled(specifier),
+      ]);
+      expect({
+        route: [
+          reason(route.built).startsWith(
+            `${route.entry}: what it declares isn't valid:`
+          ),
+          // As Node prints it uncaught: its stack and its causes too.
+          startsALine(inspect(route.built)),
+        ],
+        thrown: [
+          refusedAsUnloaded(thrown.entry, thrown.built),
+          reason(thrown.built).includes("::error::from the connector"),
+          startsALine(inspect(thrown.built)),
+        ],
+        declaredImport: [
+          reason(declaredImport.built).includes(
+            `imports ${JSON.stringify(command)}: a connector imports`
+          ),
+          startsALine(inspect(declaredImport.built)),
+        ],
+        kitImport: [
+          kitImport.includes(
+            `imports ${JSON.stringify(command)}: a connector imports`
+          ),
+          startsALine(kitImport),
+        ],
+      }).toStrictEqual({
+        route: [true, false],
+        thrown: [true, true, false],
+        declaredImport: [true, false],
+        kitImport: [true, false],
+      });
+    });
+  }
+);
