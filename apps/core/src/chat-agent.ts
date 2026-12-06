@@ -489,10 +489,11 @@ const runsOpenedIn = (message: Message): string[] => {
  * it writes then read it too. Each call keeps its ID and its result; the
  * person's words stay as they are. The note never says what was read,
  * from where or how long it was. An entry already read so gets none.
- * `cut` are the runs read before pi's summary's cut (`cutRuns`): one
- * withheld read earlier in the turn the context starts in notes the
- * turn's rest, and one the model wrote no answer after yet notes its
- * first answer, whatever question came first.
+ * A response that only calls tools answers nothing: the model answers
+ * once it read their results. `cut` are the runs read before pi's
+ * summary's cut (`cutRuns`): one withheld read earlier in the turn the
+ * context starts in notes the turn's rest, and one the model wrote no
+ * answer after yet notes its first answer, whatever question came first.
  *
  * And the summary pi made at the context's head, once a run in `added`
  * has no entry in the context, or had one before the summary's cut
@@ -550,7 +551,7 @@ const editsFor = (
           content: [{ type: "text", text: withheldResult }],
         });
       } else if (message.role === "assistant" && after) {
-        unanswered = false;
+        unanswered &&= !answers(message);
         messages.push(withheldAssistant(message));
       } else {
         messages.push(message);

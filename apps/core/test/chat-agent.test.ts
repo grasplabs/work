@@ -809,6 +809,32 @@ describe("what a chat can no longer read", () => {
     }).toStrictEqual({ secret: false, asked: true });
   });
 
+  it("withholds the first answer after a decided write's note though the model only called a tool between, its result never written", async () => {
+    const chat = await openChat();
+    await chat.decided("run-1", "Sent. The reply says secret.");
+    // A call whose result pi never wrote, as when its tool's task faulted:
+    // pi stands a missing result in for it. The model answered nothing.
+    await chat.pi().root.submit(
+      {
+        type: "write",
+        entry: {
+          kind: "grasp.history",
+          model: [call("codemode", { code: returnsTwo })],
+        },
+      },
+      context
+    );
+    await chat.ask("Did it go?", [chat.reply(says("It went: secret"))]);
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      secret: sent.includes("secret"),
+      asked: sent.includes("Did it go?"),
+    }).toStrictEqual({ secret: false, asked: true });
+  });
+
   it("writes a decided write's answer as withheld at once when its step's run was withheld before the note came", async () => {
     const chat = await openChat();
     await chat.ask("Send it", [
