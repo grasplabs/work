@@ -6,10 +6,15 @@ import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type { Locator } from "vite-plus/test/browser";
 
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+} from "../src/components/input-otp.tsx";
 import {
   Sidebar,
   SidebarContent,
@@ -500,6 +505,50 @@ describe("the UI kit", () => {
       if (cookie !== undefined) {
         Object.defineProperty(Document.prototype, "cookie", cookie);
       }
+    }
+  });
+
+  // A one-time code is no password: a password manager's badge beside it
+  // (LastPass's, which the field looks for as it takes focus and 2 and 5 s
+  // later) never widens the field past its slots. Widened on a desktop,
+  // it overflowed a phone's page by 16 px once the page narrowed.
+  it("input-otp stays inside its slots after focus with a password manager's badge on the page, and inside a phone's page", async () => {
+    const badge = document.createElement("div");
+    badge.dataset.lastpassIconRoot = "";
+    document.body.append(badge);
+    try {
+      await page.viewport(desktop.width, desktop.height);
+      render("input-otp", () => (
+        <InputOTP maxLength={6} aria-label="Code">
+          <InputOTPGroup>
+            {[0, 1, 2, 3, 4, 5].map((index) => (
+              <InputOTPSlot key={index} index={index} />
+            ))}
+          </InputOTPGroup>
+        </InputOTP>
+      ));
+      const input = page.getByRole("textbox", { name: "Code" }).element();
+      vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
+      try {
+        if (input instanceof HTMLElement) {
+          input.focus();
+        }
+        await vi.advanceTimersByTimeAsync(6000);
+      } finally {
+        vi.useRealTimers();
+      }
+      const fieldRight =
+        input.parentElement?.getBoundingClientRect().right ?? 0;
+      const widened = input.getBoundingClientRect().right - fieldRight;
+      await page.viewport(phone.width, phone.height);
+      expect({
+        widened,
+        sideways:
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      }).toStrictEqual({ widened: 0, sideways: 0 });
+    } finally {
+      badge.remove();
     }
   });
 
