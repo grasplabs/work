@@ -1,3 +1,4 @@
+import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatUpdate, ChatWaits } from "@grasp-os/shared/chat";
@@ -1378,3 +1379,119 @@ describe("a step that held calls", setUpTime, () => {
     expect(seen).toStrictEqual({ step: null, opened: false });
   });
 });
+
+/** A message's words, as the person reads them. */
+const wordsOf = (message: Message): string =>
+  typeof message.content === "string"
+    ? message.content
+    : message.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("");
+
+/**
+ * What chat `chat` shows from `question` on: each question and answer, by
+ * role and words.
+ */
+const shownFrom = async (
+  chat: Awaited<ReturnType<typeof setUp>>["chat"],
+  question: string
+): Promise<{ role: string; text: string }[]> => {
+  const messages = await transcript(chat.stub, chat.chat.id);
+  const at = messages.findIndex(
+    (message) => message.role === "user" && wordsOf(message) === question
+  );
+  return at === -1
+    ? []
+    : messages
+        .slice(at)
+        .flatMap((message) =>
+          message.role === "user" || message.role === "assistant"
+            ? [{ role: message.role, text: wordsOf(message) }]
+            : []
+        );
+};
+
+// A question queued into a turn before its step held a call: whatever the
+// design, the person still sees it while the call waits, the model is
+// asked nothing meanwhile, and the answer after the decision answers it.
+// Expected to fail until that is so: today the turn hands it back unasked.
+describe(
+  "a question queued into a turn before its step held a call, expected to fail until it is answered after the decision",
+  setUpTime,
+  () => {
+    it.fails.each([
+      ["approved", "approve", "Sent. Nobody else was copied."],
+      ["declined", "decline", "Not sent. Nobody else was copied."],
+      ["ended with its day", "expire", "It ended. Nobody else was copied."],
+    ] as const)(
+      "stays the person's while the call waits, and the answer after the call was %s answers it",
+      async (_, decision, said) => {
+        const question = "Copy nobody else, right?";
+        const { person, mail, chat } = await setUp(
+          // A search the mail server holds, then the send.
+          codeStep(
+            `await tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold" } }); return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(mails[0])} })).pending?.id ?? null;`
+          ),
+          says(said)
+        );
+        const queuedNow = async (): Promise<string[]> =>
+          await runInDurableObject(sessionOf(chat), (instance) =>
+            conversationIn(instance).shown.queued.map(({ text }) => text)
+          );
+        const asked = chat.ask("Send Ben the mail.").then(
+          () => "settled",
+          () => "settled"
+        );
+        await serverHolds(mail);
+        // Sent while the script searches: queued into its turn.
+        await person.api.chats.send(chat.chat.id, { text: question, model });
+        await vi.waitFor(
+          async () => {
+            await expect(queuedNow()).resolves.toStrictEqual([question]);
+          },
+          { timeout: 20_000, interval: 20 }
+        );
+        await mail.release();
+        const held = await waitingOne(person, chat.chat.id);
+        await asked;
+        const shownNow = await shownFrom(chat, question);
+        const queued = await queuedNow();
+        const during = {
+          requests: chat.provider.requests.length,
+          seen: shownNow.length > 0 || queued.includes(question),
+        };
+        if (decision === "expire") {
+          // Its day ends in connect before the person presses.
+          await connectDb()
+            .prepare("UPDATE pending_actions SET ends_at = ? WHERE id = ?")
+            .bind(Date.now() - 1, held.id)
+            .run();
+        }
+        await person.api.chats.decide(chat.chat.id, [
+          decision === "decline" ? decline(held) : approve(held),
+        ]);
+        const answer = await decidedTurnEnded(chat);
+        const last = JSON.stringify(chat.provider.requests.at(-1)?.body ?? "");
+
+        expect({
+          during,
+          answer,
+          after: await shownFrom(chat, question),
+          asked: last.includes(question),
+          sent: await sentCalls(mail),
+          waiting: await inboxHeld(person),
+        }).toStrictEqual({
+          during: { requests: 1, seen: true },
+          answer: said,
+          after: [
+            { role: "user", text: question },
+            { role: "assistant", text: said },
+          ],
+          asked: true,
+          sent: decision === "approve" ? 1 : 0,
+          waiting: [],
+        });
+      }
+    );
+  }
+);

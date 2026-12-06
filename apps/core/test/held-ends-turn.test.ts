@@ -1,7 +1,8 @@
+import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatHandedBack } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -1897,6 +1898,304 @@ describe(
         answer: "Not sent.",
         turns: [`follows:${change.id}`],
         requests: 2,
+      });
+    });
+  }
+);
+
+// A question queued into a turn before its code held a change, and Send
+// now pressed meanwhile, or the question reaching pi only after the hold:
+// what the person must get whatever the design. No model request goes
+// while the change waits, the change still waits for them, the question
+// stays theirs to see (asked or queued), and the answer after the
+// decision answers it. Each is expected to fail until that is so: today
+// Send now asks the model while the change waits, and a question that
+// reached pi after the hold is withdrawn.
+
+/**
+ * Presses Send now in `chat` as its person, as their page's call reaches
+ * the chat's object (chats-rpc.ts `sendNow`).
+ */
+const sendNow = async (
+  chat: Awaited<ReturnType<typeof sendBesideSearch>>["chat"]
+): Promise<void> => {
+  await chatObjectOf(chat.stub, chat.chat.id).sendNow(chat.personId);
+};
+
+/** A message's words, as the person reads them. */
+const wordsOf = (message: Message): string =>
+  typeof message.content === "string"
+    ? message.content
+    : message.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("");
+
+/**
+ * What `messages`, a chat's transcript as its person reads it, show from
+ * `question` on: each question and answer, by role and words.
+ */
+const saidFrom = (
+  messages: readonly Message[],
+  question: string
+): { role: string; text: string }[] => {
+  const at = messages.findIndex(
+    (message) => message.role === "user" && wordsOf(message) === question
+  );
+  return at === -1
+    ? []
+    : messages
+        .slice(at)
+        .flatMap((message) =>
+          message.role === "user" || message.role === "assistant"
+            ? [{ role: message.role, text: wordsOf(message) }]
+            : []
+        );
+};
+
+/** What chat `chat` shows from `question` on (`saidFrom`). */
+const shownFrom = async (
+  chat: Awaited<ReturnType<typeof sendBesideSearch>>["chat"],
+  question: string
+) => saidFrom(await transcript(chat.stub, chat.chat.id), question);
+
+/** What the chat `hosted` hosts shows from `question` on (`saidFrom`). */
+const hostedFrom = async (
+  hosted: HostedHarness,
+  question: string
+): Promise<{ role: string; text: string }[]> => {
+  const shown = await hosted.harness().shown({ order: "ascending" }, 1000);
+  return saidFrom(
+    shown.flat().map(({ message }) => message),
+    question
+  );
+};
+
+/**
+ * What chat `set` stands at once its turn ended on the send it held, with
+ * `question` queued into it before: how many requests the model was sent,
+ * whether its person still sees the question (asked, or queued), and what
+ * waits in connect.
+ */
+const whileWaiting = async (
+  set: Awaited<ReturnType<typeof sendBesideSearch>>,
+  question: string
+) => {
+  const { person, chat, shown } = set;
+  await vi.waitFor(
+    () => {
+      expect(shown.running).toBeFalsy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  const said = await shownFrom(chat, question);
+  const waiting = await inboxHeld(person);
+  return {
+    requests: chat.provider.requests.length,
+    seen: said.length > 0 || shown.queued.includes(question),
+    waiting: waiting.map(({ id }) => id),
+  };
+};
+
+/** Whether the model's last request carried `question`. */
+const lastAsked = (
+  chat: Awaited<ReturnType<typeof sendBesideSearch>>["chat"],
+  question: string
+): boolean =>
+  JSON.stringify(chat.provider.requests.at(-1)?.body ?? "").includes(question);
+
+describe(
+  "a question queued into a turn before the change it ends on was held, expected to fail until it is answered after the decision",
+  setUpTime,
+  () => {
+    it.fails("asks the model nothing on Send now while the change waits, which still waits, and the answer after the approval answers the question", async () => {
+      const question = "And who else should get it?";
+      const set = await sendBesideSearch(says("Sent to Ben, and nobody else."));
+      const { chat, b } = set;
+      const { change } = await roundEnds(set, question, async () => {
+        // Send now, while the round that held the send still runs.
+        await sendNow(chat);
+      });
+      const during = await whileWaiting(set, question);
+      const { approving } = await approvedHeld(set, change);
+      await b.release();
+      await approving;
+      const answer = await decidedTurnEnded(chat);
+
+      expect({
+        during,
+        answer,
+        after: await shownFrom(chat, question),
+        asked: lastAsked(chat, question),
+      }).toStrictEqual({
+        during: { requests: 1, seen: true, waiting: [change.id] },
+        answer: "Sent to Ben, and nobody else.",
+        after: [
+          { role: "user", text: question },
+          { role: "assistant", text: "Sent to Ben, and nobody else." },
+        ],
+        asked: true,
+      });
+    });
+
+    it.fails("asks the model nothing once the object wakes from a restart just after Send now, the change still waiting, and the answer after the approval answers the question", async () => {
+      const question = "Copy Cleo in too?";
+      const set = await sendBesideSearch(
+        says("Sent to Ben. Cleo wasn't copied.")
+      );
+      const { chat, b } = set;
+      const { change } = await roundEnds(set, question, async () => {
+        await sendNow(chat);
+        await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+      });
+      // The object wakes, as its alarm wakes it.
+      await runDurableObjectAlarm(chatObjectOf(chat.stub, chat.chat.id));
+      const during = await whileWaiting(set, question);
+      const { approving } = await approvedHeld(set, change);
+      await b.release();
+      await approving;
+      const answer = await decidedTurnEnded(chat);
+
+      expect({
+        during,
+        answer,
+        after: await shownFrom(chat, question),
+        asked: lastAsked(chat, question),
+      }).toStrictEqual({
+        during: { requests: 1, seen: true, waiting: [change.id] },
+        answer: "Sent to Ben. Cleo wasn't copied.",
+        after: [
+          { role: "user", text: question },
+          { role: "assistant", text: "Sent to Ben. Cleo wasn't copied." },
+        ],
+        asked: true,
+      });
+    });
+
+    it.fails("keeps a question that reached pi after the change was held and before its round ended, asks the model nothing while the change waits, and answers it after the decline", async () => {
+      const question = "Who else gets it?";
+      const { person, mail, chat } = await setUp(
+        [],
+        codeStep(
+          `const [sent] = await Promise.all([${send("One")}, ${heldSearch}.catch(() => null)]); return sent.pending?.id ?? null;`
+        ),
+        says("Not sent, as you decided. Nobody else gets it.")
+      );
+      // Connect's answer to the send, kept on its way back to the chat
+      // until the test lets it go: connect holds the send, the chat doesn't
+      // know yet.
+      const answer = { open: false, waiting: false };
+      const gates: HostGates = {
+        env: {
+          CONNECT: new Proxy(env.CONNECT, {
+            get: (target, name): unknown => {
+              const value: unknown = Reflect.get(target, name);
+              return name === "call" && typeof value === "function"
+                ? async (...args: unknown[]): Promise<unknown> => {
+                    const answered: unknown = await Reflect.apply(
+                      value,
+                      target,
+                      args
+                    );
+                    if (JSON.stringify(args).includes('"subject":"One"')) {
+                      answer.waiting = true;
+                      while (!answer.open) {
+                        // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+                        await scheduler.wait(20);
+                      }
+                    }
+                    return answered;
+                  }
+                : value;
+            },
+          }),
+        },
+      };
+      const seen = await hostedOn(chat, gates, async (hosted) => {
+        const asked = await hosted.request("Send Ben the mail.");
+        const running = hosted.harness().run(asked);
+        await vi.waitFor(
+          async () => {
+            expect(answer.waiting).toBeTruthy();
+            await expect(mail.holding()).resolves.toBeTruthy();
+          },
+          { timeout: 20_000, interval: 20 }
+        );
+        // The question finds the turn holding nothing yet; pi stores it
+        // only once the chat kept that the send waits.
+        const stored = { waiting: false };
+        gates.committing = async (batches) => {
+          if (!submitsUnder(batches, "queued:")) {
+            return;
+          }
+          stored.waiting = true;
+          while (!hosted.conversation.runs.heldIn(asked.turnId)) {
+            // oxlint-disable-next-line no-await-in-loop -- until the hold is kept
+            await scheduler.wait(20);
+          }
+        };
+        const queued = hosted.harness().queueQuestion(asked.turnId, {
+          id: crypto.randomUUID(),
+          text: question,
+          files: [],
+        });
+        await vi.waitFor(
+          () => {
+            expect(stored.waiting).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 20 }
+        );
+        answer.open = true;
+        const taken = await queued;
+        // The round ends with the search.
+        await mail.release();
+        await running;
+        await hosted.settled();
+        const held = waitsOn(hosted);
+        const said = await hostedFrom(hosted, question);
+        const during = {
+          taken,
+          requests: chat.provider.requests.length,
+          seen: said.length > 0 || hosted.queued().includes(question),
+          waits: held !== null,
+        };
+        if (held === null) {
+          throw new Error("Expected the send to wait");
+        }
+        // Declined in connect, which tells the chat; whatever turn it
+        // starts goes on.
+        const { person: decider } = await deciderOf(chat.personId);
+        await env.CONNECT.declineAction({ person: decider, id: held });
+        await hosted.harness().heldDecided(held, "declined");
+        await hosted.settled();
+        for (const { turnId } of hosted.followUps) {
+          // oxlint-disable-next-line no-await-in-loop -- one after another
+          const request = await hosted.request("");
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          await hosted
+            .harness()
+            .run({ ...request, turnId, continues: { decided: true } });
+        }
+        await hosted.settled();
+        return { during, after: await hostedFrom(hosted, question) };
+      });
+
+      expect({
+        ...seen,
+        asked: lastAsked(chat, question),
+        waiting: await inboxHeld(person),
+        sent: await mail.did(),
+      }).toStrictEqual({
+        during: { taken: true, requests: 1, seen: true, waits: true },
+        after: [
+          { role: "user", text: question },
+          {
+            role: "assistant",
+            text: "Not sent, as you decided. Nobody else gets it.",
+          },
+        ],
+        asked: true,
+        waiting: [],
+        sent: { calls: 0, sent: [] },
       });
     });
   }

@@ -46,6 +46,11 @@ export interface HostGates {
    */
   storing?: (batches: readonly (readonly StorageWrite[])[]) => void;
   /**
+   * Awaited before a commit of pi's is stored: the commit, and every one
+   * pi makes after it, comes once it settles, as one slow to store does.
+   */
+  committing?: (batches: readonly (readonly StorageWrite[])[]) => Promise<void>;
+  /**
    * The object's SQL as pi's storage blanks a settled script's calls in it
    * (settled-calls.ts), read at each open of the storage.
    */
@@ -102,6 +107,8 @@ export interface HostedHarness {
   armed: () => Wake | undefined;
   /** Each step the chat showed as how it stood changed (`ChatHost.heldChanged`). */
   shown: () => (HeldStepCalls | null)[];
+  /** The words of the questions the chat last showed queued (`ChatHost.show`). */
+  queued: () => string[];
   /** The object's SQL, to read what it keeps. */
   sql: SqlStorage;
   /** The object's keys, as pi's storage keeps its own among them. */
@@ -122,6 +129,7 @@ const gatedStorage = (storage: Storage, gates: HostGates): Storage =>
           : value;
       }
       const commit: Storage["commit"] = async (batches, receive, context) => {
+        await gates.committing?.(batches);
         gates.storing?.(batches);
         const result = await target.commit(batches, receive, context);
         gates.stored?.(batches.slice(0, result.stored));
@@ -152,6 +160,7 @@ export const withHostedHarness = async <T>(
     const followUps: FollowUp[] = [];
     const armed: Wake[] = [];
     const shown: (HeldStepCalls | null)[] = [];
+    let queued: string[] = [];
     let opened: ChatHarness | undefined;
     const host: ChatHost = {
       storage: async () =>
@@ -192,8 +201,11 @@ export const withHostedHarness = async <T>(
         // The test's questions carry no pictures.
         await Promise.resolve();
       },
-      show: () => {
-        // Nobody follows the chat.
+      show: (now) => {
+        // Nobody follows the chat: only what it shows queued is kept.
+        if (now.queued !== undefined) {
+          queued = now.queued.map(({ text }) => text);
+        }
       },
       parked: () => {
         // Nobody follows the chat.
@@ -289,6 +301,7 @@ export const withHostedHarness = async <T>(
         followUps,
         armed: () => armed.at(-1),
         shown: () => shown,
+        queued: () => queued,
         sql: state.storage.sql,
         kv: state.storage.kv,
         settled,
