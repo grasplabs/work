@@ -4,24 +4,35 @@ import { t } from "@lingui/core/macro";
 import { newWebSocketRpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
 
-/** The close code core ends a connection with once its session ended (core's rpc.ts). */
+/** The close code core ends a connection with once its session ended before its time (core's rpc.ts). */
 export const sessionEndedCloseCode = 4401;
+
+/** The close code core ends a connection with once its session ran its length (core's rpc.ts). */
+export const sessionExpiredCloseCode = 4410;
 
 /** How each connection closed, once it has: its close code. */
 const closeCodes = new WeakMap<RpcStub<CoreApi>, { code?: number }>();
 
 /**
- * Whether `api`'s connection was closed by core because its session ended
- * (signed out, revoked, removed): never connected again, the page ends.
+ * How core ended `api`'s connection as its session ended, if it did:
+ * `signed-out` before its time (signed out, revoked, removed), `expired`
+ * once it ran its length. Never connected again: the page ends.
  */
-export const endedBySignOut = (api: RpcStub<CoreApi>): boolean =>
-  closeCodes.get(api)?.code === sessionEndedCloseCode;
+export const sessionEndOf = (
+  api: RpcStub<CoreApi>
+): "signed-out" | "expired" | undefined => {
+  const code = closeCodes.get(api)?.code;
+  if (code === sessionEndedCloseCode) {
+    return "signed-out";
+  }
+  return code === sessionExpiredCloseCode ? "expired" : undefined;
+};
 
 /**
  * Opens a Cap'n Web session with core, on the origin this page came from.
  * The browser sends the session cookie with it, which says who the
  * connection is for as long as it lasts. How it closes is kept
- * (`endedBySignOut`).
+ * (`sessionEndOf`).
  */
 export const connectCore = (): RpcStub<CoreApi> => {
   const url = new URL("/rpc", window.location.href);
