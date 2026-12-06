@@ -407,10 +407,9 @@ describe("a shared connection reached through the company network", () => {
       new Request(`https://${sampleErpHost}/api/orders`, {
         headers: { "x-api-key": companyNetworkKey },
       })
-    ).then(
-      () => "sent",
-      () => "refused"
-    );
+    )
+      .then(() => "sent")
+      .catch(() => "refused");
 
     expect({
       called,
@@ -502,17 +501,30 @@ describe("a session login reached through the company network", () => {
   });
 });
 
-describe("a connector made from the URL of a server inside the network", () => {
-  const addServer = async () =>
-    await exports.default.addConnector(
-      generatedConnector(admin(), {
-        name: "Orders",
-        url: `${address}/mcp`,
-        companyNetwork: true,
-        auth: { kind: "header", header: "X-Api-Key" },
-      })
-    );
+const addServer = async () =>
+  await exports.default.addConnector(
+    generatedConnector(admin(), {
+      name: "Orders",
+      url: `${address}/mcp`,
+      companyNetwork: true,
+      auth: { kind: "header", header: "X-Api-Key" },
+    })
+  );
 
+// As a core that checked nothing would send it, its source generated
+// for it: the manifest its code makes is refused.
+const made = async (mcp: McpConnectorFields["mcp"]) =>
+  await outcome(
+    exports.default.addConnector(
+      builtConnector(admin(), {
+        name: urlConnectorId(),
+        title: "Orders",
+        mcp,
+      })
+    )
+  );
+
+describe("a connector made from the URL of a server inside the network", () => {
   beforeEach(async () => {
     await env.DB.prepare("DELETE FROM connectors").run();
   });
@@ -572,18 +584,6 @@ describe("a connector made from the URL of a server inside the network", () => {
   });
 
   it("CN-F: takes plain HTTP and an internal address only through the company network, and a key there, never a sign-in read from the internet", async () => {
-    // As a core that checked nothing would send it, its source generated
-    // for it: the manifest its code makes is refused.
-    const made = async (mcp: McpConnectorFields["mcp"]) =>
-      await outcome(
-        exports.default.addConnector(
-          builtConnector(admin(), {
-            name: urlConnectorId(),
-            title: "Orders",
-            mcp,
-          })
-        )
-      );
     const url = `${address}/mcp`;
     expect({
       publicHttp: await made({ url, registration: { header: "x-api-key" } }),
