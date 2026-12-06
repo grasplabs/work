@@ -14,6 +14,7 @@ import {
   createRegistry,
   Harness,
   InboxDoc,
+  LiveDoc,
   MemoryStorage,
   UserEntry,
 } from "@earendil-works/pi-durable";
@@ -1041,6 +1042,25 @@ describe("compaction", () => {
     expect(JSON.stringify(chat.requests.at(-1))).toContain(
       `summary saw ${secretWord}`
     );
+  });
+
+  it("is declined while a change waits for the person: no summary is asked for, and no failure is recorded", async () => {
+    const waits = { now: false };
+    const chat = await openChat(
+      { changeWaits: () => waits.now },
+      { settings: compacting }
+    );
+    await chat.ask("Read", [chat.reply(says(`Read. ${"x".repeat(1500)}`))]);
+    const before = chat.summaries.length;
+    waits.now = true;
+    const { harness, root } = chat.pi();
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    const live = await harness.snapshot(LiveDoc, root.id, context);
+
+    expect({
+      summaries: chat.summaries.length - before,
+      failure: live?.compactionFailure,
+    }).toStrictEqual({ summaries: 0, failure: undefined });
   });
 
   it("is declined once a run the chat rests on is revoked, and no summary of it is sent", async () => {

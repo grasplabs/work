@@ -1196,9 +1196,13 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           },
         }),
         // pi's summarizer reads the context as stored: declined while it
-        // holds what is withheld, until the host withheld it.
+        // holds what is withheld, until the host withheld it, and while a
+        // change waits for the person, when no model request goes.
         hook(CompactionTask, {
           beforeCompact: async (_part, api, context) => {
+            if (agent.changeWaits()) {
+              return { kind: "decline" as const };
+            }
             try {
               return (await mayRead(
                 agent,
