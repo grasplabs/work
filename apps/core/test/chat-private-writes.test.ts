@@ -46,8 +46,8 @@ import { withFiles } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
-import { embeddedNow } from "./embedded-now.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import {
@@ -1627,7 +1627,7 @@ describe("what a chat writes after reading an App that kept what the Brain drew 
         });
         // A question of no word runs no recall, so only the App's answer
         // can mark the chat.
-        await embeddedNow(builder.userId);
+        await brainWorkedNow();
         await notes.ask("?");
         return {
           kept: await noteTitles(builder.userId, kept.app, kept.release),
@@ -1737,7 +1737,7 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
         // never depends on when the clock embeds: its first item is the
         // passage the supplier's own word finds, which words find, ranked
         // above any that meaning alone finds.
-        await embeddedNow(builder.userId);
+        await brainWorkedNow();
         const { runId } = await builder.api.workflowResources.start(
           workflow.id,
           // By its own word alone: "Supplier" would find any other

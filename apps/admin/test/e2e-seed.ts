@@ -114,21 +114,36 @@ const fillStore = async (tokens: { deployer: string }): Promise<void> => {
 };
 
 /**
- * Seeds the admin: a new client on Stable, placed in the stage's
- * destination on the fake and provisioned on Stable's release, and a
- * newer release on Edge. Every client an earlier seed made is
- * offboarded, so a journey tried again reaches only its own.
+ * Where every seed starts: the databases migrated and the store filled,
+ * every client an earlier journey made offboarded, whatever it was doing
+ * (one still being set up included, which would otherwise go live later
+ * with nothing of it left in the fake), and the fake emptied, so its few
+ * client databases are free again. The journeys share one admin: each
+ * reaches only what its own seed made, in any order.
  */
-export const seed = async (
+const startOver = async (
   cloudflare: ReturnType<typeof fakeCloudflareApi>,
   tokens: { deployer: string }
-): Promise<Seeded> => {
+): Promise<void> => {
   await migrate();
   await fillStore(tokens);
   await adminDatabase(env.DB)
     .update(clients)
     .set({ status: "offboarded" })
-    .where(eq(clients.status, "active"));
+    .where(ne(clients.status, "offboarded"));
+  cloudflare.reset();
+};
+
+/**
+ * Seeds the admin: a new client on Stable, placed in the stage's
+ * destination on the fake and provisioned on Stable's release, and a
+ * newer release on Edge.
+ */
+export const seed = async (
+  cloudflare: ReturnType<typeof fakeCloudflareApi>,
+  tokens: { deployer: string }
+): Promise<Seeded> => {
+  await startOver(cloudflare, tokens);
   const previous = await placedRelease(
     "feat(chat): answers cite the documents they come from",
     {
@@ -192,8 +207,7 @@ export const seedPlaced = async (
   cloudflare: ReturnType<typeof fakeCloudflareApi>,
   tokens: { deployer: string }
 ): Promise<SeededPlaced> => {
-  await migrate();
-  await fillStore(tokens);
+  await startOver(cloudflare, tokens);
   const first = await placedRelease("feat(core): what it starts on", {
     core: "export default { core: 1 };",
     connect: "export default { connect: 1 };",
@@ -215,24 +229,12 @@ export interface SeededOrganizations {
   answered: { clientId: string; core: CoreState };
 }
 
-/**
- * Seeds the admin for an organization's journeys: every client an earlier
- * seed made offboarded, and its account in the fake gone, then one client
- * live on a release.
- */
+/** Seeds the admin for an organization's journeys: one client live on a release. */
 export const seedOrganizations = async (
   cloudflare: ReturnType<typeof fakeCloudflareApi>,
   tokens: { deployer: string }
 ): Promise<SeededOrganizations> => {
-  await migrate();
-  await fillStore(tokens);
-  await adminDatabase(env.DB)
-    .update(clients)
-    .set({ status: "offboarded" })
-    .where(ne(clients.status, "offboarded"));
-  // Each of these journeys seeds anew: the accounts earlier ones made, all
-  // offboarded now, go, so the fake's few databases are free again.
-  cloudflare.reset();
+  await startOver(cloudflare, tokens);
   const release = await placedRelease("feat(core): the sections", {
     core: "export default { core: 1 };",
     connect: "export default { connect: 1 };",
@@ -253,8 +255,7 @@ export const seedCreate = async (
   cloudflare: ReturnType<typeof fakeCloudflareApi>,
   tokens: { deployer: string }
 ): Promise<{ releaseId: string }> => {
-  await migrate();
-  await fillStore(tokens);
+  await startOver(cloudflare, tokens);
   const account = cloudflare.addAccount("Grasp", undefined, platformAccountId);
   if (!account.namespaces.has(clientsNamespace("production"))) {
     account.namespaces.set(clientsNamespace("production"), new Map());

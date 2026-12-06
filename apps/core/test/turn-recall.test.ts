@@ -20,14 +20,12 @@ import { organizationId } from "../src/auth/auth.ts";
 import { captureGroupOf } from "../src/brain-next-origins.ts";
 import {
   addSource,
-  brainWorkOverview,
   eraseSource,
   forgetAs,
   mergeRecalled,
   recallAs,
   recalledTokens,
   rememberAs,
-  workBrain,
 } from "../src/brain-next.ts";
 import type {
   RecalledItem,
@@ -70,14 +68,13 @@ import {
   logHead,
   loggedEvents,
 } from "./audit-events.ts";
-import { settledOwnStores } from "./brain-next-leaks-harness.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
-import { noProducers } from "./no-producers.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
@@ -233,32 +230,6 @@ const added = async (text: string, readers: SourceReaders) => {
     readers,
   });
   return source;
-};
-
-/** Most ticks of the Brain's work `embeddedAll` waits for. */
-const embedTicksMost = 30;
-
-/**
- * Every passage embedded before a question asks, so what recall finds by
- * meaning never turns on when the clock last ran: the shared store's,
- * tick after tick of the Brain's work as core's clock runs it, and the
- * own stores of `people` (`settledOwnStores`).
- */
-const embeddedAll = async (people: readonly string[]): Promise<void> => {
-  let embedded = false;
-  for (let tick = 1; !embedded && tick <= embedTicksMost; tick += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
-    await workBrain(env, new Date(Date.now() + tick * 60_000), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    const { embedding } = await brainWorkOverview(env);
-    embedded = embedding.embedded + embedding.unembeddable === embedding.chunks;
-  }
-  if (!embedded) {
-    throw new Error(
-      `Not every passage was embedded in ${embedTicksMost} ticks`
-    );
-  }
-  await settledOwnStores(people);
 };
 
 /** A chat of a new member's. */
@@ -891,7 +862,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     // A passage holding every word of the follow-up: asked by its own
     // words, it would find this, and never wait for the analysis.
     await added("And him, and her, and them again.", owner(chat.personId));
-    await embeddedAll([chat.personId]);
+    await brainWorkedNow();
     await chat.ask(`Who leads the ${client} renewal?`);
     const before = chat.provider.requests.length;
     chat.provider.analysisReplies.push(analysed(`${lead} ${client} offer`));
@@ -948,7 +919,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
     const own = `Hi, thanks, okay, thank you ${word()}`;
     await added(own, owner(builder.userId));
-    await embeddedAll([builder.userId]);
+    await brainWorkedNow();
     const { chat, ask } = await chats.newChat();
 
     for (const question of [...said, "Okay, thank you!"]) {
@@ -1086,7 +1057,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const chat = await recallingChat(says("Hello."), says("I don't know."));
     const own = `And him, and her, and them again, ${word()}`;
     await added(own, owner(chat.personId));
-    await embeddedAll([chat.personId]);
+    await brainWorkedNow();
     // Nothing before it is searched, but the chat has a message for the
     // analysis to read.
     await chat.ask("Hi!");

@@ -28,6 +28,7 @@ import {
 import { withFiles } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import {
   answered,
   ask,
@@ -50,7 +51,6 @@ import {
   runsOf,
   stringOrNull,
 } from "./email-triggers.ts";
-import { embeddedNow } from "./embedded-now.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -123,7 +123,7 @@ const chatThatRead = async (
     text: `${topic} ${marker}`,
     readers,
   });
-  await embeddedNow(person.userId);
+  await brainWorkedNow();
   const asked = { question: topic, budget: { tokens: 800 } };
   const provider = await fakeProvider(
     codeStep(
@@ -1214,7 +1214,7 @@ export const closed = query({
           },
         ],
       });
-      await embeddedNow(person.userId);
+      await brainWorkedNow();
       const chats = await personalChatsOf(
         person.userId,
         toolStep("searchBrain", { question: `Where is invoice ${topic}?` }),
@@ -1350,7 +1350,7 @@ export const known = action({
         actions: ["read", "write"],
         binding: "NOTES",
       });
-      await embeddedNow(builder.userId);
+      await brainWorkedNow();
       const { chat, ask: question } = await chats.newChat();
 
       // A question of no word runs no recall, so the chat has read nothing
