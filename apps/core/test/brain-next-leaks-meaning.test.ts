@@ -2,6 +2,7 @@ import { recallBudgetMax, recallLimit } from "@grasp-os/brain-next/contract";
 import { env } from "cloudflare:workers";
 import {
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -91,7 +92,7 @@ import {
   textOf,
 } from "./brain-next-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-next-surfaces.ts";
-import { brainWorkedNow } from "./brain-worked.ts";
+import { brainWorkForgotten, brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
 import { meantAs } from "./meaning-vectors.ts";
@@ -213,6 +214,16 @@ describe(
       emptyStore = await copyOfStore();
     });
 
+    // Each test starts from the Brain as it was before any test of this
+    // file added to it, whichever ran before: the shared store as it was,
+    // and no earlier test's people's own stores to work (each test has
+    // people of its own). What one test planted, queued or restored, no
+    // later test reads or works, with a model of its own or none.
+    beforeEach(async () => {
+      await restoreStore(emptyStore);
+      await brainWorkForgotten();
+    });
+
     it("answers every question by meaning exactly as before anything the reader may not read was added and embedded, across an erasure and a change of membership", async () => {
       await answeringProvider(() => {});
       // Non-interference by meaning: the answers of the surfaces that
@@ -324,9 +335,9 @@ describe(
       }
 
       // What everyone in the company may read, so a reader of the company
-      // alone has something by meaning hidden passages could crowd. Gone
-      // again once the test ends, however it ends, so this file's later
-      // tests, whose readers may read it, don't find it by meaning.
+      // alone has something by meaning hidden passages could crowd. No
+      // later test finds it: each starts from the shared store as it was
+      // before the file (`beforeEach`).
       const everyone = `Company handbook for everyone, ${sharedWord}`;
       const everyoneId = crypto.randomUUID();
       await sharedStore().addSource({
@@ -345,14 +356,6 @@ describe(
         1,
         asked
       );
-      onTestFinished(async () => {
-        await eraseSource(env, {
-          source: { producer: "upload", id: everyoneId },
-          readers: { kind: "none" },
-          reason: "deleted",
-        });
-        await brainWorkedNow();
-      }, 120_000);
       await brainWorkedNow();
       const adminBefore = await answersOf(asAdmin, among);
       // Code's recall as an App acting for the reader, who is in the team
@@ -1126,7 +1129,7 @@ describe(
       });
     });
 
-    // Last: it empties the shared store, as a loss of its storage would.
+    // It empties the shared store, as a loss of its storage would.
     it("gives away nothing of a company's export once it is restored into an empty store, memories and entities among it (GRA-1840)", async () => {
       await answeringProvider(() => {});
       const [admin, { userId: outsider }, { userId: insider }] =

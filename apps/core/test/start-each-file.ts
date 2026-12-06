@@ -78,14 +78,15 @@ const startEmpty = async (): Promise<void> => {
   // The env as configured, before the reset, which looks core's namespaces
   // up in it.
   restoreConfiguredEnv();
-  // What the last file left of the Brain's work: its stores go with the
-  // reset, and the time its ticks reached (brain-worked.ts).
-  brainWorkForgotten();
   // Every Durable Object's storage, and with it every D1 database, R2 bucket
   // and workflow, connect's included: they are all Durable Objects locally.
   // Objects that went quiet are woken first, or the reset misses them
   // (reset-storage.ts).
   await resetStorage();
+  // What the last file left of the Brain's work: its stores, emptied by
+  // the reset, disarmed and forgotten, and the time its ticks reached
+  // (brain-worked.ts).
+  await brainWorkForgotten();
 
   vi.restoreAllMocks();
 

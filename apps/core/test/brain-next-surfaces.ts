@@ -81,6 +81,7 @@ import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { DurableObject, env } from "cloudflare:workers";
+import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
@@ -1078,6 +1079,26 @@ const markedWork = defineWork({
   },
 });
 
+/**
+ * Every item of `markedWork` taken out of the shared store's queue once
+ * the test that put one there ends: its handler always fails, so an item
+ * left behind would come back to the queue a day after it was parked, and
+ * be waiting for the next test's ticks.
+ */
+const markedGoneAtEnd = (): void => {
+  onTestFinished(async () => {
+    await runInDurableObject(
+      inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
+      (_store, state) => {
+        state.storage.sql.exec(
+          "DELETE FROM work_items WHERE kind = ?",
+          markedWork.kind
+        );
+      }
+    );
+  });
+};
+
 /** The queue's own time for the probes: only forward, a day a tick. */
 const queueClock = { at: Date.now() };
 const nextDay = (): Date => {
@@ -1095,6 +1116,7 @@ const workMarked = async (
   tick: (at: Date) => Promise<unknown>,
   name: string
 ): Promise<Answer[]> => {
+  markedGoneAtEnd();
   await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
     (_store, state) => {
@@ -1169,8 +1191,9 @@ const leakyEmbedders = (markers: readonly string[]): Embedders => ({
  * of which works the whole store's queue, embedding's backlog with it,
  * and the harness runs every probe in every pass.
  */
-const parkMarked = async (markers: readonly string[]): Promise<number> =>
-  await runInDurableObject(
+const parkMarked = async (markers: readonly string[]): Promise<number> => {
+  markedGoneAtEnd();
+  return await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
     (_store, state) => {
       const key = `probe-${crypto.randomUUID()}`;
@@ -1192,6 +1215,7 @@ const parkMarked = async (markers: readonly string[]): Promise<number> =>
         .one().id;
     }
   );
+};
 
 /**
  * A marked item parked, then every way to put an item back: that item,

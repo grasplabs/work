@@ -18,9 +18,10 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { putTestModel } from "../../../packages/embed/test/test-models.ts";
 import { clock, clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
 import { heldClockTasks } from "./brain-held.ts";
@@ -408,6 +409,12 @@ describe("the console's provisioning probe", () => {
 
   it("says the model files bucket failed while it lacks a file of the model core runs", async () => {
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Its files put back once the test ends, as each file starts with
+    // them (start-each-file.ts): no other test of the probe finds one
+    // missing.
+    onTestFinished(async () => {
+      await putTestModel(env.MODEL_FILES, shippedModel);
+    });
     await env.MODEL_FILES.delete(modelFileKey(shippedModel.tokens));
 
     const response = await probe();
@@ -444,6 +451,15 @@ describe("the console's provisioning probe", () => {
     const members = await Promise.all(
       [1, 2, 3].map(async () => await signedInWithRole(idp, "user"))
     );
+    // Members of the organization no more once it ends, so no other test
+    // of the probe counts them.
+    onTestFinished(async () => {
+      await env.DB.prepare(
+        `DELETE FROM members WHERE user_id IN (${members.map(() => "?").join(", ")})`
+      )
+        .bind(...members.map(({ userId }) => userId))
+        .run();
+    });
     const [suspended] = members;
     await env.DB.prepare(
       "UPDATE users SET banned = 1, ban_reason = 'directory', banned_at = ? WHERE id = ?"
