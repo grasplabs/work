@@ -86,7 +86,8 @@ describe("a lean page's modules", () => {
       return found === undefined
         ? undefined
         : {
-            isEntry: id === "/app/index.html",
+            // As in the build, where the app's routes are an entry too.
+            isEntry: id === "/app/index.html" || id === `${src}/app-routes.tsx`,
             importedIds: found.stat ?? [],
             dynamicallyImportedIds: found.dyn ?? [],
           };
