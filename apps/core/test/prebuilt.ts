@@ -65,16 +65,19 @@ export const prebuiltInputs = [
   "patches",
   "tsconfig.base.json",
   "tsconfig.json",
-  ":(exclude,glob)**/*.test.*",
-  ":(exclude,glob)packages/**/test/**",
+  "scripts/build-core-test-prebuilt.ts",
+  ":(exclude,glob)**/*.test.ts",
+  ":(exclude,glob)**/*.test.tsx",
+  ":(exclude,glob)packages/*/test/**",
+  ":(exclude,glob)packages/connectors/*/test/**",
   ":(exclude,glob)apps/connect/test/*",
   ":(exclude,glob)apps/connect/test/workerd/**",
   ":(exclude,glob)**/vite.config.ts",
   ":(exclude,glob)**/vite.*.config.ts",
 ] as const;
 
-const git = (args: readonly string[]): Buffer =>
-  execFileSync("git", args, { cwd: repo, maxBuffer: 256 * 1024 * 1024 });
+const git = (root: string, args: readonly string[]): Buffer =>
+  execFileSync("git", args, { cwd: root, maxBuffer: 256 * 1024 * 1024 });
 
 /**
  * The paths `git status --porcelain=v1 -z` names, sorted: each entry is
@@ -97,16 +100,17 @@ const changedFiles = (status: string): string[] => {
 };
 
 /**
- * The hash of the inputs as they are on disk: the index's hash of each
- * tracked file, and the content of each file changed, added or removed
- * since. Null outside a git checkout, where nothing is reused.
+ * The hash of the inputs as they are on disk in the checkout at `root`
+ * (this repo's by default): the index's hash of each tracked file, and the
+ * content of each file changed, added or removed since. Null outside a
+ * git checkout, where nothing is reused.
  */
-export const prebuiltKey = (): string | null => {
+export const prebuiltKey = (root = repo): string | null => {
   const hash = createHash("sha256").update(process.version);
   try {
-    hash.update(git(["ls-files", "-s", "-z", "--", ...prebuiltInputs]));
+    hash.update(git(root, ["ls-files", "-s", "-z", "--", ...prebuiltInputs]));
     const changed = changedFiles(
-      git([
+      git(root, [
         "status",
         "--porcelain=v1",
         "-z",
@@ -116,7 +120,7 @@ export const prebuiltKey = (): string | null => {
       ]).toString()
     );
     for (const file of changed) {
-      const full = path.join(repo, file);
+      const full = path.join(root, file);
       hash.update(`\0${file}\0`);
       hash.update(existsSync(full) ? readFileSync(full) : "removed");
     }
