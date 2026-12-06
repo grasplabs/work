@@ -270,34 +270,40 @@ export const startupModules = (
 const sourceMapSchema = z.object({ sources: z.array(z.string()) });
 
 /**
- * The module of `worker` holding each of `sources` (paths from the
- * repository's root), by its source map. Throws for one no module holds:
- * the check would follow nothing.
+ * The modules of `worker` holding each of `sources` (paths from the
+ * repository's root), by their source maps: every one that does. Throws
+ * for a source no module holds: the check would follow nothing.
  */
 const modulesHolding = (
   { manifest, blobs }: VerifiedRelease,
   worker: string,
   sources: readonly string[]
 ): string[] => {
-  const maps = (manifest.workers[worker]?.modules ?? []).filter(
-    ({ type }) => type === "sourcemap"
-  );
-  return sources.map((wanted) => {
-    const map = maps.find(({ sha256 }) => {
-      const bytes = blobs.get(moduleKey(sha256));
+  const maps = (manifest.workers[worker]?.modules ?? []).flatMap(
+    ({ name, type, sha256 }) => {
+      const bytes =
+        type === "sourcemap" ? blobs.get(moduleKey(sha256)) : undefined;
       const parsed =
         bytes === undefined
           ? undefined
           : sourceMapSchema.safeParse(JSON.parse(bytes.toString("utf-8")));
-      return (
-        parsed?.success === true &&
-        parsed.data.sources.some((source) => source.endsWith(wanted))
-      );
-    });
-    if (map === undefined) {
+      return parsed?.success === true
+        ? [{ module: name.replace(/\.map$/u, ""), held: parsed.data.sources }]
+        : [];
+    }
+  );
+  return sources.flatMap((wanted) => {
+    const holding = maps
+      .filter(({ held }) =>
+        held.some(
+          (source) => source === wanted || source.endsWith(`/${wanted}`)
+        )
+      )
+      .map(({ module }) => module);
+    if (holding.length === 0) {
       throw new Error(`no module of ${worker}'s holds ${wanted}`);
     }
-    return map.name.replace(/\.map$/u, "");
+    return holding;
   });
 };
 

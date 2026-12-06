@@ -188,6 +188,9 @@ describe("what core imports as it starts", () => {
       'import { c } from "./chunk-C.js";\nexport const open = async () => (await import("./chunk-S.js")).s + c;\n'
     );
     map("chunk-R.js", "../../apps/core/src/rpc.ts");
+    // A second module holding some of the same source: followed too.
+    write("chunk-Q.js", "export const q = 3;\n");
+    map("chunk-Q.js", "../../apps/core/src/rpc.ts");
     write("chunk-C.js", "export const c = 1;\n");
     write("chunk-I.js", "export const i = 2;\n");
     map("chunk-I.js", "../../apps/core/src/isolate-start.ts");
@@ -215,9 +218,14 @@ describe("what core imports as it starts", () => {
         x.name.localeCompare(y.name)
       )
     ).toStrictEqual(
-      ["chunk-C.js", "chunk-E.js", "chunk-I.js", "chunk-R.js", "index.js"].map(
-        (name) => ({ name, size: sizes.get(name) })
-      )
+      [
+        "chunk-C.js",
+        "chunk-E.js",
+        "chunk-I.js",
+        "chunk-Q.js",
+        "chunk-R.js",
+        "index.js",
+      ].map((name) => ({ name, size: sizes.get(name) }))
     );
   });
 
