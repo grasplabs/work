@@ -3614,59 +3614,61 @@ interface FlowsProps {
 }
 
 // The ribbons, each a gradient from its source's tone to its target's, focusable and named.
-const Flows = ({ chart, links, nodes, lit, say, setActive }: FlowsProps) => (
-  <g>
-    {links.map((link) => {
-      const on = lit?.has(link.index) === true;
-      const tone = (id: string) => {
-        const muted = nodes.get(id)?.muted === true;
-        if (on) {
-          return muted ? sankeyStyles.litMuted : sankeyStyles.lit;
-        }
-        return muted ? sankeyStyles.restMuted : sankeyStyles.rest;
-      };
-      const gradient = `${chart}-flow-${link.index}`;
-      const show = () => {
-        setActive(link.index);
-      };
-      const hide = () => {
-        setActive(null);
-      };
-      return (
-        <g key={link.index}>
-          <linearGradient
-            id={gradient}
-            gradientUnits="userSpaceOnUse"
-            x1={link.x0}
-            x2={link.x1}
-            y1={0}
-            y2={0}
-          >
-            <stop offset="0" {...stylex.props(tone(link.source))} />
-            <stop offset="1" {...stylex.props(tone(link.target))} />
-          </linearGradient>
-          <path
-            role="graphics-symbol"
-            tabIndex={0}
-            aria-label={say(link)}
-            data-flow={`${link.source}-${link.target}`}
-            d={ribbonPath(link)}
-            fill={`url(#${gradient})`}
-            onPointerEnter={show}
-            onPointerLeave={hide}
-            onFocus={show}
-            onBlur={hide}
-            {...stylex.props(
-              sankeyStyles.flow,
-              sankeyStyles.forced,
-              lit !== null && !on && sankeyStyles.back
-            )}
-          />
-        </g>
-      );
-    })}
-  </g>
-);
+const Flows = ({ chart, links, nodes, lit, say, setActive }: FlowsProps) => {
+  const hide = () => {
+    setActive(null);
+  };
+  return (
+    <g>
+      {links.map((link) => {
+        const on = lit?.has(link.index) === true;
+        const tone = (id: string) => {
+          const muted = nodes.get(id)?.muted === true;
+          if (on) {
+            return muted ? sankeyStyles.litMuted : sankeyStyles.lit;
+          }
+          return muted ? sankeyStyles.restMuted : sankeyStyles.rest;
+        };
+        const gradient = `${chart}-flow-${link.index}`;
+        const show = () => {
+          setActive(link.index);
+        };
+        return (
+          <g key={link.index}>
+            <linearGradient
+              id={gradient}
+              gradientUnits="userSpaceOnUse"
+              x1={link.x0}
+              x2={link.x1}
+              y1={0}
+              y2={0}
+            >
+              <stop offset="0" {...stylex.props(tone(link.source))} />
+              <stop offset="1" {...stylex.props(tone(link.target))} />
+            </linearGradient>
+            <path
+              role="graphics-symbol"
+              tabIndex={0}
+              aria-label={say(link)}
+              data-flow={`${link.source}-${link.target}`}
+              d={ribbonPath(link)}
+              fill={`url(#${gradient})`}
+              onPointerEnter={show}
+              onPointerLeave={hide}
+              onFocus={show}
+              onBlur={hide}
+              {...stylex.props(
+                sankeyStyles.flow,
+                sankeyStyles.forced,
+                lit !== null && !on && sankeyStyles.back
+              )}
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
 
 // The flows as a list by stage, for a narrow screen: each node with where its flows go.
 const FlowList = ({
