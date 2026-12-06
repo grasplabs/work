@@ -288,7 +288,7 @@ const whitespace = /\s+/gu;
 const turnSkillDescriptionMax = 300;
 
 /** `text` on one line: any run of whitespace, line breaks included, as one space. */
-const oneLine = (text: string): string => text.replace(whitespace, " ");
+const oneLine = (text: string): string => text.replaceAll(whitespace, " ");
 
 /**
  * Where `skill` comes from, as the model reads it: a team's by its name,

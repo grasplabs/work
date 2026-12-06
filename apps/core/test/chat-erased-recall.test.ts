@@ -565,6 +565,9 @@ const shapeOf = (message: ChatMessage | undefined) =>
 const sentSoFar = (provider: FakeProvider, text: string): boolean =>
   JSON.stringify(provider.requests.map(({ body }) => body)).includes(text);
 
+const resultsSent = (updates: readonly ChatUpdate[]) =>
+  resultsOf(updates.flatMap(({ messages }) => messages));
+
 describe("what a chat shows of what it read from the Brain", () => {
   it(
     "replaces a recall's passage once its source is erased, as the chat is opened, keeps nothing of it in either of the chat's objects and never sends it again",
@@ -1064,15 +1067,13 @@ describe("what a chat shows of what it read from the Brain", () => {
             })
         )
       );
-      const sent = (updates: readonly ChatUpdate[]) =>
-        resultsOf(updates.flatMap(({ messages }) => messages));
       let since: ChatUpdate[][];
       try {
         await vi.waitFor(
           () => {
             for (const updates of pages) {
               expect(
-                sent(updates).some((text) => text.includes(depot))
+                resultsSent(updates).some((text) => text.includes(depot))
               ).toBeTruthy();
             }
           },
@@ -1109,7 +1110,7 @@ describe("what a chat shows of what it read from the Brain", () => {
           replaced: resultsOf(
             updates.flatMap(({ replaced }) => replaced ?? [])
           ),
-          again: sent(updates),
+          again: resultsSent(updates),
         }))
       ).toStrictEqual([
         { replaced: [withheldResult], again: [] },

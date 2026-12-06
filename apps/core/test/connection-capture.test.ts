@@ -851,7 +851,9 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         change: crypto.randomUUID(),
         text: `Captured ${marker}`,
         readers,
-      }).then(() => "added", String);
+      })
+        .then(() => "added")
+        .catch(String);
 
     await expect(
       Promise.all([

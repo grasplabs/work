@@ -887,55 +887,55 @@ describe("Undo pressed where the notice isn't", () => {
   );
 });
 
+/** What a reply quoting the bot, the quote marked `itemtype`, saved. */
+const repliedWith = async (itemtype: string) => {
+  const depot = `d${unique()}`;
+  const word = marker();
+  const { statement } = depotSaid(depot, word);
+  // The model quotes the middle of the bot's words, as theirs.
+  const ann = await member(
+    idp,
+    toolStep("remember", {
+      about: { kind: "customer", name: `Depot ${depot}` },
+      type: "fact",
+      statement,
+      quote: `opens at ${word}`,
+    }),
+    checked(true),
+    says("Noted.")
+  );
+  // Teams puts the quoted message into the reply's text, as HTML,
+  // with its structure: a blockquote marked as a reply, naming its
+  // author.
+  const quoted = `<blockquote itemscope="" itemtype="${itemtype}" itemid="1729000000001"><strong itemprop="mri" itemid="28:stephen">Stephen</strong><span itemprop="time" itemid="1729000000001"></span><p itemprop="preview">${statement} from now on.</p></blockquote><p>Thanks!</p>`;
+  await post(
+    messageFrom(ann.teams, {
+      text: quoted,
+      textFormat: "xml",
+      attachments: [
+        { contentType: "text/html", content: `<div>${quoted}</div>` },
+      ],
+    })
+  );
+  const chatId = await directChatOf(ann.userId);
+  const results = await toolResults(
+    workspace(env, personalWorkspaceId(ann.userId)),
+    chatId
+  );
+  return {
+    outcomes: results.flatMap(({ tool, isError }) =>
+      tool === "remember" ? [isError] : []
+    ),
+    checks: checksSent(ann.provider),
+    kept: await keptFor(ann.userId, `Depot ${depot}`),
+  };
+};
+
 describe("a Teams reply that quotes a message", () => {
   it(
     "never passes the bot's quoted words off as the person's own in their direct message, however Teams spells the quote's mark",
     slow,
     async () => {
-      /** What a reply quoting the bot, the quote marked `itemtype`, saved. */
-      const repliedWith = async (itemtype: string) => {
-        const depot = `d${unique()}`;
-        const word = marker();
-        const { statement } = depotSaid(depot, word);
-        // The model quotes the middle of the bot's words, as theirs.
-        const ann = await member(
-          idp,
-          toolStep("remember", {
-            about: { kind: "customer", name: `Depot ${depot}` },
-            type: "fact",
-            statement,
-            quote: `opens at ${word}`,
-          }),
-          checked(true),
-          says("Noted.")
-        );
-        // Teams puts the quoted message into the reply's text, as HTML,
-        // with its structure: a blockquote marked as a reply, naming its
-        // author.
-        const quoted = `<blockquote itemscope="" itemtype="${itemtype}" itemid="1729000000001"><strong itemprop="mri" itemid="28:stephen">Stephen</strong><span itemprop="time" itemid="1729000000001"></span><p itemprop="preview">${statement} from now on.</p></blockquote><p>Thanks!</p>`;
-        await post(
-          messageFrom(ann.teams, {
-            text: quoted,
-            textFormat: "xml",
-            attachments: [
-              { contentType: "text/html", content: `<div>${quoted}</div>` },
-            ],
-          })
-        );
-        const chatId = await directChatOf(ann.userId);
-        const results = await toolResults(
-          workspace(env, personalWorkspaceId(ann.userId)),
-          chatId
-        );
-        return {
-          outcomes: results.flatMap(({ tool, isError }) =>
-            tool === "remember" ? [isError] : []
-          ),
-          checks: checksSent(ann.provider),
-          kept: await keptFor(ann.userId, `Depot ${depot}`),
-        };
-      };
-
       const none = { outcomes: [true], checks: 0, kept: [] };
       expect({
         asTeamsWrites: await repliedWith("http://schema.skype.com/Reply"),

@@ -716,10 +716,9 @@ describe("chat agent after a restart", () => {
       answer.reply
     );
     // The question's call breaks with the restarts: the turn goes on.
-    const reply = ask("What is 6 * 7?").then(
-      () => "settled",
-      () => "settled"
-    );
+    const reply = ask("What is 6 * 7?")
+      .then(() => "settled")
+      .catch(() => "settled");
     // The code step runs, held on its call.
     await holding();
     // The chat's object restarts mid-step, as a crash would cut it short.

@@ -779,10 +779,9 @@ describe("the egress handler, for one run of a connector", () => {
 
   it("opens a run once: opening it again is refused", async () => {
     const props = await itemsRun();
-    const reopened = await openRun(env, props.run, props.expiresAt + 1).then(
-      () => "opened",
-      () => "refused"
-    );
+    const reopened = await openRun(env, props.run, props.expiresAt + 1)
+      .then(() => "opened")
+      .catch(() => "refused");
     expect(reopened).toBe("refused");
   });
 

@@ -468,10 +468,10 @@ describe("a chat outside its Workspace object", () => {
         (requests) => requests.length
       ),
       bensBefore: bensBefore.title,
-      bensAfter: await ben.api.chats.summary(chatId).then(
-        () => "there",
-        () => "gone"
-      ),
+      bensAfter: await ben.api.chats
+        .summary(chatId)
+        .then(() => "there")
+        .catch(() => "gone"),
     }).toStrictEqual({
       before: {
         granted: ["active", "requested"],
@@ -501,20 +501,18 @@ describe("a chat's Workspace object", () => {
     const by = actorOf({ userId: ben.userId, staff: false });
 
     expect({
-      made: await anns.createChat("Ben's", ben.userId).then(
-        () => "made",
-        (error: unknown) => agentErrors.codeOf(error)
-      ),
+      made: await anns
+        .createChat("Ben's", ben.userId)
+        .then(() => "made")
+        .catch((error: unknown) => agentErrors.codeOf(error)),
       started: await anns
         .startChat(crypto.randomUUID(), ben.userId, {
           key: crypto.randomUUID(),
           title: "Ben's",
           by,
         })
-        .then(
-          () => "made",
-          (error: unknown) => agentErrors.codeOf(error)
-        ),
+        .then(() => "made")
+        .catch((error: unknown) => agentErrors.codeOf(error)),
       annsChats: await ann.api.chats.list(),
     }).toStrictEqual({
       made: "agent.chat_not_found",

@@ -1522,10 +1522,10 @@ describe("withholding around pi's compaction and queue", () => {
     ]);
     await holds.holding();
     chat.revoked.add("run-1");
-    const refused = await chat.withheld().then(
-      () => "withheld",
-      () => "refused"
-    );
+    const refused = await chat
+      .withheld()
+      .then(() => "withheld")
+      .catch(() => "refused");
     const still = await chat.mustWithholdMore();
     await chat.pi().root.abort(context);
     holds.letGo();

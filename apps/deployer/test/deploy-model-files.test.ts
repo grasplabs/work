@@ -61,6 +61,11 @@ const heldBy = (
 const isObjectPut = (call: ApiCall): boolean =>
   call.method === "PUT" && call.path.includes("/objects/");
 
+const keysOf = async (releaseId: string): Promise<string[]> => {
+  const hashes = await hashesOf(releaseId);
+  return hashes.map((hash) => deployedModelKey(hash));
+};
+
 describe("a release's model files in each deployment", () => {
   useStoreSecrets({ deployer: token });
   beforeEach(() => {
@@ -125,10 +130,6 @@ describe("a release's model files in each deployment", () => {
     const bucket = `grasp-${deploymentId}-core-models`;
     const keys = (): string[] =>
       [...(account.objects.get(bucket)?.keys() ?? [])].toSorted();
-    const keysOf = async (releaseId: string): Promise<string[]> => {
-      const hashes = await hashesOf(releaseId);
-      return hashes.map((hash) => deployedModelKey(hash));
-    };
     const two = model("two");
     const second = await placedRelease("feat(core): model two", {
       modelFiles: two,
@@ -179,10 +180,9 @@ describe("a release's model files in each deployment", () => {
       return await get(key, options);
     });
 
-    const outcome = await livePlacedClient(cloudflare, release).then(
-      () => "live",
-      () => "stopped"
-    );
+    const outcome = await livePlacedClient(cloudflare, release)
+      .then(() => "live")
+      .catch(() => "stopped");
 
     const operations = await db
       .select({ error: clientProvisions.error, step: clientProvisions.step })

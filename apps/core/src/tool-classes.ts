@@ -842,10 +842,9 @@ export const toolsClassedOn = async (
       const key = `${connectionId}\n${classOf(owner, action)}`;
       const answer =
         asked.get(key) ??
-        requireToolClassOf(env, authority, owner, action).then(
-          () => true,
-          refused
-        );
+        requireToolClassOf(env, authority, owner, action)
+          .then(() => true)
+          .catch(refused);
       asked.set(key, answer);
       return await answer;
     })

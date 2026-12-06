@@ -179,6 +179,11 @@ const call = (
   },
 });
 
+const tags = async (team: string) => {
+  const rows = await eventsOf(team);
+  return rows.map(({ step: name, who }) => ({ name, who }));
+};
+
 describe("the Brain's events", setUpTime, () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -349,10 +354,6 @@ describe("the Brain's events", setUpTime, () => {
       stepBy(anna, "deals.read"),
       stepBy(ben, "deals.update"),
     ]);
-    const tags = async (team: string) => {
-      const rows = await eventsOf(team);
-      return rows.map(({ step: name, who }) => ({ name, who }));
-    };
     const inSales = await tags(sales);
     const inFinance = await tags(finance);
     const annaInSales = inSales.filter(({ who }) => who === inSales[0]?.who);

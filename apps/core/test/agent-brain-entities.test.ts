@@ -366,6 +366,54 @@ const storesAddressed = async (
   return { all: [...all].toSorted(), byCode: [...byCode].toSorted() };
 };
 
+/** The id of `name`, as `reader` finds it in their own store, or the shared one. */
+const idOf = async (
+  ownStore: boolean,
+  reader: { person: string; groups: string[] },
+  name: string
+): Promise<string> => {
+  const store = ownStore
+    ? personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), reader.person)
+    : shared();
+  const page = await store.findEntities({ reader, name });
+  const [found] = page.entities;
+  if (found === undefined) {
+    throw new Error(`No ${name}`);
+  }
+  return found.id;
+};
+
+const statusOf = (text: string | undefined) =>
+  z
+    .array(
+      z.object({
+        attributes: z.array(
+          z.object({
+            memories: z.array(
+              z.object({
+                value: z.string().nullable(),
+                confirmed: z.boolean(),
+                contested: z.boolean(),
+              })
+            ),
+          })
+        ),
+      })
+    )
+    .parse(returnedSchema.parse(text))
+    .flatMap(({ attributes }) =>
+      attributes.flatMap(({ memories }) => memories)
+    );
+
+const retire = async (by: string, memory: string | undefined) => {
+  await shared().retireMemory({
+    memory: memory ?? "",
+    reader: { person: by, groups: ["company"] },
+    writer: by,
+    change: "retire",
+  });
+};
+
 describe("a chat's code reading the Brain's entities", setUpTime, () => {
   it("reads its person's team's and the company's in their own chat, in Grasp or a chat app's direct message, but never their own, and none in a shared thread", async () => {
     const admin = await signedInApi(idp, "admin");
@@ -542,22 +590,6 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
       `Hidden ${marker}`,
       `Hidden ${word()}`
     );
-    /** The id of `name`, as `reader` finds it in their own store, or the shared one. */
-    const idOf = async (
-      ownStore: boolean,
-      reader: { person: string; groups: string[] },
-      name: string
-    ): Promise<string> => {
-      const store = ownStore
-        ? personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), reader.person)
-        : shared();
-      const page = await store.findEntities({ reader, name });
-      const [found] = page.entities;
-      if (found === undefined) {
-        throw new Error(`No ${name}`);
-      }
-      return found.id;
-    };
     const hiddenIds = [
       await idOf(true, { person: person.userId, groups: [] }, `Mine ${marker}`),
       await idOf(
@@ -783,6 +815,7 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
   it("keeps what its code read once the memory that first named the entity is retired while another is current, and finds nothing of it once every one is", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInWithRole(idp, "user");
+
     /**
      * A company customer two writers named, each by a memory in their own
      * word, the first of them retired before its chat's code reads it
@@ -827,14 +860,6 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
         statements[1] ?? "",
         entity
       );
-      const retire = async (by: string, memory: string | undefined) => {
-        await shared().retireMemory({
-          memory: memory ?? "",
-          reader: { person: by, groups: ["company"] },
-          writer: by,
-          change: "retire",
-        });
-      };
       await retire(firstWriter, first.memories[0]);
       const code = () =>
         read === "card" ? cardsCode([entity]) : namesByRefCode(ref);
@@ -857,7 +882,10 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
       await retire(secondWriter, second.memories[0]);
       // Every memory of it forgotten: a fresh read finds nothing of it,
       // and its turn goes on.
-      const turn = await chat.ask(word()).then(() => "answered", String);
+      const turn = await chat
+        .ask(word())
+        .then(() => "answered")
+        .catch(String);
       const [, fresh] = await codeResults(chat.stub, chat.chat.id);
       at = chat.provider.requests.length;
       await chat.ask(word());
@@ -958,32 +986,14 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
       writer: wrongWriter,
       change: "retire",
     });
-    const turn = await chat.ask(word()).then(() => "answered", String);
+    const turn = await chat
+      .ask(word())
+      .then(() => "answered")
+      .catch(String);
     const [first, fresh] = await codeResults(chat.stub, chat.chat.id);
     const at = chat.provider.requests.length;
     await chat.ask(word());
     const later = JSON.stringify(chat.provider.requests[at]?.body);
-    const statusOf = (text: string | undefined) =>
-      z
-        .array(
-          z.object({
-            attributes: z.array(
-              z.object({
-                memories: z.array(
-                  z.object({
-                    value: z.string().nullable(),
-                    confirmed: z.boolean(),
-                    contested: z.boolean(),
-                  })
-                ),
-              })
-            ),
-          })
-        )
-        .parse(returnedSchema.parse(text))
-        .flatMap(({ attributes }) =>
-          attributes.flatMap(({ memories }) => memories)
-        );
 
     expect({
       first: statusOf(first?.text),

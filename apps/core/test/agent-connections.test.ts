@@ -1282,6 +1282,22 @@ describe("a person's own connections in their own chat", setUpTime, () => {
   });
 });
 
+/** Whether `personId`'s code found `connectionId` listed, and read it. */
+const readBy = async (personId: string, connectionId: string) => {
+  const chat = await chatOf(
+    personId,
+    codeStep("return await tools.connectionsList();"),
+    calling(connectionId, "mail.search", { query: "invoice" }),
+    says("Done.")
+  );
+  await chat.ask("Find it.");
+  const [listed, read] = await codeResults(chat.stub, chat.chat.id);
+  return {
+    listed: listed?.text.includes(connectionId) === true,
+    read: read?.text.includes(notFound) !== true,
+  };
+};
+
 // A shared connection, read with no grant in a person's own chat when its
 // audience holds them (GRA-2219, ungranted-reads.ts). The ways it can
 // fail, first: someone outside the audience reads it; a team's connection
@@ -1406,21 +1422,6 @@ describe(
         kind: "team",
         teamId: await newTeam(admin, [member]),
       });
-      /** Whether `personId`'s code found `connectionId` listed, and read it. */
-      const readBy = async (personId: string, connectionId: string) => {
-        const chat = await chatOf(
-          personId,
-          codeStep("return await tools.connectionsList();"),
-          calling(connectionId, "mail.search", { query: "invoice" }),
-          says("Done.")
-        );
-        await chat.ask("Find it.");
-        const [listed, read] = await codeResults(chat.stub, chat.chat.id);
-        return {
-          listed: listed?.text.includes(connectionId) === true,
-          read: read?.text.includes(notFound) !== true,
-        };
-      };
 
       const none = { listed: false, read: false };
       expect({

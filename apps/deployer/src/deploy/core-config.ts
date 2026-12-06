@@ -86,7 +86,7 @@ const signInOf = (
   }
   const incomplete = (why: string): DeployError =>
     new DeployError("sign_in_incomplete", `${clientId}'s sign-in: ${why}`);
-  let parsed: unknown = undefined;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(signIn);
   } catch {

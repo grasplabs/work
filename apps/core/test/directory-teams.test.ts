@@ -521,10 +521,9 @@ describe("the directory's teams", () => {
     await directoryHolds([user({ id: lou.oid, department: nameOf(sales) })]);
     const at = nextDay();
 
-    const failed = await readAt(at, { DB: refusingBatches }).then(
-      () => "applied",
-      () => "failed"
-    );
+    const failed = await readAt(at, { DB: refusingBatches })
+      .then(() => "applied")
+      .catch(() => "failed");
     const afterFailure = await countsOf(finance, sales);
     await readAt(new Date(at.getTime() + 15 * 60 * 1000));
 

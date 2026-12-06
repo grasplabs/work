@@ -327,6 +327,23 @@ const failedToolsOf = async (turn: Turn): Promise<number> => {
     .filter(({ ok }) => !ok).length;
 };
 
+// A test can't wait out a day: the card's own press, its end passed.
+const lapsed = async (turn: Turn, actionId: string) => {
+  const { sent } = await reached(turn.person.teams.conversation);
+  const card = sent.find(({ id }) => id === turn.cardId);
+  const carried = pressOf(
+    valueIn({ json: JSON.stringify(card?.activity) }, actionId)
+  );
+  await post({
+    ...pressOn(turn.person.teams, turn),
+    value: {
+      actionId,
+      value: JSON.stringify({ ...carried, endsAt: Date.now() - 1 }),
+    },
+  });
+  return carried;
+};
+
 describe("a press that mustn't run anything", setUpTime, () => {
   it("[GRA-700 P?] another person's press on the card runs nothing", async () => {
     const turn = await heldTurn(idp);
@@ -429,22 +446,6 @@ describe("a press that mustn't run anything", setUpTime, () => {
   it("[GRA-700 P?] a card Confirmed after the day its write was asked on ended runs nothing and ends as expired, and its Cancel still declines what waits", async () => {
     const confirmed = await heldTurn(idp);
     const cancelled = await heldTurn(idp);
-    // A test can't wait out a day: the card's own press, its end passed.
-    const lapsed = async (turn: Turn, actionId: string) => {
-      const { sent } = await reached(turn.person.teams.conversation);
-      const card = sent.find(({ id }) => id === turn.cardId);
-      const carried = pressOf(
-        valueIn({ json: JSON.stringify(card?.activity) }, actionId)
-      );
-      await post({
-        ...pressOn(turn.person.teams, turn),
-        value: {
-          actionId,
-          value: JSON.stringify({ ...carried, endsAt: Date.now() - 1 }),
-        },
-      });
-      return carried;
-    };
     const carried = await lapsed(confirmed, confirmAction);
     // Its card ended: a second press runs nothing either.
     await lapsed(confirmed, confirmAction);

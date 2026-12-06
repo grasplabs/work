@@ -572,6 +572,18 @@ export const inboxOnceTold = action({
   }
 );
 
+const named = (text: string | undefined) => {
+  const { readFrom, returned } = readResult(text);
+  const { evidence, memories } = recalledSchema.parse(returned);
+  return {
+    readFrom: readFrom?.toSorted(),
+    evidence: evidence
+      .map(({ source, text: said }) => `${source.split(":")[0]}: ${said}`)
+      .toSorted(),
+    memories: memories.map(({ statement: said }) => said),
+  };
+};
+
 describe(
   "what reaches the model from a connection the chat didn't read itself",
   slow,
@@ -1224,17 +1236,6 @@ export const closed = query({
 
       await question(`Where is invoice ${topic}?`);
 
-      const named = (text: string | undefined) => {
-        const { readFrom, returned } = readResult(text);
-        const { evidence, memories } = recalledSchema.parse(returned);
-        return {
-          readFrom: readFrom?.toSorted(),
-          evidence: evidence
-            .map(({ source, text: said }) => `${source.split(":")[0]}: ${said}`)
-            .toSorted(),
-          memories: memories.map(({ statement: said }) => said),
-        };
-      };
       const [recall] = await toolResults(chats.stub, chat.id, {
         recalls: true,
       });

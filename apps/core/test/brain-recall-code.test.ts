@@ -309,11 +309,11 @@ const teamOf = async (...members: Member[]): Promise<string> => {
  */
 /** "read" when `read` answers, else the code it was refused with. */
 const readOutcome = async (read: Promise<unknown>) =>
-  await read.then(
-    () => "read",
-    (error: unknown) =>
+  await read
+    .then(() => "read")
+    .catch((error: unknown) =>
       error instanceof Error && "code" in error ? error.code : "thrown"
-  );
+    );
 
 const company = async () => {
   const word = `leave${unique().replaceAll(/\W/gu, "")}`;
@@ -1233,10 +1233,9 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
         actor: { type: "system" },
       },
       requestOf(word)
-    ).then(
-      (pack) => ({ answered: pack.items.length }),
-      () => "refused"
-    );
+    )
+      .then((pack) => ({ answered: pack.items.length }))
+      .catch(() => "refused");
     logged.mockRestore();
     expect(answered).toBe("refused");
   });

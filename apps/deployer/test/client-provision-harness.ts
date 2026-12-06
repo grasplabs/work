@@ -321,10 +321,9 @@ export const failing = async (
   // oxlint-disable-next-line no-empty-function -- the run's errors, silenced
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    return await runClientProvision(running, held).then(
-      () => null,
-      (error: unknown) => error
-    );
+    return await runClientProvision(running, held)
+      .then(() => null)
+      .catch((error: unknown) => error);
   } finally {
     errors.mockRestore();
   }

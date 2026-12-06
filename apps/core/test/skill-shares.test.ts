@@ -1129,6 +1129,15 @@ describe("writing and sharing skills", setUpTime, () => {
   });
 });
 
+/** An env whose Brain refuses its first write: the decision waits for the clock. */
+const failingOnce = () =>
+  hooked({ before: { addInstructions: { 1: outOfReach } } });
+
+const inUseOf = async (api: SessionApi, id: string) => {
+  const { shares } = await overviewOf(api);
+  return shares.find((share) => share.id === id)?.inUse;
+};
+
 // Sharing a skill with a team (GRA-1844), from the threat model on the
 // issue: instructions planted in a team by someone outside it; a team's
 // skill reaching anyone outside the team, or a conversation others share;
@@ -1477,9 +1486,6 @@ describe("sharing a skill with a team", setUpTime, () => {
     const team = await newTeam(author.userId, mate.userId);
     const name = nameOf("count-the-stock");
     const decider = await admin.api.whoami();
-    /** An env whose Brain refuses its first write: the decision waits for the clock. */
-    const failingOnce = () =>
-      hooked({ before: { addInstructions: { 1: outOfReach } } });
     /** Where the company's and the team's skill of the name stand, as the admin's page lists them. */
     const standing = async () => {
       const { company, teamSkills } = await overviewOf(admin.api);
@@ -1573,10 +1579,6 @@ describe("sharing a skill with a team", setUpTime, () => {
     await admin.api.skills.approve(theirs.id);
     const waiting = await asked(author.api, "Mine again");
     await leaveTeam(team, author.userId);
-    const inUseOf = async (api: SessionApi, id: string) => {
-      const { shares } = await overviewOf(api);
-      return shares.find((share) => share.id === id)?.inUse;
-    };
 
     expect({
       declined: await inUseOf(author.api, declined.id),

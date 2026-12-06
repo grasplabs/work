@@ -132,6 +132,45 @@ const settingsIn = async (
   return await core.authenticate().models.settings();
 };
 
+/** A call of `month`'s, answered `at`, costing `dollars`. */
+const callIn = (
+  at: string,
+  dollars: number,
+  kept: { purpose: string; credential: string; feature?: string }
+) => ({
+  id: crypto.randomUUID(),
+  period: at.slice(0, "yyyy-mm".length),
+  personId: "someone",
+  triggerType: "person",
+  model: anthropic,
+  inputTokens: 1000,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  cost: dollars,
+  estimated: false,
+  createdAt: new Date(at),
+  ...kept,
+});
+
+/** An organization's call answered `at`, costing `micro` millionths of a dollar. */
+const organizationCall = (at: string, micro: number) => ({
+  id: crypto.randomUUID(),
+  period: at.slice(0, "yyyy-mm".length),
+  personId: "someone",
+  triggerType: "person",
+  model: anthropic,
+  purpose: "chat.turn",
+  credential: "organization",
+  inputTokens: 1000,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  cost: micro / 1_000_000,
+  estimated: false,
+  createdAt: new Date(at),
+});
+
 describe("model settings", { timeout: 60_000 }, () => {
   it("show admins the organization's models and this month, say when no model is chosen, and read to admins only", async () => {
     await choose(mistral);
@@ -415,47 +454,27 @@ describe("model settings", { timeout: 60_000 }, () => {
     // no day of it has begun, so the days run to the last one spent on.
     const month = "2300-02";
     const coreEnv: Env = { ...env, SPEND_MONTH: month };
-    /** A call of `month`'s, answered `at`, costing `dollars`. */
-    const call = (
-      at: string,
-      dollars: number,
-      kept: { purpose: string; credential: string; feature?: string }
-    ) => ({
-      id: crypto.randomUUID(),
-      period: at.slice(0, "yyyy-mm".length),
-      personId: "someone",
-      triggerType: "person",
-      model: anthropic,
-      inputTokens: 1000,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      cost: dollars,
-      estimated: false,
-      createdAt: new Date(at),
-      ...kept,
-    });
     const chatTurn = { purpose: "chat.turn", credential: "organization" };
     const calls = [
-      call("2300-02-01T00:00:00.000Z", 0.001, chatTurn),
-      call("2300-02-28T23:59:59.999Z", 0.002, chatTurn),
-      call("2300-02-28T12:00:00.000Z", 0.004, {
+      callIn("2300-02-01T00:00:00.000Z", 0.001, chatTurn),
+      callIn("2300-02-28T23:59:59.999Z", 0.002, chatTurn),
+      callIn("2300-02-28T12:00:00.000Z", 0.004, {
         purpose: "workflow.step",
         credential: "organization",
       }),
       // A chat turn on Grasp's AI, which the organization pays Grasp for.
-      call("2300-02-14T08:00:00.000Z", 0.008, {
+      callIn("2300-02-14T08:00:00.000Z", 0.008, {
         ...chatTurn,
         credential: "platform",
         feature: "organization",
       }),
       // Grasp's own feature on its own key, and the next month: neither
       // the organization's spend this month.
-      call("2300-02-14T08:00:00.000Z", 0.1, {
+      callIn("2300-02-14T08:00:00.000Z", 0.1, {
         purpose: "brain.memory.check",
         credential: "platform",
       }),
-      call("2300-03-01T00:00:00.000Z", 1, chatTurn),
+      callIn("2300-03-01T00:00:00.000Z", 1, chatTurn),
     ];
     // One row a statement: D1 binds at most 100 values.
     await Promise.all(
@@ -524,53 +543,36 @@ describe("model settings", { timeout: 60_000 }, () => {
   });
 
   it("count each call on the company's day, in the organization's time zone, the month's first and last days cut at the UTC month's edges and a day the clocks change on 23 or 25 hours long", async () => {
-    /** An organization's call answered `at`, costing `micro` millionths of a dollar. */
-    const call = (at: string, micro: number) => ({
-      id: crypto.randomUUID(),
-      period: at.slice(0, "yyyy-mm".length),
-      personId: "someone",
-      triggerType: "person",
-      model: anthropic,
-      purpose: "chat.turn",
-      credential: "organization",
-      inputTokens: 1000,
-      outputTokens: 0,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      cost: micro / 1_000_000,
-      estimated: false,
-      createdAt: new Date(at),
-    });
     const calls = [
       // March 2025 in Amsterdam, an hour ahead of UTC until the clocks go
       // forward on the 30th, a day of 23 hours, then two ahead.
       // The month's first instant: 1:00 on the 1st there.
-      call("2025-03-01T00:00:00.000Z", 1),
+      organizationCall("2025-03-01T00:00:00.000Z", 1),
       // An evening in UTC, past midnight there: the 11th, not the 10th.
-      call("2025-03-10T22:59:59.999Z", 2),
-      call("2025-03-10T23:30:00.000Z", 4),
+      organizationCall("2025-03-10T22:59:59.999Z", 2),
+      organizationCall("2025-03-10T23:30:00.000Z", 4),
       // The 30th there runs from 23:00 UTC on the 29th to 22:00 on the 30th.
-      call("2025-03-29T22:59:59.999Z", 8),
-      call("2025-03-29T23:00:00.000Z", 16),
-      call("2025-03-30T21:59:59.999Z", 32),
-      call("2025-03-30T22:00:00.000Z", 64),
+      organizationCall("2025-03-29T22:59:59.999Z", 8),
+      organizationCall("2025-03-29T23:00:00.000Z", 16),
+      organizationCall("2025-03-30T21:59:59.999Z", 32),
+      organizationCall("2025-03-30T22:00:00.000Z", 64),
       // The month's last two hours are the 1st of April there.
-      call("2025-03-31T21:59:59.999Z", 128),
-      call("2025-03-31T22:00:00.000Z", 256),
-      call("2025-03-31T23:59:59.999Z", 512),
+      organizationCall("2025-03-31T21:59:59.999Z", 128),
+      organizationCall("2025-03-31T22:00:00.000Z", 256),
+      organizationCall("2025-03-31T23:59:59.999Z", 512),
       // November 2025 in New York, four hours behind UTC until the clocks
       // go back on the 2nd, a day of 25 hours, then five behind.
       // The month's first four hours are the 31st of October there.
-      call("2025-11-01T00:00:00.000Z", 1),
-      call("2025-11-01T03:59:59.999Z", 2),
-      call("2025-11-01T04:00:00.000Z", 4),
+      organizationCall("2025-11-01T00:00:00.000Z", 1),
+      organizationCall("2025-11-01T03:59:59.999Z", 2),
+      organizationCall("2025-11-01T04:00:00.000Z", 4),
       // The 2nd there runs from 4:00 UTC on the 2nd to 5:00 on the 3rd.
-      call("2025-11-02T03:59:59.999Z", 8),
-      call("2025-11-02T04:00:00.000Z", 16),
-      call("2025-11-03T04:59:59.999Z", 32),
-      call("2025-11-03T05:00:00.000Z", 64),
+      organizationCall("2025-11-02T03:59:59.999Z", 8),
+      organizationCall("2025-11-02T04:00:00.000Z", 16),
+      organizationCall("2025-11-03T04:59:59.999Z", 32),
+      organizationCall("2025-11-03T05:00:00.000Z", 64),
       // The month's last instant: the evening of the 30th there.
-      call("2025-11-30T23:59:59.999Z", 128),
+      organizationCall("2025-11-30T23:59:59.999Z", 128),
     ];
     // One row a statement: D1 binds at most 100 values.
     await Promise.all(

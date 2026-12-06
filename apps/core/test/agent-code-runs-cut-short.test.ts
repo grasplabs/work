@@ -72,10 +72,9 @@ describe("a script cut short", () => {
 
     // The question's call breaks with the restart, or its Workspace asks
     // the turn again and hears its end: the turn goes on either way.
-    const reply = ask("Look twice.").then(
-      () => "settled",
-      () => "settled"
-    );
+    const reply = ask("Look twice.")
+      .then(() => "settled")
+      .catch(() => "settled");
     await holding();
     // The chat's object dies, as a restart ends it: everything in flight
     // fails.

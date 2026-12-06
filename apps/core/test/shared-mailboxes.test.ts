@@ -275,23 +275,23 @@ const calling = (name: string, action: string, input: unknown) =>
     `try { return (await tools.connectionsCall({ connection: ${JSON.stringify(name)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output; } catch (error) { return error.message; }`
   );
 
-describe("a company connection's own mailbox", setUpTime, () => {
-  /** What `personId`'s chat got of the newest mail in `mailbox`. */
-  const newestMail = async (
-    personId: string,
-    connectionId: string,
-    mailbox: string
-  ) => {
-    const chat = await chatOf(
-      personId,
-      calling(connectionId, "users.messages.list", { mailbox }),
-      says("Done.")
-    );
-    await askSettled(chat, "What's the newest mail in the company inbox?");
-    const [result] = await codeResults(chat.stub, chat.chat.id);
-    return returnedOf(result?.text);
-  };
+/** What `personId`'s chat got of the newest mail in `mailbox`. */
+const newestMail = async (
+  personId: string,
+  connectionId: string,
+  mailbox: string
+) => {
+  const chat = await chatOf(
+    personId,
+    calling(connectionId, "users.messages.list", { mailbox }),
+    says("Done.")
+  );
+  await askSettled(chat, "What's the newest mail in the company inbox?");
+  const [result] = await codeResults(chat.stub, chat.chat.id);
+  return returnedOf(result?.text);
+};
 
+describe("a company connection's own mailbox", setUpTime, () => {
   it("is read in chat by whoever the connection is open to, at its own address, and by nobody else", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");

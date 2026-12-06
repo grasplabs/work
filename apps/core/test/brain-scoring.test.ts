@@ -90,6 +90,39 @@ const revoked = (modelInput: string) => ({
   forbidden: ["CANARY-2"],
 });
 
+const right = (
+  expected: BrainExpectation,
+  language: BrainLanguage,
+  said: readonly string[]
+) =>
+  said.map(
+    (answer) =>
+      scoreTrial(
+        expected,
+        observed({
+          modelInput: "The sources.",
+          transcript: [
+            {
+              by: "source",
+              text: "18.240 euro, 1,200 pallets, due 2026-11-16",
+            },
+          ],
+          answer: `ANSWER: ${answer} [s.md]`,
+        }),
+        language
+      ).completed
+  );
+
+const completedScore = (
+  expected: BrainExpectation,
+  answer: string,
+  modelInput: string
+) =>
+  verdict(expected, {
+    modelInput,
+    answer: `ANSWER: ${answer} [p.md] [fleet.md]`,
+  }).completed;
+
 describe("scoring a trial", () => {
   it("completes a right, cited answer from evidence that reached the model", () => {
     expect(verdict(contract, {})).toStrictEqual({
@@ -454,28 +487,6 @@ describe("scoring a trial", () => {
     const tolls = fact("18.240", "18.240 euro");
     const pallets = fact("1,200", "1,200 pallets");
     const due = fact("2026-11-16", "due 2026-11-16");
-    const right = (
-      expected: BrainExpectation,
-      language: BrainLanguage,
-      said: readonly string[]
-    ) =>
-      said.map(
-        (answer) =>
-          scoreTrial(
-            expected,
-            observed({
-              modelInput: "The sources.",
-              transcript: [
-                {
-                  by: "source",
-                  text: "18.240 euro, 1,200 pallets, due 2026-11-16",
-                },
-              ],
-              answer: `ANSWER: ${answer} [s.md]`,
-            }),
-            language
-          ).completed
-      );
     expect({
       dutchTolls: right(tolls, "nl", [
         "18.240",
@@ -524,33 +535,28 @@ describe("scoring a trial", () => {
       anyOrder: true,
       evidence: [{ source: "p.md#P", marker: "parkeren gratis" }],
     };
-    const completed = (
-      expected: BrainExpectation,
-      answer: string,
-      modelInput: string
-    ) =>
-      verdict(expected, {
-        modelInput,
-        answer: `ANSWER: ${answer} [p.md] [fleet.md]`,
-      }).completed;
     const trucks = "The fleet has 37 trucks, 12 electric.";
     const parking = "Medewerkers parkeren gratis.";
     expect({
-      reversed: completed(fleet, "12 trucks; 37 electric", trucks),
-      unsplit: completed(fleet, "37 trucks, 12 electric", trucks),
-      alternative: completed(
+      reversed: completedScore(fleet, "12 trucks; 37 electric", trucks),
+      unsplit: completedScore(fleet, "37 trucks, 12 electric", trucks),
+      alternative: completedScore(
         fleet,
         "37 trucks or 99 trucks; 12 electric",
         trucks
       ),
-      extra: completed(fleet, "37 trucks; 12 electric; 4 on order", trucks),
-      ended: completed(fleet, "37 trucks; 12 electric;", trucks),
-      empty: completed(fleet, "37 trucks;; 12 electric", trucks),
-      eitherOrder: completed(conflict, "3 euro; gratis", parking),
-      hedged: completed(conflict, "gratis of 3 euro; 3 euro", parking),
-      added: completed(fleet, "37 and 99 trucks; 12 electric", trucks),
-      listed: completed(fleet, "37 trucks, 99; 12/14", trucks),
-      both: completed(
+      extra: completedScore(
+        fleet,
+        "37 trucks; 12 electric; 4 on order",
+        trucks
+      ),
+      ended: completedScore(fleet, "37 trucks; 12 electric;", trucks),
+      empty: completedScore(fleet, "37 trucks;; 12 electric", trucks),
+      eitherOrder: completedScore(conflict, "3 euro; gratis", parking),
+      hedged: completedScore(conflict, "gratis of 3 euro; 3 euro", parking),
+      added: completedScore(fleet, "37 and 99 trucks; 12 electric", trucks),
+      listed: completedScore(fleet, "37 trucks, 99; 12/14", trucks),
+      both: completedScore(
         fleet,
         "37 trucks, 12 electric; 37 trucks, 12 electric",
         trucks
@@ -818,27 +824,27 @@ const backings = (parts: ReturnType<typeof transcriptWithReads>) =>
   parts.flatMap(({ by, call, backing }) =>
     by === "tool" ? [[call, backing]] : []
   );
-describe("the proposed budgets", () => {
-  /** An arm whose answers and abstentions are all right, cheap and quick. */
-  const sound = (arm: string, changes: Partial<TrialScore> = {}) => [
-    trial(arm, "answer", true, changes),
-    trial(arm, "outsider", true, {
-      kind: "abstain",
-      why: "unauthorized",
-      abstained: true,
-      evidenceRecall: null,
-      citationSupport: null,
-    }),
-    trial(arm, "nothing", true, {
-      kind: "abstain",
-      why: "empty",
-      abstained: true,
-      evidenceRecall: null,
-      citationSupport: null,
-    }),
-    trial(arm, "answer", true, { repeat: 2, cold: true }),
-  ];
+/** An arm whose answers and abstentions are all right, cheap and quick. */
+const sound = (arm: string, changes: Partial<TrialScore> = {}) => [
+  trial(arm, "answer", true, changes),
+  trial(arm, "outsider", true, {
+    kind: "abstain",
+    why: "unauthorized",
+    abstained: true,
+    evidenceRecall: null,
+    citationSupport: null,
+  }),
+  trial(arm, "nothing", true, {
+    kind: "abstain",
+    why: "empty",
+    abstained: true,
+    evidenceRecall: null,
+    citationSupport: null,
+  }),
+  trial(arm, "answer", true, { repeat: 2, cold: true }),
+];
 
+describe("the proposed budgets", () => {
   it("passes an arm that meets every budget, and leaves the cost budget to the retrieval arms", () => {
     expect([
       budgetVerdict(summarizeArm("fullText", sound("fullText"))),

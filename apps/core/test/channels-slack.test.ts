@@ -719,6 +719,11 @@ describe("who gets in from Slack", () => {
   });
 });
 
+const slackSaid = async (channel: string) => {
+  const calls = await slackSawIn(channel);
+  return calls.map(({ method, fields }) => [method, fields.text]);
+};
+
 describe("a press on a card in Slack", () => {
   it("reaches the card's handler for a linked person in their own direct message, as a press in Teams does", async () => {
     const { slackUser } = await linkedPerson();
@@ -744,17 +749,13 @@ describe("a press on a card in Slack", () => {
     });
     const started = await post(start, { form: true });
 
-    const said = async (channel: string) => {
-      const calls = await slackSawIn(channel);
-      return calls.map(({ method, fields }) => [method, fields.text]);
-    };
     expect({
       confirmed: confirmed.status,
-      confirmSaid: await said(confirm.channel.id),
+      confirmSaid: await slackSaid(confirm.channel.id),
       older: olderPressed.status,
-      olderSaid: await said(older.channel.id),
+      olderSaid: await slackSaid(older.channel.id),
       started: started.status,
-      startSaid: await said(start.channel.id),
+      startSaid: await slackSaid(start.channel.id),
     }).toStrictEqual({
       confirmed: 200,
       confirmSaid: [["chat.postMessage", say("changedSince", "en")]],
@@ -1548,12 +1549,13 @@ describe("a linked person's direct message in Slack", () => {
   });
 });
 
+/** A statement of the Brain's most characters, its own words throughout. */
+const long = (at: number) =>
+  `Loves dish ${at} ${marker()} `.repeat(60).slice(0, 1000).trim();
+
 describe("a linked person's memory in Slack", () => {
   it("names on its notice everything it replaced, however long, in sections Slack takes whole", async () => {
     const { slackUser, userId } = await linkedPerson();
-    /** A statement of the Brain's most characters, its own words throughout. */
-    const long = (at: number) =>
-      `Loves dish ${at} ${marker()} `.repeat(60).slice(0, 1000).trim();
     const statements = [1, 2, 3, 4].map((at) => long(at));
     const earlier = [];
     for (const statement of statements) {
