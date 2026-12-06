@@ -1,7 +1,7 @@
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -17,12 +17,13 @@ import {
 import {
   addSource,
   erasePerson,
+  eraseSource,
   readSourceVersionAs,
   workBrain,
 } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";
-import { ownAlarmRun } from "./brain-worked.ts";
+import { brainWorkedNow, ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
@@ -154,6 +155,22 @@ const writtenFiles = async (cookie: string, id: string): Promise<string[]> => {
   return bodies;
 };
 
+/**
+ * Adds `text` to the shared store, for a team, until the test ends: then
+ * erased, and the erasure carried through, so the shared store holds
+ * nothing of it for the next test (a restore goes only into a store that
+ * holds nothing but Grasp's own skills).
+ */
+const sharedSourceUntilDone = async (text: string): Promise<void> => {
+  const source = { producer: "upload", id: crypto.randomUUID() } as const;
+  const readers = { kind: "team", teamId: crypto.randomUUID() } as const;
+  await addSource(env, { source, change: "1", text, readers });
+  onTestFinished(async () => {
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    await brainWorkedNow();
+  });
+};
+
 describe(
   "exports of the Brain over core's routes",
   { timeout: 120_000 },
@@ -193,8 +210,8 @@ describe(
       ]);
     });
 
-    // Run before anything is added to the shared store: a restore goes
-    // only into one that holds nothing but Grasp's own skills.
+    // A restore goes only into a store that holds nothing but Grasp's own
+    // skills: every other test erases what it adds to the shared store.
     it("starts no restore when Grasp's own skills could not be installed first, on record as failed, and starts it once they can be (threat 9)", async () => {
       const admin = await signedInWithRole(idp, "admin");
       const id = await start(admin.session);
@@ -259,12 +276,7 @@ describe(
       const member = await signedInWithRole(idp, "user");
       const shared = `shared${crypto.randomUUID().replaceAll("-", "")}`;
       const theirs = `theirs${crypto.randomUUID().replaceAll("-", "")}`;
-      await addSource(env, {
-        source: { producer: "upload", id: crypto.randomUUID() },
-        change: "1",
-        text: `The company's ${shared}`,
-        readers: { kind: "team", teamId: crypto.randomUUID() },
-      });
+      await sharedSourceUntilDone(`The company's ${shared}`);
       await addSource(env, {
         source: { producer: "upload", id: crypto.randomUUID() },
         change: "1",
@@ -465,12 +477,7 @@ describe(
         text: `My own ${marker}`,
         readers: { kind: "owner", personId: member.userId },
       });
-      await addSource(env, {
-        source: { producer: "upload", id: crypto.randomUUID() },
-        change: "1",
-        text: `The company's ${company}`,
-        readers: { kind: "team", teamId: crypto.randomUUID() },
-      });
+      await sharedSourceUntilDone(`The company's ${company}`);
 
       let id = "";
       let bodies: string[] = [];
