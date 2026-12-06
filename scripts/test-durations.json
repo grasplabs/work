@@ -1279,7 +1279,6 @@
   "admin test/client-hosting.test.ts": 27.8,
   "admin test/client-id.test.ts": 4.1,
   "admin test/client-mail.test.ts": 34.7,
-  "admin test/client-provision-releases.test.ts": 29.1,
   "admin test/client-sealed-secrets.test.ts": 39.2,
   "admin test/client-sign-in.test.ts": 6.5,
   "admin test/client-teams-bot.test.ts": 39.2,

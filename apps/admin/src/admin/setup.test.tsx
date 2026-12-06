@@ -642,6 +642,50 @@ describe("an organization's Setup", () => {
     ).not.toBeNull();
   });
 
+  it("says in its hosting why its operation stopped: the code it recorded and what that means", async () => {
+    // A live client's release stopped by a database that isn't its own,
+    // as the deployer's release tests stop it
+    // (deployer's client-provision-releases.test.ts).
+    const hosting: ClientHostingView = {
+      clientId: acme.id,
+      hosting: { hosting: "grasp_cloud", jurisdiction: "eu" },
+      placement: {
+        destinationId: "wfp-test",
+        placedBy: "ops@grasp.test",
+        placedAt: at,
+      },
+      destinationId: "wfp-test",
+      state: {
+        live: true,
+        setup: null,
+        last: { state: "failed", step: "resources" },
+      },
+      offboardedAt: null,
+      operation: {
+        releaseId: "26.11.39",
+        previousReleaseId: "26.11.38",
+        error: "foreign_resource",
+        startedBy: "ops@grasp.test",
+        updatedAt: at,
+      },
+      suggestedReleaseId: null,
+      notStarted: null,
+      run: null,
+      going: false,
+    };
+    await openSetup(setupOf(), "settings", { fetchClientHosting: hosting });
+    const shown = partOf("hosting") ?? "";
+
+    expect({
+      code: shown.includes("foreign_resource"),
+      words: [
+        "A database or other resource the release needs is missing from the client",
+        "made again under its name, or another client",
+        "look in the account before releasing again",
+      ].map((words) => shown.includes(words)),
+    }).toStrictEqual({ code: true, words: [true, true, true] });
+  });
+
   it("shows who set its Teams bot's secret and when, and nothing else of it", async () => {
     const { main } = await openSetup(
       setupOf({
