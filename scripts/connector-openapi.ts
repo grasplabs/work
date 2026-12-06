@@ -50,5 +50,7 @@ process.stdout.write(
   `${spec.operations.length} tools from ${url} (sha256 ${spec.sha256}).\n`
 );
 for (const skipped of spec.skipped) {
-  process.stdout.write(`Skipped ${skipped.operation}: ${skipped.reason}\n`);
+  process.stdout.write(
+    `Skipped ${skipped.method} ${skipped.path}: ${skipped.reason}\n`
+  );
 }

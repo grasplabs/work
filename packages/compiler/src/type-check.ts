@@ -42,6 +42,7 @@ import {
   serverSdkImports,
   testExpect,
 } from "./app-code.ts";
+import { sdkEntries } from "./connector-imports.ts";
 import type { Diagnostic } from "./diagnostic.ts";
 import { hostGeneratedFolder, isGeneratedPath } from "./inputs.ts";
 import { pageDataModel, pageReferences } from "./kit.ts";
@@ -169,6 +170,14 @@ export const appCodeTarget = serverTarget(
 );
 
 /**
+ * How a connector's source is type-checked: as an App's server code is
+ * (a worker's globals, no DOM, no JSX, every file a module), with nothing
+ * mapped, and by name only the SDK's connector entries, which the kit's
+ * types carry (the compiler's build.ts `typed`).
+ */
+export const connectorTarget = serverTarget({}, new Set(sdkEntries));
+
+/**
  * What the check reads of the kit (build.ts `typeChunks`): the type
  * chunks and the libraries they name, one file's UTF-8 after another in
  * one blob, where each is in it (`[offset, length]` by its path under
@@ -229,6 +238,11 @@ export interface TypeCheckRequest {
    * every file it reports.
    */
   readonly part?: readonly string[];
+  /**
+   * A check of a connector's own files (connector-check.ts), not an
+   * App's: what a check that stopped says names the connector.
+   */
+  readonly connector?: true;
   /** The types of the App's approved packages, which core adds to a check of its pages or server code. */
   readonly packages?: PackageTypes;
 }
@@ -284,6 +298,14 @@ export const typeCheckRequest = (
   ...(allowed === undefined ? {} : { allowed: [...allowed] }),
   ...(unreported.length === 0 ? {} : { unreported: [...unreported] }),
   ...(part === undefined ? {} : { part: [...part] }),
+});
+
+/** The type check of a connector's `files`, by path within its folder (`connectorTarget`). */
+export const connectorCheckRequest = (
+  files: Readonly<Record<string, string>>
+): TypeCheckRequest => ({
+  ...typeCheckRequest(files, connectorTarget),
+  connector: true,
 });
 
 /** Where the kit's packages are, for a target that resolves any of them. */
@@ -802,11 +824,13 @@ export const diagnosticsOfRun = (
     root,
     unreported = [],
     part,
+    connector = false,
   }: {
     files: Readonly<Record<string, Uint8Array>>;
     root: string;
     unreported?: readonly string[];
     part?: readonly string[];
+    connector?: boolean;
   }
 ): Diagnostic[] => {
   const said = stderr.trim().split("\n")[0] ?? "";
@@ -823,6 +847,20 @@ export const diagnosticsOfRun = (
         !isGeneratedPath(path)
     );
   if (exitCode === EXIT_CRASHED) {
+    if (connector) {
+      return atTheCeiling(stderr, memoryBytes)
+        ? [
+            {
+              rule: "limits",
+              severity: "error",
+              message:
+                "The type check of the connector's files needs more memory than one check may use. A type that keeps expanding, one very large type or code nested very deeply is the usual cause. Simplify the connector's types, or split a very large file.",
+            },
+          ]
+        : stopped(
+            `The type check stopped before it finished${because}. Simplify the connector's types (a type that recurses without end overflows the type checker).`
+          );
+    }
     const checked =
       part !== undefined && ofSeveral
         ? part
@@ -918,7 +956,15 @@ export interface TypeCheckRun {
 export const typeCheck = (
   module: WebAssembly.Module,
   kit: KitTypes,
-  { files, options, allowed, unreported, part, packages }: TypeCheckRequest
+  {
+    files,
+    options,
+    allowed,
+    unreported,
+    part,
+    packages,
+    connector,
+  }: TypeCheckRequest
 ): TypeCheckRun => {
   const app = Object.keys(files);
   const strays = app.filter(
@@ -1017,6 +1063,7 @@ export const typeCheck = (
       root,
       ...(unreported === undefined ? {} : { unreported }),
       ...(part === undefined ? {} : { part }),
+      ...(connector === undefined ? {} : { connector }),
     }
   );
   return {

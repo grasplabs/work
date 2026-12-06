@@ -133,6 +133,8 @@ export const compilerAssets = {
   hardening: "hardening.js",
   /** The package builder's module (src/packages/worker.ts). */
   packageBuilder: "package-builder.js",
+  /** The spec reader's module (src/spec-reader.ts). */
+  specReader: "spec-reader.js",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */
   ultracite: "ultracite.js",
   /**
