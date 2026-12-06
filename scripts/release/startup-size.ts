@@ -82,7 +82,7 @@ export const connectionSizeBudget = 1_800_000;
  * The most JavaScript core may import for a signed-in connection's first
  * round, in bytes (`firstSessionModules`): who is behind it (`whoami`) and
  * the onboarding (`onboarding.behind`), what every page signed in waits
- * for before it shows. 1,736,000 bytes (December 2026), against 4,872,901
+ * for before it shows. 1,736,019 bytes (December 2026), against 4,872,920
  * when a session loaded every area as it opened. About 94 KB above that,
  * as the connection's budget leaves: room for ordinary changes to the
  * session and the onboarding's own code, while a static import of an area
