@@ -782,6 +782,10 @@ msgstr "{invited, plural, one {Stakeholder von {interviewed} von # eingeladenen 
 msgid "{jumpLabel}, new messages"
 msgstr "{jumpLabel}, neue Nachrichten"
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgid "{kind} · {detail}"
+msgstr "{kind} · {detail}"
+
 #: src/activity/pending.tsx
 msgid "{kind} ({what})"
 msgstr "{kind} ({what})"
@@ -14757,7 +14761,7 @@ msgstr "Liest"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Reads what came in and answers in the fields you name."
-msgstr "Liest, was hereinkam, und antwortet in den Feldern, die du nennst."
+msgstr "Liest, was hereinkam, und antwortet in den Feldern, die Sie nennen."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "Reads what is in {app}, changes nothing."
@@ -17477,7 +17481,7 @@ msgstr "Startet noch keinen Workflow"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Starts the workflow at set times, in your time zone."
-msgstr "Startet den Workflow zu festen Zeiten, in deiner Zeitzone."
+msgstr "Startet den Workflow zu festen Zeiten, in Ihrer Zeitzone."
 
 #: src/workflows/start-run.tsx
 msgid "Starts version {version} as you, with the input you give it."
@@ -22176,6 +22180,11 @@ msgstr "Was der Lauf von Version {version} getan hat"
 #: src/settings/event-sources.tsx
 msgid "What the sender needs: the URL, and the secret it signs with."
 msgstr "Was der Absender braucht: die URL und das Geheimnis, mit dem er signiert."
+
+#: src/workflows/workflow-flow.tsx
+msgctxt "a workflow step's tabs"
+msgid "What the step shows"
+msgstr "Was der Schritt zeigt"
 
 #: src/agents/own-agents-admin.tsx
 msgid "What they cost couldn't be loaded."

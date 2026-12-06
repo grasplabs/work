@@ -1226,11 +1226,6 @@ export interface WorkflowResourcesApi {
    */
   edit: (id: string, input: unknown) => Promise<WorkflowDraft>;
   /**
-   * Inserts or changes one step of its draft (`workflowStepEditSchema`),
-   * saved as `edit` saves it. Publishing it is `drafts.publish`.
-   */
-  define: (id: string, input: unknown) => Promise<WorkflowDraft>;
-  /**
    * One version's portable source: its definition and the code generated
    * from it, read back from what was sealed; for builders.
    */

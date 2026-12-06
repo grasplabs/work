@@ -510,11 +510,13 @@ const useWorkshop = (
   ];
 };
 
-/** What starts it: its first trigger's kind, null when none (by hand), unset while unread. */
+/** What starts it: its first trigger that is on, null when none is (by hand), unset while unread. */
 const firstTrigger = (
   triggers: Loaded<WorkflowTrigger[]> | undefined
 ): TriggerKind | null | undefined =>
-  triggers?.state === "ready" ? (triggers.data[0]?.kind ?? null) : undefined;
+  triggers?.state === "ready"
+    ? (triggers.data.find(({ enabled }) => enabled)?.kind ?? null)
+    : undefined;
 
 /** Its draft, once read. */
 const readyOf = (

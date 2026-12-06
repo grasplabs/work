@@ -293,7 +293,7 @@ export class WorkflowBuildApi extends RunApi {
 
   /**
    * Changes or inserts one step of the draft, `operation`, over
-   * `over.revision`, exactly as the canvas does (`editWorkflowStep`): the
+   * `over.revision` (`editWorkflowStep`): the
    * draft as saved, with what it found. Unlike an App's `build.define`
    * it names the revision it read, as a step is found by where it sits
    * in that revision's text.

@@ -174,6 +174,8 @@ const pointAlong = (
 
 /** Each step's width with its lanes, once measured: a step is measured once, however deep it nests. */
 const inners = new WeakMap<Node, number>();
+/** Each step's width with its "when it fails" lane too, once measured. */
+const nodeWidths = new WeakMap<Node, number>();
 
 // The widths and each lane's axis lean on each other: a step is as wide as
 // its lanes stand, and a lane stands by the widths of its steps.
@@ -238,10 +240,17 @@ const measure = {
   },
   /** How wide a step stands about its own axis, its "when it fails" lane beside it included. */
   node: (node: Node): number => {
+    const known = nodeWidths.get(node);
+    if (known !== undefined) {
+      return known;
+    }
     const inner = measure.inner(node);
-    return node.fail === undefined
-      ? inner
-      : (inner / 2 + LANE_GAP + measure.list(node.fail.nodes)) * 2;
+    const width =
+      node.fail === undefined
+        ? inner
+        : (inner / 2 + LANE_GAP + measure.list(node.fail.nodes)) * 2;
+    nodeWidths.set(node, width);
+    return width;
   },
 };
 
@@ -317,10 +326,15 @@ export const layoutOf = (diagram: WorkflowDiagram): CanvasLayout => {
     const taken: Taken[] = [];
     for (const node of nodes) {
       const { id } = node.task;
-      // Clear of a lane an earlier step of this list has beside it.
+      // Clear of a lane an earlier step of this list has beside it: its
+      // own lanes under it, and its own "when it fails" lane to the right.
       const half = measure.inner(node) / 2;
+      const right =
+        node.fail === undefined
+          ? half
+          : half + LANE_GAP + measure.list(node.fail.nodes);
       for (const lane of taken) {
-        if (x - half < lane.right && x + half > lane.left) {
+        if (x - half < lane.right && x + right > lane.left) {
           top = Math.max(top, lane.bottom + GAP);
         }
       }

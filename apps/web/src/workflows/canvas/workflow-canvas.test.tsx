@@ -360,8 +360,8 @@ describe("a workflow's canvas", () => {
     };
 
     expect({ stop: said("stop"), check: said("check") }).toStrictEqual({
-      stop: "Ends the workflow",
-      check: "Then file",
+      stop: "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why. Ends the workflow",
+      check: "Goes one way or the other on a rule. Then file",
     });
   });
 

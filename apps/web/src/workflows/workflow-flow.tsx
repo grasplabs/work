@@ -36,7 +36,18 @@ import {
   TabsTrigger,
 } from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import {
+  ArrowRightIcon,
+  CircleHelpIcon,
+  ClockIcon,
+  HistoryIcon,
+  Icon,
+  RepeatIcon,
+  SparklesIcon,
+  UsersIcon,
+  XIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -46,7 +57,6 @@ import { useState } from "react";
 
 import { formatList } from "../format.ts";
 import {
-  kindIconOf,
   stepName,
   useKindWords,
   useNextWords,
@@ -104,10 +114,26 @@ const styles = stylex.create({
     flexGrow: 1,
     minWidth: 0,
   },
+  // Its name, the panel's heading, set as the words beside it are.
+  name: { margin: 0, minWidth: 0, fontSize: "inherit", fontWeight: "inherit" },
   // The state keeps its words on one line, however long the name.
   state: { display: "flex", flexShrink: 0 },
   view: { display: "contents" },
 });
+
+/** A step's mark at the head of its panel, as the concept's panel draws it. */
+const panelMarks: Record<string, IconData> = {
+  generate: SparklesIcon,
+  decide: UsersIcon,
+  if: CircleHelpIcon,
+  forEach: RepeatIcon,
+  wait: ClockIcon,
+  waitForEvent: ClockIcon,
+  raise: HistoryIcon,
+};
+
+const panelMarkOf = (kind: string): IconData =>
+  panelMarks[kind] ?? ArrowRightIcon;
 
 /** Fields that place a step, not set it: drawn on the canvas, never listed. */
 const placing = new Set(["id", "type", "title", "then", "else", "do", "try"]);
@@ -255,56 +281,73 @@ const StepPanel = ({
     fields === undefined
       ? undefined
       : Object.entries(fields).filter(([key]) => !placing.has(key));
+  const head = (
+    <div {...stylex.props(styles.head)}>
+      <IconTile icon={panelMarkOf(task.kind)} />
+      <div {...stylex.props(styles.headWords)}>
+        <h2 {...stylex.props(styles.name)}>
+          <Text as="span" truncate weight="medium">
+            {stepName(task)}
+          </Text>
+        </h2>
+        <Text as="div" color="muted" size="sm" truncate>
+          {kindOf(task.kind).kind}
+        </Text>
+      </div>
+      <span {...stylex.props(styles.state)}>
+        <Badge size="sm" variant="secondary">
+          {t`Read only`}
+        </Badge>
+      </span>
+      <Button
+        aria-label={t`Close`}
+        onClick={onClose}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <Icon icon={XIcon} />
+      </Button>
+    </div>
+  );
+  // Where its fields aren't known (someone who uses it: core sends them
+  // the drawing alone), what it is and where it goes, with no tabs.
+  if (own === undefined) {
+    return (
+      <SidePanel aria-label={t`Step`} framed>
+        <SidePanelContent>
+          {head}
+          <StepFacts task={task} />
+        </SidePanelContent>
+      </SidePanel>
+    );
+  }
   return (
     <SidePanel aria-label={t`Step`} framed>
       <Tabs defaultValue="overview">
         <SidePanelContent>
-          <div {...stylex.props(styles.head)}>
-            <IconTile icon={kindIconOf(task.kind)} />
-            <div {...stylex.props(styles.headWords)}>
-              <Text as="div" truncate weight="medium">
-                {stepName(task)}
-              </Text>
-              <Text as="div" color="muted" size="sm" truncate>
-                {kindOf(task.kind).kind}
-              </Text>
-            </div>
-            <span {...stylex.props(styles.state)}>
-              <Badge size="sm" variant="secondary">
-                {t`Read only`}
-              </Badge>
-            </span>
-            <Button
-              aria-label={t`Close`}
-              onClick={onClose}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <Icon icon={XIcon} />
-            </Button>
-          </div>
-          {own === undefined ? null : (
-            <TabsList fullWidth>
-              <TabsTrigger value="overview">{t`Overview`}</TabsTrigger>
-              <TabsTrigger value="setup">{t`Setup`}</TabsTrigger>
-              <TabsTrigger value="settings">
-                {t({ message: "Settings", context: "a workflow step's tab" })}
-              </TabsTrigger>
-            </TabsList>
-          )}
+          {head}
+          <TabsList
+            aria-label={t({
+              message: "What the step shows",
+              context: "a workflow step's tabs",
+            })}
+            fullWidth
+          >
+            <TabsTrigger value="overview">{t`Overview`}</TabsTrigger>
+            <TabsTrigger value="setup">{t`Setup`}</TabsTrigger>
+            <TabsTrigger value="settings">
+              {t({ message: "Settings", context: "a workflow step's tab" })}
+            </TabsTrigger>
+          </TabsList>
           <TabsContent style={styles.view} value="overview">
             <StepFacts task={task} />
           </TabsContent>
-          {own === undefined ? null : (
-            <>
-              <TabsContent style={styles.view} value="setup">
-                <FieldList fields={own.filter(([key]) => !behaving.has(key))} />
-              </TabsContent>
-              <TabsContent style={styles.view} value="settings">
-                <FieldList fields={own.filter(([key]) => behaving.has(key))} />
-              </TabsContent>
-            </>
-          )}
+          <TabsContent style={styles.view} value="setup">
+            <FieldList fields={own.filter(([key]) => !behaving.has(key))} />
+          </TabsContent>
+          <TabsContent style={styles.view} value="settings">
+            <FieldList fields={own.filter(([key]) => behaving.has(key))} />
+          </TabsContent>
         </SidePanelContent>
       </Tabs>
     </SidePanel>
@@ -410,7 +453,13 @@ export const WorkflowFlow = ({
               : {
                   content: (
                     <StepPanel
-                      fields={stepFieldsAt(draft.source, step.pointer)}
+                      // From the text the drawing came from: while the
+                      // draft doesn't pass, the drawing is an earlier one.
+                      fields={
+                        draft.diagram === null
+                          ? undefined
+                          : stepFieldsAt(draft.source, step.pointer)
+                      }
                       // Each step opens afresh.
                       key={step.pointer}
                       onClose={close}

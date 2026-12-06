@@ -11,10 +11,11 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 // could go wrong, and is tried here: someone it isn't shared with reads
 // it; someone it is shared with reads the draft, a change not yet live;
 // the drawing carries what the definition holds and only its builders
-// may read (a step's prompt, a condition's expression, a parameter's
-// value, an error's message); and a deleted workflow is still drawn.
-// Anyone it is shared with, as a person or through a team, reads what
-// runs: its steps, by ID and title, and what each acts on.
+// may read (a model step's prompt, a condition's expression, a
+// parameter's value and label, a sensitive parameter, an error's
+// message); and a deleted workflow is still drawn. Anyone it is shared
+// with, as a person or through a team, reads what runs: its steps, by ID
+// and title, and what each acts on.
 
 const idp = mockIdp();
 
@@ -26,7 +27,9 @@ const secrets = {
   expression: "params.threshold > args.amount",
   value: "4711-secret-threshold",
   label: "Approval threshold",
+  sensitive: "Supplier portal key",
   message: "The supplier is blocked for a reason only builders know",
+  change: "A change not yet live",
 } as const;
 
 const objectSchema = (fields: Record<string, unknown>) => ({
@@ -34,8 +37,20 @@ const objectSchema = (fields: Record<string, unknown>) => ({
   fields,
 });
 
-/** The live definition: a decision guarded by a parameter, and a stop. */
-const liveDefinition = (more: unknown[] = []): string =>
+/** A step that waits a second, `id`, titled `title`. */
+const pause = (id: string, title: string) => ({
+  id,
+  title,
+  type: "wait",
+  for: "1 second",
+});
+
+/**
+ * The live definition: a model step with its prompt, a decision guarded
+ * by a parameter, a stop, and a sensitive parameter; `model`, a model
+ * contract, is what the model step may call.
+ */
+const liveDefinition = (model: string, more: unknown[] = []): string =>
   JSON.stringify({
     $schema: workflowSchemaUrl,
     params: {
@@ -44,16 +59,20 @@ const liveDefinition = (more: unknown[] = []): string =>
         type: { kind: "string", default: secrets.value },
         sensitive: false,
       },
+      portalKey: { label: secrets.sensitive, type: { kind: "string" } },
     },
+    permissions: { ai: { contract: model } },
     args: objectSchema({ amount: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: "done" },
     steps: [
+      pause("fetch", "Fetch the invoice"),
       {
-        id: "fetch",
-        title: "Fetch the invoice",
-        type: "wait",
-        for: "1 second",
+        id: "assess",
+        type: "generate",
+        instructions: secrets.prompt,
+        input: { amount: { $expr: "args.amount" } },
+        returns: objectSchema({ line: { kind: "string" } }),
       },
       {
         id: "check",
@@ -67,36 +86,37 @@ const liveDefinition = (more: unknown[] = []): string =>
             error: { code: "invoice.blocked", message: secrets.message },
           },
         ],
-        else: [
-          {
-            id: "pause",
-            title: "Wait a moment",
-            type: "wait",
-            for: "1 second",
-          },
-        ],
+        else: [pause("pause", "Wait a moment")],
       },
       ...more,
     ],
   });
 
+/** A model contract `admin` publishes, which a workflow's model step names. */
+const modelContract = async (admin: Person): Promise<string> => {
+  const key = `judge-${unique()}`;
+  await admin.api.workflowResources.publishContract({ key, kind: "model" });
+  return key;
+};
+
 /** A workflow of `builder`'s, its first version live, then a change in its draft only. */
-const liveWorkflow = async (builder: Person): Promise<string> => {
+const liveWorkflow = async (
+  builder: Person,
+  model: string
+): Promise<string> => {
   const { id } = await builder.api.workflowResources.create(
     `drawn-${unique()}`
   );
   const blank = await builder.api.workflowResources.draft(id);
   const live = await builder.api.workflowResources.edit(id, {
     revision: blank.revision,
-    source: liveDefinition(),
+    source: liveDefinition(model),
   });
   await builder.api.drafts.publish({ kind: "workflow", id }, live.revision);
   const draft = await builder.api.workflowResources.draft(id);
   await builder.api.workflowResources.edit(id, {
     revision: draft.revision,
-    source: liveDefinition([
-      { id: "later", title: secrets.prompt, type: "wait", for: "1 second" },
-    ]),
+    source: liveDefinition(model, [pause("later", secrets.change)]),
   });
   return id;
 };
@@ -118,7 +138,7 @@ describe("a workflow's live version drawn", () => {
       signedInApi(idp, "user"),
     ]);
     const team = await newTeam(admin, [teammate]);
-    const workflow = await liveWorkflow(builder);
+    const workflow = await liveWorkflow(builder, await modelContract(admin));
     await builder.api.workflowResources.members.add(workflow, {
       type: "person",
       id: user.userId,
@@ -147,7 +167,7 @@ describe("a workflow's live version drawn", () => {
       ),
     }).toStrictEqual({
       version: 1,
-      steps: ["fetch", "check", "stop", "pause"],
+      steps: ["fetch", "assess", "check", "stop", "pause"],
       sameForTeam: true,
       leaked: [],
       stranger: "workflow.resource_unavailable",
@@ -155,6 +175,7 @@ describe("a workflow's live version drawn", () => {
   });
 
   it("draws nothing before its first version, and is refused once the workflow is deleted", async () => {
+    const admin = await signedInApi(idp, "admin");
     const builder = await signedInApi(idp, "builder");
     const user = await signedInApi(idp, "user");
     const { id } = await builder.api.workflowResources.create(
@@ -166,7 +187,7 @@ describe("a workflow's live version drawn", () => {
       role: "user",
     });
     const before = await user.api.workflowResources.published(id);
-    const live = await liveWorkflow(builder);
+    const live = await liveWorkflow(builder, await modelContract(admin));
     await builder.api.workflowResources.members.add(live, {
       type: "person",
       id: user.userId,

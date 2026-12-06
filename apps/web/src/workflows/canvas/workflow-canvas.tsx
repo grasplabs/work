@@ -6,17 +6,11 @@ import type {
 import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
-import { ButtonGroup } from "@grasp-os/ui/components/button-group";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
 import {
   CalendarIcon,
   CircleCheckIcon,
@@ -154,6 +148,10 @@ const styles = stylex.create({
     backgroundColor: colors.card,
     backgroundImage: `radial-gradient(circle, color-mix(in oklab, color-mix(in oklab, ${colors.info} 60%, ${colors.mutedForeground}) 65%, transparent) 0 2px, transparent 2.5px)`,
     boxShadow: `inset 0 0 0 ${size.lineStrong} color-mix(in oklab, ${colors.foreground} 22%, transparent)`,
+    // Where shadows don't draw, an edge, so a port never hides a line's end.
+    borderWidth: { default: 0, [FORCED]: 1 },
+    borderStyle: { default: null, [FORCED]: "solid" },
+    borderColor: { default: null, [FORCED]: "CanvasText" },
     pointerEvents: "none",
   },
   card: {
@@ -282,6 +280,9 @@ const styles = stylex.create({
     pointerEvents: "none",
   },
   bar: {
+    minWidth: 0,
+    margin: 0,
+    borderWidth: 0,
     display: "flex",
     alignItems: "center",
     gap: space["1"],
@@ -438,11 +439,17 @@ export const useKindWords = (): ((kind: string) => KindWords) => {
  * (an app's action), else what such a step does.
  */
 export const useStepLine = (): ((task: DiagramTask) => string) => {
+  const { t } = useLingui();
   const kindOf = useKindWords();
-  return (task) =>
-    task.kind === "call" && task.detail !== null
-      ? `${kindOf(task.kind).kind} · ${task.detail}`
-      : kindOf(task.kind).line;
+  const lineOf = (task: DiagramTask): string => {
+    if (task.kind !== "call" || task.detail === null) {
+      return kindOf(task.kind).line;
+    }
+    const { kind } = kindOf(task.kind);
+    const { detail } = task;
+    return t`${kind} · ${detail}`;
+  };
+  return lineOf;
 };
 
 /** "urgentGermanDecision" or "send_reply" read as words: "Urgent German decision", "Send reply". */
@@ -509,22 +516,14 @@ export const useNextWords = (): ((task: DiagramTask) => string | null) => {
 };
 
 /** A card's mark: its kind's icon on a tile, what such a step does under the pointer. */
-const Mark = ({ icon, hint }: { icon: IconData; hint?: string }) => {
-  const tile = (
-    <span {...stylex.props(styles.tile)}>
-      <Icon icon={icon} />
-    </span>
-  );
-  if (hint === undefined) {
-    return tile;
-  }
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{tile}</TooltipTrigger>
-      <TooltipContent side="top">{hint}</TooltipContent>
-    </Tooltip>
-  );
-};
+const Mark = ({ icon, hint }: { icon: IconData; hint?: string }) => (
+  // What such a step does shows under the pointer as the browser's own
+  // hint; a screen reader hears it with the step (its description). The
+  // tile itself is for the eye: no control, no name in the step's name.
+  <span aria-hidden="true" title={hint} {...stylex.props(styles.tile)}>
+    <Icon icon={icon} />
+  </span>
+);
 
 /** A card's face: its mark, then its title and its quiet line. */
 const Face = ({
@@ -741,6 +740,7 @@ const StepList = ({
 const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
   const { t } = useLingui();
   const scopeOf = useScopeWords();
+  const kindOf = useKindWords();
   const said = useId();
   const card = drawn.cards.get(task.id);
   return (
@@ -766,10 +766,13 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
       ))}
       <span id={said} {...stylex.props(visuallyHidden)}>
         {[
+          kindOf(task.kind).hint,
           task.guarded ? t`Only if its condition holds` : undefined,
           drawn.ways.get(task.id),
         ]
           .filter((words) => words !== undefined)
+          // Each its own sentence, said once each.
+          .map((words) => words.replace(/\.$/u, ""))
           .join(". ")}
       </span>
       {task.scopes.map((scope) => (
@@ -851,7 +854,6 @@ const Document = ({ source }: { source: string }) => {
         <Button
           aria-label={t`The workflow as a document`}
           size="icon-sm"
-          tooltip={t`The workflow as a document`}
           variant="ghost"
         >
           <Icon icon={CodeIcon} />
@@ -990,7 +992,12 @@ export const WorkflowCanvas = ({
       aria-describedby={help}
       aria-label={label}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && panel !== undefined) {
+        // Not an Escape something inside already took (a popover closing).
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          panel !== undefined
+        ) {
           panel.onClose();
         }
       }}
@@ -1000,54 +1007,51 @@ export const WorkflowCanvas = ({
         {t`Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around.`}
       </p>
       {frame}
+      {/* Right after the steps, so Tab reaches it before the tools. */}
+      {panel === undefined ? null : (
+        <div {...stylex.props(styles.panel)}>{panel.content}</div>
+      )}
       {source === undefined ? null : (
         <div {...stylex.props(styles.corner)}>
           <Document source={source} />
         </div>
       )}
       <div {...stylex.props(styles.foot)}>
-        <div {...stylex.props(styles.bar)}>
-          <ButtonGroup aria-label={t`Zoom`}>
-            <Button
-              aria-label={t`Fit to the screen`}
-              onClick={() => {
-                handle.api.fit();
-              }}
-              size="icon-sm"
-              tooltip={t`Fit to the screen`}
-              variant="ghost"
-            >
-              <Icon icon={ScanIcon} />
-            </Button>
-            <Button
-              aria-label={t`Zoom out`}
-              onClick={() => {
-                handle.api.zoomStep(-1);
-              }}
-              size="icon-sm"
-              tooltip={t`Zoom out`}
-              variant="ghost"
-            >
-              <Icon icon={ZoomOutIcon} />
-            </Button>
-            <ZoomFigure canvas={handle} />
-            <Button
-              aria-label={t`Zoom in`}
-              onClick={() => {
-                handle.api.zoomStep(1);
-              }}
-              size="icon-sm"
-              tooltip={t`Zoom in`}
-              variant="ghost"
-            >
-              <Icon icon={ZoomInIcon} />
-            </Button>
-          </ButtonGroup>
-        </div>
+        <fieldset {...stylex.props(styles.bar)}>
+          <legend {...stylex.props(visuallyHidden)}>{t`Zoom`}</legend>
+          <Button
+            aria-label={t`Fit to the screen`}
+            onClick={() => {
+              handle.api.fit();
+            }}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <Icon icon={ScanIcon} />
+          </Button>
+          <Button
+            aria-label={t`Zoom out`}
+            onClick={() => {
+              handle.api.zoomStep(-1);
+            }}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <Icon icon={ZoomOutIcon} />
+          </Button>
+          <ZoomFigure canvas={handle} />
+          <Button
+            aria-label={t`Zoom in`}
+            onClick={() => {
+              handle.api.zoomStep(1);
+            }}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <Icon icon={ZoomInIcon} />
+          </Button>
+        </fieldset>
       </div>
-      {panel === undefined ? null : (
-        <div {...stylex.props(styles.panel)}>{panel.content}</div>
-      )}
     </section>
   );
 };

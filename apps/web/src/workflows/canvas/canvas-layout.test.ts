@@ -124,6 +124,18 @@ const shapes: Record<string, WorkflowDiagram> = {
       step("file"),
     ],
   },
+  // A tall recovery lane that stops, then a step with a recovery lane of its own.
+  "two recovery lanes, one under the other": {
+    tasks: [
+      recovery(
+        "try1",
+        [step("t1")],
+        [step("c1"), step("c2"), step("c3"), step("stop", "raise")]
+      ),
+      recovery("try2", [step("t2")], [step("c4")]),
+      step("after"),
+    ],
+  },
   "a way with no steps": {
     tasks: [ifElse("route", [step("only")], []), step("finish")],
   },

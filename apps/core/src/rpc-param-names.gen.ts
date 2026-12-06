@@ -491,7 +491,6 @@ export const rpcParamNames: ParamNames = {
     "candidateRunTrace": ["id","runId"],
     "catalog": [],
     "create": ["name","title"],
-    "define": ["id","input"],
     "delete": ["id"],
     "draft": ["id"],
     "edit": ["id","input"],

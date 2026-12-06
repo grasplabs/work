@@ -232,7 +232,7 @@ export const workflowDraft = async (
 
 /**
  * How an edit is written: by a chat's agent (`chat`, which names the turn
- * and code step for the workflow it writes), admitted, or a canvas step.
+ * and code step for the workflow it writes), admitted, or one step.
  */
 interface Edit {
   chat?: (subject: Subject) => Promise<ChatWriter>;
@@ -302,8 +302,8 @@ export const editWorkflowDraft = async (
  * Inserts or changes one step of workflow `id`'s draft for `by`, who may
  * write it (`workflowStepEditSchema`, workflow-steps.ts): applied to the
  * draft as it is at the revision they read, and saved exactly as
- * `editWorkflowDraft` saves an edit. The canvas and a chat's agent both
- * edit a step through this.
+ * `editWorkflowDraft` saves an edit. A chat's agent edits a step through
+ * this.
  */
 export const editWorkflowStep = async (
   env: Env,
