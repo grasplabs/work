@@ -224,15 +224,20 @@ const lead: readonly Open[] = [
 
 const lists: Record<InterviewKind, readonly Open[]> = { own, lead };
 
+/** What never stands in an area's name as he is told it: line breaks, control characters, quotes. */
+const notInName = /[\p{Cc}\p{Zl}\p{Zp}"\u201C\u201D\u201E\u00AB\u00BB]+/gu;
+
 /**
  * The areas of their work in `facts`, the most written down first: an area
  * is the same whatever its capitals or spaces, and keeps the name it was
- * first given.
+ * first given, on one line and without quotes, as it is told back to him
+ * quoted (`checkInNote`): data, never words that read as his own.
  */
 export const workAreas = (facts: readonly CheckedFact[]): WorkArea[] => {
   const areas = new Map<string, WorkArea>();
   for (const { area } of facts) {
-    const name = area?.trim().replaceAll(/\s+/gu, " ") ?? "";
+    const name =
+      area?.replaceAll(notInName, " ").replaceAll(/\s+/gu, " ").trim() ?? "";
     if (name === "") {
       continue;
     }
@@ -303,7 +308,7 @@ export const checkInNote = ({
       : `Work areas written down so far: ${areas
           .map(
             ({ name, facts: n }) =>
-              `${name} (${n} ${n === 1 ? "fact" : "facts"})`
+              `"${name}" (${n} ${n === 1 ? "fact" : "facts"})`
           )
           .join(", ")}.`,
     open.length === 0

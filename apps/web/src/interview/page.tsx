@@ -1,4 +1,3 @@
-import { checkInMinutes } from "@grasp-os/shared/interview-check-in";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import { interviewerNames } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
@@ -48,7 +47,6 @@ import {
   useProgress,
 } from "./kept.ts";
 import {
-  checkIn,
   setLoopCompany,
   setLoopName,
   setLoopWords,
@@ -65,7 +63,6 @@ import {
 import { reachMic } from "./mic.ts";
 import {
   begun,
-  budgetMinutes,
   feedbackWords,
   isTalking,
   leftFor,
@@ -672,10 +669,7 @@ const useClock = (progress: InterviewProgress, talkingNow: boolean) => {
   const now = useNow(asking);
   const left = secondsLeft(progress, now);
   useCountdownMarks(left, asking);
-  // The last check-in mark the minutes used have passed, or none yet.
-  const used = budgetMinutes - left / 60;
-  const mark = checkInMinutes.findLast((minutes) => used >= minutes) ?? 0;
-  return { left, timeUp: asking && left <= 0, mark };
+  return { left, timeUp: asking && left <= 0 };
 };
 
 /** The transcript goes with the conversation, beside the stage or in its place; Escape puts it away. */
@@ -843,7 +837,7 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
     stillTakes(session, withdrawn) && deleted === "no"
   );
   const { guiding, asking } = useTalkingAt(progress, talking);
-  const { left, timeUp, mark } = useClock(progress, asking);
+  const { left, timeUp } = useClock(progress, asking);
 
   useWordsOnScreen();
   // He says goodbye by the name they are greeted by.
@@ -871,12 +865,6 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
       timeIsUp();
     }
   }, [timeUp]);
-  // At 5, 10 and 15 minutes he is told where the interview stands against his checklist.
-  useEffect(() => {
-    if (mark > 0) {
-      checkIn(mark);
-    }
-  }, [mark]);
   useEffect(() => (running ? runLoop() : undefined), [running]);
   // The header's tools for talking are there from the guide on, which tells about them.
   const talkTools = running || guiding;

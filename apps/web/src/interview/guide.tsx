@@ -198,8 +198,13 @@ const styles = stylex.create({
     animationIterationCount: 1,
     animationTimingFunction: duration.ease,
   },
-  // Where the outline's colour is read from: the system's mint, as it stands in light or dark.
-  paint: { display: "none", color: colors.mint },
+  // Where the light's colours are read from, as they stand in light or dark: the outline in the
+  // system's mint, and the rest of the window dimmed with its shade behind a dialog.
+  paint: {
+    display: "none",
+    color: colors.mint,
+    backgroundColor: colors.dialogScrim,
+  },
   guide: {
     display: "flex",
     flexDirection: "column",
@@ -222,8 +227,15 @@ const styles = stylex.create({
     transitionDuration: duration.open,
   },
   stepOn: { backgroundColor: colors.mint },
-  // Typed: what he says at this step, under the steps, to be read (nobody hears it).
-  read: { maxWidth: "36rem", textAlign: "center", textWrap: "pretty" },
+  // Typed: what he says at this step, under the steps, to be read (nobody hears it). Over the
+  // light's dim, so it reads as clearly as it would without it.
+  read: {
+    position: "relative",
+    zIndex: 4,
+    maxWidth: "36rem",
+    textAlign: "center",
+    textWrap: "pretty",
+  },
 });
 
 // ---- Once ----------------------------------------------------------------------------------
@@ -444,8 +456,13 @@ const Walk = ({
     const { signal } = stopper;
     const light = startLight(
       drawn,
-      () =>
-        paint.current === null ? "" : getComputedStyle(paint.current).color,
+      () => {
+        if (paint.current === null) {
+          return { mark: "", shade: "" };
+        }
+        const { color, backgroundColor } = getComputedStyle(paint.current);
+        return { mark: color, shade: backgroundColor };
+      },
       isStill()
     );
     const voicing = { speaker, tone: "warm, relaxed" } as const;

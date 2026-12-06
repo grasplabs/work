@@ -5,7 +5,9 @@
 // owner's test, 2026-12-05). Round it an even, dotted outline: square dots
 // of the system's pixel, evenly spaced along the control's own rounded
 // shape a little apart from it, so its corners are as clean as its sides.
-// The control itself stays as it is. The outline aimed at now blinks, slowly, so it is seen while the
+// The control itself stays as it is. The dim is the system's shade behind
+// a dialog (its scrim token), read from the page as the outline's colour
+// is. The outline aimed at now blinks, slowly, so it is seen while the
 // eye is on him. Aimed at the next control, the outline there fades in where it is
 // while the one before fades out: it never travels across the screen (the
 // owner's ask, 2026-11-27). With reduced motion it simply shows. Read from
@@ -23,10 +25,6 @@ const BLINK_LOW = 0.3;
 const GAP = 5;
 /** How quickly an outline fades in or out: a time constant, in ms. */
 const FADE_MS = 140;
-/** How dark the rest of the window gets round the control lit, at most: its words stay readable. */
-const DIM = 0.5;
-/** What the rest of the window is dimmed with. */
-const DIM_PAINT = "rgb(0 0 0)";
 
 interface Box {
   x: number;
@@ -118,13 +116,14 @@ export interface Light {
 }
 
 /**
- * Outlines, on `canvas` (fixed over the window), the control it is aimed
- * at, in the colour `colour` reads, until stopped; `still` under reduced
+ * Lights, on `canvas` (fixed over the window), the control it is aimed
+ * at, in the colours `colours` reads (the outline's `mark`, and the
+ * `shade` the rest is dimmed with), until stopped; `still` under reduced
  * motion.
  */
 export const startLight = (
   canvas: HTMLCanvasElement,
-  colour: () => string,
+  colours: () => { mark: string; shade: string },
   still: boolean
 ): Light => {
   const context = canvas.getContext("2d");
@@ -136,16 +135,22 @@ export const startLight = (
   let last = performance.now();
   let frame = 0;
   let paint = "";
+  let shade = "";
+  /** The canvas's own size, in CSS px: a phone's toolbar coming and going changes the window's, not its. */
+  let width = 0;
+  let height = 0;
   let paintAt = -Infinity;
   let drawn = "";
 
   const fit = (): number => {
     const ratio = window.devicePixelRatio || 1;
-    const width = Math.round(window.innerWidth * ratio);
-    const height = Math.round(window.innerHeight * ratio);
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    const pixelsWide = Math.round(width * ratio);
+    const pixelsHigh = Math.round(height * ratio);
+    if (canvas.width !== pixelsWide || canvas.height !== pixelsHigh) {
+      canvas.width = pixelsWide;
+      canvas.height = pixelsHigh;
       drawn = "";
     }
     return ratio;
@@ -170,9 +175,9 @@ export const startLight = (
     if (context === null || dimmed < 0.01) {
       return;
     }
-    context.globalAlpha = DIM * dimmed;
-    context.fillStyle = DIM_PAINT;
-    context.fillRect(0, 0, window.innerWidth, window.innerHeight);
+    context.globalAlpha = dimmed;
+    context.fillStyle = shade;
+    context.fillRect(0, 0, width, height);
     context.globalCompositeOperation = "destination-out";
     for (const mark of marks) {
       if (mark.box === null || mark.alpha < 0.01) {
@@ -233,7 +238,7 @@ export const startLight = (
     leaving = leaving.filter((mark) => mark.alpha >= 0.01);
     dimmed = approach(dimmed, current === null ? 0 : 1, step);
     if (now - paintAt > 400) {
-      paint = colour();
+      ({ mark: paint, shade } = colours());
       paintAt = now;
     }
     const marks = [...leaving, ...(current === null ? [] : [current])];
@@ -243,7 +248,7 @@ export const startLight = (
       : BLINK_LOW +
         (1 - BLINK_LOW) *
           (0.5 + 0.5 * Math.cos((2 * Math.PI * (now - aimedAt)) / BLINK_MS));
-    const key = `${paint}|${blink.toFixed(2)}|${dimmed.toFixed(3)}|${marks
+    const key = `${paint}|${shade}|${width}x${height}|${blink.toFixed(2)}|${dimmed.toFixed(3)}|${marks
       .map(({ box, alpha }) =>
         box === null
           ? "-"
@@ -256,7 +261,7 @@ export const startLight = (
     }
     drawn = key;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    context.clearRect(0, 0, width, height);
     paintDim(marks);
     for (const mark of marks) {
       paintMark(mark, ratio, mark === current ? blink : 1);

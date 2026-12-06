@@ -743,8 +743,14 @@ export const joinAgent = async (
         on.doing("thinking");
       },
       nudge: (note) => {
-        if (!closed) {
+        if (closed) {
+          return;
+        }
+        try {
           conversation.sendContextualUpdate(note);
+        } catch {
+          // A socket closing as it is sent throws at once: what it told him only helps, and the
+          // conversation's own end is told by its callbacks.
         }
       },
       typing: () => {

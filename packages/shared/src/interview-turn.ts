@@ -230,7 +230,8 @@ export const notesSchema = z.object({
       text: z.string(),
       record: z.string(),
       quote: z.string(),
-      area: z.string().optional(),
+      // An agent may send none as null: the fact stands without an area.
+      area: z.string().nullish(),
     })
   ),
   changes: z.array(
