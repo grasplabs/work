@@ -10483,7 +10483,6 @@ msgstr "Leave out private calendar items."
 msgid "Leave this page?"
 msgstr "Leave this page?"
 
-#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Leaves this list"
@@ -19145,11 +19144,6 @@ msgstr "Their personal data goes for good. Their name stays on the company’s r
 #: src/routes/_shell.settings.appearance.tsx
 msgid "Theme"
 msgstr "Theme"
-
-#: src/workflows/workflow-flow.tsx
-msgctxt "a workflow step"
-msgid "Then"
-msgstr "Then"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx

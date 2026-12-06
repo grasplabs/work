@@ -10483,7 +10483,6 @@ msgstr "Deja fuera las citas privadas del calendario."
 msgid "Leave this page?"
 msgstr "¿Salir de esta página?"
 
-#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Sale de esta lista"
@@ -19145,11 +19144,6 @@ msgstr "Sus datos personales desaparecen para siempre. Su nombre se queda en los
 #: src/routes/_shell.settings.appearance.tsx
 msgid "Theme"
 msgstr "Tema"
-
-#: src/workflows/workflow-flow.tsx
-msgctxt "a workflow step"
-msgid "Then"
-msgstr "Después"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx

@@ -232,12 +232,11 @@ export const workflowDraft = async (
 
 /**
  * How an edit is written: by a chat's agent (`chat`, which names the turn
- * and code step for the workflow it writes), admitted, or one step.
+ * and code step for the workflow it writes), and admitted.
  */
 interface Edit {
   chat?: (subject: Subject) => Promise<ChatWriter>;
   admit?: () => Promise<void>;
-  step?: { kind: "change" | "insert"; pointer: string };
 }
 
 /**
@@ -254,7 +253,7 @@ const saveText = async (
   by: Acting,
   input: unknown,
   { revision, source: given }: { revision: number; source: string },
-  { chat, admit, step }: Edit
+  { chat, admit }: Edit
 ): Promise<WorkflowDraft> => {
   if (typeof input !== "string") {
     throw workflowResourceErrors.create("workflow.resource_unavailable");
@@ -267,12 +266,10 @@ const saveText = async (
   // the last check before the write.
   const writer = await chat?.(drafted.subject);
   await admit?.();
-  const detail: Record<string, string> =
-    step === undefined ? {} : { step: step.kind, stepPointer: step.pointer };
   const draft = await writeToObject(drafted, by, {
     revision,
     changes: { [workflowFile]: source },
-    ...(writer === undefined ? { detail } : { chat: writer }),
+    ...(writer === undefined ? {} : { chat: writer }),
   });
   return await shown(env, by, input, draft.revision, source, permitted);
 };
@@ -288,7 +285,7 @@ export const editWorkflowDraft = async (
   by: Acting,
   workflowInput: unknown,
   input: unknown,
-  edit: Omit<Edit, "step"> = {}
+  edit: Edit = {}
 ): Promise<WorkflowDraft> => {
   const edited = workflowResourceErrors.parse(
     "workflow.resource_invalid",
@@ -310,7 +307,7 @@ export const editWorkflowStep = async (
   by: Acting,
   workflowInput: unknown,
   input: unknown,
-  edit: Omit<Edit, "step"> = {}
+  edit: Edit = {}
 ): Promise<WorkflowDraft> => {
   const drafted = await workflowDrafted(env, by, workflowInput);
   const { revision, edit: step } = workflowResourceErrors.parse(
@@ -327,15 +324,6 @@ export const editWorkflowStep = async (
     by,
     drafted.subject.id,
     { revision, source: applyStepEdit(read.source, step) },
-    {
-      ...edit,
-      step: {
-        kind: step.kind,
-        pointer:
-          step.kind === "change"
-            ? step.pointer
-            : `${step.list}/${String(step.index)}`,
-      },
-    }
+    edit
   );
 };

@@ -45,13 +45,14 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { bindLayer } from "@ui-sdk/core";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import type { PrimitiveHandle } from "@ui-sdk/react/primitive";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { canvasBehaviour } from "./canvas-behaviour.ts";
-import { CARD_H, CARD_W, layoutOf } from "./canvas-layout.ts";
+import { CARD_H, CARD_W, endsRun, layoutOf } from "./canvas-layout.ts";
 import type { CanvasLayout, LaneLabel, PlacedCard } from "./canvas-layout.ts";
 
 // A workflow's canvas, read only, as the concept canvas draws a saved
@@ -496,25 +497,6 @@ export const useScopeWords = (): ((scope: DiagramScope) => string) => {
       : (words.get(scope.kind) ?? scope.kind);
 };
 
-/** Where a step goes once done, in words, where that isn't on to what follows it. */
-export const useNextWords = (): ((task: DiagramTask) => string | null) => {
-  const { t } = useLingui();
-  const ends = t`Ends the workflow`;
-  const leaves = t`Leaves this list`;
-  const wordsOf = (step: DiagramTask): string | null => {
-    const { next } = step;
-    if (next.kind === "task") {
-      const { task } = next;
-      return t`Then ${task}`;
-    }
-    if (next.kind === "continue") {
-      return null;
-    }
-    return next.kind === "end" ? ends : leaves;
-  };
-  return wordsOf;
-};
-
 /** A card's mark: its kind's icon on a tile, what such a step does under the pointer. */
 const Mark = ({ icon, hint }: { icon: IconData; hint?: string }) => (
   // What such a step does shows under the pointer as the browser's own
@@ -548,26 +530,17 @@ const Face = ({
   </>
 );
 
-/** The pills above a step's card: only if its condition holds, and where it goes when not next. */
+/** The pill above a step's card when it runs only if its condition holds. */
 const Pills = ({ task }: { task: DiagramTask }) => {
   const { t } = useLingui();
-  const nextOf = useNextWords();
-  const next = nextOf(task);
-  if (!task.guarded && next === null) {
+  if (!task.guarded) {
     return null;
   }
   return (
     <span aria-hidden="true" {...stylex.props(styles.pills)}>
-      {task.guarded ? (
-        <Badge size="sm" variant="secondary">
-          {t`Only if its condition holds`}
-        </Badge>
-      ) : null}
-      {next === null ? null : (
-        <Badge size="sm" variant="secondary">
-          {next}
-        </Badge>
-      )}
+      <Badge size="sm" variant="secondary">
+        {t`Only if its condition holds`}
+      </Badge>
     </span>
   );
 };
@@ -633,13 +606,13 @@ const useStartWords = (): ((trigger: TriggerKind | null | undefined) => {
 type ThenOf = ReadonlyMap<string, string>;
 
 /**
- * Each step's way on, in words, in reading order: its own `then` where it
- * names one, else the step after it in its list, else what follows the
- * step that holds the list, else the end.
+ * Each step's way on, in words, in reading order: the step after it in
+ * its list, else what follows the step that holds the list, else the end;
+ * none for a step that ends the run (its hint says so), as the canvas
+ * draws no line on from it (`endsRun`).
  */
 const useThenOf = (diagram: WorkflowDiagram): ThenOf => {
   const { t } = useLingui();
-  const nextOf = useNextWords();
   const ways = new Map<string, string>();
   const ends = t`Ends the workflow`;
   const walk = (tasks: readonly DiagramTask[], after: string): void => {
@@ -647,11 +620,9 @@ const useThenOf = (diagram: WorkflowDiagram): ThenOf => {
       const following = tasks[index + 1];
       const task = following === undefined ? undefined : stepName(following);
       const on = task === undefined ? after : t`Then ${task}`;
-      // A step that raises ends the run where it stands.
-      ways.set(
-        current.id,
-        current.kind === "raise" ? ends : (nextOf(current) ?? on)
-      );
+      if (!endsRun(current)) {
+        ways.set(current.id, on);
+      }
       for (const scope of current.scopes) {
         walk(scope.tasks, on);
       }
@@ -934,6 +905,35 @@ export const WorkflowCanvas = ({
     labels.set(lane.step, [...(labels.get(lane.step) ?? []), lane]);
   }
   const drawn: Drawn = { cards, labels, ways: useThenOf(diagram), chosen };
+  // The open step's panel is a layer, in the UI SDK's stack of them: an
+  // Escape from a step or the panel closes it, after anything that stands
+  // over it (a popover, a tooltip) has closed on the Escape before.
+  const canvas = useRef<HTMLElement>(null);
+  const panelBox = useRef<HTMLDivElement>(null);
+  const isOpen = panel !== undefined;
+  const closePanel = useEffectEvent(() => {
+    panel?.onClose();
+  });
+  useEffect(() => {
+    const layer = panelBox.current;
+    const within = canvas.current;
+    if (!isOpen || layer === null || within === null) {
+      return () => {
+        // Nothing was bound.
+      };
+    }
+    return bindLayer(layer, {
+      onDismiss: (reason, event) => {
+        if (
+          reason === "escape-key" &&
+          event.target instanceof Node &&
+          within.contains(event.target)
+        ) {
+          closePanel();
+        }
+      },
+    });
+  }, [isOpen]);
   // Once its panel closes, focus goes back to the step it was opened from.
   const [opened, setOpened] = useState(chosen);
   if (chosen !== null && chosen !== opened) {
@@ -970,6 +970,9 @@ export const WorkflowCanvas = ({
                 line={starts.line}
                 title={starts.title}
               />
+              {starts.hint === undefined ? null : (
+                <span {...stylex.props(visuallyHidden)}>{starts.hint}</span>
+              )}
             </div>
             <StepList
               drawn={drawn}
@@ -986,21 +989,10 @@ export const WorkflowCanvas = ({
     "div"
   );
   return (
-    // Escape closes the open step's panel, from a step or from the panel.
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- its steps and panel take the keys; Escape bubbles here
     <section
       aria-describedby={help}
       aria-label={label}
-      onKeyDown={(event) => {
-        // Not an Escape something inside already took (a popover closing).
-        if (
-          event.key === "Escape" &&
-          !event.defaultPrevented &&
-          panel !== undefined
-        ) {
-          panel.onClose();
-        }
-      }}
+      ref={canvas}
       {...stylex.props(styles.canvas)}
     >
       <p id={help} {...stylex.props(visuallyHidden)}>
@@ -1009,7 +1001,9 @@ export const WorkflowCanvas = ({
       {frame}
       {/* Right after the steps, so Tab reaches it before the tools. */}
       {panel === undefined ? null : (
-        <div {...stylex.props(styles.panel)}>{panel.content}</div>
+        <div ref={panelBox} {...stylex.props(styles.panel)}>
+          {panel.content}
+        </div>
       )}
       {source === undefined ? null : (
         <div {...stylex.props(styles.corner)}>

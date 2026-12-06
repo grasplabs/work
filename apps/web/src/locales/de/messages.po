@@ -10483,7 +10483,6 @@ msgstr "Lassen Sie private Kalendereinträge weg."
 msgid "Leave this page?"
 msgstr "Diese Seite verlassen?"
 
-#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Verlässt diese Liste"
@@ -19145,11 +19144,6 @@ msgstr "Ihre persönlichen Daten sind endgültig weg. Ihr Name bleibt in den Unt
 #: src/routes/_shell.settings.appearance.tsx
 msgid "Theme"
 msgstr "Design"
-
-#: src/workflows/workflow-flow.tsx
-msgctxt "a workflow step"
-msgid "Then"
-msgstr "Danach"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx

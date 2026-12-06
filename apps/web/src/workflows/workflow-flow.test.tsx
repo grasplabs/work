@@ -112,6 +112,10 @@ const act$ = async (run: () => void): Promise<void> => {
 const panel = (): string | undefined =>
   document.querySelector("[aria-label='Step']")?.textContent ?? undefined;
 
+/** Whether the workflow's document is shown, in its popover. */
+const shownSource = (): boolean =>
+  document.querySelector("pre")?.textContent.includes("greet") ?? false;
+
 /** The tab named `name` of the open step's panel. */
 const tab = (name: string): HTMLElement | undefined =>
   [...document.querySelectorAll<HTMLElement>("[role='tab']")].find(
@@ -179,6 +183,54 @@ describe("a workflow's Flow", () => {
       closed: undefined,
       focused: true,
       save: null,
+    });
+  });
+
+  it("closes, on Escape, what stands over the step's panel first, then the panel, and gives focus back to its step", async () => {
+    await shown(
+      <WorkflowFlow draft={draftOf(2, ["greet", "finished"])} trigger={null} />
+    );
+    /** An Escape pressed where focus is. */
+    const escape = async (): Promise<void> => {
+      await act$(() => {
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      });
+    };
+    await act$(() => {
+      card("Greet")?.focus();
+      card("Greet")?.click();
+    });
+    const documentButton = document.querySelector<HTMLButtonElement>(
+      "button[aria-label='The workflow as a document']"
+    );
+    await act$(() => {
+      documentButton?.focus();
+      documentButton?.click();
+    });
+    const opened = { source: shownSource(), panel: panel() !== undefined };
+    await escape();
+    const first = { source: shownSource(), panel: panel() !== undefined };
+    await act$(() => {
+      card("Greet")?.focus();
+    });
+    await escape();
+
+    expect({
+      opened,
+      first,
+      second: { panel: panel() !== undefined },
+      focused: document.activeElement === card("Greet"),
+    }).toStrictEqual({
+      opened: { source: true, panel: true },
+      first: { source: false, panel: true },
+      second: { panel: false },
+      focused: true,
     });
   });
 

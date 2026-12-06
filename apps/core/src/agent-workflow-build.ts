@@ -652,7 +652,7 @@ export const workflowBuildApi: AgentApi = {
       name: "workflowBuildDefine",
       callers: ["code"],
       description:
-        "Changes or inserts one step, as people do on the canvas, over `revision` as `editWorkflow`. `change` replaces the fields of the step at `pointer` (`/steps/0`, `/steps/2/then/1`), keeping its `id`; `insert` puts a new step `id` at `index` of the list at `list` (`/steps`, `/steps/2/else`, `/steps/3/catch/do`). `step` is the step's fields besides `id`: `{ type, title?, ... }`.",
+        "Changes or inserts one step, over `revision` as `editWorkflow`. `change` replaces the fields of the step at `pointer` (`/steps/0`, `/steps/2/then/1`), keeping its `id`; `insert` puts a new step `id` at `index` of the list at `list` (`/steps`, `/steps/2/else`, `/steps/3/catch/do`). `step` is the step's fields besides `id`: `{ type, title?, ... }`.",
       parameters: obj({
         workflow: workflowParameter,
         revision: revisionParameter,

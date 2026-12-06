@@ -59,7 +59,6 @@ import { formatList } from "../format.ts";
 import {
   stepName,
   useKindWords,
-  useNextWords,
   useScopeWords,
   useStepLine,
   WorkflowCanvas,
@@ -115,7 +114,13 @@ const styles = stylex.create({
     minWidth: 0,
   },
   // Its name, the panel's heading, set as the words beside it are.
-  name: { margin: 0, minWidth: 0, fontSize: "inherit", fontWeight: "inherit" },
+  name: {
+    display: "flex",
+    margin: 0,
+    minWidth: 0,
+    fontSize: "inherit",
+    fontWeight: "inherit",
+  },
   // The state keeps its words on one line, however long the name.
   state: { display: "flex", flexShrink: 0 },
   view: { display: "contents" },
@@ -219,13 +224,15 @@ const FieldList = ({ fields }: { fields: [string, unknown][] }) => {
   );
 };
 
-/** What a step is and where it goes, as core drew it: the same for anyone who reads the workflow. */
+/**
+ * What a step is, as core drew it: what it does, when it runs, what its
+ * ways hold. The same for anyone who reads the workflow. As the concept's
+ * panel, no row of where it goes next: the canvas draws that.
+ */
 const StepFacts = ({ task }: { task: DiagramTask }) => {
   const { t } = useLingui();
   const lineOf = useStepLine();
-  const nextOf = useNextWords();
   const scopeOf = useScopeWords();
-  const next = nextOf(task);
   const items: KeyValueItem[] = [
     {
       id: "does",
@@ -238,13 +245,6 @@ const StepFacts = ({ task }: { task: DiagramTask }) => {
       id: "when",
       label: t({ message: "When", context: "a workflow step" }),
       value: t`Only if its condition holds`,
-    });
-  }
-  if (next !== null) {
-    items.push({
-      id: "then",
-      label: t({ message: "Then", context: "a workflow step" }),
-      value: next,
     });
   }
   for (const scope of task.scopes) {

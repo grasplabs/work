@@ -342,12 +342,12 @@ describe("a workflow's canvas", () => {
     });
   });
 
-  it("says a step that stops the run ends the workflow, and the others where they go on", async () => {
+  it("says a step that stops the run ends the workflow, one that stops only if its condition holds where the run goes on, and the others where they go on", async () => {
     await drawn({
       tasks: [
         step("check", "if", [
           scope("then", [step("stop", "raise")]),
-          scope("else", []),
+          scope("else", [{ ...step("maybe", "raise"), guarded: true }]),
         ]),
         step("file"),
       ],
@@ -359,8 +359,14 @@ describe("a workflow's canvas", () => {
         : (document.querySelector(`#${words}`)?.textContent ?? undefined);
     };
 
-    expect({ stop: said("stop"), check: said("check") }).toStrictEqual({
-      stop: "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why. Ends the workflow",
+    expect({
+      stop: said("stop"),
+      maybe: said("maybe"),
+      check: said("check"),
+    }).toStrictEqual({
+      stop: "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why",
+      maybe:
+        "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why. Only if its condition holds. Then file",
       check: "Goes one way or the other on a rule. Then file",
     });
   });

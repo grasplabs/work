@@ -10483,7 +10483,6 @@ msgstr "Laat privéafspraken in de agenda weg."
 msgid "Leave this page?"
 msgstr "Deze pagina verlaten?"
 
-#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Verlaat deze lijst"
@@ -19145,11 +19144,6 @@ msgstr "Hun persoonlijke gegevens verdwijnen voorgoed. Hun naam blijft in de adm
 #: src/routes/_shell.settings.appearance.tsx
 msgid "Theme"
 msgstr "Thema"
-
-#: src/workflows/workflow-flow.tsx
-msgctxt "a workflow step"
-msgid "Then"
-msgstr "Daarna"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx

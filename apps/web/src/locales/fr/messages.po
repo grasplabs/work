@@ -10483,7 +10483,6 @@ msgstr "Laisse de côté les éléments privés de l’agenda."
 msgid "Leave this page?"
 msgstr "Quitter cette page ?"
 
-#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Quitte cette liste"
@@ -19145,11 +19144,6 @@ msgstr "Ses données personnelles disparaissent définitivement. Son nom reste d
 #: src/routes/_shell.settings.appearance.tsx
 msgid "Theme"
 msgstr "Thème"
-
-#: src/workflows/workflow-flow.tsx
-msgctxt "a workflow step"
-msgid "Then"
-msgstr "Ensuite"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx

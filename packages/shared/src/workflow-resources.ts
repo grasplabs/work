@@ -919,8 +919,8 @@ const stepPointerSchema = z.string().startsWith("/").max(4096);
 const stepFieldsSchema = z.record(z.string(), z.json());
 
 /**
- * One step of a draft edited on the canvas (`define`) or by the agent,
- * as the next revision over `revision`, the one read: `change` replaces the
+ * One step of a draft edited by a chat's agent, as the next revision over
+ * `revision`, the one read: `change` replaces the
  * fields of the step at `pointer`, keeping its ID (a rename is a new
  * `title`); `insert` puts step `id` with `step`'s fields at `index` of the
  * list of steps at `list`. The draft is saved checked, as any edit,

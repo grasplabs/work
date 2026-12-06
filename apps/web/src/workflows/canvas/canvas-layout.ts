@@ -14,7 +14,7 @@ import type {
 // port a way leaves by into the top port of the step it goes on to: a
 // way's last step, or a way with no steps, goes straight on to the step
 // after the one it leaves from. A lane that stops the run (its last step
-// raises, ends or leaves) goes on to nothing.
+// raises, unguarded: `endsRun`) goes on to nothing.
 //
 // Pure: every card is one size, and the canvas draws what this returns.
 
@@ -105,15 +105,19 @@ const nodesOf = (tasks: readonly DiagramTask[]): Node[] =>
     };
   });
 
-/** Whether a lane stops the run at its end: its last step raises, ends or leaves. */
+/**
+ * Whether a step ends the run where it stands: it raises, and nothing
+ * decides at run time whether it runs (a raise with its own `if`, false,
+ * is skipped, and the run goes on after it). Core draws every step's way
+ * on as the next in its list, so a raise is the one step that ends it.
+ */
+export const endsRun = (task: DiagramTask): boolean =>
+  task.kind === "raise" && !task.guarded;
+
+/** Whether a lane stops the run at its end: its last step ends it. */
 const stops = ({ nodes }: Lane): boolean => {
   const last = nodes.at(-1)?.task;
-  return (
-    last !== undefined &&
-    (last.kind === "raise" ||
-      last.next.kind === "end" ||
-      last.next.kind === "exit")
-  );
+  return last !== undefined && endsRun(last);
 };
 
 /** The way out from a side, as a unit step. */

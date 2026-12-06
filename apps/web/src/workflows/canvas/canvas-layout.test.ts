@@ -200,6 +200,31 @@ describe("a workflow's canvas layout", () => {
     });
   });
 
+  it("goes on after a way whose last step raises only if its condition holds, and stops a way whose raise always runs", () => {
+    const guardedRaise = { ...step("maybe", "raise"), guarded: true };
+    const { cards, lines } = layoutOf({
+      tasks: [
+        ifElse("check", [step("note"), guardedRaise], [step("other")]),
+        ifElse("again", [step("halt", "raise")], [step("keep")]),
+        step("file"),
+      ],
+    });
+    const at = new Map(cards.map(({ task, x, y }) => [task.id, [x, y]]));
+    /** How many lines end on the top of step `id`. */
+    const into = (id: string) => {
+      const [x, y] = at.get(id) ?? [];
+      return lines.filter(({ d }) => d.endsWith(`${String(x)} ${String(y)}`))
+        .length;
+    };
+
+    expect({ again: into("again"), file: into("file") }).toStrictEqual({
+      // From `maybe` (skipped when its condition is false) and from `other`.
+      again: 2,
+      // From `keep` alone: `halt` always ends the run.
+      file: 1,
+    });
+  });
+
   it("leaves no room under a recovery lane that stops: the next step follows its own column", () => {
     const { cards } = layoutOf({
       tasks: [
