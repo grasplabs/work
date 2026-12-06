@@ -1,14 +1,15 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type {
+  Api,
   AssistantMessage,
   AssistantMessageEventStream,
   Message,
+  Model,
   ToolResultMessage,
   UserMessage,
 } from "@earendil-works/pi-ai";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import type { MutableModels } from "@earendil-works/pi-ai/models";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
   AssistantEntry,
   CompactionEntry,
@@ -88,6 +89,7 @@ import {
   questionContent,
   questionText,
   recallTextOf,
+  relayedStream,
   requestRefusal,
   runPart,
   withhold,
@@ -633,38 +635,32 @@ const paceOf = (turnId: string, resumed: boolean): Pace => ({
 });
 
 /**
- * `events`, one request's, passed on as they come: `first` told as the
- * first token comes (the first delta of text, thinking or a tool call),
- * and `last` given the response it ended with, answered or failed.
+ * `events`, one request's to `model`, passed on as they come
+ * (`relayedStream`): `first` told as the first token comes (the first
+ * delta of text, thinking or a tool call), and `last` given the response
+ * it ended with, answered or failed.
  */
 const tapped = (
+  model: Model<Api>,
   events: AssistantMessageEventStream,
   first: () => void,
   last: (response: AssistantMessage) => void
-): AssistantMessageEventStream => {
-  const out = createAssistantMessageEventStream();
-  void (async () => {
+): AssistantMessageEventStream =>
+  relayedStream(model, async (push) => {
     let seen = false;
-    try {
-      for await (const event of events) {
-        if (!seen && event.type.endsWith("_delta")) {
-          seen = true;
-          first();
-        }
-        if (event.type === "done") {
-          last(event.message);
-        } else if (event.type === "error") {
-          last(event.error);
-        }
-        out.push(event);
+    for await (const event of events) {
+      if (!seen && event.type.endsWith("_delta")) {
+        seen = true;
+        first();
       }
-    } finally {
-      // A stream that ended without its last event ends here too.
-      out.end();
+      if (event.type === "done") {
+        last(event.message);
+      } else if (event.type === "error") {
+        last(event.error);
+      }
+      push(event);
     }
-  })();
-  return out;
-};
+  });
 
 /**
  * The end of the turn that settles as failed because restarts cut it off
@@ -3712,6 +3708,7 @@ export class ChatHarness {
       }
       pace.firstRequestAt ??= Date.now();
       return tapped(
+        model,
         events,
         () => {
           pace.firstTokenAt ??= Date.now();

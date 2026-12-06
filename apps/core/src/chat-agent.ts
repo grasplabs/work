@@ -3,6 +3,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type {
   Api,
   AssistantMessage,
+  AssistantMessageEvent,
   AssistantMessageEventStream,
   ImageContent,
   Message,
@@ -751,8 +752,15 @@ export type ModelStream = (
   options?: SimpleStreamOptions
 ) => AssistantMessageEventStream;
 
-/** What pi reads of a request the turn's guard stopped: never sent. */
-const unsent = (model: Model<Api>): AssistantMessage => ({
+/**
+ * What pi reads of a request that came to no answer: failed with
+ * `errorMessage`, or `aborted`, with nothing of it used.
+ */
+const failedResponse = (
+  model: Model<Api>,
+  errorMessage: string,
+  stopReason: "error" | "aborted" = "error"
+): AssistantMessage => ({
   role: "assistant",
   content: [],
   api: model.api,
@@ -766,10 +774,58 @@ const unsent = (model: Model<Api>): AssistantMessage => ({
     totalTokens: 0,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   },
-  stopReason: "error",
-  errorMessage: "Not sent: the turn stopped.",
+  stopReason,
+  errorMessage,
   timestamp: Date.now(),
 });
+
+/** What pi reads of a request the turn's guard stopped: never sent. */
+const unsent = (model: Model<Api>): AssistantMessage =>
+  failedResponse(model, "Not sent: the turn stopped.");
+
+/**
+ * A stream of one response to a request to `model`, whose events `relay`
+ * pushes: it always ends with its last event (`done` or `error`), so the
+ * response pi waits on (`result`) always comes. Should `relay` throw, or
+ * end before it pushed one, the response failed, with why. Every stream
+ * that passes a provider's events on is made here (`guardedStream`,
+ * chat-harness.ts `tapped`).
+ */
+export const relayedStream = (
+  model: Model<Api>,
+  relay: (push: (event: AssistantMessageEvent) => void) => Promise<void>
+): AssistantMessageEventStream => {
+  const out = createAssistantMessageEventStream();
+  let ended = false;
+  const push = (event: AssistantMessageEvent): void => {
+    if (event.type === "done" || event.type === "error") {
+      ended = true;
+    }
+    out.push(event);
+  };
+  void (async () => {
+    let failure: unknown;
+    try {
+      await relay(push);
+    } catch (error) {
+      failure = error;
+    }
+    if (!ended) {
+      out.push({
+        type: "error",
+        reason: "error",
+        error: failedResponse(
+          model,
+          failure instanceof Error
+            ? failure.message
+            : "The model's answer broke off."
+        ),
+      });
+    }
+    out.end();
+  })();
+  return out;
+};
 
 /**
  * `stream`, the turn's model provider, with the turn's guard read before
@@ -786,30 +842,31 @@ export const guardedStream =
     context: Context,
     stream: ModelStream
   ): ModelStream =>
-  (model, sent, options) => {
-    const out = createAssistantMessageEventStream();
-    void (async () => {
-      try {
-        const stop = await requestRefusal(agent, chat(), context);
-        if (stop === undefined) {
-          for await (const event of stream(model, sent, options)) {
-            out.push(event);
-          }
-          return;
-        }
-        try {
-          agent.stop(stop);
-        } catch {
-          // Not sent all the same.
-        }
-        out.push({ type: "error", reason: "error", error: unsent(model) });
-      } finally {
-        // A stream that ended without its last event ends here too.
-        out.end();
+  (model, sent, options) =>
+    relayedStream(model, async (push) => {
+      const stop = await requestRefusal(agent, chat(), context);
+      // Stopped while the guard was read: nothing is sent.
+      if (stop === undefined && options?.signal?.aborted === true) {
+        push({
+          type: "error",
+          reason: "aborted",
+          error: failedResponse(model, "Not sent: stopped.", "aborted"),
+        });
+        return;
       }
-    })();
-    return out;
-  };
+      if (stop === undefined) {
+        for await (const event of stream(model, sent, options)) {
+          push(event);
+        }
+        return;
+      }
+      try {
+        agent.stop(stop);
+      } catch {
+        // Not sent all the same.
+      }
+      push({ type: "error", reason: "error", error: unsent(model) });
+    });
 
 /**
  * Most bytes of pictures one request shows the model: the newest that fit

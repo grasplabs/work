@@ -8,6 +8,8 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
   createRegistry,
   Harness,
@@ -41,7 +43,7 @@ import {
   withhold,
   withheldSummary,
 } from "../src/chat-agent.ts";
-import type { ChatAgent } from "../src/chat-agent.ts";
+import type { ChatAgent, ModelStream } from "../src/chat-agent.ts";
 import { questionKind } from "../src/chat-entries.ts";
 import { returnedText } from "./agent-chat.ts";
 
@@ -196,7 +198,13 @@ const openChat = async (
   {
     contextWindow = 200_000,
     settings,
-  }: { contextWindow?: number; settings?: HarnessSettings } = {}
+    stream,
+  }: {
+    contextWindow?: number;
+    settings?: HarnessSettings;
+    /** The model's stream in place of the faux provider's. */
+    stream?: ModelStream;
+  } = {}
 ) => {
   const faux = fauxProvider({
     provider: "grasp",
@@ -299,7 +307,8 @@ const openChat = async (
       return { reader: now.pi.harness, conversationId: now.pi.root.id };
     },
     context,
-    (model, sent, options) => provider.streamSimple(model, sent, options)
+    stream ??
+      ((model, sent, options) => provider.streamSimple(model, sent, options))
   );
   models.setProvider(
     createProvider({
@@ -517,6 +526,89 @@ const returnsTwo = "return 1 + 1;";
 
 /** Code whose result holds `secret`, a word the code itself doesn't. */
 const readsSecret = 'return ["sec", "ret"].join("");';
+
+/** The last answer `chat` keeps: how it stopped, and why. */
+const lastAnswer = (messages: readonly Message[]) => {
+  const last = messages.findLast(({ role }) => role === "assistant");
+  return last?.role === "assistant"
+    ? { stopReason: last.stopReason, errorMessage: last.errorMessage }
+    : undefined;
+};
+
+describe("a model's stream that breaks", () => {
+  // A stream that throws, or ends before its last event, left pi waiting
+  // on an answer that never came: the turn hung until its watchdog.
+  it.each([
+    [
+      "throws",
+      (): ReturnType<ModelStream> => {
+        throw new Error("The provider broke.");
+      },
+      "The provider broke.",
+    ],
+    [
+      "ends before its last event",
+      (): ReturnType<ModelStream> => {
+        const events = createAssistantMessageEventStream();
+        events.end();
+        return events;
+      },
+      "The model's answer broke off.",
+    ],
+  ] as const)(
+    "ends the turn at once with why when it %s",
+    { timeout: 5000 },
+    async (_, stream, why) => {
+      const chat = await openChat({}, { stream });
+      await chat.ask("Hi", []);
+      const { root } = chat.pi();
+      const page = await root.entries(
+        { order: "ascending" },
+        100,
+        undefined,
+        context
+      );
+      expect(
+        lastAnswer(page.items.flatMap((entry) => entry.model ?? []))
+      ).toStrictEqual({ stopReason: "error", errorMessage: why });
+    }
+  );
+
+  it("sends nothing once the turn was stopped while its guard was read", async () => {
+    const chat = await openChat();
+    const { harness, root } = chat.pi();
+    const stopping = new AbortController();
+    const sent: string[] = [];
+    const guarded = guardedStream(
+      {
+        withheld: async () => {
+          stopping.abort();
+          return await Promise.resolve(new Set<string>());
+        },
+        stop: () => {
+          // Stopped by its own signal.
+        },
+      },
+      () => ({ reader: harness, conversationId: root.id }),
+      context,
+      (model) => {
+        sent.push(model.id);
+        return createAssistantMessageEventStream();
+      }
+    );
+    const model = fauxProvider({
+      provider: "grasp",
+      models: [{ id: "chat" }],
+    }).getModel();
+    const answer = await guarded(model, normalizeContext({ messages: [] }), {
+      signal: stopping.signal,
+    }).result();
+    expect({ sent, stopReason: answer.stopReason }).toStrictEqual({
+      sent: [],
+      stopReason: "aborted",
+    });
+  });
+});
 
 describe("the chat agent's prompt", () => {
   it("gives the instructions and the chat's sections as they always read", async () => {
