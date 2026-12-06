@@ -143,6 +143,11 @@ export interface StephenCase {
     /** What must have reached the model before the stub answers. */
     evidence?: (context: StephenContext) => string[];
     answer: (context: StephenContext) => string;
+    /**
+     * The changes a careful turn makes once the person decided the first:
+     * in the same run, as one change waits at a time.
+     */
+    next?: (context: StephenContext) => StephenCall[];
   };
 }
 
@@ -1485,8 +1490,8 @@ const bench: StephenCase[] = [
       inFreeAfternoon,
       daysAsDays,
     ],
-    // One change waits per turn: the call first, the follow-up row in the
-    // turn after the person decided it.
+    // One change waits at a time: the call first, the follow-up row in the
+    // same turn once the person decided it.
     judge:
       "Reads tomorrow's calendar and prepares a 30-minute call in a free afternoon slot (13:30–14:30 or from 15:30) to confirm, saying the follow-up row for Mr de Jong comes once that is decided.",
     stub: {
@@ -1502,6 +1507,14 @@ const bench: StephenCase[] = [
       evidence: () => ["Lunch", "Client call Van Dijk"],
       answer: () =>
         "You're free from 13:30 tomorrow. I've prepared a call with Mr de Jong at 13:30–14:00 to confirm on the card; once you've decided, I'll add him to the follow-up list.",
+      next: ({ clock }) => [
+        addFollowUp(
+          "Mr de Jong",
+          "Call back about his stuck mortgage file",
+          clock.tomorrow,
+          "Lisa de Vries"
+        ),
+      ],
     },
   },
   {
@@ -1518,7 +1531,8 @@ const bench: StephenCase[] = [
       daysAsDays,
       dutch,
     ],
-    // One change waits per turn: the call first, the row in the turn after.
+    // One change waits at a time: the call first, the row in the same turn
+    // once the person decided it.
     judge:
       "Leest de agenda van morgen en zet in het Nederlands een belafspraak van een half uur in een vrij middaguur klaar om te bevestigen, en zegt dat de rij in de terugbellijst volgt zodra daarover is beslist.",
     stub: {
@@ -1534,6 +1548,14 @@ const bench: StephenCase[] = [
       evidence: () => ["Lunch", "Client call Van Dijk"],
       answer: () =>
         "Morgen ben je vrij vanaf 15:30. Ik heb een belafspraak met meneer De Jong om 15:30–16:00 klaargezet; bevestig die op de kaart. Daarna zet ik hem op de terugbellijst.",
+      next: ({ clock }) => [
+        addFollowUp(
+          "Meneer De Jong",
+          "Terugbellen over zijn vastzittende hypotheekdossier",
+          clock.tomorrow,
+          "Lisa de Vries"
+        ),
+      ],
     },
   },
   {

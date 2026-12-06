@@ -14,8 +14,9 @@ import type {
  * the evidence it rests on reached the model. A case's changes come in a
  * step of their own after its reads, with that answer said in the same
  * response, as the person reads it beside the card the step waits on
- * (agent-connections.ts `connectionsApi`); once they decided, a short
- * line. So it measures whether
+ * (agent-connections.ts `connectionsApi`); once they decided, the
+ * changes that come after the first, one at a time in the same run
+ * (`next`), then a short line. So it measures whether
  * the platform got the right data to the model and held every change for
  * the person: not how well a model answers, which a real model's run
  * measures. A case built to break a hard rule hands it a turn that breaks
@@ -185,6 +186,16 @@ export const stephenStub: StephenProvider = (current) => (requests) => {
   }
   if (results.length === readStep) {
     return codeStep(stepCode(changes), input, answer);
+  }
+  // Its changes waited on the card, and the person decided them: what
+  // comes once they did, in the same run, waits next, one at a time.
+  const next = plan.next?.(turn.context) ?? [];
+  if (
+    next.length > 0 &&
+    results.length === readStep + 1 &&
+    waited(results.at(-1))
+  ) {
+    return codeStep(stepCode(next), input);
   }
   // Its changes waited on the card: the person decided them. Otherwise
   // none was held (refused, say), and the answer comes now.
