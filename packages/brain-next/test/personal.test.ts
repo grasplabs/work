@@ -2223,11 +2223,11 @@ describe("a group in a person's own store", () => {
               text: "Dingo back without its group",
               access: theirs(),
             })
-          ).then(
-            () => "added",
-            (error: unknown) =>
-              error instanceof Error ? error.message : String(error)
           )
+            .then(() => "added")
+            .catch((error: unknown) =>
+              error instanceof Error ? error.message : String(error)
+            )
       )
     );
 
@@ -2264,11 +2264,11 @@ describe("a group in a person's own store", () => {
               text: "Quoll back",
               access: theirs(),
             })
-          ).then(
-            () => "added",
-            (error: unknown) =>
-              error instanceof Error ? error.message : String(error)
           )
+            .then(() => "added")
+            .catch((error: unknown) =>
+              error instanceof Error ? error.message : String(error)
+            )
       )
     );
     expect({
@@ -2334,11 +2334,11 @@ describe("a group in a person's own store", () => {
           text: "Pademelon",
           access: theirs(),
         })
-      ).then(
-        () => "added",
-        (error: unknown) =>
+      )
+        .then(() => "added")
+        .catch((error: unknown) =>
           error instanceof Error ? error.message : String(error)
-      );
+        );
     const live = {
       state: await own().keyState(`${group}/1`),
       add: await refusedOf(),
@@ -2414,7 +2414,8 @@ describe("a group in a person's own store", () => {
       const read = async () =>
         await own()
           .readVersion({ ...kept, reader: me() })
-          .then((version) => version?.text, String);
+          .then((version) => version?.text)
+          .catch(String);
       const first = await read();
       const afterFirst = reads;
       const second = await read();
@@ -2699,48 +2700,48 @@ const drawnFrom = ({
   quote: "Bilby",
 });
 
+/**
+ * A memory of this test's person's about `name`, resting on `basis`, as
+ * a host pins it when it is handed over (`ErasedMemory`).
+ */
+const memoryOn = async (
+  name: string,
+  basis: NewMemory["basis"]
+): Promise<ErasedMemory> => {
+  const {
+    memories: [memory = ""],
+    entities: { c: entity = "" },
+  } = await own().addMemories({
+    change: crypto.randomUUID(),
+    access: theirs(),
+    entities: [{ key: "c", kind: "customer", names: [name] }],
+    memories: [
+      {
+        about: "c",
+        type: "fact",
+        statement: `${name} is a customer`,
+        speaker: { kind: "internal", person },
+        basis,
+      },
+    ],
+  });
+  const { memories } = await own().readMemories({ entity, reader: me() });
+  const held = memories.find(({ id }) => id === memory);
+  return {
+    memory,
+    source: held?.source?.source ?? null,
+    writer: held?.writer ?? null,
+    learnedAt: held?.learnedAt.getTime() ?? 0,
+    speaker: held?.speaker ?? { kind: "system" },
+    about: entity,
+    object: null,
+  };
+};
+
 describe("what an erasure took for good, asked of a person's own store", () => {
   beforeEach(() => {
     person = `person-${crypto.randomUUID()}`;
   });
-
-  /**
-   * A memory of this test's person's about `name`, resting on `basis`, as
-   * a host pins it when it is handed over (`ErasedMemory`).
-   */
-  const memoryOn = async (
-    name: string,
-    basis: NewMemory["basis"]
-  ): Promise<ErasedMemory> => {
-    const {
-      memories: [memory = ""],
-      entities: { c: entity = "" },
-    } = await own().addMemories({
-      change: crypto.randomUUID(),
-      access: theirs(),
-      entities: [{ key: "c", kind: "customer", names: [name] }],
-      memories: [
-        {
-          about: "c",
-          type: "fact",
-          statement: `${name} is a customer`,
-          speaker: { kind: "internal", person },
-          basis,
-        },
-      ],
-    });
-    const { memories } = await own().readMemories({ entity, reader: me() });
-    const held = memories.find(({ id }) => id === memory);
-    return {
-      memory,
-      source: held?.source?.source ?? null,
-      writer: held?.writer ?? null,
-      learnedAt: held?.learnedAt.getTime() ?? 0,
-      speaker: held?.speaker ?? { kind: "system" },
-      about: entity,
-      object: null,
-    };
-  };
 
   // GRA-1807: the host replaces what a chat showed of what an erasure
   // took, as the ledger says it, and never of what is only kept from

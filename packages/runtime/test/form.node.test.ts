@@ -742,6 +742,22 @@ const decisionForm = (
   return { binding, form, asked };
 };
 
+const decisionAnswered = async (decision: unknown) => {
+  const { binding, form, asked } = decisionForm(
+    async () => await Promise.resolve({ status: "approved" }),
+    undefined,
+    decision
+  );
+  form.setFieldValue("approved", true);
+  // Longer than the 500 characters `approveSummary`'s comment takes.
+  form.setFieldValue("value", { comment: "x".repeat(501) });
+  return {
+    submitted: await settle(binding.submit()),
+    comment: binding.fieldDescriptor("value.comment"),
+    asked: asked.length,
+  };
+};
+
 describe("a decision form", () => {
   it("keeps an answer whose outcome is lost, locked, and sends exactly it again, never asking its callback again", async () => {
     let calls = 0;
@@ -848,21 +864,6 @@ describe("a decision form", () => {
   });
 
   it("checks the value with the decision's descriptor in the page's build, whatever the reference carries", async () => {
-    const answered = async (decision: unknown) => {
-      const { binding, form, asked } = decisionForm(
-        async () => await Promise.resolve({ status: "approved" }),
-        undefined,
-        decision
-      );
-      form.setFieldValue("approved", true);
-      // Longer than the 500 characters `approveSummary`'s comment takes.
-      form.setFieldValue("value", { comment: "x".repeat(501) });
-      return {
-        submitted: await settle(binding.submit()),
-        comment: binding.fieldDescriptor("value.comment"),
-        asked: asked.length,
-      };
-    };
     // A forged one that brings a value schema of its own changes nothing:
     // only its name is read.
     const looseValue = v.object({ comment: v.string() });
@@ -875,8 +876,8 @@ describe("a decision form", () => {
       value: loose,
     };
     const [genuine, read] = await Promise.all([
-      answered(workflows.summarizeNote.decisions.approveSummary),
-      answered(forged),
+      decisionAnswered(workflows.summarizeNote.decisions.approveSummary),
+      decisionAnswered(forged),
     ]);
     expect(genuine).toMatchObject({
       submitted: {

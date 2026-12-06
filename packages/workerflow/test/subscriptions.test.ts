@@ -1073,9 +1073,9 @@ describe("a host's subscription wait", () => {
   it("is a whole number of milliseconds from 1 to 10 minutes: a run object given another starts no run", async () => {
     const outcome = await new Workflow(env.MISWAITED, "orders")
       .create({ id: newId() })
-      .then(
-        () => "created",
-        (error: unknown) => (error instanceof Error ? error.message : "?")
+      .then(() => "created")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "?"
       );
 
     expect(outcome).toBe(

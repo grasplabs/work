@@ -225,7 +225,7 @@ const decodingsOf = (token: string): string[] => {
  * form-encoded.
  */
 const formsOf = (value: string): string[] => {
-  const base64 = base64Of(value).replace(/=+$/u, "");
+  const base64 = base64Of(value).replace(/[=]+$/u, "");
   return [
     ...new Set(
       [
@@ -339,6 +339,10 @@ const vendorDataOf = (exchange: Exchange): unknown[] => [
   exchange.answer.body ?? exchange.answer.text,
 ];
 
+// One long enough is replaced within any text; a shorter one only where
+// a whole JSON value is it, as it turns up within other text by chance.
+const isLong = (value: string): boolean => value.length >= minSecretWithinText;
+
 /**
  * The fixtures a recording run makes of what it `seen`, with nothing
  * secret or personal kept, by `rule`: no request headers, only
@@ -436,10 +440,6 @@ export const recordedFixtures = (
   );
   // An empty one is no secret.
   const given = secrets.filter((value) => value !== "");
-  // One long enough is replaced within any text; a shorter one only where
-  // a whole JSON value is it, as it turns up within other text by chance.
-  const isLong = (value: string): boolean =>
-    value.length >= minSecretWithinText;
   const longSecrets = [...new Set(given.filter(isLong))].toSorted(
     (a, b) => b.length - a.length
   );

@@ -68,9 +68,10 @@ describe("selecting skills for a task", () => {
     { name: "financiele-afsluiting", description: "De maandafsluiting." },
   ];
 
+  const names = (task: string) =>
+    selectSkills(task, cards).map(({ name }) => name);
+
   it("picks the skills sharing the task's words in any form, most first, and none that only seem close", () => {
-    const names = (task: string) =>
-      selectSkills(task, cards).map(({ name }) => name);
     expect({
       plural: names("Book this invoice"),
       most: names("Refund the customer's invoice"),
