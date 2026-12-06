@@ -7,6 +7,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { withheldResult } from "../src/agent.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
   chatOf,
@@ -125,7 +126,7 @@ const decidedNotesKept = async (
     (_instance, state) =>
       state.storage.sql
         .exec<{ notes: number }>(
-          "SELECT count(*) AS notes FROM pi_entries WHERE json_extract(record, '$.kind') = 'grasp.note' AND record LIKE '%<decided>%'"
+          "SELECT count(*) AS notes FROM pi_entries WHERE json_extract(record, '$.kind') = 'grasp.note' AND record LIKE '%<decided%'"
         )
         .one().notes
   );
@@ -486,6 +487,45 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
+  it("tells the agent what an approved read answered, and withholds it from the model as the step's result once the permission it was read under is revoked", async () => {
+    const { person, admin, chat, grant } = await setUp(
+      visitStep,
+      says("The page lists it."),
+      says("I can't read that any more.")
+    );
+    const asked = await chat.ask("Look the invoice up.");
+    const {
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held visit");
+    }
+    await person.api.chats.decide(chat.chat.id, [approve(held)]);
+    await endOf(chat, asked);
+    const heard = decidedHeld(chat.provider);
+    await admin.api.permissions.revoke(grant);
+
+    await chat.ask("And now?");
+    const sent = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    expect({
+      heard,
+      answer: sent.includes(`${visited}-1`),
+      withheld: sent.includes(withheldResult),
+      asked: sent.includes("And now?"),
+    }).toStrictEqual({
+      heard: [
+        {
+          id: held.id,
+          action: "mail.search",
+          output: { messages: [`${visited}-1`] },
+        },
+      ],
+      answer: false,
+      withheld: true,
+      asked: true,
+    });
+  });
+
   it("declines a visit that waits when the person writes instead, and visits nothing", async () => {
     const { person, mail, chat } = await setUp(
       visitStep,
@@ -734,7 +774,7 @@ describe("a step that held calls", setUpTime, () => {
       stopped,
       confirmed,
       written: written.answer,
-      readFirst: asking[0]?.includes("<decided>"),
+      readFirst: asking[0]?.includes("<decided"),
       // The refused message reached neither the model nor the chat.
       dropped: [
         ...asking,
@@ -1087,7 +1127,7 @@ describe("a step that held calls", setUpTime, () => {
       // Only the turn that follows asked the model with the note: the
       // turn that held it asked nothing after its round.
       told: chat.provider.requests.filter(({ body }) =>
-        JSON.stringify(body).includes("<decided>")
+        JSON.stringify(body).includes("<decided")
       ).length,
       turns: turns.map(({ id }) => id).slice(1),
       held: decidedHeld(chat.provider),

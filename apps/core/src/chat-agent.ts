@@ -188,24 +188,40 @@ export const noteKind = "grasp.note";
 const startsTurn = (entry: EntryRecord): boolean =>
   entry.kind === questionKind || entry.kind === UserEntry.kind;
 
-// A question carries what the recall before it found (`recallForTurn` in
-// turn-recall.ts) as a part of its own, in a `<recall>` tag that names the
-// recall's run: pi takes nothing between an input and the run's first
-// request, and the run is what a revocation withholds it by, as a code
-// step's result. A tag, as Anthropic and OpenAI advise for context handed
-// to a model, so it reads as structure, never as a label to write into the
-// answer.
+// What a run read reaches the model outside its step's result in a part
+// of a user message, in a tag that names the run: the recall before a
+// question (`recallForTurn` in turn-recall.ts, `<recall>`), as pi takes
+// nothing between an input and the run's first request; and the answer
+// of a write a code step held, once decided (chat-harness.ts `#react`,
+// `<decided>`), the rest of that step's result. The run is what a
+// revocation or an erasure withholds it by, as a code step's result
+// (`editsFor`). A tag, as Anthropic and OpenAI advise for context handed
+// to a model, so it reads as structure, never as a label to write into
+// the answer.
 
-const recallPattern =
-  /^<recall run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/recall>$/u;
+/** The tags of a part that carries what a run read (`runPart`). */
+type RunTag = "recall" | "decided";
 
-/** The run the recall in `part` was, if it is one. */
-const recallRunOf = (part: {
+const runPartPattern =
+  /^<(?<tag>recall|decided) run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/\k<tag>>$/u;
+
+/** A part of a user message that carries `text`, which run `runId` read. */
+export const runPart = (
+  tag: RunTag,
+  runId: string,
+  text: string
+): { type: "text"; text: string } => ({
+  type: "text",
+  text: `<${tag} run="${runId}">\n${text}\n</${tag}>`,
+});
+
+/** The run whose reading `part` carries (`runPart`), if it carries one. */
+const partRunOf = (part: {
   type: string;
   text?: string;
 }): string | undefined =>
   part.type === "text"
-    ? recallPattern.exec(part.text ?? "")?.groups?.run
+    ? runPartPattern.exec(part.text ?? "")?.groups?.run
     : undefined;
 
 /**
@@ -232,12 +248,7 @@ export const questionContent = (
     .map(({ id }) => ({ type: "text" as const, text: pictureLine(id) })),
   ...(recall === undefined
     ? []
-    : [
-        {
-          type: "text" as const,
-          text: `<recall run="${recall.runId}">\n${recall.text}\n</recall>`,
-        },
-      ]),
+    : [runPart("recall", recall.runId, recall.text)]),
 ];
 
 /** The person's own words of a question, as `questionContent` put them first. */
@@ -255,19 +266,17 @@ export const recallTextOf = (message: UserMessage): string | undefined => {
     return undefined;
   }
   for (const part of message.content) {
-    const text =
-      part.type === "text"
-        ? recallPattern.exec(part.text)?.groups?.text
-        : undefined;
-    if (text !== undefined) {
-      return text;
+    const groups =
+      part.type === "text" ? runPartPattern.exec(part.text)?.groups : undefined;
+    if (groups?.tag === "recall" && groups.text !== undefined) {
+      return groups.text;
     }
   }
   return undefined;
 };
 
-/** A user message with each recall of a run in `withheld` read as a note. */
-const withRecallsNoted = (
+/** A user message with each part of a run in `withheld` (`runPart`) read as a note. */
+const withRunPartsNoted = (
   message: UserMessage,
   withheld: ReadonlySet<string>
 ): { message: UserMessage; read: boolean } => {
@@ -276,7 +285,7 @@ const withRecallsNoted = (
   }
   let read = false;
   const content = message.content.map((part) => {
-    const run = recallRunOf(part);
+    const run = partRunOf(part);
     if (run === undefined || !withheld.has(run)) {
       return part;
     }
@@ -294,10 +303,11 @@ const withRecallsNoted = (
  * pi's summary of earlier questions is a user message of parts too, and
  * reads so as well: its summarizer read them as written. Only as each
  * request sends them: the chat keeps and shows each question as written.
- * Never a recall, which the recall showed so already; the first part is
- * the person's words (`questionContent`), however they look, so words
- * written as a recall's tag are shown too. The host's own notes and
- * notices are text alone, and stay as they are.
+ * Never a part of a run (`runPart`: a recall, a decided write's answer),
+ * which its run showed so already; the first part is the person's words
+ * (`questionContent`), however they look, so words written as such a tag
+ * are shown too. The host's own notes and notices are its own words, or
+ * text alone, and stay as they are.
  */
 const questionsShown = (messages: readonly Message[]): Message[] =>
   messages.map((message) =>
@@ -306,8 +316,7 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
       : {
           ...message,
           content: message.content.map((part, index) =>
-            part.type !== "text" ||
-            (index > 0 && recallRunOf(part) !== undefined)
+            part.type !== "text" || (index > 0 && partRunOf(part) !== undefined)
               ? part
               : { ...part, text: unseenShown(part.text) }
           ),
@@ -394,7 +403,7 @@ export const mustWithhold = async (
   }, context);
 };
 
-/** The runs whose results `message` holds: a code step's, or a recall's. */
+/** The runs whose results `message` holds: a code step's, or a part of one's (`runPart`). */
 const runsIn = (message: Message): string[] => {
   if (message.role === "toolResult") {
     const run = resultRunId(message);
@@ -403,15 +412,16 @@ const runsIn = (message: Message): string[] => {
   if (message.role !== "user" || typeof message.content === "string") {
     return [];
   }
-  return message.content.flatMap((part) => recallRunOf(part) ?? []);
+  return message.content.flatMap((part) => partRunOf(part) ?? []);
 };
 
 /**
  * pi's edits that keep `withheld`'s runs out of `view`, the context as the
  * model reads it now, each replacing what one entry gives the model: the
- * result of each run in it, a code step's or a recall's, read as a note,
- * and so is everything the model wrote after it in its turn, which may
- * repeat what it read, up to the next question. A notice steered in
+ * result of each run in it, a code step's or a part of a run's (`runPart`:
+ * a recall, a decided write's answer), read as a note, and so is
+ * everything the model wrote after it in its turn, which may repeat what
+ * it read, up to the next question. A notice steered in
  * mid-turn ends no turn. Each call keeps its ID and its result; the
  * person's words stay as they are. The note never says what was read,
  * from where or how long it was. An entry already read so gets none.
@@ -451,7 +461,7 @@ const editsFor = (
     for (const message of given) {
       const run = resultRunId(message);
       if (message.role === "user") {
-        const noted = withRecallsNoted(message, withheld);
+        const noted = withRunPartsNoted(message, withheld);
         after ||= noted.read;
         messages.push(noted.message);
       } else if (

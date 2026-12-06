@@ -894,20 +894,20 @@ export class AgentConversation {
 
   /**
    * Keeps what the held call of the chat's code step `step` answered
-   * (`ChatCodeRuns.keepHeldAnswer`), shown to the chat's followers: what
-   * the step's run hands on as read from outside.
+   * (`ChatCodeRuns.keepHeldAnswer`), shown to the chat's followers: the
+   * step's run, and what it hands on as read from outside.
    */
   #keepHeldAnswer(
     step: string,
     answered: Parameters<ChatCodeRuns["keepHeldAnswer"]>[1]
-  ): OutsideRead[] {
-    const { readFrom, event } = this.runs.keepHeldAnswer(step, answered);
+  ): { runId?: string; readFrom: OutsideRead[] } {
+    const { event, ...kept } = this.runs.keepHeldAnswer(step, answered);
     this.#shownProvenance = undefined;
     this.#surface.changed();
     if (event !== undefined) {
       this.#surface.toolShown?.(event);
     }
-    return readFrom;
+    return kept;
   }
 
   /**

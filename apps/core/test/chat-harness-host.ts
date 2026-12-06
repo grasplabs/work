@@ -214,8 +214,13 @@ export const withHostedHarness = async <T>(
           return await conversation.turnGuard(person);
         },
         write: conversation.write,
-        keepHeldAnswer: (step, answered) =>
-          conversation.runs.keepHeldAnswer(step, answered).readFrom,
+        keepHeldAnswer: (step, answered) => {
+          const { event: _event, ...kept } = conversation.runs.keepHeldAnswer(
+            step,
+            answered
+          );
+          return kept;
+        },
       },
     };
     const name = state.id.name ?? state.id.toString();
@@ -252,7 +257,7 @@ export const withHostedHarness = async <T>(
       const decidedNotes = (): number =>
         state.storage.sql
           .exec<{ notes: number }>(
-            `SELECT count(*) AS notes FROM ${piTablePrefix}entries WHERE json_extract(record, '$.kind') = 'grasp.note' AND record LIKE '%<decided>%'`
+            `SELECT count(*) AS notes FROM ${piTablePrefix}entries WHERE json_extract(record, '$.kind') = 'grasp.note' AND record LIKE '%<decided%'`
           )
           .one().notes;
       return await test({

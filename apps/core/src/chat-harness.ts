@@ -4,6 +4,7 @@ import type {
   AssistantMessageEventStream,
   Message,
   ToolResultMessage,
+  UserMessage,
 } from "@earendil-works/pi-ai";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import type { MutableModels } from "@earendil-works/pi-ai/models";
@@ -64,7 +65,7 @@ import { lastWordsOf, rememberTool } from "./agent-remember.ts";
 import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
-import { textOf } from "./agent.ts";
+import { textOf, withheldResult } from "./agent.ts";
 import type {
   CodeRunEnd,
   CodeTurn,
@@ -84,6 +85,7 @@ import {
   questionContent,
   questionText,
   recallTextOf,
+  runPart,
   withhold,
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
@@ -243,13 +245,14 @@ export interface ChatOwn {
   write: PendingWrite;
   /**
    * Keeps what the held call of code step `step` answered as a direct
-   * call's answer is kept (`ChatCodeRuns.keepHeldAnswer`): what the step's
-   * run hands on as read from outside.
+   * call's answer is kept (`ChatCodeRuns.keepHeldAnswer`): the step's run,
+   * and what it hands on as read from outside; no run once the chat no
+   * longer keeps it.
    */
   keepHeldAnswer: (
     step: string,
     answered: HeldKept & { held: string }
-  ) => OutsideRead[];
+  ) => { runId?: string; readFrom: OutsideRead[] };
 }
 
 /** What a chat's turn shows its followers now, besides its messages. */
@@ -412,15 +415,18 @@ const noticeRequestPrefix = (turnId: string): string => `notice:${turnId}:`;
 const noteRequestPrefix = "note:";
 
 /**
- * A note to the chat's agent (`ChatHarness.note`): pi's write of `text`,
- * which no person is shown, taken once by `requestId`.
+ * A note to the chat's agent (`ChatHarness.note`): pi's write of
+ * `content`, which no person is shown, taken once by `requestId`.
  */
-const noteOf = (text: string, requestId: string): SubmissionDraft => ({
+const noteOf = (
+  content: UserMessage["content"],
+  requestId: string
+): SubmissionDraft => ({
   type: "write",
   requestId: `${noteRequestPrefix}${requestId}`,
   entry: {
     kind: noteKind,
-    model: [{ role: "user", content: text, timestamp: Date.now() }],
+    model: [{ role: "user", content, timestamp: Date.now() }],
   },
 });
 
@@ -1364,17 +1370,44 @@ const recordOf = (
   };
 };
 
+/** How the note of a decided write begins (`decidedNote`). */
+const decidedLead =
+  "The person decided the changes your code asked their OK for. How each went, as data:";
+
 /**
  * What the chat's agent is told once it is known what became of the
  * write its code step held (`ChatHarness.#react`): its answer, as data,
  * in the shape a step's result gives held calls (code-mode.ts
- * `describeRun`), redacted, with what it rests on as read from outside.
+ * `describeRun`), redacted. An answer that rests on a read is a part of
+ * the step's run (`ran`, chat-agent.ts `runPart`), with what that run
+ * read from outside: the rest of the step's result, withheld from the
+ * model with it once the chat can no longer read what it came from, by a
+ * revocation or an erasure alike. One that rests on none (declined, its
+ * day over, of unknown outcome, what the person wrote instead) is told
+ * as it is.
  */
 const decidedNote = (
   held: HeldAnswer,
-  readFrom: readonly OutsideRead[]
-): string =>
-  `<decided>\nThe person decided the changes your code asked their OK for. How each went, as data:\n${describeRun({ status: "completed" }, readFrom, [held])}\n</decided>`;
+  ran?: { runId: string; readFrom: readonly OutsideRead[] }
+): UserMessage["content"] =>
+  ran === undefined
+    ? `<decided>\n${decidedLead}\n${describeRun({ status: "completed" }, [], [held])}\n</decided>`
+    : [
+        { type: "text", text: decidedLead },
+        runPart(
+          "decided",
+          ran.runId,
+          describeRun({ status: "completed" }, ran.readFrom, [held])
+        ),
+      ];
+
+/**
+ * `answer` with what it returned left out, read as a withheld result is:
+ * for an answer whose step's run the chat no longer keeps, which nothing
+ * could withhold it by.
+ */
+const unkeptAnswer = (answer: HeldAnswer): HeldAnswer =>
+  "output" in answer ? { ...answer, output: withheldResult } : answer;
 
 /**
  * What the chat's agent reads of write `held`, which the chat declined
@@ -1386,9 +1419,9 @@ const declinedNoteOf = (
   held: PendingWriteRow,
   ending: HeldEnding,
   action: string
-): { text?: string } =>
+): { content?: UserMessage["content"] } =>
   ending.by === "words"
-    ? { text: decidedNote(wroteInstead(held.id, action, ending.text), []) }
+    ? { content: decidedNote(wroteInstead(held.id, action, ending.text)) }
     : {};
 
 /** Which of a chat's entries a read of its transcript takes (`shownIn`). */
@@ -3162,12 +3195,15 @@ export class ChatHarness {
       if (last.id === id) {
         return false;
       }
-      if (note.text !== undefined) {
-        await this.#conversation.admit(tx, noteOf(note.text, `decided:${id}`));
+      if (note.content !== undefined) {
+        await this.#conversation.admit(
+          tx,
+          noteOf(note.content, `decided:${id}`)
+        );
       }
       last.id = id;
       last.turnId = held.turnId;
-      last.followUp = ending.by === "told" && note.text !== undefined;
+      last.followUp = ending.by === "told" && note.content !== undefined;
       return followUpDue(
         last,
         await tx.doc(TurnDoc),
@@ -3188,13 +3224,13 @@ export class ChatHarness {
   /**
    * What the chat's agent reads of write `held`, as its holder says now
    * (`ending` told by it, or asked after a stop, a message or a
-   * revocation found it decided there already): its note's text;
+   * revocation found it decided there already): its note's content;
    * `undefined` while the write isn't decided, or its holder can't say.
    */
   async #heard(
     held: PendingWriteRow,
     ending: HeldEnding
-  ): Promise<{ text?: string } | undefined> {
+  ): Promise<{ content?: UserMessage["content"] } | undefined> {
     const told = ending.by === "told" ? ending.outcome : undefined;
     const request = await this.#requestNow();
     const scope = request?.scope;
@@ -3205,17 +3241,22 @@ export class ChatHarness {
     if (scope === undefined || read === undefined) {
       return undefined;
     }
-    let readFrom: OutsideRead[] = [];
-    if (read.kept !== undefined) {
-      // The chat marked first, as nothing that holds the answer runs
-      // unmarked; kept with the step that held it, as a direct call's.
-      await markIfNotEveryones(this.#env, scope, read.kept.connectionId);
-      readFrom = this.#host.own.keepHeldAnswer(held.step, {
-        ...read.kept,
-        held: held.id,
-      });
+    if (read.kept === undefined) {
+      return { content: decidedNote(read.answer) };
     }
-    return { text: decidedNote(read.answer, readFrom) };
+    // The chat marked first, as nothing that holds the answer runs
+    // unmarked; kept with the step that held it, as a direct call's.
+    await markIfNotEveryones(this.#env, scope, read.kept.connectionId);
+    const { runId, readFrom } = this.#host.own.keepHeldAnswer(held.step, {
+      ...read.kept,
+      held: held.id,
+    });
+    return {
+      content:
+        runId === undefined
+          ? decidedNote(unkeptAnswer(read.answer))
+          : decidedNote(read.answer, { runId, readFrom }),
+    };
   }
 
   /**

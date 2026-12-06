@@ -542,8 +542,10 @@ export class ChatCodeRuns {
    * with the step's own run, closed by then: its source with the chat,
    * for good, and what the run's result rests on (`answered.read`); and
    * the call, as the chat shows it, once under its step, however often
-   * it is kept. What that run hands on as read from outside, the answer's
-   * source with it; none for a step whose run the chat no longer keeps.
+   * it is kept. That run, which the answer's note names as what it came
+   * from (chat-agent.ts `runPart`), and what it hands on as read from
+   * outside, the answer's source with it; none for a step whose run the
+   * chat no longer keeps.
    */
   keepHeldAnswer(
     step: string,
@@ -553,7 +555,7 @@ export class ChatCodeRuns {
       action: string;
       read: string;
     }
-  ): { readFrom: OutsideRead[]; event?: ChatToolEvent } {
+  ): { runId?: string; readFrom: OutsideRead[]; event?: ChatToolEvent } {
     return this.#storage.transactionSync(() => {
       const run = this.#db
         .select({ id: codeRuns.id })
@@ -592,6 +594,7 @@ export class ChatCodeRuns {
             })
           : undefined;
       return {
+        runId: run.id,
         readFrom: this.readFrom(run.id),
         ...(event === undefined ? {} : { event }),
       };

@@ -719,7 +719,7 @@ export const turnChecks = (provider: FakeProvider): unknown[] =>
 export const decidedNotes = (provider: FakeProvider): string[] => [
   ...new Set(
     stringsIn(provider.requests.map(({ body }) => body)).flatMap((text) =>
-      text.startsWith("<decided>")
+      text.startsWith("<decided")
         ? text.split("\n").filter((line) => line.startsWith("{"))
         : []
     )

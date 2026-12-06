@@ -35,7 +35,10 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
   activeTurnIn,
   chatObjectOf,
+  chatOf,
   codeStep,
+  decidedHeld,
+  decidedTurnEnded,
   openTestRun,
   model,
   pausedReply,
@@ -45,6 +48,7 @@ import {
   setObjectEnv,
   storedInChat,
   transcriptIn,
+  waitingStep,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -60,7 +64,11 @@ import { openTab, settled } from "./chat-scenarios.ts";
 import { embeddedNow } from "./embedded-now.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
-import { keptReadsErasedAtEnd, mailConnection } from "./mail-connection.ts";
+import {
+  keptReadsErasedAtEnd,
+  mailConnection,
+  mailWithSearch,
+} from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
@@ -1883,6 +1891,73 @@ describe("what a chat shows of what it read from the Brain", () => {
       expect({ before, after: await traced() }).toStrictEqual({
         before: undefined,
         after: "agent.write_untraced",
+      });
+    }
+  );
+
+  it(
+    "withholds from the model what a change held by a step that read an erased source answered once approved, as the step's result",
+    slow,
+    async () => {
+      const depot = word();
+      const visited = `https://invoices.example/${word()}`;
+      const person = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      const mail = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const readers = await theirsAlone(person.userId);
+      const source = await added(`Depot ${depot} bills by invoice.`, readers);
+      await embeddedNow(person.userId);
+      // The step recalls the source, then looks up a web address the
+      // person didn't type: the read waits for them (held-steps.ts).
+      const chat = await chatOf(
+        person.userId,
+        codeStep(
+          `await tools.brainRecall(${JSON.stringify({ question: depot, budget: { tokens: 800 } })}); return (await tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: ${JSON.stringify(visited)} } })).pending?.id ?? null;`
+        ),
+        says("The page lists it."),
+        says("I can't read that any more.")
+      );
+      await requestGranted(idp, admin, {
+        subject: chat.agent,
+        object: { type: "connection", connectionId: mail.id },
+        actions: ["mail.search"],
+        binding: "MAIL",
+      });
+      const asked = await chat.ask("Look the invoice up.");
+      expect(asked.outcome).toBe("waiting");
+      const {
+        held: [held],
+      } = await waitingStep(person, chat.chat.id, 1);
+      if (held === undefined) {
+        throw new Error("Expected a held visit");
+      }
+      await person.api.chats.decide(chat.chat.id, [
+        { id: held.id, decision: "approve", inputHash: held.inputHash },
+      ]);
+      await decidedTurnEnded(chat);
+      const heard = decidedHeld(chat.provider);
+      await eraseSource(env, { source, readers, reason: "deleted" });
+
+      await chat.ask("And now?");
+      const sent = JSON.stringify(chat.provider.requests.at(-1)?.body);
+      expect({
+        heard,
+        answer: sent.includes(`${visited}-1`),
+        withheld: sent.includes(withheldResult),
+        asked: sent.includes("And now?"),
+      }).toStrictEqual({
+        heard: [
+          {
+            id: held.id,
+            action: "mail.search",
+            output: { messages: [`${visited}-1`] },
+          },
+        ],
+        answer: false,
+        withheld: true,
+        asked: true,
       });
     }
   );

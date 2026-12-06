@@ -730,7 +730,7 @@ describe(
           const still = waitsOn(hosted);
           const asked = await hosted.harness().run(await hosted.request(words));
           await hosted.settled();
-          const note = firstEntry(hosted, "<decided>", true);
+          const note = firstEntry(hosted, "<decided", true);
           const question = firstEntry(hosted, words, false);
           return {
             refused,
@@ -819,7 +819,7 @@ describe(
           await decidedUntold(chat.personId, held, true);
           const asked = await hosted.harness().run(await hosted.request(words));
           await hosted.settled();
-          const note = firstEntry(hosted, "<decided>", true);
+          const note = firstEntry(hosted, "<decided", true);
           const question = firstEntry(hosted, words, false);
           return {
             answer: asked.answer,
@@ -1077,7 +1077,7 @@ describe(
           // Sent again: its turn hears how it went first.
           const asked = await hosted.harness().run(await hosted.request(words));
           await hosted.settled();
-          const note = firstEntry(hosted, "<decided>", true);
+          const note = firstEntry(hosted, "<decided", true);
           const question = firstEntry(hosted, words, false);
           return {
             during,
