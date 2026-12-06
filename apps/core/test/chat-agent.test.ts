@@ -13,6 +13,7 @@ import {
   Harness,
   InboxDoc,
   MemoryStorage,
+  UserEntry,
 } from "@earendil-works/pi-durable";
 import type { HarnessSettings, JsonObject } from "@earendil-works/pi-durable";
 import { arr, obj, str } from "@earendil-works/pi-schema";
@@ -416,6 +417,9 @@ const openChat = async (
     stopped,
   };
 };
+
+/** A chat as `openChat` opens it. */
+type Chat = Awaited<ReturnType<typeof openChat>>;
 
 /** The text of every tool result `messages` hold, in order. */
 const resultsIn = (messages: readonly Message[]): string[] =>
@@ -1082,6 +1086,95 @@ describe("withholding around pi's compaction and queue", () => {
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
     expect(JSON.stringify(chat.requests.at(-1))).not.toContain(secretWord);
   });
+
+  /**
+   * A turn that leaves what it read with no answer after it: a decided
+   * write's note, written as the turn is over, or a turn that read and
+   * then only asked the person (`askQuestions`).
+   */
+  const leftUnanswered = [
+    {
+      left: "a decided write's note",
+      leave: async (chat: Chat) => {
+        await chat.ask("Send it", [
+          chat.reply(call("codemode", { code: readsSecretWord })),
+          chat.reply(says("It waits for your OK.")),
+        ]);
+        await chat.decided("run-1", `Sent. The reply says ${secretWord}.`);
+      },
+    },
+    {
+      left: "a turn that read, then only asked",
+      leave: async (chat: Chat) => {
+        await chat.ask("Read", [
+          chat.reply(call("codemode", { code: readsSecretWord })),
+          chat.reply(
+            call("askQuestions", {
+              questions: [
+                {
+                  kind: "choice",
+                  question: "Which team?",
+                  options: [{ label: "Sales" }, { label: "Ops" }],
+                },
+              ],
+            })
+          ),
+        ]);
+      },
+    },
+  ];
+
+  /**
+   * The person's next question and the model's answer to it, which repeats
+   * what was read: the longer of the two is all pi keeps as it is, so the
+   * summary cuts at it.
+   */
+  const cutAt = [
+    {
+      at: "the question",
+      question: `Did it go? ${"y".repeat(1500)}`,
+      answer: `It went: ${secretWord}`,
+      kind: UserEntry.kind,
+    },
+    {
+      at: "the answer",
+      question: "Did it go?",
+      answer: `It went: ${secretWord}. ${"x".repeat(1500)}`,
+      kind: "pi.assistant",
+    },
+  ];
+
+  it.for(
+    leftUnanswered.flatMap((left) => cutAt.map((next) => ({ ...left, next })))
+  )(
+    "withholds the first answer after $left though a summary that took it in cuts at $next.at after it",
+    async ({ leave, next }) => {
+      const chat = await openChat({}, { settings: compacting });
+      await leave(chat);
+      await chat.ask(next.question, [chat.reply(says(next.answer))]);
+      const { harness, root } = chat.pi();
+      await harness.waitForTask(
+        await root.compact(undefined, context),
+        context
+      );
+      const view = await root.context(context);
+      chat.revoked.add("run-1");
+      await chat.withheld();
+      await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+      const sent = JSON.stringify(chat.requests.at(-1));
+      expect({
+        summarized: JSON.stringify(view).includes(`summary saw ${secretWord}`),
+        cut: view.entries[1]?.kind,
+        secret: sent.includes(secretWord),
+        note: sent.includes(withheldSummary),
+      }).toStrictEqual({
+        summarized: true,
+        cut: next.kind,
+        secret: false,
+        note: true,
+      });
+    }
+  );
 
   it("reads a cut turn back no further than a reset: what came before it is no part of that turn", async () => {
     const chat = await openChat({}, { settings: compacting });

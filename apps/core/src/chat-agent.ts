@@ -453,6 +453,15 @@ const runsIn = (message: Message): string[] => {
 };
 
 /**
+ * Whether `message` is an answer the model wrote to the end: not one cut
+ * off, failed or put off, nor one that only calls tools, whose results it
+ * reads before it answers.
+ */
+const answers = (message: Message): boolean =>
+  message.role === "assistant" &&
+  (message.stopReason === "stop" || message.stopReason === "length");
+
+/**
  * The runs whose first entry `message` is: a code step's result, or a
  * recall. A run's other entries come after it: a decided write's answer
  * (`<decided>`) follows its step's result.
@@ -480,8 +489,10 @@ const runsOpenedIn = (message: Message): string[] => {
  * it writes then read it too. Each call keeps its ID and its result; the
  * person's words stay as they are. The note never says what was read,
  * from where or how long it was. An entry already read so gets none.
- * `cut` are the runs read earlier in the turn the context starts in, when
- * pi's summary cut it (`cutRuns`): one withheld notes the turn's rest.
+ * `cut` are the runs read before pi's summary's cut (`cutRuns`): one
+ * withheld read earlier in the turn the context starts in notes the
+ * turn's rest, and one the model wrote no answer after yet notes its
+ * first answer, whatever question came first.
  *
  * And the summary pi made at the context's head, once a run in `added`
  * has no entry in the context, or had one before the summary's cut
@@ -501,15 +512,15 @@ const editsFor = (
   view: ContextView,
   withheld: ReadonlySet<string>,
   added: ReadonlySet<string>,
-  cut: readonly string[],
+  cut: CutRuns,
   summarised: ReadonlySet<string>
 ): ContextEdit[] => {
   const edits: ContextEdit[] = [];
   const kept = new Set<string>();
-  let after = cut.some((run) => withheld.has(run));
-  // Read as a note with no response of the model's after it yet: the
-  // next it writes read it, whatever question comes first.
-  let unanswered = after;
+  // Read as a note with no answer of the model's after it yet: the next
+  // it writes read it, whatever question comes first.
+  let unanswered = cut.unanswered.some((run) => withheld.has(run));
+  let after = unanswered || cut.turn.some((run) => withheld.has(run));
   for (const [index, entry] of view.entries.entries()) {
     if (startsTurn(entry)) {
       after = unanswered;
@@ -565,25 +576,36 @@ const editsFor = (
   return edits;
 };
 
+/** The runs read before pi's summary's cut that still count after it (`cutRuns`). */
+interface CutRuns {
+  /** Read earlier in the turn the context starts in. */
+  turn: string[];
+  /** Read after the model's last answer (`answers`), in that turn or before. */
+  unanswered: string[];
+}
+
 /**
- * The runs read in the turn `view` starts in before pi's summary cut it:
- * from the summary's first kept entry back to the turn's question, read
- * from pi's history, which compaction never changes. None when the
- * context starts at a question, or at no summary.
+ * The runs read before the cut of pi's summary at `view`'s head that
+ * still count after it (`CutRuns`): from the summary's first kept entry
+ * back past the turn's question until an answer of the model's, read from
+ * pi's history, which compaction never changes, and no further than a
+ * reset (`resetSince`). None at no summary.
  */
 const cutRuns = async (
   conversation: Conversation,
   view: ContextView,
   context: Context
-): Promise<string[]> => {
+): Promise<CutRuns> => {
+  const cut: CutRuns = { turn: [], unanswered: [] };
   const [head, first] = view.entries;
-  if (!CompactionEntry.is(head) || first === undefined || startsTurn(first)) {
-    return [];
+  if (!CompactionEntry.is(head) || first === undefined) {
+    return cut;
   }
-  const runs: string[] = [];
+  let started = startsTurn(first);
+  let answered = false;
   let cursor: Cursor | undefined;
   do {
-    // oxlint-disable-next-line no-await-in-loop -- back to the turn's start
+    // oxlint-disable-next-line no-await-in-loop -- back to the turn's start and an answer
     const page = await conversation.entries(
       { maxEntryId: first.id },
       50,
@@ -592,18 +614,28 @@ const cutRuns = async (
     );
     for (const entry of page.items) {
       if (ResetEntry.is(entry)) {
-        return runs;
+        return cut;
       }
       if (entry.id !== first.id && entry.head === undefined) {
-        runs.push(...(entry.model ?? []).flatMap(runsIn));
-        if (startsTurn(entry)) {
-          return runs;
+        for (const message of (entry.model ?? []).toReversed()) {
+          answered ||= answers(message);
+          const runs = runsIn(message);
+          if (!started) {
+            cut.turn.push(...runs);
+          }
+          if (!answered) {
+            cut.unanswered.push(...runs);
+          }
+        }
+        started ||= startsTurn(entry);
+        if (started && answered) {
+          return cut;
         }
       }
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return runs;
+  return cut;
 };
 
 /**
