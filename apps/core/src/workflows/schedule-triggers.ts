@@ -32,8 +32,8 @@ import {
 // specification 15.1, 15.2; trigger-resources.ts) from core's clock
 // (`startDueScheduleTriggers`): when the earliest schedule is next due,
 // which each run tells the clock, and which writing a schedule wakes it
-// for (trigger-resources.ts), and at least each hour, which catches a
-// schedule written without its wake. Each trigger keeps its next
+// for once written (trigger-resources.ts), and at least each hour, which
+// catches a schedule whose wake never came. Each trigger keeps its next
 // occurrence in `trigger_schedules`; a run starts first, then the next
 // occurrence is written, only over the one read. Threat model, and how
 // each is closed:
@@ -59,7 +59,7 @@ import {
 //   so a new kind of failure never drops an occurrence silently.
 // - A schedule that keeps failing, spinning. Each failed try of an
 //   occurrence waits twice as long as the one before, up to an hour,
-//   counted from the last failed try (`tryNow`), so an occurrence long
+//   counted from the last failed try (`triedFrom`), so an occurrence long
 //   overdue still waits. Refusals for good and failures in the workflow's own
 //   terms (a full run limit, say) count toward stopping it: after
 //   `maxFailedStarts` in a row it stops, keeping no next occurrence,

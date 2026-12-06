@@ -200,7 +200,7 @@ export const nextOccurrence = (
 export const scheduleTriggersTask = "workflows.schedule_triggers";
 
 /**
- * The clock's schedule task woken for an occurrence at `at`, before the
+ * The clock's schedule task woken for an occurrence at `at`, once the
  * schedule that holds it is written (clock-object.ts `wakeClock`); none
  * for a schedule that never fires again.
  */
@@ -500,12 +500,11 @@ export const createTriggerResource = async (
   const cap = quotaLimits(env).triggerResourcesPerPerson;
   const now = new Date();
   // A schedule trigger's first occurrence: the next after now, the clock
-  // woken for it before it is written.
+  // woken for it once it is written.
   const firstAt =
     fields.scheduleCron === null || fields.scheduleTimeZone === null
       ? undefined
       : nextOccurrence(fields.scheduleCron, fields.scheduleTimeZone, now);
-  await scheduleWoken(env, firstAt);
   const db = drizzle(env.DB);
   const asked = triggerRequests(
     by,
@@ -572,6 +571,7 @@ export const createTriggerResource = async (
   } catch (error) {
     throw creationRefusal(error);
   }
+  await scheduleWoken(env, firstAt);
   return {
     id,
     kind,
@@ -792,12 +792,11 @@ export const setTriggerEnabled = async (
     enabled && trigger.kind === "schedule"
       ? await scheduleOf(env, trigger.id)
       : undefined;
-  // Where it goes on from, the clock woken for it before it is written.
+  // Where it goes on from, the clock woken for it once it is written.
   const nextAt =
     schedule === undefined
       ? undefined
       : nextOccurrence(schedule.cron, schedule.timeZone, new Date());
-  await scheduleWoken(env, nextAt);
   const db = drizzle(env.DB);
   const toggled = [
     db
@@ -848,6 +847,7 @@ export const setTriggerEnabled = async (
     ),
     ...toggled,
   ]);
+  await scheduleWoken(env, nextAt);
 };
 
 /**
