@@ -293,7 +293,7 @@ const Setup = () => {
       <StepVoice
         key={step}
         next={path[index + 1]}
-        previous={index > 0 ? path[index - 1] : undefined}
+        previous={path[index - 1]}
         step={step}
         userId={identity.userId}
       >

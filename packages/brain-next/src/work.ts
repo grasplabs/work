@@ -1043,7 +1043,7 @@ const askWithin = async (
   attempt.calls += 1;
   await takeTurn(storage, state, attempt);
   const left = deadline - Date.now();
-  let reply: unknown = undefined;
+  let reply: unknown;
   try {
     reply = await ask({
       purpose,
@@ -1223,7 +1223,7 @@ const runItem = async (
   };
   const handled = (async (): Promise<Outcome & { done: boolean }> => {
     try {
-      let again: Outcome["again"] = undefined;
+      let again: Outcome["again"];
       await runner.run(JSON.parse(item.payload), {
         storage,
         signal,

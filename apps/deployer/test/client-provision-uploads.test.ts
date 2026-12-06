@@ -409,10 +409,9 @@ describe("provisioning a placed client", () => {
       // they're gone.
       cloudflare.coreOf(clientId).answeringVersion = before.core ?? "none";
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-      stopped = await runClientProvision(namespaced, rerun).then(
-        () => null,
-        (error: unknown) => error
-      );
+      stopped = await runClientProvision(namespaced, rerun)
+        .then(() => null)
+        .catch((error: unknown) => error);
       errors.mockRestore();
       const meanwhile = await recordedOf();
       whileOld = meanwhile.core ?? null;
@@ -488,10 +487,9 @@ describe("provisioning a placed client", () => {
       .spyOn(env.ROUTER_HOSTS, "put")
       .mockRejectedValueOnce(new Error("the router's map is down"));
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const failed = await runClientProvision(namespaced, rerun).then(
-      () => null,
-      (error: unknown) => error
-    );
+    const failed = await runClientProvision(namespaced, rerun)
+      .then(() => null)
+      .catch((error: unknown) => error);
     errors.mockRestore();
     put.mockRestore();
     const afterFailure = await recordedConnect();
@@ -673,10 +671,9 @@ describe("provisioning a placed client", () => {
         },
       },
       held
-    ).then(
-      () => "done",
-      (error: unknown) => (error instanceof Error ? error.message : "")
-    );
+    )
+      .then(() => "done")
+      .catch((error: unknown) => (error instanceof Error ? error.message : ""));
 
     expect({
       outcome: outcome === "done" ? outcome : "stopped",
@@ -707,10 +704,9 @@ describe("provisioning a placed client", () => {
             router: { ...context.router, namespace: clientsNamespace(stage) },
           },
           held
-        ).then(
-          () => null,
-          (error: unknown) => error
-        );
+        )
+          .then(() => null)
+          .catch((error: unknown) => error);
       } finally {
         errors.mockRestore();
       }
@@ -1150,10 +1146,11 @@ describe("provisioning a placed client", () => {
       outcome = await runClientProvision(
         { ...context, sendTimeoutMs: 50 },
         held
-      ).then(
-        () => "done",
-        (error: unknown) => (error instanceof Error ? error.name : "thrown")
-      );
+      )
+        .then(() => "done")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.name : "thrown"
+        );
     } finally {
       errors.mockRestore();
       answered.resolve(true);
@@ -1204,10 +1201,11 @@ describe("provisioning a placed client", () => {
       outcome = await runClientProvision(
         { ...context, assetsTimeoutMs: 50 },
         held
-      ).then(
-        () => "done",
-        (error: unknown) => (error instanceof Error ? error.name : "thrown")
-      );
+      )
+        .then(() => "done")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.name : "thrown"
+        );
     } finally {
       errors.mockRestore();
       answered.resolve(true);

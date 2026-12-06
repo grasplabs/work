@@ -501,10 +501,9 @@ test("a page imports no module but its build's: not another App's, a file's or o
             async ([name, address]) =>
               [
                 name,
-                await import(address).then(
-                  (): string => "ran",
-                  (): string => "blocked"
-                ),
+                await import(address)
+                  .then((): string => "ran")
+                  .catch((): string => "blocked"),
               ] as const
           )
         )
@@ -1420,6 +1419,15 @@ test("a page's workers and WebAssembly run under the App's own origin, or none, 
   }).toStrictEqual({ hits: [], connections: 0, turn: 0 });
 });
 
+const storedBy = async (
+  context: BrowserContext,
+  path: string
+): Promise<unknown> => {
+  const page = await context.newPage();
+  await open(page, path);
+  return await saidIn(page, "Stored");
+};
+
 test("nothing a page's worker stores reaches another App's page, in the same browser profile or after a restart", async ({
   playwright,
   browserName,
@@ -1437,14 +1445,6 @@ test("nothing a page's worker stores reaches another App's page, in the same bro
     );
     await signInTo(context, builder);
     return context;
-  };
-  const storedBy = async (
-    context: BrowserContext,
-    path: string
-  ): Promise<unknown> => {
-    const page = await context.newPage();
-    await open(page, path);
-    return await saidIn(page, "Stored");
   };
   const first = await launched();
   let wrote: unknown;

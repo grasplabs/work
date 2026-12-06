@@ -353,13 +353,13 @@ describe("a person's memories, for a caller", () => {
       env,
       caller,
       status(`Acme ${unique()}`, "Renewing")
-    ).then(
-      () => "saved",
-      (error: unknown) =>
+    )
+      .then(() => "saved")
+      .catch((error: unknown) =>
         typeof error === "object" && error !== null && "code" in error
           ? error.code
           : "an error with no code"
-    );
+      );
     const events = await vi.waitFor(
       async () => {
         const kept = await eventsOf(caller.actor);
@@ -386,10 +386,9 @@ describe("a person's memories, for a caller", () => {
       { ...env, AUDIT_LOG: failingAuditLog() },
       themselves(anna),
       status(name, "Renewing")
-    ).then(
-      () => "saved",
-      () => "refused"
-    );
+    )
+      .then(() => "saved")
+      .catch(() => "refused");
     expect({ refused, found: await foundBy(anna, name) }).toStrictEqual({
       refused: "refused",
       found: [],

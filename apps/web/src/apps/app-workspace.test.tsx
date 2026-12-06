@@ -1063,6 +1063,56 @@ const deskOfVersion1: PreviewBundle = {
   },
 };
 
+/**
+ * What Publish's popover says of the draft's access, once its changes
+ * are shown, as core reads the draft's changes as `changes` says.
+ */
+const accessShown = async (changes: Partial<Reviewed>): Promise<string> => {
+  await opened(
+    fakeApps().apps,
+    builder,
+    "chat-access",
+    async () => await Promise.resolve(watching()),
+    undefined,
+    async () => await Promise.resolve(draftOf("invoice-desk")),
+    undefined,
+    async () =>
+      await Promise.resolve(
+        changesOf({
+          live: 1,
+          liveLabel: "26.11.1",
+          next: "26.11.2",
+          ...changes,
+        })
+      )
+  );
+  await settled();
+  await press(publishButton());
+  await press(panelButton("What changes"));
+  const access = [...(panel()?.querySelectorAll("section") ?? [])].find(
+    (section) => section.querySelector("h3")?.textContent === "Access"
+  );
+  return access?.textContent ?? "";
+};
+
+/** A watch of the chat that sends `update` once `answer` settles. */
+const watchSending =
+  (update: ChatUpdate, answer: Promise<unknown> = Promise.resolve()) =>
+  async (
+    _chat: string,
+    _after: number | null,
+    received: (update: ChatUpdate) => void
+  ) => {
+    await answer;
+    received(update);
+    return await Promise.resolve(watching());
+  };
+
+const shownAs = () => ({
+  notReady: says("Invoices isn't ready yet"),
+  controls: document.querySelector('[aria-label="Reload"]') !== null,
+});
+
 describe(AppWorkspace, () => {
   // The chat's thread loads on its own (`lazy`), the first
   // time with its Markdown and highlighting: loaded once here, so what a
@@ -2897,38 +2947,6 @@ describe(AppWorkspace, () => {
     });
   });
 
-  /**
-   * What Publish's popover says of the draft's access, once its changes
-   * are shown, as core reads the draft's changes as `changes` says.
-   */
-  const accessShown = async (changes: Partial<Reviewed>): Promise<string> => {
-    await opened(
-      fakeApps().apps,
-      builder,
-      "chat-access",
-      async () => await Promise.resolve(watching()),
-      undefined,
-      async () => await Promise.resolve(draftOf("invoice-desk")),
-      undefined,
-      async () =>
-        await Promise.resolve(
-          changesOf({
-            live: 1,
-            liveLabel: "26.11.1",
-            next: "26.11.2",
-            ...changes,
-          })
-        )
-    );
-    await settled();
-    await press(publishButton());
-    await press(panelButton("What changes"));
-    const access = [...(panel()?.querySelectorAll("section") ?? [])].find(
-      (section) => section.querySelector("h3")?.textContent === "Access"
-    );
-    return access?.textContent ?? "";
-  };
-
   it("says in Publish who sees and changes which rows of the App's tables", async () => {
     const access = await accessShown({
       rowRules: [
@@ -3469,18 +3487,6 @@ describe(AppWorkspace, () => {
 
   it("shows a new App whose preview failed as not ready while the tab shows its chat as kept from before its Build it, until the chat's own watch answers", async () => {
     const chatId = "chat-kept";
-    /** A watch of the chat that sends `update` once `answer` settles. */
-    const watchSending =
-      (update: ChatUpdate, answer: Promise<unknown> = Promise.resolve()) =>
-      async (
-        _chat: string,
-        _after: number | null,
-        received: (update: ChatUpdate) => void
-      ) => {
-        await answer;
-        received(update);
-        return await Promise.resolve(watching());
-      };
     const chatUpdate = {
       partial: null,
       running: false,
@@ -3558,10 +3564,6 @@ describe(AppWorkspace, () => {
       await core.reached;
     });
     await settled();
-    const shownAs = () => ({
-      notReady: says("Invoices isn't ready yet"),
-      controls: document.querySelector('[aria-label="Reload"]') !== null,
-    });
     const kept = shownAs();
     answer.resolve(true);
     await settled();

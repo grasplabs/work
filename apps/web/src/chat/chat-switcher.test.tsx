@@ -318,6 +318,17 @@ const type = async (text: string): Promise<void> => {
 /** How long the window's code may take to load, built the first time. */
 const loadMs = 30_000;
 
+const retry = () =>
+  dialog()?.querySelector('[data-command-value="more-chats-retry"]');
+
+const line = () =>
+  dialog()?.textContent?.includes(
+    "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
+  );
+
+const search = () =>
+  dialog()?.querySelector('[role="combobox"]')?.getAttribute("aria-label");
+
 describe("the chats window", () => {
   // The window's code loads the first time it opens: loaded once here, so
   // no test waits on it being built.
@@ -430,8 +441,6 @@ describe("the chats window", () => {
       },
     });
     await openWindow({ key: "k", ctrlKey: true });
-    const retry = () =>
-      dialog()?.querySelector('[data-command-value="more-chats-retry"]');
     await vi.waitFor(() => {
       expect(retry()?.textContent).toContain("Couldn't load more. Try again");
     });
@@ -499,10 +508,6 @@ describe("the chats window", () => {
         ]),
       searchComplete: false,
     });
-    const line = () =>
-      dialog()?.textContent?.includes(
-        "Search doesn't cover your most recent messages. Delete chats you no longer need to make room."
-      );
     await openWindow({ key: "k", ctrlKey: true });
     const atRest = line();
     await type("lease");
@@ -560,7 +565,7 @@ describe("the chats window", () => {
         (each) => each.textContent?.trim() === "Archive"
       );
       if (!(item instanceof HTMLElement)) {
-        throw new Error("No Archive in the row's actions");
+        throw new TypeError("No Archive in the row's actions");
       }
       return item;
     });
@@ -624,8 +629,6 @@ describe("the chats window", () => {
       archivedCount: 1,
     });
     await openWindow({ key: "k", ctrlKey: true });
-    const search = () =>
-      dialog()?.querySelector('[role="combobox"]')?.getAttribute("aria-label");
 
     await choose("archived");
     const whileRead = search();

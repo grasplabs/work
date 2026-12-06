@@ -645,8 +645,8 @@ describe("a person's list of chats", () => {
     const tab = await deviceOf(ann);
     await tab.chats.watchList(
       Object.assign(
-        (update: ChatListUpdate) => {
-          void update;
+        (_update: ChatListUpdate) => {
+          // What the list sends is not what this test reads.
         },
         {
           [Symbol.dispose]: () => {
@@ -720,8 +720,8 @@ describe("a person's list of chats", () => {
         // oxlint-disable-next-line no-await-in-loop -- the oldest first
         const hold = await chats.watchList(
           Object.assign(
-            (update: ChatListUpdate) => {
-              void update;
+            (_update: ChatListUpdate) => {
+              // What the list sends is not what this test reads.
             },
             {
               [Symbol.dispose]: () => {

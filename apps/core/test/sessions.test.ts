@@ -83,6 +83,11 @@ const holdingObject = async (
   };
 };
 
+const burst = async (api: RpcStub<SessionApi>) =>
+  await Promise.all(
+    Array.from({ length: callsPerBurst }, async () => await api.whoami())
+  );
+
 describe("sessions end", () => {
   it("after twelve hours, and aren't extended by use", async () => {
     const person = entraPerson(acmeTenant);
@@ -443,10 +448,6 @@ describe("sessions end", () => {
     const reads = { sessions: 0 };
     const counted = { ...env, DB: countingSessionReads(env.DB, reads) };
     const session = await signedIn(idp, "microsoft", entraPerson(acmeTenant));
-    const burst = async (api: RpcStub<SessionApi>) =>
-      await Promise.all(
-        Array.from({ length: callsPerBurst }, async () => await api.whoami())
-      );
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const { core } = await openRpc(session, { coreEnv: counted });

@@ -432,14 +432,14 @@ describe("receipts", () => {
   });
 });
 
-describe("retention", () => {
-  /** Sweeps `store`'s receipts as at `days` from now. */
-  const sweep = async (store: OpenStore, days: number) => {
-    await inHost(store, async (host) => {
-      await host.sweepReceipts(new Date(Date.now() + days * dayMs));
-    });
-  };
+/** Sweeps `store`'s receipts as at `days` from now. */
+const sweep = async (store: OpenStore, days: number) => {
+  await inHost(store, async (host) => {
+    await host.sweepReceipts(new Date(Date.now() + days * dayMs));
+  });
+};
 
+describe("retention", () => {
   it("keep receipts their retention, then refuse their key as expired until the tombstone goes", async () => {
     const store = await newStore();
     const input = { title: "Launch" };
@@ -920,35 +920,35 @@ describe("outbox", () => {
   });
 });
 
-describe("alarm", () => {
-  /** Moves every receipt's retention into the past. */
-  const lapse = async (store: OpenStore): Promise<void> => {
-    await runInDurableObject(objectOf(store), (_instance, state) => {
-      state.storage.sql.exec(
-        "UPDATE sdk_mutation_receipts SET retain_until = ?",
-        Date.now() - 1
-      );
-    });
-  };
-
-  const alarmOf = async (store: OpenStore): Promise<number | null> =>
-    await runInDurableObject(
-      objectOf(store),
-      async (_instance, state) => await state.storage.getAlarm()
+/** Moves every receipt's retention into the past. */
+const lapse = async (store: OpenStore): Promise<void> => {
+  await runInDurableObject(objectOf(store), (_instance, state) => {
+    state.storage.sql.exec(
+      "UPDATE sdk_mutation_receipts SET retain_until = ?",
+      Date.now() - 1
     );
+  });
+};
 
-  /**
-   * The store's alarm firing in a deployment whose outbox takes nothing,
-   * as one rolled back past what it holds would: the alarm due is
-   * consumed, as firing does, before the host's alarm runs.
-   */
-  const alarmTakingNothing = async (store: OpenStore): Promise<void> => {
-    await runInDurableObject(objectOf(store), async (_instance, state) => {
-      await state.storage.deleteAlarm();
-      await new StoreHost(state, env).runAlarm({});
-    });
-  };
+const alarmOf = async (store: OpenStore): Promise<number | null> =>
+  await runInDurableObject(
+    objectOf(store),
+    async (_instance, state) => await state.storage.getAlarm()
+  );
 
+/**
+ * The store's alarm firing in a deployment whose outbox takes nothing,
+ * as one rolled back past what it holds would: the alarm due is
+ * consumed, as firing does, before the host's alarm runs.
+ */
+const alarmTakingNothing = async (store: OpenStore): Promise<void> => {
+  await runInDurableObject(objectOf(store), async (_instance, state) => {
+    await state.storage.deleteAlarm();
+    await new StoreHost(state, env).runAlarm({});
+  });
+};
+
+describe("alarm", () => {
   it("retries an entry nothing takes now, settles it only once its attempts run out, then sleeps", async () => {
     const store = await newStore();
     const input = { title: "Launch" };

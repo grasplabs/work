@@ -99,10 +99,9 @@ describe("provisioning a placed client", () => {
       const deployed = { ...env };
       Reflect.set(deployed, "STAGE", stage);
       const misconfigured = await deployContext(deployed);
-      const refused = await runClientProvision(misconfigured, held).then(
-        () => null,
-        (error: unknown) => error
-      );
+      const refused = await runClientProvision(misconfigured, held)
+        .then(() => null)
+        .catch((error: unknown) => error);
 
       expect({
         refused: refused instanceof ProvisionOperationError && refused.code,

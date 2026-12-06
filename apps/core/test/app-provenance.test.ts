@@ -702,10 +702,12 @@ describe("how far sharing follows Apps reaching each other", () => {
       }
     }
     const opened = async () =>
-      await owner.api.apps.get(chain[0] ?? "").then(
-        () => "opened",
-        (error: unknown) => z.object({ code: z.string() }).parse(error).code
-      );
+      await owner.api.apps
+        .get(chain[0] ?? "")
+        .then(() => "opened")
+        .catch(
+          (error: unknown) => z.object({ code: z.string() }).parse(error).code
+        );
     // No grant names teams: the owner opens their App, however deep.
     const before = await opened();
     // A grant at the far end names a team, the owner's own: what the walk

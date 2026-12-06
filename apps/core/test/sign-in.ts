@@ -399,10 +399,7 @@ export const callAuth = async (
  */
 /** The error a promise was refused with, or "ok" if it wasn't. */
 export const refusal = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    () => "ok",
-    (error: unknown) => error
-  );
+  await promise.then(() => "ok").catch((error: unknown) => error);
 
 /** The code `error`, a refusal, carries; what it says when it carries none. */
 export const refusalCode = (error: unknown): string =>

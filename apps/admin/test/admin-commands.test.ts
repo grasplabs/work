@@ -74,25 +74,21 @@ describe("commands from an organization's pages", () => {
       .where(eq(clients.id, offboarded.clientId));
 
     const outcomes = await Promise.all([
-      give(clientId, pause, null).then(
-        () => "answered",
-        () => "refused"
-      ),
-      give("x".repeat(64), pause).then(
-        () => "answered",
-        () => "refused"
-      ),
+      give(clientId, pause, null)
+        .then(() => "answered")
+        .catch(() => "refused"),
+      give("x".repeat(64), pause)
+        .then(() => "answered")
+        .catch(() => "refused"),
       give(clientId, {
         type: "onboarding.remind",
         payload: { people: [] },
-      }).then(
-        () => "answered",
-        () => "refused"
-      ),
-      give(clientId, pause, staff.email, "again").then(
-        () => "answered",
-        () => "refused"
-      ),
+      })
+        .then(() => "answered")
+        .catch(() => "refused"),
+      give(clientId, pause, staff.email, "again")
+        .then(() => "answered")
+        .catch(() => "refused"),
       give(offboarded.clientId, pause).then(({ refused }) => ({ refused })),
       give("no-such-client", pause).then(({ refused }) => ({ refused })),
     ]);

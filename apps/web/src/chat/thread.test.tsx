@@ -262,6 +262,47 @@ const wayToBrain = async () => {
   };
 };
 
+const lineFor = async (
+  messages: readonly ChatMessage[],
+  modelWait: ModelWait
+) => {
+  await thread(
+    messages,
+    null,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    modelWait
+  );
+  const line = workingLine();
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return line;
+};
+
+/**
+ * What the stopped answer shows: its words, and each Stopped shown. Damsko
+ * draws Stopped on the actions' row when the answer has actions, and hides
+ * the one under its words then (by CSS, which this DOM does not apply).
+ */
+const stoppedShown = () => ({
+  status: answer()?.dataset.status,
+  notes: [
+    ...(answer()?.querySelectorAll(
+      answer()?.querySelector('[data-slot="message-actions"]')
+        ? '[data-slot="message-actions"] [data-slot="message-stopped"]'
+        : '[data-slot="message-stopped"]'
+    ) ?? []),
+  ].map((note) => note.textContent),
+  words: [
+    ...(answer()?.querySelectorAll('[data-slot="message-response"]') ?? []),
+  ].map((response) => response.textContent),
+});
+
 describe(ChatThread, () => {
   afterEach(() => {
     act(() => {
@@ -674,27 +715,6 @@ describe(ChatThread, () => {
         at: "2026-10-27T09:00:05.000Z",
       },
     ];
-    const lineFor = async (
-      messages: readonly ChatMessage[],
-      modelWait: ModelWait
-    ) => {
-      await thread(
-        messages,
-        null,
-        [],
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        modelWait
-      );
-      const line = workingLine();
-      act(() => {
-        root?.unmount();
-      });
-      document.body.replaceChildren();
-      return line;
-    };
 
     expect({
       before: await lineFor([asked], { kind: "rate_limited", seconds: 20 }),
@@ -1560,24 +1580,6 @@ describe(ChatThread, () => {
       end,
       at,
     });
-    /**
-     * What the stopped answer shows: its words, and each Stopped shown. Damsko
-     * draws Stopped on the actions' row when the answer has actions, and hides
-     * the one under its words then (by CSS, which this DOM does not apply).
-     */
-    const shown = () => ({
-      status: answer()?.dataset.status,
-      notes: [
-        ...(answer()?.querySelectorAll(
-          answer()?.querySelector('[data-slot="message-actions"]')
-            ? '[data-slot="message-actions"] [data-slot="message-stopped"]'
-            : '[data-slot="message-stopped"]'
-        ) ?? []),
-      ].map((note) => note.textContent),
-      words: [
-        ...(answer()?.querySelectorAll('[data-slot="message-response"]') ?? []),
-      ].map((response) => response.textContent),
-    });
 
     it("with two written parts", async () => {
       await thread([
@@ -1586,7 +1588,7 @@ describe(ChatThread, () => {
         reply(3, "It is four, as", "cancelled"),
       ]);
 
-      expect(shown()).toStrictEqual({
+      expect(stoppedShown()).toStrictEqual({
         status: "stopped",
         notes: ["Stopped"],
         words: ["Let me look.It is four, as"],
@@ -1596,7 +1598,7 @@ describe(ChatThread, () => {
     it("with one", async () => {
       await thread([asked, reply(2, "It is four, as", "cancelled")]);
 
-      expect(shown()).toStrictEqual({
+      expect(stoppedShown()).toStrictEqual({
         status: "stopped",
         notes: ["Stopped"],
         words: ["It is four, as"],
@@ -1606,7 +1608,7 @@ describe(ChatThread, () => {
     it("stopped before any words", async () => {
       await thread([asked, reply(2, "", "cancelled")]);
 
-      expect(shown()).toStrictEqual({
+      expect(stoppedShown()).toStrictEqual({
         status: "stopped",
         notes: ["Stopped"],
         words: [""],

@@ -35,6 +35,21 @@ const modelTask: SealedTask = {
   },
 };
 
+const caughtOf = (error: { name: string; code?: string }) => {
+  const failure = failureOf(
+    { ...error, message: "with Initech's invoice the run read" },
+    task,
+    false
+  );
+  return failure.catchable
+    ? {
+        code: failure.error.code,
+        step: failure.error.step,
+        leaks: failure.error.message.includes("Initech"),
+      }
+    : undefined;
+};
+
 describe("a step's failure, as a catch sees it", () => {
   it("never lets a catch take an unknown outcome, a refusal of the module or a step result of a format no longer run", () => {
     const codes = [
@@ -97,20 +112,6 @@ describe("a step's failure, as a catch sees it", () => {
   });
 
   it("hands a catch the failure's code and the platform's words, never the step's own message", () => {
-    const caughtOf = (error: { name: string; code?: string }) => {
-      const failure = failureOf(
-        { ...error, message: "with Initech's invoice the run read" },
-        task,
-        false
-      );
-      return failure.catchable
-        ? {
-            code: failure.error.code,
-            step: failure.error.step,
-            leaks: failure.error.message.includes("Initech"),
-          }
-        : undefined;
-    };
     expect({
       timeout: caughtOf({ name: "TimeoutError" }),
       denied: caughtOf({ name: "Error", code: "permission.denied" }),

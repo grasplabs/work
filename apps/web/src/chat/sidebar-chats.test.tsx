@@ -456,6 +456,16 @@ const leave = (field: HTMLInputElement) => {
   });
 };
 
+const marks = () => ({
+  working: document.querySelectorAll("[data-slot=sidebar-row-working]").length,
+  dot: document.querySelectorAll("[data-slot=sidebar-row-unread]").length,
+  said: linkIn(itemOf("chat-1")).textContent.includes("Unread"),
+});
+
+// The row's words in the bold weight (the sidebar row's `unread`).
+const bold = (chatId: string) =>
+  linkIn(itemOf(chatId)).dataset.unread === "true";
+
 describe("renaming a recent chat from its row", () => {
   afterEach(() => {
     act(() => {
@@ -600,12 +610,6 @@ describe("renaming a recent chat from its row", () => {
     const { router, push } = await shownWith({
       chats: [{ ...chatNamed("chat-1", "Month-end"), running: true }],
     });
-    const marks = () => ({
-      working: document.querySelectorAll("[data-slot=sidebar-row-working]")
-        .length,
-      dot: document.querySelectorAll("[data-slot=sidebar-row-unread]").length,
-      said: linkIn(itemOf("chat-1")).textContent.includes("Unread"),
-    });
     await vi.waitFor(() => {
       expect(marks()).toStrictEqual({ working: 1, dot: 0, said: false });
     });
@@ -639,9 +643,6 @@ describe("renaming a recent chat from its row", () => {
         chatNamed("chat-2", "Travel costs"),
       ],
     });
-    // The row's words in the bold weight (the sidebar row's `unread`).
-    const bold = (chatId: string) =>
-      linkIn(itemOf(chatId)).dataset.unread === "true";
     await vi.waitFor(() => {
       expect({ unread: bold("chat-1"), read: bold("chat-2") }).toStrictEqual({
         unread: true,

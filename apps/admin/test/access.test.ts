@@ -145,22 +145,22 @@ describe("the Access JWT", () => {
   });
 });
 
-describe("the MCP's own Access application", () => {
-  // An outside MCP client (Claude, ChatGPT, a bot) signs in to the MCP's
-  // application, on /mcp alone, and holds an opaque access token, which
-  // Access turns into that application's JWT on each request: a host
-  // outside Grasp, its logs or a staff member's bot can then ask what the
-  // MCP answers, and nothing more.
-  const mcpCall = (jwt: string) =>
-    asStaff("/mcp", jwt, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-    });
+// An outside MCP client (Claude, ChatGPT, a bot) signs in to the MCP's
+// application, on /mcp alone, and holds an opaque access token, which
+// Access turns into that application's JWT on each request: a host
+// outside Grasp, its logs or a staff member's bot can then ask what the
+// MCP answers, and nothing more.
+const mcpCall = (jwt: string) =>
+  asStaff("/mcp", jwt, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
 
+describe("the MCP's own Access application", () => {
   it("lets its token in at /mcp alone: never a page, a server function that reads or acts, or a live socket", async () => {
     const mcp = await accessJwt(staffEmail, { application: "mcp" });
     const statuses = {
@@ -171,10 +171,9 @@ describe("the MCP's own Access application", () => {
       ),
     };
     const calls = await Promise.all([
-      callServerFn(fetchClientGrid, undefined, { application: "mcp" }).then(
-        () => "answered",
-        String
-      ),
+      callServerFn(fetchClientGrid, undefined, { application: "mcp" })
+        .then(() => "answered")
+        .catch(String),
       callServerFn(
         setChannelFn,
         {
@@ -184,7 +183,9 @@ describe("the MCP's own Access application", () => {
           fromPinnedReleaseId: null,
         },
         { application: "mcp" }
-      ).then(() => "answered", String),
+      )
+        .then(() => "answered")
+        .catch(String),
     ]);
     expect({ statuses, calls }).toStrictEqual({
       statuses: { mcp: 200, page: 403, live: 403 },
@@ -212,13 +213,14 @@ describe("the MCP's own Access application", () => {
 
   it("refuses every MCP call while the stage names no MCP application, the pages still served", async () => {
     const unset = { CF_ACCESS_MCP_AUD: undefined };
+    const [mcpJwt, staffJwt] = await Promise.all([
+      accessJwt(staffEmail, { application: "mcp" }),
+      accessJwt(staffEmail),
+    ]);
     const statuses = await Promise.all([
-      statusOf(
-        mcpCall(await accessJwt(staffEmail, { application: "mcp" })),
-        unset
-      ),
-      statusOf(mcpCall(await accessJwt(staffEmail)), unset),
-      statusOf(asStaff("/", await accessJwt(staffEmail)), unset),
+      statusOf(mcpCall(mcpJwt), unset),
+      statusOf(mcpCall(staffJwt), unset),
+      statusOf(asStaff("/", staffJwt), unset),
     ]);
     expect(statuses).toStrictEqual([403, 403, 200]);
   });
@@ -270,14 +272,12 @@ describe("cross-site requests", () => {
     ];
     const refusals = await Promise.all(
       callers.flatMap((caller) => [
-        callServerFn(fetchClientGrid, undefined, caller).then(
-          () => "answered",
-          String
-        ),
-        callServerFn(setChannelFn, change, caller).then(
-          () => "answered",
-          String
-        ),
+        callServerFn(fetchClientGrid, undefined, caller)
+          .then(() => "answered")
+          .catch(String),
+        callServerFn(setChannelFn, change, caller)
+          .then(() => "answered")
+          .catch(String),
       ])
     );
     expect(refusals).toStrictEqual(
@@ -312,9 +312,10 @@ describe("cross-site requests", () => {
 
   it("refuses a state change elsewhere from another origin, or none", async () => {
     const jwt = await accessJwt(staffEmail);
+    const mcpJwt = await accessJwt(staffEmail, { application: "mcp" });
     const statuses = await Promise.all([
       statusOf(
-        asStaff("/mcp", await accessJwt(staffEmail, { application: "mcp" }), {
+        asStaff("/mcp", mcpJwt, {
           method: "POST",
           headers: {
             origin: "https://attacker.test",

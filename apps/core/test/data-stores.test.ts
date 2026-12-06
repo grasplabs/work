@@ -1049,56 +1049,56 @@ const insertInto = (table: string) => ({
   fields: { title: "a" },
 });
 
-describe("writes under the pinned schema's access", () => {
-  /** A store whose tables are written by each mode, read by their owner. */
-  const accessStore = async () => {
-    const store = await openStore(env, await storeOfNewApp(env, builder));
-    const tables = ["owned", "members", "builders", "locked"] as const;
-    const modes: Record<(typeof tables)[number], AccessMode> = {
-      owned: "owner",
-      members: "appMembers",
-      builders: "appBuilders",
-      locked: "none",
-    };
-    const text = manifestText(
-      schemaManifest(
-        defineSchema(
-          Object.fromEntries(
-            tables.map((name) => [
-              name,
-              defineTable({ title: v.string() }).access({
-                read: "owner",
-                write: modes[name],
-              }),
-            ])
-          )
+/** A store whose tables are written by each mode, read by their owner. */
+const accessStore = async () => {
+  const store = await openStore(env, await storeOfNewApp(env, builder));
+  const tables = ["owned", "members", "builders", "locked"] as const;
+  const modes: Record<(typeof tables)[number], AccessMode> = {
+    owned: "owner",
+    members: "appMembers",
+    builders: "appBuilders",
+    locked: "none",
+  };
+  const text = manifestText(
+    schemaManifest(
+      defineSchema(
+        Object.fromEntries(
+          tables.map((name) => [
+            name,
+            defineTable({ title: v.string() }).access({
+              read: "owner",
+              write: modes[name],
+            }),
+          ])
         )
       )
-    );
-    const { schemaHash: hash } = await store.applySchema(applied(text));
-    return { store, hash };
-  };
+    )
+  );
+  const { schemaHash: hash } = await store.applySchema(applied(text));
+  return { store, hash };
+};
 
-  /** The code a commit of `write` for `principal` with `roles` fails with, or "ok". */
-  const outcomeOf = async (
-    { store, hash }: { store: OpenStore; hash: string },
-    write: Commit["writes"][number],
-    roles: { appMember: boolean; appBuilder: boolean },
-    principal = ada
-  ): Promise<unknown> => {
-    try {
-      await commitIn(store, {
-        principal,
-        roles,
-        schemaHash: hash,
-        writes: [write],
-      });
-      return "ok";
-    } catch (error) {
-      return error instanceof Error && "code" in error ? error.code : error;
-    }
-  };
+/** The code a commit of `write` for `principal` with `roles` fails with, or "ok". */
+const outcomeOf = async (
+  { store, hash }: { store: OpenStore; hash: string },
+  write: Commit["writes"][number],
+  roles: { appMember: boolean; appBuilder: boolean },
+  principal = ada
+): Promise<unknown> => {
+  try {
+    await commitIn(store, {
+      principal,
+      roles,
+      schemaHash: hash,
+      writes: [write],
+    });
+    return "ok";
+  } catch (error) {
+    return error instanceof Error && "code" in error ? error.code : error;
+  }
+};
 
+describe("writes under the pinned schema's access", () => {
   const outsider = { appMember: false, appBuilder: false };
   const member = { appMember: true, appBuilder: false };
   const appBuilder = { appMember: false, appBuilder: true };

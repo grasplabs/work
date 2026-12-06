@@ -61,7 +61,9 @@ const erase = async (person: string, identifiers: Identifier[]) => {
   });
 };
 const erased = async (person: string, identifiers: Identifier[]) =>
-  await erase(person, identifiers).then(() => "erased", String);
+  await erase(person, identifiers)
+    .then(() => "erased")
+    .catch(String);
 
 /**
  * A company's Brain: Anna's card by her name first, her address on it in a

@@ -392,14 +392,26 @@ describe("how many start at once", () => {
   });
 });
 
-describe("when a rollout halts", () => {
-  const ofRollout = (
-    ids: readonly string[],
-    status: "deploying" | "done" | "failed",
-    overrides: Partial<Organization> = {},
-    error?: string
-  ) => ids.map((id) => deployed(org(id, overrides), "r-stable", status, error));
+const ofRollout = (
+  ids: readonly string[],
+  status: "deploying" | "done" | "failed",
+  overrides: Partial<Organization> = {},
+  error?: string
+) => ids.map((id) => deployed(org(id, overrides), "r-stable", status, error));
 
+// Each at the count of faults in a row that sets one aside.
+const faultedOnceMore = (id: string, error: string) =>
+  org(id, {
+    platformFaults: rolloutLimits.platformFaultsToSetAside - 1,
+    deploy: {
+      releaseId: release,
+      status: "failed",
+      error,
+      rolloutId: "r-stable",
+    },
+  });
+
+describe("when a rollout halts", () => {
   it("halts at the third failure, not the second", () => {
     const three = planPass(
       factsOf([...ofRollout(["a", "b", "ours"], "failed"), org("waiting")])
@@ -526,21 +538,10 @@ describe("when a rollout halts", () => {
   });
 
   it("never sets aside an organization whose deploy only waited for the admin, where a platform fault as often would, and tries it again", () => {
-    // Each at the count of faults in a row that sets one aside.
-    const failedWith = (id: string, error: string) =>
-      org(id, {
-        platformFaults: rolloutLimits.platformFaultsToSetAside - 1,
-        deploy: {
-          releaseId: release,
-          status: "failed",
-          error,
-          rolloutId: "r-stable",
-        },
-      });
     const plan = planPass(
       factsOf([
-        failedWith("a-waits", "admin_older_than_release"),
-        failedWith("b-faults", "cloudflare_429_10000"),
+        faultedOnceMore("a-waits", "admin_older_than_release"),
+        faultedOnceMore("b-faults", "cloudflare_429_10000"),
       ])
     );
 
