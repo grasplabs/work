@@ -1,3 +1,4 @@
+import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
 import {
   placeErrors,
@@ -25,10 +26,12 @@ import { connections } from "./db/schema.ts";
 import {
   SourceError,
   bytesFromProvider,
+  pausedFor,
   readFromProvider,
   requestBudget,
 } from "./event-kinds.ts";
 import type { ProviderAccess } from "./event-kinds.ts";
+import { readerPauses } from "./pause.ts";
 import { accessTokenFor, pausedWait } from "./tokens.ts";
 
 // The documents' reads (GRA-370): where the company's documents live, in
@@ -71,7 +74,11 @@ const googleHost = "www.googleapis.com";
 
 /** Each provider's API, sent the token: only on its own host, over HTTPS. */
 const graph = readFromProvider({ name: "Microsoft Graph", hosts: [graphHost] });
-const googleDrive = { name: "Google Drive", hosts: [googleHost] };
+const googleDrive = {
+  name: "Google Drive",
+  hosts: [googleHost],
+  errors: googleErrors,
+};
 const drive = readFromProvider(googleDrive);
 const driveBytes = bytesFromProvider(googleDrive);
 
@@ -451,8 +458,15 @@ const googleItems = async (
   };
 };
 
-/** A file's bytes from SharePoint's signed link: without the token, on SharePoint's hosts alone. */
-const sharePointBytes = async (link: string): Promise<Uint8Array> => {
+/**
+ * A file's bytes from SharePoint's signed link: without the token, on
+ * SharePoint's hosts alone. Its rate limit pauses the connection that
+ * sent it there (`pausedFor`), as the egress does for a download.
+ */
+const sharePointBytes = async (
+  access: ProviderAccess,
+  link: string
+): Promise<Uint8Array> => {
   let url: URL;
   try {
     url = new URL(link);
@@ -472,8 +486,13 @@ const sharePointBytes = async (link: string): Promise<Uint8Array> => {
     signal: AbortSignal.timeout(downloadTimeoutMs),
   });
   if (!response.ok) {
+    // Microsoft names a rate limit by its status and headers alone.
+    const paused = await pausedFor("SharePoint", access, response, false);
     throw new SourceError(`SharePoint answered ${response.status}`, {
       status: response.status,
+      ...(paused === undefined
+        ? {}
+        : { retryAfterMs: paused, throttled: true }),
     });
   }
   if (Number(response.headers.get("content-length") ?? 0) > uploadMaxBytes) {
@@ -505,7 +524,10 @@ const graphFile = async (
   if ((item.size ?? 0) > uploadMaxBytes) {
     throw placeErrors.create("place.too_large");
   }
-  return { name: fileNameOf(item.name), bytes: await sharePointBytes(link) };
+  return {
+    name: fileNameOf(item.name),
+    bytes: await sharePointBytes(access, link),
+  };
 };
 
 /** A picked file of a place at Google: its metadata first, then its bytes or its export. */
@@ -631,7 +653,11 @@ const accessOf = async (
   return {
     provider: provider.data,
     tenant: connection.tenant,
-    access: { token, budget: requestBudget(requests) },
+    access: {
+      token,
+      budget: requestBudget(requests),
+      pauses: readerPauses(env.DB, connection.id),
+    },
   };
 };
 
@@ -644,7 +670,7 @@ const readFailure = (error: unknown): unknown => {
     return error;
   }
   const { status, retryAfterMs } = error;
-  if (status === 429 || status === 503) {
+  if (error.throttled) {
     return placeErrors.create(
       "place.throttled",
       retryAfterMs === undefined ? undefined : { retryAfterMs }

@@ -11,6 +11,7 @@
  * of whatever hostname it's asked on.
  */
 import "@tanstack/react-start/server-only";
+import { adminMcpPath } from "./admin/mcp.ts";
 
 /** What the redirect reads from the admin's env. */
 export interface AdminHostEnv {
@@ -23,7 +24,7 @@ export interface AdminHostEnv {
  * server functions (its default base), the admin's MCP server
  * (src/admin/mcp.ts) and its pages' sockets (src/live.ts).
  */
-const notPages = ["/_serverFn", "/mcp", "/live"] as const;
+const notPages = ["/_serverFn", adminMcpPath, "/live"] as const;
 
 const isUnder = (pathname: string, base: string): boolean =>
   pathname === base || pathname.startsWith(`${base}/`);
@@ -52,9 +53,6 @@ export const adminHostRedirect = (
   }
   return new Response(null, {
     status: 302,
-    headers: {
-      location: `https://${adminHost}${url.pathname}${url.search}`,
-      "cache-control": "no-store",
-    },
+    headers: { location: `https://${adminHost}${url.pathname}${url.search}` },
   });
 };

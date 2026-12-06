@@ -167,6 +167,46 @@ describe("decisions", { timeout: 60_000 }, () => {
     });
   });
 
+  it("list for one workflow's page only its decisions, and only to someone it opens for", async () => {
+    const people = await owners();
+    const decider = await signedIn("user");
+    const recipient = `person:${decider.userId}`;
+    const first = await asking(people, decider, recipient);
+    const second = await asking(people, decider, recipient);
+    const idsOf = async (workflow?: string) => {
+      const waiting = await decider.api.decisions.waiting(workflow);
+      return waiting.map(({ id }) => id).toSorted();
+    };
+    // Asked by both, though neither opens for them: their inbox has both,
+    // and a workflow's page, which they can't open, gives them nothing.
+    const inbox = await idsOf();
+    const unshared = await outcome(
+      decider.api.decisions.waiting(first.workflow.id)
+    );
+    await people.builder.api.workflowResources.members.add(first.workflow.id, {
+      type: "person",
+      id: decider.userId,
+      role: "user",
+    });
+
+    expect({
+      inbox,
+      unshared,
+      shared: await idsOf(first.workflow.id),
+      stillUnshared: await outcome(
+        decider.api.decisions.waiting(second.workflow.id)
+      ),
+      // Its builder, asked nothing, may open it and finds nothing to answer.
+      builder: await people.builder.api.decisions.waiting(first.workflow.id),
+    }).toStrictEqual({
+      inbox: [first.decision, second.decision].toSorted(),
+      unshared: "workflow.resource_unavailable",
+      shared: [first.decision],
+      stillUnshared: "workflow.resource_unavailable",
+      builder: [],
+    });
+  });
+
   it("wait durably across a restart and go on with the real answer and what it carries, audited under the person who decided", async () => {
     const people = await owners();
     const decider = await signedIn("user");

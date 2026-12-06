@@ -3,7 +3,13 @@ import { canonicalJson } from "@grasp-os/shared/json";
 
 import type { AccessFence } from "./access-fence.ts";
 import { clientError } from "./client-error.ts";
-import { inputOf, readOptions, submitOptionKeys } from "./client-request.ts";
+import type { Layer, OptimisticLayers } from "./client-optimistic.ts";
+import {
+  inputOf,
+  mutationOptionKeys,
+  readOptions,
+  submitOptionKeys,
+} from "./client-request.ts";
 import type { ReadReference } from "./client-request.ts";
 import { waitAfter, waitFor } from "./client-retry.ts";
 import { freshKey, sleep } from "./client-shared.ts";
@@ -14,10 +20,21 @@ import {
   uncertainScope,
 } from "./submission-verdict.ts";
 
+/** `done` once it settled, whatever it settled as: its caller hears how. */
+const settledOf = async (done: Promise<unknown>): Promise<void> => {
+  try {
+    await done;
+  } catch {
+    // Its own caller hears of it.
+  }
+};
+
 /** A submission in flight, by its scoped key. */
 interface Submission {
   readonly input: string;
   readonly done: Promise<unknown>;
+  /** Whether it was sent: one still waiting its turn wasn't. */
+  readonly sent: () => boolean;
 }
 
 /**
@@ -37,10 +54,26 @@ export class Submissions {
    * person. Another function under the same key never clears it.
    */
   readonly #uncertainKeys = new Map<string, number>();
+  /** Where a mutation's optimistic update is held (client-optimistic.ts). */
+  readonly #layers: OptimisticLayers;
+  /**
+   * The last mutation sent with an optimistic update, settled either way:
+   * the next one is sent once it has settled, its layer gone, so they
+   * commit in the order the page made them, as their layers show them,
+   * and only one is ever in flight (client-optimistic.ts `settled`).
+   * Their wait is hidden behind those layers; a mutation without one goes
+   * at once.
+   */
+  #ordered: Promise<void> = Promise.resolve();
 
-  constructor(fence: AccessFence, changed: () => void) {
+  constructor(
+    fence: AccessFence,
+    changed: () => void,
+    layers: OptimisticLayers
+  ) {
     this.#fence = fence;
     this.#changed = changed;
+    this.#layers = layers;
   }
 
   /** Forgets every submission in flight: none is joined after a fence. */
@@ -54,7 +87,10 @@ export class Submissions {
     args: unknown,
     options: unknown
   ): Promise<unknown> {
-    const { signal, idempotencyKey } = readOptions(options, submitOptionKeys);
+    const { signal, idempotencyKey, optimisticUpdate } = readOptions(
+      options,
+      reference.kind === "mutation" ? mutationOptionKeys : submitOptionKeys
+    );
     const input = inputOf(args);
     // A key an unknown outcome was left under is the person's it was sent
     // for: sent again for someone who signed in since, the host would take
@@ -94,15 +130,27 @@ export class Submissions {
     const joined = this.#submissions.get(scoped);
     // The same key and input while the first is in flight: the same
     // submission. Other input under the key is the host's to refuse.
-    const done =
+    // A call that joins one in flight is that submission: its update, if
+    // any, is the first call's.
+    const submission =
       joined?.input === inputText
-        ? joined.done
+        ? joined
         : this.#send(reference, request, key, {
             scoped,
             input: inputText,
+            layer:
+              optimisticUpdate === undefined
+                ? undefined
+                : this.#layers.add((localStore) => {
+                    // The input as sent, a copy for each run: neither the
+                    // caller changing its object later nor the update
+                    // changing what it is given changes another run.
+                    optimisticUpdate(localStore, structuredClone(input));
+                  }),
+            signal,
           });
-    return await waitFor(done, signal, () =>
-      clientError("submission.cancelled", { sent: true })
+    return await waitFor(submission.done, signal, () =>
+      clientError("submission.cancelled", { sent: submission.sent() })
     );
   }
 
@@ -110,22 +158,48 @@ export class Submissions {
    * Sends `request` until the host settles it: a lost response under the
    * same key until the host answers from its receipt, a refusal that ran
    * nothing a few times. Kept among the submissions in flight until it
-   * settles.
+   * settles. One with an optimistic update waits its turn first, and is
+   * never sent if its caller cancels meanwhile.
    */
-  async #send(
+  #send(
     reference: ReadReference,
     request: string,
     key: string,
     held: {
       readonly scoped: string;
       readonly input: string;
+      /** Its optimistic update, until it settles. */
+      readonly layer: Layer | undefined;
+      readonly signal: AbortSignal | undefined;
     }
-  ): Promise<unknown> {
+  ): Submission {
+    const { layer, signal } = held;
     const isAction = reference.kind === "action";
     // Bound to the fence it was called under: never sent again for whoever
     // has access after it.
     const { generation } = this.#fence;
+    const after = layer === undefined ? undefined : this.#ordered;
+    let sent = after === undefined;
+    // Cancelled while it waits: its guess goes at once, as its caller
+    // hears it was never sent.
+    const cancelled = (): void => {
+      if (!sent && layer !== undefined) {
+        this.#layers.settled(layer);
+      }
+    };
+    if (!sent) {
+      signal?.addEventListener("abort", cancelled, { once: true });
+    }
     const run = async (): Promise<unknown> => {
+      if (!sent) {
+        await after;
+        signal?.removeEventListener("abort", cancelled);
+        // Cancelled while it waited: taken out of the line, never sent.
+        if (signal?.aborted === true) {
+          throw clientError("submission.cancelled", { sent: false });
+        }
+        sent = true;
+      }
       const started = Date.now();
       let lostSince: number | undefined;
       for (let tries = 1; ; tries += 1) {
@@ -161,14 +235,28 @@ export class Submissions {
         await sleep(waitAfter(settled, tries));
       }
     };
-    const done = run();
-    this.#submissions.set(held.scoped, { input: held.input, done });
-    try {
-      return await done;
-    } finally {
-      if (this.#submissions.get(held.scoped)?.done === done) {
-        this.#submissions.delete(held.scoped);
+    const running = run();
+    let submission: Submission | undefined = undefined;
+    const done = (async () => {
+      try {
+        return await running;
+      } finally {
+        // Settled: core answers a commit once the page shows it
+        // (client-optimistic.ts); failed, refused or left unknown, the
+        // page shows core's results again. Either before its caller hears.
+        if (layer !== undefined) {
+          this.#layers.settled(layer);
+        }
+        if (this.#submissions.get(held.scoped) === submission) {
+          this.#submissions.delete(held.scoped);
+        }
       }
+    })();
+    if (layer !== undefined) {
+      this.#ordered = settledOf(done);
     }
+    submission = { input: held.input, done, sent: () => sent };
+    this.#submissions.set(held.scoped, submission);
+    return submission;
   }
 }

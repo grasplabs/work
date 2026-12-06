@@ -59,6 +59,8 @@ type Json = z.infer<ReturnType<typeof z.json>>;
 const vendorErrorKinds = [
   "invalid",
   "access_denied",
+  "service_off",
+  "org_blocked",
   "not_found",
   "conflict",
   "throttled",

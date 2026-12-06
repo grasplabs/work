@@ -12,6 +12,13 @@ import type { RunWait } from "./admission.ts";
 // run is.
 
 /**
+ * The statuses of an independent workflow's run that hasn't ended
+ * (resource-runs.ts): paused too, which still takes events and is
+ * resumed.
+ */
+export const unended: WorkflowRunStatus[] = ["starting", "running", "paused"];
+
+/**
  * Whether a run goes on (starting or running): the runs a step of which
  * may wait in the queue for a share (admission.ts, `runActive`).
  */

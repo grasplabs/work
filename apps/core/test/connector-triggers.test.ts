@@ -5,6 +5,7 @@ import {
   triggerIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
+import type { SourceEventDetail } from "@grasp-os/shared/notifications";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -29,6 +30,8 @@ import {
 } from "../src/permissions.ts";
 import {
   createTriggerResource,
+  listConnectionEvents,
+  listWorkflowTriggers,
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
@@ -447,7 +450,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     expect(counts).toStrictEqual([0, 0, 0, 1]);
   });
 
-  it("tell their owners, once, when connect stops hearing where they listen, and nobody else", async () => {
+  it("tell their owners, once, when connect stops hearing where they listen, and why, and nobody else", async () => {
     const admin = await person("admin");
     const other = await person("admin");
     const workflow = await filing(admin);
@@ -474,10 +477,33 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       },
       "connect"
     );
+    // Its reads kept failing: the service isn't switched on for Grasp,
+    // as connect's own tests show it records that (google-events.test.ts,
+    // declared-events.test.ts), or for a cause that says nothing more.
+    const failed = (serviceOff: boolean) => {
+      const source: SourceEventDetail = {
+        type: "m365.mail.received",
+        resource: "mailbox-ben",
+        ...(serviceOff ? { serviceOff: true } : {}),
+      };
+      return createAuditEvent(
+        {
+          actor: { type: "system" },
+          action: "connection.events.failed",
+          target: { type: "connection", id: shared },
+          detail: { ...source, status: 403, failures: 10 },
+        },
+        "connect"
+      );
+    };
+    const serviceOff = failed(true);
+    const otherwise = failed(false);
     await inConnectOutbox(stopped);
+    await inConnectOutbox(serviceOff);
+    await inConnectOutbox(otherwise);
     await drainAuditOutboxesNoticing(env);
-    // A drain cut short hands the same event over again.
-    await noticeSources(env, [stopped]);
+    // A drain cut short hands the same events over again.
+    await noticeSources(env, [stopped, serviceOff, otherwise]);
     // The same action recorded by anyone but connect tells nobody.
     await noticeSources(env, [
       createAuditEvent(
@@ -492,23 +518,28 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     ]);
 
     const logged = await allEvents();
+    const told = await stopsToldTo(admin);
+    const notice = {
+      id: "",
+      type: "events_stopped",
+      connection: shared,
+      event: "m365.mail.received",
+      resource: "mailbox-ben",
+      at: "",
+      read: false,
+    };
     expect({
-      inLog: logged.some(({ id }) => id === stopped.id),
-      owner: await stopsToldTo(admin),
+      inLog: [stopped, serviceOff, otherwise].map(({ id }) =>
+        logged.some((event) => event.id === id)
+      ),
+      owner: told.toSorted((a, b) => a.reason.localeCompare(b.reason)),
       other: await stopsToldTo(other),
     }).toStrictEqual({
-      inLog: true,
+      inLog: [true, true, true],
       owner: [
-        {
-          id: "",
-          type: "events_stopped",
-          connection: shared,
-          event: "m365.mail.received",
-          resource: "mailbox-ben",
-          reason: "refused",
-          at: "",
-          read: false,
-        },
+        { ...notice, reason: "failed" },
+        { ...notice, reason: "refused" },
+        { ...notice, reason: "service_off" },
       ],
       other: [],
     });
@@ -652,6 +683,173 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       notTheirDeals: "workflow.resource_invalid",
       disconnected: "workflow.resource_invalid",
       unknown: "workflow.resource_invalid",
+    });
+  });
+
+  it("list a connection's events only to whoever may make a trigger on them, refusing every other as creating one is", async () => {
+    const admin = await person("admin");
+    const ann = await person("builder");
+    const member = await person("user");
+    const workflow = await filing(admin);
+    const unpublished = await createWorkflowResource(
+      env,
+      admin,
+      `draft-${unique()}`
+    );
+    const shared = await connection();
+    const issues = await connection({ provider: "linear" });
+    const annsMail = await connection({ owner: ann.userId });
+    const gone = await connection({ status: "disconnected" });
+    const unknown = `connection-${unique()}`;
+
+    // What listing `connectionId`'s events and making a trigger on its
+    // mail come to, for `by`: the one never offers what the other refuses.
+    const both = async (
+      by: Identity,
+      connectionId: string,
+      workflowId = workflow.id
+    ) => ({
+      list: await outcome(
+        listConnectionEvents(env, by, workflowId, connectionId)
+      ),
+      create: await outcome(
+        createTriggerResource(env, by, {
+          kind: "connector",
+          workflowId,
+          config: {
+            connection: { connectionId },
+            event: "m365.mail.received",
+            input: mapping,
+          },
+        })
+      ),
+    });
+    const refused = {
+      notTheirs: await both(admin, annsMail),
+      disconnected: await both(admin, gone),
+      unknown: await both(admin, unknown),
+      notTheWorkflowsBuilder: await both(ann, shared),
+      aMember: await both(member, shared),
+      neverPublished: await both(admin, shared, unpublished.id),
+    };
+    const listed = await listConnectionEvents(env, admin, workflow.id, shared);
+    const made = await Promise.all(
+      listed.map(
+        async ({ type }) =>
+          await outcome(
+            createTriggerResource(env, admin, {
+              kind: "connector",
+              workflowId: workflow.id,
+              config: {
+                connection: { connectionId: shared },
+                event: type,
+                input: mapping,
+              },
+            })
+          )
+      )
+    );
+
+    expect({
+      refused,
+      listed,
+      made,
+      none: await listConnectionEvents(env, admin, workflow.id, issues),
+    }).toStrictEqual({
+      refused: {
+        notTheirs: {
+          list: "workflow.resource_invalid",
+          create: "workflow.resource_invalid",
+        },
+        disconnected: {
+          list: "workflow.resource_invalid",
+          create: "workflow.resource_invalid",
+        },
+        unknown: {
+          list: "workflow.resource_invalid",
+          create: "workflow.resource_invalid",
+        },
+        notTheWorkflowsBuilder: {
+          list: "workflow.resource_unavailable",
+          create: "workflow.resource_unavailable",
+        },
+        aMember: { list: "role.forbidden", create: "role.forbidden" },
+        neverPublished: {
+          list: "workflow.version_not_found",
+          create: "workflow.version_not_found",
+        },
+      },
+      listed: [
+        {
+          type: "m365.mail.received",
+          description: "New mail arrives in a mailbox",
+          action: "users.messages.list",
+          resource: "optional",
+        },
+        {
+          type: "m365.file.created",
+          description: "A new file is created in a drive",
+          action: "drives.items.children.list",
+          resource: "optional",
+        },
+      ],
+      made: ["ok", "ok"],
+      none: [],
+    });
+  });
+
+  it("say a trigger no longer hears once its connection reports its event otherwise, never when connect can't say", async () => {
+    const admin = await person("admin");
+    const workflow = await filing(admin);
+    const shared = await connection();
+    const hearing = await connectorTrigger(admin, workflow.id, shared);
+    const renamed = await connectorTrigger(admin, workflow.id, shared);
+    const dropped = await connectorTrigger(admin, workflow.id, shared);
+    // Each made under an earlier release of its connector: its event read
+    // through another action then, or one it no longer reports.
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE trigger_resources SET event_action = 'users.messages.delta' WHERE id = ?"
+      ).bind(renamed.id),
+      env.DB.prepare(
+        "UPDATE trigger_resources SET event_type = 'm365.mail.flagged' WHERE id = ?"
+      ).bind(dropped.id),
+    ]);
+    const changedIn = (listed: { id: string; eventChanged: boolean }[]) => {
+      const changed = (id: string) =>
+        listed.find((each) => each.id === id)?.eventChanged;
+      return {
+        hearing: changed(hearing.id),
+        renamed: changed(renamed.id),
+        dropped: changed(dropped.id),
+      };
+    };
+    const connect = env.CONNECT;
+    const silent = new Proxy(connect, {
+      get: (target, property) => {
+        if (property === "connectionEvents") {
+          return async () =>
+            await Promise.reject(new Error("Connect isn't answering"));
+        }
+        const value: unknown = Reflect.get(target, property);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+
+    expect({
+      answered: changedIn(await listWorkflowTriggers(env, admin, workflow.id)),
+      unanswered: changedIn(
+        await listWorkflowTriggers(
+          { ...env, CONNECT: silent },
+          admin,
+          workflow.id
+        )
+      ),
+    }).toStrictEqual({
+      answered: { hearing: false, renamed: true, dropped: true },
+      unanswered: { hearing: false, renamed: false, dropped: false },
     });
   });
 
@@ -1177,7 +1375,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     };
     const suspended = async (at: number | null) => {
       await env.DB.prepare(
-        "UPDATE members SET suspended_at = ?, suspended_by = ? WHERE user_id = ?"
+        "UPDATE users SET banned = ?1 IS NOT NULL, ban_reason = ?2, banned_at = ?1 WHERE id = ?3"
       )
         .bind(at, at === null ? null : "directory", admin.userId)
         .run();

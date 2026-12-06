@@ -41,16 +41,18 @@ import {
   auditedBatch,
   outboxedEventWhere,
   outboxedIfChanged,
+  outboxedWhere,
   storedEvent,
 } from "./audit-outbox.ts";
 import {
   activeMember,
   isRemoved,
-  memberNotRemoved,
-  notRemoved,
   openInvitationAt,
   organizationId,
+  removedSql,
+  removedUser,
 } from "./auth/auth.ts";
+import { banStatements } from "./auth/bans.ts";
 import { signInConfig } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
@@ -60,7 +62,6 @@ import {
   directoryPeople,
   directoryReads,
   invitations,
-  memberRemovals,
   members,
   notifications,
   personErasures,
@@ -71,7 +72,7 @@ import {
   users,
   verifications,
 } from "./db/core/schema.ts";
-import { inList, isLastAdminRefusal } from "./db/d1.ts";
+import { inList, isLastAdminRefusal, retriedBatch } from "./db/d1.ts";
 import { directoryPlacementOf } from "./directory-placement.ts";
 import { directoryKinds } from "./directory-ties.ts";
 import { emailHashOf, erasedAddress } from "./erased-people.ts";
@@ -92,19 +93,21 @@ import type { SessionCheck } from "./session-check.ts";
 // organization, or ends their sessions. Sessions are rows Better Auth reads
 // on every request, and every `/rpc` call reads the session again
 // (`identify`), so deleting them fails the person's next call and closes
-// the connection it came over. A removal also records the removal marker,
-// which keeps them out of every sign-in after (`ensureMember`), and makes
-// whatever still acts for them (App and agent stubs, and so workflow runs,
-// decision Q10) fail with `permission.person_inactive`, since each call
-// checks the person is still a member.
+// the connection it came over. A removal is Better Auth's ban
+// (auth/bans.ts), written with the end of every session they have: the
+// admin plugin refuses every sign-in of theirs after, and whatever still
+// acts for them (App and agent stubs, and so workflow runs, decision Q10)
+// fails with `permission.person_inactive`, since each call checks the
+// person may still act (`mayAct`).
 //
 // The organization always keeps an admin of its own: the database refuses
-// any demotion, suspension or removal of its last admin who may act,
-// whoever writes it and however it races (migration 0318, answered as
+// any demotion, ban or removal of its last admin who may act, whoever
+// writes it and however it races (migration 0322, answered as
 // `member.last_admin`: `keepingAnAdmin`), and Grasp's staff, who are never
 // members, never count as one. Every change of a membership or a role is
-// one conditional statement here that also requires the admin making it
-// still to be one. Better Auth's member routes are off (`routes.ts`).
+// one conditional statement here, or one batch, that also requires the
+// admin making it still to be one. Better Auth's member routes are off
+// (`routes.ts`).
 
 /** Logs a refusal, IDs only, and hands back the error to throw. */
 const refusal = (by: Identity, error: CodedError): CodedError => {
@@ -114,7 +117,7 @@ const refusal = (by: Identity, error: CodedError): CodedError => {
 
 /**
  * `write`, a change of a membership or a role by `by`, with the database's
- * refusal to leave the company without an admin (migration 0318) answered
+ * refusal to leave the company without an admin (migration 0322) answered
  * as `member.last_admin`.
  */
 const keepingAnAdmin = async <T>(
@@ -151,7 +154,8 @@ const targetOf = (by: Identity, userId: unknown): string => {
 /**
  * The membership of `userId` an admin hasn't removed, read now: whether or
  * not they may act, so an admin can still remove or change someone the
- * directory suspended.
+ * directory suspended. A membership a removal that failed part way left
+ * counts as none.
  */
 const membershipOf = async (
   env: Env,
@@ -164,7 +168,7 @@ const membershipOf = async (
       and(
         eq(members.organizationId, organizationId),
         eq(members.userId, userId),
-        notRemoved(userId)
+        sql`NOT ${removedSql(userId)}`
       )
     );
   return membership;
@@ -226,7 +230,11 @@ export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
       email: users.email,
       role: members.role,
       joinedAt: members.createdAt,
-      suspendedAt: members.suspendedAt,
+      // Suspended: banned by the directory (auth/bans.ts).
+      suspendedAt: sql<number | null>`CASE
+        WHEN ${users.banned} AND ${users.banReason} = 'directory'
+        THEN ${users.bannedAt}
+      END`,
       // Their account as the directory read holds it now: none for one it
       // no longer holds. One account each (accounts are never linked);
       // ordered all the same, so the answer never depends on the scan.
@@ -252,7 +260,7 @@ export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
     .where(
       and(
         eq(members.organizationId, organizationId),
-        notRemoved(members.userId)
+        sql`NOT ${removedSql(members.userId)}`
       )
     )
     .orderBy(asc(users.name), asc(users.id));
@@ -270,7 +278,7 @@ export const membersOf = async (env: Pick<Env, "DB">): Promise<Member[]> => {
                 suspendedAt === null
                   ? null
                   : {
-                      since: suspendedAt.toISOString(),
+                      since: new Date(suspendedAt).toISOString(),
                       reason: directory ?? "unlisted",
                     },
             },
@@ -322,111 +330,122 @@ const listDirectoryReads = async (
   }));
 };
 
+/** That `userId`'s membership is one with the role `admin`, as SQL, whether or not they may act now. */
+const heldAsAdmin = (userId: string): SQL => sql`EXISTS (
+  SELECT 1 FROM ${members}
+  WHERE ${members.organizationId} = ${organizationId}
+    AND ${members.userId} = ${userId}
+    AND ${members.role} = 'admin'
+)`;
+
 /**
- * Records that `userId` is removed and deletes their membership, their team
- * memberships, every session and notification they have, with the audit
- * event, in one
- * batch. The marker goes in only while they are a member and the admin
- * still is one, checked in the same statement; the database refuses the
- * whole batch should it take the company's last admin (migration 0318).
- * Everything after it runs only once the marker is there. Before
- * it, under the same condition, a revocation is kept for every App they
- * reached, in the role and through the teams they had then.
- * Returns whether this call removed them, and the revocations it kept.
+ * Removes `userId` for good, in one batch (auth/bans.ts). First, while
+ * their membership and teams are still there to say what they reached, a
+ * revocation for every App they reached in the role they have as it runs
+ * (every App for an admin, as one row however many Apps there are:
+ * access-revocations.ts; otherwise the Apps they own or are shared with)
+ * and the removal's audit event; then the ban and the end of every
+ * session they have. Those hold only while the ban is this one's to make
+ * and the admin making it still is one, checked in the same statements,
+ * so a batch that landed already records and revokes nothing again; the
+ * database refuses it should it take the company's last admin (migration
+ * 0322). Then their team memberships, pins, membership, sign-in code,
+ * chat accounts, notifications and asks still waiting go, each only while
+ * they are removed: what a removal made before a failure left goes when
+ * it is tried again. Returns the revocations it kept.
  */
 const recordRemoval = async (
   env: Env,
   by: Identity,
   userId: string,
-  memberId: string
-): Promise<{ removed: boolean; kept: KeptRevocation[] }> => {
+  memberId: string | undefined
+): Promise<KeptRevocation[]> => {
   const db = drizzle(env.DB);
-  const removed = sql`NOT ${notRemoved(userId)}`;
-  // Whether or not they may act now: a suspended member is removed too.
-  const removing = sql`${memberNotRemoved(userId)} AND ${isActiveAdmin(env, by.userId)}`;
-  const [keptForAll, keptForSome, inserted] = await keepingAnAdmin(
-    by,
-    auditedBatch(env, db, [
-      // First, under the marker's own condition, while their membership and
-      // teams are still there to say what they reached, in the role they
-      // have as these statements run, so a role changed since it was read
-      // before can't narrow it: every App for an admin, as one row however
-      // many Apps there are (access-revocations.ts); otherwise the Apps
-      // they own or are shared with.
-      revocationsOf(
-        db,
-        undefined,
-        [userId],
-        sql`${removing} AND ${isActiveAdmin(env, userId)}`
-      ),
-      revocationsOf(
-        db,
-        appsOwnedOrSharedNow(userId),
-        [userId],
-        sql`${removing} AND NOT ${isActiveAdmin(env, userId)}`
-      ),
-      db
-        .insert(memberRemovals)
-        .select(
-          sql`SELECT ${organizationId}, ${userId}, ${Date.now()}, NULL
-          WHERE ${removing}`
-        )
-        .onConflictDoNothing()
-        .returning({ userId: memberRemovals.userId }),
-      outboxedIfChanged(
-        db,
-        memberEntry(by, "member.removed", memberId, userId)
-      ),
-      db
-        .delete(teamMembers)
-        .where(and(eq(teamMembers.userId, userId), removed)),
-      // What an admin pinned of their teams: no use for someone removed.
-      db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
-      db
-        .delete(members)
-        .where(
-          and(
-            eq(members.organizationId, organizationId),
-            eq(members.userId, userId),
-            removed
-          )
-        ),
-      db.delete(sessions).where(and(eq(sessions.userId, userId), removed)),
-      // A sign-in code a guest still holds (auth/guest-codes.ts): its row
-      // names their address.
-      db
-        .delete(verifications)
-        .where(
-          and(
-            signInCodeOf(
-              sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
-            ),
-            removed
-          )
-        ),
-      // Their chat accounts too: the agent no longer knows them on any platform.
-      db
-        .delete(channelAccounts)
-        .where(and(eq(channelAccounts.userId, userId), removed)),
-      db
-        .delete(notifications)
-        .where(and(eq(notifications.personId, userId), removed)),
-      // The asks of theirs that wait: nobody decides a removed person's ask.
-      db
-        .delete(skillShares)
-        .where(
-          and(
-            eq(skillShares.requestedBy, userId),
-            eq(skillShares.status, "pending"),
-            removed
-          )
-        ),
-    ])
+  const { banning, statements } = banStatements(
+    db,
+    "removed",
+    sql`SELECT ${userId}`,
+    new Date(),
+    isActiveAdmin(env, by.userId)
   );
-  return {
-    removed: inserted.length > 0,
-    kept: [...keptForAll, ...keptForSome],
-  };
+  const removing = banning(userId);
+  const removed = removedSql(userId);
+  const [keptForAll, keptForSome] = await keepingAnAdmin(
+    by,
+    retriedBatch(
+      async () =>
+        await auditedBatch(env, db, [
+          revocationsOf(
+            db,
+            undefined,
+            [userId],
+            sql`${removing} AND ${heldAsAdmin(userId)}`
+          ),
+          revocationsOf(
+            db,
+            appsOwnedOrSharedNow(userId),
+            [userId],
+            sql`${removing} AND NOT ${heldAsAdmin(userId)}`
+          ),
+          ...(memberId === undefined
+            ? []
+            : [
+                outboxedWhere(
+                  db,
+                  memberEntry(by, "member.removed", memberId, userId),
+                  removing
+                ),
+              ]),
+          ...statements,
+          db
+            .delete(teamMembers)
+            .where(and(eq(teamMembers.userId, userId), removed)),
+          // What an admin pinned of their teams: no use for someone removed.
+          db.delete(teamPins).where(and(eq(teamPins.userId, userId), removed)),
+          db
+            .delete(members)
+            .where(
+              and(
+                eq(members.organizationId, organizationId),
+                eq(members.userId, userId),
+                removed
+              )
+            ),
+          // A sign-in code a guest still holds (auth/guest-codes.ts): its
+          // row names their address.
+          db
+            .delete(verifications)
+            .where(
+              and(
+                signInCodeOf(
+                  sql`(SELECT lower(${users.email}) FROM ${users} WHERE ${users.id} = ${userId})`
+                ),
+                removed
+              )
+            ),
+          // Their chat accounts too: the agent no longer knows them on any
+          // platform.
+          db
+            .delete(channelAccounts)
+            .where(and(eq(channelAccounts.userId, userId), removed)),
+          db
+            .delete(notifications)
+            .where(and(eq(notifications.personId, userId), removed)),
+          // The asks of theirs that wait: nobody decides a removed person's
+          // ask.
+          db
+            .delete(skillShares)
+            .where(
+              and(
+                eq(skillShares.requestedBy, userId),
+                eq(skillShares.status, "pending"),
+                removed
+              )
+            ),
+        ])
+    )
+  );
+  return [...keptForAll, ...keptForSome];
 };
 
 /**
@@ -439,14 +458,10 @@ const markDisconnected = async (
   userIds: readonly string[]
 ): Promise<void> => {
   await drizzle(env.DB)
-    .update(memberRemovals)
+    .update(users)
     .set({ disconnectedAt: new Date() })
     .where(
-      and(
-        eq(memberRemovals.organizationId, organizationId),
-        inList(memberRemovals.userId, userIds),
-        isNull(memberRemovals.disconnectedAt)
-      )
+      and(inList(users.id, userIds), removedUser, isNull(users.disconnectedAt))
     );
 };
 
@@ -490,8 +505,8 @@ const disconnectPersonal = async (
  * then revokes what their chats' agent was granted or asked for there and
  * disconnects their personal connections (`disconnectPersonal`), and
  * empties their chats' preview stores. Removing someone already
- * removed only does the second part again, so a removal whose disconnect
- * failed can also be finished by trying again.
+ * removed does both again, finding nothing more to do but what failed, so
+ * a removal whose disconnect failed can also be finished by trying again.
  */
 const removeMember = async (
   env: Env,
@@ -500,24 +515,28 @@ const removeMember = async (
 ): Promise<{ connectionsDisconnected: number }> => {
   requireAdmin(by);
   const target = targetOf(by, userId);
-  const membership = await membershipOf(env, target);
-  if (membership) {
-    const { removed, kept } = await recordRemoval(
-      env,
-      by,
-      target,
-      membership.id
+  // Their membership, whether or not a removal that failed part way left
+  // it: such a removal is finished now.
+  const [membership] = await drizzle(env.DB)
+    .select({ id: members.id })
+    .from(members)
+    .where(
+      and(
+        eq(members.organizationId, organizationId),
+        eq(members.userId, target)
+      )
     );
-    // Someone else's removal of them may have landed first; otherwise the
-    // admin stopped being one since their session was checked.
-    if (!(removed || (await isRemoved(env, target)))) {
-      throw refusal(by, roleErrors.create("role.forbidden"));
-    }
-    identityChanged(env, [target]);
-    await tellKept(env, kept);
-  } else if (!(await isRemoved(env, target))) {
+  if (membership === undefined && !(await isRemoved(env, target))) {
     throw refusal(by, memberErrors.create("member.not_found"));
   }
+  const kept = await recordRemoval(env, by, target, membership?.id);
+  // Someone else's removal of them may have landed first; otherwise the
+  // admin stopped being one since their session was checked.
+  if (!(await isRemoved(env, target))) {
+    throw refusal(by, roleErrors.create("role.forbidden"));
+  }
+  identityChanged(env, [target]);
+  await tellKept(env, kept);
   // What they typed into Apps' previews stays with each App's test data,
   // which its other builders share (app-preview.ts): no preview is theirs
   // alone, and they no longer reach any.
@@ -625,7 +644,7 @@ const directoryPlacement = async (
  * conditional update: it changes the role only while it still is the one
  * read here, so the event records the role it replaced, and while the admin
  * still is one. The database refuses it should it demote the company's
- * last admin (migration 0318), however it races. When another admin
+ * last admin (migration 0322), however it races. When another admin
  * changed the role in between, it changes nothing and says so: the admin
  * sees the new role and can try again.
  */
@@ -689,7 +708,7 @@ const setMemberRole = async (
           and(
             eq(members.organizationId, organizationId),
             eq(members.userId, target.data),
-            notRemoved(target.data),
+            sql`NOT ${removedSql(target.data)}`,
             eq(members.role, membership.role),
             isActiveAdmin(env, by.userId)
           )
@@ -731,21 +750,18 @@ const disconnectBatchesAtOnce = 4;
  */
 export const retryDisconnects = async (env: Env): Promise<void> => {
   const pending = await drizzle(env.DB)
-    .select({ userId: memberRemovals.userId })
-    .from(memberRemovals)
+    .select({ userId: users.id })
+    .from(users)
     .where(
       and(
-        eq(memberRemovals.organizationId, organizationId),
+        removedUser,
         or(
-          isNull(memberRemovals.disconnectedAt),
-          gt(
-            memberRemovals.removedAt,
-            new Date(Date.now() - oauthFlowLifetimeMs)
-          )
+          isNull(users.disconnectedAt),
+          gt(users.bannedAt, new Date(Date.now() - oauthFlowLifetimeMs))
         )
       )
     )
-    .orderBy(asc(memberRemovals.removedAt), asc(memberRemovals.userId));
+    .orderBy(asc(users.bannedAt), asc(users.id));
   const batches: string[][] = [];
   for (
     let start = 0;
@@ -828,10 +844,8 @@ const isMemberEmail = (email: string): SQL => sql`EXISTS (
 
 /** That an admin removed an account with `email`, as SQL. */
 const isRemovedEmail = (email: string): SQL => sql`EXISTS (
-  SELECT 1 FROM ${memberRemovals}
-    JOIN ${users} ON ${users.id} = ${memberRemovals.userId}
-  WHERE ${memberRemovals.organizationId} = ${organizationId}
-    AND lower(${users.email}) = ${email}
+  SELECT 1 FROM ${users}
+  WHERE lower(${users.email}) = ${email} AND ${removedUser}
 )`;
 
 /** That `email` has an open invitation at `now` (`openInvitationAt`), as SQL. */

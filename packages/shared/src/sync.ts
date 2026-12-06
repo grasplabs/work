@@ -322,8 +322,32 @@ export const syncErrors = defineErrorFamily({
   /** No such connection, or its connector has no such sync. */
   "sync.not_found":
     "This connection no longer exists, or can no longer be read this way.",
+  /**
+   * The provider refused the connection's access, or connect holds it as
+   * needing connecting again: its person connects it again.
+   */
   "sync.inactive":
     "This connection stopped working and needs to be connected again.",
+  /**
+   * The provider refused the whole service to the app Grasp connects with
+   * (Google's API switched off in its OAuth client's project): the same
+   * for every connection, and fixed where that client is set up, never by
+   * connecting again (runtime/connector's `isServiceOff`). Grasp support
+   * says what to switch on, hosted and on-prem, as for the rest of Grasp's
+   * own OAuth set-up (`connection.own_auth_required`).
+   */
+  "sync.service_off":
+    "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.",
+  /**
+   * The provider refused the service because the company's own settings
+   * there switched it off for Grasp (Drive's or Gmail's `domainPolicy`,
+   * when the customer's Workspace admins switched its apps off): not the
+   * connection's, so never fixed by connecting again, and not Grasp's own
+   * switch (`sync.service_off`) either (runtime/connector's
+   * `isOrgBlocked`).
+   */
+  "sync.org_blocked":
+    "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.",
   /** Not the connection's own account or a place picked on it. */
   "sync.place_refused":
     "This isn't one of the places chosen for this connection.",

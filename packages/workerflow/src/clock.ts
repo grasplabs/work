@@ -3,12 +3,19 @@ import { DurableObject } from "cloudflare:workers";
 // A Worker's clock (spec 43.5): one Durable Object per client deployment
 // that runs the Worker's maintenance, repair and admission tasks on its own
 // alarm, so they run without a platform cron (Workers for Platforms user
-// Workers can't have one). Each task has its own durable state: the period
-// slot it last ran for, whether it is running and since when, and how it
-// last ended. So one that fails, hangs or is slow holds up no other, a
-// duplicate or late alarm runs nothing twice, and an activation that dies
-// part way, evicted or crashed, is picked up by the watchdog alarm it armed
-// before it started anything.
+// Workers can't have one). Each task has its own durable state: when it is
+// next due, whether it is running and since when, and how it last ended.
+// The one alarm is set for the earliest time any task is due, so the clock
+// wakes when a task needs it, not on every minute. One that fails, hangs or
+// is slow holds up no other, a duplicate or late alarm runs nothing twice,
+// and an activation that dies part way, evicted or crashed, is picked up by
+// the watchdog alarm it armed before it started anything.
+//
+// When a task is due: at the latest, in the next slot of its period after
+// the run that last started it, whatever that run said; sooner if the run
+// resolved to an earlier time (a cleanup that left more), or if it failed
+// (again after 1, 2, 4, … minutes). The period is the task's safety net:
+// nothing is ever longer than that from being looked at.
 //
 // A task that outlives its lease (`clockLeaseMs`) is taken for dead and
 // may be started again while it still runs: every task must tolerate two
@@ -25,18 +32,30 @@ import { DurableObject } from "cloudflare:workers";
 
 const minuteMs = 60_000;
 
-/** How often each kind of task is due. */
+/**
+ * The periods a task may have: the longest it goes without running. Its
+ * slots start at whole multiples of the period since the epoch, so the
+ * tasks of one period, and the slots of shorter periods that start with
+ * them, share one alarm.
+ */
 export const clockPeriods = {
   minute: minuteMs,
   quarterHour: 15 * minuteMs,
+  day: 24 * 60 * minuteMs,
 } as const;
 
 export type ClockPeriod = keyof typeof clockPeriods;
 
-/** One task a clock runs once per slot of its period. */
+/** One task a clock runs, at least once per slot of its period. */
 export interface ClockTask<E> {
   name: string;
   period: ClockPeriod;
+  /**
+   * Does what is due at `at`. It may resolve to a `Date`: when it next
+   * needs to run, if that is before its period's next slot (a cleanup
+   * that left more than one run may clear says "in a minute"). On
+   * anything else it runs in that slot.
+   */
   run: (env: E, at: Date) => Promise<unknown>;
 }
 
@@ -57,8 +76,8 @@ export const clockLeaseMs = 10 * minuteMs;
 /** What the clock records of a task. */
 export interface ClockTaskState {
   name: string;
-  /** The slot of its period it last started for; -1 before it ever did. */
-  lastSlot: number;
+  /** When it is next due: once its run settles, a time ahead. */
+  dueAt: number;
   runs: number;
   /** How its latest run ended; null while it hasn't. */
   outcome: "ok" | "failed" | null;
@@ -76,51 +95,76 @@ export interface ClockRegistration {
 
 interface Row extends Record<string, SqlStorageValue> {
   name: string;
-  last_slot: number;
+  due_at: number;
   runs: number;
   outcome: "ok" | "failed" | null;
   failures: number;
   running_since: number | null;
 }
 
+/**
+ * How long after a task is due its alarm comes, and how soon after now an
+ * alarm may come at the earliest: an alarm delivered a little early still
+ * finds what it is for due. Added only where the alarm is set; due times
+ * are exact.
+ */
 const clockSlotOffsetMs = 1000;
 
-const slotOf = (period: ClockPeriod, at: number): number =>
-  Math.floor(at / clockPeriods[period]);
+/** When `period`'s slot after the one `at` falls in starts. */
+export const nextSlotAfter = (period: ClockPeriod, at: number): number =>
+  (Math.floor(at / clockPeriods[period]) + 1) * clockPeriods[period];
 
 /**
- * When the alarm runs `period`'s slot after `slot`: a second into it, so a
- * clock that's a little early or late still lands in the slot it's for.
+ * When a task of `period` recorded as due at `recorded` is due, at
+ * `now`: as recorded, unless that is later than its period's next slot,
+ * which no due time this release records ever is. Such a time is left by
+ * a release that gave the task a longer period: the task is due now, so a
+ * shortened period holds from the first activation that runs it.
  */
-const dueAt = (period: ClockPeriod, slot: number): number =>
-  (slot + 1) * clockPeriods[period] + clockSlotOffsetMs;
+const dueBy = (period: ClockPeriod, recorded: number, now: number): number =>
+  recorded > nextSlotAfter(period, now) ? now : recorded;
+
+/**
+ * How a run of a task ended: failed, or done and saying when it next
+ * needs to run (a finite time) or not.
+ */
+type Ending = { failed: true } | { failed: false; said: number | undefined };
+
+/** The time a run resolved to, if it is a `Date` of a real time. */
+const timeSaid = (said: unknown): number | undefined =>
+  said instanceof Date && Number.isFinite(said.getTime())
+    ? said.getTime()
+    : undefined;
 
 /**
  * Starts `tasks` on `env` for time `at`, each on its own, and returns at
  * once: `settle` is called as each ends, kept alive by `waitUntil`. The
  * alarm doesn't wait for them, so a slow one delays no other task's next
- * slot: it keeps its lease, and the alarms after it leave it be until it
+ * run: it keeps its lease, and the alarms after it leave it be until it
  * settles or its lease is over.
  */
 const startClaimed = <E>(
   env: E,
   tasks: readonly ClockTask<E>[],
   at: number,
-  settle: (name: string, failed: boolean) => unknown,
+  settle: (task: ClockTask<E>, ending: Ending) => unknown,
   report: ClockReport,
   waitUntil: (promise: Promise<unknown>) => void
 ): void => {
   for (const task of tasks) {
     const run = async (): Promise<void> => {
-      let failed = false;
+      let ending: Ending;
       try {
-        await task.run(env, new Date(at));
+        ending = {
+          failed: false,
+          said: timeSaid(await task.run(env, new Date(at))),
+        };
       } catch (error) {
-        failed = true;
+        ending = { failed: true };
         report("clock.task_failed", task.name, error);
       }
       try {
-        await settle(task.name, failed);
+        await settle(task, ending);
       } catch (error) {
         report("clock.settle_failed", task.name, error);
       }
@@ -131,7 +175,7 @@ const startClaimed = <E>(
 
 /** A Worker's clock (see the header comment): it extends this with its tasks. */
 export abstract class ClockObject<E> extends DurableObject<E> {
-  /** Every task, in the order each period starts them. */
+  /** Every task, in the order each alarm starts the ones due. */
   protected abstract readonly clockTasks: readonly ClockTask<E>[];
 
   /** How the alarm's runs report a failure. */
@@ -139,9 +183,17 @@ export abstract class ClockObject<E> extends DurableObject<E> {
 
   constructor(ctx: DurableObjectState, env: E) {
     super(ctx, env);
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS clock_tasks (
+    // The record of a clock that ran each task once per slot of its
+    // period (`clock_tasks`, by the slot each last ran for) is dropped:
+    // what a task owes lives in its own tables, never here, so a clock
+    // with no record of a task runs it at its first alarm and goes on from
+    // there. The drop is removed in the release that ends the clock's move
+    // to due times (no task left polling each minute); a deployment that
+    // skipped this one then keeps the old table, unread.
+    ctx.storage.sql.exec("DROP TABLE IF EXISTS clock_tasks");
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS clock_schedule (
       name TEXT PRIMARY KEY,
-      last_slot INTEGER NOT NULL DEFAULT -1,
+      due_at INTEGER NOT NULL,
       runs INTEGER NOT NULL DEFAULT 0,
       outcome TEXT,
       failures INTEGER NOT NULL DEFAULT 0,
@@ -150,14 +202,17 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   }
 
   /**
-   * Arms the alarm if nothing is armed, for the nearest slot a task is due
-   * for: a new clock, or one whose alarm something cleared, catches up with
-   * what's due straight away. An armed alarm is left as it is, so asking
-   * often moves nothing.
+   * Arms the alarm for the earliest time a task is due, if nothing is
+   * armed or it is armed for later: a new clock, one whose alarm
+   * something cleared, or one a release gave a task it has never run
+   * catches up with what's due straight away. It never moves the alarm
+   * later, so asking often moves nothing.
    */
   async ensure(): Promise<void> {
-    if ((await this.ctx.storage.getAlarm()) === null) {
-      await this.#rearm();
+    const armed = await this.ctx.storage.getAlarm();
+    const next = this.#nextAlarm(Date.now());
+    if (armed === null || next < armed) {
+      await this.ctx.storage.setAlarm(next);
     }
   }
 
@@ -174,31 +229,23 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   }
 
   /**
-   * Starts every task whose period moved to a slot it hasn't run for, and
-   * no live activation runs, each on its own, then arms the next slot. The
+   * Starts every task that is due and no live activation runs, each on
+   * its own, then arms the alarm for the earliest task due next. The
    * watchdog is armed first: an activation that dies, evicted or crashed,
-   * before it arms the next slot is followed by another once its lease is
+   * before it arms the next is followed by another once its lease is
    * over, and that one runs what's due then.
    */
   override async alarm(): Promise<void> {
     const now = Date.now();
     await this.ctx.storage.setAlarm(now + clockLeaseMs);
     try {
-      const state = this.#states();
-      const claimed = this.#claim(
-        this.clockTasks.filter(
-          (task) =>
-            slotOf(task.period, now) > (state.get(task.name)?.lastSlot ?? -1)
-        ),
-        now,
-        now
-      );
       startClaimed(
         this.env,
-        claimed,
+        this.#claim(now),
         now,
-        (name, failed) => {
-          this.#settle(name, now, failed);
+        async (task, ending) => {
+          this.#settle(task, now, ending);
+          await this.#armEarliest();
         },
         this.report,
         (promise) => {
@@ -206,32 +253,64 @@ export abstract class ClockObject<E> extends DurableObject<E> {
         }
       );
     } finally {
-      // Armed for the next slot before any task ends: the claimed ones
-      // hold their leases, so it doesn't run them again meanwhile.
-      await this.#rearm();
+      // Armed for the next before any task ends: the claimed ones hold
+      // their leases, so it doesn't run them again meanwhile.
+      await this.#armEarliest();
     }
   }
 
-  /** Arms the alarm for the nearest slot a task is due for. */
-  async #rearm(): Promise<void> {
-    await this.ctx.storage.setAlarm(this.#nextAlarm(Date.now()));
+  /**
+   * Arms the alarm for the earliest time a task is due, unless it is
+   * armed for that already: after every change of a due time (a claim, a
+   * run settled), so the one alarm always comes when the first task needs
+   * it, not when an earlier guess of that said. The armed time is read
+   * first and the earliest due time worked out after it, with nothing
+   * awaited in between, so what is set is never older than what another
+   * activation has written since.
+   */
+  async #armEarliest(): Promise<void> {
+    const armed = await this.ctx.storage.getAlarm();
+    const next = this.#nextAlarm(Date.now());
+    if (armed !== next) {
+      await this.ctx.storage.setAlarm(next);
+    }
   }
 
   /** What the clock records of each task, for diagnostics and tests. */
   tasks(): ClockTaskState[] {
+    this.#forgetUnknown();
     return [...this.#states().values()];
   }
 
+  /**
+   * Deletes the record of every task this clock no longer runs (a release
+   * removed it), once per activation: nothing reads it, and its tasks
+   * would show it.
+   */
+  #forgetUnknown(): void {
+    if (this.#forgot) {
+      return;
+    }
+    this.#forgot = true;
+    this.ctx.storage.sql.exec(
+      "DELETE FROM clock_schedule WHERE name NOT IN (SELECT value FROM json_each(?))",
+      JSON.stringify(this.clockTasks.map(({ name }) => name))
+    );
+  }
+
+  /** Whether this activation deleted the records of unknown tasks. */
+  #forgot = false;
+
   #states(): Map<string, ClockTaskState> {
     const rows = this.ctx.storage.sql
-      .exec<Row>("SELECT * FROM clock_tasks")
+      .exec<Row>("SELECT * FROM clock_schedule")
       .toArray();
     return new Map(
       rows.map((row) => [
         row.name,
         {
           name: row.name,
-          lastSlot: row.last_slot,
+          dueAt: row.due_at,
           runs: row.runs,
           outcome: row.outcome,
           failures: row.failures,
@@ -242,73 +321,87 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   }
 
   /**
-   * Claims each of `tasks` this activation may run, in one transaction:
-   * not one another live activation runs.
+   * Claims, in one transaction, each task due at `now` that no live
+   * activation runs: one the clock has no record of is due. A claimed
+   * task is due next at its period's next slot, or once its lease is
+   * over if that is sooner, until its run settles and says otherwise: so
+   * the alarm armed meanwhile is for the next slot, and a run that dies
+   * unsettled is taken over at its lease's end, not its period's.
    */
-  #claim(
-    tasks: readonly ClockTask<E>[],
-    at: number,
-    now: number
-  ): ClockTask<E>[] {
-    return this.ctx.storage.transactionSync(() =>
-      tasks.filter((task) => {
-        const [row] = this.ctx.storage.sql
-          .exec<Pick<Row, "running_since">>(
-            "SELECT running_since FROM clock_tasks WHERE name = ?",
-            task.name
-          )
-          .toArray();
-        const running = row?.running_since ?? null;
-        if (running !== null && now - running < clockLeaseMs) {
+  #claim(now: number): ClockTask<E>[] {
+    this.#forgetUnknown();
+    return this.ctx.storage.transactionSync(() => {
+      const state = this.#states();
+      return this.clockTasks.filter((task) => {
+        const known = state.get(task.name);
+        const running = known?.runningSince ?? null;
+        if (
+          (known !== undefined && dueBy(task.period, known.dueAt, now) > now) ||
+          (running !== null && now - running < clockLeaseMs)
+        ) {
           return false;
         }
         this.ctx.storage.sql.exec(
-          `INSERT INTO clock_tasks (name, last_slot, running_since) VALUES (?, ?, ?)
-           ON CONFLICT (name) DO UPDATE SET last_slot = max(last_slot, excluded.last_slot), running_since = excluded.running_since`,
+          `INSERT INTO clock_schedule (name, due_at, running_since) VALUES (?, ?, ?)
+           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, running_since = excluded.running_since`,
           task.name,
-          slotOf(task.period, at),
+          Math.min(nextSlotAfter(task.period, now), now + clockLeaseMs),
           now
         );
         return true;
-      })
-    );
+      });
+    });
   }
 
-  /** Records how a run of `name` claimed at `started` ended, unless a later claim took it over. */
-  #settle(name: string, started: number, failed: boolean): void {
+  /**
+   * Records how a run of `task` claimed at `started` ended, and when it is
+   * due next, unless a later claim took it over: the next slot of its
+   * period after `started`; sooner when the run said so, or when it failed
+   * (after 1 minute, then 2, 4, … as failures follow in a row, never later
+   * than its period's next slot after the run ended: a failed run that went
+   * on past its slot waits as one that didn't, never just a second).
+   */
+  #settle(task: ClockTask<E>, started: number, ending: Ending): void {
+    const now = Date.now();
+    const slot = nextSlotAfter(task.period, started);
+    const said = ending.failed ? undefined : ending.said;
     this.ctx.storage.sql.exec(
-      `UPDATE clock_tasks SET running_since = NULL, runs = runs + 1, outcome = ?,
+      `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1, outcome = ?,
+         due_at = CASE WHEN ? THEN min(?, ? + ? * (1 << min(failures, 20))) ELSE ? END,
          failures = CASE WHEN ? THEN failures + 1 ELSE 0 END
        WHERE name = ? AND running_since = ?`,
-      failed ? "failed" : "ok",
-      failed ? 1 : 0,
-      name,
+      ending.failed ? "failed" : "ok",
+      ending.failed ? 1 : 0,
+      nextSlotAfter(task.period, Math.max(started, now)),
+      now,
+      minuteMs,
+      said === undefined ? slot : Math.min(slot, said),
+      ending.failed ? 1 : 0,
+      task.name,
       started
     );
   }
 
   /**
-   * When the alarm should next run: the nearest slot any task is due for,
-   * a second from now at the earliest. A task still running past the slot
-   * it's due for is due once its run's lease is over.
+   * When the alarm should next run: a second after the earliest time a
+   * task is due, and a second from now at the earliest. A task still
+   * running past its due time is due once its run's lease is over: not
+   * before then, or the alarm would come every second.
    */
   #nextAlarm(now: number): number {
     const state = this.#states();
     const due = this.clockTasks.map((task) => {
       const known = state.get(task.name);
-      const next = dueAt(
-        task.period,
-        known?.lastSlot ?? slotOf(task.period, now) - 1
-      );
-      // One still running past the slot it's due for is left to its run
-      // until its lease is over: not before then, or the alarm would come
-      // every second. One running its current slot is due for the next.
-      const running = known?.runningSince ?? null;
-      return running !== null && now - running < clockLeaseMs && next <= now
+      if (known === undefined) {
+        return now;
+      }
+      const running = known.runningSince;
+      const dueAt = dueBy(task.period, known.dueAt, now);
+      return running !== null && now - running < clockLeaseMs && dueAt <= now
         ? running + clockLeaseMs
-        : next;
+        : dueAt;
     });
-    return Math.max(now + clockSlotOffsetMs, Math.min(...due));
+    return Math.max(now, Math.min(...due)) + clockSlotOffsetMs;
   }
 }
 

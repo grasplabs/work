@@ -26,6 +26,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { hasChanges } from "../drafts/use-draft.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { fileIconOf } from "./file-icon.ts";
@@ -339,20 +340,26 @@ const DraftFiles = ({ app, revision }: { app: string; revision: number }) => {
 };
 
 /**
- * The App's Code view: the files of the App's draft (`building`) while it
- * changes the App, as the preview shows it; otherwise its live version's.
+ * The App's Code view: the files of the App's draft (`building`), as the
+ * builders' preview shows it, which are its live version's while it
+ * changes nothing, or the version it is over (core's drafts.files);
+ * with none, as the team sees it, its live version's. No version and
+ * nothing written: no code yet.
  */
 export const AppCode = ({
   app,
   building,
 }: {
   app: ViewedApp;
-  /** The App's draft, while it changes the App. */
+  /** The App's draft, while the workspace shows the builders' version. */
   building?: Draft;
 }) => {
   const [file, setFile] = useState<string>();
   const current = app.currentVersion;
-  if (building !== undefined) {
+  if (
+    building !== undefined &&
+    (building.base !== null || hasChanges(building))
+  ) {
     return (
       <div {...stylex.props(styles.fill)}>
         <DraftFiles app={app.id} revision={building.revision} />

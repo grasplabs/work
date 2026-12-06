@@ -1,5 +1,4 @@
 import type { DecisionView } from "@grasp-os/shared/decisions";
-import { roleErrors } from "@grasp-os/shared/roles";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowResourceVersion } from "@grasp-os/shared/workflow-resources";
 import type {
@@ -11,40 +10,21 @@ import type {
 
 import type { Session } from "../core.ts";
 import { listedOrNone, readPeople } from "../directory.ts";
+import { nullIfRefused } from "../load-from-core.tsx";
 
 // Lists core refuses to the user role while sharing Apps is switched off:
 // such a person has no App to list, so a refusal reads as none, not as
 // a failure. Shared by the Workflows and Apps pages.
 
-/** Whether core refused a read to the person's role. */
-const refused = (error: unknown): boolean =>
-  roleErrors.codeOf(error) === "role.forbidden";
-
 /** What `read` lists, or none when core refuses it to the person's role. */
-export const noneIfRefused = async <T>(read: Promise<T[]>): Promise<T[]> => {
-  try {
-    return await read;
-  } catch (error) {
-    if (refused(error)) {
-      return [];
-    }
-    throw error;
-  }
-};
+export const noneIfRefused = async <T>(read: Promise<T[]>): Promise<T[]> =>
+  (await nullIfRefused(read)) ?? [];
 
 /** The workflows core lists for the person. */
 export const listWorkflows = async (
   session: Session
-): Promise<WorkflowSummary[]> => {
-  try {
-    return await session.workflows.overview();
-  } catch (error) {
-    if (refused(error)) {
-      return [];
-    }
-    throw error;
-  }
-};
+): Promise<WorkflowSummary[]> =>
+  await noneIfRefused(session.workflows.overview());
 
 /**
  * Who and what a workflow's runs name, by ID, for names only: people as
@@ -110,16 +90,11 @@ export const readWorkflowNames = async (
 export const listRuns = async (
   session: Session,
   filter: RunFilter
-): Promise<RunsPage> => {
-  try {
-    return await session.workflows.runs(filter);
-  } catch (error) {
-    if (refused(error)) {
-      return { runs: [], more: false };
-    }
-    throw error;
-  }
-};
+): Promise<RunsPage> =>
+  (await nullIfRefused(session.workflows.runs(filter))) ?? {
+    runs: [],
+    more: false,
+  };
 
 /**
  * The runs core counted for the person over its default window
@@ -127,16 +102,8 @@ export const listRuns = async (
  */
 export const readActivity = async (
   session: Session
-): Promise<RunActivity | null> => {
-  try {
-    return await session.workflows.activity();
-  } catch (error) {
-    if (refused(error)) {
-      return null;
-    }
-    throw error;
-  }
-};
+): Promise<RunActivity | null> =>
+  await nullIfRefused(session.workflows.activity());
 
 /**
  * Workflow `workflow`'s versions, newest first (`versions.list`), as a

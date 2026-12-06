@@ -13,11 +13,12 @@
   "scripts": {
     "build": "node build.ts",
     "typegen": "wrangler types --include-runtime=false",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "drizzle-kit generate && drizzle-kit generate --config src/db/sync-index/drizzle.config.ts",
     "db:migrate": "wrangler d1 migrations apply DB --remote"
   },
   "dependencies": {
     "@grasp-os/compiler": "workspace:*",
+    "@grasp-os/connector-google-workspace": "workspace:*",
     "@grasp-os/runtime": "workspace:*",
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/workerflow": "workspace:*",
@@ -27,7 +28,6 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
-    "@grasp-os/connector-google-workspace": "workspace:*",
     "@grasp-os/connector-kit": "workspace:*",
     "@grasp-os/connector-microsoft-365": "workspace:*",
     "@grasp-os/sdk": "workspace:*",

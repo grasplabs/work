@@ -195,6 +195,90 @@ export const holdsClassRights = (
 };
 
 /**
+ * The rights a renewal of a suite's connection must keep: every one its
+ * connector asks for by class or for a shared mailbox, by key, with what
+ * each takes in, but the sign-in's, which an answer may leave out or name
+ * otherwise (Google names `email` by a URI).
+ */
+const keptRights = (suite: SuiteRights): ReadonlySet<string> => {
+  const signIn = new Set(
+    suite.signIn.map((right) => rightKey(right, suite.scopePrefix))
+  );
+  const asked = heldWith(suite, suiteRights(suite, companyToolClasses, true));
+  return new Set([...asked].filter((key) => !signIn.has(key)));
+};
+
+/**
+ * The rights a token answer's `scope` names (as oauth-client.ts reads it:
+ * one space between them, an empty or malformed answer as none), by key,
+ * with what each takes in: in any order, case, prefix or number of times.
+ * Undefined where the answer says nothing that can be read as a grant: no
+ * `scope`, or one naming Microsoft's `.default`, which stands for
+ * whatever was consented to and names no right (Entra's scopes-oidc page;
+ * documented for requests only, so never taken for a grant of nothing).
+ */
+const grantSaid = (
+  suite: SuiteRights,
+  scope: string | undefined
+): ReadonlySet<string> | undefined => {
+  const rights = scope?.split(" ").filter((right) => right !== "") ?? [];
+  if (
+    rights.length === 0 ||
+    rights.some((right) => rightKey(right, suite.scopePrefix) === ".default")
+  ) {
+    return undefined;
+  }
+  return heldWith(suite, rights);
+};
+
+/**
+ * What of a `provider` connection's rights a renewal's answer (`renewed`,
+ * its `scope`) no longer holds, of those its grant held before (`before`,
+ * as kept), each by key: only rights its connector asks for by class or
+ * for a shared mailbox, and a right still held through a wider one (as
+ * the connector's `implied` says) counts as kept. Empty where nothing can
+ * be told: a provider not asked by class, a grant connect didn't keep, or
+ * an answer that names no grant (`grantSaid`).
+ */
+export const rightsLost = (
+  provider: string,
+  before: string | null,
+  renewed: string | undefined
+): string[] => {
+  const suite = suiteOf(provider);
+  const held =
+    suite === undefined || before === null
+      ? undefined
+      : grantSaid(suite, before);
+  const now = suite === undefined ? undefined : grantSaid(suite, renewed);
+  if (suite === undefined || held === undefined || now === undefined) {
+    return [];
+  }
+  const kept = keptRights(suite);
+  return [...held].filter((key) => kept.has(key) && !now.has(key)).toSorted();
+};
+
+/**
+ * The grant to keep from a renewal's answer (`renewed`, its `scope`) for a
+ * `provider` connection granted `before`: the answer's, but where it says
+ * nothing that can be read as a grant (`grantSaid`) for a suite, what was
+ * kept before, so a blank answer or `.default` never stands for a grant
+ * of nothing. A provider not asked by class keeps what its answer said,
+ * or what it held.
+ */
+export const grantKept = (
+  provider: string,
+  before: string | null,
+  renewed: string | undefined
+): string | null => {
+  const suite = suiteOf(provider);
+  if (suite !== undefined && grantSaid(suite, renewed) === undefined) {
+    return before;
+  }
+  return renewed ?? before;
+};
+
+/**
  * What `provider` asks for when the company has `classes` on, if it asks
  * by class: the suites' own connections only, not the read-only admin
  * connections that share their sign-in (the directory's, the

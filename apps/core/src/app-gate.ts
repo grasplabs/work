@@ -416,7 +416,8 @@ const lintedFiles = (files: Record<string, string>): Record<string, string> =>
     )
   );
 
-const diagnosticSchema = z.object({
+/** A diagnostic as platform code answered it (the compiler's `Diagnostic`). */
+export const diagnosticSchema = z.object({
   file: z.string().optional(),
   line: z.number().optional(),
   column: z.number().optional(),

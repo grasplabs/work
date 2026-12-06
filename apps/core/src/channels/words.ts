@@ -71,6 +71,14 @@ const lines = {
     fr: "Votre entreprise ne m’a pas encore activé pour vous. Si vous souhaitez m’utiliser, contactez votre administrateur.",
     es: "Tu empresa todavía no me ha activado para ti. Si quieres usarme, pregunta a tu administrador.",
   },
+  /** Someone whose account the chat app doesn't say the address of, so no link can be sent. */
+  cantLinkYet: {
+    en: "I can't link your account to Grasp yet. Ask your admin for help.",
+    nl: "Ik kan je account nog niet aan Grasp koppelen. Vraag je beheerder om hulp.",
+    de: "Ich kann Ihr Konto noch nicht mit Grasp verknüpfen. Wenden Sie sich an Ihren Admin.",
+    fr: "Je ne peux pas encore relier votre compte à Grasp. Demandez de l’aide à votre administrateur.",
+    es: "Todavía no puedo vincular tu cuenta a Grasp. Pide ayuda a tu administrador.",
+  },
   /** Someone Grasp hasn't seen yet, above the sign-in button. */
   signIn: {
     en: "I don't know you yet. Sign in to Grasp once with your work account, and I'll answer you right after.",
@@ -367,13 +375,17 @@ const lines = {
     fr: "Laisser {connection} visiter {hosts} ?",
     es: "¿Dejar que {connection} visite {hosts}?",
   },
-  /** Why a write to an App waits for them, under its title. */
-  heldPrivate: {
-    en: "This uses something only you can read.",
-    nl: "Dit gebruikt iets wat alleen jij kunt lezen.",
-    de: "Hierfür wird etwas verwendet, das nur Sie lesen können.",
-    fr: "Cela utilise quelque chose que vous seul pouvez lire.",
-    es: "Esto usa algo que solo tú puedes leer.",
+  /**
+   * Why a write to an App waits for them, under its title: the
+   * conversation read what only they may read, or what others wrote
+   * (private-reads.ts `mustConfirmForOthers`).
+   */
+  heldAfterRead: {
+    en: "In this conversation I read something only you can read or something other people wrote. Check every value before you confirm.",
+    nl: "In dit gesprek heb ik iets gelezen wat alleen jij kunt lezen of wat andere mensen schreven. Controleer elke waarde voordat je bevestigt.",
+    de: "In diesem Gespräch habe ich etwas gelesen, das nur Sie lesen können oder das andere geschrieben haben. Prüfen Sie jeden Wert, bevor Sie bestätigen.",
+    fr: "Dans cette conversation, j’ai lu quelque chose que vous seul pouvez lire ou que d’autres personnes ont écrit. Vérifiez chaque valeur avant de confirmer.",
+    es: "En esta conversación he leído algo que solo tú puedes leer o que escribieron otras personas. Revisa cada valor antes de confirmar.",
   },
   /** The label of a write to an App's exact request, as it will be sent. */
   heldAppRequest: {
@@ -492,9 +504,11 @@ const lines = {
   /**
    * `stopped`, for a change that failed for a cause it names (press.ts
    * `stopReasons`): a service turned it down (`connect.action_failed`) or
-   * couldn't take it (`connect.server_unavailable`), its connection no
-   * longer works, Grasp may no longer make it, or the App ran into a
-   * problem with it (`agent.held_call_failed`).
+   * couldn't take it (`connect.server_unavailable`,
+   * `connect.server_changed`), its connection no longer works, Grasp may
+   * no longer make it, the service works in a way Grasp doesn't support
+   * (`connect.server_unsupported`, in the words of the web's card), or the
+   * App ran into a problem with it (`agent.held_call_failed`).
    */
   stoppedRefused: {
     en: "A service turned down one change, so I stopped there. Nothing after it was changed.",
@@ -523,6 +537,13 @@ const lines = {
     de: "Ich darf eine Änderung nicht vornehmen, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
     fr: "Je n’ai pas le droit d’effectuer une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
     es: "No tengo permiso para hacer un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+  },
+  stoppedUnsupported: {
+    en: "The service for one change works in a way Grasp doesn't support yet, so I stopped there. Nothing after it was changed. Connecting it again won't help: contact Grasp support.",
+    nl: "De dienst voor één wijziging werkt op een manier die Grasp nog niet ondersteunt, dus daar ben ik gestopt. Niets daarna is gewijzigd. Opnieuw koppelen helpt niet: neem contact op met Grasp-support.",
+    de: "Der Dienst für eine Änderung arbeitet auf eine Weise, die Grasp noch nicht unterstützt, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert. Erneutes Verbinden hilft nicht: Wenden Sie sich an den Grasp-Support.",
+    fr: "Le service d’une modification fonctionne d’une manière que Grasp ne prend pas encore en charge, je me suis donc arrêté là. Rien n’a été modifié après elle. Le reconnecter n’y changera rien : contactez le support Grasp.",
+    es: "El servicio de un cambio funciona de una forma que Grasp aún no admite, así que me he detenido ahí. No se ha cambiado nada después. Volver a conectarlo no servirá: contacta con el soporte de Grasp.",
   },
   stoppedApp: {
     en: "The App ran into a problem with one change, so I stopped there. Nothing after it was changed.",

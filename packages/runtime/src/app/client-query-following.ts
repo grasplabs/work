@@ -143,10 +143,10 @@ export class QueryFollower {
       return;
     }
     live.revision = read.revision;
+    const { settled } = read;
     // Every read sent before this push is older than it: one answered
     // later, once nobody follows the query, never replaces it.
     entry.shown = entry.sent;
-    const { settled } = read;
     if (settled.kind === "value") {
       show(entry, { value: settled.value, error: undefined });
       return;

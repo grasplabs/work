@@ -7,10 +7,11 @@
  * bundle, and everything its modules do at import, the work Cloudflare
  * counts as startup and checks against its 1 s limit on every upload
  * (https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time).
- * An empty Worker's time, workerd's own launch, is taken off. Plain workerd
- * compiles every module as it loads, also the chunks core imports only
- * when a request needs them (apps/core/bundle.ts), which Cloudflare leaves
- * until then: startup-size.ts holds what core imports as it starts.
+ * An empty Worker's time, workerd's own launch, is taken off. Core's
+ * modules compile as they are first imported (`new_module_registry`,
+ * apps/core/wrangler.jsonc), in workerd as on Cloudflare, so the chunks
+ * core imports only when a request needs them (apps/core/bundle.ts) are
+ * not in it: startup-size.ts holds what core imports as it starts.
  *
  * CI's runners aren't all one machine: one release's startup took 527 ms
  * on one and 733 ms on another (November 2026). So the budget is a
@@ -20,7 +21,7 @@
  * three, so a machine that slows down slows all, and the median of `runs`
  * stands. A local figure, not Cloudflare's: the admin logs Cloudflare's
  * own for every upload (`deploy.startup_time`,
- * apps/admin/src/hosting/operation.ts).
+ * apps/deployer/src/hosting/operation.ts).
  *
  * Usage: vp run release:startup <release dir> (the `--out` of release:build)
  */
@@ -38,14 +39,17 @@ import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**
  * The most core's startup may take, as a multiple of the reference
- * Worker's: what core measured once it shipped in modules (2.97 to 3.11 on
- * an M5 Pro, December 2026, against 3.86 to 3.87 in one file; in one file
- * CI measured 4.0 to 4.5, so about 3.3 on CI) with about a third headroom,
- * so a change that makes core start much slower fails its pull request.
- * The job's log prints both figures every run. Change it here, saying why
- * in the pull request.
+ * Worker's: what core measured once its modules compiled as first
+ * imported (0.23 to 0.26 on an M5 Pro, December 2026, against 1.83 when
+ * workerd compiled every module it was given, and 3.33 when the main
+ * module imported all of core), with wide room until CI's runners have
+ * shown their own figure, which the earlier ratio put above a laptop's and
+ * loading the release's 470 files on a virtual runner may skew more: to be
+ * tightened then. A change that makes core start much slower still fails
+ * in the merge queue (release-checks in ci.yml). The job's log prints both
+ * figures every run. Change it here, saying why in the pull request.
  */
-export const startupBudget = 4.4;
+export const startupBudget = 0.9;
 
 /**
  * The reference Worker's one module: `referenceEntries` functions, each

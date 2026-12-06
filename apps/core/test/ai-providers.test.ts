@@ -583,6 +583,43 @@ describe("AI providers", { timeout: 60_000 }, () => {
       });
     });
 
+    it("starts on a default only while none is chosen: one another admin chose meanwhile stays", async () => {
+      await added(openaiCase, newKey());
+      await added(anthropicCase, newKey());
+      const { admin: by } = await admin();
+      const other = await signedInApi(idp, "admin");
+      const choiceNow = async () => {
+        const { choice } = await by.api.aiProviders.list();
+        return choice;
+      };
+      const start = async () => {
+        await by.api.aiProviders.setModels(
+          { defaultModel: openaiCase.model },
+          true
+        );
+      };
+      await start();
+      const started = await choiceNow();
+      // Another admin chooses after the start read there was none, before it wrote.
+      await other.api.aiProviders.setModels({
+        defaultModel: anthropicCase.model,
+      });
+      await start();
+      const kept = await choiceNow();
+      // Its provider removed, there is none again: the start lands.
+      await by.api.aiProviders.remove("anthropic");
+      await start();
+
+      expect({ started, kept }).toStrictEqual({
+        started: { defaultModel: openaiCase.model, fallbacks: [] },
+        kept: { defaultModel: anthropicCase.model, fallbacks: [] },
+      });
+      await expect(choiceNow()).resolves.toStrictEqual({
+        defaultModel: openaiCase.model,
+        fallbacks: [],
+      });
+    });
+
     it("prunes a removed provider's models from a choice another admin saved meanwhile, never overwriting it", async () => {
       const mistralCase = providerCases.find(
         ({ provider }) => provider === "mistral"

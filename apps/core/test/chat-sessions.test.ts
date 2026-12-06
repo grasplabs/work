@@ -39,6 +39,7 @@ import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -577,7 +578,7 @@ describe("a chat's ChatSession", () => {
     const asking = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { for (const mail of ${JSON.stringify(mails)}) { await env.connections.call("MAIL", "mail.send", mail); } };`
+        `export default async (self, env) => { for (const mail of ${JSON.stringify(mails)}) { await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: mail }); } };`
       ),
       says("Both sent.")
     );
@@ -1436,7 +1437,10 @@ describe("a turn a restart cuts off", () => {
         const outcome = await runInDurableObject(
           session(),
           async (instance) => {
-            const conversation: unknown = Reflect.get(instance, "conversation");
+            const conversation: unknown = Reflect.get(
+              objectIn(instance),
+              "conversation"
+            );
             if (!(conversation instanceof AgentConversation)) {
               throw new TypeError("No conversation in the chat's object");
             }
@@ -1465,7 +1469,7 @@ describe("a turn a restart cuts off", () => {
     const provider = await fakeProviderFor(
       [model],
       codeStep(
-        "export default async (self, env) => { await env.chat.info(); await scheduler.wait(5_000); return 1; };"
+        "export default async (self, env) => { await env.chatInfo(); await scheduler.wait(5_000); return 1; };"
       ),
       says("Done.")
     );
@@ -1785,7 +1789,7 @@ describe("what a question's entry keeps", () => {
       unknownRecall: questionDataOf({
         files: ["file-1", "file-2"],
         built,
-        recall: { code: "await env.brain.recall({ query })" },
+        recall: { code: "await env.brainRecall({ query })" },
       }),
       unknownBuilt: questionDataOf({
         files: ["file-1"],
@@ -1815,6 +1819,64 @@ describe("what a question's entry keeps", () => {
 });
 
 describe("a call to an object (callObject)", () => {
+  // An answer handed back with its disposer on holds the call it came
+  // from open once an object returns it on from a method of its own, and
+  // its caller's invocation with it (packages/shared/src/rpc-answers.ts).
+  it("hands an answer back as data, its own disposer called once and taken off, and everything else as it is", async () => {
+    let disposed = 0;
+    const answer = Object.defineProperty({ kind: "question" }, Symbol.dispose, {
+      value: () => {
+        disposed += 1;
+      },
+      configurable: true,
+    });
+    /** A live handle of the caller's own: its disposer is its class's. */
+    class Handle {
+      disposed = 0;
+
+      [Symbol.dispose](): void {
+        this.disposed += 1;
+      }
+    }
+    const handle = new Handle();
+    const response = new Response("its body");
+
+    const handed = await callObject(async () => await Promise.resolve(answer));
+    const others = {
+      nothing: await callObject(async () => await Promise.resolve(null)),
+      number: await callObject(async () => await Promise.resolve(7)),
+      text: await callObject(async () => await Promise.resolve("seven")),
+      response: await callObject(async () => await Promise.resolve(response)),
+      handle: await callObject(async () => await Promise.resolve(handle)),
+    };
+
+    expect({
+      handed,
+      ownDisposer: Object.hasOwn(handed, Symbol.dispose),
+      disposed,
+      others: {
+        ...others,
+        response: others.response === response,
+        body: await response.text(),
+        handle: others.handle === handle,
+      },
+      handleDisposed: handle.disposed,
+    }).toStrictEqual({
+      handed: { kind: "question" },
+      ownDisposer: false,
+      disposed: 1,
+      others: {
+        nothing: null,
+        number: 7,
+        text: "seven",
+        response: true,
+        body: "its body",
+        handle: true,
+      },
+      handleDisposed: 0,
+    });
+  });
+
   it("retries a call whose object reset, or reset for holding its calls too long, and nothing else the platform marks overloaded", async () => {
     const overrun =
       "A call to blockConcurrencyWhile() in a Durable Object waited for too long. The call was canceled and the Durable Object was reset.";

@@ -27,6 +27,7 @@ import {
   openLinkAs,
   participate,
 } from "./interview-link.ts";
+import { objectIn } from "./loaded-object.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import {
@@ -317,7 +318,7 @@ const formOpinions = async (
 /** The queue's clock across this file: only forward, as core's clock goes. */
 const clock = { at: Date.now() };
 
-/** Hands over what the onboarding noted, as core does (brain-next-interviews.test.ts). */
+/** Hands over what the onboarding noted, as core does (brain-next-interviews-harness.ts). */
 const handOverNow = async (): Promise<void> => {
   await runInDurableObject(onboardingStore(env), async (_, state) => {
     await drainObjectOutbox(env, state.storage.sql, 0);
@@ -501,7 +502,7 @@ const alarmOnce = async (
   });
   const { requests } = await answeringWith(model, async () => {
     await runInDurableObject(onboardingStore(env), async (instance) => {
-      await Onboarding.prototype.alarm.call(instance);
+      await Onboarding.prototype.alarm.call(objectIn(instance));
     });
   });
   const at = await runInDurableObject(

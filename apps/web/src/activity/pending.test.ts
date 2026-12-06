@@ -7,8 +7,10 @@ import {
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { Permission } from "@grasp-os/shared/permissions";
+import { i18n } from "@lingui/core";
 import { describe, expect, it } from "vite-plus/test";
 
+import { messages as dutch } from "../locales/nl/messages.po";
 import {
   objectOf,
   requestAsker,
@@ -144,8 +146,12 @@ describe("a pending request that names a workflow", () => {
 });
 
 describe("a schedule trigger asking to start its workflow", () => {
-  /** `startRequest` from a trigger of `kind`, on weekdays at 09:00 in Amsterdam where it is a schedule. */
-  const triggered = (kind: "schedule" | "email"): Permission => ({
+  /**
+   * `startRequest` from a trigger of `kind`, on weekdays at 09:00 in
+   * Amsterdam where it is a schedule, on a CRM's won deals where it is a
+   * connection's.
+   */
+  const triggered = (kind: "schedule" | "email" | "connector"): Permission => ({
     ...startRequest({ [workflow]: "invoice-approval" }),
     trigger: {
       kind,
@@ -153,17 +159,20 @@ describe("a schedule trigger asking to start its workflow", () => {
         kind === "schedule"
           ? { cron: "0 9 * * 1-5", timeZone: "Europe/Amsterdam" }
           : null,
-      event: null,
-      connection: null,
+      event: kind === "connector" ? "sample-deals/deal.won" : null,
+      connection:
+        kind === "connector"
+          ? { connectionId: "connection-crm", resource: null }
+          : null,
       source: null,
-      eventAction: null,
-      eventDescription: null,
+      eventAction: kind === "connector" ? "deals.list" : null,
+      eventDescription: kind === "connector" ? "A deal is won" : null,
     },
   });
   // A Tuesday at noon in Amsterdam: the next run is Wednesday at 09:00 there.
   const now = new Date("2026-11-17T11:00:00.000Z");
 
-  it("says what it is and when it next runs, in the schedule's own zone, and any other trigger by its kind and workflow", () => {
+  it("says what it is and when it next runs, in the schedule's own zone, any other trigger by its kind and workflow, and a connection's by its event too", () => {
     const scheduled = requestWords(triggered("schedule"), directory, now);
     const other = requestWords(triggered("email"), directory, now);
 
@@ -179,6 +188,7 @@ describe("a schedule trigger asking to start its workflow", () => {
       other: other.endsWith(": start on Workflow invoice-approval"),
       asker: requestAsker(triggered("schedule"), directory, now),
       otherAsker: requestAsker(triggered("email"), directory, now),
+      connectionAsker: requestAsker(triggered("connector"), directory, now),
     }).toStrictEqual({
       scheduled: "Schedule for invoice-approval",
       next: true,
@@ -189,6 +199,57 @@ describe("a schedule trigger asking to start its workflow", () => {
       other: true,
       asker: "Schedule for invoice-approval",
       otherAsker: "Email trigger for invoice-approval",
+      connectionAsker:
+        "Connection trigger for invoice-approval (A deal is won)",
     });
+  });
+
+  it("names a connection's trigger by Grasp's own event in the page's language, and by any other as the trigger kept it", () => {
+    const declared = triggered("connector");
+    const mail: Permission = {
+      ...declared,
+      trigger: {
+        kind: "connector",
+        schedule: null,
+        event: "m365.mail.received",
+        connection: { connectionId: "connection-ms", resource: null },
+        source: null,
+        eventAction: "users.messages.list",
+        eventDescription: "New mail arrives in a mailbox",
+      },
+    };
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const askers = [mail, declared].map((each) =>
+      requestAsker(each, directory, now)
+    );
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    expect(askers).toStrictEqual([
+      "Verbindingstrigger voor invoice-approval (Er komt nieuwe e-mail binnen in een postvak)",
+      "Verbindingstrigger voor invoice-approval (A deal is won)",
+    ]);
+  });
+
+  it("names a webhook trigger by the event type its source sends, even one that reads as Grasp's own", () => {
+    const declared = triggered("connector");
+    const webhook: Permission = {
+      ...declared,
+      trigger: {
+        kind: "webhook",
+        schedule: null,
+        event: "m365.mail.received",
+        connection: null,
+        source: { id: "source-shop", name: "Shop", deleted: false },
+        eventAction: null,
+        eventDescription: null,
+      },
+    };
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const asker = requestAsker(webhook, directory, now);
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    expect(asker).toBe(
+      "Webhooktrigger voor invoice-approval (Bij m365.mail.received-gebeurtenissen van Shop)"
+    );
   });
 });

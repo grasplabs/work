@@ -48,6 +48,9 @@ export const testAuthSecret = "e2e-only-better-auth-secret-of-32-chars-or-more";
 export const testAdminCallSecret =
   "e2e-only-admin-call-secret-of-32-chars-or-more";
 
+/** What the stack's core keys the hashes that keep erased people out with. */
+export const testErasureKey = "e2e-only-erasure-key-of-32-chars-or-more";
+
 /**
  * Signs the capabilities core gives connect for each connector call, on
  * the test stack only (core and connect alike); never a real secret.
@@ -552,11 +555,8 @@ const cast = {
   writerApp: { builder: "builder" },
   workflowEditor: { builder: "builder" },
   workflowDiagram: { builder: "builder", admin: "admin" },
-  workflowOverview: { builder: "builder" },
-  resourceBindings: { builder: "builder", admin: "admin" },
   productPageScripts: { builder: "builder" },
   memberRemoval: { admin: "admin", leaving: "user" },
-  revokesByHand: { admin: "admin", owner: "user" },
   memberErasure: { admin: "admin", leaving: "user" },
   workspaceSettings: { admin: "admin", member: "user" },
   memberInvites: { admin: "admin" },
@@ -564,9 +564,6 @@ const cast = {
   roleChange: { admin: "admin", one: "user" },
   connections: { admin: "admin", user: "user" },
   connectorsByUrl: { admin: "admin", user: "user" },
-  aiSpend: { admin: "admin", builder: "builder" },
-  settings: { admin: "admin" },
-  ownSessions: { member: "user" },
   connectionDrops: { member: "user" },
   activity: { admin: "admin", builder: "builder" },
   chat: { user: "user" },
@@ -574,18 +571,13 @@ const cast = {
   exports: { admin: "admin" },
   chatBuilds: { builder: "builder", user: "user" },
   chartPackages: { builder: "builder" },
-  inbox: { admin: "admin" },
   chatPreview: { builder: "builder" },
   cardPictures: { builder: "builder" },
-  blueprints: { owner: "builder", maker: "builder" },
   appBuilt: { builder: "builder", user: "user" },
-  dataModel: { builder: "builder" },
   workflowDrawnDecides: { builder: "builder", admin: "admin", decider: "user" },
   languages: { member: "user" },
   brain: { member: "user" },
   brainMeaning: { member: "user" },
-  brainQuestions: { admin: "admin", member: "user" },
-  boardGoals: { admin: "admin", member: "user" },
   setupVoice: { admin: "admin" },
   setupConnect: { admin: "admin" },
   setupDocuments: { admin: "admin" },

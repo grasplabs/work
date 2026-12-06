@@ -1,4 +1,5 @@
 import { requestIdOf, withReference } from "@grasp-os/shared/errors";
+import { roleErrors } from "@grasp-os/shared/roles";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -24,7 +25,7 @@ export type Loaded<T> =
 
 /**
  * What a page can name that core may not have (any more): an App, a
- * workflow, a decision, a page, a chat. Not
+ * workflow, a decision, a page, a chat, an agent. Not
  * `request.not_found`, an endpoint this core doesn't know (an older one),
  * nor what a page reads along the way, such as a member: those stay
  * refusals, with their reference.
@@ -35,8 +36,8 @@ const notFoundCodes = new Set([
   "brain.work_not_found",
   "decision.not_found",
   "page.not_found",
-  "project.not_found",
   "agent.chat_not_found",
+  "agent.unknown",
 ]);
 
 // Read off the error itself: a family's codes are only known to
@@ -73,6 +74,12 @@ export const notLoaded = (
   return { state: "refused", message: failureText(error) };
 };
 
+/** Every read `loadFromCore` started, as it handed it on. */
+const reads = new WeakSet<Promise<unknown>>();
+
+/** Those of them that came back without their data. */
+const failed = new WeakSet<Promise<unknown>>();
+
 /**
  * Reads a page's data with `read`, on the signed-in person's session over
  * the tab's connection, within a few seconds (`readWithin`): one that
@@ -82,25 +89,60 @@ export const notLoaded = (
  * missing, and any other refusal carries core's reason. Given `left`, the
  * page's signal that it was left, a read still waiting for a connection
  * then is never sent. `read` gets the read's signal too, which ends with
- * its deadline or `left`, to end a request of its own (a `fetch`).
+ * its deadline or `left`, to end a request of its own (a `fetch`). One
+ * that didn't load is marked so (`hasNotLoaded`).
  */
-export const loadFromCore = async <T,>(
+// Not async: an async wrapper would hand back a promise of its own, and a
+// read that didn't load marks the very one a loader hands on.
+// oxlint-disable-next-line typescript/promise-function-async -- see above
+export const loadFromCore = <T,>(
   core: Pick<CoreConnection, "withSession">,
   read: (session: Session, signal: AbortSignal) => Promise<T>,
   left?: AbortSignal
 ): Promise<Loaded<T>> => {
   const signal =
     left === undefined ? deadline() : AbortSignal.any([deadline(), left]);
-  try {
-    const data = await readWithin(
-      core,
-      async (session) => await read(session, signal),
-      signal
-    );
-    return { state: "ready", data };
-  } catch (error) {
-    return notLoaded(error);
+  const { promise, resolve } = Promise.withResolvers<Loaded<T>>();
+  reads.add(promise);
+  void (async () => {
+    try {
+      const data = await readWithin(
+        core,
+        async (session) => await read(session, signal),
+        signal
+      );
+      resolve({ state: "ready", data });
+    } catch (error) {
+      failed.add(promise);
+      resolve(notLoaded(error));
+    }
+  })();
+  return promise;
+};
+
+/** The states of a read that came back without its data. */
+const notLoadedStates = new Set<string>(["offline", "missing", "refused"]);
+
+/**
+ * Whether what a route's loader returned holds a read that didn't load:
+ * a `Loaded` without its data, or one handed on unawaited that came back
+ * so, in it or a field or two down. A preload holding one isn't kept for
+ * the click (navigation.ts). A read's data is never looked into. A promise
+ * other than the one `loadFromCore` handed on (a helper's `async` around
+ * it) can't be told while it waits, so it counts as not loaded: the click
+ * reads it again rather than show a failure kept from the pointer.
+ */
+export const hasNotLoaded = (value: unknown, depth = 0): boolean => {
+  if (value instanceof Promise) {
+    return !reads.has(value) || failed.has(value);
   }
+  if (typeof value !== "object" || value === null || depth > 2) {
+    return false;
+  }
+  if ("state" in value && typeof value.state === "string") {
+    return notLoadedStates.has(value.state);
+  }
+  return Object.values(value).some((each) => hasNotLoaded(each, depth + 1));
 };
 
 /**
@@ -112,6 +154,26 @@ export const orNull = async <T,>(read: () => Promise<T>): Promise<T | null> => {
     return await read();
   } catch {
     return null;
+  }
+};
+
+/**
+ * What `read` answers, or null where core refuses it to the reader's role
+ * (`role.forbidden`): a read a page sends without knowing whether the
+ * reader may have it. Called inside the session's call, so the refusal
+ * never reaches the connection, which would take it for the person's role
+ * changed under the page and ask core who they are again.
+ */
+export const nullIfRefused = async <T,>(
+  read: Promise<T>
+): Promise<T | null> => {
+  try {
+    return await read;
+  } catch (error) {
+    if (roleErrors.codeOf(error) === "role.forbidden") {
+      return null;
+    }
+    throw error;
   }
 };
 

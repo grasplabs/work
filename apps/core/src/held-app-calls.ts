@@ -30,10 +30,11 @@ import {
 import { requireWorkContext } from "./work-contexts.ts";
 
 // Writes to an App that a chat's agent asked for after its chat used
-// something only its person may read (private-reads.ts,
-// `mustConfirmForOthers`), held for that person (GRA-1843; the threat
-// model is on the issue): an App's data is read by its members, so what
-// the chat read could reach them. The agent's call only holds; the write
+// something only its person may read, or read from outside
+// (private-reads.ts, `mustConfirmForOthers`), held for that person
+// (GRA-1843; the threat model is on the issue): an App's data is read by
+// its members, so what the chat read could reach them, and what others
+// wrote could steer the write. The agent's call only holds; the write
 // runs when its person confirms it in Grasp, through their own session.
 // How each way it can fail is closed:
 //

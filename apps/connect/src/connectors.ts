@@ -1,21 +1,30 @@
 import { manifestMethod } from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
+  EventManifest,
   Route,
   SyncManifest,
 } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { exports } from "cloudflare:workers";
 
-import { nativeConnector } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
+import { endRun, openRun, writesIn } from "./call-writes.ts";
 import type { Connection } from "./connections.ts";
 import { loadConnector } from "./connector-isolate.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import type { EgressProps } from "./egress.ts";
-import { callTimeoutMs, mcpServer } from "./mcp.ts";
-import type { McpServer, McpTool, NativeMcpServer } from "./mcp.ts";
+import { callTimeoutMs, mcpServer, nativeResponseBytes } from "./mcp.ts";
+import type {
+  McpServer,
+  McpTool,
+  McpToolResult,
+  NativeMcpServer,
+} from "./mcp.ts";
+import { freesKey } from "./policy.ts";
 import { connectorCredentialFor } from "./tokens.ts";
 
 // Native connectors: our own MCP servers (packages/connectors), shipped in
@@ -70,14 +79,6 @@ export const nativeRelease = async (
   return release;
 };
 
-/**
- * Largest answer connect reads from a native connector, in bytes: a read
- * of a file or an attachment carries its content, and runtime/connector
- * keeps that to 8 MiB as JSON (4 MiB of file, in base64 or as escaped
- * text; `contentAs`), with room to spare.
- */
-const nativeResponseBytes = 16 * 1024 * 1024;
-
 /** The URL connect's MCP client posts to; the isolate answers any. */
 const connectorEndpoint = "https://connector.internal/mcp";
 
@@ -112,17 +113,18 @@ export interface NativeAction {
 }
 
 /**
- * The action `action` of the native connector `connection` names, from the
- * release's manifest alone: nothing is loaded and no token is read. Refuses
- * a connector this release doesn't have, one for another provider than the
+ * The action `action` of the native connector `connection` names, from its
+ * manifest alone: nothing is loaded and no token is read. Refuses a
+ * connector `connectorFor` doesn't find, one for another provider than the
  * connection's (its token must never go to another provider's hosts), and
  * an action the connector doesn't declare.
  */
-export const nativeAction = (
+export const nativeAction = async (
+  env: Env,
   connection: Connection,
   action: string
-): NativeAction => {
-  const connector = nativeConnector(connection.server);
+): Promise<NativeAction> => {
+  const connector = await connectorFor(env, connection.server);
   if (connector?.manifest.provider !== connection.provider) {
     throw connectErrors.create("connect.server_unavailable");
   }
@@ -145,27 +147,133 @@ export const nativeAction = (
 };
 
 /**
- * A native connector's server in a fresh isolate, its egress `props`,
- * read up to `maxBytes` an answer within `timeoutMs` in all.
+ * Whether a write answered `status` was refused before it acted, so that
+ * a call saying something that frees its key (policy.ts `freesKey`) after
+ * that write went out is believed: a 429 or a 403. What is guarded
+ * against is the connector's code, which chooses what it says and the
+ * request it sends, but not what its vendor answers. The SDK frees a key
+ * after a write only for a 429, a 403 with `Retry-After`, or a
+ * connector's own `isThrottled`, each a 403 in this repo (Google's names
+ * its reason only in the body, which egress doesn't read); it reports a
+ * 401 or a 403 as access refused. No other 4xx is believed: a 401 may
+ * follow a write that acted (egress.ts, threat model LG9), and a
+ * connector may pick a request its vendor carries out in part and answers
+ * 400 (a batch that isn't atomic). A vendor that acts and still answers
+ * 429 or 403 is believed.
+ */
+const writeRefused = (status: number): boolean =>
+  status === 429 || status === 403;
+
+/**
+ * A result of a call whose outcome is unknown, whatever it said, by what
+ * its writes' object saw (call-writes.ts): its connector sent a request
+ * after its write, answered while its write was out or had no answer, or
+ * said it did nothing, or was refused access, after a write that went out
+ * and that its vendor didn't refuse (`writeRefused`). Its key is spent,
+ * and it is never sent again under it unless its action declares a
+ * recovery (call.ts `recover`).
+ */
+const writeUnknown: McpToolResult = {
+  output: JSON.stringify(
+    "The connector's write went out, and what it did is unknown: it didn't wait for its write, sent a request after it, or said it did nothing or was refused access though its vendor didn't refuse the write"
+  ),
+  provenance: [],
+  isError: true,
+  notPerformed: false,
+  outcomeUnknown: true,
+  effectAbsent: false,
+  change: undefined,
+};
+
+/**
+ * A result of a call whose run its object couldn't open: nothing of its
+ * connector's code ran, so it did nothing, and its key is free to try
+ * again (call.ts).
+ */
+const writesUnopened: McpToolResult = {
+  output: JSON.stringify(
+    "Connect couldn't get this call ready just now: nothing was done. Try again in a moment."
+  ),
+  provenance: [],
+  isError: true,
+  notPerformed: true,
+  outcomeUnknown: false,
+  effectAbsent: false,
+  change: undefined,
+};
+
+/**
+ * A native connector's server in a fresh isolate, one run of it, its
+ * egress `props`, read up to `maxBytes` an answer within `timeoutMs` in
+ * all, which is also how long its egress stays open. A run whose routes
+ * can write is opened in its object (call-writes.ts) as the server is
+ * called, and ended when it has answered: nothing of the connector's code
+ * goes out after that, and a call whose run ended unknown, or that says
+ * something that frees its key after a write that went out and wasn't
+ * refused (`writeRefused`), is of unknown outcome.
  */
 const serverWith = (
   env: Env,
   { code }: NativeConnector,
-  props: EgressProps,
+  props: Omit<EgressProps, "run" | "expiresAt">,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): NativeMcpServer => {
+  const run = crypto.randomUUID();
+  // The egress closes when connect's MCP client gives up on the call.
+  const expiresAt = Date.now() + timeoutMs;
   const entrypoint = loadConnector(
     env.LOADER,
     code,
-    exports.ConnectorEgress({ props })
+    exports.ConnectorEgress({ props: { ...props, run, expiresAt } })
   ).getEntrypoint();
-  return mcpServer(
+  const server = mcpServer(
     connectorEndpoint,
     async (request) => await entrypoint.fetch(request),
     maxBytes,
     timeoutMs
   );
+  if (!writesIn(props.routes)) {
+    return server;
+  }
+  // Only a call: a sync page, an event poll and a sign-in's address read
+  // run on routes that only read (their manifests' rules), so they never
+  // get here. Opened only as the server is called: a server opened and
+  // never called (a call answered from its stored row) leaves no run
+  // behind.
+  return {
+    ...server,
+    call: async (name, input, meta) => {
+      try {
+        await openRun(env, run, expiresAt);
+      } catch (error) {
+        // Nothing of the connector's code ran: the call did nothing.
+        log.warn("call.writes_unopened", errorFields(error));
+        return writesUnopened;
+      }
+      let result: McpToolResult;
+      try {
+        result = await server.call(name, input, meta);
+      } catch (error) {
+        await endRun(env, run);
+        throw error;
+      }
+      const ending = await endRun(env, run);
+      if (
+        ending === "no_write" ||
+        (ending !== "unknown" &&
+          (!freesKey(result) || writeRefused(ending.wrote)))
+      ) {
+        return result;
+      }
+      log.warn("call.write_unknown", {
+        connector: props.connector,
+        callId: props.callId,
+        action: name,
+      });
+      return writeUnknown;
+    },
+  };
 };
 
 /**
@@ -190,8 +298,6 @@ const isolateServer = async (
       credentialHosts: connector.manifest.credentialHosts,
       ...egress,
       ...(await connectorCredentialFor(env, connection.id)),
-      // The egress closes when connect's MCP client gives up on the call.
-      expiresAt: Date.now() + timeoutMs,
     },
     maxBytes,
     timeoutMs
@@ -239,7 +345,6 @@ export const addressesServer = (
       routes: [...routes],
       values: {},
       credential,
-      expiresAt: Date.now() + addressesTimeoutMs,
       answerBytes: addressesAnswerBytes,
     },
     addressesAnswerBytes,
@@ -270,19 +375,19 @@ export const nativeServer = async (
   });
 
 /**
- * The server for one poll of an event `action` carries
- * (declared-events.ts), in a fresh isolate of `connector`, as
- * `nativeServer` opens one for a call of the action: the egress lets
- * through only the action's routes, with its resource's path segment
- * bound to `resource`, and adds the connection's credential only where a
- * call's would get it. Both close after `timeoutMs`, and it reads answers
- * of `maxBytes` at most.
+ * The server for one poll of an event or a sync (`declared`) its
+ * `action` carries (declared-events.ts), in a fresh isolate of
+ * `connector`, as `nativeServer` opens one for a call of the action: the
+ * egress lets through only the action's routes and a sync's own, with the
+ * action's resource's path segment bound to `resource` in each, and adds
+ * the connection's credential only where a call's would get it. Both
+ * close after `timeoutMs`, and it reads answers of `maxBytes` at most.
  */
 export const eventServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
-  action: ActionManifest,
+  { action, declared }: { action: ActionManifest; declared: EventManifest },
   resource: string | null,
   maxBytes: number,
   timeoutMs: number
@@ -293,7 +398,7 @@ export const eventServer = async (
     connector,
     {
       callId: `event-${crypto.randomUUID()}`,
-      routes: action.routes,
+      routes: [...action.routes, ...(declared.routes ?? [])],
       values:
         action.resource === null || resource === null
           ? {}
@@ -304,9 +409,10 @@ export const eventServer = async (
   );
 
 /**
- * The server for one sync page of `connector` (sync.ts), in a fresh
- * isolate: the egress lets through only the sync's routes, with a
- * `{place}` path segment bound to `place`.
+ * The server for one native sync page of `connector` (sync.ts), in a
+ * fresh isolate: the egress lets through only the sync's routes, with a
+ * `{place}` path segment bound to `place`. GRA-2311 removes it with the
+ * native syncs; a declared sync is polled through `eventServer`.
  */
 export const syncServer = async (
   env: Env,

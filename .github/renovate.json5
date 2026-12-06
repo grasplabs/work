@@ -78,9 +78,7 @@
         "@types/react",
         "@types/react-dom",
         "@vitejs/plugin-react",
-        "@rolldown/plugin-babel",
-        "@babel/core",
-        "babel-plugin-react-compiler",
+        "oxc-transform-react",
       ],
     },
     {

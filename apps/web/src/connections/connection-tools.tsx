@@ -17,7 +17,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
@@ -30,6 +30,7 @@ import { isAllowed } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
 import type { PageAudiences } from "./connection-audience.tsx";
 import type { Integration } from "./integrations.ts";
+import { changeInTurn, inTurn, useChanging } from "./tool-choice-turns.ts";
 import { blockToolsOf, choosesTools, chosenToolsOf } from "./tool-choices.ts";
 import { useChange } from "./use-change.ts";
 
@@ -45,7 +46,8 @@ import { useChange } from "./use-change.ts";
 // before anything works: sign in again, allow the reads in one press,
 // open a shared connection to someone, or the kind of access a tool needs
 // that isn't on. Core and connect decide who may and check each choice;
-// every change goes to core and the choices are read again.
+// every change goes to core and the choices are read again, each
+// connection's in turn for the whole tab (tool-choice-turns.ts).
 
 const styles = stylex.create({
   // The picker's words start where the card's title does, as a lone
@@ -68,27 +70,6 @@ const readChoices = async (
       await session.connections.connectionToolChoices(connectionId),
     signal
   );
-
-/**
- * Runs `run` once all `queues` holds for connection `id` is done, in its
- * place: a connection's changes and reads in turn, so a read never
- * overtakes a change, nor one asked before a change answers after one
- * asked after it. Another connection's go meanwhile.
- */
-const inTurn = (
-  queues: Map<string, Promise<void>>,
-  id: string,
-  run: () => Promise<void>
-): void => {
-  const before = queues.get(id) ?? Promise.resolve();
-  queues.set(
-    id,
-    (async () => {
-      await before;
-      await run();
-    })()
-  );
-};
 
 /** What the card draws for a connector's or a suite's page. */
 export interface ConnectionTools {
@@ -121,7 +102,8 @@ const useConnectionLabel = (
 /**
  * The card's head: which connection it shows, picked from those its
  * reader chooses for, and for an admin, set apart after them, the block
- * view; the one connection's name where there is nothing to pick.
+ * view. Where there is nothing to pick, the head names the account only
+ * beside another one listed above (`named`).
  */
 const ConnectionPicker = ({
   choosable,
@@ -145,7 +127,8 @@ const ConnectionPicker = ({
       items={[
         ...choosable.map((each) => ({
           value: each.id,
-          label: labelOf(each),
+          // One connection: the account row above already names it.
+          label: choosable.length === 1 ? t`Allowed tools` : labelOf(each),
           ...(each.status === "active"
             ? {}
             : { description: words.signInAgain }),
@@ -234,6 +217,7 @@ const ChoiceNotes = ({
   /** A shared connection open to nobody, with something allowed. */
   closed: boolean;
   admin: boolean;
+  /** A change of this connection's choices is on its way. */
   busy: boolean;
   onAllowReads: () => void;
 }) => {
@@ -405,7 +389,7 @@ export const useConnectionTools = ({
   const { t } = useLingui();
   const core = useCore();
   const labelOf = useConnectionLabel(integration);
-  const { busy, change } = useChange();
+  const { change } = useChange();
   const [picked, setPicked] = useState<string>();
   // Those working first: the one shown before anyone picks.
   const choosable = integration.connections
@@ -424,12 +408,12 @@ export const useConnectionTools = ({
   const [read, setRead] = useState<
     Readonly<Record<string, Loaded<ConnectionToolChoice[]>>>
   >({});
-  // Each connection's changes and reads, in turn (`inTurn`).
-  const queues = useRef(new Map<string, Promise<void>>());
+  // Whether the connection read has a change on its way, in this tab.
+  const changing = useChanging(core, reading);
   useEffect(() => {
     const left = new AbortController();
     if (reading !== undefined) {
-      inTurn(queues.current, reading, async () => {
+      inTurn(core, reading, async () => {
         if (left.signal.aborted) {
           return;
         }
@@ -442,7 +426,7 @@ export const useConnectionTools = ({
     return () => {
       left.abort();
     };
-  }, [core, queues, reading]);
+  }, [core, reading]);
   if (integration.source !== "connector" && integration.source !== "native") {
     return undefined;
   }
@@ -454,7 +438,7 @@ export const useConnectionTools = ({
     if (reading === undefined) {
       return;
     }
-    inTurn(queues.current, reading, async () => {
+    changeInTurn(core, reading, async () => {
       await change(make, (reason) => {
         toast.error(reason);
       });
@@ -463,6 +447,12 @@ export const useConnectionTools = ({
     });
   };
   const picking = choosable.length + (blocks === undefined ? 0 : 1) > 1;
+  // Nothing to pick, but more than one account listed above (a member's
+  // own beside the company's): say whose tools these are.
+  const named =
+    integration.connections.length > 1 && connection !== undefined
+      ? labelOf(connection)
+      : undefined;
   const shown: ConnectionTools = {
     tools: undefined,
     editable: false,
@@ -475,7 +465,7 @@ export const useConnectionTools = ({
         onPick={setPicked}
       />
     ) : (
-      connection && labelOf(connection)
+      named
     ),
     notes: undefined,
     onToolsChange: undefined,
@@ -546,7 +536,7 @@ export const useConnectionTools = ({
     notes: (
       <ChoiceNotes
         admin={isAdmin(identity.role)}
-        busy={busy}
+        busy={changing}
         choices={choices.data}
         closed={openToNobody(connection, audiences)}
         tools={tools}

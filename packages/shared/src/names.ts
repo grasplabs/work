@@ -4,21 +4,29 @@
  *
  * | What                         | Production              | Staging                          |
  * | ---------------------------- | ----------------------- | -------------------------------- |
- * | Admin Worker and its D1      | `grasp-admin`           | `grasp-admin-staging`            |
+ * | Admin Worker                 | `grasp-admin`           | `grasp-admin-staging`            |
+ * | Admin's D1                   | `grasp-admin-db`        | `grasp-admin-db-staging`         |
+ * | Deployer Worker              | `grasp-deployer`        | `grasp-deployer-staging`         |
+ * | Deployer's D1                | `grasp-deployer-db`     | `grasp-deployer-db-staging`      |
  * | Router Worker                | `grasp-router`          | `grasp-router-staging`           |
- * | Connect gateway Worker       | `grasp-connect-gateway` | `grasp-connect-gateway-staging`  |
+ * | Gateway Worker               | `grasp-gateway`         | `grasp-gateway-staging`          |
+ * | Its packages bucket (R2)     | `grasp-packages`        | `grasp-packages-staging`         |
+ * | Its builder's containers     | `grasp-package-builder` | `grasp-package-builder-staging`  |
  * | Releases bucket (R2)         | `grasp-releases`        | `grasp-releases-staging`         |
  * | Its manifests' queue         | `grasp-release-manifests` | `grasp-release-manifests-staging` |
  * | Router's hostname map (KV)   | `grasp-router-hosts`    | `grasp-router-hosts-staging`     |
  * | Clients' dispatch namespace  | `grasp-clients`         | `grasp-clients-staging`          |
  * | A Secrets Store secret       | `NAME`                  | `NAME_STAGING`                   |
- * | Clients' domain              | `ongrasp.app`           | `staging.ongrasp.app`            |
- * | Admin's host                 | `admin.ongrasp.app`     | `admin.staging.ongrasp.app`      |
- * | Auth relay's host            | `auth.ongrasp.app`      | `auth.staging.ongrasp.app`       |
+ * | Clients' domain              | `joingrasp.app`         | `staging.joingrasp.app`          |
+ * | Admin's host                 | `admin.joingrasp.app`   | `admin.staging.joingrasp.app`    |
+ * | Auth relay's host            | `auth.joingrasp.app`    | `auth.staging.joingrasp.app`     |
+ * | Mail sender's domain         | `mail.joingrasp.app`    | `mail.staging.joingrasp.app`     |
+ * | Inbound mail domain          | `joingrasp.email`       | `joingrasp-staging.email`        |
+ * | Apps' domain (a zone)        | `graspusercontent.com`  | `graspusercontent.dev`           |
  *
  * A staging client is never placed beside a production one: each stage
  * has its own namespace. Each placed client's resources are named after
- * its deployment id ({id}: 10 base32 characters the admin generates, never
+ * its deployment id ({id}: 10 base32 characters the deployer generates, never
  * the client's name), by the release's names for them (`clientRoleNames`):
  *
  * | A client's                   | Name                                    |
@@ -46,8 +54,18 @@ const stagingSuffix = "-staging";
 const staged = (base: string, stage: Stage): string =>
   stage === "staging" ? `${base}${stagingSuffix}` : base;
 
-/** The platform's own Workers. */
-export const platformWorkers = ["admin", "router", "connect-gateway"] as const;
+/**
+ * The platform's own Workers: the admin (Grasp's staff's pages), the
+ * deployer (the deploy pipeline, which the admin alone reaches, by service
+ * binding), the router and the gateway (connect's calls, mail and the
+ * package builder: apps/gateway).
+ */
+export const platformWorkers = [
+  "admin",
+  "deployer",
+  "router",
+  "gateway",
+] as const;
 export type PlatformWorker = (typeof platformWorkers)[number];
 
 /** Platform Worker `worker`'s name in `stage`. */
@@ -56,9 +74,17 @@ export const platformWorkerName = (
   stage: Stage
 ): string => staged(`${namePrefix}${worker}`, stage);
 
-/** The admin's D1 database in `stage`: named as its Worker. */
-export const adminDatabaseName = (stage: Stage): string =>
-  platformWorkerName("admin", stage);
+/** The Workers that keep a D1 database of their own. */
+export type DatabaseWorker = Extract<PlatformWorker, "admin" | "deployer">;
+
+/**
+ * Worker `worker`'s D1 database in `stage`: its name with `-db`, as a
+ * client's core's is (`grasp-{id}-core-db`).
+ */
+export const platformDatabaseName = (
+  worker: DatabaseWorker,
+  stage: Stage
+): string => staged(`${namePrefix}${worker}-db`, stage);
 
 /**
  * The R2 bucket the gateway's package builder keeps npm tarballs in, by
@@ -68,13 +94,21 @@ export const adminDatabaseName = (stage: Stage): string =>
 export const packagesBucketName = (stage: Stage): string =>
   staged(`${namePrefix}packages`, stage);
 
-/** The R2 bucket the admin imports releases from, in `stage`. */
+/**
+ * The container application of the gateway's package builder (its
+ * `BuilderInstance` objects' containers) in `stage`: named after the
+ * builder, not the Worker, as its wrangler.jsonc declares it.
+ */
+export const packageBuilderContainerName = (stage: Stage): string =>
+  staged(`${namePrefix}package-builder`, stage);
+
+/** The R2 bucket the deployer imports releases from, in `stage`. */
 export const releasesBucketName = (stage: Stage): string =>
   staged(`${namePrefix}releases`, stage);
 
 /**
  * The queue the releases bucket in `stage` tells of each manifest written
- * to, which the admin consumes.
+ * to, which the deployer consumes.
  */
 export const releaseManifestsQueueName = (stage: Stage): string =>
   staged(`${namePrefix}release-manifests`, stage);
@@ -96,7 +130,7 @@ export const routerHostsName = (stage: Stage): string =>
   staged(`${namePrefix}router-hosts`, stage);
 
 /** Production's domain; staging's is a subdomain of it. */
-const productionDomain = "ongrasp.app";
+const productionDomain = "joingrasp.app";
 
 /**
  * The domain `stage`'s clients are served under, a client being
@@ -117,21 +151,47 @@ export const authRelayHost = (stage: Stage): string =>
 export const platformZone = productionDomain;
 
 /**
+ * The domain `stage`'s Apps are served under, and its own Cloudflare zone:
+ * every App's address, and its draft's, is one label below it
+ * (@grasp-os/shared/app-addresses), apart from Grasp's own domain, so no
+ * App shares a site with Grasp. Staging's is a domain of its own, not a
+ * name below production's: one level of wildcard each, which the zone's
+ * free certificate covers, and no setting of production's zone reaches
+ * staging's Apps.
+ */
+export const appsDomain = (stage: Stage): string =>
+  stage === "staging" ? "graspusercontent.dev" : "graspusercontent.com";
+
+/**
+ * The domain `stage`'s organizations receive mail at, a zone of its own
+ * whose Email Routing sends every message to the stage's router: mail in
+ * only, as every mail the platform sends is from `platformMailSender`.
+ */
+export const inboundMailDomain = (stage: Stage): string =>
+  stage === "staging" ? "joingrasp-staging.email" : "joingrasp.email";
+
+/**
+ * Client `clientId`'s one inbound address in `stage`, `<clientId>@<domain>`
+ * (`inboundMailDomain`): what its core is told as its `MAIL_INBOX` (the
+ * deployer's src/deploy/core-config.ts), and the address the router sorts
+ * its mail to it by (@grasp-os/shared/inbound-mail).
+ */
+export const organizationInbox = (clientId: string, stage: Stage): string =>
+  `${clientId}@${inboundMailDomain(stage)}`;
+
+/**
  * Who every organization's mail is from in `stage`: one sender for all of
  * them, on a sending domain onboarded to Cloudflare's Email Sending in
  * Grasp's account (message preview off). The gateway sends it
  * (apps/gateway, its `Mail` entrypoint), and refuses any other sender;
  * each mail's own reply-to says whom answers go to. Each organization's
- * core is told it as its `MAIL_FROM` (the admin's src/deploy/core-config.ts).
+ * core is told it as its `MAIL_FROM` (the deployer's src/deploy/core-config.ts).
  */
 export const platformMailSender = (
   stage: Stage
 ): { name: string; address: string } => ({
   name: "Grasp",
-  address:
-    stage === "staging"
-      ? "onboarding@mail.staging.joingrasp.app"
-      : "onboarding@mail.joingrasp.app",
+  address: `onboarding@mail.${clientDomain(stage)}`,
 });
 
 /**
@@ -140,16 +200,18 @@ export const platformMailSender = (
  *
  * - the admin, on a route for its own hostname, `adminHost`;
  * - the router, on a route for every host below `clientDomain` (each
- *   client's, and the auth relay's);
- * - the connect gateway, nowhere: it is reached by service binding alone.
+ *   client's, and the auth relay's), in `platformZone`, and one for every
+ *   App's address, below `appsDomain`, in that domain's own zone;
+ * - the deployer and the gateway, nowhere: each is reached by
+ *   service binding alone.
  *
- * All in `platformZone`, whose proxied wildcard DNS records cover them.
+ * Each zone's proxied wildcard DNS record covers its hosts.
  * The admin's is a route, not a Custom Domain: Cloudflare runs a zone's
  * routes before a Custom Domain's Worker, so the router's wildcard would
  * take the admin's hostname from one. Among routes, the most specific
  * that matches wins: the admin's exact host beats the router's wildcard,
- * and staging's `*.staging.ongrasp.app/*` beats production's
- * `*.ongrasp.app/*`, which matches staging's hosts too, as `*` takes any
+ * and staging's `*.staging.joingrasp.app/*` beats production's
+ * `*.joingrasp.app/*`, which matches staging's hosts too, as `*` takes any
  * number of labels. Each router still refuses another stage's host
  * itself (`stageOfHost`), should a route ever send it one.
  */
@@ -161,22 +223,27 @@ export const platformRoutes = (
     return [{ pattern: `${adminHost(stage)}/*`, zone_name: platformZone }];
   }
   if (worker === "router") {
-    return [{ pattern: `*.${clientDomain(stage)}/*`, zone_name: platformZone }];
+    return [
+      { pattern: `*.${clientDomain(stage)}/*`, zone_name: platformZone },
+      { pattern: `*.${appsDomain(stage)}/*`, zone_name: appsDomain(stage) },
+    ];
   }
   return [];
 };
 
 /**
  * The stage hostname `host` belongs to: staging for staging's domain and
- * everything below it, production for anything else. Staging's domain
- * sits below production's, so production's `*.ongrasp.app` would take a
- * staging host unless it asks this first; staging takes nothing of
- * production's, which is never below staging's domain.
+ * everything below it, and for its Apps' domain (`appsDomain`), production
+ * for anything else. Staging's domain sits below production's, so
+ * production's `*.joingrasp.app` would take a staging host unless it asks
+ * this first; staging takes nothing of production's, which is never below
+ * staging's domains.
  */
 export const stageOfHost = (host: string): Stage => {
   const name = host.toLowerCase().replace(/\.$/u, "");
-  const staging = clientDomain("staging");
-  return name === staging || name.endsWith(`.${staging}`)
+  return [clientDomain("staging"), appsDomain("staging")].some(
+    (staging) => name === staging || name.endsWith(`.${staging}`)
+  )
     ? "staging"
     : "production";
 };
@@ -196,7 +263,8 @@ export const storeSecretName = (name: string, stage: Stage): string =>
 
 /**
  * The Workers for Platforms dispatch namespace of `stage`'s clients: the
- * one its router and admin bind (`DISPATCHER`) and place clients in.
+ * one its router and deployer bind (`DISPATCHER`), the deployer placing
+ * clients in it.
  */
 export const clientsNamespace = (stage: Stage): string =>
   staged(`${namePrefix}clients`, stage);
@@ -207,8 +275,8 @@ export const stageOfNamespace = (namespace: unknown): Stage | undefined =>
 
 /**
  * `value` as a stage when it is exactly one, else undefined: never
- * production by default, so an admin whose STAGE is missing or misspelt
- * places no client anywhere (apps/admin/src/deploy/context.ts).
+ * production by default, so a deployer whose STAGE is missing or misspelt
+ * places no client anywhere (apps/deployer/src/deploy/context.ts).
  */
 export const stageNamed = (value: unknown): Stage | undefined =>
   stages.find((stage) => stage === value);
@@ -231,7 +299,7 @@ export const resourceNamePattern = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u;
 export const isResourceName = (name: string): boolean =>
   name.length <= maxResourceName && resourceNamePattern.test(name);
 
-/** How long a placement's deployment id is (the admin generates it). */
+/** How long a placement's deployment id is (the deployer generates it). */
 export const deploymentIdLength = 10;
 
 /** What a deployment id is made of: lowercase base32. */
@@ -243,9 +311,9 @@ export const deploymentPrefix = (deploymentId: string): string =>
 
 /**
  * What each resource a release names becomes in a client's names, by its
- * inventory role (apps/admin/src/hosting/inventory.ts): its component,
+ * inventory role (apps/deployer/src/hosting/inventory.ts): its component,
  * then its purpose for storage. The release keeps its own names; a
- * resource not here isn't named, and the admin refuses to allocate it.
+ * resource not here isn't named, and the deployer refuses to allocate it.
  */
 export const clientRoleNames: Readonly<Record<string, string>> = {
   "worker:grasp-os-core": "core",
@@ -277,7 +345,7 @@ export const clientResourceName = (
 
 const deploymentIdSource = `[${deploymentIdAlphabet}]{${deploymentIdLength}}`;
 
-/** A placed client's connect script: what the connect gateway may reach. */
+/** A placed client's connect script: what the gateway may reach. */
 export const clientConnectScriptPattern = new RegExp(
   `^${namePrefix}${deploymentIdSource}-connect$`,
   "u"

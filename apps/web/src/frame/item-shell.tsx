@@ -1,18 +1,16 @@
-import type { Project } from "@grasp-os/shared/projects";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import type { Session } from "../core.ts";
 import { SiteHeader } from "./site-header.tsx";
 import type { Crumb } from "./site-header.tsx";
 
 // One shell for an App and a workflow alike, from the moment it is started
 // to every day after: one bar, the site's own (site-header.tsx), with the
-// way back to their list (or the project it was started from), the item's
-// name and where it stands on the left, and on the right its views, Share
-// and the page's one lime action; under it, the thing itself, with
+// way back to their list, the item's name and where it stands on the
+// left, and on the right its views, Share and the page's one lime
+// action; under it, the thing itself, with
 // Grasp's chat about it docked beside (chat/chat-subject.ts). An App with
 // no page yet asks one question in its main area (`ItemStart`).
 
@@ -95,45 +93,6 @@ const styles = stylex.create({
     contain: "inline-size",
   },
 });
-
-/** The project an item was started from, carried along in its address (`?project=`). */
-export type ItemProject = Pick<Project, "id" | "name">;
-
-/**
- * The project `project` names, by its name, for the way back; none without
- * one, or for one the person can't read, whose way back is to the list.
- */
-export const readItemProject = async (
-  session: Session,
-  project: string | undefined
-): Promise<ItemProject | undefined> => {
-  if (project === undefined) {
-    return undefined;
-  }
-  try {
-    const { id, name } = await session.projects.get(project);
-    return { id, name };
-  } catch {
-    return undefined;
-  }
-};
-
-/** The project an address names (`?project=`), if any. */
-export const projectSearchOf = (search: Record<string, unknown>) =>
-  typeof search.project === "string" ? search.project : undefined;
-
-/** The way back: to the project the item was started from, or to its list. */
-export const backCrumb = (
-  list: { label: string; to: "/apps" | "/workflows" },
-  project: ItemProject | undefined
-): Crumb =>
-  project === undefined
-    ? list
-    : {
-        label: project.name,
-        to: "/projects/$projectId",
-        params: { projectId: project.id },
-      };
 
 /** The item's one bar: back, its name and where it stands; its views and actions. */
 export const ItemBar = ({

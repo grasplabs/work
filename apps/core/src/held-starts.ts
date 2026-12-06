@@ -33,6 +33,7 @@ import type { AgentScope } from "./agent-scope.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Member } from "./auth/identity.ts";
 import { chatRefOf, ofChat } from "./chat-ref.ts";
+import type { Swept } from "./cleanup.ts";
 import {
   agentHeldStarts,
   workflowResources,
@@ -650,15 +651,16 @@ export const withdrawHeldStarts = async (
 export const heldInputsPerSweep = 500;
 
 /**
- * Empties the input of every held start lapsed by `now`, as the clock
- * does: it can no longer be confirmed (`openSql`), so nothing needs it.
+ * Empties the input of the held starts lapsed by `now`, as the clock
+ * does, at most {@link heldInputsPerSweep} of them: one can no longer be
+ * confirmed (`openSql`), so nothing needs it.
  */
 export const sweepHeldStartInputs = async (
   env: Env,
   now: Date
-): Promise<void> => {
+): Promise<Swept> => {
   const db = drizzle(env.DB);
-  await db
+  const emptied = await db
     .update(agentHeldStarts)
     .set({ input: null })
     .where(
@@ -676,6 +678,10 @@ export const sweepHeldStartInputs = async (
           .limit(heldInputsPerSweep)
       )
     );
+  return {
+    done: emptied.meta.changes,
+    full: emptied.meta.changes === heldInputsPerSweep,
+  };
 };
 
 /**

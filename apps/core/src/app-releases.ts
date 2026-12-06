@@ -90,7 +90,7 @@ import {
   migrationEvidence,
   requireMigrationsTarget,
 } from "./migration-run.ts";
-import { bundlesRevoked } from "./packages/approvals.ts";
+import { releaseGraphsRevokedRead } from "./packages/approvals.ts";
 import type { SealedCode } from "./page-frame.ts";
 import { buildAppCode, pageArtifact, versionPages } from "./pages.ts";
 import type { BuildProfile, BuiltPage } from "./pages.ts";
@@ -556,8 +556,56 @@ const storeBindingOf = (app: string, version: number | SQL): SQL =>
   );
 
 /**
- * The sealed manifest of `app`'s `version` and the host's record of its
- * store binding, as statements to batch with others (`manifestFrom` reads
+ * Whether release `version` of `app` is revoked, as a statement to batch
+ * with others (`requireNotRevokedIn` decides on it).
+ */
+export const revokedRead = (
+  db: DrizzleD1Database,
+  app: string,
+  version: number
+) =>
+  db
+    .select({ revokedAt: sdkReleaseManifests.revokedAt })
+    .from(sdkReleaseManifests)
+    .where(
+      and(
+        eq(sdkReleaseManifests.appId, app),
+        eq(sdkReleaseManifests.version, version)
+      )
+    )
+    .limit(1);
+
+/**
+ * The row of a release `revokedRead` or `manifestReads` read, refused
+ * with `version.not_sealed` for a version never sealed and
+ * `version.revoked` once it is revoked: it runs no more, whatever else
+ * holds (its bytes stay).
+ */
+export const requireNotRevokedIn = <Row extends { revokedAt: Date | null }>([
+  row,
+]: readonly Row[]): Row => {
+  if (row === undefined) {
+    throw versionErrors.create("version.not_sealed");
+  }
+  if (row.revokedAt !== null) {
+    throw versionErrors.create("version.revoked");
+  }
+  return row;
+};
+
+/** Refuses with `version.revoked` once release `version` of `app` is revoked. */
+export const requireNotRevoked = async (
+  env: Pick<Env, "DB">,
+  app: AppId,
+  version: number
+): Promise<void> => {
+  requireNotRevokedIn(await revokedRead(drizzle(env.DB), app, version));
+};
+
+/**
+ * The sealed manifest of `app`'s `version`, the host's record of its
+ * store binding and which of its package graphs are revoked, as
+ * statements to batch with others (`manifestFrom` and `releaseFrom` read
  * them back). `version` may be SQL, as the App's current version is read
  * by the batch itself.
  */
@@ -590,6 +638,7 @@ export const manifestReads = (
       .from(sdkResourceBindings)
       .where(storeBindingOf(app, version))
       .limit(1),
+    releaseGraphsRevokedRead(db, app, version),
   ] as const;
 
 /**
@@ -603,6 +652,7 @@ export const boundStoreSql = (app: string, version: number | SQL): SQL =>
 export type ManifestRows = readonly [
   readonly Awaited<ReturnType<typeof manifestReads>[0]>[number][],
   readonly Awaited<ReturnType<typeof manifestReads>[1]>[number][],
+  readonly Awaited<ReturnType<typeof manifestReads>[2]>[number][],
 ];
 
 /**
@@ -614,17 +664,11 @@ export type ManifestRows = readonly [
  */
 const manifestFrom = async (
   key: { app: AppId; version: number },
-  [[row], [binding]]: ManifestRows,
+  [rows, [binding]]: ManifestRows,
   pinned?: string
 ): Promise<{ manifest: ReleaseManifest; hash: string }> => {
   const { app, version } = key;
-  if (row === undefined) {
-    throw versionErrors.create("version.not_sealed");
-  }
-  // Revoked: it runs no more, whatever else holds (its bytes stay).
-  if (row.revokedAt !== null) {
-    throw versionErrors.create("version.revoked");
-  }
+  const row = requireNotRevokedIn(rows);
   const hash = await sha256Hex(row.manifest);
   if (
     hash !== row.hash ||
@@ -733,8 +777,18 @@ export const releaseFrom = async (
     ));
   // A release whose approved packages were revoked as malware since
   // loads none of them: every call of it is refused until a version
-  // without them is published.
-  if (await bundlesRevoked(env, graphsOfModules(Object.keys(kept.modules)))) {
+  // without them is published. Decided on what was read with its
+  // manifest, unless verifying it took this load long (`verifiedNow`):
+  // read again then, the same way.
+  const revokedGraphs =
+    warm === undefined
+      ? await releaseGraphsRevokedRead(
+          drizzle(env.DB),
+          key.app,
+          key.version
+        ).all()
+      : rows[2];
+  if (revokedGraphs.length > 0) {
     throw dependencyErrors.create("dependency.revoked");
   }
   const release = { ...kept, manifestHash: hash };

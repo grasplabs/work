@@ -321,6 +321,28 @@ export const untilConnected = async (
   });
 };
 
+/**
+ * Core as it was before staff rotated the deployment's secrets (the
+ * deployer's `rotateClientSecrets`): under the auth secret it had then,
+ * every secret rotation leaves as it is. `env` is core after the rotation.
+ */
+export const beforeRotation: Env = {
+  ...env,
+  BETTER_AUTH_SECRET: "the-auth-secret-before-staff-rotated-the-secrets",
+};
+
+/**
+ * Whoever signs in as `claims` (a member already) on core as it was before
+ * staff rotated its secrets (`beforeRotation`), and their API there.
+ */
+export const apiBeforeRotation = async (idp: Idp, claims: Claims) => {
+  const session = await signedIn(idp, "microsoft", claims, {
+    coreEnv: beforeRotation,
+  });
+  const { core } = await openRpc(session, { coreEnv: beforeRotation });
+  return { api: core.authenticate() };
+};
+
 /** Who the session behind `cookie` is, on a connection of its own. */
 export const whoami = async (cookie?: string, coreEnv: Env = env) => {
   const { core } = await openRpc(cookie, { coreEnv });
@@ -382,17 +404,21 @@ export const refusal = async (promise: Promise<unknown>): Promise<unknown> =>
     (error: unknown) => error
   );
 
+/** The code `error`, a refusal, carries; what it says when it carries none. */
+export const refusalCode = (error: unknown): string =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  typeof error.code === "string"
+    ? error.code
+    : String(error);
+
 export const outcome = async (promise: Promise<unknown>): Promise<string> => {
   try {
     await promise;
     return "ok";
   } catch (error) {
-    return typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      typeof error.code === "string"
-      ? error.code
-      : String(error);
+    return refusalCode(error);
   }
 };
 

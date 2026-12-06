@@ -46,16 +46,13 @@ describe("the workflows pages' addresses", () => {
 
   it("drops a view or section a workflow's page doesn't have, so it opens on its page", () => {
     expect({
-      bad: searchAt(
-        "/page?view=bogus&section=bogus&project=p-1",
-        workflowSearchOf
-      ),
+      bad: searchAt("/page?view=bogus&section=bogus", workflowSearchOf),
       good: searchAt(
         "/page?view=settings&section=triggers&chat=c-1",
         workflowSearchOf
       ),
     }).toStrictEqual({
-      bad: { project: "p-1" },
+      bad: {},
       good: { view: "settings", section: "triggers", chat: "c-1" },
     });
   });

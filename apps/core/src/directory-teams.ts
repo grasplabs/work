@@ -9,7 +9,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 
-import { revocationsOf } from "./access-revocations.ts";
+import { teamLeftRevocations } from "./access-revocations.ts";
 import type { KeptRevocation } from "./access-revocations.ts";
 import { auditedBatch } from "./audit-outbox.ts";
 import type { Made } from "./auth/directory-members.ts";
@@ -482,9 +482,8 @@ export const placementStatements = (
     userId: "user",
     via: "directory",
   });
-  const kept = revocationsOf(
+  const kept = teamLeftRevocations(
     db,
-    undefined,
     null,
     sql`EXISTS (SELECT 1 FROM ${teamMembers} WHERE ${leavable})`
   );

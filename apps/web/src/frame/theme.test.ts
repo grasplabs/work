@@ -10,7 +10,7 @@ import { chooseTheme, readTheme } from "./theme.ts";
 // storage, its document's root class and the system's colour scheme.
 
 const themeScript = readFileSync(
-  new URL("../../public/theme.js", import.meta.url),
+  new URL("../theme.js", import.meta.url),
   "utf-8"
 );
 
@@ -82,6 +82,7 @@ const browser = ({
         localStorage,
         matchMedia,
         document,
+        location: { pathname: "/" },
         addEventListener: window.addEventListener.bind(window),
       });
     },

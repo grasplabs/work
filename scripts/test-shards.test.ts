@@ -8,8 +8,8 @@ import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  aloneSeconds,
   concurrentFiles,
+  filesPerShard,
   installsOffline,
   projectStartSeconds,
   shardSeconds,
@@ -109,6 +109,25 @@ const generatedSuite = (seed: number): ShardFile[] => {
   });
 };
 
+/** The project with a cap of files per shard, and its cap. */
+const pages = "@grasp-os/core:pages";
+const pagesCap = filesPerShard.get(pages) ?? 0;
+
+/**
+ * Six shards' worth of page files (one past five), two of them long, beside
+ * a group of other projects.
+ */
+const cappedSuite: ShardFile[] = [
+  ...Array.from({ length: pagesCap * 5 + 1 }, (_, index) =>
+    file(
+      `${pages} test/f${index}.test.ts`,
+      index < 2 ? 150 : 5 + (index % 40),
+      { group: 1 }
+    )
+  ),
+  ...generatedSuite(3).filter(({ group }) => group === 0),
+];
+
 describe("splitting the test files between shards", () => {
   it("runs every file in exactly one shard", () => {
     const shards = splitIntoShards(suite, 4);
@@ -170,9 +189,9 @@ describe("splitting the test files between shards", () => {
   it("gives the shards left over to the group whose shards would end last", () => {
     const groups = splitIntoShards(suite, 5).map((shard) => shard[0]?.group);
 
-    // The pages' client file runs alone (`aloneSeconds`), and their other
-    // file beside nothing of core's.
-    expect(groups).toStrictEqual([0, 0, 1, 1, 2]);
+    // The pages' client file holds their group up on any number of shards,
+    // so both shards left over go to core's, never beside the pages'.
+    expect(groups).toStrictEqual([0, 0, 0, 1, 2]);
   });
 
   it("gives a shard left over to a group it shortens, not to one its longest file holds up", () => {
@@ -405,55 +424,45 @@ describe("splitting the test files between shards", () => {
     expect(counts).toStrictEqual([6, 6, 6, 6]);
   });
 
-  it("runs each file that takes as long as a shard may share on a shard of its own, while one is left for the rest", () => {
-    const long = [
-      file("core leaks", aloneSeconds * 3),
-      file("core interviews", aloneSeconds * 2),
-      file("core erasure", aloneSeconds),
-    ];
-    const short = Array.from({ length: 40 }, (_, index) =>
-      file(`core short-${index}`, 10)
+  it(
+    "puts no more of a capped project's files in a shard than its cap, each file in exactly one shard, the same in whatever order they come",
+    { timeout: 120_000 },
+    () => {
+      for (const [files, count] of [
+        // Six shards' worth of page files, two of them long, beside a group
+        // of other projects: on the fewest shards the cap allows, and on
+        // CI's count.
+        [cappedSuite, 7],
+        [cappedSuite, 42],
+        // Little enough work to go to one shard whole, were it not capped.
+        [
+          Array.from({ length: pagesCap + 5 }, (_, index) =>
+            file(`${pages} test/small-${index}.test.ts`, 1, { group: 1 })
+          ),
+          3,
+        ],
+      ] as const) {
+        const plan = splitIntoShards(files, count);
+        expect({
+          over: plan
+            .map(
+              (shard) => shard.filter(({ project }) => project === pages).length
+            )
+            .filter((held) => held > pagesCap),
+          keys: keysOf(plan).flat().toSorted(),
+        }).toStrictEqual({ over: [], keys: sortedKeys(files) });
+        for (let seed = 1; seed <= 6; seed += 1) {
+          expect(
+            keysOf(splitIntoShards(shuffled(files, seed), count))
+          ).toStrictEqual(keysOf(plan));
+        }
+      }
+    }
+  );
+
+  it("refuses fewer shards than a capped project's files need", () => {
+    expect(() => splitIntoShards(cappedSuite, 6)).toThrow(
+      "6 shards can't hold each project's files within its cap per shard: run at least 7."
     );
-    const withShorts = (count: number): string[][] =>
-      keysOf(splitIntoShards([...long, ...short], count)).map((shard) =>
-        shard.filter((key) => !key.includes("short"))
-      );
-
-    // With a shard to spare, each long file alone and the short ones
-    // spread over the rest; with none, the longest go alone first and the
-    // shortest of them runs beside the short ones.
-    expect(
-      keysOf(splitIntoShards([...long, ...short], 6)).filter((shard) =>
-        shard.some((key) => !key.includes("short"))
-      )
-    ).toStrictEqual([["core leaks"], ["core interviews"], ["core erasure"]]);
-    expect(
-      keysOf(splitIntoShards([...long, ...short], 3)).map(
-        (shard) => shard.length
-      )
-    ).toStrictEqual([1, 1, 41]);
-    expect(withShorts(3)).toStrictEqual([
-      ["core leaks"],
-      ["core interviews"],
-      ["core erasure"],
-    ]);
-  });
-
-  it("runs a small project's long file on a shard of its own too, not beside the project's short ones", () => {
-    // Together the two are little enough work for the project to go to
-    // one shard whole (`wholeProjectSeconds`).
-    const small = [
-      file("small long", aloneSeconds + 10),
-      file("small short", 10),
-    ];
-    const others = Array.from({ length: 40 }, (_, index) =>
-      file(`core short-${index}`, 10)
-    );
-
-    expect(
-      keysOf(splitIntoShards([...small, ...others], 6)).filter((shard) =>
-        shard.includes("small long")
-      )
-    ).toStrictEqual([["small long"]]);
   });
 });

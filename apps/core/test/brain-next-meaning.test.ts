@@ -18,13 +18,7 @@ import type {
   BreakableEmbedder,
   Breakage,
 } from "../../../packages/embed/test/test-models.ts";
-import {
-  addSource,
-  brainStaffReport,
-  brainWorkOverview,
-  recallAs,
-  workBrain,
-} from "../src/brain-next.ts";
+import { addSource, brainStaffReport, recallAs } from "../src/brain-next.ts";
 import type {
   RecalledPack,
   SourceReaders,
@@ -33,13 +27,15 @@ import type {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionVectorMs } from "../src/embedder.ts";
 import { soleReadersOf } from "./brain-next-sole-readers.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
-import { noProducers } from "./no-producers.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { testBinding } from "./test-env.ts";
 
 // Recall by meaning through core (GRA-1769), with the embed package's
-// int8 test model as if it shipped and core's EMBEDDER bound to its
-// breakable embedder (vite.brain-meaning.config.ts). Core embeds the
+// int8 test model as if it shipped and its breakable embedder in core's
+// EMBEDDER's place (BREAKABLE_EMBEDDER in vite.config.ts). Core embeds the
 // question with its question embedder and hands the vector on with its
 // build; however that embedder fails, every recall answers, exactly as
 // recall by words and exact parts alone, and the log says why, with
@@ -47,16 +43,16 @@ import { signedInWithRole } from "./sign-in.ts";
 
 const idp = mockIdp();
 
-/** `value`, as the type its binding has in this project. */
+/** `value`, as the type its binding has in core's tests. */
 const asBound = (value: unknown): never =>
-  // SAFETY: vite.brain-meaning.config.ts binds EMBEDDER to
-  // `BreakableEmbedder`, which core's `Embedder` type doesn't know.
+  // SAFETY: vite.config.ts binds BREAKABLE_EMBEDDER to `BreakableEmbedder`,
+  // which the Worker's own types don't know.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
 
-/** Core's embedders, as this project binds them. */
+/** The breakable embedders, which this file's tests give core as EMBEDDER. */
 const embedders = (): DurableObjectNamespace<BreakableEmbedder> =>
-  asBound(env.EMBEDDER);
+  asBound(testBinding("BREAKABLE_EMBEDDER"));
 
 /** Core's question embedder: the object every question goes to. */
 const questions = () => embedders().getByName("questions");
@@ -74,25 +70,6 @@ const dutch = "Pallets staan klaar in hal drie.";
 
 /** A question the words way finds `dutch` for. */
 const withWords = `${question} En de pallets?`;
-
-/** Ticks of the Brain's work, an hour apart, until every passage is embedded. */
-const embedEverything = async (): Promise<void> => {
-  let at = Date.now();
-  for (let tick = 0; tick < 50; tick += 1) {
-    at += 60 * 60 * 1000;
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
-    await workBrain(env, new Date(at), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    const { embedding } = await brainWorkOverview(env);
-    if (
-      embedding.rebuilt &&
-      embedding.embedded + embedding.unembeddable === embedding.chunks
-    ) {
-      return;
-    }
-  }
-  throw new Error("Not every passage was embedded");
-};
 
 /** How many recalls the store counted by meaning, and without it for any reason. */
 const recallCounts = async (): Promise<{
@@ -262,6 +239,17 @@ describe("recall by meaning, through core", () => {
         text,
         readers,
       });
+      if (text === english) {
+        // What it means is the question's meaning: the test model's
+        // scores mean nothing.
+        // oxlint-disable-next-line no-await-in-loop -- one source at a time
+        await meantAs(
+          brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+          source,
+          1,
+          question
+        );
+      }
     }
     // What the person may not read, holding the words they recall by, so a
     // recall that goes without meaning shows whether it keeps to them.
@@ -280,12 +268,15 @@ describe("recall by meaning, through core", () => {
         readers: othersReaders,
       });
     }
-    await embedEverything();
-    // Loaded once, as core's clock warms it, so no question waits for it.
+    await brainWorkedNow();
+    // Loaded once, as the clock warms it, so no question waits for it.
     await questions().embed("Warm-up.");
   };
 
   beforeEach(async () => {
+    // Core's embedder is the breakable one for this file's tests; the next
+    // file starts with the env as configured (start-each-file.ts).
+    Reflect.set(env, "EMBEDDER", embedders());
     await questions().breakAs(null);
     await setUp();
   });

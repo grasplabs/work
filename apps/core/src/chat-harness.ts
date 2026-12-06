@@ -65,7 +65,7 @@ import { lastWordsOf, rememberTool } from "./agent-remember.ts";
 import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
-import { resultRunId, textOf } from "./agent.ts";
+import { textOf } from "./agent.ts";
 import type {
   CodeTurn,
   QuestionBuilt,
@@ -163,10 +163,9 @@ export interface ChatHost {
   transcript: ChatTranscript;
   /**
    * The transcript shows more, committed: what the chat's followers are
-   * sent next (chat-sockets.ts), the output of each step whose result it
-   * kept (`runIds`) gone with it.
+   * sent next (chat-sockets.ts).
    */
-  kept: (runIds: readonly string[]) => void;
+  kept: () => void;
   /**
    * The turn's messages the transcript just kept, committed: what the
    * turn's asker gathers of them
@@ -215,13 +214,10 @@ export interface ChatHost {
    */
   heldChanged: () => void;
   /**
-   * The chat's own turn state (chat-code-runs.ts): its code runs, what
-   * they log, and the turn's check, each held to the turn's person.
+   * The chat's own turn state (chat-code-runs.ts): its code runs and the
+   * turn's check, each held to the turn's person.
    */
-  own: Pick<
-    ChatSession,
-    "openCodeRun" | "endTurnRun" | "codeRunOutput" | "turnGuard"
-  >;
+  own: Pick<ChatSession, "openCodeRun" | "endTurnRun" | "turnGuard">;
 }
 
 /** What a chat's turn shows its followers now, besides its messages. */
@@ -637,7 +633,7 @@ const StoppedDoc = defineDoc<{ turnId: string }>({
   checkpointWhen: () => true,
 });
 
-/** What a Build it shows of what core made (`QuestionBuilt`): its project stays out. */
+/** What a Build it shows of what core made (`QuestionBuilt`), with no part left undefined. */
 const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
   plan,
   ...(app === undefined ? {} : { app }),
@@ -3132,8 +3128,6 @@ export class ChatHarness {
     const env = this.#env;
     const { scope } = request;
     const { own } = this.#host;
-    /** The lines the turn's runs logged, one after another. */
-    let logged: Promise<void> = Promise.resolve();
     return {
       env,
       apis: apisFor(
@@ -3145,28 +3139,8 @@ export class ChatHarness {
       runs: {
         open: async (opening) =>
           await own.openCodeRun(scope.personId, request.turnId, opening),
-        // A run's lines are kept in order, all before its end: what is
-        // noticed of them is ordered with the run.
-        close: async (runId, status) => {
-          try {
-            await logged;
-          } catch {
-            // A line that failed to arrive is lost with its call.
-          }
-          return await own.endTurnRun(scope.personId, runId, status);
-        },
-        output: (runId, callId, line) => {
-          const before = logged;
-          logged = (async () => {
-            try {
-              await before;
-            } catch {
-              // Each line on its own.
-            }
-            await own.codeRunOutput(scope.personId, runId, callId, line);
-          })();
-          this.#host.waitUntil(logged);
-        },
+        close: async (runId, status) =>
+          await own.endTurnRun(scope.personId, runId, status),
       },
       loader: quietLoader(env.LOADER),
       sandbox: () => sessionHost(env),
@@ -3815,13 +3789,7 @@ export class ChatHarness {
     this.#shownThrough = through;
     if (shown.length > 0) {
       this.#host.said(shown.map(({ message }) => message));
-      // A step's result shows all it logged: its output goes in the same update.
-      this.#host.kept(
-        shown.flatMap(({ message }) => {
-          const runId = resultRunId(message);
-          return runId === undefined ? [] : [runId];
-        })
-      );
+      this.#host.kept();
     }
   }
 

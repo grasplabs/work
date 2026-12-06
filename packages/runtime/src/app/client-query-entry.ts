@@ -1,10 +1,11 @@
-import { isPlainObject } from "@grasp-os/shared/json";
+import { canonicalJson, isPlainObject } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
 import { readAnswer } from "./call-answers.ts";
 import type { Settled } from "./call-answers.ts";
 import { clientError } from "./client-error.ts";
 import type { GraspError } from "./client-error.ts";
+import type { OptimisticLayers } from "./client-optimistic.ts";
 import type { ReadReference } from "./client-request.ts";
 import { nothingRanCodes } from "./refusals.ts";
 
@@ -48,7 +49,15 @@ export interface QueryEntry {
   readonly input: Json;
   /** Its request as the host reads it. */
   readonly request: string;
+  /** Core's latest result of it. */
   snapshot: QuerySnapshot;
+  /**
+   * What its readers see: `snapshot`, with the optimistic updates still
+   * held run on top (client-optimistic.ts).
+   */
+  view: QuerySnapshot;
+  /** The client's optimistic updates, told of each new `snapshot`. */
+  readonly layers: OptimisticLayers;
   /** Components reading it now. */
   readonly listeners: Set<() => void>;
   /** Imperative reads waiting on it now. */
@@ -73,14 +82,19 @@ export interface QueryEntry {
   settled: number;
 }
 
-/** Tells `entry`'s readers of its new snapshot. */
+/**
+ * Tells `entry`'s readers of its new snapshot, with the optimistic
+ * updates still held on top.
+ */
 export const show = (entry: QueryEntry, snapshot: QuerySnapshot): void => {
   entry.snapshot = snapshot;
   entry.settled += 1;
-  for (const listener of entry.listeners) {
-    listener();
-  }
+  entry.layers.shown(entry);
 };
+
+/** The key of the query `name` names with `input`, in the client's cache. */
+export const queryKey = (name: string, input: Json): string =>
+  canonicalJson([name, input]);
 
 /** Whether anyone still waits on `entry`. */
 export const wanted = (entry: QueryEntry): boolean =>
@@ -91,7 +105,7 @@ export const worthRetrying = (settled: Settled): boolean =>
   settled.kind === "lost" ||
   (settled.kind === "failed" && nothingRanCodes.has(settled.error.code));
 
-/** A push of core's, read: its revision and result, or none if malformed. */
+/** A push of core's, read: its revision and its result, or none if malformed. */
 export const readPush = (
   push: unknown
 ): { revision: number; settled: Settled } | undefined => {

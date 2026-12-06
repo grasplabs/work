@@ -37,9 +37,7 @@ export const submissionErrors = defineErrorFamily({
   "submission.key_conflict":
     "This idempotency key was already used for a different change. Use a new key for a new change.",
   "submission.expired":
-    "This idempotency key's receipt has expired, so whether the change was made can't be told. Check, then use a new key.",
-  "submission.superseded":
-    "A newer attempt of this change took over, so this one wrote nothing.",
+    "Grasp can't tell whether this change was saved. Reload and check before you make it again.",
   "submission.deadline_passed":
     "The call ran out of time before its change committed, so nothing was written.",
   "submission.intent_unsupported":

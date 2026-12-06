@@ -30,22 +30,19 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@babel/core": "catalog:",
-    "@lingui/babel-plugin-lingui-macro": "catalog:",
     "@lingui/cli": "catalog:",
     "@lingui/conf": "catalog:",
     "@lingui/format-po": "catalog:",
     "@lingui/vite-plugin": "catalog:",
     "@messageformat/parser": "catalog:",
-    "@rolldown/plugin-babel": "catalog:",
     "@stylexjs/unplugin": "catalog:",
     "@tanstack/router-plugin": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "babel-plugin-react-compiler": "catalog:",
     "happy-dom": "catalog:",
     "lightningcss": "catalog:",
+    "oxc-transform-react": "catalog:",
     "vite-plus": "catalog:"
   }
 }

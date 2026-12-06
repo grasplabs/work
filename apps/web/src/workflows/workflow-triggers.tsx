@@ -1,8 +1,9 @@
 import type {
-  ConnectorEventType,
+  ConnectionEvent,
   ListedConnection,
 } from "@grasp-os/shared/connect";
 import type { EventSource } from "@grasp-os/shared/event-sources";
+import { taggedAddress } from "@grasp-os/shared/inbound-mail";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
@@ -23,6 +24,7 @@ import {
 import { Badge } from "@grasp-os/ui/components/badge";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import {
   Dialog,
   DialogBody,
@@ -74,15 +76,16 @@ import {
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 import { z } from "zod";
 
+import { eventNameOf } from "../connections/event-names.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
+import { codeOf, failureText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
@@ -92,23 +95,24 @@ import { SectionCard } from "./section-card.tsx";
 import { inputSketchOf } from "./start-input.ts";
 import { ExpectedInput } from "./start-run.tsx";
 import {
-  eventLabels,
-  eventTypeOf,
-  eventTypes,
   summaryOf,
   triggerDescription,
+  triggerLabel,
 } from "./trigger-description.ts";
 
 // An independent workflow's Triggers, in its Settings (GRA-1303): what starts it on
 // its own, as core lists its triggers (`workflowResources.triggers`):
 // every one to its builders and the organization's admins, a person's own
 // to anyone else. Its builders add a schedule (a cron expression in a time
-// zone, with the input each run starts with) or a connection's event (an
-// account's new mail or file, with how the event becomes the run's input)
-// or an email to an address of its own (a name they choose, as an App's
-// email trigger has, or a random one when they leave it empty, with how
-// the message becomes the run's input, shown by the part of its address
-// before the @). A trigger starts the workflow's live version, whichever
+// zone, with the input each run starts with) or a connection's event (a
+// connection first, then one of the events it reports, in its connector's
+// words, with how the event becomes the run's input)
+// or an email to an address of its own (the organization's inbox with
+// `+` and a code nobody can guess, which core makes; the name they give
+// it is only its label), with how the message becomes the run's input,
+// shown by its label and its whole address, with a button to copy it;
+// where the deployment has no inbox, each says inbound mail isn't set
+// up. A trigger starts the workflow's live version, whichever
 // that is as it starts, and acts for whoever made it: they alone turn it
 // on again; its builders
 // and admins turn it off and delete it (deleting asks first). A schedule
@@ -119,7 +123,10 @@ import {
 // trigger hears nothing until one grants it its event's read on its
 // connection; core asks for both as the trigger is created. Each trigger
 // says while it waits for either, and once refused offers to ask again
-// for whatever was refused. One compact card, a row per trigger with its
+// for whatever was refused. A connection's trigger whose connection now
+// reports its event otherwise (a release of its connector changed how)
+// says it no longer listens, and to add it again. One compact card, a
+// row per trigger with its
 // kind's mark (a provider's mark waits for the product's brand logos,
 // which Damsko draws none of); a new trigger is added in a dialog.
 //
@@ -127,11 +134,7 @@ import {
 // workspace's event sources, of one type, chosen by name: an admin makes
 // the sources, with their URLs and secrets, in Settings › Incoming events.
 
-/** The provider whose connections report events of `type`. */
-const providerOf = (type: ConnectorEventType): string =>
-  type.startsWith("m365.") ? "microsoft" : "google";
-
-/** What starts a run of `trigger`, in words. */
+/** What starts a run of `trigger`, in words; an email trigger by its name when it has one. */
 const TriggerWhat = ({
   trigger,
   connections,
@@ -139,6 +142,10 @@ const TriggerWhat = ({
   trigger: WorkflowTrigger;
   connections: readonly ListedConnection[];
 }) => {
+  const label = triggerLabel(trigger);
+  if (label !== null) {
+    return label;
+  }
   const summary = summaryOf(trigger);
   const found = connections.find(
     (each) => each.id === summary.connection?.connectionId
@@ -147,12 +154,10 @@ const TriggerWhat = ({
   // it (connect didn't answer), its ID, as this tab always has.
   const account =
     found?.accountName ?? found?.provider ?? summary.connection?.connectionId;
-  return triggerDescription(summary, {
-    ...(account === undefined
-      ? {}
-      : { connection: { where: "named", account } }),
-    address: trigger.address,
-  });
+  return triggerDescription(
+    summary,
+    account === undefined ? {} : { connection: { where: "named", account } }
+  );
 };
 
 const styles = stylex.create({
@@ -196,6 +201,37 @@ const kindIcons: Record<WorkflowTrigger["kind"], IconData> = {
   connector: CableIcon,
 };
 
+/**
+ * Where an email trigger's mail goes: its whole address, the
+ * organization's inbox with its tag, with a button to copy it; or that no
+ * email reaches it while the organization has no inbox.
+ */
+const TriggerAddress = ({
+  trigger,
+  inbox,
+}: {
+  trigger: WorkflowTrigger;
+  inbox: string | null;
+}) => {
+  const { t } = useLingui();
+  if (inbox === null || trigger.address === null) {
+    return (
+      <Text as="span" color="muted" size="sm">
+        {t`Incoming email isn't set up for this organization, so no email reaches it.`}
+      </Text>
+    );
+  }
+  const address = taggedAddress(inbox, trigger.address);
+  return (
+    <span {...stylex.props(styles.line)}>
+      <Text as="span" size="sm">
+        {address}
+      </Text>
+      <CopyButton aria-label={t`Copy the address`} value={address} />
+    </span>
+  );
+};
+
 /** A trigger's mark: its kind's icon. */
 const TriggerMark = ({ trigger }: { trigger: WorkflowTrigger }) => (
   <ItemMedia>
@@ -220,6 +256,13 @@ const TriggerState = ({ trigger }: { trigger: WorkflowTrigger }) => {
     return (
       <Badge size="sm" variant="warning">
         {t`Stopped`}
+      </Badge>
+    );
+  }
+  if (trigger.eventChanged) {
+    return (
+      <Badge size="sm" variant="warning">
+        {t`Not listening`}
       </Badge>
     );
   }
@@ -340,13 +383,23 @@ const TriggerAccess = ({
   );
 };
 
-/** What `trigger` asks an admin for, and where each stands. */
-const askedOf = (trigger: WorkflowTrigger): Asked[] => [
-  { what: "start", status: trigger.start },
-  ...(trigger.kind === "connector"
-    ? [{ what: "events" as const, status: trigger.events }]
-    : []),
-];
+/**
+ * What `trigger` asks an admin for, and where each stands. A connection's
+ * trigger that no longer hears its event says nothing of either: what an
+ * admin allows changes nothing for it, and asking again would only renew
+ * its read of the event as it was. The one thing to do is add it again.
+ */
+const askedOf = (trigger: WorkflowTrigger): Asked[] => {
+  if (trigger.eventChanged) {
+    return [];
+  }
+  return [
+    { what: "start", status: trigger.start },
+    ...(trigger.kind === "connector"
+      ? [{ what: "events" as const, status: trigger.events }]
+      : []),
+  ];
+};
 
 /**
  * The requests that ask again for what `trigger` was refused or never
@@ -385,12 +438,15 @@ type TriggersApi = Parameters<
 const TriggerRow = ({
   trigger,
   connections,
+  inbox,
   me,
   builder,
   onChanged,
 }: {
   trigger: WorkflowTrigger;
   connections: readonly ListedConnection[];
+  /** The organization's inbox; null where none is set. */
+  inbox: string | null;
   me: string;
   builder: boolean;
   onChanged: () => Promise<void>;
@@ -455,6 +511,14 @@ const TriggerRow = ({
             <Text as="span" color="muted" size="sm">
               {t`Its runs kept failing to start, so it starts no more until whoever made it turns it on again.`}
             </Text>
+          ) : null}
+          {trigger.eventChanged ? (
+            <Text as="span" color="muted" size="sm">
+              {t`This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one.`}
+            </Text>
+          ) : null}
+          {trigger.kind === "email" ? (
+            <TriggerAddress inbox={inbox} trigger={trigger} />
           ) : null}
           {trigger.source?.deleted === true ? (
             <Text as="span" color="muted" size="sm">
@@ -574,6 +638,14 @@ const issuesIn = (error: unknown): string[] => {
 const ownTimeZone = (): string =>
   Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/**
+ * A mapping, as the help text of a connection's trigger and of an email
+ * trigger shows one: JSON, never translated. One example for every event
+ * a connection reports, as the web knows no event's fields.
+ */
+const eventMappingExample = '{"subject": "/payload/subject"}';
+const messageMappingExample = '{"subject": "/subject"}';
+
 /** The kinds of trigger a builder adds here. */
 const addedKinds = ["schedule", "connector", "email", "webhook"] as const;
 
@@ -607,6 +679,323 @@ const startFormOf = async (
 };
 
 /**
+ * What a connection offers a trigger to start on, as core listed it for
+ * the connection chosen: its events once read (none, if it reports
+ * none), `failed` when they couldn't be read just now, `refused` when
+ * core won't list them for a reason reading again doesn't change, and
+ * none of these while they are being read.
+ */
+interface Offered {
+  connection: string;
+  /** The read of `connection` this is, or awaits, the answer of: the latest. */
+  read: symbol;
+  events?: ConnectionEvent[];
+  failed?: true;
+  /** Why, and what to do instead, in the picker's words for its code. */
+  refused?: MessageDescriptor;
+}
+
+/**
+ * What the picker says for each code core refuses to list a connection's
+ * events with, for a reason reading again doesn't change. Here, where
+ * all that is sent is the workflow and a connection, each code means
+ * one thing, so the picker says it plainly instead of the page's words for
+ * the code, or core's issue line, which name no connection: the
+ * connection was disconnected or isn't the reader's
+ * (`workflow.resource_invalid`), the workflow was deleted or is no longer
+ * shared with them (`workflow.resource_unavailable`), it was never
+ * published (`workflow.version_not_found`), or they no longer build it
+ * (`role.forbidden`: no longer shared with them as a builder, or no longer
+ * a builder in the company at all, so its sentence names who can help
+ * with each).
+ */
+const refusalWords: Readonly<Partial<Record<string, MessageDescriptor>>> = {
+  "workflow.resource_invalid": msg`You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection.`,
+  "workflow.resource_unavailable": msg`This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows.`,
+  "workflow.version_not_found": msg`This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger.`,
+  "role.forbidden": msg`You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows.`,
+};
+
+/**
+ * The event a connection's trigger starts on, from what its connection
+ * reports (`offered`), each in words (`eventNameOf`): while they are
+ * read, a list that waits; when they couldn't be read just now, that,
+ * and a way to ask again (`onRetry`); when core refused them, why, and
+ * nothing to ask again; when there are none, that, so another connection
+ * is chosen.
+ */
+const EventField = ({
+  offered,
+  event,
+  onChoose,
+  onRetry,
+}: {
+  offered: Offered | undefined;
+  event: string;
+  onChoose: (type: string) => void;
+  onRetry: () => void;
+}) => {
+  const { t } = useLingui();
+  if (offered?.refused !== undefined) {
+    return <ErrorText>{t(offered.refused)}</ErrorText>;
+  }
+  if (offered?.failed === true) {
+    return (
+      <span {...stylex.props(styles.line)}>
+        <ErrorText>{t`Grasp couldn't read this connection's events just now.`}</ErrorText>
+        <Button onClick={onRetry} size="xs" variant="outline">
+          {t`Try again`}
+        </Button>
+      </span>
+    );
+  }
+  const events = offered?.events;
+  if (events?.length === 0) {
+    return (
+      <Text color="muted" size="sm">
+        {t`This connection has no events that can start a workflow. Choose another connection.`}
+      </Text>
+    );
+  }
+  return (
+    <Field>
+      <FieldLabel>{t`Event`}</FieldLabel>
+      <Select
+        disabled={events === undefined}
+        items={(events ?? []).map(({ type, description }) => ({
+          value: type,
+          label: eventNameOf(type, description),
+        }))}
+        onValueChange={(value) => {
+          onChoose(value ?? "");
+        }}
+        value={event === "" ? null : event}
+      >
+        <SelectTrigger truncate>
+          <SelectValue
+            placeholder={events === undefined ? t`Loading…` : t`Choose…`}
+          />
+        </SelectTrigger>
+        <SelectContent />
+      </Select>
+    </Field>
+  );
+};
+
+/** A connection's trigger's connection, event and part, as a builder picks them. */
+interface EventPick {
+  /** The connection chosen, or "" for none yet. */
+  connection: string;
+  /** What it offers, once asked for: undefined while none is chosen. */
+  offered: Offered | undefined;
+  /** The event chosen, or "" for none yet. */
+  event: string;
+  /** The part of the connection typed, if the event takes one. */
+  resource: string;
+  /** The event chosen, as the connection reports it now. */
+  chosen: ConnectionEvent | undefined;
+  /** Whether the chosen event takes a part of the connection, and how. */
+  part: "optional" | "required" | undefined;
+  /** Chooses connection `id`, and reads what it offers. */
+  choose: (id: string) => void;
+  handleEvent: (type: string) => void;
+  handleResource: (resource: string) => void;
+  /** Reads what the chosen connection offers again. */
+  handleReadAgain: () => void;
+}
+
+/**
+ * Picks a connection's trigger's connection, then one of the events it
+ * reports, as core lists them to a builder of `workflow`, and the part of
+ * the connection where that event takes one. Read again for the
+ * connection already shown, its list stays until the answer is in; only
+ * the latest read's answer is taken, so an answer for a connection no
+ * longer chosen, or an older read of the one chosen again, is dropped.
+ * The event chosen is the one picked as the shown list has it, so a list
+ * that no longer has it, or a late answer for another connection, never
+ * leaves an event chosen that the shown connection doesn't report.
+ */
+const useEventPick = (workflow: string): EventPick => {
+  const core = useCore();
+  const [connection, setConnection] = useState("");
+  const [offered, setOffered] = useState<Offered>();
+  const [event, setEvent] = useState("");
+  const [resource, setResource] = useState("");
+  const shown = offered?.connection === connection ? offered : undefined;
+  const chosen = shown?.events?.find(({ type }) => type === event);
+  const readEvents = async (id: string): Promise<void> => {
+    const read = Symbol("read");
+    setOffered((now) =>
+      now?.connection === id && now.events !== undefined
+        ? { ...now, read }
+        : { connection: id, read }
+    );
+    try {
+      const events = await core.withSession(
+        async (session) =>
+          await session.workflowResources.triggers.connectionEvents(
+            workflow,
+            id
+          ),
+        undefined,
+        { repeatable: true }
+      );
+      setOffered((now) =>
+        now?.read === read ? { connection: id, read, events } : now
+      );
+    } catch (error) {
+      const code = codeOf(error);
+      const refused = code === undefined ? undefined : refusalWords[code];
+      const failed: Offered =
+        refused === undefined
+          ? { connection: id, read, failed: true }
+          : { connection: id, read, refused };
+      setOffered((now) => (now?.read === read ? failed : now));
+    }
+  };
+  return {
+    connection,
+    offered: shown,
+    event: chosen?.type ?? "",
+    resource,
+    chosen,
+    part:
+      chosen === undefined || chosen.resource === "none"
+        ? undefined
+        : chosen.resource,
+    choose: (id) => {
+      setConnection(id);
+      setEvent("");
+      setResource("");
+      if (id !== "") {
+        void readEvents(id);
+      }
+    },
+    handleEvent: setEvent,
+    handleResource: setResource,
+    handleReadAgain: () => {
+      if (connection !== "") {
+        void readEvents(connection);
+      }
+    },
+  };
+};
+
+/**
+ * What a builder fills in for a connection's trigger: any native, active
+ * connection first (which events it reports, it says), then one of its
+ * events, the part of the connection where the event takes one, and how
+ * the event becomes the run's input.
+ */
+const ConnectionTriggerFields = ({
+  picked,
+  connections,
+  connectionsFailure,
+  mapping,
+  onMapping,
+}: {
+  picked: EventPick;
+  connections: readonly ListedConnection[];
+  connectionsFailure: string | undefined;
+  mapping: string;
+  onMapping: (mapping: string) => void;
+}) => {
+  const { t } = useLingui();
+  const usable = connections.filter(
+    (each) => each.source === "native" && each.status === "active"
+  );
+  let none: string | undefined;
+  if (connectionsFailure !== undefined) {
+    none = t`Grasp couldn't read your connections just now. Close this and try again in a moment.`;
+  } else if (usable.length === 0) {
+    none = t`You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here.`;
+  }
+  return (
+    <>
+      <Field>
+        <FieldLabel>{t`Connection`}</FieldLabel>
+        <Select
+          items={usable.map((each) => ({
+            value: each.id,
+            label: each.name,
+            ...(each.accountName === null
+              ? {}
+              : { description: each.accountName }),
+          }))}
+          onValueChange={(value) => {
+            picked.choose(value ?? "");
+          }}
+          value={picked.connection === "" ? null : picked.connection}
+        >
+          <SelectTrigger truncate>
+            <SelectValue placeholder={t`Choose…`} />
+          </SelectTrigger>
+          <SelectContent />
+        </Select>
+        {none === undefined ? null : (
+          <FieldDescription>{none}</FieldDescription>
+        )}
+      </Field>
+      {picked.connection === "" ? null : (
+        <EventField
+          event={picked.event}
+          offered={picked.offered}
+          onChoose={picked.handleEvent}
+          onRetry={picked.handleReadAgain}
+        />
+      )}
+      {picked.part === undefined ? null : (
+        <Field>
+          <FieldLabel>
+            {picked.part === "optional"
+              ? t`ID of the mailbox or drive (optional)`
+              : t`ID of the place where it happens`}
+          </FieldLabel>
+          <Input
+            onValueChange={picked.handleResource}
+            spellCheck={false}
+            value={picked.resource}
+          />
+          <FieldDescription>
+            {picked.part === "optional"
+              ? t`Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean.`
+              : t`This event happens in one place, such as a shared drive or a pipeline. Enter its ID.`}
+          </FieldDescription>
+        </Field>
+      )}
+      <Field>
+        <FieldLabel>{t`What each run gets from the event`}</FieldLabel>
+        <Textarea
+          mono
+          onValueChange={onMapping}
+          placeholder='{ "subject": "/payload/subject" }'
+          spellCheck={false}
+          value={mapping}
+        />
+        <FieldDescription>
+          {t`Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as ${ph({ example: eventMappingExample })}. Each place is a path (a JSON Pointer).`}
+        </FieldDescription>
+      </Field>
+    </>
+  );
+};
+
+/**
+ * Where a new email trigger's mail will go: an address core makes as it
+ * is added, the organization's inbox with `+` and a code nobody can
+ * guess, shown as its shape; that no email reaches it while the
+ * organization has no inbox.
+ */
+const AddressPreview = ({ inbox }: { inbox: string | null }) => {
+  const { t } = useLingui();
+  if (inbox === null) {
+    return t`Incoming email isn't set up for this organization, so no email reaches it.`;
+  }
+  const address = taggedAddress(inbox, "t-…");
+  return t`Its address is made when you add it: ${address}, with a code nobody can guess.`;
+};
+
+/**
  * A new trigger, for a builder, in a dialog: a schedule, a connection's
  * event, an email or an event from a webhook source.
  * What is typed stays while the list behind it is read again, and when
@@ -615,12 +1004,18 @@ const startFormOf = async (
 const AddTrigger = ({
   workflow,
   connections,
+  connectionsFailure,
   sources,
+  inbox,
   onAdded,
 }: {
   workflow: string;
   connections: readonly ListedConnection[];
+  /** Why the connections couldn't be read, if they couldn't. */
+  connectionsFailure: string | undefined;
   sources: readonly EventSource[];
+  /** The organization's inbox, an email trigger's address before its name; null where none is set. */
+  inbox: string | null;
   onAdded: () => Promise<void>;
 }) => {
   const { t } = useLingui();
@@ -635,11 +1030,9 @@ const AddTrigger = ({
   const [cron, setCron] = useState("");
   const [timeZone, setTimeZone] = useState(ownTimeZone);
   const [input, setInput] = useState("{}");
-  const [event, setEvent] = useState<ConnectorEventType>("m365.mail.received");
-  const [connection, setConnection] = useState("");
-  const [resource, setResource] = useState("");
+  const picked = useEventPick(workflow);
   const [mapping, setMapping] = useState("{}");
-  const [address, setAddress] = useState("");
+  const [name, setName] = useState("");
   const [source, setSource] = useState("");
   const [sourceType, setSourceType] = useState("");
   // The shape of the live version, which new runs run.
@@ -654,13 +1047,6 @@ const AddTrigger = ({
       setInput((typed) => (typed === "{}" ? next.json : typed));
     }
   };
-  const reporting = connections.filter(
-    (each) =>
-      each.source === "native" &&
-      each.status === "active" &&
-      each.provider === providerOf(event)
-  );
-
   const configOf = (): unknown => {
     // Each event's data is its run's input, as is.
     if (kind === "webhook") {
@@ -688,23 +1074,28 @@ const AddTrigger = ({
       return undefined;
     }
     if (kind === "email") {
-      // Without a name, core gives it a random address of its own.
-      const name = address.trim();
+      // Its name is its label; core gives it an address of its own.
+      const label = name.trim();
       return {
         input: { fields: fields.value, defaults: {} },
-        ...(name === "" ? {} : { address: name }),
+        ...(label === "" ? {} : { name: label }),
       };
     }
-    if (connection === "") {
+    if (picked.connection === "") {
       setProblem(t`Choose a connection.`);
       return undefined;
     }
+    if (picked.chosen === undefined) {
+      setProblem(t`Choose an event.`);
+      return undefined;
+    }
+    const named = picked.part === undefined ? "" : picked.resource.trim();
     return {
       connection: {
-        connectionId: connection,
-        ...(resource.trim() === "" ? {} : { resource: resource.trim() }),
+        connectionId: picked.connection,
+        ...(named === "" ? {} : { resource: named }),
       },
-      event,
+      event: picked.chosen.type,
       input: { fields: fields.value, defaults: {} },
     };
   };
@@ -728,11 +1119,16 @@ const AddTrigger = ({
         throw error;
       }
     });
+    if (created === undefined && kind === "connector") {
+      // Refused, maybe for an event the connection no longer reports:
+      // what it reports now.
+      picked.handleReadAgain();
+    }
     if (created !== undefined) {
       setCron("");
       setInput(sketch?.json ?? "{}");
       setMapping("{}");
-      setAddress("");
+      setName("");
       setSourceType("");
       setOpen(false);
     }
@@ -831,21 +1227,21 @@ const AddTrigger = ({
               {kind === "email" ? (
                 <>
                   <Field>
-                    <FieldLabel>{t`Address, the part before the @`}</FieldLabel>
+                    <FieldLabel>{t`Name`}</FieldLabel>
                     <Input
-                      autoCapitalize="none"
-                      onValueChange={setAddress}
-                      placeholder="invoices"
-                      spellCheck={false}
-                      value={address}
+                      maxLength={80}
+                      onValueChange={setName}
+                      placeholder={t`Invoices`}
+                      value={name}
                     />
                     <FieldDescription>
-                      {t`Lower case letters, digits, dots, dashes, underscores and plus signs. Leave it empty for a random address of its own, which is harder to guess.`}
+                      {t`What it's called in Grasp, never part of its address.`}{" "}
+                      <AddressPreview inbox={inbox} />
                     </FieldDescription>
                   </Field>
                   <Field>
                     <FieldLabel>
-                      {t`The run's input fields, each from the message as a JSON Pointer, as JSON`}
+                      {t`What each run gets from the message`}
                     </FieldLabel>
                     <Textarea
                       mono
@@ -854,76 +1250,20 @@ const AddTrigger = ({
                       spellCheck={false}
                       value={mapping}
                     />
+                    <FieldDescription>
+                      {t`Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as ${ph({ example: messageMappingExample })}. Each place is a path (a JSON Pointer).`}
+                    </FieldDescription>
                   </Field>
                 </>
               ) : null}
               {kind === "connector" ? (
-                <>
-                  <FormRow>
-                    <Field>
-                      <FieldLabel>{t`Event`}</FieldLabel>
-                      <Select
-                        items={eventTypes.map((type) => ({
-                          value: type,
-                          label: t(eventLabels[type]),
-                        }))}
-                        onValueChange={(value) => {
-                          const type = eventTypeOf(value ?? "");
-                          if (type !== undefined) {
-                            setEvent(type);
-                            setConnection("");
-                          }
-                        }}
-                        value={event}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent />
-                      </Select>
-                    </Field>
-                    <Field>
-                      <FieldLabel>{t`Connection`}</FieldLabel>
-                      <Select
-                        items={reporting.map((each) => ({
-                          value: each.id,
-                          label: each.accountName ?? each.provider,
-                        }))}
-                        onValueChange={(value) => {
-                          setConnection(value ?? "");
-                        }}
-                        value={connection === "" ? null : connection}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder={t`Choose…`} />
-                        </SelectTrigger>
-                        <SelectContent />
-                      </Select>
-                    </Field>
-                  </FormRow>
-                  <Field>
-                    <FieldLabel>
-                      {t`Mailbox or drive, if not the account's own`}
-                    </FieldLabel>
-                    <Input
-                      onValueChange={setResource}
-                      spellCheck={false}
-                      value={resource}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel>
-                      {t`The run's input fields, each from the event as a JSON Pointer, as JSON`}
-                    </FieldLabel>
-                    <Textarea
-                      mono
-                      onValueChange={setMapping}
-                      placeholder='{ "subject": "/payload/subject" }'
-                      spellCheck={false}
-                      value={mapping}
-                    />
-                  </Field>
-                </>
+                <ConnectionTriggerFields
+                  connections={connections}
+                  connectionsFailure={connectionsFailure}
+                  mapping={mapping}
+                  onMapping={setMapping}
+                  picked={picked}
+                />
               ) : null}
               {kind === "webhook" ? (
                 <>
@@ -988,6 +1328,8 @@ const AddTrigger = ({
 /** What the tab read from core. */
 interface Read {
   triggers: WorkflowTrigger[];
+  /** The organization's inbox, which email triggers receive mail at; null where none is set. */
+  inbox: string | null;
   /** Whether a version of the workflow is live, for its triggers to start. */
   live: boolean;
   connections: ListedConnection[];
@@ -1039,25 +1381,28 @@ const TriggersRead = ({
     let stopped = false;
     const readAll = async (): Promise<void> => {
       try {
-        const [triggers, versions, sources, accounts] = await core.withSession(
-          async (session) =>
-            await Promise.all([
-              session.workflowResources.triggers.list(workflow),
-              builder
-                ? workflowVersions(session, workflow)
-                : Promise.resolve([]),
-              builder
-                ? session.workflowResources.sources.list()
-                : Promise.resolve([]),
-              accountsOf(async () => await session.connections.list()),
-            ]),
-          undefined,
-          { repeatable: true }
-        );
+        const [triggers, versions, sources, accounts, organization] =
+          await core.withSession(
+            async (session) =>
+              await Promise.all([
+                session.workflowResources.triggers.list(workflow),
+                builder
+                  ? workflowVersions(session, workflow)
+                  : Promise.resolve([]),
+                builder
+                  ? session.workflowResources.sources.list()
+                  : Promise.resolve([]),
+                accountsOf(async () => await session.connections.list()),
+                session.organization.get(),
+              ]),
+            undefined,
+            { repeatable: true }
+          );
         if (!stopped) {
           setFailure(undefined);
           setRead({
             triggers,
+            inbox: organization.inbox,
             live: versions.some(({ label }) => label !== null),
             sources,
             ...accounts,
@@ -1098,6 +1443,8 @@ const TriggersRead = ({
               footer: (
                 <AddTrigger
                   connections={read.connections}
+                  connectionsFailure={read.connectionsFailure}
+                  inbox={read.inbox}
                   onAdded={changed}
                   sources={read.sources}
                   workflow={workflow}
@@ -1119,6 +1466,7 @@ const TriggersRead = ({
                 key={trigger.id}
                 builder={builder}
                 connections={read.connections}
+                inbox={read.inbox}
                 me={me}
                 onChanged={changed}
                 trigger={trigger}

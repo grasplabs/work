@@ -46,10 +46,7 @@ import type { ReactNode } from "react";
 
 import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
-import {
-  ConnectedDialog,
-  returnedOf,
-} from "../connections/connected-dialog.tsx";
+import { ConnectedToast, returnedOf } from "../connections/connected-toast.tsx";
 import { groupLabel } from "../connections/groups.ts";
 import { IntegrationPanel } from "../connections/integration-panel.tsx";
 import { IntegrationTile } from "../connections/integration-tile.tsx";
@@ -425,7 +422,7 @@ const Others = ({
 };
 
 /**
- * The success dialog for the connection a flow just made, once core sent
+ * The success toast for the connection a flow just made, once core sent
  * the browser back here with it. Only a connection the page lists: anyone
  * can put an ID in a link.
  */
@@ -446,11 +443,11 @@ const Returned = ({
   // Only one that works, and "again" where it took a stopped one's place.
   const returned = returnedOf(connectedTo?.connections ?? [], connection);
   return (
-    <ConnectedDialog
+    <ConnectedToast
       again={returned.again}
       app={connectedTo?.name ?? ""}
       connection={returned.connection}
-      onClose={() => {
+      onShown={() => {
         void navigate({
           replace: true,
           search: (last) => ({ ...last, connection: undefined }),
@@ -763,10 +760,18 @@ export const Route = createFileRoute("/_shell/connectors/")({
   // changes (a kind, the open app), which narrows what was read. A change
   // reads it again (use-change.ts invalidates it).
   loader: async ({ context: { core, identity } }) => {
+    // Every read goes out at once.
     const requests = loadFromCore(
       core,
       async (session) => await session.connections.appRequests()
     );
+    // Admins' only, and never waited for.
+    const toRevoke = isAdmin(identity.role)
+      ? loadFromCore(
+          core,
+          async (session) => await session.connections.revocationsByHand()
+        )
+      : undefined;
     // What Recommended's reasons are read from comes with the catalog, so
     // the kinds never lose an app under the reader's eyes; each read has
     // core's deadline, and one that fails only leaves its reasons out.
@@ -774,18 +779,7 @@ export const Route = createFileRoute("/_shell/connectors/")({
       loadIntegrations(core, identity, { held: false }),
       knownOf(core, identity, requests),
     ]);
-    return {
-      ...integrations,
-      known,
-      requests,
-      // Admins' only, and never waited for.
-      toRevoke: isAdmin(identity.role)
-        ? loadFromCore(
-            core,
-            async (session) => await session.connections.revocationsByHand()
-          )
-        : undefined,
-    };
+    return { ...integrations, known, requests, toRevoke };
   },
   pendingComponent: IntegrationsSkeleton,
   component: Integrations,

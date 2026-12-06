@@ -1,5 +1,7 @@
 import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainExportsPath } from "@grasp-os/shared/brain-exports";
 import type {
+  BrainSharedUploadsAfter,
   BrainSourceRef,
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
@@ -8,11 +10,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { brainExportsPath } from "../src/brain-next-exports.ts";
 import { uploadSource } from "../src/brain-next-origins.ts";
 import {
   addSource,
@@ -37,7 +38,9 @@ import { allEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
 
 // Files uploaded straight into the Brain on Brain › Sources (GRA-1824),
@@ -61,6 +64,13 @@ const idp = mockIdp();
 const slow = { timeout: 60_000 };
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
+
+/**
+ * When the paging test's upload `index` was made: later than any made
+ * through core, so they are the newest, four at each moment.
+ */
+const moment = (index: number): Date =>
+  new Date(4_100_000_000_000 - Math.floor(index / 4) * 1000);
 
 /** A word no other test's uploads hold, without a digit. */
 const word = (): string =>
@@ -200,12 +210,12 @@ const rowsWith = async (uploadId: string) =>
 /** Has the shared store's next write to its bucket fail. */
 const failNextBucketPut = async (): Promise<void> => {
   await runInDurableObject(sharedStore(), (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
     const bucket = env.BRAIN_OBJECTS;
-    Reflect.set(instance, "env", {
+    Reflect.set(objectIn(instance), "env", {
       ...objectEnv,
       BRAIN_OBJECTS: {
         get: async (key: string) => await bucket.get(key),
@@ -214,7 +224,7 @@ const failNextBucketPut = async (): Promise<void> => {
           await bucket.delete(keys);
         },
         put: async () => {
-          Reflect.set(instance, "env", objectEnv);
+          Reflect.set(objectIn(instance), "env", objectEnv);
           await Promise.resolve();
           throw new Error("R2 failed, by the test");
         },
@@ -1922,6 +1932,63 @@ describe("uploading a file straight into the Brain", () => {
   );
 
   it(
+    "pages an admin through every shared upload once, newest first, uploads made in the same moment across a page's end included",
+    slow,
+    async () => {
+      const [uploader, admin] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "admin"),
+      ]);
+      // Four at each moment, a private one among every three shared, so a
+      // page of 50 ends within a moment.
+      const rows = Array.from({ length: 160 }, (_, index) => ({
+        id: crypto.randomUUID(),
+        uploadedBy: uploader.userId,
+        name: `Shared ${index}.vtt`,
+        readers: index % 4 === 3 ? ("me" as const) : ("everyone" as const),
+        createdAt: moment(index),
+        updatedAt: moment(index),
+      }));
+      const db = drizzle(env.DB);
+      const [first, ...rest] = rows.map((row) =>
+        db.insert(brainUploads).values(row)
+      );
+      if (first !== undefined) {
+        await db.batch([first, ...rest]);
+      }
+      onTestFinished(async () => {
+        await db
+          .delete(brainUploads)
+          .where(eq(brainUploads.uploadedBy, uploader.userId));
+      });
+      const seeded = new Set(rows.map(({ id }) => id));
+      const listed: string[] = [];
+      let after: BrainSharedUploadsAfter | null | undefined;
+      do {
+        // oxlint-disable-next-line no-await-in-loop -- each page starts where the last ended
+        const page = await admin.api.brainSources.sharedUploads(after);
+        listed.push(
+          ...page.uploads.flatMap(({ source }) =>
+            seeded.has(source.id) ? [source.id] : []
+          )
+        );
+        after = page.next;
+      } while (after !== null);
+
+      expect(listed).toStrictEqual(
+        rows
+          .filter(({ readers }) => readers !== "me")
+          .toSorted(
+            (one, other) =>
+              other.createdAt.getTime() - one.createdAt.getTime() ||
+              (other.id < one.id ? -1 : 1)
+          )
+          .map(({ id }) => id)
+      );
+    }
+  );
+
+  it(
     "erases a shared upload for good when an admin deletes it: its key closed, erased again after a restore, and an export holding it stale",
     slow,
     async () => {
@@ -1939,7 +2006,11 @@ describe("uploading a file straight into the Brain", () => {
       // An export of the company's Brain holding it, written before.
       const started = await routed(brainExportsPath, {
         method: "POST",
-        headers: { cookie: admin.session, "sec-fetch-site": "same-origin" },
+        headers: {
+          cookie: admin.session,
+          origin: clientOrigin,
+          "sec-fetch-site": "same-origin",
+        },
       });
       const { id: exportId } = z
         .object({ id: z.string() })

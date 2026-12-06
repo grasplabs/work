@@ -1,11 +1,15 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineProject } from "vite-plus";
+import { defaultExclude, defineProject } from "vite-plus";
 
 import { connectStandInScript } from "./test/connect-stand-in.ts";
 
 export default defineProject({
-  // Fails the suite when it isn't running in workerd.
-  test: { setupFiles: ["../../scripts/assert-workerd.ts"] },
+  test: {
+    // Fails the suite when it isn't running in workerd.
+    setupFiles: ["../../scripts/assert-workerd.ts"],
+    // Pure logic runs in Node (the root config's `scripts`).
+    exclude: [...defaultExclude, "**/*.node.test.ts"],
+  },
   plugins: [
     cloudflareTest({
       // No dispatch namespace runs locally: the tests give the gateway a
@@ -37,7 +41,6 @@ export default defineProject({
         ],
         ratelimits: {
           MAIL_LIMIT: { namespace_id: "1", simple: { limit: 1, period: 60 } },
-          BUILD_LIMIT: { namespace_id: "2", simple: { limit: 2, period: 60 } },
         },
         email: {
           send_email: [

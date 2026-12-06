@@ -1,18 +1,19 @@
 /**
- * What the admin's pages read of each organization's core, kept by the
- * page that read it: one router's own (src/router.tsx), so one browser
- * tab's. Every read asks the client's core
- * through the router, a round trip staff wait on, which core's audit log
- * records; so a page asks once, and reuses the answer:
+ * What an organization's page read of its core, kept by the page that
+ * read it: one router's own (src/router.tsx), so one browser tab's. Every
+ * read asks the client's core through the router, a round trip staff
+ * wait on, which core's audit log records; so a page asks once, and
+ * reuses the answer. A page of every organization reads less of each (its
+ * billing's overdue invoices alone, nothing of Attio), so its answers
+ * aren't kept here:
  *
- * - while a read of a client is under way, whoever else asks for it (a
- *   page of every organization and the organization's own, on the same
- *   render) waits on that one; one asked anew, after a change, waits only on a read begun in
- *   the same load of the router, never on an older one;
+ * - while a read of a client is under way, whoever else asks for it (the
+ *   page and the sidebar, on the same render) waits on that one; one
+ *   asked anew, after a change, waits only on a read begun in the same
+ *   load of the router, never on an older one;
  * - the newest question wins: answers are ordered by when they were
  *   asked, never by when they came in, so a slow read asked before a
- *   change can't replace the answer asked after it, whoever asked
- *   (the organization's page alone, or a page of every organization);
+ *   change can't replace the answer asked after it;
  * - an answer stays fresh `freshMs`, moving between an organization's
  *   sections, or coming back to it, asks its core nothing, unless it was
  *   asked before the last change staff made: then a read asked after that
@@ -61,8 +62,6 @@ export interface OrgReads {
   ) => Promise<ClientAdmin | null>;
   /** The router began a load (src/router.tsx): every read asked before it is older. */
   loadBegan: () => void;
-  /** Marks a read asked now, before it is sent: what its answers are `remember`ed with. */
-  ask: () => number;
   /**
    * Staff may have changed something (src/router.tsx: a reload of the
    * frame, as every change makes): answers asked before now may be
@@ -76,12 +75,6 @@ export interface OrgReads {
   lastChange: () => number;
   /** Whether client `clientId`'s kept answer was asked before the last change (`lastChange`). */
   predates: (clientId: string) => boolean;
-  /**
-   * Keeps `admin`'s answer to a read asked at `asked`, unless an answer
-   * to a read asked later is kept, or the client was forgotten since; a
-   * later one ends a failed read's mark.
-   */
-  remember: (admin: ClientAdmin, asked: number) => void;
   /** Client `clientId`'s last answer, while it is fresh at `now`. */
   fresh: (clientId: string, now: number) => AnsweredAdmin | undefined;
   /**
@@ -122,6 +115,11 @@ export const orgReads = (): OrgReads => {
     return asks;
   };
 
+  /**
+   * Keeps `admin`'s answer to a read asked at `asked`, unless an answer
+   * to a read asked later is kept, or the client was forgotten since; a
+   * later one ends a failed read's mark.
+   */
   const remember = (admin: ClientAdmin, asked: number): void => {
     const clientId = admin.client.id;
     if (admin.state !== "answered" || asked <= (forgotten.get(clientId) ?? 0)) {
@@ -144,8 +142,8 @@ export const orgReads = (): OrgReads => {
         return await pending.answer;
       }
       // Asked anew, an answer to a read asked in this same load (and after
-      // `after`, the last change) is that load's read, already in: a read
-      // of every organization can answer before the page's load asks. One
+      // `after`, the last change) is that load's read, already in: one
+      // asked earlier in the load can answer before another asks. One
       // that failed kept nothing, so it is read again.
       const kept = answers.get(clientId);
       if (anew && kept !== undefined && kept.asked > since) {
@@ -173,7 +171,6 @@ export const orgReads = (): OrgReads => {
     loadBegan: () => {
       loadFrom = asks;
     },
-    ask,
     changed: () => {
       lastChange = asks;
     },
@@ -182,7 +179,6 @@ export const orgReads = (): OrgReads => {
       const kept = answers.get(clientId);
       return kept !== undefined && kept.asked <= lastChange;
     },
-    remember,
     fresh: (clientId, now) => {
       const kept = answers.get(clientId)?.admin;
       return kept !== undefined && now - Date.parse(kept.at) < freshMs

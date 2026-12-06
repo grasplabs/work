@@ -2,7 +2,9 @@
 // does to each place (GRA-903, GRA-1189): every table, classified as core's
 // own inventory classifies core's (core's person-erasure-inventory.ts),
 // whether a column's name suggests a person (@grasp-os/shared/person-
-// columns) or not. A test fails when a table is added that isn't listed.
+// columns) or not. A test fails when a table is added that isn't listed,
+// in connect's database or in a Durable Object's schema under src/db/
+// (its tables as `<folder>.<table>`, the folder's dashes as underscores).
 
 /** What erasing a person does to a table of connect's. */
 export type ErasureClass =
@@ -18,7 +20,21 @@ export type ErasureClass =
 /** A table that holds no person at all. */
 export const noPerson = { none: "holds no person" } as const;
 
-/** Every table of connect's database. */
+/**
+ * A sync source's index (sync-index.ts), one object per connection, feed
+ * and place: the ids and hashes of the records a source read, and the
+ * vendor's checkpoints, of a person's personal connection too. Connect's
+ * sync writes it (declared-syncs.ts), but nothing erases it yet: a
+ * person's erasure keeps it. No production index can exist before
+ * GRA-2472 erases them, as no listener can name a sync until a sync is
+ * offered as a trigger, which waits for GRA-2472; this becomes erased:
+ * connect then.
+ */
+const syncIndexKept = {
+  kept: "a personal connection's record ids, hashes and checkpoints: nothing erases a source's index yet (GRA-2472, which must merge before a sync is offered as a trigger, so before any listener can have one written)",
+} as const;
+
+/** Every table of connect's database, and of its objects' schemas. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Their personal connections are emptied (accounts, addresses, and the
   // groups their accounts are in: reader-groups.ts), and everything read
@@ -80,6 +96,16 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   audit_outbox: { kept: "audit events on their way to the log (D2)" },
   audit_outbox_rejected: { kept: "audit events the log refused (D2)" },
+  // A sync source's index (sync-index.ts): see `syncIndexKept`.
+  "sync_index.records": syncIndexKept,
+  "sync_index.checkpoints": syncIndexKept,
+  // The SHA-256 of each checkpoint the listing under way reached.
+  "sync_index.listing_checkpoints": syncIndexKept,
+  "sync_index.staged": syncIndexKept,
+  "sync_index.staged_records": syncIndexKept,
+  "sync_index.tombstones": syncIndexKept,
+  // Counters and random page IDs.
+  "sync_index.state": noPerson,
 };
 
 /**

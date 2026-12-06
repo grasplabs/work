@@ -3,6 +3,7 @@ import { clientError } from "./client-error.ts";
 import { ClientFiles } from "./client-files.ts";
 import type { ClientInternals } from "./client-internals.ts";
 import { ClientLinks } from "./client-links.ts";
+import type { OptimisticUpdate } from "./client-optimistic.ts";
 import { QueryCache } from "./client-query-cache.ts";
 import {
   queryOptionKeys,
@@ -57,6 +58,11 @@ import { Submissions } from "./submissions.ts";
 //   or joins it while it still runs, and never runs it a second time. An
 //   outcome the host itself can't tell (`function.sandbox_lost`) is that
 //   receipt: it rejects at once, with its key.
+// - A page shows what was there before a save it awaited: core answers a
+//   mutation's commit only once every query the page follows that the
+//   commit changed was pushed its new result and the page took it
+//   (core's query-subscriptions.ts `settled`), so the client neither
+//   waits nor counts on its own.
 // - Retries spend the person's request budget: reads run at most
 //   `maxReadsInFlight` at once, a refusal for the budget waits as long as it
 //   says, a save is sent again for `submissionBudgetMs` rather than a few
@@ -115,6 +121,20 @@ export interface SubmitOptions {
    * (`submission.expired`). Without one, every call is a new submission.
    */
   readonly idempotencyKey?: string;
+}
+
+/** Options of a mutation call. */
+export interface MutationOptions<
+  Args = Record<string, unknown>,
+> extends SubmitOptions {
+  /**
+   * Shows the mutation's expected result at once: changes the results of
+   * queries the page shows (`OptimisticLocalStore`) until the mutation
+   * settles: Grasp's own results then, which include the commit, or, when
+   * it fails, show them as they are again. It may run more than once, over
+   * newer results.
+   */
+  readonly optimisticUpdate?: OptimisticUpdate<Args>;
 }
 
 /** A public query reference. */
@@ -251,7 +271,11 @@ export class GraspClient {
     const changed = (): void => {
       this.#queries.changed();
     };
-    this.#submissions = new Submissions(this.#fence, changed);
+    this.#submissions = new Submissions(
+      this.#fence,
+      changed,
+      this.#queries.layers
+    );
     this.#streams = new Streams(transport, this.#fence, changed);
     this.links = new ClientLinks(transport.links);
     // A refusal fences the client only if no fence came since its request
@@ -360,11 +384,16 @@ export class GraspClient {
   /**
    * Runs the mutation `reference` names with `args` as one logical
    * submission: resolves with its declared result once the host confirms
-   * the commit, or rejects with a structured error. See `SubmitOptions`.
+   * the commit, which it does once every query the page follows that the
+   * commit changed shows it (Grasp's value, if its server changed what
+   * was sent), or rejects with a structured error. See `MutationOptions`.
    */
   async mutation<Reference extends MutationReference>(
     reference: Reference,
-    ...[args, options]: CallArguments<Reference, SubmitOptions>
+    ...[args, options]: CallArguments<
+      Reference,
+      MutationOptions<FunctionArgs<Reference>>
+    >
   ): Promise<FunctionReturn<Reference>> {
     const value = await this.#submissions.submit(
       readReference(reference, "mutation"),

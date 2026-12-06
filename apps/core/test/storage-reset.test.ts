@@ -3,11 +3,16 @@
  * earlier file left behind, and in whatever state, the next file finds
  * none of it.
  */
-import { runInDurableObject } from "cloudflare:test";
+import {
+  abortAllDurableObjects,
+  listDurableObjectIds,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resetStorage, wakeTimeoutMs } from "./reset-storage.ts";
+import { restoreConfiguredEnv } from "./configured-env.ts";
+import { clearAlarms, resetStorage } from "./reset-storage.ts";
 
 type Ledger = DurableObjectStub;
 
@@ -23,23 +28,17 @@ const leaveNote = async (ledger: Ledger): Promise<void> => {
   });
 };
 
+/** Whether the object `id` was ever made in this process: the test pool lists it. */
+const made = async (id: DurableObjectId): Promise<boolean> => {
+  const listed = await listDurableObjectIds(env.CHAT_STATE);
+  return listed.some((each) => each.equals(id));
+};
+
 /** The note `ledger` keeps, if any. */
 const noteOf = async (ledger: Ledger): Promise<unknown> =>
   await runInDurableObject(ledger, (_object, state) =>
     state.storage.kv.get("note")
   );
-
-/**
- * Longer than workerd keeps an object's instance after its last request:
- * 10 seconds, after which only its storage stays, on disk.
- */
-const quietMs = 11_000;
-
-/**
- * How long the importing object below goes on importing, past any reset:
- * longer than the reset's wakes take.
- */
-const importingMs = wakeTimeoutMs * 2;
 
 /** How long the busy object below goes on writing after it answered. */
 const busyMs = 500;
@@ -53,7 +52,9 @@ describe("the reset between test files", () => {
     await env.DB.exec("CREATE TABLE left_behind (note TEXT)");
     await env.AUDIT_ARCHIVE.put("left-behind", "note");
 
-    await scheduler.wait(quietMs);
+    // As workerd leaves an object 10 seconds after its last request, local
+    // databases and buckets too: its instance gone, its storage on disk.
+    await abortAllDurableObjects();
     await resetStorage();
 
     // New stubs: the reset breaks those of the objects it reached.
@@ -102,36 +103,59 @@ describe("the reset between test files", () => {
       );
     });
     await scheduler.wait(busyMs * 2);
+    // A call into it, which it never answers.
+    const asked = runInDurableObject(namedLedger(name), () => "answered").catch(
+      () => "aborted"
+    );
 
-    const started = Date.now();
+    // Returns, though the object never answers: a reset that waited for it
+    // would wait for ever, and the test end at its timeout.
     await resetStorage();
 
-    expect(Date.now() - started).toBeLessThan(wakeTimeoutMs * 2);
+    await expect(asked).resolves.toBe("aborted");
     await expect(noteOf(namedLedger(name))).resolves.toBeUndefined();
   });
 
-  it("leaves a module importable that an object it aborted was importing", async () => {
-    // A request that imports a module already loaded, one import after
-    // another, as each new Auth does (auth/auth.ts), until the reset
-    // aborts its object mid-import.
-    const importing = runInDurableObject(
-      namedLedger(crypto.randomUUID()),
-      async () => {
-        const until = Date.now() + importingMs;
-        while (Date.now() < until) {
-          // oxlint-disable-next-line no-await-in-loop
-          await import("@better-auth/sso");
-        }
-      }
-    ).catch(() => "aborted");
+  it("makes no object a test only made a stub of, as a file ends or the next one starts", async () => {
+    const id = env.CHAT_STATE.idFromName(crypto.randomUUID());
+    // A stub, never called.
+    env.CHAT_STATE.get(id);
 
+    await clearAlarms();
     await resetStorage();
 
-    const imported = await Promise.race([
-      import("@better-auth/sso").then(() => "imported"),
-      scheduler.wait(importingMs).then(() => "still importing"),
-    ]);
-    expect(imported).toBe("imported");
-    await importing;
+    await expect(made(id)).resolves.toBeFalsy();
+  });
+
+  it("clears the alarm of an object that keeps nothing else, as a file ends", async () => {
+    const ledger = namedLedger(crypto.randomUUID());
+    await runInDurableObject(ledger, async (_object, state) => {
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+
+    await clearAlarms();
+
+    await expect(
+      runInDurableObject(
+        ledger,
+        async (_object, state) => await state.storage.getAlarm()
+      )
+    ).resolves.toBeNull();
+  });
+
+  it("resets and ends a file whose test left a namespace replaced in the env", async () => {
+    const name = crypto.randomUUID();
+    await leaveNote(namedLedger(name));
+    await runInDurableObject(namedLedger(name), async (_object, state) => {
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+    // As a test cut off at its timeout leaves it.
+    Reflect.set(env, "CHAT_STATE", new Proxy(env.CHAT_STATE, {}));
+
+    restoreConfiguredEnv();
+    await clearAlarms();
+    await resetStorage();
+
+    await expect(noteOf(namedLedger(name))).resolves.toBeUndefined();
   });
 });

@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796402261319,
+      "tag": "0000_sync_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796443996041,
+      "tag": "0001_sync_index_listing_bounds",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796479778780,
+      "tag": "0002_sync_index_read_lease",
+      "breakpoints": true
+    }
+  ]
+}

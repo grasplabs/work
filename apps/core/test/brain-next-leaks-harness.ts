@@ -1,6 +1,5 @@
 import { recallBudgetMax, recallLimit } from "@grasp-os/brain-next/contract";
-import type { WorkOverview } from "@grasp-os/brain-next/contract";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -9,7 +8,8 @@ import { vi } from "vite-plus/test";
 import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
-  brainWorkOverview,
+  listVersionsAs,
+  readSourceVersionAs,
   recallAs,
   recallOwnedAs,
   workBrain,
@@ -19,6 +19,7 @@ import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { brainSurfaces, textOf } from "./brain-next-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-next-surfaces.ts";
+import { ownStoreSettled } from "./brain-worked.ts";
 import { noProducers } from "./no-producers.ts";
 import { stopIfEnded } from "./test-attempts.ts";
 
@@ -362,77 +363,11 @@ export const recalledByMeaning = async <T>(
 export const ownStoreOf = (person: string) =>
   inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${person}`);
 
-/** Most alarms a person's own store may take to embed what it holds. */
-const settleAlarmsMost = 50;
-
-/**
- * Runs each of `people`'s own stores' alarms until it sleeps, everything
- * it holds embedded: a store left to itself wakes on its own alarm, a
- * minute after a change, and embeds in the background, which a pass must
- * never straddle: its tick moves what a recall finds of the reader's own
- * between one question and the next (by meaning, their own passages come
- * in only once they have vectors), and a pass compares those answers.
- * Fails, naming the store, when it still wakes after `settleAlarmsMost`
- * alarms, or sleeps with a passage of its own not embedded.
- */
-export const settledOwnStores = async (
-  people: readonly string[]
-): Promise<void> => {
-  for (const person of people) {
-    let awake = true;
-    for (let run = 0; awake && run < settleAlarmsMost; run += 1) {
-      stopIfEnded();
-      // oxlint-disable-next-line no-await-in-loop -- one alarm after another
-      awake = await runDurableObjectAlarm(ownStoreOf(person));
-    }
-    stopIfEnded();
-    // oxlint-disable-next-line no-await-in-loop -- one store at a time
-    const { embedding } = await ownStoreOf(person).workOverview();
-    const done =
-      embedding.chunks === 0 ||
-      (embedding.rebuilt &&
-        embedding.embedded + embedding.unembeddable === embedding.chunks);
-    if (awake || !done) {
-      throw new Error(
-        `person:${person}'s own store wasn't embedded in ${settleAlarmsMost} alarms: ${JSON.stringify(embedding)}`
-      );
-    }
-  }
-};
-
-/** The queue's clock for the ticks `allEmbedded` runs: only forward. */
+/** The queue's clock for the ticks `embeddedThrough` runs: only forward. */
 const clock = { at: Date.now() };
 
 /** Most ticks the shared store may take to embed. */
 const embedTicksMost = 50;
-
-/**
- * Each of `people`'s own stores settled (`settledOwnStores`), then the
- * shared store ticked, as core's clock does, until everything it holds is
- * embedded, nothing waits and no erasure is under way: the shared store's
- * embedding then.
- */
-export const allEmbedded = async (
-  people: readonly string[]
-): Promise<WorkOverview["embedding"]> => {
-  await settledOwnStores(people);
-  for (let ticks = 0; ticks < embedTicksMost; ticks += 1) {
-    clock.at = Math.max(clock.at, Date.now()) + 60_000;
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
-    await workBrain(env, new Date(clock.at), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    const { embedding, waiting, erasing } = await brainWorkOverview(env);
-    if (
-      embedding.rebuilt &&
-      embedding.embedded + embedding.unembeddable === embedding.chunks &&
-      waiting.length === 0 &&
-      erasing === 0
-    ) {
-      return embedding;
-    }
-  }
-  throw new Error(`Not everything was embedded in ${embedTicksMost} ticks`);
-};
 
 /**
  * How many passages the current versions of `sources` hold in the shared
@@ -461,16 +396,20 @@ export const embeddedOf = async (
   );
 
 /**
- * Each of `people`'s own stores settled (`settledOwnStores`), then the
- * shared store ticked, as core's clock does, until every passage of the
- * current versions of `sources` has a vector: as `allEmbedded`, for a test
+ * Each of `people`'s own stores settled (brain-worked.ts
+ * `ownStoreSettled`), then the shared store ticked, as core's clock does,
+ * until every passage of the current versions of `sources` has a vector:
+ * as `brainWorkedNow`, for a test
  * whose store still holds work earlier tests of its file left waiting.
  */
 export const embeddedThrough = async (
   people: readonly string[],
   sources: readonly SourceRef[]
 ): Promise<void> => {
-  await settledOwnStores(people);
+  for (const person of people) {
+    // oxlint-disable-next-line no-await-in-loop -- one store at a time
+    await ownStoreSettled(person);
+  }
   for (let ticks = 0; ticks < embedTicksMost; ticks += 1) {
     // oxlint-disable-next-line no-await-in-loop -- read before each tick
     const { chunks, embedded } = await embeddedOf(sources);
@@ -493,16 +432,14 @@ const askedEachByMeaning = async (
   const lines: unknown[] = [];
   for (const [name, probe] of among) {
     stopIfEnded();
-    // In a pass that reads as the person, their own store embedded and
-    // asleep before each surface asks: a probe before this one may have
-    // changed it (an own source added or removed, a skill, a memory), and
-    // its tick, on its own alarm, would then run between a marker's
-    // question and its twin's, moving what a recall finds of their own for
-    // one of them alone (GRA-2140). A pass as the company never reads
-    // it, and holds that it is never even addressed.
+    // In a pass that reads as the person, their own store embedded before
+    // each surface asks: a probe before this one may have changed it (an
+    // own source added or removed, a skill, a memory), and a marker and
+    // its twin must each be asked of it embedded (GRA-2140). A pass as the
+    // company never reads it, and holds that it is never even addressed.
     if (probing.personal) {
       // oxlint-disable-next-line no-await-in-loop -- one surface at a time
-      await settledOwnStores([probing.personId]);
+      await ownStoreSettled(probing.personId);
     }
     // oxlint-disable-next-line no-await-in-loop -- one surface at a time
     const asked = await recalledByMeaning(
@@ -765,3 +702,150 @@ export const textsFor = async (
     found === "meaning" ? [] : [text]
   );
 };
+
+/**
+ * `read` of what an erasure covers (`true`) against `read` of what no one
+ * added (`false`): "as if never added" when they answer alike, else what
+ * the first answered.
+ */
+const asIfNeverAdded = async (
+  read: (erased: boolean) => Promise<unknown>
+): Promise<string> => {
+  const erased = await answerOf(async () => await read(true));
+  const missing = await answerOf(async () => await read(false));
+  return erased === missing ? "as if never added" : erased;
+};
+
+/** A team's source with memories drawn from two of its versions, as `teamSourceToErase` and `teamUploadToRemove` make it. */
+export interface TeamSource {
+  group: string;
+  sharedWord: string;
+  markers: Readonly<Record<string, string>>;
+  source: SourceRef;
+  key: string;
+  customer: string;
+  entity: string;
+}
+
+/**
+ * What `personId` gets of `team`'s source's versions, history,
+ * passages, memories and customer, through core and the store, each
+ * against what they get of what no one added.
+ */
+export const readsOfTeamSource = async (team: TeamSource, personId: string) => {
+  const { group, sharedWord, markers, source, key, customer, entity } = team;
+  const missing = newSource();
+  const unknownEntity = crypto.randomUUID();
+  const unknownWord = markerWord();
+  const reader = { person: personId, groups: [group, "company"] };
+  const pack = await recallAs(env, personId, {
+    personal: true,
+    question: `${sharedWord} ${Object.values(markers).join(" ")}`,
+    budget: { tokens: recallBudgetMax },
+  });
+  return {
+    versions: await Promise.all(
+      [1, 2].map(
+        async (version) =>
+          await asIfNeverAdded(
+            async (erased) =>
+              await readSourceVersionAs(env, personId, {
+                source: erased ? source : missing,
+                version,
+              })
+          )
+      )
+    ),
+    history: await asIfNeverAdded(
+      async (erased) =>
+        await listVersionsAs(env, personId, {
+          source: erased ? source : missing,
+        })
+    ),
+    // What it found: its "not found" holds the question's words.
+    recalled: markersIn([pack.items, pack.memories, pack.contested], markers),
+    memories: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().readMemories({
+          entity: erased ? entity : unknownEntity,
+          reader,
+          history: true,
+        })
+    ),
+    names: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().readEntityNames({
+          entity: erased ? entity : unknownEntity,
+          reader,
+        })
+    ),
+    customer: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().readEntity({
+          entity: erased ? entity : unknownEntity,
+          reader,
+        })
+    ),
+    byName: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().findEntities({
+          reader,
+          name: `${sharedWord} ${erased ? customer : unknownWord}`,
+        })
+    ),
+    byReference: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().findEntities({
+          reader,
+          identifier: {
+            type: "ref",
+            value: `ref:${erased ? customer : unknownWord}`,
+          },
+        })
+    ),
+    // Drawing from a version, as extraction does: refused alike.
+    drawing: await asIfNeverAdded(
+      async (erased) =>
+        await sharedStore().addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "audience", group },
+          entities: [{ key: "c", kind: "customer", names: ["Plain"] }],
+          memories: [
+            {
+              about: "c",
+              type: "fact",
+              statement: "Plain",
+              speaker: { kind: "system" },
+              basis: {
+                kind: "source",
+                source: erased ? key : `upload:${missing.id}`,
+                version: 1,
+                quote: sharedWord,
+              },
+            },
+          ],
+        })
+    ),
+  };
+};
+
+/** What a source answers to its readers once nothing of it may be read: as if no one added it. */
+export const unreadable = {
+  versions: ["as if never added", "as if never added"],
+  history: "as if never added",
+  recalled: [],
+  memories: "as if never added",
+  names: "as if never added",
+  customer: "as if never added",
+  byName: "as if never added",
+  byReference: "as if never added",
+  drawing: "as if never added",
+};
+
+/** The reads of `read` that answered as unreadable (`unreadable`). */
+export const asUnreadable = (
+  read: Readonly<Record<string, unknown>>
+): string[] =>
+  Object.entries(unreadable)
+    .filter(([name, got]) => textOf(read[name]) === textOf(got))
+    .map(([name]) => name);

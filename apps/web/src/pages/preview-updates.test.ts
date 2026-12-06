@@ -17,9 +17,6 @@ import type { PreviewHealth, PreviewReset } from "./preview-updates.ts";
 // and the frame stands in for a browser's module map, evaluating one
 // address once.
 
-/** The token of the preview's modules the frame opened with, as core makes one. */
-const opening = "1800000000000.opening";
-
 /**
  * The page at `revision`, as core pushes it: its module at `desk`, the
  * address of what it says, importing a component at `part`.
@@ -77,11 +74,9 @@ const following = (
   const handed: Handed[] = [];
   const health: PreviewHealth[] = [];
   const moved: PreviewAt[] = [];
-  // The token the frame was handed each version under.
-  const tokens: string[] = [];
   // Why the frame started afresh, each time.
   const why: PreviewReset[] = [];
-  const seen = { handed, health, moved, tokens, why, resets: 0 };
+  const seen = { handed, health, moved, why, resets: 0 };
   const updates = new PreviewUpdates(
     opened,
     {
@@ -96,15 +91,13 @@ const following = (
         seen.moved.push(at);
       },
     },
-    { token: opening, fallback, behind }
+    { fallback, behind }
   );
   const toFrame = async ({
     entry,
     visit,
-    token,
   }: PreviewLoad): Promise<PreviewApplied> => {
     await Promise.resolve();
-    seen.tokens.push(token);
     const version = versions.get(entry);
     if (version === undefined) {
       return "refused";
@@ -119,10 +112,10 @@ const following = (
     seen.handed.push(took);
     return await frameSays(took);
   };
-  /** Core pushes `refresh`, the build of the draft at its revision, under `moduleToken`. */
-  const pushed = (refresh: PreviewRefresh, moduleToken = opening): void => {
+  /** Core pushes `refresh`, the build of the draft at its revision. */
+  const pushed = (refresh: PreviewRefresh): void => {
     versions.set(refresh.entry, refresh);
-    updates.built(refresh.revision, { refresh, moduleToken });
+    updates.built(refresh.revision, { refresh });
   };
   /** Core pushes that the draft at `revision` didn't build, saying `code`. */
   const failed = (revision: number, code: string): void => {
@@ -156,32 +149,6 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
       expect(seen.moved).toStrictEqual([2]);
     });
     expect(revisionsOf(seen.handed)).toStrictEqual([2]);
-  });
-
-  it("hands the frame each version under the token core pushed it with, in place: a fresh one, past the first's life, a new visit", async () => {
-    const { updates, seen, toFrame, pushed } = following();
-    updates.follow(toFrame);
-    pushed(refreshAt(2));
-    await vi.waitFor(() => {
-      expect(seen.moved).toStrictEqual([2]);
-    });
-    pushed(refreshAt(3), "1800003600000.later");
-    await vi.waitFor(() => {
-      expect(seen.moved).toStrictEqual([2, 3]);
-    });
-    expect({
-      handed: seen.handed,
-      tokens: seen.tokens,
-      resets: seen.resets,
-    }).toStrictEqual({
-      handed: [
-        { revision: 2, visit: 0, evaluated: ["desk-2"] },
-        // Every module at an address of the new token's.
-        { revision: 3, visit: 1, evaluated: ["desk-3", "part"] },
-      ],
-      tokens: [opening, "1800003600000.later"],
-      resets: 0,
-    });
   });
 
   it("says it shows an earlier build while a newer revision is on its way, and no more once its build shows, or once there is none to show", async () => {
@@ -527,7 +494,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         resets: drafted.seen.resets,
       },
     }).toStrictEqual({
-      another: { handed: [], why: ["changed"] },
+      another: { handed: [], why: ["version"] },
       same: { handed: [], resets: 0 },
       drafted: { handed: [2], resets: 0 },
     });
@@ -563,7 +530,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         health: past.seen.health,
       },
     }).toStrictEqual({
-      replayed: { handed: [], why: ["changed"] },
+      replayed: { handed: [], why: ["version"] },
       past: { handed: [], resets: 0, health: [] },
     });
   });
@@ -647,10 +614,10 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         why: seen.why,
       }))
     ).toStrictEqual([
-      { handed: [], why: ["changed"] },
+      { handed: [], why: ["kit"] },
       // Past what one frame takes, which the page says.
       { handed: [], why: ["full"] },
-      { handed: [2], why: ["changed"] },
+      { handed: [2], why: ["frame"] },
     ]);
   });
 
@@ -728,7 +695,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     }).toStrictEqual({ evaluating: limit, why: ["full"] });
   });
 
-  it("starts the frame afresh, never sitting on a problem, when an undo to code it ran comes under a new token and doesn't evaluate", async () => {
+  it("starts the frame afresh, never sitting on a problem, when an undo to code it ran doesn't evaluate", async () => {
     const { updates, seen, toFrame, pushed } = following(({ visit }) =>
       visit === 0 ? "applied" : "failed"
     );
@@ -738,9 +705,9 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     await vi.waitFor(() => {
       expect(seen.moved).toStrictEqual([2]);
     });
-    // Back to the page it opened on, past its first token's life.
+    // Back to the page it opened on, which it no longer runs.
     updates.revise(3);
-    pushed(refreshAt(3, { desk: "desk-1" }), "1800003600000.later");
+    pushed(refreshAt(3, { desk: "desk-1" }));
     await vi.waitFor(() => {
       expect(seen.resets).toBe(1);
     });
@@ -753,7 +720,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         { revision: 2, visit: 0, evaluated: ["desk-2"] },
         { revision: 3, visit: 1, evaluated: ["desk-1", "part"] },
       ],
-      why: ["changed"],
+      why: ["frame"],
       health: ["behind", "working", "behind"],
     });
   });
@@ -771,28 +738,6 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     expect({ handed: seen.handed, resets: seen.resets }).toStrictEqual({
       handed: [{ revision: 2, visit: 0, evaluated: ["desk-2"] }],
       resets: 0,
-    });
-  });
-
-  it("starts the frame afresh when a new token's visit doesn't evaluate, as a module no write changed may not run twice, and the browser keeps its error at the address", async () => {
-    const { updates, seen, toFrame, pushed } = following(({ visit }) =>
-      visit === 0 ? "applied" : "failed"
-    );
-    updates.follow(toFrame);
-    updates.revise(2);
-    pushed(refreshAt(2), "1800003600000.later");
-    await vi.waitFor(() => {
-      expect(seen.resets).toBe(1);
-    });
-    expect({
-      handed: seen.handed,
-      why: seen.why,
-      health: seen.health,
-    }).toStrictEqual({
-      handed: [{ revision: 2, visit: 1, evaluated: ["desk-2", "part"] }],
-      why: ["changed"],
-      // Never stuck on a problem nobody can fix.
-      health: ["behind"],
     });
   });
 });

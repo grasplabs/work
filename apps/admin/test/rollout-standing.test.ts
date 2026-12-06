@@ -6,19 +6,19 @@ import type {
 } from "@grasp-os/shared/deployer/rollout";
 import { describe, expect, it } from "vite-plus/test";
 
-import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
-import { deployLengthOf } from "../src/rollout/deploy-length.ts";
-import { currentOf, planPass } from "../src/rollout/plan.ts";
-import { channelView } from "../src/rollout/progress.ts";
+import { deployLengthOf } from "../../deployer/src/rollout/deploy-length.ts";
+import { currentOf, planPass } from "../../deployer/src/rollout/plan.ts";
+import { channelView } from "../../deployer/src/rollout/progress.ts";
 import type {
   StatusOrganization,
   StatusRead,
-} from "../src/rollout/progress.ts";
+} from "../../deployer/src/rollout/progress.ts";
+import { clientWords, rolloutWords } from "../src/admin/rollout-words.ts";
 
 // Where an organization stands, said three ways: its row's words, the
 // rollout's counts and the line of who it leaves out, and what the pass
 // really does (`planPass`). All come from one classification
-// (`standingOf`, src/rollout/plan.ts). How it can go wrong: a row saying
+// (`standingOf`, apps/deployer/src/rollout/plan.ts). How it can go wrong: a row saying
 // "waiting" for one the pass can't start (its window closed, its rollout
 // halted), "failed" for one the pass retries by itself, or one counted
 // in another bucket than its row says.

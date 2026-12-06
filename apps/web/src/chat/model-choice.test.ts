@@ -4,8 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { resolveChoice, switchModel } from "./model-choice.ts";
 
 // The model and effort a question names, from what the person last chose
-// and what core offers now: pure logic, so tested on its own. Storage is
-// the browser's, and the e2e test reloads through it (e2e/chat.e2e.ts).
+// and what core offers now: pure logic, so tested on its own. The control
+// that picks them, sends them and keeps them across a reload is
+// chat-start.test.tsx's.
 
 const large = "mistral/mistral-large-latest";
 const small = "mistral/mistral-small-latest";

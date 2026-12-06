@@ -95,6 +95,21 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
   ];
 };
 
+/** What a list of what needs Grasp says while Stripe can't be read: it may be missing overdue invoices. */
+export const billingUnreadLine =
+  "Stripe can’t be read now, so overdue invoices may be missing.";
+
+/**
+ * Whether Stripe couldn't be read for `entry` now: what needs Grasp there
+ * may then lack an overdue invoice, so nothing may claim none waits.
+ */
+export const billingUnread = (entry: ClientSummary): boolean => {
+  if (entry.state === "answered") {
+    return entry.billing.state === "unread";
+  }
+  return entry.state === "older" && entry.admin.billing.state === "unread";
+};
+
 /** How many things need Grasp in `needs`, each counted as many times as there are of it. */
 export const needCount = (needs: readonly OrgNeed[]): number =>
   needs.reduce((sum, need) => sum + need.count, 0);

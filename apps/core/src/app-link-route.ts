@@ -21,16 +21,15 @@ import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 
-import { loadRelease } from "./app-releases.ts";
+import { loadRelease, requireNotRevoked } from "./app-releases.ts";
 import { usableApp } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { policyOf } from "./data-policy.ts";
 import { errorResponse } from "./errors.ts";
 import { identifyAppUser } from "./guest-access.ts";
+import { isOwnOrigin } from "./own-origin.ts";
 import { delivering, leasedBuild, personRefusal } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
-import { requireNotRevoked } from "./release-runner.ts";
-import { isOwnOrigin } from "./rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Core's link channel (spec 10.7.7, 32.3): whether a running App's page,

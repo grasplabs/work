@@ -6,14 +6,14 @@
  */
 import "@tanstack/react-start/server-only";
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
+import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
+import { failureCode } from "@grasp-os/shared/deployer/failure-code";
+import { within } from "@grasp-os/shared/deployer/live-reads";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import type { z } from "zod";
 
-import type { CoreAddress } from "../core-address.ts";
-import { failureCode } from "../failure-code.ts";
-import { within } from "../live-reads.ts";
 import type { AdminCaller } from "./admin-call.ts";
 import { healthTimeoutMs } from "./org-live.ts";
 

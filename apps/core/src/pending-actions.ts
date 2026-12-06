@@ -24,7 +24,7 @@ import {
   workspace,
 } from "./durable-objects.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
-import { mustConfirmForOthers } from "./private-reads.ts";
+import { isPrivateRead } from "./private-reads.ts";
 import { isProviderUnreachable } from "./resource-adapter.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -282,7 +282,7 @@ export const declinePendingAction = async (
 /**
  * What to warn of a held action from `context` (`PendingAction.warning`):
  * `privateRead` for a chat that read what only its person may read
- * (private-reads.ts `mustConfirmForOthers`), `unknown` for a context that
+ * (private-reads.ts `isPrivateRead`), `unknown` for a context that
  * couldn't be checked (work-contexts.ts), nothing otherwise.
  */
 const warningFor = async (
@@ -292,7 +292,7 @@ const warningFor = async (
 ): Promise<PendingAction["warning"]> => {
   try {
     await requireWorkContext(env, authority, context);
-    return context.type === "chat" && (await mustConfirmForOthers(env, context))
+    return context.type === "chat" && (await isPrivateRead(env, context))
       ? "privateRead"
       : undefined;
   } catch {

@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 
+import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
 import { appPlanned, appReady, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
@@ -41,6 +42,7 @@ test("a builder makes an App from what they want done, shares it with their team
   const { builder, user } = peopleIn("appBuilt");
   const { opener } = modelScripts.buildsApp;
   const page = await pageOf(builder);
+  const core = coreAnswers(page);
 
   // Build new app: Chat's page, what they want done, and Grasp's plan
   // for it in the chat. Nothing is made until Build it; then Grasp builds
@@ -77,12 +79,10 @@ test("a builder makes an App from what they want done, shares it with their team
   const chat = page.getByRole("region", { name: "Chat" });
   await expect(chat.getByText(appReady)).toBeVisible(agentTurn);
   // Where it stands, in the bar: beside the docked chat it gives way to
-  // the name and Share, so it is there, unseen. The bar says it once
-  // Grasp's turn is over, its check of the drafts it wrote included
-  // ("Checking the App…"), not as the chat's words show: on a loaded
-  // stack that check takes seconds more, so it is waited for as long as
-  // an agent's turn.
-  await expect(page.getByText("Only you see this")).toBeAttached(agentTurn);
+  // the name and Share, so it is there, unseen. It shows once the bar has
+  // read who the App is shared with, whatever Grasp's turn is doing: the
+  // steps after it wait on what they need themselves.
+  await expect(page.getByText("Only you see this")).toBeAttached(built);
 
   // The preview is the draft's page, on a store of its own.
   const preview = page.getByRole("region", { name: /, your version$/u });
@@ -109,7 +109,7 @@ test("a builder makes an App from what they want done, shares it with their team
     .getByRole("button", { name: "Manage" })
     .click();
   const sharing = page.getByRole("dialog", { name: `Share ${appPlanned}` });
-  await sharing.getByLabel("Add people, teams or projects").click();
+  await sharing.getByLabel("Add people or teams").click();
   await page
     .getByRole("option", { name: "Person" })
     .filter({ hasText: userIdEnd })
@@ -144,9 +144,12 @@ test("a builder makes an App from what they want done, shares it with their team
   };
   // Publish checks the draft and makes it the first version.
   await openPublishing();
-  await publishing
-    .getByRole("button", { name: "Publish", exact: true })
-    .click(built);
+  await core.answerTo(["drafts", "publish"], async () => {
+    await publishing
+      .getByRole("button", { name: "Publish", exact: true })
+      .click(built);
+  });
+  // Then the page reads its data again, and says it is live.
   await expect(toastSaying(page, `${appPlanned} is live`)).toBeVisible(built);
 
   // They use the live App: none of the preview's contacts, then theirs.
@@ -165,13 +168,20 @@ test("a builder makes an App from what they want done, shares it with their team
   await appPage.getByRole("button", { name: "Add contact" }).click();
   await expect(contacts).toHaveText(["Grace Hopper"], built);
 
-  // Shared, with nothing changed since, the workspace is what the team
-  // sees: its Data shows its builder the contact they added, a row of its
-  // table's grid, and none of the preview's.
+  // Shared, with nothing changed since, the workspace is still its
+  // builder's version: its Data shows the preview's test data, the
+  // contact they added there, a row of its table's grid.
   await page
     .getByRole("navigation", { name: /s workspace$/u })
     .getByRole("link", { name: "Data" })
     .click();
+  await expect(
+    page.getByRole("rowheader", { name: "Ada Lovelace" })
+  ).toBeVisible(built);
+  // What the team sees is one step away: its real records, the contact
+  // the person it is shared with added, and none of the preview's.
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "See what your team sees" }).click();
   await expect(
     page.getByRole("rowheader", { name: "Grace Hopper" })
   ).toBeVisible(built);

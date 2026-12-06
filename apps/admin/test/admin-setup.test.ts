@@ -5,26 +5,31 @@ import { env } from "cloudflare:workers";
 import { eq, ne } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { getClientSetup } from "../../deployer/src/clients/setup.ts";
+import { adminDatabase } from "../../deployer/src/db/act.ts";
+import { clientDeploys, clients } from "../../deployer/src/db/schema.ts";
+import { rotateClientSecrets } from "../../deployer/src/deploy/rotation.ts";
+import { importReleases } from "../../deployer/src/releases/import.ts";
+import { mockAccess } from "../../deployer/test/access.ts";
+import { moveTo } from "../../deployer/test/edge.ts";
+import { mockGitHub } from "../../deployer/test/github.ts";
+import { onChannel } from "../../deployer/test/hosting.ts";
+import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
+import { publishRelease } from "../../deployer/test/releases.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import {
+  aiStatusOf,
+  emptyAdminSnapshot,
+} from "../../deployer/test/snapshots.ts";
 import { needsOf } from "../src/admin/setup-status.tsx";
-import { getClientSetup } from "../src/clients/setup.ts";
-import { adminDatabase } from "../src/db/act.ts";
-import { clientDeploys, clients } from "../src/db/schema.ts";
-import { rotateClientSecrets } from "../src/deploy/rotation.ts";
-import { importReleases } from "../src/releases/import.ts";
-import { mockAccess } from "./access.ts";
-import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
-import { moveTo } from "./edge.ts";
-import { onChannel } from "./hosting.ts";
-import { livePlacedClient, placedRelease } from "./placed.ts";
-import { publishRelease } from "./releases.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { setupPage } from "./setup-page.ts";
-import { aiStatusOf, emptyAdminSnapshot } from "./snapshots.ts";
 
 const token = "test-deployer-token-admin-setup-5c1e90";
-const cloudflare = mockCloudflareApi(token);
+const cloudflare = mockCloudflare(token);
 // After the fake API: Access's keys are served, the rest goes to the fake.
 mockAccess();
+mockGitHub();
 
 const db = adminDatabase(env.DB);
 const staff = { email: "ops@grasp.test" };
@@ -165,7 +170,7 @@ describe("an organization's Setup", () => {
   it("says what needs a look, most pressing first, and what staff did by hand", async () => {
     const acme = await liveClient(emptyAdminSnapshot("Acme"));
     const beta = await publishRelease({ notes: "fix(core): on beta" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     const rolloutId = await onChannel(beta.id, "beta");
     await rotateClientSecrets(db, staff, acme.clientId, new Date());
     await moveTo(env, staff, {
@@ -244,7 +249,7 @@ describe("an organization's Setup", () => {
 
     // A newer release reaches its channel, and the pass deploys it.
     const beta = await publishRelease({ notes: "fix(core): rolled out" });
-    await importReleases(env.RELEASES, db);
+    await importReleases(env.RELEASES, db, "production");
     const rolloutId = await onChannel(beta.id, "beta");
     await moveTo(env, staff, {
       clientId: acme.clientId,

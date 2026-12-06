@@ -1,3 +1,4 @@
+import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import { useLingui } from "@lingui/react/macro";
 
 import type { DraftHeard } from "../drafts/use-draft.ts";
@@ -54,6 +55,10 @@ export const DraftPreview = ({
   onReload,
   onFix,
   onStatus,
+  focused = false,
+  onFocused,
+  onCalled,
+  startWhy = "opened",
 }: {
   app: string;
   /** Where in the App it is; its first page until it went anywhere. */
@@ -76,6 +81,14 @@ export const DraftPreview = ({
   onFix?: FrameFix;
   /** Told what the frame is doing besides showing the App (`PreviewFrame`). */
   onStatus?: (status?: FrameStatus) => void;
+  /** Whether keyboard focus comes to it as it shows (`PreviewCanvas`). */
+  focused?: boolean;
+  /** Told once keyboard focus came to it (`PreviewCanvas`). */
+  onFocused?: () => void;
+  /** Told of each call of its page answered (`PreviewFrame`). */
+  onCalled?: () => void;
+  /** Why its frame starts (`PreviewStartReason`): what its start logs. */
+  startWhy?: PreviewStartReason;
 }) => {
   const { t } = useLingui();
   const point =
@@ -83,10 +96,17 @@ export const DraftPreview = ({
   const version =
     shown !== undefined && "version" in shown ? shown.version : undefined;
   return (
-    <PreviewCanvas label={t`${name}, your version`} width={width ?? "desktop"}>
+    <PreviewCanvas
+      focused={focused}
+      {...(onFocused === undefined ? {} : { onFocused })}
+      label={t`${name}, your version`}
+      width={width ?? "desktop"}
+    >
       <PreviewFrame
         app={app}
         at={at}
+        startWhy={startWhy}
+        {...(onCalled === undefined ? {} : { onCalled })}
         key={`${app}:${point ?? ""}:${version ?? ""}`}
         point={point}
         version={version}

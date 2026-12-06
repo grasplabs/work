@@ -584,9 +584,9 @@ describe("a member's Entra groups proved by the company's directory", () => {
       const file = await sharedWith(marker, entraGroup(finance.id));
       const start = Date.now();
       await readGroupsAsOf(start);
-      // Bob joins; the read half a day on is throttled, the next one works.
+      // Bob joins; the read half a day on fails, the next one works.
       await directoryGroupsHold([finance], { [id]: listing(ann, bob) });
-      await directoryGroupFails(id, 429);
+      await directoryGroupFails(id, 500);
       await readGroupsAsOf(start + 12 * hourMs + 15 * 60_000);
       await directoryGroupsHold([finance], { [id]: listing(ann, bob) });
       await readGroupsAsOf(start + 12 * hourMs + 30 * 60_000);

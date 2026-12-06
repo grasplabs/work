@@ -137,15 +137,15 @@ test("someone it is shared with uses the live App and moves between its pages; i
   ).toHaveCount(0);
 
   // Its builder, at the same address, has its workspace: with nothing
-  // changed over the live version, the preview is the App as its team
-  // sees it, the chat beside it, and nothing to share yet.
+  // changed over the live version, the preview is their version, which
+  // is the live one, the chat beside it, and nothing to share yet.
   const workspace = await pageOf(builder);
   await workspace.goto(`/apps/${app}`);
   await expect(
     workspace.getByRole("heading", { level: 1, name })
   ).toBeAttached();
   const preview = workspace.getByRole("region", {
-    name: `${name}, as your team sees it`,
+    name: `${name}, your version`,
   });
   await expect(
     preview.frameLocator("iframe").getByRole("heading", { name: "The board" })

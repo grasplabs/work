@@ -11,13 +11,11 @@
  * it from the request, as the model would: from what the chat said so
  * far, its system prompt among it.
  */
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { z } from "zod";
 
 import { withoutDefinition } from "../apps/core/test/app-definitions.ts";
 import type { Answer } from "../apps/core/test/provider-streams.ts";
-import { contactsApp } from "./contacts-app.ts";
+import { contactsApp, contactsPage, contactsServer } from "./contacts-app.ts";
 import { invoiceApproval } from "./invoice-approval.ts";
 import { tallyFiles, tallyPage, tallyServer } from "./tally-app.ts";
 
@@ -29,11 +27,6 @@ export interface ModelScript {
   opener: string;
   /** The agent's replies, a turn of its each. */
   replies: readonly ScriptedReply[];
-  /**
-   * The title the chat's small model names it with (core's
-   * chat-titles.ts); none, and the chat keeps the start of its question.
-   */
-  title?: string;
 }
 
 /** The agent says `text`, and is done. */
@@ -127,6 +120,13 @@ export const appPlanned = "Sales contacts";
 /** What the agent says once it wrote the contact list (`buildsApp`). */
 export const appReady = "Your contact list is ready to try in the preview.";
 
+/** What the agent says once it made each change of `changesContacts`. */
+export const contactsChanged = {
+  page: "The button now says Add this contact.",
+  server: "The list now shows each name in capitals.",
+  model: "Each contact can have an email now.",
+} as const;
+
 /** What the agent says once it drew the approval (`drawsApproval`). */
 export const approvalDrawn =
   "Drew it: the approver you name decides on each invoice.";
@@ -144,7 +144,7 @@ const budgetLines = [
 /** The question `answersAcrossDays` answers with the month-end close. */
 export const closeAsked = "Now the month-end close, step by step.";
 
-/** The long answer of `answersAtLength`: a step a paragraph, its last one apart. */
+/** The long answer of `answersAtLength` and `answersAcrossDays`: a step a paragraph, its last one apart. */
 export const monthEndCloseLast =
   "Last, lock the period, so nothing posts into a month you closed.";
 const monthEndClose = [
@@ -231,28 +231,6 @@ const inBlocks = [
 ].join("\n");
 
 export const modelScripts = {
-  /** A chat turn, end to end: the person asks, the agent answers. */
-  answers: {
-    opener: "What should the weekly sales report cover?",
-    replies: [
-      says("Revenue by region, the deals that closed, and the pipeline."),
-    ],
-    title: "Weekly sales report contents",
-  },
-  /**
-   * An answer written slowly, its first words then a pause: the person
-   * asks again meanwhile, and the agent answers that after it.
-   */
-  answersWhileAsked: {
-    opener: "What should the quarterly plan cover?",
-    replies: [
-      (): Answer => ({
-        ...says("First the goals, then the budget and who owns each part."),
-        pause: { at: 15, until: sleep(12_000) },
-      }),
-      says("The budget is set by the end of the month."),
-    ],
-  },
   /**
    * A long answer, given while the person was away: taller than the
    * window, so the chat opens at its New line, never at its end.
@@ -301,15 +279,15 @@ export const modelScripts = {
     replies: [
       calls("asklinear", "executeCode", {
         code: `export default async (self, env) => {
-  const all = await env.connections.available();
+  const all = await env.connectionsAvailable();
   const linear = all.find((each) => each.actions.includes("list_issues"));
-  return await env.connections.request({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });
+  return await env.requestConnection({ connectionId: linear.connectionId, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });
 };`,
       }),
       says(linearAsked),
       calls("listlinear", "executeCode", {
         code: `export default async (self, env) => {
-  const { output } = await env.connections.call("LINEAR", "list_issues", { limit: 1 });
+  const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } });
   return output;
 };`,
       }),
@@ -328,70 +306,25 @@ export const modelScripts = {
     replies: [
       calls("askoffice", "executeCode", {
         code: `export default async (self, env) => {
-  const all = await env.connections.available();
+  const all = await env.connectionsAvailable();
   const office = all.find((each) => each.scope === "personal" && each.actions.includes("me.todo.lists.tasks.create"));
-  return await env.connections.request({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
+  return await env.requestConnection({ connectionId: office.connectionId, actions: ["users.events.create", "me.todo.lists.tasks.create"], binding: "OFFICE", reason: "To add the review to your calendar and To Do." });
 };`,
       }),
       says(reviewAsked),
       {
         ...calls("addreview", "executeCode", {
           code: `export default async (self, env) => {
-  const office = (await env.connections.list()).find((each) => each.name === "OFFICE");
+  const office = (await env.connectionsList()).find((each) => each.name === "OFFICE");
   const mailbox = office.account;
-  const event = await env.connections.call("OFFICE", "users.events.create", { mailbox, ...${JSON.stringify(reviewEvent)} });
-  const task = await env.connections.call("OFFICE", "me.todo.lists.tasks.create", { list: "tasks", ...${JSON.stringify(reviewTask)} });
+  const event = await env.connectionsCall({ connection: "OFFICE", action: "users.events.create", input: { mailbox, ...${JSON.stringify(reviewEvent)} } });
+  const task = await env.connectionsCall({ connection: "OFFICE", action: "me.todo.lists.tasks.create", input: { list: "tasks", ...${JSON.stringify(reviewTask)} } });
   return [event.pending?.id ?? null, task.pending?.id ?? null];
 };`,
         }),
         text: "Both wait for your OK.",
       },
       says(reviewDeclined),
-    ],
-  },
-  /**
-   * The agent asks two questions in the box's place (`askQuestions`), and
-   * answers once the person's answers come.
-   */
-  asksFirst: {
-    opener: "Send me a report every week.",
-    replies: [
-      {
-        text: "",
-        toolCalls: [
-          {
-            id: "askreport",
-            name: "askQuestions",
-            arguments: {
-              questions: [
-                {
-                  kind: "choice",
-                  header: "Rhythm",
-                  question: "How often should it come?",
-                  options: [
-                    { label: "Daily", description: "Every working day" },
-                    { label: "Weekly", description: "On Mondays" },
-                  ],
-                  recommended: 1,
-                },
-                {
-                  kind: "choice",
-                  question: "Who should get it?",
-                  options: [
-                    { label: "Me" },
-                    { label: "My team" },
-                    { label: "Finance" },
-                  ],
-                  multiple: true,
-                },
-              ],
-            },
-          },
-        ],
-        inputTokens: 100,
-        outputTokens: 40,
-      },
-      says("A weekly report on Mondays, for you and Finance."),
     ],
   },
   /**
@@ -406,14 +339,14 @@ export const modelScripts = {
       (said) =>
         calls("askpackages", "executeCode", {
           code: `export default async (self, env) => {
-  const request = await env.build.resolveDependencies(${JSON.stringify(readIn(said, ownApp))}, {
+  const request = await env.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...{
     purpose: "Draw and count the totals.",
     dependencies: [
       { name: "react-minimal-pie-chart", range: "8.4.0" },
       { name: "lodash", range: "4.18.1" },
       { name: "date-fns", range: "4.4.0" },
     ],
-  });
+  } });
   return request.id;
 };`,
         }),
@@ -532,6 +465,37 @@ export const modelScripts = {
     ],
   },
   /**
+   * A published contact list (contacts-app.ts) changed in its own chat,
+   * a turn for each kind of change: its page (the button's words), its
+   * server code (the names in capitals) and its data model (a field
+   * more), each of which its open preview takes in place.
+   */
+  changesContacts: {
+    opener: "Say Add this contact on the button.",
+    replies: [
+      (said) =>
+        calls("contactsp1", "writeFile", {
+          app: readIn(said, ownApp),
+          files: { "src/routes/index.tsx": contactsPage("Add this contact") },
+        }),
+      says(contactsChanged.page),
+      (said) =>
+        calls("contactss1", "writeFile", {
+          app: readIn(said, ownApp),
+          files: { "server/contacts.ts": contactsServer(true) },
+        }),
+      says(contactsChanged.server),
+      (said) =>
+        calls("contactsm1", "addField", {
+          app: readIn(said, ownApp),
+          table: "contacts",
+          name: "email",
+          type: "v.string().max(200).optional()",
+        }),
+      says(contactsChanged.model),
+    ],
+  },
+  /**
    * A new workflow from Make something: the agent proposes something that
    * runs on its own, and once the person says Build it, saves an invoice
    * approval, a person's decision, as the draft's first revision, and
@@ -625,34 +589,6 @@ const scriptOf = (words: string): ModelScript | undefined =>
     .filter(({ opener }) => words.includes(opener))
     .toSorted((a, b) => b.opener.length - a.opener.length)[0];
 
-/** How core's request for a chat's title begins its instructions (core's chat-titles.ts). */
-const titleOpening = "You name a chat.";
-
-/** A request for a chat's title: its instructions, then the question alone. */
-const titleRequestSchema = z.object({
-  messages: z
-    .array(z.object({ role: z.string(), content: z.unknown() }))
-    .min(1),
-});
-
-/**
- * The scripted title for a provider request's `body`, when it asks for a
- * chat's title and the chat's question opens a script with one; else
- * none, and the fake refuses it, so the chat keeps its first title.
- */
-export const scriptedTitle = (body: unknown): Answer | undefined => {
-  const request = titleRequestSchema.safeParse(body);
-  if (
-    !request.success ||
-    !(JSON.stringify(body) ?? "").includes(titleOpening)
-  ) {
-    return undefined;
-  }
-  const question = request.data.messages.find(({ role }) => role === "user");
-  const title = scriptOf(wordsOf(question?.content))?.title;
-  return title === undefined ? undefined : says(title);
-};
-
 /** How core's request for an App card's sample records begins its instructions (core's app-picture-samples.ts). */
 const pictureOpening = "You write sample data for a picture of a business app";
 
@@ -671,7 +607,7 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
  * replies of the script its chat opened with, by the words its person
  * opened it with alone. Only an agent's turn has
  * one, as only it offers tools: anything else the stack asks a model for,
- * such as a chat's title (`scriptedTitle`), has none, nor has a turn past
+ * such as a chat's title, has none, nor has a turn past
  * a script's end, so the fake refuses it as it refuses every other request.
  */
 export const scriptedAnswer = (body: unknown): Answer | undefined => {

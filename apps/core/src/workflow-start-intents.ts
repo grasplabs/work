@@ -65,10 +65,11 @@ import { isStaleRefusal, receiptOf, refusedForNow } from "./workflow-starts.ts";
 // - An undeclared workflow: the function host starts only an alias the
 //   App declares (function-host.ts); an alias the App
 //   doesn't bind is `workflow.app_binding_unavailable`.
-// - A rolled-back, failed or superseded mutation that still starts: its
-//   starts are outbox entries written in its commit's transaction, so a
-//   commit the store refuses (a stale fence, a deadline, a revision guard,
-//   stale reads) writes none (store-host.ts).
+// - A rolled-back or failed mutation, or a second attempt of one, that
+//   still starts: its starts are outbox entries written in its commit's
+//   transaction, so a commit the store refuses (a deadline, a revision
+//   guard, stale reads) writes none, nor does an attempt whose commit
+//   finds another attempt's outcome and answers it (store-host.ts).
 // - A dispatch that dies after the start, before its entry is settled:
 //   the entry is handed over again, under the same ID, and its start's key
 //   is that ID (which names the commit, so a mutation key the store lets

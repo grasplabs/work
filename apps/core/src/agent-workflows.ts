@@ -1,9 +1,22 @@
+import {
+  arr,
+  int,
+  lit,
+  nullable,
+  obj,
+  oneOf,
+  str,
+  union,
+  unknown,
+} from "@earendil-works/pi-schema";
+import type { Schema } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import type { WorkflowRunStatus } from "@grasp-os/shared/workflow-resources";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 
+import { defineCapability } from "./agent-capabilities.ts";
 import { asPerson } from "./agent-person.ts";
 import { admitEffect, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
@@ -15,7 +28,8 @@ import type { AgentStart } from "./held-starts.ts";
 import { listWorkflowResources } from "./workflow-resources.ts";
 import { listResourceRuns } from "./workflows/resource-runs.ts";
 
-// Workflows for a chat's code: `await env.workflows.independentRuns(id)`.
+// Workflows for a chat's code: `await env.workflowsIndependentRuns({
+// workflow })`.
 // What the chat's person sees of them themselves (agent-person.ts), of the
 // independent workflows the agent may follow (`followsWorkflow`). The
 // agent sees runs' state here, never what a run returned or its error's
@@ -258,73 +272,108 @@ export class WorkflowsApi extends RunApi {
   }
 }
 
-/** What the model reads of `env.workflows`. */
-const workflowsDeclaration = `/** The workflows this chat may follow, and their runs. */
-workflows: {
-  /**
-   * Workflows the person may ask you to start for them: those they could
-   * start themselves whose owners allow asking, each at the version a start
-   * runs, with the JSON Schema its args must match. Only in a chat app
-   * (Microsoft Teams); empty or refused elsewhere.
-   */
-  askable(): Promise<{ id: string; name: string; version: number; args: unknown }[]>;
-  /**
-   * Offers to start one of \`askable()\`'s workflows with \`args\`: a card
-   * under your answer shows the person its values and a Start button. Nothing
-   * starts until they press it; then it runs as them, and they are told here
-   * when it ends. Offer only what they asked for, with values from what they
-   * said; say in your answer that the card is there. At most 10 values,
-   * shown whole.
-   */
-  offer(workflow: string, args: unknown): Promise<{ offer: string; workflow: string; version: number }>;
-  /**
-   * The independent workflows (env.workflowBuild) you may follow, of those
-   * the person has a role in. \`title\` is the name people gave one, to
-   * call it by when you speak of it; null for none. A workflow is still
-   * referenced by its \`id\` and \`name\`, never by its title.
-   */
-  independent(): Promise<{ id: string; name: string; title: string | null; currentVersion: number | null; role: "user" | "builder" }[]>;
-  /**
-   * An independent workflow's runs, newest first, at most 50: every run
-   * for its builders, the person's own for a user. Their state, never what
-   * a run returned or why it failed.
-   */
-  independentRuns(workflow: string): Promise<{
-    id: string;
-    workflowId: string;
-    version: number;
-    status: "starting" | "running" | "completed" | "failed" | "cancelled";
-    /** The person it acts for. */
-    principal: string;
-    createdAt: string;
-    endedAt: string | null;
-  }[]>;
-  /**
-   * Asks to start independent workflow \`workflow\` (its ID) with \`args\`,
-   * as the person you act for, at its current version. Nothing runs yet: it
-   * waits for them to confirm it in Grasp, and \`status\` says "waiting";
-   * say in your answer that it waits for them. Call again with the same
-   * \`key\` to see where it stands ("started"; "refused", with why, when
-   * your grant or their access went before it started; "declined"; "lapsed";
-   * "withdrawn", as something this chat read was erased: tell them),
-   * never with a new key for the same start. Only once an admin granted you
-   * \`start\` on it, and only one the person could start themselves. In a
-   * chat app (Microsoft Teams, Slack) it is refused: use \`offer\` there.
-   * Ask only for what the person asked for.
-   */
-  start(workflow: string, args: unknown, key: string): Promise<
-    | { status: "waiting"; held: string; workflow: string; version: number; expiresAt: string }
-    | { status: "started"; held: string; workflow: string; version: number; start: string }
-    | { status: "refused"; held: string; workflow: string; version: number; code: string }
-    | { status: "declined" | "lapsed" | "withdrawn"; held: string; workflow: string; version: number }
-  >;
-};`;
+/** A workflow's ID. */
+const workflowParameter = str({
+  minLength: 1,
+  maxLength: 512,
+  description: "The workflow's ID.",
+});
 
-/** `env.workflows`. */
+/** Where a start asked for stands. */
+const startOf = (status: Schema, extra: Record<string, Schema>) =>
+  obj({ status, held: str(), workflow: str(), ...extra });
+
+/** `env.workflows*`. */
 export const workflowsApi: AgentApi = {
   name: "workflows",
   summary:
     "The workflows this chat may follow, and their runs. Offering a start starts nothing until the person presses it; starting one yourself waits for the person to confirm it in Grasp.",
-  declaration: workflowsDeclaration,
-  serve: (env, scope) => new WorkflowsApi(env, scope),
+  instructions: "The workflows this chat may follow, and their runs.",
+  capabilities: [
+    defineCapability({
+      name: "workflowsAskable",
+      callers: ["code"],
+      description:
+        "Workflows the person may ask you to start for them: those they could start themselves whose owners allow asking, each at the version a start runs, with the JSON Schema its args must match. Only in a chat app (Microsoft Teams); empty or refused elsewhere.",
+      parameters: obj({}),
+      returns: arr(
+        obj({ id: str(), name: str(), version: int(), args: unknown() })
+      ),
+      run: async ({ env, scope }) =>
+        await new WorkflowsApi(env, scope).askable(),
+    }),
+    defineCapability({
+      name: "workflowsOffer",
+      callers: ["code"],
+      description:
+        "Offers to start one of `env.workflowsAskable`'s workflows with `args`: a card under your answer shows the person its values and a Start button. Nothing starts until they press it; then it runs as them, and they are told here when it ends. Offer only what they asked for, with values from what they said; say in your answer that the card is there. At most 10 values, shown whole.",
+      parameters: obj({ workflow: workflowParameter, args: unknown() }),
+      returns: obj({ offer: str(), workflow: str() }),
+      run: async ({ env, scope }, { workflow, args }) =>
+        await new WorkflowsApi(env, scope).offer(workflow, args),
+    }),
+    defineCapability({
+      name: "workflowsIndependent",
+      callers: ["code"],
+      description:
+        "The independent workflows (`workflowBuild*`) you may follow, of those the person has a role in. `title` is the name people gave one, to call it by when you speak of it; null for none. A workflow is still referenced by its `id` and `name`, never by its title.",
+      parameters: obj({}),
+      returns: arr(
+        obj({
+          id: str(),
+          name: str(),
+          title: nullable(str()),
+          currentVersion: nullable(int()),
+          role: oneOf(["user", "builder"]),
+        })
+      ),
+      run: async ({ env, scope }) =>
+        await new WorkflowsApi(env, scope).independent(),
+    }),
+    defineCapability({
+      name: "workflowsIndependentRuns",
+      callers: ["code"],
+      description:
+        "An independent workflow's runs, newest first, at most 50: every run for its builders, the person's own for a user. Their state, never what a run returned or why it failed.",
+      parameters: obj({ workflow: workflowParameter }),
+      returns: arr(
+        obj({
+          id: str(),
+          workflowId: str(),
+          version: int(),
+          status: oneOf([
+            "starting",
+            "running",
+            "completed",
+            "failed",
+            "cancelled",
+          ]),
+          principal: str({ description: "The person it acts for." }),
+          createdAt: str(),
+          endedAt: nullable(str()),
+        })
+      ),
+      run: async ({ env, scope }, { workflow }) =>
+        await new WorkflowsApi(env, scope).independentRuns(workflow),
+    }),
+    defineCapability({
+      name: "workflowsStart",
+      callers: ["code"],
+      description:
+        'Asks to start independent workflow `workflow` with `args`, as the person you act for, at its current version. Nothing runs yet: it waits for them to confirm it in Grasp, and `status` says "waiting"; say in your answer that it waits for them. Call again with the same `key` to see where it stands ("started"; "refused", with why, when your grant or their access went before it started; "declined"; "lapsed"), never with a new key for the same start. Only once an admin granted you `start` on it, and only one the person could start themselves. In a chat app (Microsoft Teams, Slack) it is refused: use `env.workflowsOffer` there. Ask only for what the person asked for.',
+      parameters: obj({
+        workflow: workflowParameter,
+        args: unknown(),
+        key: str({ minLength: 1 }),
+      }),
+      returns: union([
+        startOf(lit("waiting"), { expiresAt: str() }),
+        startOf(lit("started"), { start: str() }),
+        startOf(lit("refused"), { code: str() }),
+        startOf(oneOf(["declined", "lapsed"]), {}),
+      ]),
+      run: async ({ env, scope }, { workflow, args, key }) =>
+        await new WorkflowsApi(env, scope).start(workflow, args, key),
+    }),
+  ],
 };

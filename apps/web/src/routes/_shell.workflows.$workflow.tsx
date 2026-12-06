@@ -1,6 +1,6 @@
 import type { DecisionView } from "@grasp-os/shared/decisions";
-import type { Draft } from "@grasp-os/shared/drafts";
-import { isAdmin } from "@grasp-os/shared/roles";
+import type { DraftRead } from "@grasp-os/shared/drafts";
+import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
@@ -39,12 +39,7 @@ import {
 } from "../drafts/share-with-team.tsx";
 import { memberNames, useMembers } from "../drafts/sharing.tsx";
 import { useDraft } from "../drafts/use-draft.ts";
-import {
-  backCrumb,
-  ItemBar,
-  ItemShell,
-  readItemProject,
-} from "../frame/item-shell.tsx";
+import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import {
   NotLoadedState,
   PageLoading,
@@ -53,7 +48,7 @@ import {
 import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "../workflows/activity-words.ts";
 import { workflowBlock } from "../workflows/overview.ts";
@@ -317,7 +312,7 @@ const WorkflowBar = ({
   pauses: boolean;
   builder: boolean;
   /** Its draft, for its builders, as read last. */
-  draft: Draft | undefined;
+  draft: DraftRead | undefined;
   /** Whom it is shared with, for its builders, once read. */
   members: readonly SubjectMember[] | undefined;
   /** Whether Grasp works on it, or checks it. */
@@ -355,10 +350,7 @@ const WorkflowBar = ({
             <Button asChild size="sm" variant="ghost">
               <Link
                 params={{ workflow: resource.id }}
-                search={(held) => ({
-                  project: held.project,
-                  view: "settings",
-                })}
+                search={{ view: "settings" }}
                 to="/workflows/$workflow"
               >
                 {t({ message: "Settings", context: "a workflow's view" })}
@@ -636,7 +628,7 @@ const WorkflowResourceView = ({
     void navigate({
       to: "/workflows/$workflow",
       params: { workflow: resource.id },
-      search: (held) => ({ project: held.project, ...to }),
+      search: to,
     });
   };
   const setUp = useSetUp(resource, latest, chat);
@@ -768,17 +760,12 @@ const usePeople = (read: Promise<Loaded<People>>): People => {
 };
 
 const WorkflowResourcePage = () => {
-  const {
-    resource,
-    people: peopleRead,
-    project,
-    ...read
-  } = Route.useLoaderData();
+  const { resource, people: peopleRead, ...read } = Route.useLoaderData();
   const people = usePeople(peopleRead);
   const { identity } = Route.useRouteContext();
   const { view, section, chat } = Route.useSearch();
   const { t } = useLingui();
-  const back = backCrumb({ label: t`Workflows`, to: "/workflows" }, project);
+  const back: Crumb = { label: t`Workflows`, to: "/workflows" };
   if (resource.state !== "ready") {
     return (
       <PageNotLoaded
@@ -807,6 +794,19 @@ const WorkflowResourcePage = () => {
   );
 };
 
+/**
+ * A read the reader's role says they may have, as the page shows it: one
+ * core refused all the same (their role changed since) is a refusal.
+ */
+const refusedIfNone = <T,>(read: Loaded<T | null>): Loaded<T> => {
+  if (read.state !== "ready") {
+    return read;
+  }
+  return read.data === null
+    ? notLoaded(roleErrors.create("role.forbidden"))
+    : { state: "ready", data: read.data };
+};
+
 /** A workflow's mark, where a page says it wasn't found. */
 const WorkflowMark = () => <Icon icon={WorkflowIcon} />;
 
@@ -816,75 +816,37 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
   staticData: { chat: chatPresence.hidden },
   validateSearch: workflowSearchOf,
   pendingComponent: PageLoading,
-  loaderDeps: ({ search: { project } }) => ({ project }),
-  loader: async ({
-    context: { core, identity },
-    params: { workflow },
-    deps: { project },
-  }) => {
+  loader: async ({ context: { core, identity }, params: { workflow } }) => {
     // Names only, and not waited for: "Someone else" stands in until they come.
     const people = loadFromCore(
       core,
       async (session): Promise<People> => await readWorkflowNames(session)
     );
-    const resourceRead = loadFromCore(
-      core,
-      async (session) => await session.workflowResources.get(workflow)
-    );
-    // Only its builders read its draft, as soon as core says who reads:
-    // beside the page's other reads, not after them.
-    const draftRead = async (): Promise<Loaded<WorkflowDraft> | undefined> => {
-      const read = await resourceRead;
-      return read.state === "ready" && read.data.role === "builder"
-        ? await loadFromCore(
-            core,
-            async (session) => await session.workflowResources.draft(workflow)
-          )
-        : undefined;
-    };
-    // What it keeps between runs: its builders' and the organization's
-    // admins' to read, as its runs' results are.
-    const stateRead = async (): Promise<Loaded<WorkflowState> | undefined> => {
-      const read = await resourceRead;
-      return read.state === "ready" &&
-        (read.data.role === "builder" || isAdmin(identity.role))
-        ? await loadFromCore(
-            core,
-            async (session) => await session.workflowResources.state(workflow)
-          )
-        : undefined;
-    };
-    // What starts it, for whether anything can: only where the reader
-    // manages its triggers, its builders and the organization's admins.
-    // Core lists anyone else their own alone, which says nothing of it.
-    const triggersRead = async (): Promise<
-      Loaded<WorkflowTrigger[]> | undefined
-    > => {
-      const read = await resourceRead;
-      return read.state === "ready" &&
-        (read.data.role === "builder" || isAdmin(identity.role))
-        ? await loadFromCore(
-            core,
-            async (session) =>
-              await session.workflowResources.triggers.list(workflow)
-          )
-        : undefined;
-    };
+    // Every read at once, those of its builders and admins too: core
+    // refuses a draft or kept state to anyone else, which reads as none
+    // (`nullIfRefused`), and the reader's role, which comes with the
+    // workflow, decides below which the page keeps.
     const [
       resource,
-      draft,
+      draftRead,
       versions,
       params,
-      state,
+      stateRead,
       runs,
       askable,
       activity,
-      inProject,
-      triggers,
+      triggersRead,
       waiting,
     ] = await Promise.all([
-      resourceRead,
-      draftRead(),
+      loadFromCore(
+        core,
+        async (session) => await session.workflowResources.get(workflow)
+      ),
+      loadFromCore(
+        core,
+        async (session) =>
+          await nullIfRefused(session.workflowResources.draft(workflow))
+      ),
       loadFromCore(
         core,
         async (session) => await workflowVersions(session, workflow)
@@ -893,7 +855,11 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) => await session.workflowResources.params(workflow)
       ),
-      stateRead(),
+      loadFromCore(
+        core,
+        async (session) =>
+          await nullIfRefused(session.workflowResources.state(workflow))
+      ),
       loadFromCore(
         core,
         async (session) => await session.workflowResources.runs(workflow)
@@ -906,15 +872,33 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) => await session.workflowResources.activity(workflow)
       ),
-      // The project it was started or opened from, for the way back.
       loadFromCore(
         core,
-        async (session) => await readItemProject(session, project)
+        async (session) =>
+          await session.workflowResources.triggers.list(workflow)
       ),
-      triggersRead(),
       // The answers its runs wait for that the reader may give.
-      loadFromCore(core, async (session) => await session.decisions.waiting()),
+      loadFromCore(
+        core,
+        async (session) => await session.decisions.waiting(workflow)
+      ),
     ]);
+    const role = resource.state === "ready" ? resource.data.role : undefined;
+    const manages =
+      role !== undefined && (role === "builder" || isAdmin(identity.role));
+    // Its draft, for its builders alone. What it keeps between runs, as
+    // its runs' results, for its builders and the organization's admins.
+    const draft: Loaded<WorkflowDraft> | undefined =
+      role === "builder" ? refusedIfNone(draftRead) : undefined;
+    const state: Loaded<WorkflowState> | undefined = manages
+      ? refusedIfNone(stateRead)
+      : undefined;
+    // What starts it, for whether anything can: only where the reader
+    // manages its triggers. Core lists anyone else their own alone, which
+    // says nothing of it.
+    const triggers: Loaded<WorkflowTrigger[]> | undefined = manages
+      ? triggersRead
+      : undefined;
     return {
       resource,
       draft,
@@ -924,17 +908,11 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       runs,
       askable,
       activity,
-      decisions:
-        waiting.state === "ready"
-          ? waiting.data.filter(
-              ({ workflowResource }) => workflowResource.id === workflow
-            )
-          : [],
+      decisions: waiting.state === "ready" ? waiting.data : [],
       triggers,
       blocked:
         triggers?.state === "ready" ? workflowBlock(triggers.data) : null,
       people,
-      project: inProject.state === "ready" ? inProject.data : undefined,
     };
   },
   component: WorkflowResourcePage,

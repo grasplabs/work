@@ -1,7 +1,9 @@
+import { pageSandbox } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { publishApp } from "../apps/core/test/app-definitions.ts";
+import { skipWhereAppFramesCantOpen } from "./app-frames.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import { tallyFiles } from "./tally-app.ts";
@@ -36,6 +38,7 @@ const cardPicture = async (
 test("a builder's workspace takes the picture of the App's published version once, unseen, of made-up records alone", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const { builder } = peopleIn("cardPictures");
   const { core, api } = apiOf(builder);
   const name = `Tally ${crypto.randomUUID().slice(0, 8)}`;
@@ -63,6 +66,17 @@ test("a builder's workspace takes the picture of the App's published version onc
     await expect(
       page.frameLocator('iframe[aria-hidden="true"]').locator("output")
     ).toHaveText("7 in the picture", pictured);
+    // A page never holds two frames of one App origin: the picture's
+    // address is its own, apart from the draft's preview beside it.
+    const origins = page
+      .frames()
+      .filter((each) => each !== page.mainFrame())
+      .map((each) => new URL(each.url()).origin)
+      .filter((origin) => origin.startsWith("https:"));
+    expect({
+      twice: origins.length - new Set(origins).size,
+      picture: origins.filter((origin) => origin.includes("//picture-")).length,
+    }).toStrictEqual({ twice: 0, picture: 1 });
     const frame = await picture.evaluate((element) => {
       const style = getComputedStyle(element);
       const box = element.getBoundingClientRect();
@@ -104,7 +118,7 @@ test("a builder's workspace takes the picture of the App's published version onc
       frame: {
         inert: true,
         tabIndex: "-1",
-        sandbox: "allow-scripts",
+        sandbox: pageSandbox,
         referrer: "no-referrer",
         named: false,
         position: "fixed",
@@ -121,12 +135,17 @@ test("a builder's workspace takes the picture of the App's published version onc
     await expect(picture).toHaveCount(0, pictured);
     await expect
       .poll(async () => await cardPicture(api, app.id), pictured)
-      .toBe(`/api/app-pictures/${encodeURIComponent(app.id)}/1`);
+      .toMatch(
+        new RegExp(
+          `^/api/app-pictures/${encodeURIComponent(app.id)}/1/[^/]+$`,
+          "u"
+        )
+      );
     await page.goto("/apps");
     const shown = page
       .locator("article")
       .filter({ hasText: name })
-      .locator(`img[src$="/${app.id}/1"]`);
+      .locator(`img[src*="/${app.id}/1/"]`);
     await expect(shown).toBeVisible();
     await expect
       .poll(
@@ -147,6 +166,7 @@ test("a builder's workspace takes the picture of the App's published version onc
 test("an App whose page breaks on made-up records keeps its card as it was", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const { builder } = peopleIn("cardPictures");
   const { core, api } = apiOf(builder);
   const name = `Tally ${crypto.randomUUID().slice(0, 8)}`;

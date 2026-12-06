@@ -15,8 +15,8 @@ import { prerender } from "react-dom/static";
 import { fromCrossJSON, toJSONAsync } from "seroval";
 import { z } from "zod";
 
+import { accessJwt } from "../../deployer/test/access.ts";
 import type { Part } from "../src/admin/settled.tsx";
-import { accessJwt } from "./access.ts";
 
 const origin = "https://ops.grasp.test";
 
@@ -111,6 +111,12 @@ const answerSchema = z.object({
 export interface Caller {
   /** The staff member Access vouches for; null for a request without its JWT. */
   email?: string | null;
+  /**
+   * The admin's Access application the JWT is for: its pages' (the
+   * default), or its MCP's, as Access forwards it for an outside MCP
+   * client's sign-in.
+   */
+  application?: "pages" | "mcp";
   /** The page's origin, as the browser sends it: the admin's own unless given; null for none. */
   from?: string | null;
   /** What the browser says of where the call comes from (`Sec-Fetch-Site`); unsent unless given. */
@@ -132,13 +138,16 @@ export const callServerFn = async <Data, Result>(
     method?: string;
   },
   // A function that takes no data is called without it.
-  ...[
-    data,
-    { email = "staff@grasp.test", from = origin, fetchSite } = {},
-  ]: undefined extends Data
+  ...[data, caller = {}]: undefined extends Data
     ? [data?: Data, caller?: Caller]
     : [data: Data, caller?: Caller]
 ): Promise<Result> => {
+  const {
+    email = "staff@grasp.test",
+    application = "pages",
+    from = origin,
+    fetchSite,
+  }: Caller = caller;
   const id = fn.serverFnMeta?.id;
   if (id === undefined) {
     throw new Error("Not a server function");
@@ -154,7 +163,11 @@ export const callServerFn = async <Data, Result>(
       headers: {
         ...(email === null
           ? {}
-          : { "cf-access-jwt-assertion": await accessJwt(email) }),
+          : {
+              "cf-access-jwt-assertion": await accessJwt(email, {
+                application,
+              }),
+            }),
         ...(from === null ? {} : { origin: from }),
         ...(fetchSite === undefined ? {} : { "sec-fetch-site": fetchSite }),
         "x-tsr-serverFn": "true",

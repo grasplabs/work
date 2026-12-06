@@ -13,7 +13,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import type { OverviewRow, TriggersByWorkflow } from "./overview.ts";
+import type { OverviewRow } from "./overview.ts";
 import { WorkflowRows } from "./workflow-rows.tsx";
 
 // The Workflows page's table: a row a workflow, what needs the reader
@@ -29,6 +29,7 @@ const row = (name: string, change: Partial<OverviewRow>): OverviewRow => ({
   phase: "running",
   paused: false,
   blocked: null,
+  triggers: null,
   role: null,
   process: null,
   owner: "Ada Lovelace",
@@ -43,11 +44,18 @@ const row = (name: string, change: Partial<OverviewRow>): OverviewRow => ({
 const rows = [
   row("Complaints", { phase: "needsYou", failed: 2 }),
   row("Refunds", { phase: "needsYou", waiting: 1, role: "user", runs: 3 }),
-  row("Archive", {}),
-  row("Expenses", { paused: true, owner: "Grace Hopper" }),
+  row("Archive", {
+    triggers: [
+      { kind: "webhook", name: null, nextAt: null, blocked: "waiting" },
+      { kind: "email", name: "archive", nextAt: null, blocked: null },
+      { kind: "email", name: "returns", nextAt: null, blocked: null },
+    ],
+  }),
+  row("Expenses", { paused: true, owner: "Grace Hopper", triggers: [] }),
   row("Intake", {
     phase: "building",
     blocked: { kind: "email", why: "waiting" },
+    triggers: [{ kind: "email", name: null, nextAt: null, blocked: "waiting" }],
   }),
   row("Billing", {
     phase: "building",
@@ -56,58 +64,36 @@ const rows = [
     version: null,
     lastRun: null,
   }),
-  row("Ledger", { runs: null, lastRun: null }),
+  row("Ledger", { runs: null, lastRun: null, triggers: [] }),
   row("Claims", {
     phase: "building",
     blocked: { kind: "schedule", why: "refused" },
-  }),
-  row("Payroll", {}),
-];
-
-const triggers: TriggersByWorkflow = new Map([
-  [
-    "wf-archive",
-    [
-      { kind: "webhook", address: null, nextAt: null, blocked: "waiting" },
-      { kind: "email", address: "archive", nextAt: null, blocked: null },
-      { kind: "email", address: "returns", nextAt: null, blocked: null },
-    ],
-  ],
-  [
-    "wf-claims",
-    [
+    triggers: [
       {
         kind: "schedule",
-        address: null,
+        name: null,
         nextAt: "2030-01-07T08:00:00.000Z",
         blocked: "refused",
       },
     ],
-  ],
-  ["wf-expenses", []],
-  [
-    "wf-intake",
-    [{ kind: "email", address: null, nextAt: null, blocked: "waiting" }],
-  ],
-  ["wf-ledger", []],
-  [
-    "wf-payroll",
-    [
+  }),
+  row("Payroll", {
+    triggers: [
       {
         kind: "schedule",
-        address: null,
+        name: null,
         nextAt: "2031-03-03T08:00:00.000Z",
         blocked: null,
       },
       {
         kind: "schedule",
-        address: null,
+        name: null,
         nextAt: "2030-02-04T08:00:00.000Z",
         blocked: null,
       },
     ],
-  ],
-]);
+  }),
+];
 
 let root: Root | undefined;
 
@@ -117,9 +103,7 @@ const shown = async ({ admin = false }: { admin?: boolean } = {}) => {
   const index = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => (
-      <WorkflowRows admin={admin} builds rows={rows} triggers={triggers} />
-    ),
+    component: () => <WorkflowRows admin={admin} builds rows={rows} />,
   });
   const page = createRoute({
     getParentRoute: () => rootRoute,

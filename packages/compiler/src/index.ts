@@ -24,6 +24,7 @@ import type TypeChecker from "./checker.ts";
 import { compilerAssets, kitFilePath, kitModule, typesModule } from "./kit.ts";
 import type { KitFiles, KitModules } from "./kit.ts";
 import type PackageBuilder from "./packages/worker.ts";
+import type SpecReader from "./spec-reader.ts";
 import type UltraciteLinter from "./ultracite-worker.ts";
 import type AppCompiler from "./worker.ts";
 
@@ -32,6 +33,7 @@ export { isDesignRule } from "./diagnostic.ts";
 export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
 export type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
+export { connectorCheckRequest } from "./type-check.ts";
 export type { PackageTypes, TypeCheckRequest } from "./type-check.ts";
 export type { KitFiles, KitModules } from "./kit.ts";
 export { expressionTypeCheck } from "./expression-types.ts";
@@ -42,7 +44,6 @@ export type {
   TypedExpression,
 } from "./expression-types.ts";
 export type { IndexRead } from "./index-uses.ts";
-export type { ServerInstanceBuild } from "./server-instance.ts";
 export type {
   AppCodeBuild,
   CompileTarget,
@@ -364,29 +365,14 @@ export const workflowSdkModules = async (
 export const serverSdkModules = async (assets: Fetcher): Promise<KitModules> =>
   await readModules(assets, compilerAssets.serverSdkModules);
 
-/** The call runtime's module, kept (`reader`): a few kilobytes, read by every cold App isolate. */
+/** The call runtime's and the hardening's modules, kept (`reader`): read by every cold App isolate. */
 const textRead = reader<string>(true);
 
 /**
- * The version of what an App's server instance is built with
- * (`compilerAssets.serverInstanceVersion`), kept (`reader`).
- */
-export const serverInstanceVersion = async (assets: Fetcher): Promise<string> =>
-  await textRead(
-    assets,
-    compilerAssets.serverInstanceVersion,
-    async () =>
-      await readCompilerFile(
-        assets,
-        compilerAssets.serverInstanceVersion,
-        "text"
-      )
-  );
-
-/**
  * The call runtime (`compilerAssets.callRuntime`), one module's source:
- * what core adds to every isolate of an App's server functions. It is of
- * this release, so `compilerVersion` names it.
+ * what core adds to every isolate of an App's server functions, its
+ * reading of what App code answers included. It is of this release, so
+ * `compilerVersion` names it.
  */
 export const callRuntimeSource = async (assets: Fetcher): Promise<string> =>
   await textRead(
@@ -394,6 +380,20 @@ export const callRuntimeSource = async (assets: Fetcher): Promise<string> =>
     compilerAssets.callRuntime,
     async () =>
       await readCompilerFile(assets, compilerAssets.callRuntime, "javascript")
+  );
+
+/**
+ * The hardening module (`compilerAssets.hardening`), one module's source:
+ * what every isolate of an App's server functions loads first, to freeze
+ * JavaScript's built-ins once the App has loaded. Of this release, as the
+ * call runtime is.
+ */
+export const hardeningSource = async (assets: Fetcher): Promise<string> =>
+  await textRead(
+    assets,
+    compilerAssets.hardening,
+    async () =>
+      await readCompilerFile(assets, compilerAssets.hardening, "javascript")
   );
 
 /**
@@ -720,6 +720,59 @@ export const packageBuilderCode = async (
       modules: {
         "package-builder.js": { type: "js", bytes: new Uint8Array(source) },
         "esbuild.wasm": { type: "wasm", bytes: new Uint8Array(wasm) },
+      },
+      nodejsCompat: false,
+      cpuMs: packageBuilderSettings.limits.cpuMs,
+    };
+  });
+
+/**
+ * The spec reader (src/spec-reader.ts) in a fresh isolate of its own, as
+ * the package builder's runs (`packageBuilderSettings`), with its code
+ * read from core's static assets: one per read, so nothing one
+ * vendor's spec leaves in memory is there for the next. It reads the
+ * spec it is handed and runs nothing of it.
+ */
+export const startSpecReader = async (
+  loader: WorkerLoader,
+  assets: Fetcher
+): Promise<Service<SpecReader>> => {
+  const code = await workerCodeRead(
+    assets,
+    `spec-reader:${version}`,
+    async () => ({
+      ...packageBuilderSettings,
+      mainModule: compilerAssets.specReader,
+      modules: {
+        [compilerAssets.specReader]: await readCompilerFile(
+          assets,
+          compilerAssets.specReader,
+          "javascript"
+        ),
+      },
+    })
+  );
+  return loader.load(code).getEntrypoint<SpecReader>();
+};
+
+/**
+ * The spec reader's code, for the on-prem sandbox host as
+ * `appCompilerCode` gives the compiler's.
+ */
+export const specReaderCode = async (assets: Fetcher): Promise<PlatformCode> =>
+  await platformCodeRead(assets, `spec-reader:${version}`, async () => {
+    const source = await readCompilerBytes(
+      assets,
+      compilerAssets.specReader,
+      "javascript"
+    );
+    return {
+      mainModule: compilerAssets.specReader,
+      modules: {
+        [compilerAssets.specReader]: {
+          type: "js",
+          bytes: new Uint8Array(source),
+        },
       },
       nodejsCompat: false,
       cpuMs: packageBuilderSettings.limits.cpuMs,

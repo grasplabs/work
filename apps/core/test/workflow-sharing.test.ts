@@ -1,8 +1,11 @@
 import type { Role } from "@grasp-os/shared/roles";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
+import { planOf, recordedQueries } from "./query-plans.ts";
+import { seededWorkflows } from "./seeded-workflows.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Sharing an independent workflow from its page (GRA-1304), over the
@@ -24,6 +27,14 @@ const workflowOf = async (owner: Person): Promise<string> => {
     `shared-${unique()}`
   );
   return created.id;
+};
+
+/** The tables of statistics core's database has: none until ANALYZE runs. */
+const statistics = async (): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_stat%'"
+  ).all<{ name: string }>();
+  return results.map(({ name }) => name);
 };
 
 describe("sharing an independent workflow", { timeout: 60_000 }, () => {
@@ -70,7 +81,7 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
     });
   });
 
-  it("lets a builder who isn't an admin share it with a person and a team, who then see it, until it is unshared", async () => {
+  it("lets a builder who isn't an admin share it with a person and a team, who then open it and find it in their list, until it is unshared", async () => {
     const admin = await personApi("admin");
     const owner = await personApi("builder");
     const [ada, teammate, outsider] = await Promise.all([
@@ -80,8 +91,12 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
     ]);
     const team = await newTeam(admin, [teammate]);
     const workflow = await workflowOf(owner);
-    const sees = async (who: Person) =>
-      await outcome(who.api.workflowResources.get(workflow));
+    // Whether they may open it, and whether their Workflows list shows it.
+    const sees = async (who: Person) => {
+      const opens = await outcome(who.api.workflowResources.get(workflow));
+      const list = await who.api.workflowResources.list();
+      return { opens, listed: list.some(({ id }) => id === workflow) };
+    };
 
     const before = { ada: await sees(ada), teammate: await sees(teammate) };
     await owner.api.workflowResources.members.add(workflow, {
@@ -96,6 +111,7 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
     });
     const listed = await ada.api.workflowResources.members.list(workflow);
     const shared = {
+      owner: await sees(owner),
       ada: await sees(ada),
       teammate: await sees(teammate),
       outsider: await sees(outsider),
@@ -132,13 +148,14 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
       after: { ada: await sees(ada), teammate: await sees(teammate) },
     }).toStrictEqual({
       before: {
-        ada: "workflow.resource_unavailable",
-        teammate: "workflow.resource_unavailable",
+        ada: { opens: "workflow.resource_unavailable", listed: false },
+        teammate: { opens: "workflow.resource_unavailable", listed: false },
       },
       shared: {
-        ada: "ok",
-        teammate: "ok",
-        outsider: "workflow.resource_unavailable",
+        owner: { opens: "ok", listed: true },
+        ada: { opens: "ok", listed: true },
+        teammate: { opens: "ok", listed: true },
+        outsider: { opens: "workflow.resource_unavailable", listed: false },
         members: [
           { type: "person", id: ada.userId, role: "user" },
           { type: "team", id: team, role: "user" },
@@ -147,9 +164,130 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
         asBuilder: "workflow.resource_invalid",
       },
       after: {
-        ada: "workflow.resource_unavailable",
-        teammate: "workflow.resource_unavailable",
+        ada: { opens: "workflow.resource_unavailable", listed: false },
+        teammate: { opens: "workflow.resource_unavailable", listed: false },
       },
     });
+  });
+
+  it("lists the workflows shared with someone from their own and their team's shares, never by reading every workflow, with statistics or without", async () => {
+    const admin = await personApi("admin");
+    const owner = await personApi("builder");
+    const teammate = await personApi("user");
+    const team = await newTeam(admin, [teammate]);
+    // Others' workflows and their shares, which their list must not read
+    // through: 300, of 12 owners, as a company's builders own them.
+    const seeded = await Promise.all(
+      Array.from(
+        { length: 12 },
+        async (_, builder) =>
+          await seededWorkflows(
+            `builder-${builder}-${unique()}`,
+            Array.from({ length: 25 }, () => ({}))
+          )
+      )
+    );
+    const others = seeded.flatMap(({ workflows }) => workflows);
+    await env.DB.batch(
+      others.flatMap(({ id }) =>
+        [1, 2].map((share) =>
+          env.DB.prepare(
+            "INSERT INTO workflow_resource_members (workflow_resource_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, 0)"
+          ).bind(id, `someone-${share}-${id}`, admin.userId)
+        )
+      )
+    );
+    const workflow = await workflowOf(owner);
+    await owner.api.workflowResources.members.add(workflow, {
+      type: "team",
+      id: team,
+      role: "user",
+    });
+    /**
+     * How many of the list's statements read workflows or their shares,
+     * and each step of theirs that reads one of those tables whole.
+     */
+    const wholeReads = async () => {
+      const queries = await recordedQueries(
+        async () => await teammate.api.workflowResources.list()
+      );
+      const plans = await Promise.all(
+        queries
+          .filter(({ query }) => query.includes('"workflow_resource'))
+          .map(async (recorded) => await planOf(recorded))
+      );
+      return {
+        read: plans.length > 0,
+        whole: plans
+          .flat()
+          .filter((step) =>
+            /^SCAN workflow_resource(?:s|_members)\b/u.test(step)
+          ),
+      };
+    };
+    const listed = await teammate.api.workflowResources.list();
+    const without = await wholeReads();
+    // Statistics, as a database that ran ANALYZE has them: SQLite then
+    // weighs an index against the table's real size.
+    await env.DB.prepare("ANALYZE").run();
+    let analyzed: string[];
+    let withStatistics: Awaited<ReturnType<typeof wholeReads>>;
+    try {
+      analyzed = await statistics();
+      withStatistics = await wholeReads();
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare("DROP TABLE IF EXISTS sqlite_stat1"),
+        env.DB.prepare("DROP TABLE IF EXISTS sqlite_stat4"),
+      ]);
+    }
+
+    expect({
+      listed: listed.map(({ id }) => id),
+      without,
+      analyzed: analyzed.length > 0,
+      withStatistics,
+      left: await statistics(),
+    }).toStrictEqual({
+      listed: [workflow],
+      without: { read: true, whole: [] },
+      analyzed: true,
+      withStatistics: { read: true, whole: [] },
+      left: [],
+    });
+  });
+
+  it("lists a workflow shared with one of someone's many teams, and none shared with a team they aren't in", async () => {
+    const admin = await personApi("admin");
+    const owner = await personApi("builder");
+    const person = await personApi("user");
+    // More teams than are named one by one in a query of their shares.
+    const theirs: string[] = [];
+    for (let made = 0; made < 11; made += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one team at a time
+      theirs.push(await newTeam(admin, [person]));
+    }
+    const notTheirs = await newTeam(admin, [owner]);
+    const [shared, unshared] = await Promise.all([
+      workflowOf(owner),
+      workflowOf(owner),
+    ]);
+    await owner.api.workflowResources.members.add(shared, {
+      type: "team",
+      id: theirs.at(-1) ?? "",
+      role: "user",
+    });
+    await owner.api.workflowResources.members.add(unshared, {
+      type: "team",
+      id: notTheirs,
+      role: "user",
+    });
+    const listed = await person.api.workflowResources.list();
+
+    expect(
+      listed
+        .filter(({ id }) => id === shared || id === unshared)
+        .map(({ id, role }) => ({ id, role }))
+    ).toStrictEqual([{ id: shared, role: "user" }]);
   });
 });

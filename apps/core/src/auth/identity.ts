@@ -162,7 +162,7 @@ export const memberOf = async (
 
 /**
  * `userId` as someone a thing may name to do or own something later (a
- * decision's decider, whom a workflow, App or project is shared with, whom
+ * decision's decider, whom a workflow or App is shared with, whom
  * a wake-up works for): an active member's role; `"staff"` for one of
  * Grasp's staff, who have no presence of their own in the company and so
  * may be named for nothing, however they act now; `undefined` for anyone
@@ -332,18 +332,33 @@ export const readSession = async (
 export const signedInSession = async (
   env: Env,
   headers: Headers,
-  /**
-   * Whether a guest's session counts, as their identity (`guestIdentity`):
-   * only for what guest-access.ts opens to guests.
-   */
-  { guests = false }: { guests?: boolean } = {}
+  {
+    guests = false,
+    of,
+  }: {
+    /**
+     * Whether a guest's session counts, as their identity (`guestIdentity`):
+     * only for what guest-access.ts opens to guests.
+     */
+    guests?: boolean;
+    /**
+     * Whose the session was when last read (an open connection's, read
+     * again): their membership is read beside the session rather than
+     * after it, one round trip less, and a session that is now anyone
+     * else's counts as none.
+     */
+    of?: string;
+  } = {}
 ): Promise<SignedInSession | undefined> => {
-  const found = await readSession(env, headers);
-  if (found === undefined) {
+  const [found, theirs] = await Promise.all([
+    readSession(env, headers),
+    of === undefined ? undefined : memberOf(env, of),
+  ]);
+  if (found === undefined || (of !== undefined && found.read.userId !== of)) {
     return undefined;
   }
   const { sessionId, read } = found;
-  const member = await memberOf(env, read.userId);
+  const member = of === undefined ? await memberOf(env, read.userId) : theirs;
   // A guest has no membership `memberFrom` reads as a member's.
   const person = sessionPerson(
     read,

@@ -14,6 +14,7 @@ import type {
   BindingApprovalItem,
   SignInAgainItem,
 } from "@grasp-os/shared/waiting";
+import { i18n } from "@lingui/core";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -24,6 +25,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
+import { messages as dutch } from "../locales/nl/messages.po";
 import { inboxItems, unread } from "./items.ts";
 import type { Target } from "./items.ts";
 import { TargetLink } from "./target-link.tsx";
@@ -360,6 +362,45 @@ describe(inboxItems, () => {
     });
   });
 
+  it("tells what to do of a source whose service isn't switched on for Grasp, and of one whose reads kept failing", () => {
+    const bodyOf = (reason: "failed" | "service_off") => {
+      const all = waiting();
+      const { data } = all.notifications;
+      const stopped = {
+        id: "deaf-2",
+        type: "events_stopped",
+        connection: "connection-1",
+        event: "m365.mail.received",
+        resource: null,
+        reason,
+        at: "2026-10-12T10:00:00.000Z",
+        read: false,
+      } as const;
+      const one = {
+        ...all,
+        notifications: {
+          ...all.notifications,
+          data: { ...data, page: { ...data.page, notifications: [stopped] } },
+        },
+      } satisfies Waiting;
+      return inboxItems(one, member, readAt).find(
+        ({ id }) => id === "stoppedEvents:deaf-2"
+      )?.body;
+    };
+    expect({
+      serviceOff: bodyOf("service_off"),
+      failed: bodyOf("failed"),
+    }).toStrictEqual({
+      // Connecting again can't switch it on: the sync card's words.
+      serviceOff: [
+        "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.",
+      ],
+      failed: [
+        "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.",
+      ],
+    });
+  });
+
   it("tells of a source whose events connect began leaving out as urgent, by its account, with the event in the connector's words, its type when the person has none, and a way to the connection", () => {
     const items = inboxItems(waiting(), member, readAt);
     const dropped = items.find(({ id }) => id === "droppedEvents:dropped-1");
@@ -382,6 +423,34 @@ describe(inboxItems, () => {
       about: { kind: "integration", integration: "native:sample-deals" },
       urgent: true,
     });
+  });
+
+  it("names one of Grasp's own events whose records were left out in the page's language", () => {
+    const given: Waiting = waiting();
+    if (given.notifications.state === "ready") {
+      const { page } = given.notifications.data;
+      page.notifications = page.notifications.map((each) =>
+        each.id === "dropped-1" && each.type === "events_dropped"
+          ? {
+              ...each,
+              event: "m365.mail.received",
+              description: "New mail arrives in a mailbox",
+            }
+          : each
+      );
+    }
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const dropped = inboxItems(given, member, readAt).find(
+      ({ id }) => id === "droppedEvents:dropped-1"
+    );
+    i18n.loadAndActivate({ locale: "en", messages: {} });
+
+    expect(dropped?.facts.slice(0, 1)).toStrictEqual([
+      {
+        label: "Gebeurtenis",
+        value: "Er komt nieuwe e-mail binnen in een postvak",
+      },
+    ]);
   });
 
   it("names a trigger asking for a permission by its kind and what starts it", () => {
@@ -480,7 +549,7 @@ describe(inboxItems, () => {
       scheduled: 1,
       cron: false,
       others: [
-        "Grant Connection trigger (New mail in Microsoft 365, at sales@acme.test): users.messages.list on Connection sales@acme.test?",
+        "Grant Connection trigger (New mail arrives in a mailbox, at sales@acme.test): users.messages.list on Connection sales@acme.test?",
         "Let workflow-1 start when an email arrives?",
         "Let workflow-1 start when its webhook is called?",
         "Grant Trigger unknown-1: start on Workflow workflow-1?",

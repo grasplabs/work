@@ -1,5 +1,5 @@
 /**
- * An organization being set up, on its Setup (src/hosting/progress.ts):
+ * An organization being set up, on its Setup (apps/deployer/src/hosting/progress.ts):
  * one calm row per thing that happens, its state, and how long it has
  * taken. Once live its Setup says so in one fact, its steps and who is
  * invited under it (src/admin/setup-status.tsx). Codes and the technical
@@ -121,7 +121,11 @@ const headline = (progress: ProvisioningProgress, now: Date): string => {
       ? "Waiting for its own install"
       : "Waiting to start";
   }
-  return `Setting up ${progress.hostname ?? "its address"} (${durationOf(progress.startedAt, now)} so far)`;
+  const since = `(${durationOf(progress.startedAt, now)} so far)`;
+  // Live before, it's set up again: being taken back, not brand new.
+  return progress.returning
+    ? `Being taken back ${since}`
+    : `Setting up ${progress.hostname ?? "its address"} ${since}`;
 };
 
 const Steps = ({ progress }: { progress: ProvisioningProgress }) => (

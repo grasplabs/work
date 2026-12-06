@@ -1,6 +1,7 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { recallAs } from "../src/brain-next.ts";
 import { runSync } from "../src/brain-sync.ts";
@@ -162,6 +163,14 @@ export const connectSampleFeed = async (
       body: JSON.stringify({ subject, ...parts }),
     });
   };
+  /** How many times the folder list was asked for. */
+  const listsOf = async (): Promise<number> => {
+    const asked = new URLSearchParams({ subject, lists: "" });
+    const answer = await providers.fetch(
+      `${sampleSyncControlUrl}?${asked.toString()}`
+    );
+    return z.number().parse(await answer.json());
+  };
   /** The items requests that reached `folder`, each its IDs. */
   const fetchedOf = async (folder: string): Promise<unknown> => {
     const asked = new URLSearchParams({ subject, folder });
@@ -171,7 +180,7 @@ export const connectSampleFeed = async (
     return await answer.json();
   };
   ours.add(connection.id);
-  return { connectionId: connection.id, post, world, fetchedOf };
+  return { connectionId: connection.id, post, world, fetchedOf, listsOf };
 };
 
 /**
@@ -392,6 +401,32 @@ export const connectDrive = async (person: Person, drive = emptyDrive()) => {
   return { connectionId: connection.id, subject, email };
 };
 
+/** How many requests `subject`'s Drive was sent so far. */
+export const driveReads = async (subject: string): Promise<number> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker");
+  }
+  const answer = await providers.fetch(
+    `${driveSyncControlUrl}?${new URLSearchParams({ subject }).toString()}`
+  );
+  return z.object({ reads: z.number() }).parse(await answer.json()).reads;
+};
+
+/**
+ * Lifts the pause a rate limit began on `connectionId` in connect, which
+ * runs on connect's own clock, one the fake clock doesn't move: core's own
+ * wait is then all that keeps a read off the provider.
+ */
+export const unpause = async (connectionId: string): Promise<void> => {
+  await connectDb()
+    .prepare(
+      "UPDATE connection_tokens SET paused_until = NULL WHERE connection_id = ?"
+    )
+    .bind(connectionId)
+    .run();
+};
+
 /** A Google Doc the person owns, shared as `permissions`. */
 export const docFile = (
   id: string,
@@ -496,6 +531,29 @@ export const listFoldersNow = async (connectionId: string): Promise<void> => {
     "UPDATE brain_sync_sources SET due_at = 0 WHERE connection_id = ? AND place = ':places'"
   )
     .bind(connectionId)
+    .run();
+};
+
+/**
+ * `connectionId`'s next daily relists at `time`: each place's own, and its
+ * places listing's next listing (`due_at`, as it has no relist), but none
+ * already due or under way. Each comes at a time of day of its own, hashed
+ * from the connection's ID, sync and place together (`nextRelistAt`) and
+ * read on a fake clock that starts at the wall clock (`later`): anywhere
+ * in the day after it was listed, or after a relist ends, so now and then
+ * within the minutes a test's clock moves, whatever the ID. Set right
+ * after a test's first run, before any of them can come due, or between
+ * runs; a test lists or relists on purpose (`listFoldersNow`, a day on) as
+ * it means to.
+ */
+export const relistsAt = async (
+  connectionId: string,
+  time: number
+): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE brain_sync_sources SET relist_at = CASE WHEN place <> ':places' AND relisting = 0 AND relist_at > ?1 THEN ?2 ELSE relist_at END, due_at = CASE WHEN place = ':places' AND due_at > ?1 THEN ?2 ELSE due_at END WHERE connection_id = ?3"
+  )
+    .bind(clockAt(), time, connectionId)
     .run();
 };
 

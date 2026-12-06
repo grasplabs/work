@@ -7,6 +7,7 @@ import type { AuditActor, AuditDetailValue } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError, issuesOf } from "@grasp-os/shared/errors";
 import {
+  appIdSchema,
   triggerIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
@@ -33,6 +34,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { heldBy, outsideHeld } from "./app-provenance.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { isStaffUser } from "./auth/identity.ts";
@@ -50,7 +52,6 @@ import {
 import { isUniqueViolation } from "./db/d1.ts";
 import { conversation } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
-import { viaProjectSql } from "./project-sql.ts";
 import { approvalServing, requireTargetServes } from "./workflow-bindings.ts";
 import { buildOf } from "./workflow-builds.ts";
 import type { SealedBuild } from "./workflow-builds.ts";
@@ -433,10 +434,7 @@ const appStatusAdmitsSql = (
           JOIN team_members ON team_members.team_id = shared.member_id
             AND team_members.user_id = ${person}
           WHERE shared.app_id = ${app} AND shared.role = 'builder'
-            AND shared.member_type = 'team')
-        OR EXISTS (SELECT 1 FROM app_members AS shared
-          WHERE shared.app_id = ${app} AND shared.role = 'builder'
-            AND ${viaProjectSql(sql.raw("shared.member_type"), sql.raw("shared.member_id"), person)})))))`;
+            AND shared.member_type = 'team')))))`;
 
 /**
  * That `person` has a role in App `app` now, as SQL: an admin of the
@@ -460,10 +458,7 @@ const appRoleSql = (
         AND teams.organization_id = ${organizationId}
       JOIN team_members ON team_members.team_id = shared.member_id
         AND team_members.user_id = ${person}
-      WHERE shared.app_id = ${app} AND shared.member_type = 'team')
-    OR EXISTS (SELECT 1 FROM app_members AS shared
-      WHERE shared.app_id = ${app}
-        AND ${viaProjectSql(sql.raw("shared.member_type"), sql.raw("shared.member_id"), person)}))
+      WHERE shared.app_id = ${app} AND shared.member_type = 'team'))
   AND ${appStatusAdmitsSql(env, person, app)})`;
 
 /** That a permission allowing `start` on `id` for the invoker holds, as SQL. */
@@ -1488,6 +1483,12 @@ export const admitWorkflowStart = async (
       ? { stateWithheld: authorization.state.withheld }
       : {}),
   };
+  // An App that may hold what came from outside the company may hand it
+  // on in its start's input: the run is admitted marked so
+  // (run-evidence.ts `markOutsideData`).
+  const outsideData =
+    authorization.invoker.type === "app" &&
+    outsideHeld(await heldBy(env, appIdSchema.parse(authorization.invoker.id)));
   // Why it wasn't admitted, if it isn't: read in the admitting batch, just
   // before its insert, so the reason is the state it was refused in.
   let refusedFor: { under: number } | undefined;
@@ -1521,6 +1522,8 @@ export const admitWorkflowStart = async (
         ...(authorization.lineage === undefined
           ? {}
           : { lineage: authorization.lineage }),
+        outsideData,
+        state: authorization.state,
       }),
       ...account.aged,
       // The files its start handed its run: theirs once it is admitted.

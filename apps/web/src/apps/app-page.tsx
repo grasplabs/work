@@ -201,6 +201,7 @@ const LiveApp = ({
         <div {...stylex.props(styles.canvas)}>
           <PageFrame
             app={id}
+            name={name}
             at={address.at}
             // The App's bar names it: none of the frame's own.
             bare

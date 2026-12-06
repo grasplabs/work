@@ -1,6 +1,5 @@
 import { recallBudgetMax } from "@grasp-os/brain-next/contract";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
-import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -14,6 +13,7 @@ import { retryErasures } from "../src/person-erasure.ts";
 import { allEvents } from "./audit-events.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";
 import { fileGraceMs } from "./brain-next-traces.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { d1ColumnsWith, onboardingTablesWith } from "./kept-where.ts";
 import { fakeProvider, testModel } from "./model-provider.ts";
@@ -143,7 +143,7 @@ const countOf = async (found: Promise<string[]>): Promise<number> => {
 const sweepOwnStore = async (personId: string): Promise<void> => {
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + fileGraceMs + 1 });
   try {
-    await runDurableObjectAlarm(
+    await ownAlarmRun(
       inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${personId}`)
     );
   } finally {

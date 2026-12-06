@@ -5,13 +5,16 @@ import {
   serverLogMaxLines,
   serverLogMaxMessage,
 } from "@grasp-os/shared/function-limits";
+import { readJsonValue } from "@grasp-os/shared/functions";
+import { valueDepth } from "@grasp-os/shared/value-depth";
 
 import { fixedOf, installMutationRuntime } from "./mutation-runtime.ts";
 import type { Fixed, MutationStart } from "./mutation-runtime.ts";
 
 // What one call of an App's server functions has of its isolate that no
-// other call has. Core keeps one isolate per App build and runs every
-// call of it there, by everyone in the organisation, one after another
+// other call has. Core keeps one isolate per App, kind (live, preview,
+// a test run) and build, and runs every call of it there, by everyone in
+// the organisation, one after another
 // and at once (core's release-runner.ts). Everything else a call has is
 // made for it and handed down: its context and channel (run-function.ts),
 // and on core's side its budget, its transaction and who it is for
@@ -37,6 +40,25 @@ import type { Fixed, MutationStart } from "./mutation-runtime.ts";
 // the runtime installs, before any App module loads (core's
 // release-runner.ts), so App code that replaces them on
 // `AsyncLocalStorage.prototype` later changes nothing here.
+//
+// It also reads what App code answers, as the host reads a value
+// (`jsonAnswer`), with `JSON.stringify` as it was when this module loaded,
+// before any App module: a package that replaces it by accident doesn't
+// change how the App's answers are read.
+
+/** `JSON.stringify`, as this module loads: before any App module. */
+const { stringify } = JSON;
+
+/**
+ * The JSON text of `value`, what App code answered, read as the host reads
+ * a value before it is serialized (JSON alone would turn NaN, or an
+ * undefined in an array, into a valid null): undefined for anything JSON
+ * can't carry as it is.
+ */
+export const jsonAnswer = (value: unknown): string | undefined => {
+  const json = readJsonValue(value, 1, valueDepth);
+  return json === undefined ? undefined : stringify(json);
+};
 
 /** A line one call wrote with `console`, as the isolate hands it back. */
 interface CallLine {
@@ -80,7 +102,7 @@ export type RunCall = <Answer>(
 /**
  * Puts each call's own clock, randomness and console in place, for the
  * isolate's life (see the header), and answers how a call runs: `work`,
- * in a context of its own, a mutation's from its `start` (its receipt's,
+ * in a context of its own, a mutation's from its `start` (its attempt's,
  * from core), then the lines it wrote.
  */
 export const installCallRuntime = (): RunCall => {

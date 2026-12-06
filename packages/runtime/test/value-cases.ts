@@ -1,7 +1,7 @@
 // The conformance cases of the SDK's values: what `v` accepts, refuses and
 // normalizes to. They are data and plain functions, with no test runner in
 // them, because the same cases run in two places: in workerd
-// (values.test.ts) and in a real browser (e2e/sdk-values.e2e.ts). A case
+// (values.test.ts) and in a real browser (values.browser.test.ts). A case
 // that passes in one and fails in the other is a value the browser and the
 // host would disagree about.
 import { schemaFromDescriptor } from "../src/app/descriptor-text.ts";

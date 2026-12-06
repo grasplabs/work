@@ -1,4 +1,9 @@
-import { stampHeader, stampPattern } from "@grasp-os/runtime/connector";
+import {
+  retryAfterOf,
+  stampHeader,
+  stampPattern,
+} from "@grasp-os/runtime/connector";
+import { readAtMost } from "@grasp-os/shared/http";
 import type { Json } from "@grasp-os/shared/json";
 
 import type { Connection } from "./connections.ts";
@@ -40,11 +45,25 @@ export interface RequestBudget {
 /**
  * What a read reaches a provider with: the connection's access token, or
  * its API key in the header its provider takes it in, for the provider's
- * own hosts only, and the sync's request budget.
+ * own hosts only; the sync's request budget; and what pauses the
+ * connection for every caller as its provider's answer asks, if it does,
+ * or as its connector names it a rate limit (`rateLimited`), with the
+ * seconds the pause in force has left (pause.ts `readerPauses`). Null only
+ * for a key tried before it is any connection's.
  */
-export type ProviderAccess =
-  | { token: string; budget: RequestBudget }
-  | { credential: { header: string; value: string }; budget: RequestBudget };
+export type ProviderAccess = (
+  | { token: string }
+  | { credential: { header: string; value: string } }
+) & {
+  budget: RequestBudget;
+  pauses:
+    | ((
+        response: Response,
+        reader: string,
+        rateLimited: boolean
+      ) => Promise<number | undefined>)
+    | null;
+};
 
 /**
  * One poll of a source, as `events/poll` asks it: what to read from, and
@@ -145,12 +164,15 @@ export interface PollContext {
 /**
  * One event a read found: the provider's ID of the item, and its payload;
  * for a message, the stamp it carries (`stampHeader`) if it carries one,
- * which core checks against its own record before it believes it.
+ * which core checks against its own record before it believes it. Its
+ * key in the outbox is its ID, but for a sync page's part, keyed by the
+ * page its index staged (`key`, declared-syncs.ts `pageDigest`).
  */
 export interface ReadEvent {
   id: string;
   payload: Json;
   stamp?: string;
+  key?: string;
 }
 
 /**
@@ -212,10 +234,39 @@ export class SourceError extends Error {
   /** The provider's HTTP status, when it answered with an error. */
   readonly status: number | undefined;
   /**
+   * The provider asked to be called less: a 429 or a 503, an answer its
+   * connector names a rate limit (`isThrottled`, such as Google's 403
+   * `rateLimitExceeded`), or any answer that paused the connection
+   * (`pausedFor`), such as a 403 with `retry-after`. Each reader reports
+   * it as throttled, whatever its status.
+   */
+  readonly throttled: boolean;
+  /**
    * The sync's request budget ran out: not a failure of the source, which
    * keeps its cursor and is read by the next sync.
    */
   readonly spent: boolean;
+  /**
+   * The provider refused the service itself, one not switched on for the
+   * deployment's OAuth client (its connector's `isServiceOff`): no
+   * connection fixes it, so the source is never held as refused, and is
+   * tried again hourly, primed or not (events.ts).
+   */
+  readonly serviceOff: boolean;
+  /**
+   * The source failed outright, not once more in a row: the audit log
+   * says it is failing at once, as after `failedLimit` failures
+   * (events.ts), unless it said so already. A sync's second `restart`
+   * before it read changes since its first (declared-syncs.ts).
+   */
+  readonly failsSource: boolean;
+  /**
+   * The provider refused the service because the company's own settings
+   * there switched it off for Grasp (its connector's `isOrgBlocked`): no
+   * connection fixes that either, so the source is held as a service not
+   * switched on is (`serviceOff`), and only the words differ.
+   */
+  readonly orgBlocked: boolean;
 
   constructor(
     message: string,
@@ -223,7 +274,12 @@ export class SourceError extends Error {
       retryAfterMs?: number;
       resync?: boolean;
       status?: number;
+      /** By default, whether `status` is 429 or 503. */
+      throttled?: boolean;
       spent?: boolean;
+      serviceOff?: boolean;
+      failsSource?: boolean;
+      orgBlocked?: boolean;
     } = {}
   ) {
     super(message);
@@ -231,7 +287,22 @@ export class SourceError extends Error {
     this.retryAfterMs = options.retryAfterMs;
     this.resync = options.resync ?? false;
     this.status = options.status;
+    this.throttled =
+      options.throttled ?? (options.status === 429 || options.status === 503);
     this.spent = options.spent ?? false;
+    this.serviceOff = options.serviceOff ?? false;
+    this.failsSource = options.failsSource ?? false;
+    this.orgBlocked = options.orgBlocked ?? false;
+  }
+
+  /**
+   * Whether no connection fixes the failure: a service not switched on for
+   * Grasp (`serviceOff`), or one the company's own settings switched off
+   * (`orgBlocked`). Such a source is never refused, and waits an hour at
+   * least between tries (events.ts).
+   */
+  get noConnectionFixes(): boolean {
+    return this.serviceOff || this.orgBlocked;
   }
 }
 
@@ -264,6 +335,14 @@ const requestTimeoutMs = 15_000;
 export const answerMaxBytes = 4 * 1024 * 1024;
 /** The longest a source that fails, or an event whose delivery does, waits. */
 export const maxWaitMs = 60 * 60_000;
+
+/**
+ * The wait after `failures` failures in a row: a minute, doubling, to an
+ * hour. A source's (events.ts) and a reader-groups read's rate-limited
+ * turns (reader-groups.ts).
+ */
+export const backoffMs = (failures: number): number =>
+  Math.min(60_000 * 2 ** Math.max(failures - 1, 0), maxWaitMs);
 /**
  * How long before the last read an item may be dated and still be new: a
  * provider can show an item a little after the time it gives it.
@@ -296,12 +375,23 @@ export const isSince = (
   return Number.isFinite(time) && time >= since.getTime();
 };
 
-/** Seconds a `retry-after` header says, as milliseconds, up to an hour. */
-const retryAfterMs = (header: string | null): number | undefined => {
-  const seconds = Number(header);
-  return header === null || !Number.isFinite(seconds) || seconds < 0
-    ? undefined
-    : Math.min(seconds * 1000, maxWaitMs);
+/**
+ * Pauses the connection `access` reads for as long as its provider's
+ * answer asks, if it does, as the egress does for a native connector's
+ * call, or as the provider's connector names it a rate limit
+ * (`rateLimited`, its `isThrottled`): the wait the pause in force has
+ * left, in milliseconds. A read's answers come only from the hosts its
+ * credential goes to (`isProviderUrl`), or from the download one of them
+ * sent it to, so the rate limit is the connection's, not a third party's.
+ */
+export const pausedFor = async (
+  name: string,
+  access: ProviderAccess,
+  response: Response,
+  rateLimited: boolean
+): Promise<number | undefined> => {
+  const seconds = await access.pauses?.(response, name, rateLimited);
+  return seconds === undefined ? undefined : seconds * 1000;
 };
 
 /** Whether `url` is one to send the token to: HTTPS, on `hosts`, no credentials. */
@@ -342,23 +432,138 @@ interface ProviderSpec {
   hosts: readonly string[];
   headers?: Record<string, string>;
   resyncStatuses?: readonly number[];
+  /**
+   * How the provider's error answers read, as its connector tells them
+   * (its `errors`, such as Google Workspace's `googleErrors`), so a read
+   * takes an answer as the connector's own calls do: the code an answer's
+   * JSON names, whether that answer is a rate limit (`isThrottled`), and
+   * whether a 403 refuses the service itself, one not switched on for the
+   * deployment's OAuth client in its Cloud project (`isServiceOff`), and
+   * whether it refuses a service the company's own settings at the
+   * provider switched off for Grasp (`isOrgBlocked`).
+   */
+  errors?: {
+    code: (body: unknown) => string | undefined;
+    isThrottled?: (status: number, code: string | undefined) => boolean;
+    isServiceOff?: (status: number, code: string | undefined) => boolean;
+    isOrgBlocked?: (status: number, code: string | undefined) => boolean;
+  };
 }
+
+/**
+ * The most of an error answer read to tell what it refuses: providers'
+ * are a few hundred bytes, and a larger one is taken as not saying.
+ */
+const errorMaxBytes = 64 * 1024;
+
+/** A response's body, as the bytes it is. */
+const bodyOf = (response: Response): ReadableStream<Uint8Array> | null =>
+  response.body;
+
+/** An error answer's JSON, if it is JSON of at most `errorMaxBytes`. */
+const errorJsonOf = async (response: Response): Promise<unknown> => {
+  const body = bodyOf(response);
+  if (body === null) {
+    return undefined;
+  }
+  try {
+    const bytes = await readAtMost(body, errorMaxBytes, requestTimeoutMs);
+    return bytes === undefined
+      ? undefined
+      : JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    // Not JSON, or too slow: it says nothing of the service.
+    return undefined;
+  }
+};
+
+/**
+ * What a provider's error answer fails a read with: a throttled answer (a
+ * 429 or 503, or what the connector's `isThrottled` names a rate limit)
+ * says how long to wait, and one that asks every caller to wait pauses
+ * the connection (`pausedFor`); a 403 that refuses the service itself
+ * says so (`isServiceOff`), as does one the company's own settings refuse
+ * it with (`isOrgBlocked`). Also one part of a batch answer, with its own
+ * status and body (Gmail's: google-events.ts), read by the same rule.
+ */
+export const errorFailureOf = async (
+  { name, errors }: ProviderSpec,
+  access: ProviderAccess,
+  response: Response
+): Promise<SourceError> => {
+  const { status } = response;
+  const code =
+    errors === undefined ? undefined : errors.code(await errorJsonOf(response));
+  const rateLimited = errors?.isThrottled?.(status, code) === true;
+  // Told before throttling: a service not switched on that also asks to
+  // wait keeps its hour between tries (events.ts `failedWait`).
+  const serviceOff =
+    status === 403 && errors?.isServiceOff?.(status, code) === true;
+  const orgBlocked =
+    status === 403 &&
+    !serviceOff &&
+    errors?.isOrgBlocked?.(status, code) === true;
+  const paused =
+    (await pausedFor(name, access, response, rateLimited)) !== undefined;
+  if (status === 429 || status === 503 || rateLimited || paused) {
+    // The provider's own wait, if it names one: the pause holds every
+    // caller back (the next read included) and, when it names none, a
+    // source's own wait still grows with each failure (events.ts
+    // `failRead`).
+    const seconds = retryAfterOf(response);
+    return new SourceError(`${name} is throttling reads`, {
+      ...(seconds === undefined ? {} : { retryAfterMs: seconds * 1000 }),
+      status,
+      throttled: true,
+      serviceOff,
+      orgBlocked,
+    });
+  }
+  let message = `${name} answered ${status}`;
+  if (serviceOff) {
+    message = `The service isn't switched on for Grasp at ${name}`;
+  } else if (orgBlocked) {
+    message = `The company's settings at ${name} switched the service off for Grasp`;
+  }
+  return new SourceError(message, { status, serviceOff, orgBlocked });
+};
+
+/**
+ * What a provider's answer fails a read with, if it isn't the content
+ * asked for: a gone cursor (410, or a status of `resyncStatuses`) starts
+ * the source over; any other error answer is read by `errorFailureOf`.
+ */
+const failureOf = async (
+  spec: ProviderSpec,
+  access: ProviderAccess,
+  response: Response
+): Promise<SourceError | undefined> => {
+  const { status } = response;
+  const { name, resyncStatuses = [] } = spec;
+  if (status === 410 || resyncStatuses.includes(status)) {
+    return new SourceError(`${name} no longer has the cursor`, {
+      resync: true,
+      status,
+    });
+  }
+  return response.ok ? undefined : await errorFailureOf(spec, access, response);
+};
 
 /**
  * Sends one request to a provider with the connection's token: only to
  * its `hosts`, over HTTPS, never following a redirect (it would take the
  * token along), counted against the sync's budget. Its answer's bytes,
- * at most `maxBytes` (`answerMaxBytes` unless said), and content type. A
- * throttled answer says how long to wait; a gone cursor (410, or a status
- * of `resyncStatuses`) starts the source over.
+ * at most `maxBytes` (`answerMaxBytes` unless said), and content type, or
+ * the read's failure (`failureOf`).
  */
 const requestProvider = async (
-  { name, hosts, headers = {}, resyncStatuses = [] }: ProviderSpec,
+  spec: ProviderSpec,
   access: ProviderAccess,
   url: string,
   post?: { body: string; contentType: string },
   maxBytes: number = answerMaxBytes
 ): Promise<{ bytes: ArrayBuffer; contentType: string }> => {
+  const { name, hosts, headers = {} } = spec;
   if (!isProviderUrl(url, hosts)) {
     throw new SourceError(`${name} handed back a link to another host`, {
       resync: true,
@@ -380,21 +585,9 @@ const requestProvider = async (
     redirect: "manual",
     signal: AbortSignal.timeout(requestTimeoutMs),
   });
-  const { status } = response;
-  if (status === 429 || status === 503) {
-    throw new SourceError(`${name} is throttling reads`, {
-      retryAfterMs: retryAfterMs(response.headers.get("retry-after")),
-      status,
-    });
-  }
-  if (status === 410 || resyncStatuses.includes(status)) {
-    throw new SourceError(`${name} no longer has the cursor`, {
-      resync: true,
-      status,
-    });
-  }
-  if (!response.ok) {
-    throw new SourceError(`${name} answered ${status}`, { status });
+  const failure = await failureOf(spec, access, response);
+  if (failure !== undefined) {
+    throw failure;
   }
   const bytes = await response.arrayBuffer();
   if (bytes.byteLength > maxBytes) {

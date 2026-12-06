@@ -147,8 +147,17 @@ export interface ChartSeries {
 /** The series a chart draws, by the key each holds in a data point. */
 export type ChartConfig = Record<string, ChartSeries>;
 
-/** How a ChartLine is drawn: told apart by weight and dash, never by colour alone. */
-export type ChartLineVariant = "solid" | "dashed" | "dotted" | "thin" | "muted";
+/**
+ * How a ChartLine is drawn: told apart by weight and dash, never by colour alone; `peer` is a
+ * second series beside the value, dashed, and in the peer colour too.
+ */
+export type ChartLineVariant =
+  | "solid"
+  | "dashed"
+  | "dotted"
+  | "thin"
+  | "muted"
+  | "peer";
 
 /** How a bar, an area, a pie's first part or a node is filled: plain token colour, or a dither in one of two textures. */
 export type ChartPattern = "none" | "dither-pixels" | "dither-dots";
@@ -1241,7 +1250,10 @@ export interface ChartLineProps {
   dataKey: string;
   /**
    * How it is drawn, so several are told apart without colour: `solid` (the value), `dashed`,
-   * `dotted`, `thin`, or `muted` for an earlier period (muted, thinner, dashed).
+   * `dotted`, `thin`, or `muted` for an earlier period (muted, thinner, dashed); or `peer`, a
+   * second series of the same kind beside the value (another service beside the first), long
+   * dashed and in the peer colour, so it is told apart by its dash in every mode and by its hue
+   * where there is colour. ChartLabels names it at its end, as every line.
    * @default "solid"
    */
   variant?: ChartLineVariant;
@@ -1262,6 +1274,7 @@ const LINE_VARIANTS: Record<
   dotted: { width: LINE, dash: "0.1 4.5" },
   thin: { width: 1, dash: undefined },
   muted: { width: 1.5, dash: "4 4" },
+  peer: { width: LINE, dash: "9 4" },
 };
 
 const lineStyles = stylex.create({
@@ -1272,6 +1285,8 @@ const lineStyles = stylex.create({
     strokeLinecap: "round",
   },
   muted: { stroke: { default: colors.chartMuted, [FORCED]: "GrayText" } },
+  // In forced colours it keeps the text colour, as the value does: its dash tells it apart.
+  peer: { stroke: { default: colors.chartPeer, [FORCED]: "CanvasText" } },
   // The faint wash, opaque on the card's own ground, so the grid's lines stop at the area and do not
   // run through it: 16% of the line on a light card, 12% on a dark one, where the same share
   // already reads strong.
@@ -1287,6 +1302,9 @@ const lineStyles = stylex.create({
   },
   dotMuted: {
     stroke: { default: colors.chartMuted, [FORCED]: "GrayText" },
+  },
+  dotPeer: {
+    stroke: { default: colors.chartPeer, [FORCED]: "CanvasText" },
   },
 });
 
@@ -1415,6 +1433,7 @@ export const ChartLine = ({ dataKey, variant = "solid" }: ChartLineProps) => {
     setVariant(dataKey, variant);
   }, [setVariant, dataKey, variant]);
   const muted = variant === "muted";
+  const peer = variant === "peer";
   const { width, dash } = LINE_VARIANTS[variant];
   const shape = ({ points = [] }: { points?: readonly Point[] }) => (
     <g>
@@ -1426,7 +1445,11 @@ export const ChartLine = ({ dataKey, variant = "solid" }: ChartLineProps) => {
           .join(" ")}
         strokeWidth={width}
         strokeDasharray={dash}
-        {...stylex.props(lineStyles.line, muted && lineStyles.muted)}
+        {...stylex.props(
+          lineStyles.line,
+          muted && lineStyles.muted,
+          peer && lineStyles.peer
+        )}
       />
     </g>
   );
@@ -1438,7 +1461,11 @@ export const ChartLine = ({ dataKey, variant = "solid" }: ChartLineProps) => {
       activeDot={{
         r: 4,
         strokeWidth: LINE,
-        className: className(lineStyles.dot, muted && lineStyles.dotMuted),
+        className: className(
+          lineStyles.dot,
+          muted && lineStyles.dotMuted,
+          peer && lineStyles.dotPeer
+        ),
       }}
       dot={false}
       isAnimationActive={!reduced}
@@ -1455,6 +1482,12 @@ export const ChartLine = ({ dataKey, variant = "solid" }: ChartLineProps) => {
 export interface ChartXAxisProps {
   /** Writes a name along the bottom as people read it ("Jan"). */
   valueFormatter?: (value: string | number) => string;
+  /**
+   * The points along the bottom that are named (a day's first hour, a month's first day), every
+   * one of them shown. Each must be one of the data's `xKey` values: one that isn't is dropped.
+   * Left out, the axis names as many as fit.
+   */
+  ticks?: readonly (string | number)[];
 }
 
 /** Every prop a ChartYAxis takes. */
@@ -1504,7 +1537,7 @@ const Tick = ({ x, y, payload, textAnchor, valueFormatter, dy }: TickProps) => {
 };
 
 /** The names along the bottom. */
-export const ChartXAxis = ({ valueFormatter }: ChartXAxisProps) => {
+export const ChartXAxis = ({ valueFormatter, ticks }: ChartXAxisProps) => {
   const { xKey } = useChart();
   const tick = (props: XAxisTickContentProps) => (
     <Tick
@@ -1524,6 +1557,7 @@ export const ChartXAxis = ({ valueFormatter }: ChartXAxisProps) => {
       tickMargin={4}
       height={chartAxisRoom.x}
       tick={tick}
+      {...(ticks === undefined ? {} : { ticks: [...ticks], interval: 0 })}
     />
   );
 };
@@ -1983,11 +2017,22 @@ const legendStyles = stylex.create({
     borderRadius: radius.full,
     backgroundColor: colors.chart1,
   },
+  // A line's swatch in its own colour: the peer's, dashed as its line is, or the quieter
+  // comparison's.
+  swatchPeer: {
+    backgroundColor: "transparent",
+    backgroundImage: {
+      default: `repeating-linear-gradient(to right, ${colors.chartPeer} 0 5px, transparent 5px 7px)`,
+      [FORCED]:
+        "repeating-linear-gradient(to right, CanvasText 0 5px, transparent 5px 7px)",
+    },
+  },
+  swatchMuted: { backgroundColor: colors.chartMuted },
 });
 
 /** Each series' name beside a swatch of how it is drawn, under the chart: a stacked series' in its tone. */
 export const ChartLegend = () => {
-  const { config, stacks } = useChart();
+  const { config, stacks, variants } = useChart();
   const keys = Object.keys(config);
   const content = ({ payload }: { payload?: readonly LegendPayload[] }) => (
     <ul {...stylex.props(legendStyles.list)}>
@@ -2001,7 +2046,13 @@ export const ChartLegend = () => {
               {...stylex.props(
                 stacked ? toneStyles.swatch : legendStyles.swatch,
                 stacked &&
-                  toneStyles.background(toneOf(toneIndex(config, stacks, key)))
+                  toneStyles.background(toneOf(toneIndex(config, stacks, key))),
+                !stacked &&
+                  ownValue(variants, key) === "peer" &&
+                  legendStyles.swatchPeer,
+                !stacked &&
+                  ownValue(variants, key) === "muted" &&
+                  legendStyles.swatchMuted
               )}
             />
             {config[key]?.label ?? key}

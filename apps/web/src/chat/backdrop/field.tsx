@@ -151,7 +151,8 @@ const watch = (
     }
     drawing = started;
     update();
-    // The still under the canvas fades out once the canvas has its first picture.
+    // A drawer paints its first picture as it starts: the still under the canvas fades out on the
+    // next frame, once that picture is on screen.
     if (started !== undefined && started !== nothingDrawn) {
       requestAnimationFrame(() => {
         element.dataset.drawn = "";

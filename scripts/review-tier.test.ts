@@ -88,11 +88,30 @@ describe("ranking a pull request's complexity", () => {
 });
 
 describe("the Security floor", () => {
-  it("marks sign-in, CI, the repository's rules, what's installed and this classifier as Security", () => {
+  it("marks sign-in, everything under .github, patched dependencies, the scripts that release, deploy or hold secrets, what's installed and this classifier as Security", () => {
     for (const filename of [
       "apps/core/src/auth/claims.ts",
       ".github/workflows/ci.yml",
+      ".github/actions/setup/action.yml",
+      ".github/actions/load-1password/action.yml",
+      "scripts/release/upload-release.ts",
       ".github/rulesets/main.json",
+      ".github/environments/production.json",
+      ".github/renovate.json5",
+      "patches/esbuild-wasm@0.28.2.patch",
+      "scripts/cf-deploy.ts",
+      "scripts/cf-worker.ts",
+      "scripts/store-secrets.ts",
+      "scripts/store-secrets-lib.ts",
+      "scripts/wrangler-deploy.ts",
+      "scripts/wrangler-deploy-config.ts",
+      "scripts/platform-names.ts",
+      "scripts/platform-artifact.ts",
+      "scripts/optional-secrets.ts",
+      "scripts/jsonc.ts",
+      "scripts/builder-smoke.ts",
+      "scripts/model-files.ts",
+      "scripts/github-setup.ts",
       ".github/CODEOWNERS",
       "pnpm-workspace.yaml",
       "pnpm-lock.yaml",
@@ -113,7 +132,7 @@ describe("the Security floor", () => {
       "apps/connect/src/provider-rights.ts",
       "apps/core/src/knowledge/recall-grants.ts",
       "apps/core/src/audit-chain.ts",
-      "apps/admin/src/deploy/sealed-secrets.ts",
+      "apps/deployer/src/deploy/sealed-secrets.ts",
       "packages/shared/src/permissions.ts",
       "packages/connectors/microsoft-365/src/oauth.ts",
       "packages/brain/src/authorize.ts",
@@ -135,6 +154,9 @@ describe("the Security floor", () => {
       "apps/core/test/permissions.test.ts",
       "apps/core/src/chat-messages.ts",
       "packages/shared/src/audit-log.ts",
+      "scripts/dev.ts",
+      "scripts/release/upload-release.test.ts",
+      "scripts/platform-artifact.test.ts",
     ]) {
       expect(assess([changed(filename, 1)]).security).toBeFalsy();
     }

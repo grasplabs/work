@@ -1,6 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import {
-  companyNameOf,
   organizationErrors,
   organizationLogoPath,
   organizationNameSchema,
@@ -26,7 +25,9 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { companyDayZone, midnight } from "./company-day.ts";
+import { companyNameIn } from "./company-name.ts";
 import { organizations, teams } from "./db/core/schema.ts";
+import { mailInbox } from "./mail.ts";
 import { stillAdmin } from "./organization-admin.ts";
 import {
   removeOrganizationLogo,
@@ -63,16 +64,18 @@ const storedOrganization = async (
 /**
  * The organization as stored, with what the deployment says about it: its
  * name, or while it has only the placeholder migration 0318 seeded it
- * with, the one its first sign-in domain spells (`companyNameOf`).
+ * with, the one staff gave the client or its first sign-in domain spells
+ * (`companyNameIn`).
  */
 export const readOrganization = async (env: Env): Promise<Organization> => {
   const { name, timeZone, logo } = await storedOrganization(env.DB);
   const signInDomains = signInConfig(env)?.domains ?? [];
   return {
-    name: companyNameOf(name, signInDomains) ?? name,
+    name: companyNameIn(env, name) ?? name,
     timeZone,
     dataRegion: "eu",
     signInDomains,
+    inbox: mailInbox(env) ?? null,
     logo: logo === null ? null : organizationLogoPath(logo),
   };
 };

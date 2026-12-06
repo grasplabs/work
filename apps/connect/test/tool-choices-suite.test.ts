@@ -211,7 +211,7 @@ describe("a tool's choice", () => {
     });
   });
 
-  it("is Read only for a tool that only reads, a read of a person's own Read or Never, and only for a tool the connection has", async () => {
+  it("is Read only for a tool that only reads, a read of a person's own Read or Never, and only for a tool the connection has now", async () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
 
@@ -226,7 +226,8 @@ describe("a tool's choice", () => {
       writeOfWrite: "ok",
       // Its owner's chat reads it with no grant, signed read-only.
       writeOfRead: "connection.tool_only_reads",
-      unknown: "connect.action_not_found",
+      // As a page read before a release that no longer has it says.
+      unknown: "connection.tools_changed",
       stored: { "items.send": "write" },
     });
   });

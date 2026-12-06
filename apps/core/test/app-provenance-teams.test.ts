@@ -207,50 +207,6 @@ describe("sharing an App that recalled a team's Brain", () => {
     );
   });
 
-  it("leaves out of a project's page and counts an App shared with it that someone in it may no longer read", async () => {
-    const admin = await personApi("admin");
-    const owner = await personApi("builder");
-    const anna = await personApi("user");
-    const [readers, others] = await Promise.all([
-      newTeam(admin, [anna, owner]),
-      newTeam(admin, [owner]),
-    ]);
-    const app = await newApp(owner);
-    const grant = await brainTeamFor(owner, app, readers);
-    const { id: project } = await owner.api.projects.create({
-      name: `Project ${unique()}`,
-    });
-    await owner.api.projects.addMember(project, {
-      type: "person",
-      id: anna.userId,
-      role: "user",
-    });
-    await owner.api.projects.file(project, {
-      item: { type: "app", id: app },
-      share: true,
-    });
-    const listed = async (who: Person) => {
-      const page = await who.api.projects.get(project);
-      return { apps: page.items.length, counted: page.counts.apps };
-    };
-    const before = await listed(anna);
-
-    // What the App read is now another team's alone.
-    await narrowedTo(grant, others);
-
-    expect({
-      before,
-      anna: await listed(anna),
-      opens: await outcome(anna.api.apps.get(app)),
-      owner: await listed(owner),
-    }).toStrictEqual({
-      before: { apps: 1, counted: 1 },
-      anna: { apps: 0, counted: 0 },
-      opens: "app.unreadable",
-      owner: { apps: 1, counted: 1 },
-    });
-  });
-
   it("checks a large team's people at once, but not those no longer in the organization", async () => {
     const admin = await personApi("admin");
     const owner = await personApi("builder");
@@ -288,7 +244,7 @@ describe("sharing an App that recalled a team's Brain", () => {
     const before = await shareWithTeam();
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO member_removals (organization_id, user_id, removed_at) VALUES ('organization', ?, ?)"
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ?2 WHERE id = ?1"
       ).bind(removed, now),
       env.DB.prepare(
         "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"

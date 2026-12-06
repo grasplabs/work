@@ -33,7 +33,7 @@ export const secretAdmin = async (
 export const routerKeyAdmin = async (): Promise<SecretsStoreAdmin> =>
   await secretAdmin(env.ROUTER_KEY);
 
-/** Puts `entry` in the hostname map, as the admin does. */
+/** Puts `entry` in the hostname map, as the deployer does. */
 export const mapHost = async (
   host: string,
   entry: RouterHost | Record<string, unknown>
@@ -41,66 +41,7 @@ export const mapHost = async (
   await env.HOSTS.put(host, JSON.stringify(entry));
 };
 
-/** A request as it reached a core. */
-interface Forwarded {
-  url: string;
-  method: string;
-  redirect: string;
-  headers: Headers;
-  body: string;
-}
-
 type Answer = (request: Request) => Response | Promise<Response>;
-
-/** How a core answers by default: WebSocket upgrades get an echo socket. */
-const echo: Answer = (request) => {
-  if (request.headers.get("upgrade") === "websocket") {
-    const { 0: client, 1: server } = new WebSocketPair();
-    server.accept();
-    server.addEventListener("message", (event) => {
-      server.send(`echo: ${String(event.data)}`);
-    });
-    return new Response(null, { status: 101, webSocket: client });
-  }
-  return new Response(`core at ${new URL(request.url).host}`);
-};
-
-/**
- * A stand-in for the clients' core Workers, the only outside system the
- * router talks to: answers every forwarded request and records what arrived.
- */
-export const fakeCores = () => {
-  const received: Forwarded[] = [];
-  let answer = echo;
-
-  beforeEach(() => {
-    received.length = 0;
-    answer = echo;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const request = new Request(input, init);
-      // Read here: a body can't be read outside the request that sent it.
-      received.push({
-        url: request.url,
-        method: request.method,
-        redirect: request.redirect,
-        headers: new Headers(request.headers),
-        body: await request.clone().text(),
-      });
-      return await answer(request);
-    });
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  return {
-    received,
-    /** Makes every core answer with `respond` instead, for this test. */
-    answerWith: (respond: Answer): void => {
-      answer = respond;
-    },
-  };
-};
 
 /** A script's core by default: the core stand-in Worker (vite.config.ts). */
 const throughStandIn: Answer = async (request) => {
@@ -111,8 +52,13 @@ const throughStandIn: Answer = async (request) => {
 };
 
 /** A request as it reached a client's script through the dispatch namespace. */
-interface Dispatched extends Forwarded {
+interface Dispatched {
   script: string;
+  url: string;
+  method: string;
+  redirect: string;
+  headers: Headers;
+  body: string;
 }
 
 /**
@@ -131,6 +77,7 @@ export const fakeNamespace = (scripts: readonly string[]) => {
   beforeEach(() => {
     received.length = 0;
     asked.length = 0;
+    answer = throughStandIn;
     vi.spyOn(env.DISPATCHER, "get").mockImplementation((script) => {
       asked.push(script);
       if (!known.has(script)) {

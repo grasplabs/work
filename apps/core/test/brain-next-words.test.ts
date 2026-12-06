@@ -231,11 +231,8 @@ describe("finding words in their other forms", { timeout: 120_000 }, () => {
     await expect(
       recalledAs(reader, "Wat is het rooster van de zaterdag?")
     ).resolves.toStrictEqual([roster, common]);
-    // A question of common words alone still asks for them.
-    await expect(recalledAs(reader, "wat is het")).resolves.toStrictEqual([
-      common,
-      roster,
-    ]);
+    // A question of common words alone asks about nothing.
+    await expect(recalledAs(reader, "wat is het")).resolves.toStrictEqual([]);
   });
 
   it("still counts a word that is a stop word in another language, after the words that matter", async () => {
@@ -536,9 +533,9 @@ describe(
     it("finds symbols that fold into letters by those letters, as the first rules did, on a fresh add and after a rebuild", async () => {
       const reader = await person();
       const mark = uniqueWord();
-      // "㍿" folds to "株式会社", "℡" to "tel", "Ⓐ" to "a".
-      const symbols = await add(`㍿ ℡ Ⓐ ${mark}`, await ownedBy(reader));
-      const questions = ["株式会社", "TEL", "a"];
+      // "㍿" folds to "株式会社", "℡" to "tel", "Ⓑ" to "b".
+      const symbols = await add(`㍿ ℡ Ⓑ ${mark}`, await ownedBy(reader));
+      const questions = ["株式会社", "TEL", "b"];
       const foundBy = async (): Promise<SourceRef[][]> =>
         await Promise.all(
           questions.map(async (question) => await recalledAs(reader, question))

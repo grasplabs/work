@@ -21,6 +21,15 @@ const isTimeoutReason = (reason: unknown): boolean =>
   reason.name === "TimeoutError";
 
 /**
+ * Why a deadline stopped work for time: a `TimeoutError`, as
+ * `AbortSignal.timeout` aborts with, so a deadline set inside it (a
+ * callee's own, given this one's signal) says `timeout` too, never
+ * `cancelled`.
+ */
+const timeRanOut = (): DOMException =>
+  new DOMException("The work took too long", "TimeoutError");
+
+/**
  * Ends work after `ms`, or when its caller cancels it. Its timer is cleared
  * when the work ends, so none outlives it (in core, to keep a Durable Object awake)
  * (`AbortSignal.timeout` can't be cleared).
@@ -29,7 +38,7 @@ export const deadline = (ms: number, caller?: AbortSignal): Deadline => {
   const endsAt = Date.now() + ms;
   const timer = new AbortController();
   const handle = setTimeout(() => {
-    timer.abort();
+    timer.abort(timeRanOut());
   }, ms);
   return {
     signal:
@@ -76,7 +85,7 @@ export const idleDeadline = (
   const look = () => {
     const quiet = Date.now() - last;
     if (quiet >= idleMs) {
-      idle.abort();
+      idle.abort(timeRanOut());
     } else {
       handle = setTimeout(look, idleMs - quiet);
     }
@@ -133,11 +142,7 @@ export const withinTime = async <T>(
   const limit = deadline(ms, caller);
   const stop = Promise.withResolvers<never>();
   const onAbort = () => {
-    stop.reject(
-      limit.stopped() === "timeout" && caller?.aborted !== true
-        ? new DOMException("The work took too long", "TimeoutError")
-        : limit.signal.reason
-    );
+    stop.reject(limit.signal.reason);
   };
   limit.signal.addEventListener("abort", onAbort, { once: true });
   if (limit.signal.aborted) {

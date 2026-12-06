@@ -79,7 +79,57 @@ Pass `"skip"` instead of the arguments to read nothing yet. A query that fails t
 
 ## Writing data
 
-`useMutation` and `useAction` return a function that calls the mutation or action and resolves with what it returned, once Grasp has committed it. Every Page that reads the data it changed updates on its own.
+`useMutation` and `useAction` return a function that calls the mutation or action and resolves with what it returned, once Grasp has committed it. Every Page that reads the data it changed updates on its own. A mutation resolves only once this Page's queries show its change, as Grasp saved it (a name its server trimmed shows trimmed), so code after `await` never sees what was there before; an action resolves with its result, and what its mutations changed shows as it arrives.
+
+### Showing a change at once, when asked
+
+A change shows once Grasp has saved it and the Page's queries have its result, which takes a moment: meanwhile, show that it is saving on the control that made it, as `DataTable` and a form's `SubmitButton` do. Every Page works this way. Only when the person asks for a specific action to show its change at once, pass `optimisticUpdate` with that mutation's call, and add none they didn't ask for. It changes what the Page's queries show at once, and Grasp's own result takes its place as the mutation resolves. If the mutation fails, the Page shows Grasp's results again and the call rejects as it would without one.
+
+```tsx src/routes/open.tsx
+import { useMutation, useQuery } from "@grasp-os/sdk/react";
+import { Button } from "@grasp-os/app-kit/components/button";
+import { api } from "@server/_generated/api";
+import type { Id } from "@server/_generated/dataModel";
+import { createFileRoute } from "@tanstack/react-router";
+
+const OpenTasks = () => {
+  const tasks = useQuery(api.tasks.list, { done: false });
+  const complete = useMutation(api.tasks.complete);
+  // Asked for: a completed task leaves the list at once.
+  const completeAtOnce = async (id: Id<"tasks">) =>
+    await complete(
+      { id },
+      {
+        optimisticUpdate: (localStore) => {
+          const open = localStore.getQuery(api.tasks.list, { done: false });
+          if (open !== undefined) {
+            localStore.setQuery(
+              api.tasks.list,
+              { done: false },
+              open.filter((task) => task._id !== id)
+            );
+          }
+        },
+      }
+    );
+  return (
+    <ul className="flex flex-col gap-2 p-6">
+      {tasks?.map((task) => (
+        <li className="flex items-center justify-between gap-4" key={task._id}>
+          {task.title}
+          <Button onClick={async () => await completeAtOnce(task._id)}>
+            Complete
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+export const Route = createFileRoute("/open")({ component: OpenTasks });
+```
+
+`getQuery` reads a query's result as the Page shows it now and `setQuery` shows another; `getAllQueries` gives every result of one query whatever its arguments, a `usePaginatedQuery` list's pages among them. Only queries the Page shows change, and only on this Page. Return new values rather than change the one you read, and read what you change from `localStore` each time: the update runs again over newer results. A Page's mutations with an optimistic update are sent in the order they were made, each once the one before has answered, so the last change is the one kept. Even when asked, leave it out where the server decides the result (a total it computes, a check that may refuse, records the Page can't see); actions take none.
 
 ## Moving between Pages
 
@@ -120,7 +170,7 @@ Anyone the App is shared with can open any of its routes from a link, with any p
 
 ## npm packages
 
-A Page can use any npm package the App's builder approved. Ask for it with `env.build.resolveDependencies(app, { purpose, dependencies: [{ name: "date-fns", range: "^4.1.0" }] })`: the builder approves it on a card in the chat, and from your next write on you import it by name, as anywhere else. Packages add up: what is approved stays until you take it out with `remove`, which the builder approves the same way.
+A Page can use any npm package the App's builder approved. Ask for it with `env.buildResolveDependencies({ app, purpose, dependencies: [{ name: "date-fns", range: "^4.1.0" }] })`: the builder approves it on a card in the chat, and from your next write on you import it by name, as anywhere else. Packages add up: what is approved stays until you take it out with `remove`, which the builder approves the same way.
 
 ```text
 import { formatDistanceToNow } from "date-fns";

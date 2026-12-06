@@ -6,7 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
 import {
-  fakeCores,
+  fakeNamespace,
   mapHost,
   routerKeyAdmin,
   testRouterKey,
@@ -110,14 +110,16 @@ const flipped = (text: string, at: number): string =>
   `${text.slice(0, at)}${text[at] === "A" ? "B" : "A"}${text.slice(at + 1)}`;
 
 describe("the OAuth relay", () => {
-  const cores = fakeCores();
+  const cores = fakeNamespace(
+    ["acme", "globex", "hooli"].map((clientId) => entry(clientId).script)
+  );
 
   beforeAll(async () => {
     const admin = await routerKeyAdmin();
     await admin.create(testRouterKey);
     await Promise.all([
-      mapHost("acme.ongrasp.app", entry("acme")),
-      mapHost("globex.ongrasp.app", entry("globex")),
+      mapHost("acme.joingrasp.app", entry("acme")),
+      mapHost("globex.joingrasp.app", entry("globex")),
     ]);
   });
 
@@ -140,7 +142,7 @@ describe("the OAuth relay", () => {
       cores: cores.received.length,
     }).toStrictEqual({
       status: 302,
-      location: `https://acme.ongrasp.app/api/auth/sso/callback/microsoft?${query({ code: "c0de", state: "s7ate", session_state: "x", iss: "https://login.microsoftonline.com/t/v2.0" })}`,
+      location: `https://acme.joingrasp.app/api/auth/sso/callback/microsoft?${query({ code: "c0de", state: "s7ate", session_state: "x", iss: "https://login.microsoftonline.com/t/v2.0" })}`,
       cache: "no-store",
       referrer: "no-referrer",
       cores: 0,
@@ -154,7 +156,7 @@ describe("the OAuth relay", () => {
     );
 
     expect(response.headers.get("location")).toBe(
-      "https://globex.ongrasp.app/api/connections/callback?code=c&state=abc"
+      "https://globex.joingrasp.app/api/connections/callback?code=c&state=abc"
     );
   });
 
@@ -165,7 +167,7 @@ describe("the OAuth relay", () => {
     );
 
     expect(response.headers.get("location")).toBe(
-      "https://acme.ongrasp.app/api/auth/sso/callback/google?error=access_denied&error_description=No&state=a.b.c"
+      "https://acme.joingrasp.app/api/auth/sso/callback/google?error=access_denied&error_description=No&state=a.b.c"
     );
   });
 
@@ -259,7 +261,7 @@ describe("the OAuth relay", () => {
       again: first.headers.get("location"),
     });
     expect(again.headers.get("location")).toMatch(
-      /^https:\/\/acme\.ongrasp\.app\//u
+      /^https:\/\/acme\.joingrasp\.app\//u
     );
   });
 
@@ -281,13 +283,13 @@ describe("the OAuth relay", () => {
 
   it("stops relaying for a client once offboarding takes its hostname out of the map", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    await mapHost("hooli.ongrasp.app", entry("hooli"));
+    await mapHost("hooli.joingrasp.app", entry("hooli"));
     const url = `${relay}/callback/sign-in?${query({ code: "c", state: await signInState("hooli") })}`;
     const before = await get(url);
 
     // As the admin's offboarding unroutes it; the router's cache of the
     // map then runs out (30 s).
-    await env.HOSTS.delete("hooli.ongrasp.app");
+    await env.HOSTS.delete("hooli.joingrasp.app");
     vi.setSystemTime(Date.now() + 31_000);
     const after = await get(url);
 
@@ -383,9 +385,9 @@ describe("the OAuth relay", () => {
     const search = query({ code: "c", state });
     const [shouted, lookalike, otherDomain] = await Promise.all([
       // The same host, as a browser may spell it.
-      get(`https://AUTH.ONGRASP.APP./callback/sign-in?${search}`),
+      get(`https://AUTH.JOINGRASP.APP./callback/sign-in?${search}`),
       // A host that only starts like the relay's.
-      get(`https://auth.ongrasp.app.evil.test/callback/sign-in?${search}`),
+      get(`https://auth.joingrasp.app.evil.test/callback/sign-in?${search}`),
       get(`https://auth.evil.test/callback/sign-in?${search}`),
     ]);
 
@@ -395,7 +397,7 @@ describe("the OAuth relay", () => {
       otherDomain: [otherDomain.status, otherDomain.headers.get("location")],
     }).toStrictEqual({
       shouted:
-        "https://acme.ongrasp.app/api/auth/sso/callback/microsoft?code=c&state=s7ate",
+        "https://acme.joingrasp.app/api/auth/sso/callback/microsoft?code=c&state=s7ate",
       lookalike: [404, null],
       otherDomain: [404, null],
     });
@@ -419,7 +421,7 @@ describe("the OAuth relay", () => {
     }).toStrictEqual({
       status: 302,
       cookie: null,
-      origin: "https://acme.ongrasp.app",
+      origin: "https://acme.joingrasp.app",
       path: "/api/auth/sso/callback/microsoft",
       raw: false,
       code: "c\r\nSet-Cookie: x=1",
@@ -487,7 +489,7 @@ describe("the OAuth relay", () => {
   });
 
   it("relays staging's clients on staging's own relay host, and no other stage's", async () => {
-    await mapHost("acme.staging.ongrasp.app", entry("acme"));
+    await mapHost("acme.staging.joingrasp.app", entry("acme"));
     const state = await signInState("acme");
     const search = query({ code: "c", state });
     const staging = { STAGE: "staging" } as const;
@@ -507,7 +509,7 @@ describe("the OAuth relay", () => {
       own: own.headers.get("location"),
       production: [production.status, production.headers.get("location")],
     }).toStrictEqual({
-      own: "https://acme.staging.ongrasp.app/api/auth/sso/callback/microsoft?code=c&state=s7ate",
+      own: "https://acme.staging.joingrasp.app/api/auth/sso/callback/microsoft?code=c&state=s7ate",
       production: [404, null],
     });
   });

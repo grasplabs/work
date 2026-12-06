@@ -518,15 +518,11 @@ const GeneralForm = ({
   const nameOf = (member: SubjectMember): string =>
     member.name ??
     (member.type === "person" ? personName(member.id) : member.id);
-  // Whom it may be made for: a person or team it is shared with, never a
-  // project's row.
+  // Whom it may be made for: a person or team it is shared with.
   const current = app.audience === null ? nobody : refValue(app.audience);
-  const audienceMembers = members.flatMap((member) =>
-    member.type === "project" ? [] : [{ ...member, type: member.type }]
-  );
   const audiences = [
     { value: nobody, label: t`Nobody in particular` },
-    ...audienceMembers.map((member) => ({
+    ...members.map((member) => ({
       value: refValue(member),
       label: nameOf(member),
     })),
@@ -626,7 +622,7 @@ const GeneralForm = ({
                     if (typeof value !== "string") {
                       return;
                     }
-                    const member = audienceMembers.find(
+                    const member = members.find(
                       (each) => refValue(each) === value
                     );
                     change({
@@ -972,7 +968,6 @@ const SectionLink = ({
         search={(held) => ({
           chat: held.chat,
           env: held.env,
-          project: held.project,
           view: "settings",
           section,
         })}

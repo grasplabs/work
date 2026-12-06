@@ -2,8 +2,6 @@
  * What the chat agent's tests share (agent*.test.ts): chats of their own,
  * the code steps they run, and what those runs leave behind.
  */
-import { applyOutput } from "@grasp-os/shared/chat";
-import type { ChatOutput } from "@grasp-os/shared/chat";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -20,8 +18,8 @@ import {
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { followedChat } from "./chat-follow.ts";
 import type { Idp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -52,7 +50,7 @@ export const setObjectDb = async <O extends Rpc.DurableObjectBranded>(
   db: D1Database
 ) => {
   await runInDurableObject(stub, (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv === "object" && objectEnv !== null) {
       Reflect.set(objectEnv, "DB", db);
     }
@@ -236,34 +234,6 @@ export const toolCallIds = async (stub: WorkspaceStub, chatId: string) => {
         )
       : []
   );
-};
-
-/**
- * Follows a chat's running step output as the page does, on the chat's
- * own object: every update's output so far, whether it carried a step's
- * result, and the latest.
- */
-export const watchOutput = async (
-  stub: WorkspaceStub,
-  chatId: string,
-  personId: string
-) => {
-  let output: ChatOutput | null = null;
-  const seen: { output: ChatOutput | null; result: boolean }[] = [];
-  await followedChat(
-    chatObjectOf(stub, chatId),
-    personId,
-    null,
-    null,
-    (update) => {
-      output = applyOutput(output, update.output);
-      seen.push({
-        output,
-        result: update.messages.some(({ role }) => role === "result"),
-      });
-    }
-  );
-  return { seen, latest: () => seen.at(-1)?.output ?? null };
 };
 
 /** New chats, and the code steps run in them, for people `idp` signs in. */

@@ -25,7 +25,7 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestApp, TestSource } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { deepFiles, fieldDepth } from "./deep-records.ts";
-import { functionRuns, timesLogged } from "./function-runs.ts";
+import { functionRuns } from "./function-runs.ts";
 import { makeLive } from "./live-version.ts";
 import {
   appWith,
@@ -36,8 +36,8 @@ import {
 } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 
-// An App's functions run from its sealed release, every invocation of a
-// build in the one isolate core keeps for it, through core's function
+// An App's functions run from its sealed release, every live invocation
+// of a build in the one isolate core keeps for it, through core's function
 // host (spec 6, 8, 16, 32.6): the complete Notes functions end to end
 // against a real store, then the ways a caller, App code or storage could
 // try to reach another App's data or run another contract. What one
@@ -359,6 +359,10 @@ const valueOf = ({ result }: { result: FunctionResult }): Json => {
   }
   return result.value;
 };
+
+/** The category of a call's failure, or "ok". */
+const categoryOfAnswer = ({ result }: FunctionAnswer): string =>
+  result.ok ? "ok" : result.error.category;
 
 /** The error code of a call that failed, or "ok". */
 const codeOf = ({ result }: { result: FunctionResult }): string =>
@@ -935,9 +939,11 @@ export const flood = query({ args: {}, handler: () => "x".repeat(2 * 1024 * 1024
  * every way the platform has of reading them: the platform's own
  * functions as App code held them before the host started anything, the
  * real `Date`'s `now` through its descriptor, the performance timeline, a
- * formatter given no date, and a new file's and mark's time. `roll` fails
- * with what it read, and what a query it runs read, so nothing commits
- * and its caller may send it again under its key.
+ * formatter given no date, and a new file's and mark's time. Two try to
+ * reach the platform's `File` by changing a built-in while a file is made,
+ * which a call can't, the built-ins frozen (`refused`). `roll` fails with
+ * what it read, and what a query it runs read, so nothing commits and its
+ * caller may send it again under its key.
  */
 const diceFiles: TestApp = testApp(
   {
@@ -962,6 +968,18 @@ const formatter = new Intl.DateTimeFormat("en-GB", {
   second: "2-digit",
   fractionalSecondDigits: 3,
 });
+
+/** What \`make\` answers, or "refused" where the built-in it changes is frozen. */
+const refused = (make: () => number | null) => {
+  try {
+    return make();
+  } catch (error) {
+    if (error instanceof TypeError) {
+      return "refused";
+    }
+    throw error;
+  }
+};
 
 /**
  * What \`Reflect.construct\`, replaced while a file is made, is handed to
@@ -1013,8 +1031,8 @@ const read = () => ({
   formatted: formatter.format(),
   fileTime: new File([], "a").lastModified,
   fileUndefined: new File([], "a", { lastModified: undefined }).lastModified,
-  fileSetters: settersOnArrays(),
-  handedFile: swappedConstruct(),
+  fileSetters: refused(settersOnArrays),
+  handedFile: refused(swappedConstruct),
   globalFile: fileByGlobalPrototype(),
   // Where the platform has the timeline's marks: its compatibility date
   // decides.
@@ -1190,8 +1208,8 @@ const readSchema = z.strictObject({
   formatted: z.string(),
   fileTime: z.number(),
   fileUndefined: z.number(),
-  fileSetters: z.number(),
-  handedFile: z.number().nullable(),
+  fileSetters: z.union([z.number(), z.literal("refused")]),
+  handedFile: z.union([z.number(), z.literal("refused")]).nullable(),
   globalFile: z.number().nullable(),
   markTime: z.number().nullable(),
   random: z.number(),
@@ -1252,7 +1270,7 @@ const timesOf = (read: z.infer<typeof readSchema>) => ({
 });
 
 describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
-  it("are the same in every attempt of one submission, and new for another", async () => {
+  it("are the same in every run of one attempt, and new for the next attempt or another submission", async () => {
     const dice = await sealedNotes(diceFiles);
     const roll = async (key: string) => {
       const answered = await callAppFunction(
@@ -1291,13 +1309,17 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
       formatted: formatter.format(before.now),
       fileTime: before.now,
       fileUndefined: before.now,
-      fileSetters: before.now,
-      // Never handed the platform's \`File\`.
-      handedFile: null,
+      // Neither can change `Array.prototype` or `Reflect` in a call.
+      fileSetters: "refused",
+      handedFile: "refused",
       globalFile: before.now,
     };
     expect({
-      again,
+      // A retry under the same key is an attempt of its own: nothing of
+      // the first committed, so nothing of it is kept for the retry.
+      newForRetry: randomnessOf(again.before).map(
+        (value, index) => value === randomnessOf(before)[index]
+      ),
       // Held still while it ran, every way it is read, in the queries it
       // ran too.
       times: [before, after, ...nested].map(timesOf),
@@ -1317,7 +1339,7 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
       aUuid: z.uuidv4().safeParse(before.uuid).success,
       unseeded: first.unseeded,
     }).toStrictEqual({
-      again: first,
+      newForRetry: [false, false, false, false],
       times: [startedAt, startedAt, startedAt, startedAt],
       timeline: [true, true, true],
       whenStarted: true,
@@ -1416,6 +1438,286 @@ describe("a mutation's time and randomness", { timeout: 120_000 }, () => {
     });
   });
 });
+
+/**
+ * An App whose `titles.add` refuses a title it holds already, as a page's
+ * form would: what a resend of it may answer while its first attempt runs.
+ */
+const titlesFiles: TestApp = testApp(
+  {
+    name: "Titles",
+    tables: {
+      titles: {
+        fields: { title: "v.string()" },
+        access: { read: "appMembers", write: "appMembers" },
+      },
+    },
+  },
+  {
+    "server/titles.ts": `import { AppError, v } from "@grasp-os/sdk";
+import { internalQuery, mutation, query } from "@server/_generated/server";
+
+export const tally = internalQuery({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => (await ctx.db.query("titles").take(100)).length,
+});
+
+// As \`add\`, with a query it runs between its read and its check: a
+// request the caller is admitted to again.
+export const addCounted = mutation({
+  args: { title: v.string() },
+  returns: v.id("titles"),
+  handler: async (ctx, args) => {
+    const held = await ctx.db.query("titles").take(100);
+    await ctx.runQuery(tally, {});
+    if (held.some((row) => row.title === args.title)) {
+      throw new AppError("title.taken", "That title is taken.");
+    }
+    return await ctx.db.insert("titles", args);
+  },
+});
+
+export const add = mutation({
+  args: { title: v.string() },
+  returns: v.id("titles"),
+  handler: async (ctx, args) => {
+    const held = await ctx.db.query("titles").take(100);
+    if (held.some((row) => row.title === args.title)) {
+      throw new AppError("title.taken", "That title is taken.");
+    }
+    return await ctx.db.insert("titles", args);
+  },
+});
+
+export const count = query({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => (await ctx.db.query("titles").take(100)).length,
+});
+`,
+  }
+);
+
+/**
+ * `env`, each of its store objects' methods named in `arounds` run by its
+ * own in place of the call itself (`call`), on every stub of a store core
+ * takes.
+ */
+const storeCallsAround = (
+  arounds: Readonly<
+    Record<string, (call: () => Promise<unknown>) => Promise<unknown>>
+  >
+): Env => {
+  const stubOf = <Stub extends object>(stub: Stub): Stub =>
+    new Proxy(stub, {
+      get: (target, property) => {
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        const around =
+          typeof property === "string" && Object.hasOwn(arounds, property)
+            ? arounds[property]
+            : undefined;
+        // Called on the stub, never bound: a stub's members are its
+        // object's methods, \`bind\` among them.
+        if (around === undefined) {
+          return async (...args: unknown[]): Promise<unknown> => {
+            const answer: unknown = await Reflect.apply(value, target, args);
+            return answer;
+          };
+        }
+        return async (...args: unknown[]): Promise<unknown> =>
+          await around(async () => {
+            const answer: unknown = await Reflect.apply(value, target, args);
+            return answer;
+          });
+      },
+    });
+  const namespaceOf = <Namespace extends object>(
+    target: Namespace
+  ): Namespace =>
+    new Proxy(target, {
+      get: (inner, property) => {
+        const value: unknown = Reflect.get(inner, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (property === "jurisdiction" || property === "getByName") {
+          return (...args: unknown[]): unknown => {
+            const made: unknown = Reflect.apply(value, inner, args);
+            if (typeof made !== "object" || made === null) {
+              return made;
+            }
+            return property === "jurisdiction"
+              ? namespaceOf(made)
+              : stubOf(made);
+          };
+        }
+        const bound: unknown = value.bind(inner);
+        return bound;
+      },
+    });
+  return { ...env, DATA_STORES: namespaceOf(env.DATA_STORES) };
+};
+
+describe(
+  "a resend of a mutation while its first attempt runs",
+  { timeout: 120_000 },
+  () => {
+    it("answers the first attempt's outcome when that committed before the resend read, as every later resend does, with one record", async () => {
+      const app = await sealedNotes(titlesFiles);
+      const add = async (coreEnv: Env) =>
+        await callAppFunction(
+          coreEnv,
+          app.owner,
+          app.app,
+          JSON.stringify({
+            reference: referenceTo(app.release, "titles.add"),
+            args: { title: "Launch" },
+            idempotencyKey: "add-launch",
+          }),
+          "workflow"
+        );
+      // The first attempt claims and runs, then waits at its commit until
+      // the resend has claimed, finding no outcome yet.
+      const claimedFirst = Promise.withResolvers<null>();
+      const commitLet = Promise.withResolvers<null>();
+      const committed = Promise.withResolvers<null>();
+      const first = add(
+        storeCallsAround({
+          claim: async (claim) => {
+            try {
+              return await claim();
+            } finally {
+              claimedFirst.resolve(null);
+            }
+          },
+          commit: async (commit) => {
+            await commitLet.promise;
+            try {
+              return await commit();
+            } finally {
+              committed.resolve(null);
+            }
+          },
+        })
+      );
+      await claimedFirst.promise;
+      // The resend's first read comes once the first attempt committed.
+      let reads = 0;
+      const resent = await add(
+        storeCallsAround({
+          read: async (read) => {
+            reads += 1;
+            if (reads === 1) {
+              commitLet.resolve(null);
+              await committed.promise;
+            }
+            return await read();
+          },
+        })
+      );
+      const answered = await first;
+      const later = await add(env);
+      expect({
+        first: typeof valueOf(answered),
+        resent: resent.result,
+        later: later.result,
+        records: valueOf(await call(app, app.owner, "titles.count", {})),
+      }).toStrictEqual({
+        first: "string",
+        resent: answered.result,
+        later: answered.result,
+        records: 1,
+      });
+    });
+  }
+);
+
+describe(
+  "a mutation's answer to a person who lost access",
+  { timeout: 120_000 },
+  () => {
+    it("is the refusal, never the first attempt's saved outcome: to a resend that ran meanwhile, and to one sent after", async () => {
+      const app = await sealedNotes(titlesFiles);
+      const member = await person("user");
+      await share(app, member);
+      const add = async (coreEnv: Env) =>
+        await callAppFunction(
+          coreEnv,
+          member,
+          app.app,
+          JSON.stringify({
+            reference: referenceTo(app.release, "titles.addCounted"),
+            args: { title: "Launch" },
+            idempotencyKey: "add-launch",
+          }),
+          "workflow"
+        );
+      const claimedFirst = Promise.withResolvers<null>();
+      const commitLet = Promise.withResolvers<null>();
+      const committed = Promise.withResolvers<null>();
+      const first = add(
+        storeCallsAround({
+          claim: async (claim) => {
+            try {
+              return await claim();
+            } finally {
+              claimedFirst.resolve(null);
+            }
+          },
+          commit: async (commit) => {
+            await commitLet.promise;
+            try {
+              return await commit();
+            } finally {
+              committed.resolve(null);
+            }
+          },
+        })
+      );
+      await claimedFirst.promise;
+      // The resend reads once the first attempt committed, and the App is
+      // no longer shared with the person by the time it asks again.
+      let reads = 0;
+      const resent = await add(
+        storeCallsAround({
+          read: async (read) => {
+            reads += 1;
+            if (reads === 1) {
+              commitLet.resolve(null);
+              await committed.promise;
+              await drizzle(env.DB)
+                .delete(appMembers)
+                .where(
+                  and(
+                    eq(appMembers.appId, app.app),
+                    eq(appMembers.memberId, member.userId)
+                  )
+                );
+            }
+            return await read();
+          },
+        })
+      );
+      const answered = await first;
+      const later = await add(env);
+      expect({
+        first: categoryOfAnswer(answered),
+        resent: categoryOfAnswer(resent),
+        later: categoryOfAnswer(later),
+        records: valueOf(await call(app, app.owner, "titles.count", {})),
+      }).toStrictEqual({
+        first: "ok",
+        resent: "authorization",
+        later: "authorization",
+        records: 1,
+      });
+    });
+  }
+);
 
 describe("a function that declares no return", { timeout: 120_000 }, () => {
   it("answers what its handler returns, of each kind, still held to JSON and the output limit", async () => {
@@ -1596,16 +1898,12 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
     expect([before, after]).toStrictEqual(["unmarked", "sealed"]);
   });
 
-  it("runs a release sealed before, its runner as it sealed it, each call on a fresh copy of its code", async () => {
+  it("needs nothing of its runner but what its protocol pins", async () => {
     const notes = await sealedNotes();
-    // The runtime's host module cut down to what releases sealed before
-    // had in common with today's: what the host's modules import of it
-    // (runFunction, manifestOfApp) and what an App's entry does
-    // (registerApp), and a mutation runtime of its own, which nothing
-    // calls now. That shows the host needs no more of a sealed runner than
-    // that, and builds each call's copy of a release that was sealed with
-    // other code; it doesn't run an SDK of an earlier platform release,
-    // which this test doesn't have.
+    // The runtime's host module exporting only what the host's modules
+    // import of it (runFunction, manifestOfApp) and what an App's entry
+    // does (registerApp): the host brings the rest itself, its call
+    // runtime included, whatever SDK a release sealed.
     await rewriteSdk(notes, "sdk/@grasp-os~runtime~host.js", (text) => {
       const pinned = exportsOnly(text, [
         "runFunction",
@@ -1615,7 +1913,7 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
       if (!finalExports.test(pinned)) {
         throw new Error("The runner has no export list to rewrite");
       }
-      return `${pinned}\nexport const installMutationRuntime = () => () => {\n  throw new Error("Not called any more");\n};\n`;
+      return pinned;
     });
     const created = valueOf(
       await call(notes, notes.owner, "notes.create", {
@@ -1626,43 +1924,9 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
     expect([
       typeof created,
       codeOf(await call(notes, notes.owner, "notes.notANumber", {})),
-      valueOf(await call(notes, notes.owner, "notes.bump", {})),
-      valueOf(await call(notes, notes.owner, "notes.bump", {})),
-    ]).toStrictEqual(["string", "contract.invalid_return", 1, 1]);
+    ]).toStrictEqual(["string", "contract.invalid_return"]);
   });
 });
-
-describe(
-  "a release whose server code doesn't build into its copy",
-  { timeout: 120_000 },
-  () => {
-    it("fails its calls plainly, building it once, not on every call", async () => {
-      const notes = await sealedNotes();
-      // A module the release doesn't hold, which sealing never lets server
-      // code import (the compiler's app-code.ts, `appCodeImport`).
-      await rewriteSdk(
-        notes,
-        "sdk/@grasp-os~runtime~host.js",
-        (text) => `import "cloudflare:workers";\n${text}`
-      );
-      const codes: string[] = [];
-      const refusals = await timesLogged(
-        "app.server_instance_refused",
-        async () => {
-          // One call after the other.
-          codes.push(
-            codeOf(await call(notes, notes.owner, "notes.bump", {})),
-            codeOf(await call(notes, notes.owner, "notes.bump", {}))
-          );
-        }
-      );
-      expect({ codes, refusals }).toStrictEqual({
-        codes: ["internal.unexpected", "internal.unexpected"],
-        refusals: 1,
-      });
-    });
-  }
-);
 
 describe("a release changed since it was sealed", { timeout: 120_000 }, () => {
   it("doesn't run when an artifact's bytes changed", async () => {

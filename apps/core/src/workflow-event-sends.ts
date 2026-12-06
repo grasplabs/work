@@ -42,8 +42,8 @@ import type { RunEventDelivery } from "./workflows/run-events.ts";
 // - A sent event outliving a mutation that didn't commit: it is an
 //   outbox entry written in its commit's transaction with its records and
 //   receipt, or not at all (a rerun for stale reads stages its own from
-//   nothing), so a mutation refused, rolled back or superseded sends
-//   nothing (store-host.ts).
+//   nothing), so a mutation refused or rolled back sends nothing, nor
+//   does an attempt that answers another attempt's commit (store-host.ts).
 // - A sent event delivered twice, or lost: the outbox hands an entry
 //   over until it is settled, under the same ID, which names the receipt,
 //   the commit and the intent's place among its intents; that ID is the
@@ -388,7 +388,7 @@ export const dispatchSendEventIntent = async (
       admitted = await unlessAccepted(env, delivery, refusal);
     }
     requireLive(entry.signal);
-    admitted ??= await admitRunEvent(env, delivery, true);
+    admitted ??= await admitRunEvent(env, delivery, intent.app);
     requireLive(entry.signal);
     await audited(env, actor, "workflow.event.sent", target, {
       ...detail,

@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { callChanges } from "../src/db/schema.ts";
+import { callChanges, connectionTokens } from "../src/db/schema.ts";
 import {
   agentFor,
   callAs,
@@ -1288,8 +1288,15 @@ describe("the Microsoft 365 connector's right to change files", () => {
   // only once a class that needs more is turned on (class-rights.test.ts).
   it("keeps a connection granted before workbooks were written, as its renewal holds what it held", async () => {
     const connection = await connected();
-    providers.state.refreshGranted =
+    const before =
       "openid profile email User.Read Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send Mail.Send.Shared Calendars.Read Calendars.Read.Shared Files.Read.All Sites.Read.All";
+    // As connect kept the grant of a connection made then, which no
+    // consent asks for now.
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ grantedScopes: before })
+      .where(eq(connectionTokens.connectionId, connection.id));
+    providers.state.refreshGranted = before;
     await expire(connection);
     const read = await outcome(list(connection));
     providers.state.refreshGranted = undefined;

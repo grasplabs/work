@@ -32,7 +32,6 @@ import { DependenciesRpc } from "./packages/rpc.ts";
 import { PagesRpc } from "./pages-rpc.ts";
 import { heldInGrasp, PendingActionsRpc } from "./pending-actions.ts";
 import { PermissionsRpc } from "./permissions-rpc.ts";
-import { ProjectsRpc } from "./projects.ts";
 import { ResourceBindingsRpc } from "./resource-bindings-rpc.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -78,7 +77,6 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
   readonly #connections: ConnectionsRpc;
   readonly #workflows: WorkflowsRpc;
   readonly #workflowResources: WorkflowResourcesRpc;
-  readonly #projects: ProjectsRpc;
   readonly #decisions: DecisionsRpc;
   readonly #heldStarts: HeldStartsRpc;
   readonly #dependencies: DependenciesRpc;
@@ -124,7 +122,7 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
     this.#whoami = openToGuests(audited, "whoami");
     this.#env = env;
     this.#check = check;
-    this.#apps = new AppsRpc(env, check);
+    this.#apps = new AppsRpc(env, check, sessionId);
     this.#drafts = new DraftsRpc(env, check, closed);
     this.#versions = new VersionsRpc(env, check);
     this.#brain = new BrainRpc(env, check);
@@ -138,12 +136,14 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
     this.#connections = new ConnectionsRpc(env, check);
     this.#workflows = new WorkflowsRpc(env, check);
     this.#workflowResources = new WorkflowResourcesRpc(env, check);
-    this.#projects = new ProjectsRpc(env, check);
     this.#decisions = new DecisionsRpc(env, check);
     this.#heldStarts = new HeldStartsRpc(env, check);
     this.#dependencies = new DependenciesRpc(env, check);
-    this.#pages = new PagesRpc(env, check, (method) =>
-      openToGuests(audited, method)
+    this.#pages = new PagesRpc(
+      env,
+      check,
+      (method) => openToGuests(audited, method),
+      sessionId
     );
     this.#dataPolicy = new DataPolicyRpc(env, check);
     this.#members = new MembersRpc(env, check);
@@ -276,10 +276,6 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
 
   get workflowResources(): WorkflowResourcesRpc {
     return this.#workflowResources;
-  }
-
-  get projects(): ProjectsRpc {
-    return this.#projects;
   }
 
   get decisions(): DecisionsRpc {

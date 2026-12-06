@@ -15,6 +15,7 @@ import {
   tickLookMs,
   WorkError,
 } from "@grasp-os/brain-next/work";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
@@ -57,6 +58,7 @@ import {
   wordOf,
 } from "./brain-next-traces.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
@@ -697,11 +699,11 @@ describe("erasing a source", { timeout: 120_000 }, () => {
     // R2 hangs on the delete: the sweep gives up, and the file is in doubt.
     const gate = { released: false };
     await runInDurableObject(store(), (instance) => {
-      const objectEnv: unknown = Reflect.get(instance, "env");
+      const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
       if (typeof objectEnv !== "object" || objectEnv === null) {
         throw new TypeError("The store has no env");
       }
-      Reflect.set(instance, "env", {
+      Reflect.set(objectIn(instance), "env", {
         ...objectEnv,
         BRAIN_OBJECTS: {
           delete: async () => {
@@ -1363,12 +1365,12 @@ describe(
 const failLedgerWrites = async (): Promise<{ failing: boolean }> => {
   const switched = { failing: true };
   await runInDurableObject(store(), (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
     const bucket = env.BRAIN_OBJECTS;
-    Reflect.set(instance, "env", {
+    Reflect.set(objectIn(instance), "env", {
       ...objectEnv,
       BRAIN_OBJECTS: {
         get: async (key: string) => await bucket.get(key),
@@ -1400,16 +1402,16 @@ const failLedgerWrites = async (): Promise<{ failing: boolean }> => {
 const holdNextBucketGet = async () => {
   const gate = { reached: false, released: false };
   await runInDurableObject(store(), (instance) => {
-    const objectEnv: unknown = Reflect.get(instance, "env");
+    const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
     const bucket = env.BRAIN_OBJECTS;
-    Reflect.set(instance, "env", {
+    Reflect.set(objectIn(instance), "env", {
       ...objectEnv,
       BRAIN_OBJECTS: {
         get: async (key: string) => {
-          Reflect.set(instance, "env", objectEnv);
+          Reflect.set(objectIn(instance), "env", objectEnv);
           gate.reached = true;
           while (!gate.released) {
             // oxlint-disable-next-line no-await-in-loop -- until the test says
@@ -1895,7 +1897,15 @@ const erasedBesideLive = async () => {
     1,
     "Live"
   );
-  await putCodes(model, livePassages);
+  // At the vector `foundByMeaning` asks with, past any floor: found by
+  // meaning whatever the erased chunks' codes are.
+  await brain().putVectors({
+    model,
+    vectors: livePassages.map((chunk) => ({
+      chunk,
+      vector: Array.from({ length: model.centre.length }, () => 1),
+    })),
+  });
   await putCodes(
     model,
     await chunkedSource(
@@ -1924,6 +1934,7 @@ const erasedBesideLive = async () => {
           build: model.name.slice(at + 1),
         },
         vector: Array.from({ length: 8 }, () => 1),
+        floor: shippedModel.meaningFloor,
       },
     });
     return [...new Set(items.map(({ source }) => source))];

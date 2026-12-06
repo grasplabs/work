@@ -39,7 +39,7 @@ import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import type { Ways } from "../onboarding/calm-frame.tsx";
 import { CampaignFrame } from "../onboarding/campaign/campaign-page.tsx";
 import { poses } from "../onboarding/field/poses.ts";
-import { keptKey } from "../onboarding/kept.ts";
+import { keptKey, writeKept } from "../onboarding/kept.ts";
 import { todayInUtc } from "../onboarding/send-plan.ts";
 import { SetupStepBody } from "../onboarding/setup-steps.tsx";
 import {
@@ -102,15 +102,8 @@ const readKept = (userId: string): Kept => {
   }
 };
 
-const writeKept = (userId: string, kept: Kept): void => {
-  try {
-    localStorage.setItem(
-      keptKey(userId),
-      JSON.stringify({ ...kept, steps: keptSteps })
-    );
-  } catch {
-    // Kept only while the page is open.
-  }
+const keepSetup = (userId: string, kept: Kept): void => {
+  writeKept(keptKey(userId), { ...kept, steps: keptSteps });
 };
 
 /**
@@ -148,7 +141,7 @@ const useKept = (userId: string, index: number, path: SetupPath) => {
     setKept(now);
   }
   useEffect(() => {
-    writeKept(userId, now);
+    keepSetup(userId, now);
   }, [userId, now]);
   return {
     reached: now.reached,
@@ -359,9 +352,9 @@ const companyOf = async (
  */
 const aiReadinessOf = async (session: Session): Promise<AiReadiness | null> => {
   try {
-    const [listing, models] = await Promise.all([
+    const [listing, { models }] = await Promise.all([
       session.aiProviders.list(),
-      session.chats.models(),
+      session.chats.offered(),
     ]);
     return { listing, ready: models.length > 0 };
   } catch {

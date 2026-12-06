@@ -54,16 +54,21 @@ export const nameOfDomain = (domain: string): string | null => {
 
 /**
  * What the company is called, for what people read: the organization's
- * own name, or, while it has only the one core gave it, the name its
- * first sign-in domain spells. Null when neither gives one.
+ * own name; while it has only the one core gave it, the name staff gave
+ * the client in Grasp's admin (`given`, core's `CLIENT_NAME`); failing
+ * that, the name its first sign-in domain spells. Null when none gives one.
  */
 export const companyNameOf = (
   name: string,
-  domains: readonly string[]
+  domains: readonly string[],
+  given = ""
 ): string | null => {
   const own = name.trim();
   if (own !== "" && own !== placeholderOrganizationName) {
     return own;
+  }
+  if (given.trim() !== "") {
+    return given.trim();
   }
   const [domain] = domains;
   return domain === undefined ? null : nameOfDomain(domain);
@@ -81,6 +86,12 @@ export interface Organization {
   dataRegion: DataRegion;
   /** The email domains people sign in with, from the deployment's config. */
   signInDomains: string[];
+  /**
+   * The one address it receives mail at, from the deployment's config
+   * (`MAIL_INBOX`, @grasp-os/shared/inbound-mail); null where none is set
+   * and no mail reaches it.
+   */
+  inbox: string | null;
   /**
    * Where its logo is shown from (`organizationLogoPath`), to signed-in
    * members only; null while it has none, and its initials stand in.
