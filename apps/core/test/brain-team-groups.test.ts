@@ -1,12 +1,12 @@
 import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering, holdAlarm } from "./interview-link.ts";
+import { answering, eachAloneInTheStore, holdAlarm } from "./interview-link.ts";
 import { teamsMade } from "./members-teams.ts";
 import { arrangementCalls, arrangementReplies } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -141,7 +141,7 @@ const groupIds = (stored: string | undefined): string[] =>
     .map((group) => group.id);
 
 describe("the company's groups of teams", { timeout: 120_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("are arranged by Grasp, from the onboarding's alarm after the staff list is saved, into at most four regions that count at once, audited once without a name", async () => {
     const admin = await signedInApi(idp, "admin");

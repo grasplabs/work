@@ -5,7 +5,7 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
 import { setObjectEnv } from "./agent-chat.ts";
@@ -13,9 +13,9 @@ import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { intakesWith, namedIn } from "./brain-intakes.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  aloneInTheStore,
   answering,
   answeringWith,
+  eachAloneInTheStore,
   holdAlarm,
   onLink,
 } from "./interview-link.ts";
@@ -156,7 +156,7 @@ const drawnTeam = async () => {
 describe("what a team said, put together", { timeout: 120_000 }, () => {
   // The test gives the brain each team itself, step by step, with a model
   // faked: the store's own alarm, which has none, would try first.
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("keeps only claims of the kinds that describe the work, of facts of their kind that say them, without a name, and shows the model no one", async () => {
     const ids = await drawnTeam();

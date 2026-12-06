@@ -4,27 +4,17 @@ import { rosterSchema } from "@grasp-os/shared/onboarding";
 import type { SessionApi } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { namedIn } from "./brain-intakes.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  aloneInTheStore,
   answering,
   answeringWith,
-  noRegionsOwed,
+  eachAloneInTheStore,
   onLink,
-  runAlarmNow,
-  noAlarmLeft,
 } from "./interview-link.ts";
 import {
   agree,
@@ -46,7 +36,6 @@ import {
   signedIn,
   signedInApi,
   staffPerson,
-  unique,
 } from "./sign-in.ts";
 
 // What the onboarding learned, in the brain (GRA-367,
@@ -67,9 +56,6 @@ import {
 // - Someone else adding, or squatting on, the onboarding's own records.
 // - A provider that is down or limiting calls: a team's intake tried again
 //   every minute for as long as it lasts, or dropped after half an hour.
-// - The store's alarm running again and again, half a second apart, while
-//   a slow step (mail, the voice's cache) leaves it no time for model work
-//   and the work it leaves stays due.
 // - What someone said, approved or not, on their team's interviews'
 //   source: it has no transcript, for members, admins and Grasp's staff
 //   alike.
@@ -150,8 +136,7 @@ describe(
   () => {
     // The test draws and gives the brain each team itself, with a model
     // faked: the store's own alarm, which has none, would try first.
-    beforeEach(aloneInTheStore);
-    afterEach(noAlarmLeft);
+    eachAloneInTheStore();
 
     it("is the team, one source, its statements and the drawn workflow, read by every member, and no record names a person", async () => {
       const store = onboardingStore(env);
@@ -539,120 +524,6 @@ describe(
         gave: afresh.gave,
         asked: afresh.requests.length > 0,
       }).toStrictEqual({ gave: `brain:${ids.team}`, asked: true });
-    });
-
-    it("sets its next alarm a minute on, never at once, when slow mail after a draw with nothing to draw left the rest of its model work", async () => {
-      const ids = await sevenTeam();
-      await mapped(ids);
-      // The team's regions are owed, and nothing is drawn.
-      const { armedIn, threw } = await runAlarmNow({ slow: "mail" });
-      expect({
-        threw,
-        armedIn,
-      }).toStrictEqual({ threw: false, armedIn: 60_000 });
-    });
-
-    it("sets its next alarm a minute on, never at once, when a slow step before its model work left all of it, though an intake and regions are owed", async () => {
-      const store = onboardingStore(env);
-      const ids = await sevenTeam();
-      await mapped(ids);
-      await sevenTold(ids);
-      await answering([fiveToldReply(ids)], async () => await store.drawNext());
-      const { armedIn, threw } = await runAlarmNow({ slow: "forget_lines" });
-      expect({
-        threw,
-        armedIn,
-      }).toStrictEqual({ threw: false, armedIn: 60_000 });
-    });
-
-    it("keeps its next alarm a minute on when an erasure asks whether voice lines wait meanwhile", async () => {
-      const store = onboardingStore(env);
-      const ids = await sevenTeam();
-      await mapped(ids);
-      await sevenTold(ids);
-      await answering([fiveToldReply(ids)], async () => await store.drawNext());
-      // Its next alarm a minute on: a slow step left its model work.
-      await runAlarmNow({ slow: "forget_lines" });
-      const key = `spoken-lines/0-${unique()}`;
-      await runInDurableObject(store, (_instance, state) => {
-        state.storage.sql.exec(
-          "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
-          key
-        );
-      });
-      // A person's formal erasure asks, as it does every minute while it
-      // waits; on a clock that stands still, so how soon reads exactly.
-      const now = Date.now();
-      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-      let waiting: boolean;
-      let after: number | null;
-      try {
-        waiting = await store.linesWaiting();
-        after = await runInDurableObject(
-          store,
-          async (_instance, state) => await state.storage.getAlarm()
-        );
-      } finally {
-        clock.mockRestore();
-        await runInDurableObject(store, (_instance, state) => {
-          state.storage.sql.exec("DELETE FROM forget_lines WHERE key = ?", key);
-        });
-      }
-      expect({
-        waiting,
-        armedIn: after === null ? null : after - now,
-      }).toStrictEqual({ waiting: true, armedIn: 60_000 });
-    });
-
-    it("has a successor set before it does any work, past the longest it may run, so one cut off is followed", async () => {
-      const { meanwhileIn } = await runAlarmNow({ slow: "forget_lines" });
-      // Sixteen minutes: past the fifteen Cloudflare lets an alarm run.
-      expect(meanwhileIn).toBe(16 * 60_000);
-    });
-
-    it("goes on at once with the model work it left for time, once a draw did some", async () => {
-      const ids = await sevenTeam();
-      await mapped(ids);
-      await sevenTold(ids);
-      // A drawing is due: the alarm draws it, then its mail takes the time.
-      const { result } = await answering(
-        [fiveToldReply(ids)],
-        async () => await runAlarmNow({ slow: "mail" })
-      );
-      // Its alarm, half a second on, doesn't outlive the test.
-      await runInDurableObject(
-        onboardingStore(env),
-        async (_instance, state) => {
-          await state.storage.deleteAlarm();
-        }
-      );
-      expect({
-        threw: result.threw,
-        atOnce: result.armedIn !== null && result.armedIn <= 500,
-      }).toStrictEqual({ threw: false, atOnce: true });
-    });
-
-    it("keeps a failing step's back-off: the voice's cache that can't be reached is tried a minute on", async () => {
-      await noRegionsOwed();
-      const store = onboardingStore(env);
-      const key = `spoken-lines/0-${unique()}`;
-      await runInDurableObject(store, (_instance, state) => {
-        state.storage.sql.exec(
-          "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
-          key
-        );
-      });
-      const down = vi
-        .spyOn(env.FILES, "delete")
-        .mockRejectedValue(new Error("The cache can't be reached."));
-      let ran: Awaited<ReturnType<typeof runAlarmNow>>;
-      try {
-        ran = await runAlarmNow();
-      } finally {
-        down.mockRestore();
-        await store.forgetLinesNow();
-      }
-      expect(ran.armedIn).toBe(60_000);
     });
 
     it("asks no model for a team that can't show its results: nobody but its lead told it, switched off, or switched on again but waiting for the admin", async () => {

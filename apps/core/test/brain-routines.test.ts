@@ -1,7 +1,7 @@
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
@@ -18,8 +18,8 @@ import { routineFacts } from "../src/onboarding/routine.ts";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import {
   accountOf,
-  aloneInTheStore,
   answering,
+  eachAloneInTheStore,
   onLink,
 } from "./interview-link.ts";
 import {
@@ -315,7 +315,7 @@ const ownAndTeam =
 const howOften = "how many the whole team does, in a week or a month";
 
 describe("routines in the new Brain", { timeout: 120_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("file a team's piece of work as a routine every member reads, with its steps, its figures, its team and what it rests on, never how many told it", async () => {
     const { max, drawing } = await drawnTeam();

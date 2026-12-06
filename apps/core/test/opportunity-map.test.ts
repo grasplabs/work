@@ -5,7 +5,7 @@ import type { OpportunityMapResult } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
 import {
@@ -23,14 +23,7 @@ import { setObjectEnv } from "./agent-chat.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { platformMistralKey, platformOpenAiKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import {
-  aloneInTheStore,
-  answering,
-  noRegionsOwed,
-  onLink,
-  runAlarmNow,
-  noAlarmLeft,
-} from "./interview-link.ts";
+import { answering, eachAloneInTheStore, onLink } from "./interview-link.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import {
@@ -296,8 +289,7 @@ const mapWith = async (
 };
 
 describe("the opportunity map", { timeout: 180_000 }, () => {
-  beforeEach(aloneInTheStore);
-  afterEach(noAlarmLeft);
+  eachAloneInTheStore();
 
   it("is written for staff on Grasp's key and audited as theirs, shown no one's name, no interview and no dismissed opportunity", async () => {
     const heard = uniqueWord();
@@ -840,8 +832,7 @@ describe(
   "the opportunity deck in the onboarding's alarm",
   { timeout: 180_000 },
   () => {
-    beforeEach(aloneInTheStore);
-    afterEach(noAlarmLeft);
+    eachAloneInTheStore();
 
     it("puts the deck asked for together once and keeps it", async () => {
       await auditedTeam(uniqueWord());
@@ -866,47 +857,6 @@ describe(
         made: true,
         making: null,
         heldBack: null,
-        asked: true,
-      });
-    });
-
-    it("puts a deck asked for together on the next alarm, a minute on, when a step before it took the alarm's time for model work", async () => {
-      await auditedTeam(uniqueWord());
-      const { listed } = await opportunitiesOf();
-      const store = onboardingStore(env);
-      // So the alarm owes nothing else.
-      await noRegionsOwed();
-      const after: { left: boolean; armedIn: number | null } = {
-        left: false,
-        armedIn: null,
-      };
-      const { requests } = await mapWith(
-        deckReplies(listed.map(({ id }) => id)),
-        async () => {
-          await deckAsked();
-          ({ armedIn: after.armedIn } = await runAlarmNow({
-            slow: "forget_lines",
-          }));
-          const left = await store.deckView();
-          after.left = left.making !== null && left.deck === null;
-          await runAlarmNow();
-          return { status: "too_early", reason: "no_kickoff" };
-        }
-      );
-      const view = await store.deckView();
-      expect({
-        left: after.left,
-        // Never at once, as then a slow step before it ran again and again.
-        aMinuteOn:
-          after.armedIn !== null &&
-          after.armedIn > 1000 &&
-          after.armedIn <= 60_000,
-        made: view.deck !== null,
-        asked: requests.some(ofTheDeck),
-      }).toStrictEqual({
-        left: true,
-        aMinuteOn: true,
-        made: true,
         asked: true,
       });
     });

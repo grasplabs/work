@@ -8,16 +8,16 @@ import type { FactTag } from "@grasp-os/shared/interview-turn";
 import type { Roster, SettleChoice } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { drawnOf, knownOf } from "../src/onboarding/work-drawing.ts";
 import type { RawDrawing } from "../src/onboarding/work-drawing.ts";
 import {
   accountOf,
-  aloneInTheStore,
   answering,
   approveAgreed,
+  eachAloneInTheStore,
   interviewModels,
   modelOf,
   onLink,
@@ -278,7 +278,7 @@ const refused: ProviderReply = {
 describe("a piece of work, drawn", { timeout: 60_000 }, () => {
   // The test draws itself, each with the model's answer it gives: the
   // store's own alarm, set whenever a team falls due, would try first.
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("is drawn from three agreed interviews, keeps each person's numbers apart, and tells the next interview only what its routine lacks, never the drawing as its model wrote it", async () => {
     const store = onboardingStore(env);

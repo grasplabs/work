@@ -1,10 +1,10 @@
 import type { Workspace } from "@grasp-os/shared/brain";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering } from "./interview-link.ts";
+import { answering, eachAloneInTheStore } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
   agree,
@@ -132,7 +132,7 @@ const givenWith = async (
 describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
   // The test draws and gives the brain each team itself, with a model
   // faked: the store's own alarm would try first, and take its replies.
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("counts a number only for the work it is about: one a person gave for other work never backs this one", async () => {
     // Each of the six gave numbers, but for the rota, not for tickets.

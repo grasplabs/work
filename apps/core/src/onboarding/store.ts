@@ -739,18 +739,6 @@ const gonePrefix = "gone:";
 
 /** How long after a purge of the brain failed it is tried again. */
 const purgeRetryMs = 60 * 1000;
-/**
- * How long an alarm starts model work for (`alarm`): Cloudflare cuts an
- * alarm handler off after 15 minutes of wall time, and one intake runs up
- * to about 14, so none starts past 10.
- */
-const alarmBudgetMs = 10 * 60 * 1000;
-/**
- * When a run's successor goes, should the run be cut off before it sets
- * the next itself (`alarm`): past the 15 minutes Cloudflare lets an alarm
- * handler run.
- */
-const alarmSuccessorMs = 16 * 60 * 1000;
 
 /**
  * Someone's latest mail, when it failed for good, for staff: which, why
@@ -1623,13 +1611,6 @@ export class Onboarding extends CoreObject {
 
   /** Whether arming the alarm is asked for already, once the change that asked is done (`#armSoon`). */
   #arming = false;
-
-  /**
-   * While the alarm runs, the earliest time anything asked it to go next
-   * (`#alarmBy`): the alarm sets itself once, as it ends, from this
-   * (`alarm`). Null when it doesn't run.
-   */
-  #alarmAsked: number | null = null;
 
   /**
    * How claims and drawings that stop standing are taken out of use in the
@@ -6750,24 +6731,22 @@ export class Onboarding extends CoreObject {
    * why it was held back. Tried once: the ask notes when it began
    * (`started`), so one cut off on its way (an alarm out of time, a
    * restart) is held back as `cut_off` when the next alarm finds it, never
-   * put together again on Grasp's key; a failure is held back too. The
-   * alarm is asked for when it can't still run, and an alarm cut off as
-   * it makes it leaves the successor it set as it began (`alarm`), so one
-   * cut off is found though nothing else is due. Kept only while nothing
-   * was purged or erased since it was asked. Staff ask again. Whether it
-   * asked a model for one.
+   * put together again on Grasp's key; a failure is held back too. A later
+   * alarm is set for when it can't still run, so one cut off is found
+   * though nothing else is due. Kept only while nothing was purged or
+   * erased since it was asked. Staff ask again.
    */
-  async deckNext(): Promise<boolean> {
+  async deckNext(): Promise<void> {
     const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
     if (!owed.success || this.#makeDeck === undefined) {
-      return false;
+      return;
     }
     if (owed.data.started !== null) {
       this.ctx.storage.transactionSync(() => {
         this.ctx.storage.kv.delete(deckOwedKey);
         this.#deckHeld(["cut_off"]);
       });
-      return false;
+      return;
     }
     const started = new Date().toISOString();
     this.ctx.storage.kv.put(deckOwedKey, { ...owed.data, started });
@@ -6801,7 +6780,6 @@ export class Onboarding extends CoreObject {
         this.#deckHeld(outcome.heldBack);
       }
     });
-    return true;
   }
 
   /**
@@ -7795,21 +7773,8 @@ export class Onboarding extends CoreObject {
    * the next.
    */
   override async alarm(): Promise<void> {
-    const began = Date.now();
-    // What its steps and arming ask of the next alarm, set once as it
-    // ends (`#nextAlarm`), Cloudflare's pattern for many events on one
-    // alarm: so one rule decides how soon, never whichever asked first.
-    this.#alarmAsked = Number.POSITIVE_INFINITY;
-    // A successor, should this run be cut off before it sets the next
-    // (its time limit, a restart): what it noted dies with it, so one is
-    // set before any work, past the longest it may run.
-    await this.ctx.storage.setAlarm(began + alarmSuccessorMs);
     /** What failed first: thrown once every step ran, so the alarm is retried as Cloudflare retries one. */
     let failed: unknown;
-    /** Whether a step was left for the next alarm (`modelStep`). */
-    let deferred = false;
-    /** Whether a step that calls a model did any work in this alarm: asked a model, or found something to ask. */
-    let worked = false;
     /**
      * Runs one step of the alarm on its own: one that throws is logged and
      * the rest still run, so a row that always fails can't hold up mail,
@@ -7826,143 +7791,87 @@ export class Onboarding extends CoreObject {
         });
       }
     };
-    /**
-     * A step that calls a model starts only while the alarm has time for
-     * it: Cloudflare cuts an alarm handler off after 15 minutes, where it
-     * is, so none starts past `alarmBudgetMs`. What is left goes on the
-     * next alarm, set at the end: nothing else sets one for some of it
-     * (a deck asked for, a proposal owed since), and the next starts its
-     * own budget.
-     */
-    const modelStep = async (
-      name: string,
-      run: () => Promise<boolean>
-    ): Promise<void> => {
-      if (Date.now() - began > alarmBudgetMs) {
-        deferred = true;
-        log.info("onboarding.alarm_step_deferred", { step: name });
-        return;
-      }
-      await step(name, async () => {
-        worked = (await run()) || worked;
-      });
-    };
     try {
+      // Erasure first (GRA-329): nothing else that fails holds it up.
+      await step("decide", () => {
+        this.#decideInterviews();
+      });
+      await step("forget_fallen", () => {
+        this.#forgetFallen();
+      });
+      await step("forget_lines", async () => {
+        await this.forgetLinesNow();
+      });
       try {
-        // Erasure first (GRA-329): nothing else that fails holds it up.
-        await step("decide", () => {
-          this.#decideInterviews();
+        await this.eraseTakenOutAfterClose();
+      } catch (error) {
+        log.error("onboarding.taken_out_unerased", {
+          error: error instanceof Error ? error.name : "unknown",
         });
-        await step("forget_fallen", () => {
-          this.#forgetFallen();
-        });
-        await step("forget_lines", async () => {
-          await this.forgetLinesNow();
-        });
-        try {
-          await this.eraseTakenOutAfterClose();
-        } catch (error) {
-          log.error("onboarding.taken_out_unerased", {
-            error: error instanceof Error ? error.name : "unknown",
-          });
-          await this.#alarmBy(Date.now() + purgeRetryMs);
+        await this.#alarmBy(Date.now() + purgeRetryMs);
+      }
+      await step("audit", async () => {
+        await this.#drainAudit();
+      });
+      await step("release", async () => {
+        await this.releaseDue();
+      });
+      // A team's map opens its links.
+      await step("draw", async () => {
+        if ((await this.drawNext()) !== null) {
+          await this.releaseDue();
         }
-        await step("audit", async () => {
-          await this.#drainAudit();
-        });
-        await step("release", async () => {
-          await this.releaseDue();
-        });
-        // A team's map opens its links.
-        await modelStep("draw", async () => {
-          if ((await this.drawNext()) === null) {
-            return false;
-          }
-          await this.releaseDue();
-          return true;
-        });
-        await step("remind", async () => {
-          await this.remindDue();
-        });
-        await step("remind_asked", async () => {
-          await this.remindAsked();
-        });
-        await step("update", async () => {
-          await this.sendUpdate();
-        });
-        await step("mail", async () => {
-          await this.deliverMail();
-        });
-        // The Brain's teams into regions after a save of the staff list
-        // (GRA-1993): one model call, before the intake's many.
-        await modelStep("arrange", async () => await this.arrangeNext());
-        // Last: a team's intake makes the most model calls of anything here,
-        // and an alarm that runs out of time is cut off where it is.
-        // Reminders, the update and mail never wait behind it, and read
-        // nothing it writes. The company's opinions follow it: one team's
-        // step or the merge a run.
-        await modelStep(
-          "intake",
-          async () => (await this.intakeNext()) !== null
-        );
-        // What Grasp proposes for each routine standing with none yet
-        // (GRA-1750): after the intake that notes it, never in a request.
-        await modelStep("propose", async () => (await this.proposeNext()) > 0);
-        await modelStep(
-          "opinions",
-          async () => (await this.opinionsNext()) !== null
-        );
-      } finally {
-        // The deck staff asked for from the admin (#2930's map and every
-        // drawing): a dozen model calls, which may outrun the alarm, so
-        // only once everything people wait on is done.
-        await modelStep("deck", async () => await this.deckNext());
-      }
+      });
+      await step("remind", async () => {
+        await this.remindDue();
+      });
+      await step("remind_asked", async () => {
+        await this.remindAsked();
+      });
+      await step("update", async () => {
+        await this.sendUpdate();
+      });
+      await step("mail", async () => {
+        await this.deliverMail();
+      });
+      // The Brain's teams into regions after a save of the staff list
+      // (GRA-1993): one model call, before the intake's many.
+      await step("arrange", async () => {
+        await this.arrangeNext();
+      });
+      // Last: a team's intake makes the most model calls of anything here,
+      // and an alarm that runs out of time (15 minutes of wall time for an
+      // alarm handler) is cut off where it is. Reminders, the update and
+      // mail never wait behind it, and read nothing it writes. The
+      // company's opinions follow it: one team's step or the merge a run.
+      await step("intake", async () => {
+        await this.intakeNext();
+      });
+      // What Grasp proposes for each routine standing with none yet
+      // (GRA-1750): after the intake that notes it, never in a request.
+      await step("propose", async () => {
+        await this.proposeNext();
+      });
+      await step("opinions", async () => {
+        await this.opinionsNext();
+      });
     } finally {
-      // Set again whatever failed above, so what is left is tried again:
-      // asked of the next alarm, which is set once, here.
-      try {
-        await this.#armLinks();
-        await this.#armDrawing();
-        await this.#armOpinions();
-      } finally {
-        await this.#nextAlarm({ deferred, worked });
-      }
+      // Set again whatever failed above, so what is left is tried again.
+      await this.#armLinks();
+      await this.#armDrawing();
+      await this.#armOpinions();
     }
+    // The deck staff asked for from the admin (#2930's map and every
+    // drawing): a dozen model calls, which may outrun the alarm, so only
+    // once everything people wait on is done and the alarm is set again.
+    await step("deck", async () => {
+      await this.deckNext();
+    });
     if (failed !== undefined) {
       throw failed instanceof Error
         ? failed
         : new Error("An onboarding alarm step failed.");
     }
-  }
-
-  /**
-   * Sets the alarm, once, as it ends: for the earliest any step or
-   * arming asked (`#alarmAsked`), and at once for model work it left for
-   * time (`deferred`). Never sooner than a minute on when it left model
-   * work and none it ran found any (`worked`): a step before them took
-   * its time (a cache or mail failing, with its own back-off), and all
-   * the alarm would do sooner is that step again.
-   */
-  async #nextAlarm({
-    deferred,
-    worked,
-  }: {
-    deferred: boolean;
-    worked: boolean;
-  }): Promise<void> {
-    const asked = this.#alarmAsked ?? Number.POSITIVE_INFINITY;
-    this.#alarmAsked = null;
-    const now = Date.now();
-    let next = deferred ? Math.min(asked, now + drawNextMs) : asked;
-    if (deferred && !worked) {
-      next = Math.max(next, now + purgeRetryMs);
-    }
-    // It takes the place of the successor set as the alarm began; with
-    // nothing owed, none is set, as on an onboarding that is over.
-    await (Number.isFinite(next)
-      ? this.ctx.storage.setAlarm(next)
-      : this.ctx.storage.deleteAlarm());
   }
 
   /**
@@ -12136,16 +12045,8 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /**
-   * Sets the alarm to go at `time` at the latest, never later than it was;
-   * while the alarm runs, notes it for the alarm to set as it ends
-   * (`#alarmAsked`).
-   */
+  /** Sets the alarm to go at `time` at the latest, never later than it was. */
   async #alarmBy(time: number): Promise<void> {
-    if (this.#alarmAsked !== null) {
-      this.#alarmAsked = Math.min(this.#alarmAsked, time);
-      return;
-    }
     const set = await this.ctx.storage.getAlarm();
     if (set === null || set > time) {
       await this.ctx.storage.setAlarm(time);
