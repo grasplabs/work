@@ -55,8 +55,6 @@ type Answer =
   | {
       userId: string;
       name?: string;
-      /** When their session ends. */
-      expiresAt?: string;
       held?: Promise<unknown>;
       /** Their session ended: core refuses to say who they are. */
       gone?: boolean;
@@ -130,15 +128,13 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
             return await Promise.resolve({});
           }
           // As it is when asked: a test may rename the person meanwhile.
-          const { userId, name, expiresAt, gone } = answer;
+          const { userId, name, gone } = answer;
           if (gone === true) {
             throw authErrors.create("auth.unauthenticated");
           }
-          return await Promise.resolve({
-            userId,
-            ...(name === undefined ? {} : { name }),
-            ...(expiresAt === undefined ? {} : { expiresAt }),
-          });
+          return await Promise.resolve(
+            name === undefined ? { userId } : { userId, name }
+          );
         },
       };
       const fake: Fake = {
@@ -459,24 +455,6 @@ describe("the tab's one connection to core", () => {
     await expect(refusal(frame.link.session())).resolves.toBe(
       "auth.unauthenticated"
     );
-  });
-
-  it("tells the next page's first paint who is signed in as the connection answers, and that nobody is once they sign out", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => await Promise.resolve(new Response("{}")))
-    );
-    const expiresAt = "2026-12-06T21:00:00.000Z";
-    const { core } = tab([{ userId: "one", expiresAt }]);
-    await core.session();
-    const signedIn = localStorage.getItem("grasp-signed-in");
-
-    await signOut(core);
-
-    expect({
-      signedIn,
-      after: localStorage.getItem("grasp-signed-in"),
-    }).toStrictEqual({ signedIn: String(Date.parse(expiresAt)), after: null });
   });
 
   it("forgets the setup an admin left half done, with the message they wrote to their employees, when they sign out", async () => {

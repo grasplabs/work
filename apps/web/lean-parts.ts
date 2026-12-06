@@ -136,9 +136,10 @@ const holders: ReadonlySet<string> = new Set([
  * A part of the stylesheet `css` (above): `hand`, every rule but those
  * generated for class names; or the generated rules for the class names in
  * `used`, every one without it. A rule is generated when it names classes,
- * all of them made by Tailwind's `utilities` layer or by StyleX; anything
- * that isn't a rule for a selector (a font, a layer's order, keyframes) is
- * the first part's. A rule only goes: one changed would be written back
+ * all of them made by Tailwind's `utilities` layer or by StyleX. Keyframes
+ * and registered properties (StyleX's) go with the generated rules, which
+ * animate; anything else that isn't a rule for a selector (a font, a
+ * layer's order) is the first part's. A rule only goes: one changed would be written back
  * from Lightning CSS's own tree, which doesn't read back every rule it
  * writes. A rule written by hand after a generated one fails: the parts
  * would no longer keep the whole's order.
@@ -164,13 +165,15 @@ export const stylesheetPart = (
       );
     }
     generatedSeen ||= generated;
+    const animates = rule.type === "keyframes" || rule.type === "property";
     if (part === "hand") {
-      return !generated;
+      return !generated && !animates;
     }
     return (
-      generated &&
-      (part.used === undefined ||
-        names.some((name) => part.used?.has(name) === true))
+      animates ||
+      (generated &&
+        (part.used === undefined ||
+          names.some((name) => part.used?.has(name) === true)))
     );
   };
   // Written for the same browsers already: nothing to lower again, and
@@ -465,7 +468,7 @@ export const leanParts = ({
         // What the page paints first, right after the head's own script
         // (src/theme.js), which so never waits for it: as early as the
         // browser can ask for it, before the app's modules.
-        const firstPaint = `<link rel="stylesheet" href="${emit("first-paint.css", stylesheetPart(whole.source, "hand"))}">`;
+        const firstPaint = `<link rel="stylesheet" data-first-paint href="${emit("first-paint.css", stylesheetPart(whole.source, "hand"))}">`;
         const metas = [
           `<meta name="${stylesMeta("whole")}" content="${emit("app.css", stylesheetPart(whole.source, {}))}">`,
         ];

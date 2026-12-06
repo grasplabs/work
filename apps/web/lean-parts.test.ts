@@ -3,10 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { leanModules, stylesheetPart } from "./lean-parts.ts";
 
 // The stylesheet in two parts. What every page paints first, which
-// index.html links: every rule written by hand, and what isn't a rule for
-// a selector. Then the rules Tailwind's utilities layer and StyleX
-// generated for class names: a lean page's copy keeps those its modules
-// name, the whole every one. Each part keeps the whole's order, so loaded
+// index.html links: every rule written by hand, fonts and layers among
+// them. Then the rules Tailwind's utilities layer and StyleX generated for
+// class names, with every keyframe: a lean page's copy keeps the rules its
+// modules name, the whole every one. Each part keeps the whole's order, so loaded
 // one after the other they win as the whole alone.
 
 const whole = [
@@ -37,7 +37,6 @@ describe("the stylesheet's parts", () => {
         ".painted-field{color:#00f}",
         ".dark .painted-field{color:green}",
         "@media (prefers-reduced-motion:reduce){.calm{transition:none}}",
-        "@keyframes xk1abcd{0%{opacity:0}}",
       ].join("")
     );
   });
@@ -52,6 +51,7 @@ describe("the stylesheet's parts", () => {
         "@layer base;",
         "@layer utilities{.flex{display:flex}",
         "@media (width>=40rem){.sm\\:grid{display:grid}}}",
+        "@keyframes xk1abcd{0%{opacity:0}}",
         ".x2fghij:not(#\\#){padding:0}",
         ".x3klmno:hover{color:red}",
       ].join("")
@@ -70,6 +70,7 @@ describe("the stylesheet's parts", () => {
         "@layer base;",
         "@layer utilities{.flex{display:flex}.grid{display:grid}",
         "@media (width>=40rem){.sm\\:grid{display:grid}.sm\\:flex{display:flex}}}",
+        "@keyframes xk1abcd{0%{opacity:0}}",
         ".x1abcde{margin:0}",
         ".x2fghij:not(#\\#){padding:0}",
         ".x3klmno:hover{color:red}",

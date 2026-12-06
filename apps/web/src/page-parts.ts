@@ -50,14 +50,14 @@ let started: Part = "whole";
 
 /**
  * Whether the stylesheet a build's index.html links, what every page
- * paints with first (lean-parts.ts), failed to come. The page's code runs
- * only once it came or failed, and a link that failed holds no rules
- * (Chromium gives it an empty sheet, others none). The dev server's page
- * links none.
+ * paints with first (lean-parts.ts, `data-first-paint`), failed to come.
+ * The page's code runs only once it came or failed, and a link that failed
+ * holds no rules (Chromium gives it an empty sheet, others none). The dev
+ * server's page links none.
  */
 const firstPaintFailed = (): boolean => {
-  const link = document.head.querySelector<HTMLLinkElement>(
-    'link[rel="stylesheet"]'
+  const link = document.querySelector<HTMLLinkElement>(
+    "link[data-first-paint]"
   );
   return link !== null && (link.sheet?.cssRules.length ?? 0) === 0;
 };

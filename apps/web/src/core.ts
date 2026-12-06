@@ -4,8 +4,6 @@ import { t } from "@lingui/core/macro";
 import { newWebSocketRpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
 
-import { expectSignedIn } from "./signed-in.ts";
-
 /** The close code core ends a connection with once its session ended (core's rpc.ts). */
 export const sessionEndedCloseCode = 4401;
 
@@ -249,11 +247,7 @@ export const signInAddress = async (
   return body.url;
 };
 
-/**
- * Leaves for the IdP at `address` (from {@link signInAddress}), to come
- * back signed in, as the next page's first paint expects.
- */
+/** Leaves for the IdP at `address` (from {@link signInAddress}). */
 export const leaveToSignIn = (address: string): void => {
-  expectSignedIn();
   window.location.assign(address);
 };
