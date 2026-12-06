@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { keepLine, storedKeyOf } from "../src/speech-cache.ts";
 import { speechModelOf } from "../src/speech.ts";

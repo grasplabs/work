@@ -7,7 +7,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { intakesWith, namedIn } from "./brain-intakes.ts";

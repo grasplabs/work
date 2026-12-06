@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { platformMistralKey } from "./connect-providers.ts";
 import { createIdp } from "./fake-idp.ts";
 import { answeringProvider } from "./model-provider.ts";

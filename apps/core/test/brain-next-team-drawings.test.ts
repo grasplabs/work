@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { recallPassagesAs } from "../src/brain-next.ts";
 import sharedLinesOnly from "../src/db/onboarding/migrations/0042_team_results_from_shared_lines.sql";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import {
   accountOfPerson,

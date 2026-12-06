@@ -81,7 +81,7 @@ export { ConnectionBinding } from "./connection-binding.ts";
 /** Arms the clock if nothing has, logging a failure by its kind only. */
 const armClock = async (env: Env): Promise<void> => {
   try {
-    const { clock } = await import("./clock.ts");
+    const { clock } = await import("./clock-start.ts");
     await clock(env).ensure();
   } catch (error) {
     log.error("clock.ensure_failed", errorFields(error));

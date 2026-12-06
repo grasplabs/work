@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { referred } from "../src/onboarding/referral.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { aloneInTheStore, answering } from "./interview-link.ts";
 import { onboardingLog } from "./onboarding-log.ts";
 import { agree, anonymous, fact, mapped, team } from "./onboarding-team.ts";

@@ -2,7 +2,7 @@ import type { Workspace } from "@grasp-os/shared/brain";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import { aloneInTheStore, answering } from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";

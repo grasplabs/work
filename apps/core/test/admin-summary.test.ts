@@ -25,7 +25,7 @@ import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { auditLog } from "../src/audit-log.ts";
 import { outboxedEvent } from "../src/audit-outbox.ts";
 import worker from "../src/index.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { published } from "./apps.ts";
 import { logHead } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";

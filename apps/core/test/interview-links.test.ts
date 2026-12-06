@@ -25,7 +25,7 @@ import {
 import { z } from "zod";
 
 import noSenderDropped from "../src/db/onboarding/migrations/0054_no_sender_mail_dropped.sql";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import {
