@@ -738,7 +738,8 @@ export default defineConfig({
       // projects leaves them out; the Workers pool's start and each file's
       // reset there (core's, a fresh database) took longer than these
       // files' tests. Connect's are not among them while its tests are
-      // rebuilt: its build step's test is named here.
+      // rebuilt: its build step's test is named here. A new package whose
+      // tests run in workerd is added to the include below.
       {
         test: {
           name: "scripts",
