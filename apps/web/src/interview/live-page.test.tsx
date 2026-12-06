@@ -26,7 +26,6 @@ import {
 import { z } from "zod";
 
 import type { OpenSession } from "./api.ts";
-import { secondsLeft } from "./countdown.tsx";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
 import { noteFunction } from "./live.ts";
 import { goOn, sendTyped, stopLoop } from "./loop.ts";
@@ -294,19 +293,64 @@ const dropsAndOpensAgain = async (): Promise<void> => {
   await says("Sorry, we were cut off. Where were we?");
 };
 
-/** How often he was told, in every conversation, that the time is up. */
+/** How often he was told, in every conversation, that the time is up: on its own, or as one opened. */
 const toldTimeUp = (): number =>
   sockets
     .flatMap((socket) => socket.updates())
-    .filter((update) => update.startsWith("The time for this interview is up."))
+    .filter((update) => update.includes("The time for this interview is up."))
     .length;
 
-/** The minutes of the 20 the interview has taken now, as its countdown shows them. */
-const minutesUsed = (): number =>
-  20 - Math.round(secondsLeft(progressNow(), Date.now()) / 60);
+/** The time left as the countdown on the page shows it. */
+const countdown = (): string | undefined =>
+  /Time left: (?<left>\d+:\d\d)/u.exec(document.body.textContent)?.groups?.left;
 
-/** The interview page on `progress`, its conversation open and his first line said. */
-const opened = async (progress: InterviewProgress): Promise<void> => {
+/** The minutes he was told ran before the conversation open now, as it opened. */
+const ranBefore = (): number | undefined => {
+  const told = /ran before this conversation: (?<minutes>\d+)\./u.exec(
+    open().updates().join("\n")
+  )?.groups?.minutes;
+  return told === undefined ? undefined : Number(told);
+};
+
+/** Presses the button named `name`, and lets what it starts settle. */
+const press = async (name: string): Promise<void> => {
+  await act(async () => {
+    [...document.querySelectorAll<HTMLElement>("button")]
+      .find(
+        (each) =>
+          each.textContent === name || each.getAttribute("aria-label") === name
+      )
+      ?.click();
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+};
+
+/** The conversation drops, and core opens none until it is up again. */
+const dropsWithCoreDown = async (): Promise<void> => {
+  core.down = true;
+  await act(async () => {
+    open().close(1006, "gone");
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
+/** Whether the browser is online, as the page reads it (`navigator.onLine`) and is told. */
+const goes = async (online: boolean): Promise<void> => {
+  Object.defineProperty(navigator, "onLine", {
+    configurable: true,
+    value: online,
+  });
+  await act(async () => {
+    window.dispatchEvent(new Event(online ? "online" : "offline"));
+    await vi.advanceTimersByTimeAsync(online ? 1000 : 0);
+  });
+};
+
+/** The interview page on `progress`, its conversation open and his first line said, unless it opens paused. */
+const opened = async (
+  progress: InterviewProgress,
+  { paused = false }: { paused?: boolean } = {}
+): Promise<void> => {
   let version = 1;
   vi.stubGlobal(
     "fetch",
@@ -369,6 +413,9 @@ const opened = async (progress: InterviewProgress): Promise<void> => {
     await router.load();
     await vi.advanceTimersByTimeAsync(1000);
   });
+  if (paused) {
+    return;
+  }
   // The conversation opens a moment after the page (page.tsx `runLoop`).
   await after(1000);
   await says("Welcome back. Ready to continue?");
@@ -393,7 +440,8 @@ describe("the interview page in its live conversation", () => {
     await act(async () => {
       root?.unmount();
       stopLoop({ keep: false });
-      await Promise.resolve();
+      // What leaving starts (telling core it closed) settles before the fakes go.
+      await vi.runOnlyPendingTimersAsync();
     });
     root = undefined;
     releaseInterview();
@@ -402,6 +450,7 @@ describe("the interview page in its live conversation", () => {
     core.minutesTold = [];
     document.body.replaceChildren();
     Reflect.deleteProperty(navigator, "userActivation");
+    Reflect.deleteProperty(navigator, "onLine");
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -410,37 +459,90 @@ describe("the interview page in its live conversation", () => {
     it("counts a conversation that never pauses all the way, and tells him once that the time is up", async () => {
       await opened(underWay);
       await twoMinutesTimes(6);
-      const atTwelve = minutesUsed();
+      const atTwelve = countdown();
       await twoMinutesTimes(5);
       expect({ atTwelve, timeUp: toldTimeUp() }).toStrictEqual({
-        atTwelve: 12,
+        atTwelve: "7:58",
         timeUp: 1,
       });
     });
 
-    it("counts an outage once: ten minutes talking, ten minutes it couldn't open again while they typed, and back at ten minutes", async () => {
+    it("counts an outage once, and its countdown never goes back: ten minutes talking, ten minutes core opened none while they typed, and back at ten", async () => {
       await opened(underWay);
       await twoMinutesTimes(5);
-      // The conversation drops, and core opens none for ten minutes.
-      core.down = true;
-      await act(async () => {
-        open().close(1006, "gone");
-        await vi.advanceTimersByTimeAsync(0);
-      });
+      const beforeDrop = countdown();
+      await dropsWithCoreDown();
       await after(6 * minute);
       await types("Are you still there?");
       await after(4 * minute);
+      const held = countdown();
       core.down = false;
       // They press to go on.
       await act(async () => {
         goOn();
-        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(0);
       });
+      const back = countdown();
       await says("Sorry, we were cut off. Where were we?");
+      await after(1000);
+      expect({
+        shown: [beforeDrop, held, back, countdown()],
+        told: core.minutesTold.map(Math.round),
+        ran: ranBefore(),
+      }).toStrictEqual({
+        shown: ["9:58", "9:58", "9:58", "9:57"],
+        told: [0, 10],
+        ran: 10,
+      });
+    });
+
+    it("tells him the minutes that ran before when it opens again by itself, after it dropped and the browser was offline ten minutes", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(5);
+      await act(async () => {
+        open().close(1006, "gone");
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await goes(false);
+      await after(10 * minute);
+      await goes(true);
+      await says("Sorry, we were cut off. Where were we?");
+      expect({ rejoined: sockets.length, ran: ranBefore() }).toStrictEqual({
+        rejoined: 2,
+        ran: 10,
+      });
+    });
+
+    it("counts an outage once when they pause in it: ten minutes talking, eight down, a pause, and back at ten", async () => {
+      await opened(underWay);
+      await twoMinutesTimes(5);
+      await dropsWithCoreDown();
+      await after(8 * minute);
+      await press("Pause");
+      await after(minute);
+      core.down = false;
+      await press("Continue");
+      await says("Welcome back. Ready to continue?");
       expect({
         told: core.minutesTold.map(Math.round),
-        used: minutesUsed(),
-      }).toStrictEqual({ told: [0, 10], used: 10 });
+        shown: countdown(),
+      }).toStrictEqual({ told: [0, 10], shown: "9:57" });
+    });
+
+    it("tells him once that the time is up when it opens again on one over its minutes", async () => {
+      await opened(
+        {
+          ...underWay,
+          phase: "readback",
+          wants: "readback",
+          startedAt: now - 21 * minute,
+        },
+        { paused: true }
+      );
+      await press("Continue");
+      await says("Welcome back. Here is what I have.");
+      await after(3000);
+      expect(toldTimeUp()).toBe(1);
     });
   });
 

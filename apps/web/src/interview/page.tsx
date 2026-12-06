@@ -47,6 +47,7 @@ import {
   useProgress,
 } from "./kept.ts";
 import {
+  clocked,
   setLoopCompany,
   setLoopName,
   setLoopWords,
@@ -69,7 +70,6 @@ import {
   rated,
   reopened,
   resumed,
-  ticked,
 } from "./progress.ts";
 import { setSound } from "./speech.ts";
 import {
@@ -465,9 +465,13 @@ const Failed = ({ message }: { message: string | null }) => (
   <TopError>{message}</TopError>
 );
 
-/** They pause: the clock stops with them, and what is away from here is not interview time. */
+/**
+ * They pause: the clock stops with them, and what is away from here is not interview time. It moves
+ * on only as far as the conversation went on (`clocked`): a time it was held is added once, as the
+ * loop stops (`stopLoop`).
+ */
 const pauseNow = (): void => {
-  update((was) => leftFor(ticked(was, Date.now())));
+  update((was) => leftFor(clocked(was)));
   keepNow();
 };
 
