@@ -516,7 +516,9 @@ describe("a chat's script", () => {
 
   it("keeps nothing of what a script gave a call whose commit settled it after the script itself had settled", async () => {
     const chat = await heldChat(
-      'const query = ["hold", "given", "too", "late"].join("-"); const { output } = await tools.connectionsCall({ connection: "HOLD", action: "mail.search", input: { query } }); return output.messages.length;'
+      // A query the mail server answers at once: one it held (`hold…`)
+      // would keep the script until the run's wall clock ended it.
+      'const query = ["given", "too", "late"].join("-"); const { output } = await tools.connectionsCall({ connection: "HOLD", action: "mail.search", input: { query } }); return output.messages.length;'
     );
     const seen = await withHostedHarness(
       chatObjectOf(chat.stub, chat.chat.id),
@@ -540,7 +542,7 @@ describe("a chat's script", () => {
           )
           .one();
         hosted.sql.exec(
-          `UPDATE pi_tasks SET record = json_set(record, '$.input.call.arguments', json('{"query":"hold-given-too-late"}')) WHERE id = ?`,
+          `UPDATE pi_tasks SET record = json_set(record, '$.input.call.arguments', json('{"query":"given-too-late"}')) WHERE id = ?`,
           id
         );
         const before = given();
