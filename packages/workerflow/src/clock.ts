@@ -8,8 +8,8 @@ import { DurableObject } from "cloudflare:workers";
 // The one alarm is set for the earliest time any task is due, so the clock
 // wakes when a task needs it, not on every minute. One that fails, hangs or
 // is slow holds up no other, a duplicate or late alarm runs nothing twice,
-// and an activation that dies part way, evicted or crashed, is picked up by
-// the watchdog alarm it armed before it started anything.
+// and a run whose activation dies part way, evicted or crashed, is taken
+// over once its lease is over, which the alarm is armed for meanwhile.
 //
 // When a task is due: at the latest, in the next slot of its period after
 // the run that last started it, whatever that run said; sooner if the run
@@ -192,23 +192,22 @@ const startClaimed = <E>(
 
 /**
  * When the alarm should next run, for tasks as recorded: a second after
- * the earliest time one is due, and a second from `now` at the earliest;
- * none with no task. A task still running past its due time is due once
- * its run's lease is over: not before then, or the alarm would come every
- * second.
+ * the earliest time one is due; none with no task. A task whose run is
+ * going is due no sooner than its run's lease is over, as no alarm before
+ * then may start it again. A time of the records alone, never of when it
+ * is worked out: however often the clock arms, it arms for the same time,
+ * so asking and waking it can't move its alarm on. A time past is no
+ * different: the runtime runs an alarm set for a time past at once.
  */
 const earliestAlarm = (
-  now: number,
   rows: readonly { due_at: number; running_since: number | null }[]
 ): number | undefined => {
   const times = rows.map(({ due_at: dueAt, running_since: running }) =>
-    running !== null && now - running < clockLeaseMs && dueAt <= now
-      ? running + clockLeaseMs
-      : dueAt
+    running === null ? dueAt : Math.max(dueAt, running + clockLeaseMs)
   );
   return times.length === 0
     ? undefined
-    : Math.max(now, Math.min(...times)) + clockSlotOffsetMs;
+    : Math.min(...times) + clockSlotOffsetMs;
 };
 
 /**
@@ -279,19 +278,21 @@ export abstract class ClockObject<E> extends DurableObject<E> {
 
   /**
    * Arms the alarm for the earliest time a task is due (`earliestAlarm`),
-   * worked out from the records once every arming asked for before has
-   * set its alarm: the one place the alarm is set, after every change of a
-   * due time. One arming runs at a time, and each works out its time from
-   * the records as they are when it runs, after any change that asked for
-   * an arming before it, so a later arming never sets a time older than
-   * one an earlier arming set, and the last arming follows the last change.
+   * from the records as they are when it runs: the one place the alarm is
+   * set, after every change of a due time, and only when that time isn't
+   * the one armed already. One arming runs at a time, each after the one
+   * asked for before it has set its alarm or found it set, so runs that
+   * settle together set the alarm once for the time they leave, not once
+   * each: every one of them read before any set would find it unset or
+   * stale. The time is the records' alone, so the order changes nothing
+   * else.
    */
   async #arm(): Promise<void> {
     const before = this.#arming;
     const arming = (async () => {
       await before;
       const armed = await this.ctx.storage.getAlarm();
-      const next = earliestAlarm(Date.now(), [...this.#known().values()]);
+      const next = earliestAlarm([...this.#known().values()]);
       if (next !== undefined && next !== armed) {
         await this.ctx.storage.setAlarm(next);
       }
@@ -328,16 +329,16 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * runs is deleted; and a task due later than its period's next slot is
    * due then, so a period a release shortened, or a rollback to a release
    * with shorter periods, holds at once, never after a longer wait an
-   * earlier release left. It writes only what differs; whoever calls it
+   * earlier release left. It writes only what differs, and the records
+   * and the flag change only once storage committed; whoever calls it
    * arms next, from the records it leaves.
    */
   #reconcile(now: number): void {
     if (this.#reconciled) {
       return;
     }
-    this.#reconciled = true;
     const { sql } = this.ctx.storage;
-    const records = this.#known();
+    const records = new Map(this.#known());
     const names = new Set(this.clockTasks.map(({ name }) => name));
     this.ctx.storage.transactionSync(() => {
       for (const name of records.keys()) {
@@ -370,6 +371,10 @@ export abstract class ClockObject<E> extends DurableObject<E> {
         }
       }
     });
+    // Only once storage holds it: one that failed part way changed
+    // nothing, and is tried again by the next call.
+    this.#records = records;
+    this.#reconciled = true;
   }
 
   /**
@@ -488,9 +493,9 @@ export abstract class ClockObject<E> extends DurableObject<E> {
   #claim(now: number): ClockTask<E>[] {
     this.#records = this.#read();
     this.#reconcile(now);
-    const records = this.#records;
+    const records = new Map(this.#known());
     const { sql } = this.ctx.storage;
-    return this.ctx.storage.transactionSync(() =>
+    const claimed = this.ctx.storage.transactionSync(() =>
       this.clockTasks.filter((task) => {
         const row = records.get(task.name);
         if (
@@ -522,6 +527,10 @@ export abstract class ClockObject<E> extends DurableObject<E> {
         return true;
       })
     );
+    // Only once storage holds the claims: one that failed part way
+    // changed nothing.
+    this.#records = records;
+    return claimed;
   }
 
   /**

@@ -24,6 +24,12 @@ import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
 //
 // - A release shortens a task's period, and the task still waits the
 //   longer one an earlier release left.
+// - Arming again while a task is due, before its alarm came, moves the
+//   alarm later each time, so calls that come often enough keep it from
+//   ever coming.
+// - A squaring with a new release that fails part way leaves the clock
+//   believing what storage rolled back, and is never tried again.
+// - Runs that settle while their alarm runs set the alarm once each.
 //
 // And for a wake (`wake`), sent once the write of a task's work committed:
 // - It waits for the task's period instead, or moves the task later.
@@ -382,6 +388,122 @@ describe("a clock with daily tasks only", () => {
     await expect(alarmAt(clock)).resolves.toBe(now + 11_000);
   });
 
+  it("keeps a due task's alarm where it is however often the clock is asked or woken, and runs the task at it", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    // `second`'s run goes on; `first` is woken for a minute on.
+    const gate = Promise.withResolvers<boolean>();
+    dailyRuns.set("second", async () => {
+      await gate.promise;
+    });
+    await clock.ensure();
+    await alarm(clock, ["second"]);
+    at(now);
+    await clock.wake("first", new Date(now + minuteMs));
+    const armed = await alarmAt(clock);
+
+    // Inside the second before the alarm, `second` settles; then, there
+    // and past it, the clock is woken for later work and asked again.
+    at(now + minuteMs + 500);
+    gate.resolve(true);
+    await vi.waitFor(async () => {
+      await expect(stateOf(clock, "second")).resolves.toMatchObject({
+        runningSince: null,
+      });
+    });
+    const seen: (number | null)[] = [await alarmAt(clock)];
+    for (const later of [500, 700, 900, 5000, 60_000]) {
+      at(now + minuteMs + later);
+      // oxlint-disable-next-line no-await-in-loop -- one call after another
+      await clock.wake("second", new Date(now + 3 * 60 * minuteMs));
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await clock.ensure();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      seen.push(await alarmAt(clock));
+    }
+    await alarm(clock);
+    const runs = await runsOf(clock);
+
+    expect({ armed, seen, first: runs.first }).toStrictEqual({
+      armed: now + minuteMs + 1000,
+      seen: Array.from({ length: 6 }, () => now + minuteMs + 1000),
+      first: 2,
+    });
+  });
+
+  it("sets the alarm once for runs that settle while their alarm runs, not once each", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    await clock.ensure();
+    // Every alarm the clock sets from here on, counted. While an alarm
+    // runs, the runtime reads none armed until one is set: every arming
+    // that read before another set would set its own.
+    const set: number[] = [];
+    await runInDurableObject(clock, (_, state) => {
+      const { storage } = state;
+      const setAlarm = storage.setAlarm.bind(storage);
+      storage.setAlarm = async (time, options) => {
+        set.push(Number(time));
+        await setAlarm(time, options);
+      };
+    });
+
+    // Both runs end at once, each due tomorrow, while the alarm runs.
+    await alarm(clock);
+
+    expect({ set, armed: await alarmAt(clock) }).toStrictEqual({
+      set: [midnightAfter(now) + 1000],
+      armed: midnightAfter(now) + 1000,
+    });
+  });
+
+  it("squares with a new release again after a squaring that failed part way", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    await clock.ensure();
+    await alarm(clock);
+    // A release that added `second`, and storage that refuses its record
+    // at first.
+    await runInDurableObject(clock, (_, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM clock_schedule WHERE name = 'second'"
+      );
+      state.storage.sql.exec(
+        "CREATE TRIGGER refused BEFORE INSERT ON clock_schedule BEGIN SELECT RAISE(ABORT, 'refused'); END"
+      );
+    });
+    await runInDurableObject(clock, (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+    let refused = "woken";
+    try {
+      await sameClock().wake("first", new Date(now + 3 * 60 * minuteMs));
+    } catch (error) {
+      refused = String(error);
+    }
+    await runInDurableObject(sameClock(), (_, state) => {
+      state.storage.sql.exec("DROP TRIGGER refused");
+    });
+
+    // Asked again, in the same activation, it adds the task, due now.
+    const later = now + minuteMs;
+    at(later);
+    await sameClock().ensure();
+
+    expect({
+      refused: refused.includes("refused"),
+      second: await stateOf(sameClock(), "second"),
+      armed: await alarmAt(sameClock()),
+    }).toMatchObject({
+      refused: true,
+      second: { runs: 0, dueAt: later },
+      armed: later + 1000,
+    });
+  });
+
   it("forgets a task a release removed", async () => {
     const clock = freshClock();
     at(morning());
@@ -406,6 +528,7 @@ describe("a clock with daily tasks only", () => {
 describe("a wake of a clock's task", () => {
   afterEach(() => {
     dailyRuns.clear();
+    dailyPeriods.clear();
     dailyReports.length = 0;
     vi.useRealTimers();
   });
@@ -452,7 +575,8 @@ describe("a wake of a clock's task", () => {
     await alarm(clock);
     at(now);
 
-    // Work stored a moment ago, due at once.
+    // Work stored a moment ago, due at once: the alarm is for a time
+    // past, which the runtime runs at once.
     await clock.wake("first", new Date(now - 1000));
     // Work due in two days: the task is due sooner already.
     await clock.wake("first", new Date(now + 2 * dayMs));
@@ -462,7 +586,7 @@ describe("a wake of a clock's task", () => {
       armed: await alarmAt(clock),
     }).toMatchObject({
       first: { dueAt: now - 1000, wakeAt: now - 1000 },
-      armed: now + 1000,
+      armed: now,
     });
   });
 
@@ -616,8 +740,9 @@ describe("a wake of a clock's task", () => {
     }).catch(() => "evicted");
     const restarted = await alarmAt(sameClock());
 
-    // The wake's time comes while the dead run's lease holds: nothing runs
-    // it yet. Once the lease is over, it runs, and the wake is taken.
+    // The alarm comes when the dead run's lease is over, as nothing may
+    // start the task again before then: the wake's time passing meanwhile
+    // runs nothing. Then it runs, and the wake is taken.
     at(now + minuteMs + 1000);
     await alarm(sameClock(), ["first"]);
     const leased = await stateOf(sameClock(), "first");
@@ -629,7 +754,7 @@ describe("a wake of a clock's task", () => {
       leased: { runs: leased?.runs, wakeAt: leased?.wakeAt },
       after: await stateOf(sameClock(), "first"),
     }).toStrictEqual({
-      restarted: now + minuteMs + 1000,
+      restarted: now + clockLeaseMs + 1000,
       leased: { runs: 0, wakeAt: now + minuteMs },
       after: {
         runs: 1,
