@@ -16,6 +16,7 @@ import type {
   PermissionObject,
   WorkContext,
 } from "@grasp-os/shared/permissions";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { workflowErrors } from "@grasp-os/shared/workflows";
 import { exports } from "cloudflare:workers";
 import { z } from "zod";
@@ -440,8 +441,13 @@ export const runStubCall = async (
     // The bytes of the files the call attaches (GRA-887) come from core's
     // workflow host alone, as a parameter here: no stub's `call` options
     // can carry them, so App and agent code attach nothing of its own.
-    return await env.CONNECT.call(
-      files === undefined ? sent : { ...sent, attachments: files }
+    // Connect's answer is data (its output as JSON text), handed on
+    // released: App and agent code get it from a method of core's own
+    // (`ConnectionBinding.call`).
+    return releasedAnswer(
+      await env.CONNECT.call(
+        files === undefined ? sent : { ...sent, attachments: files }
+      )
     );
   } catch (error) {
     throw forSandbox(error);
