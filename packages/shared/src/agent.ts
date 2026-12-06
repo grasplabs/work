@@ -26,7 +26,7 @@ export const agentErrors = defineErrorFamily({
   // A message queued into a turn that ended on a change it held: handed
   // back unasked, as the change waits for its person.
   "agent.change_waiting":
-    "A change is waiting for your OK. Approve or cancel it, then send your message again.",
+    "A change is waiting for your decision. Decide on it first, then send your message again.",
   // Making and changing the company's agents (agents.ts).
   "agent.record_invalid":
     "The agent's name, job or picture can't be used. Check them and try again.",

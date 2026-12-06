@@ -267,7 +267,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.held_call_failed": msg`The App ran into a problem with this change, so it may not have been made. Check the App.`,
   "agent.held_not_cancelled": msg`The change that was waiting couldn't be cancelled. Try again.`,
   "agent.held_sending": msg`A change you approved is still being sent. Send your message again in a moment.`,
-  "agent.change_waiting": msg`A change is waiting for your OK. Approve or cancel it, then send your message again.`,
+  "agent.change_waiting": msg`A change is waiting for your decision. Decide on it first, then send your message again.`,
   "agent.record_invalid": msg`The agent's name, job or picture can't be used. Check them and try again.`,
   "agent.unknown": msg`This agent no longer exists.`,
   "agent.name_taken": msg`Another agent already has that name.`,

@@ -272,11 +272,11 @@ const lines = {
    * `#handBack`).
    */
   changeWaiting: {
-    en: "A change is waiting for your OK. Approve or cancel it, then send your message again.",
-    nl: "Er wacht een wijziging op je akkoord. Keur hem goed of annuleer hem, en stuur je bericht daarna opnieuw.",
-    de: "Eine Änderung wartet auf Ihr OK. Genehmigen Sie sie oder brechen Sie sie ab, und senden Sie Ihre Nachricht dann noch einmal.",
-    fr: "Une modification attend votre accord. Approuvez-la ou annulez-la, puis renvoyez votre message.",
-    es: "Hay un cambio que espera tu visto bueno. Apruébalo o cancélalo y vuelve a enviar tu mensaje.",
+    en: "A change is waiting for your decision. Decide on it first, then send your message again.",
+    nl: "Er wacht een wijziging op je beslissing. Beslis daar eerst over en stuur je bericht daarna opnieuw.",
+    de: "Eine Änderung wartet auf Ihre Entscheidung. Entscheiden Sie zuerst darüber, und senden Sie Ihre Nachricht dann noch einmal.",
+    fr: "Une modification attend votre décision. Décidez-en d’abord, puis renvoyez votre message.",
+    es: "Hay un cambio que espera tu decisión. Decide primero qué hacer con él y vuelve a enviar tu mensaje.",
   },
   /** Any other turn that failed. */
   failed: {

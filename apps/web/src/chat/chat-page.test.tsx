@@ -879,7 +879,7 @@ describe("a chat's own page", () => {
     await opened("chat-a", undefined, handedBack);
     await settled();
     const why =
-      "A change is waiting for your OK. Approve or cancel it, then send your message again.";
+      "A change is waiting for your decision. Decide on it first, then send your message again.";
 
     expect({
       box: box()?.textContent,
