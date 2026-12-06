@@ -198,6 +198,7 @@
     "./router": "./src/router.ts",
     "./rpc": "./src/rpc.ts",
     "./rpc-accounting": "./src/rpc-accounting.ts",
+    "./rpc-answers": "./src/rpc-answers.ts",
     "./rpc-target": "./src/rpc-target.ts",
     "./run-file-limits": "./src/run-file-limits.ts",
     "./run-files": "./src/run-files.ts",
