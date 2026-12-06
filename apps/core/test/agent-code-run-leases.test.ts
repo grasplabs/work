@@ -15,6 +15,7 @@ import {
   decidedNotes,
   heldStepIn,
   says,
+  setObjectEnv,
   stepDescription,
   testRunOpening,
   turnEnded,
@@ -40,6 +41,17 @@ import { outcome, signedInApi } from "./sign-in.ts";
 const idp = mockIdp();
 
 const { newChat, heldChat } = chatsWith(idp);
+
+/**
+ * Waits until `done` says so, polled: a test and an object can't settle
+ * each other's promises.
+ */
+const until = async (done: () => boolean): Promise<void> => {
+  while (!done()) {
+    // oxlint-disable-next-line no-await-in-loop -- until it is done
+    await scheduler.wait(20);
+  }
+};
 
 describe("chat agent code run leases", () => {
   it("keeps a record of every run: its call, its module's hash, the agent and runtime it ran on, and how it ended", async () => {
@@ -456,5 +468,71 @@ describe("chat agent code run leases", () => {
         reason: "agent.turn_unchecked",
       });
     });
+  });
+
+  it("admits nothing a run does while its end reads revocations", async () => {
+    // The script's call waits at its own read of revocations until the
+    // run ends at its wall clock; the run's end then holds its read of
+    // revocations until the call was refused, so the call goes on while
+    // that read is under way.
+    const chat = await heldChat(`${heldCall}; return "late";`);
+    const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+      CODE_RUN_TIMEOUT_MS: "1000",
+    });
+    // Read by the test and the object as each waits, never resolved
+    // across them: what the object resolves goes on in the object's I/O.
+    let callHeld = false;
+    let endReading = false;
+    let refused = false;
+    try {
+      await withRevocationReads(
+        chatObjectOf(chat.stub, chat.chat.id),
+        async () => {
+          // The recall before the question ends its run before the model
+          // is asked: only the step's reads are held.
+          if (chat.provider.requests.length === 0) {
+            return;
+          }
+          if (!callHeld) {
+            callHeld = true;
+            await until(() => endReading);
+          } else if (!endReading) {
+            endReading = true;
+            await until(() => refused);
+          }
+        },
+        async () => {
+          const reply = chat.ask("Look, then wait.");
+          await vi.waitFor(
+            async () => {
+              await expect(
+                refusalsIn(chat.chat.id, "agent.run_ended")
+              ).resolves.toHaveLength(1);
+            },
+            { timeout: 20_000, interval: 100 }
+          );
+          refused = true;
+          await reply;
+        }
+      );
+    } finally {
+      refused = true;
+      endReading = true;
+      await restore();
+      await chat.release();
+    }
+
+    await expect(
+      refusalsIn(chat.chat.id, "agent.run_ended")
+    ).resolves.toStrictEqual([
+      {
+        method: "connections.call",
+        outcome: "refused",
+        reason: "agent.run_ended",
+      },
+    ]);
+    await expect(codeStatuses(chat.stub, chat.chat.id)).resolves.toStrictEqual([
+      "wall_expired",
+    ]);
   });
 });
