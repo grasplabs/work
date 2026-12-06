@@ -151,6 +151,21 @@ const heldStepsOf = (waits: ChatWaits | undefined): ReadonlySet<string> => {
   );
 };
 
+/**
+ * Whether a change waits for the person's decision (`ChatHeldStep`): a
+ * call of the step that holds it waits, not one already being sent.
+ */
+const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
+  const steps = waits === undefined ? undefined : waitingOf(waits, "step");
+  return (
+    steps !== undefined &&
+    "found" in steps &&
+    steps.found.some(({ calls }) =>
+      calls.some(({ state }) => state === "waiting")
+    )
+  );
+};
+
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
   showsThinking(composer);
@@ -316,6 +331,7 @@ export const ChatConversation = ({
         }
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
+        changeWaits={changeWaitsIn(view.waits)}
         tools={view.tools}
         build={{
           model: composer.model,

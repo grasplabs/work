@@ -19726,6 +19726,10 @@ msgstr "Es un buen momento para darme algo de contexto. Un documento de procesos
 msgid "This is an old Office file. Save it as .docx, .xlsx or PDF and add it again."
 msgstr "Es un archivo de Office antiguo. Guárdalo como .docx, .xlsx o PDF y vuelve a añadirlo."
 
+#: src/chat/thread.tsx
+msgid "This is answered once you decide on the change."
+msgstr "Esto se responderá en cuanto decidas sobre el cambio."
+
 #: src/error-words.ts
 msgid "This is no longer in the Brain."
 msgstr "Esto ya no está en el Brain."

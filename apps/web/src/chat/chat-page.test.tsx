@@ -8,6 +8,7 @@ import type {
   ChatMessage,
   ChatStop,
   ChatUpdate,
+  ChatWaits,
 } from "@grasp-os/shared/chat";
 import { internalErrors } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -819,6 +820,81 @@ describe("a chat's own page", () => {
     expect({ onItsWay, queuedByCore: drawn() }).toStrictEqual({
       onItsWay: [expect.stringContaining("Queued")],
       queuedByCore: [expect.stringContaining("Queued")],
+    });
+  });
+
+  it("says a question queued or asked while a change waits is answered once the person decides, with no Send now", async () => {
+    const hint = "This is answered once you decide on the change.";
+    // The step that holds the change, which waits for the person.
+    const waits: ChatWaits = {
+      at: 1,
+      waiting: [
+        {
+          kind: "step",
+          item: {
+            step: "call-1",
+            calls: [{ id: crypto.randomUUID(), state: "waiting" }],
+          },
+        },
+      ],
+      more: {},
+      refused: [],
+    };
+    const asked: ChatMessage = {
+      id: 1,
+      role: "user",
+      text: "France?",
+      at: "2026-11-01T08:00:00.000Z",
+    };
+    const held: ChatMessage = {
+      id: 2,
+      role: "assistant",
+      text: "",
+      code: [{ callId: "call-1", code: "return 1;", description: "" }],
+      tools: [],
+      end: "done",
+      at: "2026-11-01T08:00:01.000Z",
+    };
+    let update: ((next: ChatUpdate) => void) | undefined;
+    await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+      await Promise.resolve();
+      update = onUpdate;
+      // Its round still runs beside the change, Germany? queued into it.
+      onUpdate({
+        ...answering([{ id: "7", text: "Germany?" }]),
+        messages: [asked, held],
+        partial: null,
+        waits,
+      });
+      return await Promise.withResolvers<never>().promise;
+    });
+    await settled();
+    const queued = {
+      row: drawn("Germany?"),
+      sendNow: buttonNamed("Send now") !== undefined,
+    };
+    // The round ended: Germany? is asked, and waits on the decision.
+    await act(async () => {
+      update?.({
+        ...answering([]),
+        messages: [
+          {
+            id: 3,
+            role: "user",
+            text: "Germany?",
+            at: "2026-11-01T08:00:02.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+      });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ queued, asked: drawn("Germany?") }).toStrictEqual({
+      queued: { row: [expect.stringContaining(hint)], sendNow: false },
+      asked: [expect.stringContaining(hint)],
     });
   });
 

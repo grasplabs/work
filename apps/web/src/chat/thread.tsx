@@ -630,6 +630,8 @@ type Row =
       at: string;
       message: Asked;
       asked: Answer["asked"];
+      /** Asked after the step whose change waits: answered once it is decided. */
+      waits?: boolean;
     }
   | { kind: "pending"; id: string; at?: undefined; question: PendingQuestion }
   | AnswerTurn
@@ -641,6 +643,8 @@ type Row =
       text: string;
       /** Only on the newest: has Grasp take them all now. */
       onSendNow: (() => void) | undefined;
+      /** A change waits for the person: it is answered once they decide. */
+      waits: boolean;
     }
   | { kind: "new"; id: string; at?: undefined }
   | {
@@ -1046,16 +1050,29 @@ const SentAt = ({
 );
 
 /**
+ * What a question asked or queued while a change waits for the person
+ * says under it: Grasp answers it once they decide on the change.
+ */
+const AnsweredOnceDecided = () => (
+  <Text color="muted" size="sm">
+    <Trans>This is answered once you decide on the change.</Trans>
+  </Text>
+);
+
+/**
  * What the person asked, in their bubble: their answers to the agent's
  * questions (`asked`, the reply before it) as each question and its
- * answer; anything else as they wrote it.
+ * answer; anything else as they wrote it. One asked after the step whose
+ * change waits (`waits`) says it is answered once they decide.
  */
 const Question = ({
   message,
   asked,
+  waits = false,
 }: {
   message: { text: string; files?: readonly CardFile[]; at: string };
   asked: Answer["asked"];
+  waits?: boolean;
 }) => {
   const answered =
     asked === undefined ? undefined : answeredOf(asked, message.text);
@@ -1086,6 +1103,7 @@ const Question = ({
           </BubbleContent>
         </Bubble>
         <SentAt at={message.at} />
+        {waits ? <AnsweredOnceDecided /> : null}
       </MessageContent>
     </Message>
   );
@@ -1094,12 +1112,13 @@ const Question = ({
 /**
  * A question sent while Grasp works that it hasn't taken yet, at the
  * thread's end, as T3 Code and Claude Code list theirs: the person's own
- * words in an outlined bubble, as it isn't asked yet, saying it is queued.
- * On the newest, Send now (Claude Code's and T3 Code's) has Grasp take
- * them all at once.
+ * words in an outlined bubble, as it isn't asked yet, saying it is queued,
+ * or, while a change waits for the person, that it is answered once they
+ * decide. On the newest, Send now (Claude Code's and T3 Code's) has Grasp
+ * take them all at once.
  */
 const QueuedQuestion = ({
-  row: { text, onSendNow },
+  row: { text, onSendNow, waits },
 }: {
   row: Extract<Row, { kind: "queued" }>;
 }) => (
@@ -1109,9 +1128,13 @@ const QueuedQuestion = ({
         <BubbleContent>{text}</BubbleContent>
       </Bubble>
       <MessageFooter>
-        <Text color="muted" size="sm">
-          <Trans>Queued</Trans>
-        </Text>
+        {waits ? (
+          <AnsweredOnceDecided />
+        ) : (
+          <Text color="muted" size="sm">
+            <Trans>Queued</Trans>
+          </Text>
+        )}
         {onSendNow === undefined ? null : (
           <Button onClick={onSendNow} size="sm" variant="ghost">
             <Trans>Send now</Trans>
@@ -1638,6 +1661,48 @@ const withForYou = (items: Row[], forYou: ReactNode): Row[] => {
     : [...items, { kind: "after", id: "for-you", children: forYou }];
 };
 
+/**
+ * `rows`, the questions after the last answer marked as answered once the
+ * person decides on the change that waits (`waits`), once nothing runs:
+ * its turn ended with the step that holds it, and the turn after the
+ * decision answers them.
+ */
+const waitsOnDecision = (
+  rows: Row[],
+  waits: boolean,
+  running: boolean
+): Row[] => {
+  if (!waits || running) {
+    return rows;
+  }
+  const answered = rows.findLastIndex(({ kind }) => kind === "answer");
+  return rows.map((row, at) =>
+    row.kind === "question" && at > answered ? { ...row, waits: true } : row
+  );
+};
+
+/**
+ * The questions `queued` behind the answer, oldest first, as rows: Send
+ * now on the newest while Grasp works (`running`), none while a change
+ * waits for the person (`waits`), which each then says it waits on.
+ */
+const queuedRowsOf = (
+  queued: readonly ChatQueued[],
+  {
+    running,
+    waits,
+    onSendNow,
+  }: { running: boolean; waits: boolean; onSendNow: (() => void) | undefined }
+): Row[] =>
+  queued.map(({ id, text }, index) => ({
+    kind: "queued",
+    id: `queued:${id}`,
+    text,
+    onSendNow:
+      running && !waits && index === queued.length - 1 ? onSendNow : undefined,
+    waits,
+  }));
+
 /** What the thread shows after its messages, as a row, if anything. */
 const afterRow = (children: ReactNode): Row | undefined =>
   children === undefined || children === null
@@ -1664,11 +1729,14 @@ const withLast = (
     return [...rows, ...queuedRows, ...ending];
   }
   if (pending.queues) {
+    // On its way, it may yet be a question of its own, which declines
+    // what waits: nothing said of a change.
     const waiting: Row = {
       kind: "queued",
       id: "pending",
       text: pending.text,
       onSendNow: undefined,
+      waits: false,
     };
     return [...rows, ...queuedRows, waiting, ...ending];
   }
@@ -1834,6 +1902,7 @@ export const ChatThread = ({
   pending,
   sourceNames,
   held,
+  changeWaits,
   older,
   forYou,
   children,
@@ -1905,6 +1974,12 @@ export const ChatThread = ({
   sourceNames: ReadonlyMap<string, SourceName>;
   /** The steps whose calls wait for the person's OK, by their call's ID (`ChatHeldStep`). */
   held: ReadonlySet<string>;
+  /**
+   * Whether a change waits for the person's decision: Grasp answers what
+   * was queued or asked after its step once they decide, and Send now
+   * waits for it too.
+   */
+  changeWaits?: boolean;
   /** The chat's earlier messages, while it has some the thread hasn't. */
   older?: ThreadOlder | undefined;
   /** What waits for the person: in the last answer, else after the messages. */
@@ -2022,15 +2097,17 @@ export const ChatThread = ({
     };
   };
   const logId = useId();
-  const waitingRows: Row[] = queued.map(({ id, text }, index) => ({
-    kind: "queued",
-    id: `queued:${id}`,
-    text,
-    onSendNow: running && index === queued.length - 1 ? onSendNow : undefined,
-  }));
+  const waitingRows = queuedRowsOf(queued, {
+    running,
+    waits: changeWaits === true,
+    onSendNow,
+  });
   const items = withForYou(
     withLast(
-      withNewLine(withDayLines(rows), newLineBefore),
+      withNewLine(
+        withDayLines(waitsOnDecision(rows, changeWaits === true, running)),
+        newLineBefore
+      ),
       pending,
       { running, partial: shown },
       waitingRows,
@@ -2081,7 +2158,11 @@ export const ChatThread = ({
                         {...column}
                       >
                         {row.kind === "question" ? (
-                          <Question asked={row.asked} message={row.message} />
+                          <Question
+                            asked={row.asked}
+                            message={row.message}
+                            waits={row.waits}
+                          />
                         ) : null}
                         {row.kind === "pending" ? (
                           <Question
