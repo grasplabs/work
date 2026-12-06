@@ -97,9 +97,10 @@ export const skillsSelectedMax = 5;
  * The cards of `cards` that apply to `task`, best first, at most
  * `skillsSelectedMax`: those whose name or description holds at least one
  * of the task's telling words in any of its forms, as recall's words way
- * matches them (words.ts), more of them first, then by name. A task of
- * stop words alone weighs those. None for a task no card shares a word
- * with: a skill that only seems close is never picked.
+ * matches them (words.ts), more of them first, then by name. None for a
+ * task of stop words alone, which asks about nothing (`termsOf`), nor for
+ * a task no card shares a word with: a skill that only seems close is
+ * never picked.
  */
 export const selectSkills = <Card extends SkillCard>(
   task: string,

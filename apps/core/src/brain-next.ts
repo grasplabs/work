@@ -106,6 +106,7 @@ import type {
   VersionChangePart,
 } from "@grasp-os/brain-next/contract";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain-next/skills";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import type {
@@ -1495,7 +1496,15 @@ const meaningOf = async (
   }
   const embedded = await questionVectorOf(env, question);
   if (embedded.kind === "vector" && isUsableVector(embedded.vector)) {
-    return { meaning: { model: embedded.model, vector: embedded.vector } };
+    // With the floor measured for the model core ships, the one that
+    // embeds its questions and passages.
+    return {
+      meaning: {
+        model: embedded.model,
+        vector: embedded.vector,
+        floor: shippedModel.meaningFloor,
+      },
+    };
   }
   if (embedded.kind === "files_missing") {
     // Every recall goes so until the files are there: the clock says that

@@ -1,7 +1,7 @@
 import { builtinModules } from "node:module";
 
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
-import type { EmbedModel } from "@grasp-os/embed/model-files";
+import type { ShippedModel } from "@grasp-os/embed/model-files";
 import { defaultExclude, defineProject } from "vite-plus";
 import type { UserWorkspaceConfig } from "vite-plus";
 
@@ -144,7 +144,7 @@ export const coreProject = (
      * each file starts (start-each-file.ts), so core embeds as a
      * deployment does.
      */
-    model?: EmbedModel;
+    model?: ShippedModel;
     /**
      * The Worker a project runs instead of core's own: core's, with test
      * classes beside it (test/meaning-worker.ts).

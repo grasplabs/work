@@ -1,8 +1,8 @@
 import {
   brainOf,
   packItemTokens,
+  personalBrainOf,
   recallBudgetMax,
-  vectorModelNameOf,
 } from "@grasp-os/brain-next/contract";
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -30,11 +30,11 @@ import {
 } from "../src/brain-next.ts";
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { embedderModel, questionVectorOf } from "../src/embedder.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { recalledByMeaning } from "./brain-next-leaks-harness.ts";
 import { outWord } from "./brain-next-out-reads.ts";
 import { mockIdp } from "./idp.ts";
+import { putVector, questionVectorIn } from "./meaning-vectors.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
 // How often a chat's first turn is marked as having used what only its
@@ -306,18 +306,6 @@ const ownedByMeaning = async (
   return value;
 };
 
-/** The vector core's question embedder gives `question`, asked until it answers in time. */
-const questionVector = async (question: string): Promise<number[]> => {
-  for (let ask = 0; ask < 5; ask += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one ask after another
-    const embedded = await questionVectorOf(env, question);
-    if (embedded.kind === "vector") {
-      return embedded.vector;
-    }
-  }
-  throw new Error("The question embedder never answered in time");
-};
-
 describe("a chat's first turn, by meaning", () => {
   it(
     "marks a turn whose recall finds a passage of the person's own by meaning alone, its words only in the company's",
@@ -325,13 +313,22 @@ describe("a chat's first turn, by meaning", () => {
     async () => {
       const person = await signedInApi(idp, "user");
       const personId = person.userId;
+      const word = `w${unique().replaceAll(/\W/gu, "")}`;
+      const question = `${word} policy`;
       const own: SourceRef = { producer: "upload", id: crypto.randomUUID() };
       await added(own, "Kerstrooster voor de winkel in december.", {
         kind: "owner",
         personId,
       });
+      // What it means is the question's own meaning: the test model's
+      // vectors say nothing of what a text means.
+      await putVector(
+        personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), personId),
+        own,
+        1,
+        await questionVectorIn(question)
+      );
       await ownEmbedded(personId);
-      const word = `w${unique().replaceAll(/\W/gu, "")}`;
       await added(
         { producer: "upload", id: crypto.randomUUID() },
         `The ${word} policy covers travel.`,
@@ -340,7 +337,7 @@ describe("a chat's first turn, by meaning", () => {
 
       const { pack, fromOwn } = await ownedByMeaning(
         personId,
-        `${word} policy`,
+        question,
         recallBudgetMax
       );
 
@@ -369,6 +366,14 @@ describe("a chat's first turn, by meaning", () => {
         kind: "owner",
         personId,
       });
+      // At the question's own vector: nearer than anything else.
+      const vector = await questionVectorIn(question);
+      await putVector(
+        personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), personId),
+        own,
+        1,
+        vector
+      );
       await ownEmbedded(personId);
       // The company's: two by the question's words, the first holding
       // both; one by meaning alone; and one by a word, ranked last, whose
@@ -392,21 +397,14 @@ describe("a chat's first turn, by meaning", () => {
         });
       }
       // The company's passage by meaning has the one code the shared store
-      // holds: the farthest a vector can be from the question, so the
-      // person's own passage is always nearer.
-      const vector = await questionVector(question);
-      await brainOf(inJurisdiction(env, env.BRAIN_STORE)).putVectors({
-        model: {
-          name: vectorModelNameOf(await embedderModel()),
-          centre: vector.map(() => 0),
-        },
-        vectors: [
-          {
-            chunk: { source: `upload:${ids.meant}`, version: 1, position: 0 },
-            vector: vector.map((value) => -value),
-          },
-        ],
-      });
+      // holds: half the question's vector, near it, though less near than
+      // the person's own passage.
+      await putVector(
+        brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+        { producer: "upload", id: ids.meant },
+        1,
+        vector.map((value, at) => (at % 2 === 0 ? value : 0))
+      );
       // Room for the three short passages and one token: never for a
       // citation as long as the person's own, or the last one's.
       const tokens =
