@@ -18,6 +18,7 @@ import {
 } from "@grasp-os/shared/directory";
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
+import { eventsStopReasons } from "@grasp-os/shared/notifications";
 import type {
   PackageTypesLock,
   StoredPackage,
@@ -3421,17 +3422,13 @@ export const notifications = sqliteTable(
      * or an `events_dropped` row that it began leaving out records that
      * don't fit (notifications.ts): the connection, the event type, the
      * part of it (a mailbox, a drive; null for the account's own), and,
-     * for a stop, why
-     * (`refused`: the provider refused access; `failed`: its reads kept
-     * failing; `service_off`: they did, as the service isn't switched on
-     * for Grasp).
+     * for a stop, why (`EventsStopReason`: the provider refused access,
+     * or its reads kept failing, and for what cause).
      */
     connectionId: text("connection_id"),
     eventType: text("event_type"),
     eventResource: text("event_resource"),
-    stopReason: text("stop_reason", {
-      enum: ["refused", "failed", "service_off"],
-    }),
+    stopReason: text("stop_reason", { enum: eventsStopReasons }),
     /**
      * What an `app_message` row's App told the person
      * (app-notifications.ts): its title and its body (null for none); its

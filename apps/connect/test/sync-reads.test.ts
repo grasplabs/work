@@ -1844,7 +1844,9 @@ describe("a sync connect reads where a listener names it", () => {
       failures: 10,
       // Abandoned: the next try lists from the start.
       listing: null,
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 
@@ -1886,7 +1888,9 @@ describe("a sync connect reads where a listener names it", () => {
       // Each listing read again keeps its pages, and each restart after
       // it fails once more, waiting the hour, recording nothing new.
       after: [1, 60 * 60_000],
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 
@@ -1930,7 +1934,9 @@ describe("a sync connect reads where a listener names it", () => {
     const failedEvents = await audited();
     expect(
       failedEvents.filter(([action]) => action === "connection.events.failed")
-    ).toStrictEqual([["connection.events.failed", { type, failures: 10 }]]);
+    ).toStrictEqual([
+      ["connection.events.failed", { type, failures: 10, failsSource: true }],
+    ]);
   });
 
   it("lists from the start once, failing nothing, when a healthy sync's first restart loses its lease before counting it", async () => {
@@ -2306,7 +2312,9 @@ describe("a sync connect reads where a listener names it", () => {
       wait: 60 * 60_000,
       failures: 10,
       listing: null,
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 

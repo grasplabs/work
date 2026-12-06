@@ -460,12 +460,23 @@ const stoppedBody = (reason: EventsStoppedNotification["reason"]): string => {
   if (reason === "refused") {
     return t`The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day.`;
   }
-  // No change to the connection switches it on: the sync card's words
-  // (error-words.ts `sync.service_off`), one message in the catalog.
-  return reason === "service_off"
-    ? t`This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.`
+  // No change to the connection helps the next three. The first two are
+  // the sync card's words (error-words.ts `sync.service_off`,
+  // `sync.org_blocked`), one message each in the catalog.
+  if (reason === "service_off") {
+    return t`This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.`;
+  }
+  if (reason === "org_blocked") {
+    return t`Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.`;
+  }
+  return reason === "source_failed"
+    ? t`The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support.`
     : t`Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.`;
 };
+
+/** Why connect stopped hearing a source where nothing on the connection helps. */
+const notOnTheConnection: ReadonlySet<EventsStoppedNotification["reason"]> =
+  new Set(["service_off", "org_blocked", "source_failed"]);
 
 /** A mailbox or drive the person's triggers listen to, which connect stopped hearing. */
 const stoppedEventsItems = (
@@ -493,7 +504,8 @@ const stoppedEventsItems = (
             : [{ label: mail ? t`Mailbox` : t`Drive`, value: resource }]),
           { label: t`Stopped`, value: formatDateTime(at) },
         ],
-        ...(account === undefined
+        // Opened where something there can help, never where it can't.
+        ...(account === undefined || notOnTheConnection.has(reason)
           ? {}
           : {
               about: {
