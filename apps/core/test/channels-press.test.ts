@@ -360,6 +360,38 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
+  it("[GRA-700 P?] another member's press first, where the card stands, runs nothing and leaves the card the person's to press", async () => {
+    // Signed up first: the person's turn keeps its own model's replies.
+    const other = await member(idp);
+    const turn = await heldTurn(idp);
+    // In a thread both are in: the same card, pressed by them first.
+    await post(
+      pressOn(
+        { ...other.teams, conversation: turn.person.teams.conversation },
+        turn
+      )
+    );
+    const before = await mailOf(turn.mail);
+    await post(pressOn(turn.person.teams, turn));
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
+    const card = await lastEditOf(turn);
+    expect({
+      before,
+      mail: await mailOf(turn.mail),
+      carried: carried !== "",
+      done: card.includes(inJson(say("allDone", "en"))),
+    }).toStrictEqual({
+      before: { calls: 0, to: [] },
+      mail: { calls: 1, to: ["ben@acme.test"] },
+      carried: true,
+      done: true,
+    });
+  });
+
   it("[GRA-700 P?] the person's own press in another of their conversations, with the card's ids and hashes, runs nothing", async () => {
     const turn = await heldTurn(idp);
     // Another conversation of the same person, which Stephen answered in.

@@ -525,6 +525,58 @@ const offerAgain = async (
 };
 
 /**
+ * The writes `press` names, as they still wait for the member who pressed,
+ * when it is theirs to run, and who they are; else nothing, with why said
+ * where it was pressed. Pressed before by its person, nothing more runs.
+ * A press is marked only once it is known to be its person's on what
+ * still waits for them, so nobody else's press locks them out; of two at
+ * once, the second stops.
+ */
+const theirsToRun = async (
+  env: Env,
+  { platform, userId, event, state }: CardPress,
+  {
+    press,
+    expired,
+    locale,
+  }: { press: Press; expired: boolean; locale: ChannelLocale }
+): Promise<{ identity: Identity; named: StillHeld[] } | undefined> => {
+  const pressed = pressedKey(platform, event);
+  if ((await state.get(pressed)) !== null) {
+    await sayThere(event, "alreadyAnswered", locale);
+    return undefined;
+  }
+  const member = await memberOf(env, userId);
+  if (member === null) {
+    await sayThere(event, "removed", locale);
+    return undefined;
+  }
+  const { identity, person } = member;
+  // The conversation it was pressed in, whose writes alone it decides.
+  const here = await pressedIn(env, userId, platform, event.threadId);
+  const named =
+    here === undefined
+      ? null
+      : await stillAsShown(env, { userId, person, here }, press, {
+          platform,
+          locale,
+        });
+  if (named === null) {
+    // Gone: lapsed and declined by connect's clock, or decided or changed;
+    // or not theirs to press.
+    const why = expired ? "expired" : "changedSince";
+    log.info("channel.press_refused", { platform, reason: why });
+    await sayThere(event, why, locale);
+    return undefined;
+  }
+  if (!(await state.setIfNotExists(pressed, true, pressedTtlMs))) {
+    await sayThere(event, "alreadyAnswered", locale);
+    return undefined;
+  }
+  return { identity, named };
+};
+
+/**
  * Runs a press on a card of held writes: Confirm runs exactly the card's
  * writes, in order, once, stopping at the first that fails; Cancel
  * declines them. Anything else, a card pressed before, or a Confirm on
@@ -549,37 +601,19 @@ export const pressCard = async (
     return;
   }
   const expired = lapsed(press);
-  const first = await state.setIfNotExists(
-    pressedKey(platform, event),
-    true,
-    pressedTtlMs
+  const pressed = await theirsToRun(
+    env,
+    { platform, userId, event, state },
+    {
+      press,
+      expired,
+      locale,
+    }
   );
-  if (!first) {
-    await sayThere(event, "alreadyAnswered", locale);
+  if (pressed === undefined) {
     return;
   }
-  const member = await memberOf(env, userId);
-  if (member === null) {
-    await sayThere(event, "removed", locale);
-    return;
-  }
-  const { identity, person } = member;
-  // The conversation it was pressed in, whose writes alone it decides.
-  const here = await pressedIn(env, userId, platform, event.threadId);
-  const named =
-    here === undefined
-      ? null
-      : await stillAsShown(env, { userId, person, here }, press, {
-          platform,
-          locale,
-        });
-  if (named === null) {
-    // Gone: lapsed and declined by connect's clock, or decided or changed.
-    const why = expired ? "expired" : "changedSince";
-    log.info("channel.press_refused", { platform, reason: why });
-    await sayThere(event, why, locale);
-    return;
-  }
+  const { identity, named } = pressed;
   // As their card lists them, whatever order the press names them in
   // (`inOrderAsked`).
   const held = named.toSorted(inOrderAsked);
