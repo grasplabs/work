@@ -251,8 +251,8 @@ export const apiOf = (release: Release) => ({
 });
 
 /** A progress callback that only takes snapshots in. */
-export const ignoreProgress = (progress: unknown): void => {
-  void progress;
+export const ignoreProgress = (_progress: unknown): void => {
+  // Each snapshot taken in, and let go.
 };
 
 export type Person = Awaited<ReturnType<typeof personApi>>;

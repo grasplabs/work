@@ -64,10 +64,9 @@ describe("chat agent code run leases", () => {
 
     // The question's call breaks with the restart, or its Workspace asks
     // the turn again and hears its end: the turn goes on either way.
-    const reply = ask("Look twice.").then(
-      () => "settled",
-      () => "settled"
-    );
+    const reply = ask("Look twice.")
+      .then(() => "settled")
+      .catch(() => "settled");
     await vi.waitFor(
       async () => {
         await expect(

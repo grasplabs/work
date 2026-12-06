@@ -465,7 +465,7 @@ export const serveRpc = (
   );
   // The session runs itself from its read loop; the socket and the
   // transport keep it reachable for as long as the connection is open.
-  const connection = new RpcSession(transport, api, {
+  const _connection = new RpcSession(transport, api, {
     limits: {
       maxDepth: pageLimits.rpc.maxDepth,
       maxBigIntDigits: pageLimits.rpc.maxBigIntDigits,
@@ -493,7 +493,6 @@ export const serveRpc = (
       return sent;
     },
   });
-  void connection;
 };
 
 /**

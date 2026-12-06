@@ -54,6 +54,12 @@ const mistypedAt = (attempt: number) =>
     `const count: number = "seven";\n\nconst Desk = () => (\n  // ${attempt}`
   );
 
+const writeAttempt = (app: string, attempt: number) =>
+  toolStep("writeFile", {
+    app,
+    files: { "src/routes/index.tsx": mistypedAt(attempt) },
+  });
+
 describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("keeps the draft apart from what a builder commits meanwhile, both ways", async () => {
     const ledger = `const [app] = (await env.appsList()).filter(({ name }) => name === "Ledger");`;
@@ -350,11 +356,6 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   });
 
   it("ends a turn that never fixes its drafts after three checks, telling it what failed twice", async () => {
-    const writeAttempt = (app: string, attempt: number) =>
-      toolStep("writeFile", {
-        app,
-        files: { "src/routes/index.tsx": mistypedAt(attempt) },
-      });
     const { chat } = await setUp((app) => [
       writeAttempt(app, 1),
       says("The desk is written."),
