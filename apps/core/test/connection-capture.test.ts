@@ -40,7 +40,7 @@ import {
   mailWithSearch,
   suiteToolsChosen,
 } from "./mail-connection.ts";
-import { acmeTenant, signInConfig } from "./sign-in-config.ts";
+import { acmeTenant, clientOrigin, signInConfig } from "./sign-in-config.ts";
 import { openRpc, outcome, routed, signedInApi } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -1081,7 +1081,11 @@ const ownExportOf = async (cookie: string) => {
 const ownExported = async (person: Person): Promise<string> => {
   const started = await routed(brainOwnExportPath, {
     method: "POST",
-    headers: { cookie: person.session, "sec-fetch-site": "same-origin" },
+    headers: {
+      cookie: person.session,
+      origin: clientOrigin,
+      "sec-fetch-site": "same-origin",
+    },
   });
   const { id } = z.object({ id: z.uuid() }).parse(await started.json());
   const store = inJurisdiction(env, env.BRAIN_STORE).getByName(

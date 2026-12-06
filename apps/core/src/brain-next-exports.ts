@@ -21,6 +21,8 @@ import {
 } from "./brain-next.ts";
 import { installShippedSkills } from "./brain-skills.ts";
 import { errorResponse } from "./errors.ts";
+import { isOwnOrigin } from "./own-origin.ts";
+import { boundedText, jsonOf } from "./request-body.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Exports of the Brain and their restore, over core's own site (GRA-1755):
@@ -82,6 +84,24 @@ const answer = (body: unknown): Response =>
   Response.json(body, { headers: { "cache-control": "no-store" } });
 
 /**
+ * Whether `request` comes from core's own site. The session cookie is
+ * `SameSite=Lax`, so another site's link or form sends it: a request the
+ * browser marks as another site's (`Sec-Fetch-Site`) is refused. A start
+ * or a restore must also carry core's own `Origin` (`isOwnOrigin`), as
+ * every route that changes something does: a browser sends it with every
+ * `POST`, where `Sec-Fetch-Site` may be missing, and a page of another
+ * site, a sibling under the same domain among them, can't forge it. A
+ * download is a plain link the person opens, which sends no `Origin`.
+ */
+const fromOwnSite = (request: Request, env: Env): boolean => {
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite !== null && !sameSiteFetches.has(fetchSite)) {
+    return false;
+  }
+  return request.method === "GET" || isOwnOrigin(request, env);
+};
+
+/**
  * The signed-in person behind a request from core's own site to `route`,
  * on record if they are staff, or the response that refuses it.
  */
@@ -91,8 +111,7 @@ const personOf = async (
   requestId: string,
   route: string
 ): Promise<Identity | Response> => {
-  const fetchSite = request.headers.get("sec-fetch-site");
-  if (fetchSite !== null && !sameSiteFetches.has(fetchSite)) {
+  if (!fromOwnSite(request, env)) {
     return errorResponse(
       403,
       requestErrors.create("request.forbidden"),
@@ -115,16 +134,11 @@ const bodyOf = async <T>(
   request: Request,
   schema: z.ZodType<T>
 ): Promise<T | undefined> => {
-  const text = await request.text();
-  if (text.length > bodyMaxBytes) {
-    return undefined;
-  }
-  try {
-    const parsed = schema.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
+  const text = await boundedText(request.body, bodyMaxBytes);
+  const parsed = schema.safeParse(
+    text === undefined ? undefined : jsonOf(text)
+  );
+  return parsed.success ? parsed.data : undefined;
 };
 
 /** The query of `request` as `schema` reads it, or undefined. */
