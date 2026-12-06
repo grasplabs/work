@@ -27,18 +27,15 @@ const objectOf = (fields: Record<string, unknown>) => ({
   fields,
 });
 
-/** A definition answering `status`, its one step given `extra` keys. */
-const definition = (
-  status: string,
-  extra: Record<string, unknown> = {}
-): string =>
+/** A definition answering `status`, with one step. */
+const definition = (status: string): string =>
   JSON.stringify(
     {
       $schema: workflowSchemaUrl,
       args: objectOf({}),
       returns: objectOf({ status: { kind: "string" } }),
       result: { status },
-      steps: [{ id: "finish", type: "wait", for: "1 second", ...extra }],
+      steps: [{ id: "finish", type: "wait", for: "1 second" }],
     },
     null,
     2

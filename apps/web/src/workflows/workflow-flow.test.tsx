@@ -272,7 +272,7 @@ describe("a workflow's Flow", () => {
     });
   });
 
-  it("draws nothing while the draft doesn't pass, and says why", async () => {
+  it("draws nothing while the draft has never passed, and says why, with no word of an earlier drawing", async () => {
     await shown(
       <WorkflowFlow draft={draftOf(2, ["greet"], false)} trigger={null} />
     );
@@ -280,7 +280,29 @@ describe("a workflow's Flow", () => {
     expect({
       drawn: drawn(),
       said: document.body.textContent.includes("The draft doesn't pass yet"),
-    }).toStrictEqual({ drawn: [], said: true });
+      earlier: document.body.textContent.includes("as they last passed"),
+    }).toStrictEqual({ drawn: [], said: true, earlier: false });
+  });
+
+  it("keeps drawing the draft as it last passed once it doesn't, and says so", async () => {
+    await shown(<WorkflowFlow draft={draftOf(2, ["greet"])} trigger={null} />);
+    await act$(() => {
+      root?.render(
+        <I18nProvider i18n={i18n}>
+          <WorkflowFlow
+            draft={draftOf(3, ["greet", "later"], false)}
+            trigger={null}
+          />
+        </I18nProvider>
+      );
+    });
+
+    expect({
+      drawn: drawn(),
+      said: document.body.textContent.includes(
+        "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed."
+      ),
+    }).toStrictEqual({ drawn: ["Greet"], said: true });
   });
 
   it("draws someone who uses it the live version, and opens a step to read, with no fields", async () => {

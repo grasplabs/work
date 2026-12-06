@@ -10070,6 +10070,10 @@ msgstr "Seine Quelldateien"
 msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
 msgstr "Seine Quelle wurde gelöscht, daher startet er nichts: Löschen Sie ihn, oder fügen Sie einen Auslöser für eine andere Quelle hinzu."
 
+#: src/workflows/workflow-flow.tsx
+msgid "Its steps show as they last passed."
+msgstr "Seine Schritte werden so gezeigt, wie sie zuletzt bestanden haben."
+
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "Ihre Tabellen können festlegen, wer welche Zeilen sieht und ändert."
@@ -18644,8 +18648,8 @@ msgid "The documents couldn't be loaded. Reload the page."
 msgstr "Die Dokumente konnten nicht geladen werden. Lade die Seite neu."
 
 #: src/workflows/workflow-flow.tsx
-msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed."
-msgstr "Der Entwurf besteht die Prüfung noch nicht: Bitten Sie Grasp im Chat, ihn zu korrigieren. Seine Schritte werden so gezeigt, wie sie zuletzt bestanden haben."
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it."
+msgstr "Der Entwurf besteht die Prüfung noch nicht: Bitten Sie Grasp im Chat, ihn zu korrigieren."
 
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."

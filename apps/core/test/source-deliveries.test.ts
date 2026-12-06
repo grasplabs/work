@@ -24,7 +24,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { openRpc, outcome, routed, signedInApi, unique } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // Event sources and the webhook triggers on them (event-sources.ts,
 // workflows/source-events.ts), from their threat model: a delivery that
@@ -98,7 +98,7 @@ const triggerOn = async (
   const { id, name } = await builder.api.workflowResources.create(
     `hook-${unique()}`
   );
-  await publishOverRpc(builder.api, id, definitionOf());
+  await publishAs(builder, id, definitionOf());
   const trigger = await builder.api.workflowResources.triggers.create({
     kind: "webhook",
     workflowId: id,

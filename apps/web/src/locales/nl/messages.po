@@ -10070,6 +10070,10 @@ msgstr "Zijn bronbestanden"
 msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
 msgstr "De bron ervan is verwijderd, dus hij start niets: verwijder hem, of voeg een trigger toe op een andere bron."
 
+#: src/workflows/workflow-flow.tsx
+msgid "Its steps show as they last passed."
+msgstr "De stappen worden getoond zoals ze het laatst slaagden."
+
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "De tabellen kunnen bepalen wie welke rijen ziet en wijzigt."
@@ -18644,8 +18648,8 @@ msgid "The documents couldn't be loaded. Reload the page."
 msgstr "De documenten konden niet worden geladen. Laad de pagina opnieuw."
 
 #: src/workflows/workflow-flow.tsx
-msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed."
-msgstr "Het concept slaagt nog niet: vraag Grasp in de chat om het op te lossen. De stappen worden getoond zoals ze het laatst slaagden."
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it."
+msgstr "Het concept slaagt nog niet: vraag Grasp in de chat om het op te lossen."
 
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."

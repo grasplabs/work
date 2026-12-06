@@ -10070,6 +10070,10 @@ msgstr "Its source files"
 msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
 msgstr "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
 
+#: src/workflows/workflow-flow.tsx
+msgid "Its steps show as they last passed."
+msgstr "Its steps show as they last passed."
+
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
 msgstr "Its tables may say who sees and changes which rows."
@@ -18644,8 +18648,8 @@ msgid "The documents couldn't be loaded. Reload the page."
 msgstr "The documents couldn't be loaded. Reload the page."
 
 #: src/workflows/workflow-flow.tsx
-msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed."
-msgstr "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed."
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it."
+msgstr "The draft doesn't pass yet: ask Grasp in the chat to fix it."
 
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."

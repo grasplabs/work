@@ -196,7 +196,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.paused":
     "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it.",
   "workflow.step_not_found":
-    "This step no longer exists. Reload the page, then try again.",
+    "This step doesn't exist in this draft. Read the draft again, then try again.",
   "workflow.draft_not_json":
     "This workflow has errors in its text, so one step can't be changed on its own. Fix the whole workflow first.",
   "workflow.candidate_unfixtured":
@@ -1222,9 +1222,11 @@ export interface WorkflowResourcesApi {
    * Saves its draft's whole `workflow.json` (`workflowDraftEditSchema`) as
    * the draft's next revision, then checks it, as the person's own
    * checkpoint; `draft.conflict` once the draft moved past the revision
-   * read. For builders. No page calls it (people don't write a workflow by
-   * hand): the seed, end-to-end journeys and core's tests write one with
-   * it, as Grasp's chat does (`editWorkflowDraft`).
+   * read. For builders. Nothing in the product calls it: people don't
+   * write a workflow by hand, Grasp's chat writes it in core
+   * (`editWorkflowDraft`). Its only callers are the seed (`scripts/seed.ts`)
+   * and the browser journeys that set a workflow up (`e2e/`), as
+   * `drafts.write` and `apps.define` are for Apps.
    */
   edit: (id: string, input: unknown) => Promise<WorkflowDraft>;
   /**

@@ -356,13 +356,14 @@ const StepPanel = ({
 
 /**
  * Why the drawing may be behind, while the draft doesn't pass: the Flow
- * then still draws it as it last passed here.
+ * then still draws it as it last passed here, when it has (`drawn`).
  */
-const Caption = () => {
+const Caption = ({ drawn }: { drawn: boolean }) => {
   const { t } = useLingui();
   return (
     <p {...stylex.props(styles.caption)}>
-      {t`The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps show as they last passed.`}
+      {t`The draft doesn't pass yet: ask Grasp in the chat to fix it.`}
+      {drawn ? ` ${t`Its steps show as they last passed.`}` : null}
     </p>
   );
 };
@@ -434,7 +435,7 @@ export const WorkflowFlow = ({
   const { step, open, close } = useOpenStep(diagram);
   return (
     <div {...stylex.props(styles.flow)}>
-      {draft.diagram === null ? <Caption /> : null}
+      {draft.diagram === null ? <Caption drawn={diagram !== null} /> : null}
       {diagram === null ? (
         // Nothing passed yet, as a new workflow starts: its builders
         // tell Grasp how the work runs, in its chat beside the Flow.

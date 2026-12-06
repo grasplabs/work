@@ -2,7 +2,6 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowTitleMaxLength } from "@grasp-os/shared/workflow-resources";
 import type {
   SteeredWrite,
-  WorkflowDraft,
   WorkflowParams,
   WorkflowResource,
   WorkflowResourceVersion,
@@ -270,8 +269,6 @@ const FactRow = ({
 /** What the workflow's page read, and what changes it, as its sections need. */
 interface WorkflowRead {
   resource: WorkflowResource;
-  /** Its draft, for its builders alone. */
-  draft: Loaded<WorkflowDraft> | undefined;
   /** When its draft was last saved, for its builders. */
   savedAt: string | null;
   versions: Loaded<WorkflowResourceVersion[]>;
@@ -479,7 +476,7 @@ const SectionLink = ({
 /**
  * A workflow's settings: the sections the reader sees as a list, and the
  * one open (`section`, or General) beside it. Sharing is its builders'
- * alone, who read its draft.
+ * alone.
  */
 export const WorkflowSettings = ({
   section: asked,
@@ -490,7 +487,7 @@ export const WorkflowSettings = ({
 }) => {
   const { t, i18n } = useLingui();
   const sections = workflowSettingsSections.filter(
-    (each) => each !== "sharing" || read.draft !== undefined
+    (each) => each !== "sharing" || read.resource.role === "builder"
   );
   const section =
     asked === undefined || !sections.includes(asked) ? "general" : asked;
