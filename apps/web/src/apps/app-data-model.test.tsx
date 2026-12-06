@@ -17,7 +17,7 @@ import {
 import { act, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AppDataModel } from "./app-data-model.tsx";
 import type { ModelChange, ModelOperation } from "./data-model-changes.tsx";
@@ -120,6 +120,11 @@ const settled = async (): Promise<void> => {
   for (let turn = 0; turn < 3; turn += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one turn after another
     await act(async () => {
+      // A test on the page's clock moves it on, by nothing.
+      if (vi.isFakeTimers()) {
+        await vi.advanceTimersByTimeAsync(0);
+        return;
+      }
       const { promise, resolve } = Promise.withResolvers<boolean>();
       setTimeout(() => {
         resolve(true);
@@ -446,6 +451,7 @@ describe("an App's data model, changed in its workspace", () => {
     emptied = null;
     localStorage.clear();
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("creates a table, and adds a field of each kind in line, each sent as the definition's own operation", async () => {
@@ -833,7 +839,22 @@ describe("an App's data model, changed in its workspace", () => {
     });
   });
 
-  it("puts a choice's options, and the table's fields, in the order the person moves them a place at a time", async () => {
+  it("puts a choice's options, and the table's fields, in the order the person moves them a place at a time, saying where each now is", async () => {
+    // The page's clock, which its announcer holds each message on.
+    vi.useFakeTimers({ toFake: ["setTimeout", "requestAnimationFrame"] });
+    const heard: string[] = [];
+    const listening = new MutationObserver(() => {
+      const words =
+        document.querySelector('[data-ui-sdk-announcer=""]')?.textContent ?? "";
+      if (words.includes("is now at place")) {
+        heard.push(words);
+      }
+    });
+    listening.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
     const sent = await shown(notesModel(), (operation, model) => {
       if (operation.op === "addField") {
         return {
@@ -875,8 +896,14 @@ describe("an App's data model, changed in its workspace", () => {
       await press(button("Move Done up"));
     });
     await press(button("Move status up"));
+    // Each said whole, one after the other.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    listening.disconnect();
 
     expect({
+      heard,
       made: sent
         .filter(({ preview }) => !preview)
         .flatMap(({ operation }) => operationsIn(operation))
@@ -885,6 +912,7 @@ describe("an App's data model, changed in its workspace", () => {
         ),
       fields: fieldsShown(),
     }).toStrictEqual({
+      heard: ["Done is now at place 1.", "status is now at place 1."],
       made: [
         'v.enum(["Done", "Open"]).optional()',
         { op: "moveField", table: "notes", field: "status", to: 0 },

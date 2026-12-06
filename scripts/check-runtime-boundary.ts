@@ -17,6 +17,11 @@
  *   `@grasp-os/runtime/connector` itself, which the SDK's connector entry
  *   only re-exports. So this holds connect's Worker to the packages it
  *   depends on; it saves nothing at run time.
+ * - The SDK's value cases (packages/runtime/test/value-cases.ts), which a
+ *   page runs in the browser as the host runs them in workerd, reach
+ *   nothing but the runtime's own sources and `@grasp-os/shared`'s: the
+ *   browser test bundles what they import, so a package one of them
+ *   picked up would go into the browser unseen.
  *
  * It walks the imports a module runs, read with oxc's parser: static
  * imports, re-exports and `import()`. Type-only ones don't count:
@@ -75,7 +80,8 @@ export interface Violation {
     | "connector-entry"
     | "connector-package"
     | "runtime-folders"
-    | "connect-connector-module";
+    | "connect-connector-module"
+    | "browser-values";
   /** What reaches it: repo-relative files from the entry, then the module. */
   chain: string[];
 }
@@ -415,7 +421,32 @@ export const runtimeBoundaryViolations = (root: string): Violation[] => {
         )
     );
 
-  return [...fromEntry, ...fromConnectors, ...fromFolders, ...fromConnect];
+  const sharedSource = path.join(root, "packages/shared/src");
+  const valueCases = [".ts", ".js"]
+    .map((extension) => path.join(runtime.dir, `test/value-cases${extension}`))
+    .find(isFile);
+  // Outside what the value cases may reach; the cases' own file aside.
+  const outsideValues = (reached: Reached): boolean =>
+    "file" in reached
+      ? reached.file !== valueCases &&
+        ![runtimeSource, sharedSource].some((dir) =>
+          reached.file.startsWith(`${dir}${path.sep}`)
+        )
+      : true;
+  const fromValues =
+    valueCases === undefined
+      ? []
+      : reach(valueCases, outsideValues)
+          .filter(({ reached }) => outsideValues(reached))
+          .map(({ chain }): Violation => ({ rule: "browser-values", chain }));
+
+  return [
+    ...fromEntry,
+    ...fromConnectors,
+    ...fromFolders,
+    ...fromConnect,
+    ...fromValues,
+  ];
 };
 
 /** What each rule holds, for the report. */
@@ -428,6 +459,8 @@ const rules: Record<Violation["rule"], string> = {
     "A runtime folder imports only its own files and common's, and common none of the others'",
   "connect-connector-module":
     "A connector's module connect's own Worker imports reaches nothing of @grasp-os/sdk, which connect doesn't depend on, nor an import() of a computed value",
+  "browser-values":
+    "The SDK's value cases, which a browser runs, reach only the runtime's own sources and @grasp-os/shared's",
 };
 
 if (import.meta.main) {

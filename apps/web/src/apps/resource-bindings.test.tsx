@@ -84,10 +84,15 @@ const shown = async (
         binding = bound;
         return await Promise.resolve(bound);
       },
-      revoke: async (id: string) => {
+      revoke: async (id: string): Promise<ResourceBinding> => {
         asked.push(`revoke ${id}`);
         binding = null;
-        await Promise.resolve();
+        return await Promise.resolve({
+          ...bound,
+          status: "revoked",
+          revokedBy: "admin-1",
+          revokedAt: "2026-11-27T10:00:00.000Z",
+        });
       },
     },
   };
