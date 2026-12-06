@@ -53,8 +53,8 @@ type Page =
   | { state: "open"; secret: string; session: OpenSession };
 
 /**
- * Asks to sign in, keeping `secret` in this tab while they are away; or
- * says the link opens nothing when core can't say how to sign in.
+ * Asks to sign in; or says the link opens nothing when core can't say how
+ * to sign in.
  */
 const askToSignIn = async (
   secret: string,
@@ -64,9 +64,6 @@ const askToSignIn = async (
   if (!connected) {
     return { state: "refused", secret, message: "", signedIn: false };
   }
-  // Kept in this tab while they are away signing in, and taken back as
-  // the page opens again (`linkSecret`).
-  keepWhileSigningIn(secret);
   // Grasp's staff open nobody's interview: only the company's sign-in.
   return {
     state: "sign_in",
@@ -273,9 +270,11 @@ const signInRefusal = (error: string, wrongAccount: string): string =>
  * there, said before the button (GRA-1790), in the line under the title.
  */
 const SignIn = ({
+  secret,
   options,
   error,
 }: {
+  secret: string;
   options: SignInOption[];
   error: string | undefined;
 }) => {
@@ -306,6 +305,12 @@ const SignIn = ({
           <SignInOptions
             error={undefined}
             fit
+            // Kept in this tab once they leave to sign in, not before: a
+            // page that only showed this kept nothing, and coming back to
+            // it forgets nothing (`linkSecret`).
+            onLeave={() => {
+              keepWhileSigningIn(secret);
+            }}
             options={options}
             returnTo={interviewPagePath}
           />
@@ -397,7 +402,9 @@ const Interview = () => {
       );
     }
     case "sign_in": {
-      return <SignIn error={error} options={shown.options} />;
+      return (
+        <SignIn error={error} options={shown.options} secret={shown.secret} />
+      );
     }
     case "offline": {
       return (

@@ -11,7 +11,7 @@ import { useState } from "react";
 import { z } from "zod";
 
 import { GoogleLogo, MicrosoftLogo } from "../connections/brand-logos.ts";
-import { loadCoreStatus } from "../core-connection.ts";
+import { keepOnlyTypedOf, loadCoreStatus } from "../core-connection.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
 import { SignIn as SignInPage } from "../frame/sign-in/sign-in.tsx";
@@ -258,7 +258,14 @@ export const Route = createFileRoute("/sign-in")({
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ href: deps.returnTo });
     }
-    return { ...status, ...(await otherSession()) };
+    const other = await otherSession();
+    // Signed in for an interview alone: nobody whose typed text this
+    // browser keeps, so nobody else's stays (core-connection.ts
+    // `keepOnlyTypedOf`, as an interview's own sign-in does).
+    if (other.interviewOnly) {
+      keepOnlyTypedOf();
+    }
+    return { ...status, ...other };
   },
   component: SignIn,
 });
