@@ -8,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { AgentConversation } from "../src/agent-conversation.ts";
 import { withheldResult } from "../src/agent.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
@@ -320,6 +321,63 @@ describe("a step that held calls", setUpTime, () => {
       });
     }
   );
+
+  it("still tells the model once how a write went when a stop for an earlier turn comes late, after the write was decided", async () => {
+    const { person, chat } = await setUp(
+      says("Hello."),
+      sendStep(mails.slice(0, 1)),
+      says("Sent.")
+    );
+    await chat.ask("Hi.");
+    const [earlier] = await turnRecordsOf(chat.chat.id, 1);
+    const asked = await chat.ask("Send Ben the mail.");
+    const {
+      held: [one],
+    } = await waitingStep(person, chat.chat.id, 1);
+    // The turn that follows the decided write starts only once the stop
+    // for the earlier turn is in. Told by flags: the chat's object runs in
+    // its own context.
+    const start = { reached: false, held: true };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const following = AgentConversation.prototype.followUp;
+    const followUp = vi
+      .spyOn(AgentConversation.prototype, "followUp")
+      .mockImplementation(async function followUp(
+        this: AgentConversation,
+        ...args
+      ) {
+        start.reached = true;
+        while (start.held) {
+          // oxlint-disable-next-line no-await-in-loop -- until let go
+          await scheduler.wait(10);
+        }
+        await following.apply(this, args);
+      });
+    try {
+      await person.api.chats.decide(chat.chat.id, [
+        approve(one ?? (await Promise.reject(new Error("no held call")))),
+      ]);
+      await vi.waitFor(
+        () => {
+          expect(start.reached).toBeTruthy();
+        },
+        { timeout: 10_000 }
+      );
+      // The earlier turn's stop, sent again after the way back broke.
+      await sessionOf(chat).abort(earlier?.id);
+      start.held = false;
+      const answer = await endOf(chat, asked);
+      expect({
+        answer,
+        told: chat.provider.requests.filter(({ body }) =>
+          JSON.stringify(body).includes("<decided")
+        ).length,
+      }).toStrictEqual({ answer: "Sent.", told: 1 });
+    } finally {
+      start.held = false;
+      followUp.mockRestore();
+    }
+  });
 
   it("sends the chat's pages its waiting step each time it changes: it waits, and is gone once decided", async () => {
     const { person, chat } = await setUp(

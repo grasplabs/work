@@ -3430,7 +3430,12 @@ export class ChatHarness {
       await this.#conversation.commit(async (tx) => {
         const stopped = await tx.doc(StoppedWriteDoc);
         const reacted = await tx.doc(ReactedDoc);
-        stopped.id = ours?.id ?? (reacted.followUp ? reacted.id : stopped.id);
+        // A write heard of whose turn hasn't started: only the stopped
+        // turn's, so a late stop never cancels a newer turn's follow-up.
+        const heard =
+          reacted.followUp &&
+          (turnId === undefined || reacted.turnId === turnId);
+        stopped.id = ours?.id ?? (heard ? reacted.id : stopped.id);
       }, context);
       if (decline && ours !== undefined) {
         await this.#decline(ours, { by: "stop" });
