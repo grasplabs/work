@@ -9,12 +9,13 @@ import { generateModules } from "@grasp-os/runtime/host";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { expect, vi } from "vite-plus/test";
 
 import { GateStore } from "../src/app-gate.ts";
 import { inspectDraft } from "../src/draft-references.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
 import { appPreview } from "../src/durable-objects.ts";
-import { preparePackageTypes } from "../src/packages/build.ts";
+import { packageTypesKept } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildPages, checkAppCode, compiledPreview } from "../src/pages.ts";
@@ -344,11 +345,19 @@ export const approved = async (
 
 /**
  * `packages` approved for App `fixture` (`approved`), and their types made
- * ready for its checks, as they are in the background once approved.
+ * ready for its checks by the preparation the approval starts in the
+ * background (app-preview.ts `packagesApproved`): waited for until it has
+ * kept them, never made beside it, so nothing of it lands after the
+ * test goes on.
  */
 export const withTypes = async (fixture: Fixture, packages: string[]) => {
   const request = await approved(fixture, packages);
-  await preparePackageTypes(env, fixture.app, request.graphHash);
+  await vi.waitFor(
+    async () => {
+      expect(await packageTypesKept(env, request.graphHash)).toBeTruthy();
+    },
+    { timeout: 60_000, interval: 50 }
+  );
   return request;
 };
 
