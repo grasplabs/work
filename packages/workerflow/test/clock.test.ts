@@ -354,6 +354,34 @@ describe("a clock with daily tasks only", () => {
     });
   });
 
+  it("keeps the next minute's alarm when a run of another task settles at once, saying a later time", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    dailyPeriods.set("first", "minute");
+    // Both claimed by one alarm; `second` settles straight away, due in
+    // five minutes, while the alarm itself still arms for `first`.
+    dailyRuns.set("second", () => new Date(now + 5 * minuteMs));
+    await clock.ensure();
+    await alarm(clock);
+
+    await expect(alarmAt(clock)).resolves.toBe(
+      Math.floor(now / minuteMs) * minuteMs + minuteMs + 1000
+    );
+  });
+
+  it("keeps the sooner of two times runs settling in one turn said", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    dailyRuns.set("first", () => new Date(now + 10_000));
+    dailyRuns.set("second", () => new Date(now + 5 * minuteMs));
+    await clock.ensure();
+    await alarm(clock);
+
+    await expect(alarmAt(clock)).resolves.toBe(now + 11_000);
+  });
+
   it("forgets a task a release removed", async () => {
     const clock = freshClock();
     at(morning());
@@ -656,6 +684,26 @@ describe("a wake of a clock's task", () => {
         wakeAt: null,
       },
     });
+  });
+
+  it("arms for what a new release made due when a wake is the restarted clock's first call", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    await clock.ensure();
+    await alarm(clock);
+    // The next release runs `second` each minute; nothing has asked the
+    // restarted clock anything before the wake.
+    dailyPeriods.set("second", "minute");
+    await runInDurableObject(clock, (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+
+    await sameClock().wake("first", new Date(now + 3 * 60 * minuteMs));
+
+    await expect(alarmAt(sameClock())).resolves.toBe(
+      Math.floor(now / minuteMs) * minuteMs + minuteMs + 1000
+    );
   });
 
   it("is refused for a task the clock doesn't run", async () => {

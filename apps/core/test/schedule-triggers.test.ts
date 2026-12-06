@@ -277,7 +277,7 @@ const alarmOf = async (clock: DurableObjectStub<Clock>): Promise<void> => {
   );
 };
 
-/** Each day at the hour two hours on (UTC): a next occurrence well past a minute away. */
+/** Each day at the hour two hours on (UTC): a next occurrence more than an hour away. */
 const twoHoursOn = (): string =>
   `0 ${String((new Date().getUTCHours() + 2) % 24)} * * *`;
 
