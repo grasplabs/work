@@ -3602,9 +3602,19 @@ msgstr "Pide a {owner} que quite Grasp en {link}."
 msgid "Ask {owner} to remove Grasp's access in {app}'s settings for connected apps."
 msgstr "Pide a {owner} que quite el acceso de Grasp en la configuración de aplicaciones conectadas de {app}."
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step"
+msgid "Ask a person"
+msgstr "Preguntar a una persona"
+
 #: src/chat/thread.tsx
 msgid "Ask again"
 msgstr "Volver a preguntar"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step"
+msgid "Ask AI"
+msgstr "Preguntar a la IA"
 
 #: src/apps/app-access-requests.tsx
 msgid "Ask an admin"
@@ -4346,10 +4356,6 @@ msgstr "Cambiar algo"
 #: src/chat/chat-body.tsx
 msgid "Change something about the plan"
 msgstr "Cambiar algo del plan"
-
-#: src/workflows/workflow-diagram.tsx
-msgid "Change step {id}"
-msgstr "Cambiar el paso {id}"
 
 #: src/settings/stephen-settings.tsx
 msgid "Change the company's"
@@ -6461,6 +6467,11 @@ msgctxt "the chat box's edge"
 msgid "Dither"
 msgstr "Tramado"
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step that acts in an app"
+msgid "Do"
+msgstr "Hacer"
+
 #: src/chat/approvals.tsx
 msgid "Do something outside Grasp"
 msgstr "Hacer algo fuera de Grasp"
@@ -6572,7 +6583,7 @@ msgctxt "what something known rests on: it happened in a run"
 msgid "Done"
 msgstr "Hecho"
 
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "where a workflow ends"
 msgid "Done"
 msgstr "Listo"
@@ -6785,6 +6796,10 @@ msgstr "Cada persona que la conecta escribe su propia clave, que va en este enca
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
 msgstr "Cada lugar solo limita quién lo contacta allí y si hace cosas por las personas o solo responde."
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgid "Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around."
+msgstr "Cada paso es un botón: las flechas te llevan al paso más cercano en esa dirección y Enter lo abre. Más y menos acercan o alejan, 0 vuelve al tamaño completo. Arrastra el fondo o desplázate para moverte."
+
 #: src/brain/activity-page.tsx
 msgid "Earlier"
 msgstr "Antes"
@@ -6990,6 +7005,7 @@ msgstr "Terminó"
 msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "Terminó un cambio retenido en una aplicación que nadie confirmó en un día"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
 msgstr "Termina el flujo de trabajo"
@@ -7884,7 +7900,7 @@ msgstr "Ajustar"
 msgid "Fit and center"
 msgstr "Ajustar y centrar"
 
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgid "Fit to view"
 msgstr "Ajustar a la vista"
 
@@ -7969,6 +7985,12 @@ msgstr "Para un servidor dentro de la red propia de tu empresa, sin dirección p
 msgid "For an address your company gave to someone else. Anyone signing in with it then gets in, {name} too if your sign-in provider still has it for them."
 msgstr "Para una dirección que tu empresa dio a otra persona. Quien inicie sesión con ella podrá entrar, también {name} si tu proveedor de inicio de sesión aún la tiene a su nombre."
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step that repeats"
+msgid "For each"
+msgstr "Para cada uno"
+
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "For each item"
 msgstr "Para cada elemento"
@@ -9262,6 +9284,11 @@ msgstr "ID del lugar donde ocurre"
 msgid "Ideas to start from"
 msgstr "Ideas para empezar"
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step that goes one way or another"
+msgid "If"
+msgstr "Si"
+
 #: src/agents/agent-templates.ts
 msgid "If a message is unclear, put it under to do and say why."
 msgstr "Si un mensaje no está claro, ponlo en por hacer y explica por qué."
@@ -9282,6 +9309,7 @@ msgstr "Si un administrador lo adopta, pasa a ser uno de los agentes de la empre
 msgid "If an amount or a client is unclear, say so instead of guessing."
 msgstr "Si un importe o un cliente no está claro, dilo en lugar de adivinar."
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "If it fails"
 msgstr "Si falla"
@@ -10312,14 +10340,6 @@ msgstr "Más tarde hoy"
 msgid "Lavender"
 msgstr "Lavanda"
 
-#: src/workflows/workflow-flow.tsx
-msgid "Lay it out left to right"
-msgstr "Disponer de izquierda a derecha"
-
-#: src/workflows/workflow-flow.tsx
-msgid "Lay it out top to bottom"
-msgstr "Disponer de arriba abajo"
-
 #: src/apps/app-building/app-building.tsx
 msgctxt "who builds an app's look"
 msgid "Layout"
@@ -10387,6 +10407,7 @@ msgstr "Deja fuera las citas privadas del calendario."
 msgid "Leave this page?"
 msgstr "¿Salir de esta página?"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Sale de esta lista"
@@ -12060,6 +12081,10 @@ msgstr "Sin lista por ahora, no pasa nada. Lo configuraremos juntos más adelant
 msgid "No stakeholder named yet"
 msgstr "Aún no hay responsable designado"
 
+#: src/workflows/workflow-flow.tsx
+msgid "No steps"
+msgstr "Sin pasos"
+
 #: src/workflows/workflow-diagram.tsx
 msgid "No steps to draw: it works out its result in one go."
 msgstr "No hay pasos que dibujar: calcula su resultado de una vez."
@@ -13179,7 +13204,9 @@ msgstr "Solo para un servidor que no registra a Grasp por sí mismo: el cliente 
 msgid "Only Grasp staff"
 msgstr "Solo personal de Grasp"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
+#: src/workflows/workflow-flow.tsx
 msgid "Only if its condition holds"
 msgstr "Solo si se cumple su condición"
 
@@ -13605,6 +13632,7 @@ msgstr "Otros archivos"
 msgid "Other teams"
 msgstr "Otros equipos"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Otherwise"
 msgstr "Si no"
@@ -17305,7 +17333,7 @@ msgstr "Puntos de partida"
 msgid "Starting…"
 msgstr "Iniciando…"
 
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "where a workflow starts"
 msgid "Starts"
 msgstr "Empieza"
@@ -17410,6 +17438,7 @@ msgid "Steps"
 msgstr "Pasos"
 
 #: src/routes/_shell.workflows.$workflow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "a workflow's steps, drawn as a flow"
 msgid "Steps"
 msgstr "Pasos"
@@ -17445,6 +17474,11 @@ msgstr "Todavía en curso"
 #: src/settings/time-zone-field.tsx
 msgid "Stockholm"
 msgstr "Estocolmo"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step that ends it with an error"
+msgid "Stop"
+msgstr "Detener"
 
 #: src/workflows/stop-run.tsx
 msgctxt "stop a workflow's run"
@@ -18973,6 +19007,12 @@ msgstr "Sus datos personales desaparecen para siempre. Su nombre se queda en los
 msgid "Theme"
 msgstr "Tema"
 
+#: src/workflows/workflow-flow.tsx
+msgctxt "a workflow step"
+msgid "Then"
+msgstr "Después"
+
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Then {task}"
 msgstr "Después {task}"
@@ -20296,6 +20336,10 @@ msgstr "Este flujo de trabajo aún no se ha publicado, así que nada puede inici
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Este flujo de trabajo está en pausa, así que no inicia nuevas ejecuciones. Un creador del flujo de trabajo puede reanudarlo."
 
+#: src/workflows/workflow-flow.tsx
+msgid "This workflow isn't live yet. Its steps show here once it's published."
+msgstr "Este flujo de trabajo aún no está activo. Sus pasos aparecerán aquí cuando se publique."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
 msgstr "Este flujo de trabajo se ha eliminado o ya no se comparte contigo, así que no puedes añadirle un disparador. Cierra esta ventana y vuelve a tus flujos de trabajo."
@@ -20629,7 +20673,13 @@ msgstr "Válido desde {from}"
 msgid "True until {until}"
 msgstr "Válido hasta {until}"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
+msgid "Try"
+msgstr "Intentar"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step with a way when it fails"
 msgid "Try"
 msgstr "Intentar"
 
@@ -21281,10 +21331,20 @@ msgstr "La entrada por voz se detuvo al llegar a su límite de tiempo. Vuelve a 
 msgid "Voice input stopped. Try again, or type your answer."
 msgstr "La entrada por voz se ha detenido. Vuelve a intentarlo o escribe tu respuesta."
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step"
+msgid "Wait"
+msgstr "Esperar"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Wait"
 msgstr "Espera"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step"
+msgid "Wait for an event"
+msgstr "Esperar un evento"
 
 #: src/inbox/items.ts
 #: src/interview/words.ts
@@ -21771,6 +21831,11 @@ msgctxt "a team, as the company's admin described it"
 msgid "What it does"
 msgstr "Qué hace"
 
+#: src/workflows/workflow-flow.tsx
+msgctxt "a workflow step"
+msgid "What it does"
+msgstr "Qué hace"
+
 #: src/agents/setup/schedule-step.tsx
 msgid "What it found, and what it suggests."
 msgstr "Lo que ha encontrado y lo que propone."
@@ -22121,6 +22186,11 @@ msgstr "Lo que ve tu equipo"
 msgid "When"
 msgstr "Cuándo"
 
+#: src/workflows/workflow-flow.tsx
+msgctxt "a workflow step"
+msgid "When"
+msgstr "Cuándo"
+
 #: src/workflows/runs.tsx
 msgctxt "column: when a run happened"
 msgid "When"
@@ -22150,6 +22220,7 @@ msgstr "Cuando se le pide"
 msgid "When it goes differently"
 msgstr "Cuando va de otra manera"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "When it holds"
 msgstr "Cuando se cumple"
@@ -23469,17 +23540,21 @@ msgstr "Tuyos"
 msgid "Zoom"
 msgstr "Zoom"
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgid "Zoom {percent}%"
+msgstr "Zoom {percent} %"
+
 #: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom in"
 msgstr "Acercar"
 
 #: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom out"
 msgstr "Alejar"
 

@@ -3,7 +3,10 @@ import type {
   DiagramTask,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
-import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
+import type {
+  WorkflowDraft,
+  WorkflowPublishedDiagram,
+} from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -19,13 +22,15 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { WorkflowFlow } from "./workflow-flow.tsx";
+import { LiveFlow, WorkflowFlow } from "./workflow-flow.tsx";
 
 // A workflow's Flow, against core's workflowResources as the page reaches
-// them over RPC, faked: the draft's checkpoint drawn from where it starts
-// to where it ends, a step opened from the canvas and changed as the
-// draft's next revision, drawn again from what core answered; and no step
-// to change while the latest revision doesn't pass.
+// them over RPC, faked: the draft's checkpoint drawn on its canvas from
+// where it starts to where it ends, a step opened from the canvas, said
+// as what it is, and changed as the draft's next revision, drawn again
+// from what core answered; and nothing drawn to change while the latest
+// revision doesn't pass. The live version a reader sees: drawn, opened,
+// with nothing to change.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -142,9 +147,27 @@ const shown = async (first: WorkflowDraft): Promise<unknown[]> => {
 
 /** The tasks drawn on the canvas, in order. */
 const drawn = (): string[] =>
-  [...document.querySelectorAll("[data-ground] li[aria-label]")].map(
-    (each) => each.getAttribute("aria-label") ?? ""
-  );
+  [
+    ...document.querySelectorAll(
+      "[data-slot='workflow-canvas'] li[aria-label]"
+    ),
+  ].map((each) => each.getAttribute("aria-label") ?? "");
+
+/** Opens step `id` from its card on the canvas. */
+const open = async (id: string): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector<HTMLButtonElement>(
+        `li[aria-label="${id}"] > [data-slot='workflow-canvas-step']`
+      )
+      ?.click();
+    await settled();
+  });
+};
+
+/** What the open step's sheet says it is. */
+const facts = (): string | undefined =>
+  document.querySelector("[role='dialog'] dl")?.textContent ?? undefined;
 
 /** The button labelled `label`, if there is one. */
 const button = (label: string): HTMLButtonElement | undefined =>
@@ -174,9 +197,11 @@ describe("a workflow's Flow", () => {
     const asked = await shown(draftOf(2, ["greet", "finished"]));
     const before = {
       drawn: drawn(),
-      ends: document.querySelector("[data-ground]")?.textContent,
+      ends: document.querySelector("[data-slot='workflow-canvas']")
+        ?.textContent,
     };
-    await press("Change step greet");
+    await open("greet");
+    const said = facts();
     const field = document.querySelector("textarea");
     const opened = field?.value;
     await act(async () => {
@@ -201,11 +226,13 @@ describe("a workflow's Flow", () => {
         ends: before.ends?.endsWith("Done"),
       },
       opened: read,
+      said,
       asked,
       after: drawn(),
     }).toStrictEqual({
       before: { drawn: ["greet", "finished"], starts: true, ends: true },
       opened: { type: "wait", for: "1 minute" },
+      said: "What it doesWait",
       asked: [
         {
           define: "workflow-1",
@@ -224,12 +251,41 @@ describe("a workflow's Flow", () => {
     });
   });
 
-  it("offers no step to change while the draft doesn't pass", async () => {
+  it("draws nothing to change while the draft doesn't pass", async () => {
     await shown(draftOf(2, ["greet"], false));
 
     expect({
       drawn: drawn(),
-      change: button("Change step greet"),
-    }).toStrictEqual({ drawn: [], change: undefined });
+      save: button("Check and save"),
+    }).toStrictEqual({ drawn: [], save: undefined });
+  });
+
+  it("draws a reader the live version, and opens a step to read, with nothing to change", async () => {
+    const live: WorkflowPublishedDiagram = {
+      version: 3,
+      diagram: { tasks: [task("greet", 0), task("finished", 1)] },
+    };
+    await act(async () => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <LiveFlow published={live} />
+        </I18nProvider>
+      );
+      await settled();
+    });
+    await open("finished");
+
+    expect({
+      drawn: drawn(),
+      said: facts(),
+      save: button("Check and save"),
+    }).toStrictEqual({
+      drawn: ["greet", "finished"],
+      said: "What it doesWait",
+      save: undefined,
+    });
   });
 });

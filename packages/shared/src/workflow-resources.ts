@@ -1116,6 +1116,16 @@ export interface WorkflowDraft {
   diagram: WorkflowDiagram | null;
 }
 
+/**
+ * The drawing of a workflow's live version, for anyone it is shared
+ * with: its steps as the diagram has them, never its definition, which
+ * can hold a sensitive default.
+ */
+export interface WorkflowPublishedDiagram {
+  version: number;
+  diagram: WorkflowDiagram;
+}
+
 /** A refused publication's diagnostics, as the profile reports them. */
 export interface WorkflowDefinitionProblem {
   code: string;
@@ -1203,6 +1213,11 @@ export interface WorkflowResourcesApi {
   setTitle: (id: string, title: unknown) => Promise<WorkflowResource>;
   /** Its draft, for its builders (`WorkflowDraft`). */
   draft: (id: string) => Promise<WorkflowDraft>;
+  /**
+   * Its live version drawn, for anyone with a role in it; null while
+   * nothing is published (`WorkflowPublishedDiagram`).
+   */
+  published: (id: string) => Promise<WorkflowPublishedDiagram | null>;
   /**
    * Saves its draft's whole `workflow.json` (`workflowDraftEditSchema`) as
    * the draft's next revision, then checks it, as the person's own

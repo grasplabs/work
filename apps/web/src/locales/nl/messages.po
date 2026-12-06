@@ -3602,9 +3602,19 @@ msgstr "Vraag {owner} Grasp te verwijderen via {link}."
 msgid "Ask {owner} to remove Grasp's access in {app}'s settings for connected apps."
 msgstr "Vraag {owner} de toegang van Grasp te verwijderen in de instellingen voor gekoppelde apps van {app}."
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step"
+msgid "Ask a person"
+msgstr "Een persoon vragen"
+
 #: src/chat/thread.tsx
 msgid "Ask again"
 msgstr "Opnieuw vragen"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step"
+msgid "Ask AI"
+msgstr "AI vragen"
 
 #: src/apps/app-access-requests.tsx
 msgid "Ask an admin"
@@ -4346,10 +4356,6 @@ msgstr "Iets wijzigen"
 #: src/chat/chat-body.tsx
 msgid "Change something about the plan"
 msgstr "Iets aan het plan veranderen"
-
-#: src/workflows/workflow-diagram.tsx
-msgid "Change step {id}"
-msgstr "Stap {id} wijzigen"
 
 #: src/settings/stephen-settings.tsx
 msgid "Change the company's"
@@ -6461,6 +6467,11 @@ msgctxt "the chat box's edge"
 msgid "Dither"
 msgstr "Dither"
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step that acts in an app"
+msgid "Do"
+msgstr "Doen"
+
 #: src/chat/approvals.tsx
 msgid "Do something outside Grasp"
 msgstr "Iets buiten Grasp doen"
@@ -6572,7 +6583,7 @@ msgctxt "what something known rests on: it happened in a run"
 msgid "Done"
 msgstr "Gedaan"
 
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "where a workflow ends"
 msgid "Done"
 msgstr "Klaar"
@@ -6785,6 +6796,10 @@ msgstr "Wie de app verbindt, typt een eigen sleutel, die in deze header meegaat.
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
 msgstr "Elke plek beperkt alleen wie hem daar bereikt, en of hij daar dingen voor mensen doet of alleen antwoordt."
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgid "Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around."
+msgstr "Elke stap is een knop: met de pijltjestoetsen ga je naar de dichtstbijzijnde stap in die richting, en Enter opent hem. Plus en min zoomen, 0 gaat terug naar volledige grootte. Sleep de achtergrond of scroll om je te verplaatsen."
+
 #: src/brain/activity-page.tsx
 msgid "Earlier"
 msgstr "Eerder"
@@ -6990,6 +7005,7 @@ msgstr "Beëindigd"
 msgid "Ended a held write to an App nobody confirmed within a day"
 msgstr "Een tegengehouden wijziging in een app beëindigd die niemand binnen een dag bevestigde"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Ends the workflow"
 msgstr "Beëindigt de workflow"
@@ -7884,7 +7900,7 @@ msgstr "Passend"
 msgid "Fit and center"
 msgstr "Passend maken en centreren"
 
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgid "Fit to view"
 msgstr "Passend in beeld"
 
@@ -7969,6 +7985,12 @@ msgstr "Voor een server in het eigen netwerk van je bedrijf, zonder openbaar adr
 msgid "For an address your company gave to someone else. Anyone signing in with it then gets in, {name} too if your sign-in provider still has it for them."
 msgstr "Voor een adres dat uw bedrijf aan iemand anders heeft gegeven. Wie zich ermee aanmeldt, komt dan binnen, ook {name} als uw aanmeldprovider het nog voor die persoon heeft."
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step that repeats"
+msgid "For each"
+msgstr "Voor elk"
+
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "For each item"
 msgstr "Voor elk item"
@@ -9262,6 +9284,11 @@ msgstr "ID van de plek waar het gebeurt"
 msgid "Ideas to start from"
 msgstr "Ideeën om mee te beginnen"
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step that goes one way or another"
+msgid "If"
+msgstr "Als"
+
 #: src/agents/agent-templates.ts
 msgid "If a message is unclear, put it under to do and say why."
 msgstr "Is een bericht onduidelijk, zet het dan onder te doen en zeg waarom."
@@ -9282,6 +9309,7 @@ msgstr "Neemt een beheerder het over, dan wordt het een van de agents van het be
 msgid "If an amount or a client is unclear, say so instead of guessing."
 msgstr "Is een bedrag of een klant onduidelijk, zeg dat dan in plaats van te gokken."
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "If it fails"
 msgstr "Als het mislukt"
@@ -10312,14 +10340,6 @@ msgstr "Later vandaag"
 msgid "Lavender"
 msgstr "Lavendel"
 
-#: src/workflows/workflow-flow.tsx
-msgid "Lay it out left to right"
-msgstr "Van links naar rechts schikken"
-
-#: src/workflows/workflow-flow.tsx
-msgid "Lay it out top to bottom"
-msgstr "Van boven naar beneden schikken"
-
 #: src/apps/app-building/app-building.tsx
 msgctxt "who builds an app's look"
 msgid "Layout"
@@ -10387,6 +10407,7 @@ msgstr "Laat privéafspraken in de agenda weg."
 msgid "Leave this page?"
 msgstr "Deze pagina verlaten?"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Verlaat deze lijst"
@@ -12060,6 +12081,10 @@ msgstr "Nog geen personeelslijst, geen probleem. Dat regelen we later samen."
 msgid "No stakeholder named yet"
 msgstr "Nog geen stakeholder genoemd"
 
+#: src/workflows/workflow-flow.tsx
+msgid "No steps"
+msgstr "Geen stappen"
+
 #: src/workflows/workflow-diagram.tsx
 msgid "No steps to draw: it works out its result in one go."
 msgstr "Geen stappen om te tekenen: hij berekent zijn resultaat in één keer."
@@ -13179,7 +13204,9 @@ msgstr "Alleen voor een server die Grasp niet zelf registreert: de client die de
 msgid "Only Grasp staff"
 msgstr "Alleen Grasp-medewerkers"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
+#: src/workflows/workflow-flow.tsx
 msgid "Only if its condition holds"
 msgstr "Alleen als de voorwaarde geldt"
 
@@ -13605,6 +13632,7 @@ msgstr "Overige bestanden"
 msgid "Other teams"
 msgstr "Andere teams"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Otherwise"
 msgstr "Anders"
@@ -17305,7 +17333,7 @@ msgstr "Startpunten"
 msgid "Starting…"
 msgstr "Bezig met starten…"
 
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "where a workflow starts"
 msgid "Starts"
 msgstr "Start"
@@ -17410,6 +17438,7 @@ msgid "Steps"
 msgstr "Stappen"
 
 #: src/routes/_shell.workflows.$workflow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgctxt "a workflow's steps, drawn as a flow"
 msgid "Steps"
 msgstr "Stappen"
@@ -17445,6 +17474,11 @@ msgstr "Nog bezig"
 #: src/settings/time-zone-field.tsx
 msgid "Stockholm"
 msgstr "Stockholm"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step that ends it with an error"
+msgid "Stop"
+msgstr "Stoppen"
 
 #: src/workflows/stop-run.tsx
 msgctxt "stop a workflow's run"
@@ -18973,6 +19007,12 @@ msgstr "Hun persoonlijke gegevens verdwijnen voorgoed. Hun naam blijft in de adm
 msgid "Theme"
 msgstr "Thema"
 
+#: src/workflows/workflow-flow.tsx
+msgctxt "a workflow step"
+msgid "Then"
+msgstr "Daarna"
+
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Then {task}"
 msgstr "Daarna {task}"
@@ -20296,6 +20336,10 @@ msgstr "Deze workflow is nog niet gepubliceerd, dus niets kan hem starten. Publi
 msgid "This workflow is paused, so it doesn't start new runs. Someone who builds it can resume it."
 msgstr "Deze workflow is gepauzeerd, dus hij start geen nieuwe runs. Iemand die hem bouwt, kan hem hervatten."
 
+#: src/workflows/workflow-flow.tsx
+msgid "This workflow isn't live yet. Its steps show here once it's published."
+msgstr "Deze workflow is nog niet live. De stappen verschijnen hier zodra hij gepubliceerd is."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows."
 msgstr "Deze workflow is verwijderd of niet meer met je gedeeld, dus je kunt er geen trigger aan toevoegen. Sluit dit venster en ga terug naar je workflows."
@@ -20629,7 +20673,13 @@ msgstr "Geldt vanaf {from}"
 msgid "True until {until}"
 msgstr "Geldt tot {until}"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
+msgid "Try"
+msgstr "Proberen"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step with a way when it fails"
 msgid "Try"
 msgstr "Proberen"
 
@@ -21281,10 +21331,20 @@ msgstr "Spraakinvoer is gestopt na de tijdslimiet. Start die opnieuw om verder t
 msgid "Voice input stopped. Try again, or type your answer."
 msgstr "Spraakinvoer is gestopt. Probeer het opnieuw, of typ je antwoord."
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step"
+msgid "Wait"
+msgstr "Wachten"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Wait"
 msgstr "Wachten"
+
+#: src/workflows/canvas/workflow-canvas.tsx
+msgctxt "a workflow step"
+msgid "Wait for an event"
+msgstr "Wachten op een gebeurtenis"
 
 #: src/inbox/items.ts
 #: src/interview/words.ts
@@ -21771,6 +21831,11 @@ msgctxt "a team, as the company's admin described it"
 msgid "What it does"
 msgstr "Wat het doet"
 
+#: src/workflows/workflow-flow.tsx
+msgctxt "a workflow step"
+msgid "What it does"
+msgstr "Wat hij doet"
+
 #: src/agents/setup/schedule-step.tsx
 msgid "What it found, and what it suggests."
 msgstr "Wat hij vond, en wat hij voorstelt."
@@ -22121,6 +22186,11 @@ msgstr "Wat je team ziet"
 msgid "When"
 msgstr "Wanneer"
 
+#: src/workflows/workflow-flow.tsx
+msgctxt "a workflow step"
+msgid "When"
+msgstr "Wanneer"
+
 #: src/workflows/runs.tsx
 msgctxt "column: when a run happened"
 msgid "When"
@@ -22150,6 +22220,7 @@ msgstr "Op verzoek"
 msgid "When it goes differently"
 msgstr "Als het anders gaat"
 
+#: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "When it holds"
 msgstr "Als het klopt"
@@ -23469,17 +23540,21 @@ msgstr "Van jou"
 msgid "Zoom"
 msgstr "Zoom"
 
+#: src/workflows/canvas/workflow-canvas.tsx
+msgid "Zoom {percent}%"
+msgstr "Zoom {percent}%"
+
 #: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom in"
 msgstr "Inzoomen"
 
 #: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
-#: src/workflows/workflow-flow.tsx
+#: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom out"
 msgstr "Uitzoomen"
 

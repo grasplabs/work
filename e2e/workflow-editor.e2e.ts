@@ -261,11 +261,15 @@ test("a builder sees every declared branch of the checked definition, a test run
   await view(page, "Steps");
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
   const route = diagram.getByRole("listitem", { name: "route" });
+  // Its ways, each a list in it, named on its line on the canvas.
   await expect(route.getByText("When it holds")).toBeVisible();
   await expect(route.getByText("Otherwise")).toBeVisible();
   for (const task of ["greetAda", "greetOther", "finished"]) {
+    // Each step's card on the canvas, a button in its item.
     // oxlint-disable-next-line no-await-in-loop -- one task at a time
-    await expect(diagram.getByRole("listitem", { name: task })).toBeVisible();
+    await expect(
+      diagram.getByRole("listitem", { name: task }).getByRole("button").first()
+    ).toBeVisible();
   }
 
   await publish(page, core);
@@ -376,7 +380,13 @@ test("a builder changes one step on the Flow, saved as the draft's next change, 
   await expect(page.getByText(passes)).toBeVisible();
 
   await view(page, "Steps");
-  await page.getByRole("button", { name: "Change step greetAda" }).click();
+  // The step's card on the canvas opens it.
+  await page
+    .getByRole("region", { name: "Diagram", exact: true })
+    .getByRole("listitem", { name: "greetAda" })
+    .getByRole("button")
+    .first()
+    .click();
   const step = page.getByRole("dialog");
   await expect(step.getByLabel("The step, as JSON")).toHaveValue(
     JSON.stringify({ type: "wait", for: "1 second" }, null, 2)

@@ -8,6 +8,7 @@ import type {
   WorkflowActivity,
   WorkflowDraft,
   WorkflowParams,
+  WorkflowPublishedDiagram,
   WorkflowResource,
   WorkflowResourceRun,
   WorkflowResourceVersion,
@@ -61,7 +62,7 @@ import { StartIndependentRun } from "../workflows/start-run.tsx";
 import { Traces } from "../workflows/traces.tsx";
 import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
-import { WorkflowFlow } from "../workflows/workflow-flow.tsx";
+import { LiveFlow, WorkflowFlow } from "../workflows/workflow-flow.tsx";
 import { WorkflowHome } from "../workflows/workflow-page.tsx";
 import type { WorkshopRow, WorkshopView } from "../workflows/workflow-page.tsx";
 import { WorkflowSettings } from "../workflows/workflow-settings.tsx";
@@ -76,8 +77,10 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 // view under the workflow's crumb. Core decides who sees what: the draft is
 // read only for builders, as it can hold a sensitive default.
 //
-// - Flow, for its builders, who read its draft: the definition drawn
-//   (`workflow-flow.tsx`), filling the page, with Grasp's chat about it
+// - Flow, its steps drawn on a canvas (`workflow-flow.tsx`): for anyone
+//   who doesn't build it, its live version, read only, a button away in
+//   the bar; for its builders, who read its draft, the draft, filling the
+//   page, with Grasp's chat about it
 //   docked beside (chat/chat-subject.ts), which draws it: the Flow follows
 //   the draft as anyone writes it (`workflows/use-workflow-draft.ts`). Once it
 //   is shared, a line under the bar says it has changes only its builders
@@ -226,20 +229,21 @@ const useSetUp = (
 };
 
 /**
- * The view the page shows: the one asked for, but Flow and Runs and tests
- * only for its builders; anyone else, and anyone who asked for none, has
- * its page.
+ * The view the page shows: the one asked for, but Runs and tests only for
+ * its builders; anyone else, and anyone who asked for none, has its page.
  */
 const shownView = (
   asked: WorkflowView | undefined,
   builder: boolean
 ): WorkflowView | undefined =>
-  asked === "settings" || builder ? asked : undefined;
+  asked === "runs" && !builder ? undefined : asked;
 
 /** What the workflow's page read. */
 interface WorkflowPageRead {
   resource: WorkflowResource;
   draft: Loaded<WorkflowDraft> | undefined;
+  /** Its live version drawn, for anyone who doesn't build it. */
+  published: Loaded<WorkflowPublishedDiagram | null> | undefined;
   versions: Loaded<WorkflowResourceVersion[]>;
   params: Loaded<WorkflowParams>;
   /** What it keeps between runs, for its builders and admins only. */
@@ -346,6 +350,17 @@ const WorkflowBar = ({
     <ItemBar
       actions={
         <>
+          {builder || view === "flow" ? null : (
+            <Button asChild size="sm" variant="ghost">
+              <Link
+                params={{ workflow: resource.id }}
+                search={{ view: "flow" }}
+                to="/workflows/$workflow"
+              >
+                {viewNames.flow}
+              </Link>
+            </Button>
+          )}
           {builder || view === "settings" ? null : (
             <Button asChild size="sm" variant="ghost">
               <Link
@@ -566,6 +581,22 @@ const BuilderViews = ({
   );
 };
 
+/** Its Flow for anyone who doesn't build it: its live version, read only. */
+const ReaderFlow = ({
+  published,
+}: {
+  published: Loaded<WorkflowPublishedDiagram | null> | undefined;
+}) =>
+  published === undefined ? null : (
+    <div {...stylex.props(styles.flow)}>
+      {published.state === "ready" ? (
+        <LiveFlow published={published.data} />
+      ) : (
+        <NotLoadedState page={published} />
+      )}
+    </div>
+  );
+
 const WorkflowResourceView = ({
   back,
   view: asked,
@@ -714,6 +745,9 @@ const WorkflowResourceView = ({
           workflow={resource.id}
         />
       ) : null}
+      {view === "flow" && !builder ? (
+        <ReaderFlow published={read.published} />
+      ) : null}
       {view === "settings" ? (
         <WorkflowSettings
           read={{
@@ -829,6 +863,7 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     const [
       resource,
       draftRead,
+      publishedRead,
       versions,
       params,
       stateRead,
@@ -846,6 +881,11 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) =>
           await nullIfRefused(session.workflowResources.draft(workflow))
+      ),
+      // Its live version drawn, for anyone it is shared with.
+      loadFromCore(
+        core,
+        async (session) => await session.workflowResources.published(workflow)
       ),
       loadFromCore(
         core,
@@ -899,9 +939,13 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     const triggers: Loaded<WorkflowTrigger[]> | undefined = manages
       ? triggersRead
       : undefined;
+    // Its builders see the draft drawn; anyone else, what runs.
+    const published: Loaded<WorkflowPublishedDiagram | null> | undefined =
+      role !== undefined && role !== "builder" ? publishedRead : undefined;
     return {
       resource,
       draft,
+      published,
       versions,
       params,
       state,
