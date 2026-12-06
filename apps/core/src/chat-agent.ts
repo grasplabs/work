@@ -707,9 +707,10 @@ const summarisedRuns = async (
  * a stop) for the next write with edits, and would land with this one,
  * over the context the edits were made for: a write with no edits places
  * it first. The commit is refused (`agent.busy`) should a run go,
- * anything wait in the queue, or another summary head the context than
- * the one read: the guard then still holds every request, and the next
- * turn withholds again.
+ * anything wait in the queue, another summary head the context than the
+ * one read, or any entry have come after those read (a decided write's
+ * note, written in clear while its run wasn't withheld yet): the guard
+ * then still holds every request, and the next turn withholds again.
  */
 export const withhold = async (
   harness: Harness,
@@ -737,14 +738,17 @@ export const withhold = async (
     withheld,
     context
   );
+  const read = new Set(view.entries.map(({ id }) => id));
   await conversation.commit(async (tx) => {
     const running = await tx.doc(LiveDoc, conversation.id);
     const inbox = await tx.doc(InboxDoc, conversation.id);
     const head = await tx.latestHeadMarker(conversation.id);
+    const latest = await tx.latestEntryId(conversation.id);
     if (
       running.run !== undefined ||
       inbox.items.length > 0 ||
-      head?.id !== view.head?.id
+      head?.id !== view.head?.id ||
+      (latest !== undefined && !read.has(latest))
     ) {
       throw agentErrors.create("agent.busy");
     }

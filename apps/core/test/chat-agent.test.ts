@@ -1297,6 +1297,62 @@ describe("withholding around pi's compaction and queue", () => {
     });
   });
 
+  it("refuses to withhold from a context that changed since it was read, as a decided write's note landed, and withholds that note once asked again", async () => {
+    const chat = await openChat();
+    await chat.ask("Send it", [
+      chat.reply(call("codemode", { code: readsSecret })),
+      chat.reply(says("It waits for your OK.")),
+    ]);
+    chat.revoked.add("run-1");
+    // Held once it read the context, while the note lands: the run isn't
+    // withheld yet, so the note is written as it reads.
+    const { harness, root } = chat.pi();
+    const read = Promise.withResolvers<boolean>();
+    const go = Promise.withResolvers<boolean>();
+    const gated = new Proxy(root, {
+      get: (target, key) => {
+        const value: unknown = Reflect.get(target, key, target);
+        if (key === "context" && typeof value === "function") {
+          return async (...args: unknown[]): Promise<unknown> => {
+            const view: unknown = await Reflect.apply(value, target, args);
+            read.resolve(true);
+            await go.promise;
+            return view;
+          };
+        }
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    });
+    const withholding = (async () => {
+      try {
+        await withhold(harness, gated, chat.revoked, context);
+        return "withheld";
+      } catch (error) {
+        return error instanceof Error &&
+          error.message === agentErrors.create("agent.busy").message
+          ? "busy"
+          : "failed";
+      }
+    })();
+    await read.promise;
+    await chat.decided("run-1", "Sent. The reply says secret.");
+    go.resolve(true);
+    const first = await withholding;
+    // As the chat's object does before the next turn: only when it must.
+    const again = await chat.mustWithholdMore();
+    if (again) {
+      await chat.withheld();
+    }
+    await chat.ask("Did it go?", [chat.reply(says("ok"))]);
+    expect({
+      first,
+      again,
+      secret: JSON.stringify(chat.requests.at(-1)).includes("secret"),
+    }).toStrictEqual({ first: "busy", again: true, secret: false });
+  });
+
   it("keeps a result withheld once access comes back and goes again, and withholds it again from what an earlier release's rebase copied back meanwhile", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
