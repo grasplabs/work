@@ -293,6 +293,63 @@ describe("a chat's script", () => {
     }).toStrictEqual({ failed: true, said: true });
   });
 
+  it("is stopped when what it returns is past the output one run may send, before the chat holds it", async () => {
+    const result = await runStep(
+      `return "x".repeat(${String(codeLimits.outputChars + 1024)});`
+    );
+
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.output),
+    }).toStrictEqual({ failed: true, said: true });
+  });
+
+  it("is stopped when what it throws is past the output one run may send, before the chat holds it", async () => {
+    const result = await runStep(
+      `throw new Error("e".repeat(${String(codeLimits.outputChars + 1024)}));`
+    );
+
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.output),
+    }).toStrictEqual({ failed: true, said: true });
+  });
+
+  it("is stopped past the output one run may send when it prints many empty items, each counted", async () => {
+    const result = await runStep(
+      'for (let i = 0; i < 50_000; i++) { text(""); } return "all";'
+    );
+
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.output),
+    }).toStrictEqual({ failed: true, said: true });
+  });
+
+  it("is stopped when what it returns nests deeper than a call's input may, before anything reads it", async () => {
+    const depth = String(codeLimits.inputDepth + 1);
+    const result = await runStep(
+      `return JSON.parse("[".repeat(${depth}) + "]".repeat(${depth}));`
+    );
+
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.nested),
+    }).toStrictEqual({ failed: true, said: true });
+  });
+
+  it("is stopped when what it stores nests deeper than a call's input may, before anything reads it", async () => {
+    const depth = String(codeLimits.inputDepth + 1);
+    const result = await runStep(
+      `store("deep", JSON.parse("[".repeat(${depth}) + "]".repeat(${depth}))); return "stored";`
+    );
+
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.nested),
+    }).toStrictEqual({ failed: true, said: true });
+  });
+
   it("keeps nothing a script stores: a later script loads nothing, and the chat keeps none of it", async () => {
     // Made in the script, so its source never holds it.
     const made = '["kept", "by", "store"].join("-")';

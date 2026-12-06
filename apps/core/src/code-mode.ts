@@ -45,12 +45,19 @@ export const codeLimits = {
   /** Of {@link outputBytes}, kept for how the run ended, whatever it logged. */
   diagnosticBytes: 1024,
   /**
-   * Characters of output a run's sandbox may send the chat in all, text
-   * and images alike: as much as pi's code tool keeps of a result (4 MiB,
-   * its `OUTPUT_LIMITS`), all of which the chat's object holds while the
-   * run lasts. Past it the run is stopped (codemode/sandbox-host.ts).
+   * Characters a run's sandbox may send the chat in all: what it prints,
+   * text and images alike, what it returns and stores, and its error. As
+   * much as pi's code tool keeps of a result (4 MiB, its `OUTPUT_LIMITS`),
+   * all of which the chat's object holds while the run lasts. Past it the
+   * run is stopped (codemode/sandbox-host.ts).
    */
   outputChars: 4 * 1024 * 1024,
+  /**
+   * What each item a run prints counts against {@link outputChars} on top
+   * of its characters: the chat holds an object for every item, an empty
+   * one too, so at most 32,768 empty items fit.
+   */
+  outputItemChars: 128,
 } as const;
 
 /**

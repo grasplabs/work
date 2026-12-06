@@ -112,7 +112,8 @@ export const exchangeRefusals = {
   calls: `This script called or looked up its tools more than ${String(codeLimits.subRequests)} times, so it was stopped.`,
   input: `A call of this script was too large (more than ${String(codeLimits.inputChars)} characters, or nested more than ${String(codeLimits.inputDepth)} deep), so it was stopped.`,
   inputs: `This script's calls together carried more than ${String(codeLimits.inputChars)} characters, so it was stopped.`,
-  output: `This script printed more than ${String(codeLimits.outputChars)} characters, so it was stopped.`,
+  output: `What this script printed, returned and threw came to more than ${String(codeLimits.outputChars)} characters, each item it printed counting ${String(codeLimits.outputItemChars)} more, so it was stopped.`,
+  nested: `What this script returned, stored or threw was nested more than ${String(codeLimits.inputDepth)} deep, so it was stopped.`,
 } as const;
 
 /** Whether JSON text `text` nests deeper than `most`, strings aside. */
@@ -141,29 +142,99 @@ const nestsPast = (text: string, most: number): boolean => {
   return false;
 };
 
-/** Characters of an output item as the sandbox sends it: its text, or an image's data. */
-const outputCharsOf = (
-  message: Extract<CodemodeRemoteMessage, { type: "output" }>
-): number =>
-  message.item.type === "text"
-    ? message.item.text.length
-    : message.item.data.length;
+/**
+ * Characters `message` makes the chat hold of a script's output and how
+ * it ended: an item it printed (its text, or an image's data, and
+ * `codeLimits.outputItemChars` for the item itself), what it returned and
+ * stored, its error, or its sandbox's.
+ */
+const outputCharsOf = (message: CodemodeRemoteMessage): number => {
+  if (message.type === "output") {
+    const { item } = message;
+    return (
+      codeLimits.outputItemChars +
+      (item.type === "text"
+        ? item.text.length
+        : item.data.length + item.mimeType.length)
+    );
+  }
+  if (message.type === "done") {
+    return message.ok
+      ? (message.value?.length ?? 0) + message.writes.length
+      : message.error.length;
+  }
+  if (message.type === "crash") {
+    return message.message.length;
+  }
+  if (message.type === "failure") {
+    const { error } = message;
+    return (
+      error.message.length +
+      (error.stack?.length ?? 0) +
+      (error.name?.length ?? 0)
+    );
+  }
+  // A call's input is counted on its own; the rest carry no text of the script's.
+  return 0;
+};
+
+/**
+ * The JSON text of each value `writes` stores (pi's `[key, json]`
+ * entries), which pi parses one by one: none if pi refuses the text itself.
+ */
+const storedValuesOf = (writes: string): string[] => {
+  let entries: unknown;
+  try {
+    entries = JSON.parse(writes);
+  } catch {
+    return [];
+  }
+  return Array.isArray(entries)
+    ? entries.flatMap((entry: unknown) =>
+        Array.isArray(entry) && typeof entry[1] === "string" ? [entry[1]] : []
+      )
+    : [];
+};
+
+/**
+ * Whether what `message` hands pi to parse of how a script ended (what
+ * it returned, each value it stored, or its error) nests deeper than a
+ * call's input may.
+ */
+const endingNestsPast = (message: CodemodeRemoteMessage): boolean => {
+  if (message.type !== "done") {
+    return false;
+  }
+  const most = codeLimits.inputDepth;
+  if (!message.ok) {
+    return nestsPast(message.error, most);
+  }
+  return (
+    (message.value !== undefined && nestsPast(message.value, most)) ||
+    nestsPast(message.writes, most) ||
+    storedValuesOf(message.writes).some((value) => nestsPast(value, most))
+  );
+};
 
 /**
  * `exchange` as a script's sandbox reaches the chat through it, bounded
  * before pi reads, journals or keeps anything of it, as all of it is held
  * in the chat's object while the script runs (pi keeps each call's
- * arguments until its step settles, and every line of output): at most
+ * arguments until its step settles, and every item of output): one
+ * boundary for all a script makes the chat hold. At most
  * `codeLimits.subRequests` calls an execution, its tools' and pi's own
  * helpers' (`describeTool`, `searchTools`) alike, so a script that
  * catches each refusal of its run's lease (agent-scope.ts) makes no more;
  * each call's input within `codeLimits.inputChars` characters and
  * `inputDepth` levels, and all of them together within
  * `codeLimits.inputChars` too, so calls made at once hold no more than one
- * may (an App's files in all, platform-limits.ts); and its output within
- * `codeLimits.outputChars`. Past any of them pi ends the script as its
- * sandbox failing, saying why, and the sandbox stops it: nothing it sends
- * after is read.
+ * may (an App's files in all, platform-limits.ts); what it prints,
+ * returns, stores and throws, and its sandbox's own failure, within
+ * `codeLimits.outputChars` together, each item it prints counting
+ * `codeLimits.outputItemChars` more, so a flood of empty ones is bounded
+ * too; and what it returns, stores or throws within `inputDepth` levels.
+ * Past any of them pi ends the script as its sandbox failing, saying why,
+ * and the sandbox stops it: nothing it sends after is read.
  */
 const boundedExchange = (
   exchange: CodemodeRemoteExchange
@@ -174,11 +245,13 @@ const boundedExchange = (
   let stopped = false;
   /** Why `message` stops the script, if it does, counted with those before it. */
   const refusalOf = (message: CodemodeRemoteMessage): string | undefined => {
-    if (message.type === "output") {
-      outputChars += outputCharsOf(message);
-      return outputChars > codeLimits.outputChars
-        ? exchangeRefusals.output
-        : undefined;
+    // Counted before any depth is read, so that reads bounded text.
+    outputChars += outputCharsOf(message);
+    if (outputChars > codeLimits.outputChars) {
+      return exchangeRefusals.output;
+    }
+    if (endingNestsPast(message)) {
+      return exchangeRefusals.nested;
     }
     if (message.type !== "call") {
       return undefined;
