@@ -2738,7 +2738,9 @@ export const connectionBrainErasures = sqliteTable(
  * `:places`, its cursor where the listing goes on, and, for a shared
  * connection's picked places, the version of the picks whose un-picked
  * places core last hid (`picksVersion`: connect's, one up with each save;
- * brain-sync.ts `hideUnpickedPlaces`).
+ * brain-sync.ts `hideUnpickedPlaces`). And how many of its reads in a
+ * row its source rate limited (`throttled`), by which the next one waits
+ * longer: raised with the wait it sets, back to 0 when a read gets through.
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2772,6 +2774,7 @@ export const brainSyncSources = sqliteTable(
     seenIn: integer("seen_in"),
     lastErrorAt: timestamp("last_error_at"),
     picksVersion: integer("picks_version"),
+    throttled: integer().notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),
