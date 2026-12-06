@@ -862,6 +862,46 @@ export const take = async (
   }
 };
 
+/**
+ * Declines the held action `id` of `person`'s that nothing of core's
+ * waits on any more (a step that was stopped, a hold core couldn't keep),
+ * as the person declines one (`decide`): whether this declined it. One
+ * gone already was decided, with its event (its person pressed its card,
+ * its day ended, its connection was disconnected, an earlier try of this
+ * declined it): nobody was refused anything, so this records nothing of
+ * it. Another person's is refused and recorded as `heldFor` refuses it.
+ */
+export const declineUnwaited = async (
+  env: Env,
+  request: unknown
+): Promise<boolean> => {
+  const parsed = heldRequestSchema.safeParse(request);
+  if (!parsed.success) {
+    throw connectErrors.create("connect.invalid");
+  }
+  const { person, id } = parsed.data;
+  const row = await drizzle(env.DB)
+    .select()
+    .from(pendingActions)
+    .where(eq(pendingActions.id, id))
+    .get();
+  if (row === undefined) {
+    return false;
+  }
+  if (row.onBehalfOf !== person.userId) {
+    await auditRefusedDecision(
+      env,
+      person,
+      "decline",
+      id,
+      "connect.pending_not_found",
+      row
+    );
+    throw connectErrors.create("connect.pending_not_found");
+  }
+  return await decide(env, person, row, "decline");
+};
+
 /** Whether the held action `row` has ended unconfirmed by `now`. */
 export const hasEnded = (row: HeldAction, now = Date.now()): boolean =>
   row.endsAt !== null && row.endsAt.getTime() <= now;
