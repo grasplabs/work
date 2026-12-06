@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
-import type { PendingAction } from "./connect.ts";
+import type { HeldOutcome, PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
 import { lazy } from "./lazy.ts";
@@ -1567,6 +1567,13 @@ export interface ChatHeldStep {
   calls: {
     /** The held action's ID, as connect holds it (`ChatWaitingKinds.action`). */
     id: string;
+    /**
+     * How the call stands, as connect's one record of it says now
+     * (`HeldCall.state`): only one that waits can be decided; one being
+     * sent (`sending`) can't be cancelled. One connect has no record of is
+     * of unknown outcome. Every page draws it from this, a reload too.
+     */
+    state: HeldOutcome["state"];
   }[];
 }
 

@@ -286,6 +286,9 @@ const decidedIn = (
   );
 };
 
+/** How a held call stands in connect's record (`ChatHeldStep`). */
+type HeldState = ChatHeldStep["calls"][number]["state"];
+
 /** How the fake core answers a decision. */
 type Answer = (
   decisions: readonly ChatHeldDecision[]
@@ -323,6 +326,7 @@ const shown = async (
     moreApps = 0,
     starts = [],
     unasked = false,
+    states = {},
   }: {
     answer?: Answer;
     running?: boolean;
@@ -336,6 +340,8 @@ const shown = async (
     /** The starts of workflows the chat holds. */
     starts?: HeldStart[];
     unasked?: boolean;
+    /** How connect's record says each call stands as the page opens: waiting by default. */
+    states?: Readonly<Record<string, HeldState>>;
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
@@ -346,14 +352,17 @@ const shown = async (
   let appsMore = moreApps;
   // The starts confirmed, by ID with the args' hash, and declined.
   const started: string[] = [];
-  let held = actions;
+  // Connect holds for the person only the calls that wait.
+  let held: readonly PendingAction[] = actions.filter(
+    ({ id }) => (states[id] ?? "waiting") === "waiting"
+  );
   let ended = holdsLater;
   const refusing: { actions?: string; apps?: string } = {};
   // Each change of what waits, as core counts them (`ChatWaits.at`).
   let at = 0;
   const step: ChatHeldStep = {
     step: "call-1",
-    calls: actions.map(({ id }) => ({ id })),
+    calls: actions.map(({ id }) => ({ id, state: states[id] ?? "waiting" })),
   };
   /** What waits now, as core reads it: nothing else than the step and the App writes. */
   const waitsNow = (): ChatWaits => {
@@ -496,6 +505,20 @@ const shown = async (
     step,
     hold: (next: readonly PendingAction[]) => {
       held = next;
+    },
+    /**
+     * Call `id` stands as `state` in connect's record: one that no longer
+     * waits is no longer among the calls connect holds for the person.
+     */
+    stand: (id: string, state: HeldState) => {
+      for (const call of step.calls) {
+        if (call.id === id) {
+          call.state = state;
+        }
+      }
+      if (state !== "waiting") {
+        held = held.filter((each) => each.id !== id);
+      }
     },
     holdApps: (next: HeldAppCall[], more = appsMore) => {
       appsHeld = next;
@@ -1678,6 +1701,56 @@ describe("a step's held calls", () => {
     expect(statuses()).toStrictEqual(["Create issue: Decided"]);
   });
 
+  it.each([
+    ["sending", "In progress"],
+    ["done", "Approved"],
+    ["declined", "Declined"],
+    ["expired", "Expired"],
+    ["failed", "Not done"],
+    ["unknown", "Outcome unknown"],
+    ["resolved", "Decided"],
+  ] as const)(
+    "draw a call connect's record says is %s as that, nothing pressed here, as a page opened or reloaded then does: nothing to decide",
+    async (state, words) => {
+      await shown([issue], { states: { [issue.id]: state } });
+
+      // Connect no longer lists it as waiting: what it held isn't shown.
+      expect({ statuses: statuses(), answers: answersOf() }).toStrictEqual({
+        statuses: [`Do something outside Grasp: ${words}`],
+        answers: [],
+      });
+    }
+  );
+
+  it("draw a call connect's record says waits with its answers, nothing pressed here", async () => {
+    await shown([issue], { states: { [issue.id]: "waiting" } });
+
+    expect({ statuses: statuses(), answers: answersOf() }).toStrictEqual({
+      statuses: [],
+      answers: ["Decline: Create issue", "Approve: Create issue"],
+    });
+  });
+
+  it("show the other tab a call approved in one as in progress while connect sends it, with nothing to decide", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const page = await shown([issue], {
+      tabs: 2,
+      answer: async () => await promise,
+    });
+    await press("Approve: Create issue");
+    // Connect took it and sends it: what waits changed, read afresh.
+    page.stand(issue.id, "sending");
+    await page.changed();
+    const sending = [tab(1), tab(2)];
+    resolve([{ id: issue.id, outcome: "decided" }]);
+    await settled();
+
+    expect(sending).toStrictEqual([
+      { answers: [], status: "Create issue: In progress" },
+      { answers: [], status: "Create issue: In progress" },
+    ]);
+  });
+
   it("show a call no longer waiting, nothing pressed here, as decided: by a stop, a message, or elsewhere", async () => {
     const page = await shown([issue]);
     page.end();
@@ -1708,7 +1781,7 @@ describe("a step's held calls", () => {
     const elsewhere = focused();
     // The step goes on to one of a single call: the card changes shape.
     step.step = "call-2";
-    step.calls = [{ id: visit.id }];
+    step.calls = [{ id: visit.id, state: "waiting" }];
     await changed();
 
     expect({ refused, elsewhere, reshaped: focused() }).toStrictEqual({
@@ -1949,7 +2022,7 @@ describe("a step's held calls", () => {
     });
     await press("Approve: Create issue");
     page.step.step = "call-2";
-    page.step.calls = [{ id: visit.id }];
+    page.step.calls = [{ id: visit.id, state: "waiting" }];
     page.hold([visit]);
     await page.changed();
     // The new step read again, twice.
@@ -2089,7 +2162,7 @@ describe("a step's held calls", () => {
     const before = exactShown() !== undefined;
     const next = action({ id: "pending-8", inputHash: "a".repeat(64) });
     page.step.step = "call-2";
-    page.step.calls = [{ id: next.id }];
+    page.step.calls = [{ id: next.id, state: "waiting" }];
     page.hold([next]);
     await page.changed();
 

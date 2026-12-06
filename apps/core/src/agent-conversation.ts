@@ -107,6 +107,7 @@ import { migrateOnWake } from "./db/migrate.ts";
 import { DeliveryMarks } from "./delivery-marks.ts";
 import { workspace } from "./durable-objects.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
+import { heldStateOf } from "./held-steps.ts";
 import {
   erasedSources,
   readableSources,
@@ -3050,14 +3051,31 @@ export class AgentConversation {
     this.#bump("held");
   }
 
-  /** The code step of `personId`'s own chat that waits on its held calls (`ChatHarness.heldStep`): what waits reads it (`ChatWaits.step`). */
+  /**
+   * The code step of `personId`'s own chat that waits on its held calls
+   * (`ChatHarness.heldStep`), each as connect's record of it says it
+   * stands now (`heldStateOf`): what waits reads it (`ChatWaits.step`).
+   */
   async heldStep(personId: string): Promise<ChatHeldStep | null> {
     await this.ownChat(personId);
     // Nothing waits: read from the chat's own record, pi left closed.
     if (this.write.get() === undefined) {
       return null;
     }
-    return await this.work((harness) => harness.heldStep());
+    const held = await this.work((harness) => harness.heldStep());
+    if (held === null) {
+      return null;
+    }
+    const scope = this.#scope();
+    return {
+      step: held.step,
+      calls: await Promise.all(
+        held.calls.map(async ({ id }) => ({
+          id,
+          state: await heldStateOf(this.#env, scope, id),
+        }))
+      ),
+    };
   }
 
   /**

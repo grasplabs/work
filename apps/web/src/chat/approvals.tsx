@@ -55,6 +55,11 @@ import type { SourceName } from "./sources.tsx";
 // didn't go through, keeps its place as one line in the page's own words
 // (its tool's name, how it stands); any other App write goes.
 //
+// How a step's call stands is connect's record of it, which core sends
+// with the step (`ChatHeldStep`): being sent, done, declined, of unknown
+// outcome, whatever tab decided it or wherever, so every tab and a reload
+// draw it alike, and only one that waits has answers.
+//
 // A press flips its call at once, before core answers (an Approve shows
 // it in progress until connect sent it), over every read that began
 // before the decision (`ChatHeldAnswer.at`); one connect refused goes
@@ -345,11 +350,16 @@ const startCall = (
 const isPast = (at: string | undefined): boolean =>
   at !== undefined && Date.parse(at) <= Date.now();
 
+/** How a held call stands in connect's record of it (`ChatHeldStep`). */
+type HeldState = ChatHeldStep["calls"][number]["state"];
+
 /** One call of a step the page showed. */
 interface StepCall {
   id: string;
   /** The step that held it. */
   step: string;
+  /** How connect's record of it said it stands, as the last read of the step had it. */
+  state?: HeldState;
   /** What connect holds of it, while the last read of connect returned it. */
   action?: PendingAction;
   /** What shows of it without its content, once connect gave it. */
@@ -370,9 +380,10 @@ interface Group {
 }
 
 /** A step's call without its content: what the page keeps of it. */
-const contentless = ({ id, step, kept }: StepCall): StepCall => ({
+const contentless = ({ id, step, state, kept }: StepCall): StepCall => ({
   id,
   step,
+  ...(state === undefined ? {} : { state }),
   ...(kept === undefined ? {} : { kept }),
 });
 
@@ -410,7 +421,7 @@ const nextGroup = (
     unread: actions === undefined,
     calls: [
       ...carried,
-      ...step.calls.map(({ id }): StepCall => {
+      ...step.calls.map(({ id, state }): StepCall => {
         const action = byId.get(id);
         const kept =
           action === undefined
@@ -419,6 +430,7 @@ const nextGroup = (
         return {
           id,
           step: step.step,
+          state,
           ...(action === undefined ? {} : { action }),
           ...(kept === undefined ? {} : { kept }),
         };
@@ -427,13 +439,28 @@ const nextGroup = (
   };
 };
 
+/** How a call stands on its card, as connect's record says it does. */
+const recordedStates: Readonly<Record<HeldState, CallState>> = {
+  waiting: { is: "waiting" },
+  sending: { is: "running" },
+  done: { is: "done" },
+  declined: { is: "declined" },
+  expired: { is: "expired" },
+  failed: { is: "ended" },
+  unknown: { is: "unknown" },
+  // Its person said what became of it, after its outcome was unknown.
+  resolved: { is: "decided" },
+};
+
 /**
- * How a call of the step stands: waiting while core holds it (`holds`),
- * the person's press here over it until a read shows core's answer to it;
- * once the step went on, by what was pressed here, else decided (here or
- * elsewhere, by a stop or a message), past its end expired, and not done
- * when a press of it here didn't go through (`failed`). `all`: every call
- * of the step is pressed here.
+ * How a call of the step stands: while core holds it (`holds`), as
+ * connect's record of it says (`StepCall.state`), so every tab and a
+ * reload draw it alike; the person's press here over one the record says
+ * waits, until a read shows core's answer to it. Once the step went on,
+ * by what was pressed here, else decided (here or elsewhere, by a stop or
+ * a message), past its end expired, and not done when a press of it here
+ * didn't go through (`failed`). `all`: every call of the step is pressed
+ * here.
  */
 const stepState = (
   call: StepCall,
@@ -441,6 +468,9 @@ const stepState = (
   choice: Choice | undefined,
   { all, failed }: { all: boolean; failed: boolean }
 ): CallState => {
+  if (holds && call.state !== undefined && call.state !== "waiting") {
+    return recordedStates[call.state];
+  }
   if (choice === "unknown") {
     return { is: "unknown" };
   }

@@ -45,7 +45,6 @@ import type {
 import { agentErrors } from "@grasp-os/shared/agent";
 import { delegateActorOf } from "@grasp-os/shared/audit";
 import type {
-  ChatHeldStep,
   ChatMake,
   ChatPartial,
   ChatPictureType,
@@ -288,6 +287,16 @@ export interface HandedBack {
   turnId: string;
   questions: { text: string; id?: string; key?: string }[];
   stop: ChatStop;
+}
+
+/**
+ * The step whose write the chat waits on (`ChatHarness.heldStep`): its
+ * calls by ID, how each stands read from connect as the chat's pages are
+ * sent it (`ChatHeldStep`).
+ */
+export interface HeldStepCalls {
+  step: string;
+  calls: { id: string }[];
 }
 
 /** What a chat's turn shows its followers now, besides its messages. */
@@ -3204,7 +3213,7 @@ export class ChatHarness {
    * The step whose write the chat waits on, as its card shows it, once
    * its turn is over, as only then does it wait on its person.
    */
-  heldStep(): ChatHeldStep | null {
+  heldStep(): HeldStepCalls | null {
     const held = this.#write.get();
     if (held === undefined || held.turnId === this.#active) {
       return null;

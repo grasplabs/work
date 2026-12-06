@@ -1,13 +1,17 @@
 import type { Storage, StorageWrite, Wake } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
-import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
 import type { AgentConversation } from "../src/agent-conversation.ts";
 import { piTablePrefix } from "../src/chat-entries.ts";
 import { ChatHarness } from "../src/chat-harness.ts";
-import type { ChatHost, TurnModel, TurnRequest } from "../src/chat-harness.ts";
+import type {
+  ChatHost,
+  HeldStepCalls,
+  TurnModel,
+  TurnRequest,
+} from "../src/chat-harness.ts";
 import type { ChatSession } from "../src/chat-session.ts";
 import { turnScopeOf } from "../src/chat-turn.ts";
 import { codeRuntime } from "../src/code-mode.ts";
@@ -97,7 +101,7 @@ export interface HostedHarness {
   /** The wake the Harness last armed its host with, if any (`ChatHost.arm`). */
   armed: () => Wake | undefined;
   /** Each step the chat showed as how it stood changed (`ChatHost.heldChanged`). */
-  shown: () => (ChatHeldStep | null)[];
+  shown: () => (HeldStepCalls | null)[];
   /** The object's SQL, to read what it keeps. */
   sql: SqlStorage;
   /** The object's keys, as pi's storage keeps its own among them. */
@@ -147,7 +151,7 @@ export const withHostedHarness = async <T>(
     const work: Promise<unknown>[] = [];
     const followUps: FollowUp[] = [];
     const armed: Wake[] = [];
-    const shown: (ChatHeldStep | null)[] = [];
+    const shown: (HeldStepCalls | null)[] = [];
     let opened: ChatHarness | undefined;
     const host: ChatHost = {
       storage: async () =>

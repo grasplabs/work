@@ -189,6 +189,28 @@ const unreadAnswer = async (
 };
 
 /**
+ * How the held call `id` of the chat of `scope` stands, as connect's one
+ * record of it says now (`heldCallOf`, which needs no capability): what
+ * the chat's pages draw its card from (`ChatHeldStep`). One connect has no
+ * record of at all is of unknown outcome, never "not done".
+ */
+export const heldStateOf = async (
+  env: Env,
+  scope: Omit<AgentScope, "runId">,
+  id: string
+): Promise<HeldCall["state"]> => {
+  try {
+    const { state } = await heldCallOf(env, scope, id);
+    return state;
+  } catch (error) {
+    if (notFound(error)) {
+      return "unknown";
+    }
+    throw error;
+  }
+};
+
+/**
  * How connect ended the held call `id` of the chat of `scope`, read by
  * its key (`heldReadOf`) from connect's one record of it: its answer,
  * and, for one that ran, what to keep of it; `undefined` while it waits

@@ -33,7 +33,13 @@ import {
   waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { followedChat, heldStepOf, stepIn, waitsOf } from "./chat-follow.ts";
+import {
+  actionsIn,
+  followedChat,
+  heldStepOf,
+  stepIn,
+  waitsOf,
+} from "./chat-follow.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
@@ -450,7 +456,7 @@ describe("a step that held calls", setUpTime, () => {
       pressed: [
         { id: one.id, outcome: "refused", reason: "permission.denied" },
       ],
-      after: { step: [{ id: one.id }], inbox: [one.id] },
+      after: { step: [{ id: one.id, state: "waiting" }], inbox: [one.id] },
       held: [
         { id: one.id, action: "mail.send", notRun: "the person declined it" },
       ],
@@ -974,7 +980,10 @@ describe("a step that held calls", setUpTime, () => {
     expect({
       unknown: unknown.decided.map(({ outcome }) => outcome),
       still: still?.calls,
-    }).toStrictEqual({ unknown: ["duplicate"], still: [{ id: held.id }] });
+    }).toStrictEqual({
+      unknown: ["duplicate"],
+      still: [{ id: held.id, state: "waiting" }],
+    });
   });
 
   it("waits with no call held open, through a restart of both objects, and goes on by itself once its person decides", async () => {
@@ -1226,6 +1235,41 @@ describe("a step that held calls", setUpTime, () => {
       answer: "It went out.",
       held: [{ id: held.id, action: "mail.send", output: answered }],
       calls: 1,
+    });
+  });
+
+  it("sends a page that opens while connect sends the approved call how connect says it stands: waiting, then being sent, nothing left to decide", async () => {
+    const { person, mail, chat } = await setUpWith(
+      ["slow"],
+      sendStep(mails.slice(0, 1)),
+      says("It went out.")
+    );
+    const asked = await chat.ask("Send Ben the mail.");
+    const held = await waitingOne(person, chat.chat.id);
+    // A page opened before the press, and one opened (or reloaded) while
+    // connect sends it: each reads what waits afresh.
+    const before = await waitsOf(person.api.chats, chat.chat.id);
+    const confirming = settledOutcome(
+      person.api.pendingActions.confirm(held.id, held.inputHash)
+    );
+    await serverHolds(mail);
+    const during = await waitsOf(person.api.chats, chat.chat.id);
+    await mail.release();
+    await confirming;
+    await endOf(chat, asked);
+
+    expect({
+      before: {
+        step: stepIn(before)?.calls,
+        actions: actionsIn(before).map(({ id }) => id),
+      },
+      during: {
+        step: stepIn(during)?.calls,
+        actions: actionsIn(during).map(({ id }) => id),
+      },
+    }).toStrictEqual({
+      before: { step: [{ id: held.id, state: "waiting" }], actions: [held.id] },
+      during: { step: [{ id: held.id, state: "sending" }], actions: [] },
     });
   });
 
