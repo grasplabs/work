@@ -267,8 +267,6 @@ export interface ChatOwn {
    * (`ChatCodeRuns.heldIn`): decided since or not, a restart since or not.
    */
   heldIn: (turnId: string) => boolean;
-  /** Turn `turnId` goes on past the write it held (`ChatCodeRuns.wentOn`). */
-  wentOn: (turnId: string) => void;
   /**
    * Keeps what the held call of write `held` answered as a direct call's
    * answer is kept (`ChatCodeRuns.keepHeldAnswer`): under a run of its own,
@@ -943,9 +941,8 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
 /**
  * Whether the turn that follows the write the chat last heard of
  * (`reacted`) is owed now: exactly when its note is written, its holder
- * told it (`followUp`, which any turn claimed since gave up, and the turn
- * that held it, should it go on past it: `#endsHere`), the turn that held
- * it has ended (`idle`: no turn of the chat's is under way, and its
+ * told it (`followUp`, which any turn claimed since gave up), the turn
+ * that held it has ended (`idle`: no turn of the chat's is under way, and its
  * record `turn` is ended) and is still the chat's last (no later turn
  * claimed the chat), and its person did not press Stop on it (`stoppedId`).
  * The one rule, wherever the chat asks it: as it hears of the write
@@ -3398,9 +3395,10 @@ export class ChatHarness {
   /**
    * Declines the write the chat waits on, held by code step `step`, as a
    * permission it rests on was revoked: as far as its holder can be
-   * reached now, its turn going on past it as past any revoked run (no turn
-   * follows it), else it waits as it was, and its holder refuses it on its
-   * person's yes, as it rests on the permission no longer.
+   * reached now, else it waits as it was, and its holder refuses it on its
+   * person's yes, as it rests on the permission no longer. Its turn ends
+   * with the round that held it all the same (`#endsHere`), and no turn
+   * follows it: its agent reads the note of it in its person's next turn.
    */
   async revoked(step: string): Promise<void> {
     const held = this.#write.get();
@@ -3409,11 +3407,6 @@ export class ChatHarness {
     }
     try {
       await this.#decline(held, { by: "revoked" });
-      // Only past a write declined: one its holder sends now still waits,
-      // and still ends its turn.
-      if (this.#write.get()?.id !== held.id) {
-        this.#host.own.wentOn(held.turnId);
-      }
     } catch {
       // Logged as it failed (`#decline`).
     }
@@ -3543,62 +3536,40 @@ export class ChatHarness {
 
   /**
    * Whether turn `request` ends with the round in which its code held a
-   * write (`heldEndsTurn`): always, however soon it was decided, unless a
-   * question queued into it before waits to be placed, which declines it
-   * as written instead (`#wroteInstead`): the turn goes on to answer it,
-   * with every tool, hearing the write's note itself, so none follows it.
-   * One that can't decline it (its holder out of reach, or sending it)
-   * ends the turn all the same, as any held write does, and hands what
-   * was queued into it back to its person unasked (`#handBack`), before
-   * the round's end could place it: no run starts while the write is
-   * unresolved, and its person sends it again.
+   * write (`heldEndsTurn`): always, however soon it was decided, and
+   * whatever was queued into it before. That is handed back to its person
+   * unasked (`#handBack`), before the round's end could place it: no run
+   * starts while the write waits, and its person sends it again, which
+   * declines the write first as a question of its own (`#submit`).
    */
   async #endsHere({ turnId }: TurnRequest): Promise<boolean> {
-    const [asked] = this.#inbox;
-    if (asked === undefined || !this.#host.own.heldIn(turnId)) {
-      return this.#host.own.heldIn(turnId);
+    if (!this.#host.own.heldIn(turnId)) {
+      return false;
     }
-    try {
-      const held = this.#write.get();
-      if (held?.turnId === turnId) {
-        await this.#wroteInstead(held, queuedOf(asked).text);
-      }
-    } catch (error) {
-      // Logged as it failed (`#decline`), or being sent.
-      await this.#handBack(turnId, error);
-      return true;
-    }
-    await this.#conversation.commit(async (tx) => {
-      const reacted = await tx.doc(ReactedDoc);
-      if (reacted.turnId === turnId) {
-        reacted.followUp = false;
-      }
-    }, context);
-    this.#host.own.wentOn(turnId);
-    return false;
+    await this.#handBack(turnId);
+    return true;
   }
 
   /**
    * Hands the questions queued into turn `turnId` back to its person,
-   * unasked, as its held write couldn't be declined (`error`, being sent
-   * or out of reach): withdrawn from pi's inbox as a stop withdraws them
-   * (`#withdraw`), inside the round's `afterTools`, so before the round's
-   * end, whose final boundary would place them in a run of their own; the
-   * turn takes no more (`#close`, `queueQuestion`). Their words go to the
-   * chat's followers with why (`ChatHandedBack`), for the page to put back
-   * in its box, until its person asks again. In memory only, as a stop's
-   * are: a restart before the page reads them loses the words, never the
-   * write's outcome.
+   * unasked, as the turn ends on the write it held (`#endsHere`):
+   * withdrawn from pi's inbox as a stop withdraws them (`#withdraw`),
+   * inside the round's `afterTools`, so before the round's end, whose
+   * final boundary would place them in a run of their own; the turn takes
+   * no more (`#close`, `queueQuestion`). Their words go to the chat's
+   * followers with why (`ChatHandedBack`: the chat was still at work,
+   * `agent.busy`), for the page to put back in its box, until its person
+   * asks again; a channel answers each with its line (`notTaken`). In
+   * memory only, as a stop's are: a restart before the page reads them
+   * loses the words, never the write's outcome.
    */
-  async #handBack(turnId: string, error: unknown): Promise<void> {
+  async #handBack(turnId: string): Promise<void> {
     this.#close(turnId);
     const dropped = await this.#withdrawn();
     if (dropped.length === 0) {
       return;
     }
-    const { code, message } = isExpectedError(error)
-      ? error
-      : agentErrors.create("agent.held_not_cancelled");
+    const { code, message } = agentErrors.create("agent.busy");
     const stop = { code, message };
     this.#host.show({
       handedBack: { turnId, texts: dropped.map(({ text }) => text), stop },

@@ -306,39 +306,23 @@ export class ChatCodeRuns {
       .from(codeRuns)
       .where(eq(codeRuns.id, runId))
       .get();
-    return run !== undefined && run.heldWrite !== null;
+    return run?.heldWrite === true;
   }
 
   /**
    * Whether turn `turnId` held a write for its person, as the record of
    * the run that held it says (`keepHeld`): its turn ends with the round
    * that held it however soon the write is decided, a restart between
-   * them or not, unless it went on past it (`wentOn`).
+   * them or not.
    */
   heldIn(turnId: string): boolean {
     return (
       this.#db
         .select({ id: codeRuns.id })
         .from(codeRuns)
-        .where(
-          and(eq(codeRuns.turnId, turnId), eq(codeRuns.heldWrite, "ends_turn"))
-        )
+        .where(and(eq(codeRuns.turnId, turnId), eq(codeRuns.heldWrite, true)))
         .get() !== undefined
     );
-  }
-
-  /**
-   * Turn `turnId` goes on past the write it held, decided now (`heldIn`):
-   * the run that held it still refuses every call after it (`#waits`).
-   */
-  wentOn(turnId: string): void {
-    this.#db
-      .update(codeRuns)
-      .set({ heldWrite: "turn_went_on" })
-      .where(
-        and(eq(codeRuns.turnId, turnId), eq(codeRuns.heldWrite, "ends_turn"))
-      )
-      .run();
   }
 
   /**
@@ -372,7 +356,7 @@ export class ChatCodeRuns {
       if (!again) {
         this.#db
           .update(codeRuns)
-          .set({ heldWrite: "ends_turn" })
+          .set({ heldWrite: true })
           .where(eq(codeRuns.id, runId))
           .run();
       }

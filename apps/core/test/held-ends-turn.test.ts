@@ -280,61 +280,80 @@ describe("a change held for its person", setUpTime, () => {
     });
   });
 
-  it("is declined as written instead by a question queued into its turn before it was held, which the turn then answers with every tool", async () => {
+  it("ends its turn with the round all the same when a question was queued into it before it was held: the question is handed back unasked, and the change still waits for its person", async () => {
+    const question = "No, show me the draft first.";
     const { person, mail, chat } = await setUp(
       [],
       // Waits at the mail server, then sends.
       codeStep(
         `await ${heldSearch}; return (await ${send("One")}).pending?.id ?? null;`
       ),
-      // The question's own step runs: nothing is refused after the decline.
-      codeStep("return 'drafted';"),
-      says("Here is the draft instead."),
       says("Nothing was sent.")
     );
+    const shown: { handedBack?: ChatHandedBack } = {};
+    await person.api.chats.watch(chat.chat.id, null, ({ handedBack }) => {
+      if (handedBack !== undefined && handedBack !== null) {
+        shown.handedBack = handedBack;
+      }
+    });
 
     const asked = chat.ask("Send Ben the mail.");
     await serverHolds(mail);
     // Sent while the turn runs: queued into it, before the change is held.
-    await person.api.chats.send(chat.chat.id, {
-      text: "No, show me the draft first.",
-      model,
-    });
+    await person.api.chats.send(chat.chat.id, { text: question, model });
     await mail.release();
     const answered = await asked;
-    const [, drafted] = await codeResults(chat.stub, chat.chat.id);
-    // The next turn hears how it went.
-    const next = await chat.ask("Was it sent?");
+    const handedBack = await vi.waitFor(
+      () => {
+        expect(shown.handedBack).toBeDefined();
+        return shown.handedBack;
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const waiting = await inboxHeld(person);
+    const step = await heldStepIn(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId
+    );
+    const during = {
+      requests: chat.provider.requests.length,
+      waiting: waiting.map(({ action }) => action),
+      step: step?.calls.length,
+    };
+    // Its person declines it in the Inbox: the turn that follows hears it.
+    const [change] = waiting;
+    if (change === undefined) {
+      throw new Error("Expected the held send");
+    }
+    await person.api.pendingActions.decline(change.id);
+    const answer = await decidedTurnEnded(chat);
+    const sent = chat.provider.requests.map(({ body }) => JSON.stringify(body));
 
     expect({
       outcome: answered.outcome,
-      answer: answered.answer,
-      drafted: {
-        isError: drafted?.isError,
-        returned: readResult(drafted?.text).returned,
+      handedBack: handedBack && {
+        texts: handedBack.texts,
+        stop: handedBack.stop.code,
       },
-      next: next.answer,
+      during,
+      answer,
+      // The question was never asked: its person sends it again.
+      asked: sent.some((body) => body.includes(question)),
       held: decidedHeld(chat.provider),
       sent: await mail.did(),
-      waiting: await inboxHeld(person),
-      step: await heldStepIn(
-        chatObjectOf(chat.stub, chat.chat.id),
-        chat.personId
-      ),
     }).toStrictEqual({
-      outcome: "answered",
-      answer: "Here is the draft instead.",
-      drafted: { isError: false, returned: "drafted" },
-      next: "Nothing was sent.",
+      outcome: "waiting",
+      handedBack: { texts: [question], stop: "agent.busy" },
+      during: { requests: 1, waiting: ["mail.send"], step: 1 },
+      answer: "Nothing was sent.",
+      asked: false,
       held: [
         expect.objectContaining({
           action: "mail.send",
-          notRun: "the person wrote instead: No, show me the draft first.",
+          notRun: "the person declined it",
         }),
       ],
       sent: { calls: 0, sent: [] },
-      waiting: [],
-      step: null,
     });
   });
 
@@ -1684,13 +1703,17 @@ const followedUp = async (
   return await turnEnded(chat);
 };
 
-/** The refusal `code` as a turn hands it back with its questions. */
-const stopOfCode = (
-  code: "agent.held_sending" | "agent.held_not_cancelled"
-) => ({ code, message: agentErrors.create(code).message });
+/**
+ * Why a turn hands its questions back as it ends on a change it held: the
+ * chat was still at work.
+ */
+const handedBackStop = {
+  code: "agent.busy",
+  message: agentErrors.create("agent.busy").message,
+};
 
 describe(
-  "a question queued into a turn that ends on a change it can't decline",
+  "a question queued into a turn before the change it ends on was held",
   setUpTime,
   () => {
     it("is handed back unasked while the change is sent, no run starting, and the turn after the change hears only it", async () => {
@@ -1754,7 +1777,7 @@ describe(
           handedBack: {
             turnId: first?.id,
             texts: [question],
-            stop: stopOfCode("agent.held_sending"),
+            stop: handedBackStop,
           },
           waits: [change.id],
         },
@@ -1808,7 +1831,7 @@ describe(
           (body) => body.includes(found) || body.includes(markers.sent)
         ).length,
       }).toStrictEqual({
-        during: { requests: 1, handedBack: stopOfCode("agent.held_sending") },
+        during: { requests: 1, handedBack: handedBackStop },
         answer: "That read is no longer mine to share.",
         turns: [`follows:${change.id}`],
         status: "revoked",
@@ -1817,7 +1840,7 @@ describe(
       });
     });
 
-    it("is handed back unasked when connect can't be reached to decline the change, which still waits for its person", async () => {
+    it("is handed back unasked with nothing asked of connect, out of reach or not, and the change still waits for its person", async () => {
       const question = "Actually, hold off.";
       const set = await sendBesideSearch(says("Not sent."));
       const { person, chat } = set;
@@ -1841,6 +1864,8 @@ describe(
           stop: seen.handedBack.stop,
         },
         waiting: waitingNow.map(({ id }) => id),
+        // Its decline never tried: connect would have refused it once.
+        declinesLeft: connect.left.times,
       };
       await person.api.pendingActions.decline(change.id);
       const answer = await decidedTurnEnded(chat);
@@ -1857,9 +1882,10 @@ describe(
           queued: [],
           handedBack: {
             texts: [question],
-            stop: stopOfCode("agent.held_not_cancelled"),
+            stop: handedBackStop,
           },
           waiting: [change.id],
+          declinesLeft: 1,
         },
         answer: "Not sent.",
         turns: [`follows:${change.id}`],

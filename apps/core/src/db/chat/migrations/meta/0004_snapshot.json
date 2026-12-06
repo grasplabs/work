@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "27031908-b773-4033-8364-3936ced1f7d6",
+  "id": "9c3b81eb-e09a-45be-a659-6619b9bd08cd",
   "prevId": "80b2e57b-7c39-42e9-8504-f610795cf03b",
   "tables": {
     "answers": {
@@ -169,10 +169,11 @@
         },
         "held_write": {
           "name": "held_write",
-          "type": "text",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         }
       },
       "indexes": {
@@ -197,7 +198,7 @@
             "turn_id"
           ],
           "isUnique": false,
-          "where": "held_write = 'ends_turn'"
+          "where": "held_write = 1"
         }
       },
       "foreignKeys": {},

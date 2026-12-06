@@ -637,9 +637,6 @@ export class AgentConversation {
         turnGuard: async (personId) => await this.#guardOf(personId),
         write: this.write,
         heldIn: (turnId) => this.runs.heldIn(turnId),
-        wentOn: (turnId) => {
-          this.runs.wentOn(turnId);
-        },
         keepHeldAnswer: (held, answered) =>
           this.#keepHeldAnswer(held, answered),
       },
@@ -1045,7 +1042,8 @@ export class AgentConversation {
   /**
    * Ends a code run of the chat's own turn (`endTurnRun`). One that ended
    * revoked has the write it held declined first, as far as connect can
-   * be reached (`#heldRevoked`): its turn then goes on past it.
+   * be reached (`#heldRevoked`): its turn still ends with the round that
+   * held it.
    */
   async #endRun(runId: string, status: CodeRunStatus): Promise<CodeRunEnd> {
     const { ended, unchecked } = await this.#endCodeRun(runId, status);

@@ -228,9 +228,6 @@ export const withHostedHarness = async <T>(
         },
         write: conversation.write,
         heldIn: (turnId) => conversation.runs.heldIn(turnId),
-        wentOn: (turnId) => {
-          conversation.runs.wentOn(turnId);
-        },
         keepHeldAnswer: (held, answered) => {
           const { event: _event, ...kept } = conversation.runs.keepHeldAnswer(
             held,

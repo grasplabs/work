@@ -265,9 +265,9 @@ const heldRefusal =
  * Ends the turn's run once its code held a write for its person that
  * still stands (`holds`, read from the write's record as each call asks):
  * no call of the model's runs after it, in the same round or later, and
- * the round that held it is its last, unless the turn goes on to answer
- * what its person wrote instead (`endsHere`). A script's own calls after
- * it are refused by its run (chat-code-runs.ts `keepHeld`).
+ * the round that held it is its last (`endsHere`, which hands back what
+ * was queued into the turn). A script's own calls after it are refused
+ * by its run (chat-code-runs.ts `keepHeld`).
  */
 export const heldEndsTurn = (turn: {
   holds: () => boolean;

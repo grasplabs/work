@@ -16,13 +16,7 @@ import {
 import { viewOf } from "../src/channels/held.ts";
 import { toolsIn } from "../src/channels/stephen-requests.ts";
 import { say } from "../src/channels/words.ts";
-import {
-  codeStep,
-  conversationIn,
-  says,
-  setObjectEnv,
-  toolStep,
-} from "./agent-chat.ts";
+import { codeStep, conversationIn, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -806,7 +800,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("answers a message queued into the turn, which ends on a change connect can't be reached to decline, with why, once, and asks nothing for it", async () => {
+  it("answers a message queued into the turn before its change was held with the line that it is still at work, once, asks nothing for it, and leaves the change waiting", async () => {
     const admin = await signedInApi(idp, "admin");
     // A send, and a search the mail server holds until the test lets it go.
     const mail = await mailConnection(
@@ -857,34 +851,18 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       },
       { timeout: 20_000, interval: 20 }
     );
-    // Connect can't be reached to decline the send for it.
-    const restore = await setObjectEnv(object, {
-      CONNECT: new Proxy(env.CONNECT, {
-        get: (target, name): unknown =>
-          name === "declineAction"
-            ? async () => {
-                await Promise.resolve();
-                throw new Error("Connect is out of reach");
-              }
-            : Reflect.get(target, name),
-      }),
-    });
-    try {
-      await mail.release();
-      await vi.waitFor(
-        async () => {
-          await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
-          await expect(mail.holding()).resolves.toBeTruthy();
-        },
-        { timeout: 20_000, interval: 50 }
-      );
-      await mail.release();
-      // The turn ends with the round that held the send: its card comes.
-      await lastCard(person.teams.conversation);
-    } finally {
-      await restore();
-    }
-    const line = say("heldNotCancelled", "en");
+    await mail.release();
+    await vi.waitFor(
+      async () => {
+        await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await mail.release();
+    // The turn ends with the round that held the send: its card comes.
+    await lastCard(person.teams.conversation);
+    const line = say("busy", "en");
     await vi.waitFor(
       async () => {
         const { lines } = await reached(person.teams.conversation);

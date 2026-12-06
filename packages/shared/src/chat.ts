@@ -1247,9 +1247,9 @@ export interface ChatStop {
 
 /**
  * The questions a turn handed back to its person unasked (`ChatUpdate.handedBack`):
- * queued into turn `turnId`, which ended on a change it held that couldn't be
- * declined, being sent or out of reach (`stop`), so no run took them; their
- * words, oldest first, for the person to send again.
+ * queued into turn `turnId` before it held a change, which ends the turn with
+ * the round that held it (`stop`: it was still at work), so no run took them;
+ * their words, oldest first, for the person to send again.
  */
 export interface ChatHandedBack {
   turnId: string;

@@ -319,7 +319,7 @@ describe("chat agent code run leases", () => {
     expect(["ended", "revoked"]).toContain(call);
   });
 
-  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn answers", async () => {
+  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn ends with the round that held it", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], mailWithSearch, {
@@ -331,7 +331,7 @@ describe("chat agent code run leases", () => {
         // The send held for the person, and a search under way beside it.
         `const [{ pending }] = await Promise.all([tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }), tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }).catch(() => null)]); return pending?.id ?? null;`
       ),
-      says("Done.")
+      says("Never asked.")
     );
     const permission = await requestGranted(idp, admin, {
       subject: chat.agent,
@@ -355,9 +355,12 @@ describe("chat agent code run leases", () => {
     await turnEnded(chat);
 
     expect({
-      // The turn goes on past the step and answers, as with any revoked run.
+      // The turn ends with the round that held the change, as any held
+      // change ends it: the model is asked nothing after the step, whose
+      // revoked result it reads in its person's next turn.
       outcome: answered.outcome,
       answer: answered.answer,
+      requests: chat.provider.requests.length,
       statuses: await codeStatuses(chat.stub, chat.chat.id),
       sent: await mail.did(),
       // Nothing left waiting for the person: the run that held it lost
@@ -370,7 +373,8 @@ describe("chat agent code run leases", () => {
       notes: decidedNotes(chat.provider),
     }).toStrictEqual({
       outcome: "answered",
-      answer: "Done.",
+      answer: "",
+      requests: 1,
       statuses: ["revoked"],
       sent: { calls: 0, sent: [] },
       waiting: [],

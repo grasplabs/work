@@ -287,7 +287,7 @@ const handedBackTaken = new Set<string>();
 
 /**
  * Puts what chat `chatId`'s last turn handed back unasked (core's
- * `ChatHandedBack`: it ended on a change that couldn't be declined) into
+ * `ChatHandedBack`: it ended on a change it held after they were queued) into
  * the box, as a stop's dropped questions go, once a turn, and says why
  * where a refused send says it (`said`); none the box holds already, as
  * a draft kept over a reload may.
