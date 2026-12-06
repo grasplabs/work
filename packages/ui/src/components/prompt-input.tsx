@@ -2180,6 +2180,13 @@ const focusTakeover = (form: HTMLFormElement | null) => {
   )?.focus({ preventScroll: true });
 };
 
+/** Keeps a drag that carries files from the browser's own handling, so it can be dropped. */
+const holdFileDrag = (event: globalThis.DragEvent) => {
+  if (hasFiles(event.dataTransfer)) {
+    event.preventDefault();
+  }
+};
+
 /**
  * A file dragged over the page makes the card a target (`setDragging`), until it is dropped or
  * leaves. Dropped anywhere but on the card nothing happens (the browser would otherwise open the
@@ -2208,11 +2215,6 @@ const listenForFileDrags = (
       setDragging(false);
     }
   };
-  const hold = (event: globalThis.DragEvent) => {
-    if (hasFiles(event.dataTransfer)) {
-      event.preventDefault();
-    }
-  };
   const drop = (event: globalThis.DragEvent) => {
     depth = 0;
     setDragging(false);
@@ -2231,12 +2233,12 @@ const listenForFileDrags = (
   };
   window.addEventListener("dragenter", enter, true);
   window.addEventListener("dragleave", leave, true);
-  window.addEventListener("dragover", hold);
+  window.addEventListener("dragover", holdFileDrag);
   window.addEventListener("drop", drop, true);
   return () => {
     window.removeEventListener("dragenter", enter, true);
     window.removeEventListener("dragleave", leave, true);
-    window.removeEventListener("dragover", hold);
+    window.removeEventListener("dragover", holdFileDrag);
     window.removeEventListener("drop", drop, true);
   };
 };
