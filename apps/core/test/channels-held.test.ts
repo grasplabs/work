@@ -880,6 +880,64 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     }).toStrictEqual({ said: 1, asked: 1, waiting: 1 });
   });
 
+  it("says it stopped for access, once, when a permission the step that held a change ran on is revoked before it ends: no card, nothing waiting", async () => {
+    const admin = await signedInApi(idp, "admin");
+    // A send, and a search the mail server holds until the test lets it go.
+    const mail = await mailConnection(
+      [],
+      ["MAIL_SEND", { name: "mail.search", read: true }],
+      { audience: "everyone" }
+    );
+    const binding = `MAIL${unique()}`.toUpperCase();
+    const permission = await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND", "mail.search"],
+      binding,
+    });
+    const call = (action: string, input: unknown) =>
+      `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
+    const person = await memberAnsweredBy(
+      idp,
+      await fakeProvider(
+        // The send held beside a search, and no words with the step.
+        codeStep(
+          `await Promise.all([${call("MAIL_SEND", ben)}, ${call("mail.search", { query: "hold-1" })}.catch(() => null)]); return "held";`
+        ),
+        says("Never asked.")
+      )
+    );
+    await handOver(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await admin.api.permissions.revoke(permission);
+    await mail.release();
+    const line = say("accessStopped", "en");
+    await vi.waitFor(
+      async () => {
+        const { lines } = await reached(person.teams.conversation);
+        expect(lines).toContain(line);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const { lines } = await reached(person.teams.conversation);
+    const waiting = await heldFor(person, "chat_app");
+
+    expect({
+      // Its only post: no card of the change, no answer.
+      posted: lines,
+      asked: person.provider.requests.length,
+      waiting: waiting.length,
+    }).toStrictEqual({ posted: [line], asked: 1, waiting: 0 });
+  });
+
   it("posts the notice of a memory the turn saved after it waited, under what it ends in", async () => {
     const asked = "Mail ben@acme.test the invoice. I prefer sushi, by the way.";
     const { person } = await mailing((send) => [

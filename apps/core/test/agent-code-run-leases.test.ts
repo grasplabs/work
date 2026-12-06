@@ -1,6 +1,7 @@
 import piDurable from "@earendil-works/pi-durable/package.json" with { type: "json" };
 import { agentErrors } from "@grasp-os/shared/agent";
 import { chatIdSchema } from "@grasp-os/shared/ids";
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { codeRuntime, sourceHash } from "../src/code-mode.ts";
@@ -12,6 +13,7 @@ import {
   codeResults,
   codeStatuses,
   codeStep,
+  conversationIn,
   decidedNotes,
   heldStepIn,
   says,
@@ -319,7 +321,7 @@ describe("chat agent code run leases", () => {
     expect(["ended", "revoked"]).toContain(call);
   });
 
-  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn ends with the round that held it", async () => {
+  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn ends with the round that held it, stopped as revoked", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], mailWithSearch, {
@@ -331,7 +333,7 @@ describe("chat agent code run leases", () => {
         // The send held for the person, and a search under way beside it.
         `const [{ pending }] = await Promise.all([tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }), tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-reply" } }).catch(() => null)]); return pending?.id ?? null;`
       ),
-      says("Never asked.")
+      says("I can't send it any more.")
     );
     const permission = await requestGranted(idp, admin, {
       subject: chat.agent,
@@ -340,7 +342,7 @@ describe("chat agent code run leases", () => {
       binding: "MAIL",
     });
 
-    const asked = chat.ask("Send Ben the mail, then find his reply.");
+    const asked = outcome(chat.ask("Send Ben the mail, then find his reply."));
     // The send waits for the person, and the search is at the mail server.
     await vi.waitFor(
       async () => {
@@ -351,16 +353,33 @@ describe("chat agent code run leases", () => {
     );
     await admin.api.permissions.revoke(permission);
     await mail.release();
-    const answered = await asked;
+    const stopped = await asked;
     await turnEnded(chat);
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    // What the page shows after the thread: why it stopped, and no
+    // Continue, as nothing was cut off.
+    const shown = await runInDurableObject(object, (instance) => {
+      const { stopped: why, cutOff } = conversationIn(instance).shown;
+      return { stopped: why?.code ?? null, cutOff };
+    });
+    const requests = chat.provider.requests.length;
+    // Asked again, the model reads the step's revoked result, and no note.
+    await chat.ask("Did it go?");
+    const next = JSON.stringify(chat.provider.requests.at(-1)?.body);
 
     expect({
       // The turn ends with the round that held the change, as any held
-      // change ends it: the model is asked nothing after the step, whose
-      // revoked result it reads in its person's next turn.
-      outcome: answered.outcome,
-      answer: answered.answer,
-      requests: chat.provider.requests.length,
+      // change ends it: the model is asked nothing after the step. With
+      // nothing left of it to say, it stops as revoked, which says why.
+      stopped,
+      shown,
+      requests,
+      revokedResult: next.includes(
+        JSON.stringify(agentErrors.create("agent.run_revoked").message).slice(
+          1,
+          -1
+        )
+      ),
       statuses: await codeStatuses(chat.stub, chat.chat.id),
       sent: await mail.did(),
       // Nothing left waiting for the person: the run that held it lost
@@ -372,9 +391,10 @@ describe("chat agent code run leases", () => {
       ),
       notes: decidedNotes(chat.provider),
     }).toStrictEqual({
-      outcome: "answered",
-      answer: "",
+      stopped: "agent.history_revoked",
+      shown: { stopped: "agent.history_revoked", cutOff: false },
       requests: 1,
+      revokedResult: true,
       statuses: ["revoked"],
       sent: { calls: 0, sent: [] },
       waiting: [],

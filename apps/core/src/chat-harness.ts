@@ -3398,7 +3398,10 @@ export class ChatHarness {
    * reached now, else it waits as it was, and its holder refuses it on its
    * person's yes, as it rests on the permission no longer. Its turn ends
    * with the round that held it all the same (`#endsHere`), and no turn
-   * follows it: its agent reads the note of it in its person's next turn.
+   * follows it: its agent reads the step's revoked result in its person's
+   * next turn. Declined, no change is left for its person to decide, and
+   * the turn answers nothing more: it stops as revoked (`#endOf`), which
+   * says why, as a turn its guard stopped does.
    */
   async revoked(step: string): Promise<void> {
     const held = this.#write.get();
@@ -3409,6 +3412,10 @@ export class ChatHarness {
       await this.#decline(held, { by: "revoked" });
     } catch {
       // Logged as it failed (`#decline`).
+      return;
+    }
+    if (this.#write.get()?.id !== held.id) {
+      this.#stopped ??= "history_revoked";
     }
   }
 
