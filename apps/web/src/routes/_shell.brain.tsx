@@ -1,11 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import {
-  createFileRoute,
-  Outlet,
-  useMatchRoute,
-  useParams,
-} from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
@@ -25,6 +20,7 @@ import { onArticle } from "../brain/note-page.tsx";
 import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useChatBarShown } from "../chat/global-chat.tsx";
+import { useShownPage } from "../current-page.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
@@ -107,12 +103,17 @@ const BrainLayout = () => {
   const { t, i18n } = useLingui();
   const chatBar = useChatBarShown();
   const loaded = Route.useLoaderData();
-  const { noteId, sectionId } = useParams({ strict: false });
-  const matchRoute = useMatchRoute();
+  // The bar names the page shown (current-page.ts): the one beneath it,
+  // its skeleton included, never one still being opened or one left.
+  const { at: shown } = useShownPage();
+  const opened = shown({ to: "/brain/$noteId" });
+  const noteId = opened === false ? undefined : opened.noteId;
+  const inSection = shown({ to: "/brain/sections/$sectionId" });
+  const sectionId = inSection === false ? undefined : inSection.sectionId;
   // The brain's log and its sources, each a page of its own beside the brain.
-  const activity = Boolean(matchRoute({ to: "/brain/activity" }));
-  const sources = Boolean(matchRoute({ to: "/brain/sources" }));
-  const opportunities = Boolean(matchRoute({ to: "/brain/opportunities" }));
+  const activity = shown({ to: "/brain/activity" }) !== false;
+  const sources = shown({ to: "/brain/sources" }) !== false;
+  const opportunities = shown({ to: "/brain/opportunities" }) !== false;
   const brainLabel = t`Brain`;
   if (loaded.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: brainLabel }]} page={loaded} />;

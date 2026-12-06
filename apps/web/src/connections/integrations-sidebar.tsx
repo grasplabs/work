@@ -22,8 +22,9 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useLocation, useMatch } from "@tanstack/react-router";
+import { Link, useMatch } from "@tanstack/react-router";
 
+import { useOpenedPage } from "../current-page.ts";
 import { formatNumber } from "../format.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { WayOut } from "../frame/way-out.tsx";
@@ -81,7 +82,7 @@ export const useIntegrationsSection = (
   outside: Outside | undefined
 ): SidebarSection | undefined => {
   const { t, i18n } = useLingui();
-  const { pathname } = useLocation();
+  const { pathname } = useOpenedPage();
   const overview = useMatch({
     from: "/_shell/connectors/",
     shouldThrow: false,

@@ -16,8 +16,9 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useLocation, useMatch } from "@tanstack/react-router";
+import { Link, useMatch } from "@tanstack/react-router";
 
+import { useOpenedPage } from "../current-page.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
@@ -81,7 +82,7 @@ export const useBrainSection = (
   outside: Outside | undefined
 ): SidebarSection | undefined => {
   const { t } = useLingui();
-  const { pathname, search } = useLocation();
+  const { pathname, search } = useOpenedPage();
   const match = useMatch({ from: "/_shell/brain", shouldThrow: false });
   const loaded = match?.loaderData;
   const read = loaded?.state === "ready" ? loaded.data : undefined;

@@ -24,14 +24,7 @@ import { radius } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import {
-  Link,
-  useLocation,
-  useMatchRoute,
-  useNavigate,
-  useRouter,
-  useRouterState,
-} from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { useAgentSection } from "../agents/agent-section.tsx";
@@ -41,6 +34,7 @@ import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
+import { useOpenedPage } from "../current-page.ts";
 import type { InboxItem } from "../inbox/items.ts";
 import { useInboxGroups, useWaitingItems } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
@@ -97,18 +91,13 @@ const useGroups = ({
   chats: Pick<ReturnType<typeof useRecentChats>, "rows" | "more">;
 }): AppShellNavGroup[] => {
   const { t } = useLingui();
-  const matchRoute = useMatchRoute();
-  // While a page is being opened, it is the one marked (`pending`): a page
-  // that reads before it shows has its skeleton up, never the page left.
-  const pending = useRouterState({
-    select: (state) => state.status === "pending",
-  });
+  const { at: opened } = useOpenedPage();
   const inbox = useInboxGroups(waitingItems);
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
     to: "/" | "/brain" | "/apps" | "/workflows" | "/agents" | "/connectors",
     fuzzy = true
-  ) => matchRoute({ to, fuzzy, pending }) !== false;
+  ) => opened({ to, fuzzy }) !== false;
   const sections: AppShellNavGroup = {
     id: "sections",
     rows: [
@@ -192,7 +181,7 @@ const useSettingsSection = (
   outside: Outside | undefined
 ): SidebarSection | undefined => {
   const { t, i18n } = useLingui();
-  const { pathname } = useLocation();
+  const { pathname } = useOpenedPage();
   if (pathname !== "/settings" && !pathname.startsWith("/settings/")) {
     return undefined;
   }
