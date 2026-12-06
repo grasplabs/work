@@ -2188,6 +2188,32 @@ const holdFileDrag = (event: globalThis.DragEvent) => {
 };
 
 /**
+ * How many mounted prompt inputs hold file drags on the window: one listener for them all,
+ * added with the first and removed with the last. The window keeps a function once however
+ * often it is added, so one input letting go must not take it from the others.
+ */
+let fileDragHolders = 0;
+
+/** Holds file drags on the window for one prompt input (`holdFileDrag`); what lets go, once. */
+const holdFileDrags = (): (() => void) => {
+  if (fileDragHolders === 0) {
+    window.addEventListener("dragover", holdFileDrag);
+  }
+  fileDragHolders += 1;
+  let holding = true;
+  return () => {
+    if (!holding) {
+      return;
+    }
+    holding = false;
+    fileDragHolders -= 1;
+    if (fileDragHolders === 0) {
+      window.removeEventListener("dragover", holdFileDrag);
+    }
+  };
+};
+
+/**
  * A file dragged over the page makes the card a target (`setDragging`), until it is dropped or
  * leaves. Dropped anywhere but on the card nothing happens (the browser would otherwise open the
  * file), unless `take` is given (`globalDrop`), which attaches it. Heard as the event goes down,
@@ -2233,12 +2259,12 @@ const listenForFileDrags = (
   };
   window.addEventListener("dragenter", enter, true);
   window.addEventListener("dragleave", leave, true);
-  window.addEventListener("dragover", holdFileDrag);
+  const releaseFileDrags = holdFileDrags();
   window.addEventListener("drop", drop, true);
   return () => {
     window.removeEventListener("dragenter", enter, true);
     window.removeEventListener("dragleave", leave, true);
-    window.removeEventListener("dragover", holdFileDrag);
+    releaseFileDrags();
     window.removeEventListener("drop", drop, true);
   };
 };
