@@ -88,7 +88,7 @@ declare const noteId: Id<"notes">;
 declare const anything: unknown;
 
 // The complete Notes functions of spec 9.4 type-check as written.
-const list = query({
+const _list = query({
   args: { pagination: paginationOptionsValidator },
   returns: paginationResultValidator(doc("notes")),
   handler: async (ctx, args) =>
@@ -111,7 +111,7 @@ const create = mutation({
   handler: async (ctx, args) => await ctx.db.insert("notes", args),
 });
 
-const update = mutation({
+const _update = mutation({
   args: {
     id: v.id("notes"),
     title: noteFields.title,
@@ -135,7 +135,7 @@ const update = mutation({
   },
 });
 
-const remove = mutation({
+const _remove = mutation({
   args: { id: v.id("notes") },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -143,7 +143,6 @@ const remove = mutation({
     return null;
   },
 });
-void [list, update, remove];
 
 // A caller may leave out a defaulted argument; the handler always has it.
 expectTypeOf<FunctionArgs<typeof create>>().toEqualTypeOf<{

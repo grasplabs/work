@@ -99,6 +99,9 @@ const tasks = (): AppDefinition =>
     { op: "addIndex", table: "tasks", name: "by_title", fields: ["title"] }
   );
 
+const withPeople = (people: object) =>
+  readDefinition({ ...stored(tasks()), permissions: [people] });
+
 describe("operations", () => {
   test("give every table and field an ID that a rename keeps", () => {
     const before = tasks();
@@ -509,8 +512,6 @@ describe("operations", () => {
   });
 
   test("regenerate the config of an App that reads people, however its definition holds the permission", () => {
-    const withPeople = (people: object) =>
-      readDefinition({ ...stored(tasks()), permissions: [people] });
     const configs = [
       // As `addPermission` writes it, and as a definition may hold it.
       withPeople({ "~permission": "people", alias: "people" }),
@@ -664,16 +665,17 @@ const configured = (definition: AppDefinition) => {
     : undefined;
 };
 
+const triage = () =>
+  defined(
+    {
+      op: "addPermission",
+      permission:
+        'permission.workflow("triage", { args: v.object({ title: v.string() }), returns: v.null() })',
+    },
+    { op: "addPermission", permission: "people" }
+  );
+
 describe("a workflow's contract", () => {
-  const triage = () =>
-    defined(
-      {
-        op: "addPermission",
-        permission:
-          'permission.workflow("triage", { args: v.object({ title: v.string() }), returns: v.null() })',
-      },
-      { op: "addPermission", permission: "people" }
-    );
   const title = descriptorOf(v.object({ title: v.string().max(200) }));
   const contract = {
     events: {

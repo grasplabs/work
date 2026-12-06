@@ -328,6 +328,16 @@ interface Placed {
   readonly wrapped: { readonly at: number; readonly form: Form };
 }
 
+/** Where offset `offset` of `form`'s code is in `source`. */
+const inSource = (form: Form, source: string, offset: number) =>
+  positionOf(
+    source,
+    Math.min(
+      offset - form.added.filter((at) => at < offset).length,
+      source.length
+    )
+  );
+
 /**
  * The check of `expressions` against `scope`'s types: each against the
  * subset first (`checkExpression`), then, in one tsrs run of `request`
@@ -420,15 +430,6 @@ type $Scope = (${scopeParameters}) => unknown;
   /** A diagnostic's offset in the module. */
   const offsetOf = ({ line = 1, column = 1 }: Diagnostic): number =>
     (starts[line - 1] ?? code.length) + column - 1;
-  /** Where offset `offset` of `form`'s code is in `source`. */
-  const inSource = (form: Form, source: string, offset: number) =>
-    positionOf(
-      source,
-      Math.min(
-        offset - form.added.filter((at) => at < offset).length,
-        source.length
-      )
-    );
   const checked = (diagnostics: readonly Diagnostic[]): ExpressionTypeCheck => {
     const errors: Record<string, ExpressionTypeError[]> = Object.fromEntries(
       Object.entries(found).map(([name, list]) => [name, [...list]])

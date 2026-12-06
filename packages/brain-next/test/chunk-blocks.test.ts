@@ -231,6 +231,8 @@ const answersAsOpen = async (seed: number): Promise<boolean> => {
   return blockedNow === openNow && blockedThen === openThen;
 };
 
+const ask = async () => await sourcesFound("invoice of the warehouse");
+
 describe("where a chunk is kept", () => {
   /** The shared store before any test added to it: empty. */
   let empty: Copy = { tables: [], others: [] };
@@ -265,7 +267,6 @@ describe("where a chunk is kept", () => {
         access: someoneElse(index),
       });
     }
-    const ask = async () => await sourcesFound("invoice of the warehouse");
     const before = await (await countRowsRead(shared()))(ask);
     const { id } = await shared().startExport("test");
     const exported = await exportSettled(shared, id);

@@ -378,9 +378,12 @@ const isFormData = (value: unknown): boolean =>
 const isBlob = (value: unknown): boolean => passes(blobSize, value, []);
 const isRequest = (value: unknown): boolean => passes(requestMethod, value, []);
 
-/** `args[index]`, where given: never looked up on `Array.prototype`. */
+/**
+ * `args[index]`, where given: never looked up on `Array.prototype`, as
+ * `at` reads no index past the end.
+ */
 const argumentAt = (args: readonly unknown[], index: number): unknown =>
-  args.length > index ? args[index] : undefined;
+  args.at(index);
 
 /**
  * In place of the platform's class `Class` (the global `name`, on the
