@@ -11,6 +11,7 @@ import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -19,7 +20,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { InterviewsPanel } from "./interviews.tsx";
+import { Route } from "../routes/_shell.settings.interviews.tsx";
 
 // Settings › Interviews, on what core answers the company's admin
 // (`onboarding.campaign`, `links` and `view`): where the interviews stand,
@@ -220,9 +221,24 @@ const shown = async (fake: Fake): Promise<void> => {
       run: (reached: typeof session) => Promise<T>
     ): Promise<T> => await run(session),
   };
+  const top = createRootRoute();
+  // The shell's part: an admin signed in, in the page's context.
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+  });
+  const pageAt = {
+    id: "/settings/interviews",
+    path: "/settings/interviews",
+    getParentRoute: () => shell,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
-    routeTree: createRootRoute({ component: InterviewsPanel }),
-    history: createMemoryHistory(),
+    routeTree: top.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ["/settings/interviews"] }),
     context: { core },
   });
   const host = document.createElement("div");
