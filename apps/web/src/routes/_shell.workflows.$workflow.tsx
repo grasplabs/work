@@ -1,6 +1,6 @@
 import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { DraftRead } from "@grasp-os/shared/drafts";
-import { isAdmin } from "@grasp-os/shared/roles";
+import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
@@ -48,7 +48,7 @@ import {
 import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
+import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "../workflows/activity-words.ts";
 import { workflowBlock } from "../workflows/overview.ts";
@@ -794,6 +794,19 @@ const WorkflowResourcePage = () => {
   );
 };
 
+/**
+ * A read the reader's role says they may have, as the page shows it: one
+ * core refused all the same (their role changed since) is a refusal.
+ */
+const refusedIfNone = <T,>(read: Loaded<T | null>): Loaded<T> => {
+  if (read.state !== "ready") {
+    return read;
+  }
+  return read.data === null
+    ? notLoaded(roleErrors.create("role.forbidden"))
+    : { state: "ready", data: read.data };
+};
+
 /** A workflow's mark, where a page says it wasn't found. */
 const WorkflowMark = () => <Icon icon={WorkflowIcon} />;
 
@@ -810,8 +823,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       async (session): Promise<People> => await readWorkflowNames(session)
     );
     // Every read at once, those of its builders and admins too: core
-    // refuses a draft or kept state to anyone else, and the reader's role,
-    // which comes with the workflow, decides below which the page keeps.
+    // refuses a draft or kept state to anyone else, which reads as none
+    // (`nullIfRefused`), and the reader's role, which comes with the
+    // workflow, decides below which the page keeps.
     const [
       resource,
       draftRead,
@@ -830,7 +844,8 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       ),
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.draft(workflow)
+        async (session) =>
+          await nullIfRefused(session.workflowResources.draft(workflow))
       ),
       loadFromCore(
         core,
@@ -842,7 +857,8 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       ),
       loadFromCore(
         core,
-        async (session) => await session.workflowResources.state(workflow)
+        async (session) =>
+          await nullIfRefused(session.workflowResources.state(workflow))
       ),
       loadFromCore(
         core,
@@ -873,9 +889,9 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     // Its draft, for its builders alone. What it keeps between runs, as
     // its runs' results, for its builders and the organization's admins.
     const draft: Loaded<WorkflowDraft> | undefined =
-      role === "builder" ? draftRead : undefined;
+      role === "builder" ? refusedIfNone(draftRead) : undefined;
     const state: Loaded<WorkflowState> | undefined = manages
-      ? stateRead
+      ? refusedIfNone(stateRead)
       : undefined;
     // What starts it, for whether anything can: only where the reader
     // manages its triggers. Core lists anyone else their own alone, which
