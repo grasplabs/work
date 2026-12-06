@@ -38,9 +38,9 @@ import { SectionCard } from "./section-card.tsx";
 // revision-checked edit that core checks against the profile, and what
 // it found at its JSON Pointer and task. The page never decides what
 // passes: core's answer does, and the editor keeps the person's text
-// whatever it answers. What passes is drawn on the page's Flow, where a
-// step changed (`define`) comes back here as the draft's newer
-// revision. Sharing it with the team is the bar's (Share with your team).
+// whatever it answers. What passes is drawn on the page's Flow, and a
+// newer revision written elsewhere (Grasp's chat) comes back here.
+// Sharing it with the team is the bar's (Share with your team).
 
 /** How many lines the definition's field shows before its text scrolls. */
 const DEFINITION_ROWS = 24;
@@ -133,7 +133,7 @@ const Problems = ({
 /**
  * The draft the editor goes by, and the text in it, from
  * `loaded`; and whether they were edited since. A later revision the page
- * has (a step changed on the Flow, or another's save that landed while
+ * has (Grasp's chat changed it, or another's save that landed while
  * a save here was answered) is taken, text and all, as soon as nothing
  * typed here would be lost: until then saving meets it as a conflict, as
  * it would anyone else's save.
@@ -180,7 +180,7 @@ export const DefinitionEditor = ({
   workflow: string;
   /**
    * The draft as the page last had it, read or saved; a later revision
-   * saved elsewhere on the page (a step changed on the Flow) is taken
+   * saved elsewhere (by Grasp's chat) is taken
    * here while nothing is typed that it would overwrite.
    */
   loaded: WorkflowDraft;
