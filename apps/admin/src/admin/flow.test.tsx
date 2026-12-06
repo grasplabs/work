@@ -23,7 +23,7 @@ import {
 // and saving gives the company's Grasp one command, which it then keeps;
 // taking it back gives it none. What the command does there is in core's
 // tests, apps/core/test/admin-command.test.ts; the stages it leaves the
-// admin in test/flow-stages.test.ts.
+// admin in test/flow-stages.node.test.ts.
 
 const acme = gridRow({ id: "acme", name: "Acme" });
 

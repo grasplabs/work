@@ -31,10 +31,11 @@ import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { meantAs } from "./meaning-vectors.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { testBinding } from "./test-env.ts";
 
 // Recall by meaning through core (GRA-1769), with the embed package's
-// int8 test model as if it shipped and core's EMBEDDER bound to its
-// breakable embedder (vite.brain-meaning.config.ts). Core embeds the
+// int8 test model as if it shipped and its breakable embedder in core's
+// EMBEDDER's place (BREAKABLE_EMBEDDER in vite.config.ts). Core embeds the
 // question with its question embedder and hands the vector on with its
 // build; however that embedder fails, every recall answers, exactly as
 // recall by words and exact parts alone, and the log says why, with
@@ -42,16 +43,16 @@ import { signedInWithRole } from "./sign-in.ts";
 
 const idp = mockIdp();
 
-/** `value`, as the type its binding has in this project. */
+/** `value`, as the type its binding has in core's tests. */
 const asBound = (value: unknown): never =>
-  // SAFETY: vite.brain-meaning.config.ts binds EMBEDDER to
-  // `BreakableEmbedder`, which core's `Embedder` type doesn't know.
+  // SAFETY: vite.config.ts binds BREAKABLE_EMBEDDER to `BreakableEmbedder`,
+  // which the Worker's own types don't know.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
 
-/** Core's embedders, as this project binds them. */
+/** The breakable embedders, which this file's tests give core as EMBEDDER. */
 const embedders = (): DurableObjectNamespace<BreakableEmbedder> =>
-  asBound(env.EMBEDDER);
+  asBound(testBinding("BREAKABLE_EMBEDDER"));
 
 /** Core's question embedder: the object every question goes to. */
 const questions = () => embedders().getByName("questions");
@@ -273,6 +274,9 @@ describe("recall by meaning, through core", () => {
   };
 
   beforeEach(async () => {
+    // Core's embedder is the breakable one for this file's tests; the next
+    // file starts with the env as configured (start-each-file.ts).
+    Reflect.set(env, "EMBEDDER", embedders());
     await questions().breakAs(null);
     await setUp();
   });
