@@ -730,14 +730,16 @@ export const withhold = async (
       context
     );
   }
+  // Only the runs not withheld yet count for the summary (`editsFor`):
+  // the commit is refused should it find one more (a reset since cleared
+  // the list, `mustWithhold`).
+  const before = await harness.snapshot(WithheldDoc, conversation.id, context);
+  const fresh = new Set(
+    [...withheld].filter((run) => !(before?.runs ?? []).includes(run))
+  );
   const view = await conversation.context(context);
   const cut = await cutRuns(conversation, view, context);
-  const summarised = await summarisedRuns(
-    conversation,
-    view,
-    withheld,
-    context
-  );
+  const summarised = await summarisedRuns(conversation, view, fresh, context);
   const read = new Set(view.entries.map(({ id }) => id));
   await conversation.commit(async (tx) => {
     const running = await tx.doc(LiveDoc, conversation.id);
@@ -756,6 +758,9 @@ export const withhold = async (
     const added = new Set(
       [...withheld].filter((run) => !doc.runs.includes(run))
     );
+    if ([...added].some((run) => !fresh.has(run))) {
+      throw agentErrors.create("agent.busy");
+    }
     const edits = editsFor(view, withheld, added, cut, summarised);
     if (edits.length > 0) {
       await conversation.admit(tx, {
