@@ -1246,6 +1246,18 @@ export interface ChatStop {
 }
 
 /**
+ * The questions a turn handed back to its person unasked (`ChatUpdate.handedBack`):
+ * queued into turn `turnId`, which ended on a change it held that couldn't be
+ * declined, being sent or out of reach (`stop`), so no run took them; their
+ * words, oldest first, for the person to send again.
+ */
+export interface ChatHandedBack {
+  turnId: string;
+  texts: string[];
+  stop: ChatStop;
+}
+
+/**
  * What of a chat waits for its person, by kind. A new kind is one more
  * here, a reader in core (chat-session.ts `#waitsRead`) and a card on the
  * page (waiting-for-you.tsx).
@@ -1379,6 +1391,13 @@ export interface ChatUpdate {
    * and not over a restart.
    */
   stopped: ChatStop | null;
+  /**
+   * The questions the last turn handed back unasked (`ChatHandedBack`),
+   * which the page puts back in its box, once, saying why. Kept until the
+   * next question starts, and not over a restart; left out while there
+   * are none.
+   */
+  handedBack?: ChatHandedBack;
   /**
    * Whether the chat's last turn ended short of an answer, failed or cut
    * off, and not by its person's stop: `continueTurn` picks it up from

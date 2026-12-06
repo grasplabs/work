@@ -1,9 +1,11 @@
 import { agentErrors } from "@grasp-os/shared/agent";
+import type { ChatHandedBack } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { withheldResult } from "../src/agent.ts";
 import type { TurnRequest } from "../src/chat-harness.ts";
 import { memberOf } from "../src/connections.ts";
 import { confirmHeld } from "../src/pending-actions.ts";
@@ -21,6 +23,7 @@ import {
   model,
   readResult,
   refusingCallsOf,
+  setObjectEnv,
   says,
   toolStep,
   transcript,
@@ -28,6 +31,7 @@ import {
   turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
+import { runRecords } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
 import { submitsUnder, withHostedHarness } from "./chat-harness-host.ts";
 import type { HostGates, HostedHarness } from "./chat-harness-host.ts";
@@ -1510,6 +1514,352 @@ describe(
         turns: [`follows:${held.id}`],
         requests: 2,
         sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "One" }] },
+      });
+    });
+  }
+);
+
+/** How often `part` stands in `body`, a request's JSON. */
+const timesIn = (body: string, part: string): number =>
+  body.split(JSON.stringify(part).slice(1, -1)).length - 1;
+
+/**
+ * What A's search is for (`found`, which the script names) and what B
+ * answers to the send (`sent`).
+ */
+const markers = { found: "alpha-7f3q", sent: "bravo-9k2w" };
+
+/** What A's search found: in no request, ever, as B's answer is in none. */
+const found = `hold-${markers.found}-1`;
+
+/**
+ * A chat whose one script searches connection A (`MAIL`), its search held
+ * at A's server, then holds a send on connection B (`MAILB`) beside a
+ * second held search. The send's answer names {@link markers.sent}, and
+ * B's server holds it once approved. What the person's page is shown of
+ * it, as it follows the chat, kept as it changes.
+ */
+const sendBesideSearch = async (...replies: ProviderReply[]) => {
+  const person = await signedInApi(idp, "user");
+  const admin = await signedInApi(idp, "admin");
+  const chat = await chatOf(
+    person.userId,
+    codeStep(
+      `const found = await tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-${markers.found}" } }); const [sent] = await Promise.all([tools.connectionsCall({ connection: "MAILB", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }), tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold-later" } }).catch(() => null)]); return { found, pending: sent.pending?.id ?? null };`
+    ),
+    ...replies
+  );
+  const a = await mailConnection([], mailWithSearch, { audience: "everyone" });
+  const b = await mailConnection(["slow"], mailWithSearch, {
+    audience: "everyone",
+  });
+  const answer = { messageId: markers.sent };
+  await b.answer("mail.send", {
+    content: [{ type: "text", text: JSON.stringify(answer) }],
+    structuredContent: answer,
+  });
+  const readA = await requestGranted(idp, admin, {
+    subject: chat.agent,
+    object: { type: "connection", connectionId: a.id },
+    actions: ["mail.search"],
+    binding: "MAIL",
+  });
+  await requestGranted(idp, admin, {
+    subject: chat.agent,
+    object: { type: "connection", connectionId: b.id },
+    actions: ["mail.send"],
+    binding: "MAILB",
+  });
+  const shown: {
+    queued: string[];
+    running: boolean;
+    handedBack: ChatHandedBack | undefined;
+  } = { queued: [], running: false, handedBack: undefined };
+  await person.api.chats.watch(chat.chat.id, null, (update) => {
+    shown.queued = (update.queued ?? []).map(({ text }) => text);
+    shown.running = update.running;
+    shown.handedBack = update.handedBack;
+  });
+  return { person, admin, chat, a, b, readA, shown };
+};
+
+/**
+ * Asks the chat of `set` (`sendBesideSearch`) for the mail; queues
+ * `question` into its turn while its first search is held, before the
+ * script holds anything; and once the send waits for the person, the
+ * second search held at A's server, `held` with it (approves it in the
+ * Inbox, say, or revokes a permission). Then A's search is let go: the
+ * script ends, its round with it. The send held, and `held`'s result.
+ */
+const roundEnds = async <T>(
+  set: Awaited<ReturnType<typeof sendBesideSearch>>,
+  question: string,
+  held: (change: PendingAction) => Promise<T>
+) => {
+  const { person, chat, a, shown } = set;
+  const asked = chat.ask("Send Ben the mail, then say what you found.").then(
+    () => "settled",
+    () => "settled"
+  );
+  await vi.waitFor(
+    async () => {
+      await expect(a.holding()).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  // Sent while the script runs: queued into its turn.
+  await person.api.chats.send(chat.chat.id, { text: question, model });
+  await vi.waitFor(() => {
+    expect(shown.queued).toStrictEqual([question]);
+  });
+  await a.release();
+  await vi.waitFor(
+    async () => {
+      await expect(inboxHeld(person)).resolves.toHaveLength(1);
+      await expect(a.holding()).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  const [change] = await inboxHeld(person);
+  if (change === undefined) {
+    throw new Error("Expected a held send");
+  }
+  const result = await held(change);
+  await a.release();
+  await asked;
+  await turnEnded(chat);
+  return { change, result };
+};
+
+/**
+ * Approves `change` in the Inbox as its person: connect sends it, and B's
+ * server holds it. The approval, settling once B's server lets it go.
+ */
+const approvedHeld = async (
+  set: Awaited<ReturnType<typeof sendBesideSearch>>,
+  change: PendingAction
+) => {
+  const approving = set.person.api.pendingActions.confirm(
+    change.id,
+    change.inputHash
+  );
+  await vi.waitFor(
+    async () => {
+      await expect(set.b.holding()).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  return { approving };
+};
+
+/**
+ * What the page of `set` shows once the turn handed its questions back
+ * and no turn runs (`ChatUpdate.handedBack`).
+ */
+const handedBackShown = async (
+  set: Awaited<ReturnType<typeof sendBesideSearch>>
+) =>
+  await vi.waitFor(
+    () => {
+      expect(set.shown.running).toBeFalsy();
+      expect(set.shown.handedBack).toBeDefined();
+      return { ...set.shown };
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+
+/**
+ * What the turn that follows the change `chat`'s first turn held answered,
+ * once it ended: the model's second request, whatever it heard.
+ */
+const followedUp = async (
+  chat: Awaited<ReturnType<typeof sendBesideSearch>>["chat"]
+): Promise<string> => {
+  await vi.waitFor(
+    () => {
+      expect(chat.provider.requests).toHaveLength(2);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return await turnEnded(chat);
+};
+
+/** The refusal `code` as a turn hands it back with its questions. */
+const stopOfCode = (
+  code: "agent.held_sending" | "agent.held_not_cancelled"
+) => ({ code, message: agentErrors.create(code).message });
+
+describe(
+  "a question queued into a turn that ends on a change it can't decline",
+  setUpTime,
+  () => {
+    it("is handed back unasked while the change is sent, no run starting, and the turn after the change hears only it", async () => {
+      const question = "And who else should get it?";
+      const set = await sendBesideSearch(says("Sent to Ben."));
+      const { person, chat, b, shown } = set;
+      const {
+        change,
+        result: { approving },
+      } = await roundEnds(
+        set,
+        question,
+        async (held) => await approvedHeld(set, held)
+      );
+      // While it is sent: nothing runs or asks the model again, the
+      // question is no longer queued but handed back, and the send waits.
+      const step = await heldStepIn(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId
+      );
+      const [first] = await turnRecordsOf(chat.chat.id, 1);
+      const seen = await handedBackShown(set);
+      const during = {
+        requests: chat.provider.requests.length,
+        queued: seen.queued,
+        running: seen.running,
+        handedBack: seen.handedBack,
+        waits: step?.calls.map(({ id }) => id),
+      };
+      await b.release();
+      await approving;
+      const answer = await decidedTurnEnded(chat);
+      // The next question starts: nothing is handed back any more.
+      await vi.waitFor(() => {
+        expect(shown.handedBack).toBeUndefined();
+      });
+      const turns = await turnRecordsOf(chat.chat.id, 2);
+      const sent = chat.provider.requests.map(({ body }) =>
+        JSON.stringify(body)
+      );
+
+      expect({
+        during,
+        answer,
+        // One turn after the change, which heard it, and not the question.
+        turns: turns.map(({ id }) => id).slice(1),
+        requests: sent.length,
+        heard: {
+          note: sent.at(-1)?.includes("<decided"),
+          question: sent.some((body) => body.includes(question)),
+        },
+        waiting: await inboxHeld(person),
+      }).toStrictEqual({
+        during: {
+          requests: 1,
+          queued: [],
+          running: false,
+          handedBack: {
+            turnId: first?.id,
+            texts: [question],
+            stop: stopOfCode("agent.held_sending"),
+          },
+          waits: [change.id],
+        },
+        answer: "Sent to Ben.",
+        turns: [`follows:${change.id}`],
+        requests: 2,
+        heard: { note: true, question: false },
+        waiting: [],
+      });
+    });
+
+    it("is handed back unasked while the change is sent though a permission the script read with was revoked, and the turn after the change withholds that script and the note under it", async () => {
+      const question = "And what did the search find?";
+      const set = await sendBesideSearch(
+        says("That read is no longer mine to share.")
+      );
+      const { admin, chat, b, readA } = set;
+      const {
+        change,
+        result: { approving },
+      } = await roundEnds(set, question, async (held) => {
+        const approved = await approvedHeld(set, held);
+        // A's grant goes, B's stays.
+        await admin.api.permissions.revoke(readA);
+        return approved;
+      });
+      const seen = await handedBackShown(set);
+      const during = {
+        requests: chat.provider.requests.length,
+        handedBack: seen.handedBack?.stop,
+      };
+      await b.release();
+      await approving;
+      // Its note withheld, the turn after it names nothing decided.
+      const answer = await followedUp(chat);
+      const turns = await turnRecordsOf(chat.chat.id, 2);
+      const [run] = await runRecords(chat.stub, chat.chat.id);
+      const sent = chat.provider.requests.map(({ body }) =>
+        JSON.stringify(body)
+      );
+
+      expect({
+        during,
+        answer,
+        turns: turns.map(({ id }) => id).slice(1),
+        status: run?.status,
+        // The script's result and the note of the send, both withheld.
+        withheld: timesIn(sent.at(-1) ?? "", withheldResult),
+        leaked: sent.filter(
+          (body) => body.includes(found) || body.includes(markers.sent)
+        ).length,
+      }).toStrictEqual({
+        during: { requests: 1, handedBack: stopOfCode("agent.held_sending") },
+        answer: "That read is no longer mine to share.",
+        turns: [`follows:${change.id}`],
+        status: "revoked",
+        withheld: 2,
+        leaked: 0,
+      });
+    });
+
+    it("is handed back unasked when connect can't be reached to decline the change, which still waits for its person", async () => {
+      const question = "Actually, hold off.";
+      const set = await sendBesideSearch(says("Not sent."));
+      const { person, chat } = set;
+      const connect = connectFailing("declineAction", 1);
+      const { change, result: restore } = await roundEnds(
+        set,
+        question,
+        async () =>
+          await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+            CONNECT: connect.CONNECT,
+          })
+      );
+      await restore();
+      const waitingNow = await inboxHeld(person);
+      const seen = await handedBackShown(set);
+      const during = {
+        requests: chat.provider.requests.length,
+        queued: seen.queued,
+        handedBack: seen.handedBack && {
+          texts: seen.handedBack.texts,
+          stop: seen.handedBack.stop,
+        },
+        waiting: waitingNow.map(({ id }) => id),
+      };
+      await person.api.pendingActions.decline(change.id);
+      const answer = await decidedTurnEnded(chat);
+      const turns = await turnRecordsOf(chat.chat.id, 2);
+
+      expect({
+        during,
+        answer,
+        turns: turns.map(({ id }) => id).slice(1),
+        requests: chat.provider.requests.length,
+      }).toStrictEqual({
+        during: {
+          requests: 1,
+          queued: [],
+          handedBack: {
+            texts: [question],
+            stop: stopOfCode("agent.held_not_cancelled"),
+          },
+          waiting: [change.id],
+        },
+        answer: "Not sent.",
+        turns: [`follows:${change.id}`],
+        requests: 2,
       });
     });
   }

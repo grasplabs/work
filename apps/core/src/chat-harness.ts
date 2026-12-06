@@ -48,6 +48,7 @@ import type {
   ChatMake,
   ChatPartial,
   ChatPictureType,
+  ChatHandedBack,
   ChatQueued,
 } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
@@ -271,6 +272,8 @@ export interface TurnShown {
   waiting: ModelWait | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
+  /** The questions its last turn handed back unasked (`#handBack`). */
+  handedBack: ChatHandedBack | null;
 }
 
 /** One question of a chat, as its Workspace hands it over. */
@@ -2838,7 +2841,16 @@ export class ChatHarness {
       context
     );
     this.#join(queued);
-    await queued;
+    const submission = await queued;
+    // Its turn held a write while it was on its way: that turn ends with
+    // the round that held it, so it takes the question no more than it
+    // would have a moment later. Withdrawn, unless pi placed it already.
+    if (
+      this.#host.own.heldIn(turnId) &&
+      (await submission.abort(context)) === "aborted"
+    ) {
+      return false;
+    }
     return true;
   }
 
@@ -3455,7 +3467,10 @@ export class ChatHarness {
    * as written instead (`#wroteInstead`): the turn goes on to answer it,
    * with every tool, hearing the write's note itself, so none follows it.
    * One that can't decline it (its holder out of reach, or sending it)
-   * ends the turn all the same, as any held write does.
+   * ends the turn all the same, as any held write does, and hands what
+   * was queued into it back to its person unasked (`#handBack`), before
+   * the round's end could place it: no run starts while the write is
+   * unresolved, and its person sends it again.
    */
   async #endsHere({ turnId }: TurnRequest): Promise<boolean> {
     const [asked] = this.#inbox;
@@ -3467,8 +3482,9 @@ export class ChatHarness {
       if (held?.turnId === turnId) {
         await this.#wroteInstead(held, queuedOf(asked).text);
       }
-    } catch {
+    } catch (error) {
       // Logged as it failed (`#decline`), or being sent.
+      await this.#handBack(turnId, error);
       return true;
     }
     await this.#conversation.commit(async (tx) => {
@@ -3479,6 +3495,29 @@ export class ChatHarness {
     }, context);
     this.#host.own.wentOn(turnId);
     return false;
+  }
+
+  /**
+   * Hands the questions queued into turn `turnId` back to its person,
+   * unasked, as its held write couldn't be declined (`error`, being sent
+   * or out of reach): withdrawn from pi's inbox as a stop withdraws them
+   * (`#withdraw`), inside the round's `afterTools`, so before the round's
+   * end, whose final boundary would place them in a run of their own; the
+   * turn takes no more (`#close`, `queueQuestion`). Their words go to the
+   * chat's followers with why (`ChatHandedBack`), for the page to put back
+   * in its box. In memory only, as a stop's are: a restart before the page
+   * reads them loses the words, never the write's outcome.
+   */
+  async #handBack(turnId: string, error: unknown): Promise<void> {
+    this.#close(turnId);
+    const texts = await this.#withdraw();
+    if (texts.length === 0) {
+      return;
+    }
+    const { code, message } = isExpectedError(error)
+      ? error
+      : agentErrors.create("agent.held_not_cancelled");
+    this.#host.show({ handedBack: { turnId, texts, stop: { code, message } } });
   }
 
   /** What the chat's turn may send now (`ChatSession.turnGuard`). */

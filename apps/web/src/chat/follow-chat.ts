@@ -1,6 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { applyPartial, chatToolEventsKept } from "@grasp-os/shared/chat";
 import type {
+  ChatHandedBack,
   ChatHistoryPage,
   ChatMessage,
   ChatPartial,
@@ -41,6 +42,8 @@ export interface ChatView {
   provenance: ChatProvenance;
   /** Why the last question stopped short; `null` once another starts. */
   stopped: ChatStop | null;
+  /** The questions the last turn handed back unasked; `null` once another starts. */
+  handedBack: ChatHandedBack | null;
   /** Whether the last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
   /**
@@ -95,6 +98,7 @@ export const emptyView: ChatView = {
   queued: [],
   provenance: { sources: [] },
   stopped: null,
+  handedBack: null,
   cutOff: false,
   worked: [],
   checking: false,
@@ -151,6 +155,7 @@ export const applyUpdate = (view: ChatView, update: ChatUpdate): ChatView => {
     // Sent first, then only when it changes.
     provenance: update.provenance ?? view.provenance,
     stopped: update.stopped,
+    handedBack: update.handedBack ?? null,
     cutOff: update.cutOff,
     worked: sameOr(view.worked, update.worked),
     waits: sameOr(view.waits, update.waits),

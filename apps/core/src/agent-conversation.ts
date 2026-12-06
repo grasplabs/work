@@ -531,6 +531,7 @@ export class AgentConversation {
       queued: [],
       waiting: null,
       stopped: null,
+      handedBack: null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
       held: ctx.storage.kv.get<number>(heldKey) ?? 0,
       checking: false,
@@ -2559,8 +2560,10 @@ export class AgentConversation {
     if ((await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    // The next question starts: why the last one stopped is shown no more.
+    // The next question starts: why the last one stopped is shown no more,
+    // nor what it handed back.
     this.shown.stopped = null;
+    this.shown.handedBack = null;
     this.#surface.changed();
     for (let failures = 0; ; failures += 1) {
       let used: ChatHarness | undefined;
