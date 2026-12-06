@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
-import { createModels } from "@earendil-works/pi-ai/models";
+import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -15,7 +15,11 @@ import {
   MemoryStorage,
   UserEntry,
 } from "@earendil-works/pi-durable";
-import type { HarnessSettings, JsonObject } from "@earendil-works/pi-durable";
+import type {
+  Conversation,
+  HarnessSettings,
+  JsonObject,
+} from "@earendil-works/pi-durable";
 import { arr, obj, str } from "@earendil-works/pi-schema";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
@@ -28,6 +32,7 @@ import { preamble, withheldResult } from "../src/agent.ts";
 import type { CodeRunEnd, TurnSkill } from "../src/agent.ts";
 import {
   chatAgent,
+  guardedStream,
   mustWithhold,
   noteAsWithheld,
   noteKind,
@@ -199,7 +204,6 @@ const openChat = async (
     models: [{ id: "chat", contextWindow, maxTokens: 500 }],
   });
   const models = createModels();
-  models.setProvider(faux.provider);
   const requests: Message[][] = [];
   // Every request the model got but a summary, recorded by `reply` or not.
   const calls = { count: 0 };
@@ -271,6 +275,30 @@ const openChat = async (
     },
     ...change,
   };
+  // The turn's model provider, as the chat's object sets it up: its guard
+  // read before every request, a summary's too (`guardedStream`).
+  const { provider } = faux;
+  // The chat's Harness and conversation as they are now, once opened.
+  const now: { pi?: { harness: Harness; root: Conversation } } = {};
+  const guarded = guardedStream(
+    agent,
+    () => {
+      if (now.pi === undefined) {
+        throw new Error("The chat isn't open");
+      }
+      return { reader: now.pi.harness, conversationId: now.pi.root.id };
+    },
+    context,
+    (model, sent, options) => provider.streamSimple(model, sent, options)
+  );
+  models.setProvider(
+    createProvider({
+      id: provider.id,
+      auth: provider.auth,
+      models: provider.getModels(),
+      api: { stream: guarded, streamSimple: guarded },
+    })
+  );
   const storage = surviving(new MemoryStorage());
   let registry = createRegistry();
   const open = async () => {
@@ -290,6 +318,7 @@ const openChat = async (
         extensions,
       },
     });
+    now.pi = { harness, root };
     return { harness, root };
   };
   let opened = await open();
@@ -634,7 +663,7 @@ describe("the chat agent's tools", () => {
 });
 
 describe("what a chat can no longer read", () => {
-  it("stops a turn and sends nothing of the chat once a run it rests on is revoked", async () => {
+  it("stops a turn and sends no request once a run it rests on is revoked", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
       chat.reply(
@@ -645,18 +674,15 @@ describe("what a chat can no longer read", () => {
       chat.reply(says("It says secret")),
     ]);
     chat.revoked.add("run-1");
+    const asked = chat.modelCalls();
     await chat.ask("Again?", [chat.reply(says("Stopped"))]);
-    const request = chat.requests[2] ?? [];
-    const sent = JSON.stringify(request);
-    // No system prompt, no tools, none of the person's words.
     expect({
-      roles: request.map(({ role }) => role),
-      secret: sent.includes("secret"),
-      words: sent.includes("Read") || sent.includes("Again?"),
-    }).toStrictEqual({ roles: ["user"], secret: false, words: false });
-    expect(chat.stopped.map(({ message }) => message)).toStrictEqual([
-      agentErrors.create("agent.history_revoked").message,
-    ]);
+      sent: chat.modelCalls() - asked,
+      stopped: chat.stopped.map(({ message }) => message),
+    }).toStrictEqual({
+      sent: 0,
+      stopped: [agentErrors.create("agent.history_revoked").message],
+    });
   });
 
   it("keeps the chat's context once withheld, the revoked run's result and what was written after it as a note, and what came before as it was", async () => {
@@ -728,8 +754,9 @@ describe("what a chat can no longer read", () => {
     expect(request).toContain("Find it");
   });
 
-  it("stops a turn whose question's recall is revoked mid-turn, and the next request carries nothing of the chat, the person's words neither", async () => {
+  it("stops a turn whose question's recall is revoked mid-turn, and sends no request after", async () => {
     const chat = await openChat();
+    let asked = 0;
     await chat.ask(
       questionContent("Find it", [], {
         runId: "recall-1",
@@ -741,9 +768,9 @@ describe("what a chat can no longer read", () => {
             code: returnsTwo,
           })
         ),
-        (request) => {
+        () => {
           chat.revoked.add("recall-1");
-          chat.requests.push(structuredClone(request.messages));
+          asked = chat.modelCalls();
           return call("codemode", {
             code: returnsTwo,
           });
@@ -751,37 +778,37 @@ describe("what a chat can no longer read", () => {
         chat.reply(says("Stopped")),
       ]
     );
-    // The request after the revocation: nothing of the chat.
-    const sent = JSON.stringify(chat.requests.at(-1));
     expect({
       stopped: chat.stopped.length,
-      secret: sent.includes("secret"),
-      words: sent.includes("Find it"),
-    }).toStrictEqual({ stopped: 1, secret: false, words: false });
+      sent: chat.modelCalls() - asked,
+    }).toStrictEqual({ stopped: 1, sent: 0 });
   });
 
-  it("stops a turn whose own result was revoked, and the request carries none of it", async () => {
+  it("stops a turn whose own result was revoked, and sends no request after", async () => {
     const chat = await openChat();
+    let asked = 0;
     await chat.ask("Read", [
       chat.reply(
         call("codemode", {
           code: readsSecret,
         })
       ),
-      (request) => {
+      () => {
         chat.revoked.add("run-1");
-        chat.requests.push(structuredClone(request.messages));
+        asked = chat.modelCalls();
         return call("codemode", {
           code: returnsTwo,
         });
       },
       chat.reply(says("Stopped")),
     ]);
-    expect(JSON.stringify(chat.requests.at(-1))).not.toContain("secret");
-    expect(chat.stopped).toHaveLength(1);
+    expect({
+      stopped: chat.stopped.length,
+      sent: chat.modelCalls() - asked,
+    }).toStrictEqual({ stopped: 1, sent: 0 });
   });
 
-  it("fails closed: when it can't tell what is withheld, it sends none of what the chat read, and the turn stops", async () => {
+  it("fails closed: when it can't tell what is withheld, it sends no request, and the turn stops", async () => {
     let failing = false;
     const chat = await openChat({
       asking: () => {
@@ -803,11 +830,12 @@ describe("what a chat can no longer read", () => {
       chat.reply(says("It says secret")),
     ]);
     failing = true;
+    const asked = chat.modelCalls();
     await chat.ask("Again?", [chat.reply(says("Nothing"))]);
-    expect(JSON.stringify(chat.requests[2])).not.toContain("secret");
-    expect(chat.stopped.map(({ message }) => message)).toStrictEqual([
-      "revocations unreadable",
-    ]);
+    expect({
+      sent: chat.modelCalls() - asked,
+      stopped: chat.stopped.map(({ message }) => message),
+    }).toStrictEqual({ sent: 0, stopped: ["revocations unreadable"] });
   });
 
   it("withholds the first answer written after a decided write's note, though the person's question came between", async () => {
@@ -1018,7 +1046,38 @@ describe("compaction", () => {
       stopped: chat.stopped.length,
       requests: sent.length,
       secret: JSON.stringify(sent).includes(secretWord),
-    }).toStrictEqual({ summary: true, stopped: 1, requests: 1, secret: false });
+    }).toStrictEqual({ summary: true, stopped: 1, requests: 0, secret: false });
+  });
+
+  it("sends no summary once a run is revoked after the summary was let start, before its request went", async () => {
+    // Each read of what the chat may read, counted: revoked from the read
+    // after the summarizer's own.
+    const access = { reads: 0, revokedAfter: Number.POSITIVE_INFINITY };
+    const chat = await openChat(
+      {
+        withheld: async () => {
+          access.reads += 1;
+          return await Promise.resolve(
+            new Set(access.reads > access.revokedAfter ? ["run-1"] : [])
+          );
+        },
+      },
+      { settings: compacting }
+    );
+    await chat.ask("Read", [
+      chat.reply(call("codemode", { code: readsSecretWord })),
+      chat.reply(says("Read")),
+    ]);
+    await chat.ask(longQuestion(1), [chat.reply(says("x".repeat(1500)))]);
+    const before = chat.summaries.length;
+    access.revokedAfter = access.reads + 1;
+    const { harness, root } = chat.pi();
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    expect({
+      revokedAfterLetStart: access.reads > access.revokedAfter,
+      secret: JSON.stringify(chat.summaries.slice(before)).includes(secretWord),
+      stopped: chat.stopped.length,
+    }).toStrictEqual({ revokedAfterLetStart: true, secret: false, stopped: 1 });
   });
 
   it("stops a summary under way as it withholds, so none made from what is withheld lands", async () => {
@@ -1480,7 +1539,7 @@ describe("withholding around pi's compaction and queue", () => {
 });
 
 describe("a restart", () => {
-  it("sends nothing a code step it cut short logged once that run is revoked", async () => {
+  it("sends no request once a run a code step it cut short logged from is revoked", async () => {
     const holds = heldNotes();
     const revoked = new Set<string>();
     const chat = await openChat({
@@ -1509,7 +1568,7 @@ describe("a restart", () => {
     await chat.restart([chat.reply(says("Cut short"))]);
     holds.letGo();
     await submitted;
-    expect(chat.requests).toHaveLength(2);
-    expect(JSON.stringify(chat.requests.at(-1))).not.toContain(secretWord);
+    // Only the request before the restart, which asked for the step.
+    expect(chat.requests).toHaveLength(1);
   });
 });

@@ -1,6 +1,17 @@
 import { awaitWithContext } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord/context";
-import type { ImageContent, Message, UserMessage } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEventStream,
+  ImageContent,
+  Message,
+  Model,
+  SimpleStreamOptions,
+  TranscriptContext,
+  UserMessage,
+} from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
   CompactionEntry,
   CompactionTask,
@@ -18,12 +29,13 @@ import type {
   ContextEdit,
   ContextView,
   Conversation,
+  ConversationId,
   Cursor,
+  DocumentReader,
   EntryId,
   EntryRecord,
   Extension,
   Harness,
-  HookApi,
   ToolRegistration,
   Tx,
 } from "@earendil-works/pi-durable";
@@ -140,8 +152,7 @@ export interface ChatAgent {
    * Stops the turn, for `reason`: a hook can't end a run itself, so the
    * host aborts the chat's conversation (`Conversation.abort`), and for
    * `agent.history_revoked` withholds what it must (`withhold`). The
-   * request being prepared goes out with nothing of the chat
-   * (`stoppedRequest`).
+   * request that found it is never sent (`guardedStream`).
    */
   stop: (reason: Error) => void;
 }
@@ -367,17 +378,23 @@ const leftOut = (
   runs: readonly string[]
 ): boolean => [...withheld].every((run) => runs.includes(run));
 
+/** A chat's conversation, as read where its withheld runs are kept. */
+export interface ChatReader {
+  reader: DocumentReader;
+  conversationId: ConversationId;
+}
+
 /** Whether the model may read the context as it is: nothing withheld in it. */
 const mayRead = async (
   agent: Pick<ChatAgent, "withheld">,
-  api: HookApi,
+  { reader, conversationId }: ChatReader,
   context: Context
 ): Promise<boolean> => {
   const withheld = await agent.withheld();
   if (withheld.size === 0) {
     return true;
   }
-  const doc = await api.snapshot(WithheldDoc, api.conversationId, context);
+  const doc = await reader.snapshot(WithheldDoc, conversationId, context);
   return leftOut(withheld, doc?.runs ?? []);
 };
 
@@ -817,37 +834,90 @@ const unreadable = (error: unknown): Error =>
     : new Error("What this chat may read could not be told.");
 
 /**
- * All a request sends once the turn's guard stopped it (`guarded`): pi
- * sends every request past `beforeRequest`, which can only change its
- * messages, so it goes with these, and nothing of the chat.
+ * Why no request of `chat` may go now, or none: once its context holds
+ * what is withheld, until the host withheld it (`withhold`), or when that
+ * can't be told. Never throws.
  */
-const stoppedRequest: readonly Message[] = [
-  { role: "user", content: "This turn has stopped.", timestamp: 0 },
-];
-
-/**
- * What a request may send of `messages`, or why the turn must stop. While
- * the context holds nothing withheld: everything, each section of the
- * system prompt given only where it was given last, so a stale one (memory
- * a person lost) never reaches the model. Once it does, until the host
- * withheld it (`withhold`), or when that can't be told: nothing, and the
- * turn stops. Never throws, as pi sends the request unchanged past a hook
- * that throws.
- */
-const guarded = async (
+const refusal = async (
   agent: Pick<ChatAgent, "withheld">,
-  messages: readonly Message[],
-  api: HookApi,
+  chat: ChatReader,
   context: Context
-): Promise<{ messages: Message[] } | { stop: Error }> => {
+): Promise<Error | undefined> => {
   try {
-    return (await mayRead(agent, api, context))
-      ? { messages: latestSections(messages) }
-      : { stop: agentErrors.create("agent.history_revoked") };
+    return (await mayRead(agent, chat, context))
+      ? undefined
+      : agentErrors.create("agent.history_revoked");
   } catch (error) {
-    return { stop: unreadable(error) };
+    return unreadable(error);
   }
 };
+
+/** A model provider's stream, as pi asks it for each request. */
+export type ModelStream = (
+  model: Model<Api>,
+  sent: TranscriptContext,
+  options?: SimpleStreamOptions
+) => AssistantMessageEventStream;
+
+/** What pi reads of a request the turn's guard stopped: never sent. */
+const unsent = (model: Model<Api>): AssistantMessage => ({
+  role: "assistant",
+  content: [],
+  api: model.api,
+  provider: model.provider,
+  model: model.id,
+  usage: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  },
+  stopReason: "error",
+  errorMessage: "Not sent: the turn stopped.",
+  timestamp: Date.now(),
+});
+
+/**
+ * `stream`, the turn's model provider, with the turn's guard read before
+ * each request it sends, whatever built it: the turn's own, pi's
+ * summarizer, any other. Each request a model gets passes here. One the
+ * guard stops is never sent, and nothing of the chat goes: the turn stops
+ * (`stop`), and pi reads the request as failed, so no summary is made of
+ * it either.
+ */
+export const guardedStream =
+  (
+    agent: Pick<ChatAgent, "withheld" | "stop">,
+    chat: () => ChatReader,
+    context: Context,
+    stream: ModelStream
+  ): ModelStream =>
+  (model, sent, options) => {
+    const out = createAssistantMessageEventStream();
+    void (async () => {
+      try {
+        const stop = await refusal(agent, chat(), context);
+        if (stop === undefined) {
+          for await (const event of stream(model, sent, options)) {
+            out.push(event);
+          }
+          return;
+        }
+        try {
+          agent.stop(stop);
+        } catch {
+          // Not sent all the same.
+        }
+        out.push({ type: "error", reason: "error", error: unsent(model) });
+      } finally {
+        // A stream that ended without its last event ends here too.
+        out.end();
+      }
+    })();
+    return out;
+  };
 
 /**
  * Most bytes of pictures one request shows the model: the newest that fit
@@ -1116,27 +1186,19 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           ended: (callId) => sandbox.ended(callId),
         }),
         hook(GenerationTask, {
-          beforeRequest: async ({ messages }, api, context) => {
+          // Each section of the system prompt given only where it was
+          // given last, so a stale one (memory a person lost) never
+          // reaches the model. Whether the request may go at all, the
+          // turn's provider asks (`guardedStream`). Never throws, as pi
+          // sends the request unchanged past a hook that throws.
+          beforeRequest: async ({ messages }) => {
             agent.asking();
-            const sent = await guarded(
-              agent,
-              questionsShown(messages),
-              api,
-              context
-            );
-            if ("stop" in sent) {
-              try {
-                agent.stop(sent.stop);
-              } catch {
-                // The request still goes out with nothing of the chat.
-              }
-              return { messages: stoppedRequest };
-            }
+            const sent = latestSections(questionsShown(messages));
             return {
               messages:
                 picture === undefined
-                  ? sent.messages
-                  : await withPictures(sent.messages, picture),
+                  ? sent
+                  : await withPictures(sent, picture),
             };
           },
         }),
@@ -1145,7 +1207,11 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
         hook(CompactionTask, {
           beforeCompact: async (_part, api, context) => {
             try {
-              return (await mayRead(agent, api, context))
+              return (await mayRead(
+                agent,
+                { reader: api, conversationId: api.conversationId },
+                context
+              ))
                 ? undefined
                 : { kind: "decline" as const };
             } catch {

@@ -81,6 +81,7 @@ import { memberOf } from "./auth/identity.ts";
 import { readThinkingBrain } from "./brain-rpc.ts";
 import {
   chatAgent,
+  guardedStream,
   mustWithhold,
   noteAsWithheld,
   noteKind,
@@ -3675,11 +3676,30 @@ export class ChatHarness {
         }
       }
     );
-    // Each request, a summary's too: one that fails turns pi's retry off
+    // The turn's guard: what the chat may read now, asked before each
+    // request and each summary. One that stops the turn is its answer, as
+    // one that can't be read is: no request goes (`guardedStream`), and no
+    // summary is made (`beforeCompact`).
+    const guard = {
+      withheld: async () => {
+        const checked = await this.#guard(scope);
+        this.#sources = checked.sources;
+        if (checked.stop !== undefined) {
+          throw permissionErrors.create("permission.person_inactive");
+        }
+        this.#withheldSeen = checked.withheld;
+        return new Set(checked.withheld);
+      },
+      stop: (reason: Error) => {
+        this.#stop(stopOf(reason));
+      },
+    };
+    // Each request, a summary's too, sent only as the turn's guard lets it
+    // (`guardedStream`): one that fails turns pi's retry off
     // (`retryPolicy`), seen before pi classifies it, as the first to wait
     // on its result. Each counted in the turn's record: the first's time
     // and its first token's, and what each used as the gateway charged it.
-    const asking: AgentModel["stream"] = (model, sent, options) => {
+    const sending: AgentModel["stream"] = (model, sent, options) => {
       const pace = this.#paceOf(request.turnId);
       const events = admitted.stream(model, sent, options);
       void (async () => {
@@ -3706,6 +3726,12 @@ export class ChatHarness {
         }
       );
     };
+    const asking = guardedStream(
+      guard,
+      () => ({ reader: this.#harness, conversationId: this.#conversation.id }),
+      context,
+      sending
+    );
     this.#models.setProvider(
       createProvider({
         id: gateway,
@@ -3770,18 +3796,7 @@ export class ChatHarness {
                 await this.#host.picture(fileId, maxBytes),
             }
           : {}),
-        withheld: async () => {
-          const checked = await this.#guard(scope);
-          this.#sources = checked.sources;
-          this.#withheldSeen = checked.withheld;
-          if (checked.stop !== undefined) {
-            this.#stop(checked.stop);
-          }
-          return new Set(checked.withheld);
-        },
-        stop: (reason) => {
-          this.#stop(stopOf(reason));
-        },
+        ...guard,
       }),
     ];
     for (const extension of extensions) {
