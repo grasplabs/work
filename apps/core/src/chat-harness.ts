@@ -3331,7 +3331,11 @@ export class ChatHarness {
     }
     try {
       await this.#decline(held, { by: "revoked" });
-      this.#host.own.wentOn(held.turnId);
+      // Only past a write declined: one its holder sends now still waits,
+      // and still ends its turn.
+      if (this.#write.get()?.id !== held.id) {
+        this.#host.own.wentOn(held.turnId);
+      }
     } catch {
       // Logged as it failed (`#decline`).
     }

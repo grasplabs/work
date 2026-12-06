@@ -16,6 +16,7 @@ import {
   decidedHeld,
   decidedNotes,
   decidedTurnEnded,
+  codeStatuses,
   heldStepIn,
   model,
   readResult,
@@ -24,6 +25,7 @@ import {
   toolStep,
   transcript,
   turnChecks,
+  turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
@@ -1409,6 +1411,105 @@ describe(
         answer: "Not sent.",
         told: 1,
         turns: [`follows:${held.id}`],
+      });
+    });
+  }
+);
+
+describe(
+  "a change held for its person, sent as a permission its script read with is revoked",
+  setUpTime,
+  () => {
+    it("still ends its turn with the round that held it, as it can't be declined, and the turn after it hears it once it was sent", async () => {
+      const person = await signedInApi(idp, "user");
+      const admin = await signedInApi(idp, "admin");
+      const chat = await chatOf(
+        person.userId,
+        codeStep(
+          // The send on B held for the person, a search on A held beside it.
+          `const [sent] = await Promise.all([tools.connectionsCall({ connection: "MAILB", action: "mail.send", input: { to: "ben@acme.test", subject: "One" } }), ${heldSearch}.catch(() => null)]); return sent.pending?.id ?? null;`
+        ),
+        says("Sent.")
+      );
+      const a = await mailConnection([], mailWithSearch, {
+        audience: "everyone",
+      });
+      const b = await mailConnection(["slow"], mailWithSearch, {
+        audience: "everyone",
+      });
+      const readA = await requestGranted(idp, admin, {
+        subject: chat.agent,
+        object: { type: "connection", connectionId: a.id },
+        actions: ["mail.search"],
+        binding: "MAIL",
+      });
+      await requestGranted(idp, admin, {
+        subject: chat.agent,
+        object: { type: "connection", connectionId: b.id },
+        actions: ["mail.send"],
+        binding: "MAILB",
+      });
+
+      const reply = chat.ask("Send Ben the mail.").then(
+        () => "settled",
+        () => "settled"
+      );
+      await vi.waitFor(
+        async () => {
+          await expect(inboxHeld(person)).resolves.toHaveLength(1);
+          await expect(a.holding()).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const [held] = await inboxHeld(person);
+      if (held === undefined) {
+        throw new Error("Expected a held send");
+      }
+      // Approved in the Inbox: connect sends it, B's server has it.
+      const approving = person.api.pendingActions.confirm(
+        held.id,
+        held.inputHash
+      );
+      await vi.waitFor(
+        async () => {
+          await expect(b.holding()).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // A's grant goes, B's stays; the script ends, its run revoked.
+      await admin.api.permissions.revoke(readA);
+      await a.release();
+      await reply;
+      await turnEnded(chat);
+      const step = await heldStepIn(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId
+      );
+      // While it is sent: the turn ended with the round, asking nothing
+      // more, and the send still waits.
+      const during = {
+        requests: chat.provider.requests.length,
+        waits: step?.calls.map(({ id }) => id),
+      };
+      await b.release();
+      await approving;
+      const answer = await decidedTurnEnded(chat);
+      const turns = await turnRecordsOf(chat.chat.id, 2);
+
+      expect({
+        during,
+        answer,
+        statuses: await codeStatuses(chat.stub, chat.chat.id),
+        turns: turns.map(({ id }) => id).slice(1),
+        requests: chat.provider.requests.length,
+        sent: await b.did(),
+      }).toStrictEqual({
+        during: { requests: 1, waits: [held.id] },
+        answer: "Sent.",
+        statuses: ["revoked"],
+        turns: [`follows:${held.id}`],
+        requests: 2,
+        sent: { calls: 1, sent: [{ to: "ben@acme.test", subject: "One" }] },
       });
     });
   }
