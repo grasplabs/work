@@ -48,6 +48,31 @@ const feed: WaitingFeed = {
   unreadNotifications: 1,
 };
 
+const said = async (code: string): Promise<unknown> => {
+  const session = {
+    waiting: {
+      list: async () =>
+        await Promise.resolve({
+          ...feed,
+          unread: [{ part: "notifications", code }],
+        }),
+    },
+    notifications: {
+      markRead: async () => {
+        await Promise.resolve();
+      },
+    },
+  };
+  // SAFETY: `readWaiting` reaches only what `session` has.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
+  const core = { withSession: withSessionOn(session) } as unknown as Pick<
+    CoreConnection,
+    "withSession"
+  >;
+  const { notifications } = await readWaiting(core, identity);
+  return notifications.state === "refused" ? notifications.message : null;
+};
+
 describe("what waits, read for the inbox", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -86,31 +111,6 @@ describe("what waits, read for the inbox", () => {
   });
 
   it("says a part it couldn't read in its own words, or a known code's", async () => {
-    const said = async (code: string): Promise<unknown> => {
-      const session = {
-        waiting: {
-          list: async () =>
-            await Promise.resolve({
-              ...feed,
-              unread: [{ part: "notifications", code }],
-            }),
-        },
-        notifications: {
-          markRead: async () => {
-            await Promise.resolve();
-          },
-        },
-      };
-      // SAFETY: `readWaiting` reaches only what `session` has.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
-      const core = { withSession: withSessionOn(session) } as unknown as Pick<
-        CoreConnection,
-        "withSession"
-      >;
-      const { notifications } = await readWaiting(core, identity);
-      return notifications.state === "refused" ? notifications.message : null;
-    };
-
     expect([
       await said("internal.unexpected"),
       await said("request.forbidden"),

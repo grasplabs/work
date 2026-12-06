@@ -6,6 +6,10 @@ import { actionWords, detailWords } from "./audit-words.ts";
 const said = (action: string): string | undefined =>
   actionWords(action)?.message;
 
+// As the trail reads an entry: its detail's words, else its action's.
+const reads = (action: string, detail: Record<string, string | number>) =>
+  detailWords({ action, detail }) ?? said(action);
+
 describe("an audit entry's words", () => {
   it("say what was done to an upload into the Brain, each in its own words", () => {
     const uploadActions = [
@@ -62,9 +66,6 @@ describe("an audit entry's words", () => {
   });
 
   it("say how many events a poll left out, and why connect dropped events, by what each entry records", () => {
-    // As the trail reads an entry: its detail's words, else its action's.
-    const reads = (action: string, detail: Record<string, string | number>) =>
-      detailWords({ action, detail }) ?? said(action);
     const dropped = "connection.events.dropped";
     const read = "connection.events.read";
     expect({

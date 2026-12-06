@@ -591,10 +591,11 @@ describe("provisioning that heals itself", () => {
       { ...env, DB: refusing },
       clientId,
       later()
-    ).then(
-      () => null,
-      (error: unknown) => (error instanceof Error ? error.message : "other")
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "other"
+      );
     const lost = {
       told: await toldOf(clientId),
       asked: await detailsOf(clientId, needsAttentionAction),

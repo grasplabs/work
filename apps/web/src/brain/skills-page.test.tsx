@@ -397,6 +397,19 @@ const editor = (): HTMLTextAreaElement => {
   return found;
 };
 
+const at = (
+  name: string,
+  status: SkillShare["status"],
+  version: number | null,
+  superseded = false
+) => ({
+  ...shareOf(name),
+  id: `share-${name}`,
+  status,
+  version,
+  superseded,
+});
+
 describe("the skills page", () => {
   afterEach(() => {
     act(() => {
@@ -596,18 +609,6 @@ describe("the skills page", () => {
   });
 
   it("tells the asker where each share stands, as its row says", async () => {
-    const at = (
-      name: string,
-      status: SkillShare["status"],
-      version: number | null,
-      superseded = false
-    ) => ({
-      ...shareOf(name),
-      id: `share-${name}`,
-      status,
-      version,
-      superseded,
-    });
     await shown({
       admin: false,
       existing: [
