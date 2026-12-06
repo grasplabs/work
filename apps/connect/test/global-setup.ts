@@ -362,26 +362,46 @@ const setup = async (project: TestProject): Promise<void> => {
   const build = spawn(process.execPath, [import.meta.filename], {
     env: buildEnv(),
     stdio: "inherit",
-    timeout: buildMs,
   });
+  // Killed outright past the limit, whatever it then exits with. Only the
+  // build itself: a bundler or workerd it started may outlive it on a
+  // developer's machine (CI's runner is thrown away after the run).
+  let tooLong = false;
+  const limit = setTimeout(() => {
+    tooLong = true;
+    build.kill("SIGKILL");
+  }, buildMs);
   const built = Promise.withResolvers<null>();
   build.on("error", built.reject);
   build.on("close", (code, signal) => {
+    clearTimeout(limit);
+    if (tooLong) {
+      built.reject(
+        new Error(
+          `The test connectors' build took longer than ${String(buildMs / 1000)} s`
+        )
+      );
+      return;
+    }
     if (code === 0) {
       built.resolve(null);
       return;
     }
-    const ended =
-      signal === null
-        ? `exited with ${String(code)}`
-        : `got ${signal} (it may take ${String(buildMs / 1000)} s at most)`;
-    built.reject(new Error(`The test connectors' build ${ended}`));
+    built.reject(
+      new Error(
+        `The test connectors' build ${signal === null ? `exited with ${String(code)}` : `got ${signal}`}`
+      )
+    );
   });
   await built.promise;
-  const recorded = recordingSchema.parse(
-    JSON.parse(readFileSync(recordingFile, "utf-8"))
-  );
-  rmSync(recordingFile);
+  let recorded: Recording | null;
+  try {
+    recorded = recordingSchema.parse(
+      JSON.parse(readFileSync(recordingFile, "utf-8"))
+    );
+  } finally {
+    rmSync(recordingFile, { force: true });
+  }
   project.provide("recording", recorded);
 };
 
