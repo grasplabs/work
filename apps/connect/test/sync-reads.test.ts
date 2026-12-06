@@ -2030,6 +2030,33 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("keeps nothing of a read whose source's stop died after the erase, before removing it", async () => {
+    const connection = await midListing();
+    const dyingStop = steeredIndexes({
+      erase: async (own, args) => {
+        await own(...args);
+        throw new Error("Connect stopped after the erase");
+      },
+    });
+    const ending = steeredIndexes({
+      stage: async (own, args) => {
+        const staged = await own(...args);
+        await sync([], dyingStop);
+        return staged;
+      },
+    });
+    await sync([connection.listener], ending);
+    const left = await listedOf(connection.id);
+    expect({ ...left, told: told(await delivered()) }).toStrictEqual({
+      // The source still listed, for the next sync to stop: the read's
+      // lease taken from it, its page kept nowhere.
+      held: [],
+      waiting: 0,
+      sources: 1,
+      told: [],
+    });
+  });
+
   it("stops a source whose index was erased for it while its trigger still listened, and starts it afresh from the start", async () => {
     const { id, listener } = await connected();
     putEach(1, 150);

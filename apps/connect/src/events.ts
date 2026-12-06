@@ -205,6 +205,16 @@ const kindOf = (type: string): EventKind | undefined =>
  * but one of connect's own types or of this release's declared events,
  * which never stage a page. A sync this release no longer declares still
  * may: the index its sources had stays until each is erased.
+ *
+ * A declared event a release dropped counts too: its type has the form a
+ * sync's has (`<connector>.<name>`), the release knows neither, and a
+ * row's empty cursor would only guess (a declared event loses its cursor
+ * too). Stopping such a source erases an index it never had (creating an
+ * empty object that remembers the source) and drops its waiting events,
+ * counted in the audit event's `dropped`, which before stayed for core to
+ * deliver: the last the source read before its release dropped the
+ * event, after which its triggers get nothing anyway. They lose those
+ * few, and the audit log says how many.
  */
 export const mayHoldIndex = (type: string): boolean =>
   kindOf(type) === undefined && declaredEventOf(type) === undefined;
