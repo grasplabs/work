@@ -26,6 +26,7 @@ import {
   countBackgroundCalls,
   quietHookMs,
 } from "./background-calls.ts";
+import { brainWorkForgotten } from "./brain-worked.ts";
 import { installBuiltinsFirst } from "./builtins-first.ts";
 import { restoreConfiguredEnv } from "./configured-env.ts";
 import { traceD1Calls } from "./d1-calls.ts";
@@ -60,6 +61,9 @@ await Promise.all(
     await import(specifier);
   })
 );
+// The classes core's test Worker loads on first use in place of core's own
+// (core-worker.ts), for the same reasons.
+await import("./held-objects.ts");
 
 /** Migrations, read by vite.config.ts into bindings. */
 const migrationsSchema = z.array(
@@ -74,6 +78,9 @@ const startEmpty = async (): Promise<void> => {
   // The env as configured, before the reset, which looks core's namespaces
   // up in it.
   restoreConfiguredEnv();
+  // What the last file left of the Brain's work: its stores go with the
+  // reset, and the time its ticks reached (brain-worked.ts).
+  brainWorkForgotten();
   // Every Durable Object's storage, and with it every D1 database, R2 bucket
   // and workflow, connect's included: they are all Durable Objects locally.
   // Objects that went quiet are woken first, or the reset misses them

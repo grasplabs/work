@@ -1,7 +1,7 @@
 import { builtinModules } from "node:module";
 
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
-import type { EmbedModel } from "@grasp-os/embed/model-files";
+import type { ShippedModel } from "@grasp-os/embed/model-files";
 import { defaultExclude, defineProject } from "vite-plus";
 import type { UserWorkspaceConfig } from "vite-plus";
 
@@ -121,7 +121,7 @@ export const coreProject = (
     bindings = {},
     services = {},
     model = int8Model,
-    main,
+    main = "./test/core-worker.ts",
     durableObjects,
   }: {
     /**
@@ -144,10 +144,11 @@ export const coreProject = (
      * each file starts (start-each-file.ts), so core embeds as a
      * deployment does.
      */
-    model?: EmbedModel;
+    model?: ShippedModel;
     /**
-     * The Worker a project runs instead of core's own: core's, with test
-     * classes beside it (test/meaning-worker.ts).
+     * The Worker a project runs: core's test Worker, its Brain's work held
+     * (test/core-worker.ts), unless a project names one with test classes
+     * beside it (test/meaning-worker.ts).
      */
     main?: string;
     /** Durable Object bindings a project gives other classes of that Worker. */
@@ -279,7 +280,7 @@ export const coreProject = (
       // Read when the pool starts, after the global setup wrote the bundle.
       cloudflareTest(() => ({
         wrangler: { configPath: "./wrangler.jsonc" },
-        ...(main === undefined ? {} : { main }),
+        main,
         // Tests run fully local, including in CI without Cloudflare credentials.
         miniflare: {
           // The embed package's test model's files as bytes, for the

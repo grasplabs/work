@@ -23,6 +23,7 @@ import { z } from "zod";
 
 import { clock, clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
+import { heldClockTasks } from "./brain-held.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { coreOrigin, signedInWithRole } from "./sign-in.ts";
@@ -255,7 +256,14 @@ describe("the console's provisioning probe", () => {
           "connect.CLOCK": true,
         },
       },
-      core: { armed: true, tasks: clockTasks.map(({ name }) => name) },
+      // The tasks of the clock this Worker runs: core's test Worker's,
+      // which holds the Brain's work (core-worker.ts).
+      core: {
+        armed: true,
+        tasks: clockTasks
+          .filter(({ name }) => !heldClockTasks.has(name))
+          .map(({ name }) => name),
+      },
       connect: true,
       alarmArmed: true,
     });

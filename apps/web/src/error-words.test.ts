@@ -182,6 +182,7 @@ const areaCodes: [string, string][] = [
     "sync.not_found": true,
     "sync.inactive": true,
     "sync.service_off": true,
+    "sync.org_blocked": true,
     "sync.place_refused": true,
     "sync.picks_changed": true,
     "sync.unacknowledged": true,

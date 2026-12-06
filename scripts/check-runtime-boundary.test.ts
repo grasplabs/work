@@ -8,8 +8,8 @@ import { runtimeBoundaryViolations } from "./check-runtime-boundary.ts";
 
 // A small workspace (testdata/runtime-boundary) of the shape the check
 // reads: the runtime in its folders (app, workflow, connector, common),
-// the SDK, one connector, and connect, whose Worker imports the
-// connector's error rules. Each test copies it and changes one file.
+// the SDK, one connector, connect, whose Worker imports the connector's
+// error rules, and the SDK's value cases, which a browser runs. Each test copies it and changes one file.
 // What the connector entry reaches, the connector reaches too, through the
 // SDK.
 
@@ -39,6 +39,39 @@ describe(runtimeBoundaryViolations, () => {
 
   it("passes a workspace that keeps its boundaries", () => {
     expect(runtimeBoundaryViolations(fixture)).toStrictEqual([]);
+  });
+
+  it("refuses a package the SDK's value cases reach, which the browser would run unseen", () => {
+    expect(
+      violationsWith({
+        "packages/runtime/src/common/values.js":
+          'import { z } from "zod";\nexport const v = Object.freeze({ z });\n',
+      })
+    ).toStrictEqual([
+      {
+        rule: "browser-values",
+        chain: [
+          "packages/runtime/test/value-cases.js",
+          "packages/runtime/src/common/values.js",
+          "zod",
+        ],
+      },
+    ]);
+  });
+
+  it("refuses another workspace package the SDK's value cases reach", () => {
+    expect(
+      violationsWith({
+        "packages/runtime/test/value-cases.js":
+          'import { v } from "../src/common/values.js";\nimport { query } from "@grasp-os/sdk/server";\nexport const runValueCases = () => [v, query];\n',
+      })
+    ).toContainEqual({
+      rule: "browser-values",
+      chain: [
+        "packages/runtime/test/value-cases.js",
+        "packages/sdk/src/server.js",
+      ],
+    });
   });
 
   it("refuses App code the connector entry reaches through another module", () => {

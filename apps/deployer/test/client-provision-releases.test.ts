@@ -13,18 +13,18 @@ import {
   clientProvisions,
   clientResources,
   clients,
-} from "../../deployer/src/db/schema.ts";
-import { failureKind } from "../../deployer/src/failure-kind.ts";
-import { clientInventory } from "../../deployer/src/hosting/inventory.ts";
+} from "../src/db/schema.ts";
+import { failureKind } from "../src/failure-kind.ts";
+import { clientInventory } from "../src/hosting/inventory.ts";
 import {
   deletePlacedClient,
   offboardPlacedClient,
-} from "../../deployer/src/hosting/offboarding.ts";
+} from "../src/hosting/offboarding.ts";
 import {
   runClientProvision,
   startClientRelease,
-} from "../../deployer/src/hosting/operation.ts";
-import { mockAccess } from "../../deployer/test/access.ts";
+} from "../src/hosting/operation.ts";
+import { getClientHosting } from "../src/hosting/placement.ts";
 import {
   token,
   cloudflare,
@@ -46,19 +46,17 @@ import {
   codeOf,
   offboardedDaysAgo,
   mappedRoute,
-} from "../../deployer/test/client-provision-harness.ts";
-import { clientScripts } from "../../deployer/test/grasp-account.ts";
-import { db, staff } from "../../deployer/test/hosting.ts";
-import { onPi } from "../../deployer/test/releases.ts";
-import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
-import { mockCloudflare } from "./cloudflare.ts";
-import { setupPage } from "./setup-page.ts";
+} from "./client-provision-harness.ts";
+import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
+import { clientScripts } from "./grasp-account.ts";
+import { db, staff } from "./hosting.ts";
+import { onPi } from "./releases.ts";
+import { useStoreSecrets } from "./secrets-store.ts";
 
 // Here: releasing a live client, rolling it back, and offboarding it; the
 // rest in the other client-provision-*.test.ts files.
 
-mockCloudflare(token, cloudflare);
-mockAccess();
+mockCloudflareApi(token, cloudflare);
 
 /** Core with no Knowledge database: a release that no longer names it. */
 const withoutKnowledge = (core: WorkerEntry): WorkerEntry => ({
@@ -106,7 +104,9 @@ const deleteKnowledge = async (
 /**
  * Runs client `clientId`'s operation as a new attempt, which a database
  * stops: the last step it finished, its code, what its message says of
- * the database named `physicalName`, and what staff read on its Setup.
+ * the database named `physicalName`, and the code its hosting gives the
+ * admin's Setup, which shows it with its words (the admin's
+ * setup.test.tsx).
  */
 const stoppedRun = async (clientId: string, physicalName: string) => {
   const error = await failing(await attempt(clientId));
@@ -114,22 +114,14 @@ const stoppedRun = async (clientId: string, physicalName: string) => {
     throw new Error(`${clientId}'s run didn't stop`);
   }
   const operation = await operationOf(clientId);
-  // Its Hosting, under Settings, shows the operation and why it stopped.
-  const html = (await setupPage(clientId, "settings")) ?? "";
+  const hosting = await getClientHosting(env, clientId);
   return {
     finished: operation?.step,
     code: error.code,
     names: error.message.includes(physicalName),
     missing: error.message.includes("is missing from its account"),
     another: error.message.includes("is another database"),
-    setup: {
-      code: html.includes("foreign_resource"),
-      words: [
-        "A database or other resource the release needs is missing from the client",
-        "made again under its name, or another client",
-        "look in the account before releasing again",
-      ].every((words) => html.includes(words)),
-    },
+    hosting: hosting?.operation?.error,
   };
 };
 
@@ -995,7 +987,7 @@ describe("provisioning a placed client", () => {
         names: true,
         missing: true,
         another: false,
-        setup: { code: true, words: true },
+        hosting: "foreign_resource",
       },
       recreated: {
         finished: "resources",
@@ -1003,7 +995,7 @@ describe("provisioning a placed client", () => {
         names: true,
         missing: false,
         another: true,
-        setup: { code: true, words: true },
+        hosting: "foreign_resource",
       },
       uploaded: 0,
       runs: { core: first.releaseId, connect: first.releaseId },
@@ -1049,7 +1041,7 @@ describe("provisioning a placed client", () => {
       names: true,
       missing: true,
       another: false,
-      setup: { code: true, words: true },
+      hosting: "foreign_resource",
     };
     expect({
       back,

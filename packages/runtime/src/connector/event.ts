@@ -198,10 +198,11 @@ const detailsOf = ({ code, retryAfterSeconds }: ToolErrorDetails) =>
  * ResourceExhausted, with how long it asks to wait; its refusal of the
  * connection's access as Forbidden; anything else as an internal error,
  * with the connector's message and code where it threw a `ToolError`. A
- * service not switched on for Grasp (`service_off`) is anything else: no
- * connection fixes it, so it fails the poll, which is tried again, never
- * refuses the connection's access. Its code `restart` only where its
- * caller `restarts`, starting a new listing: elsewhere it failed
+ * service not switched on for Grasp (`service_off`), or one the company's
+ * own settings at the vendor switched off (`org_blocked`), is anything
+ * else: no connection fixes it, so it fails the poll, which is tried
+ * again, never refuses the connection's access. Its code `restart` only
+ * where its caller `restarts`, starting a new listing: elsewhere it failed
  * (`outsideSync`).
  */
 const pollFailure = (
