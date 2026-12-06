@@ -5,7 +5,11 @@
 // oxlint-disable max-classes-per-file -- the three classes core's tests run in place of core's own
 import { BrainStore as CoreBrainStore } from "../src/brain-store.ts";
 import { Clock as CoreClock, clockTasks } from "../src/clock.ts";
-import { heldClockTasks, ownStoresMade } from "./brain-held.ts";
+import {
+  alarmsRunByTests,
+  heldClockTasks,
+  ownStoresMade,
+} from "./brain-held.ts";
 
 /**
  * Core's clock as it is, every task included, bound as REAL_CLOCK for the
@@ -13,7 +17,7 @@ import { heldClockTasks, ownStoresMade } from "./brain-held.ts";
  */
 export class RealClock extends CoreClock {}
 
-/** Core's clock, but for the tasks that work the Brain's data. */
+/** Core's clock, but for the tasks that work the Brain's data (brain-held.ts). */
 export class Clock extends CoreClock {
   protected override readonly clockTasks = clockTasks.filter(
     ({ name }) => !heldClockTasks.has(name)
@@ -24,10 +28,10 @@ export class Clock extends CoreClock {
 const heldAlarmMs = 60 * 60 * 1000;
 
 /**
- * Core's Brain store, but its own alarm works only when a test runs it
- * (`runDurableObjectAlarm`, which `brainWorkedNow` runs too): the runtime's
- * own firing of it, which hands it its invocation info, only sets it
- * again, so its work stays due for a test to run.
+ * Core's Brain store, but its own alarm works only while a test runs it
+ * (brain-worked.ts `ownAlarmRun`, which `brainWorkedNow` runs too): fired
+ * by the runtime on its own, it only sets itself again, so its work stays
+ * due for a test to run.
  */
 export class BrainStore extends CoreBrainStore {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -38,8 +42,8 @@ export class BrainStore extends CoreBrainStore {
     }
   }
 
-  override async alarm(fired?: AlarmInvocationInfo): Promise<void> {
-    if (fired === undefined) {
+  override async alarm(): Promise<void> {
+    if ((alarmsRunByTests.get(this.ctx.id.name ?? "") ?? 0) > 0) {
       await super.alarm();
       return;
     }

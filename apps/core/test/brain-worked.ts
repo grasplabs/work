@@ -6,7 +6,11 @@ import { brainWorkOverview } from "../src/brain-next.ts";
 import { clockTasks } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { warmQuestionEmbedder } from "../src/embedder.ts";
-import { heldClockTasks, ownStoresMade } from "./brain-held.ts";
+import {
+  alarmsRunByTests,
+  brainWorkTasks,
+  ownStoresMade,
+} from "./brain-held.ts";
 
 // The Brain's work, run by the test that needs it done: in core's tests
 // nothing works the Brain's data by itself (brain-held.ts), so a test that
@@ -18,7 +22,7 @@ import { heldClockTasks, ownStoresMade } from "./brain-held.ts";
 const ticksMost = 50;
 
 /** The clock's tasks that work the Brain's data, as core's clock runs them. */
-const brainTasks = clockTasks.filter(({ name }) => heldClockTasks.has(name));
+const brainTasks = clockTasks.filter(({ name }) => brainWorkTasks.has(name));
 
 /**
  * The time each tick runs at: an hour after the last, never before now,
@@ -26,6 +30,41 @@ const brainTasks = clockTasks.filter(({ name }) => heldClockTasks.has(name));
  * it in time.
  */
 let tickAt = 0;
+
+/**
+ * What a test file left of the Brain's work forgotten, as each file
+ * starts from empty storage (start-each-file.ts): its people's own stores,
+ * gone with it, and the time its ticks reached, which a file that moved
+ * the clock on would leave ahead for the next.
+ */
+export const brainWorkForgotten = (): void => {
+  ownStoresMade.clear();
+  tickAt = 0;
+};
+
+/**
+ * Runs the alarm of `store`, a person's own Brain store, as Cloudflare
+ * runs one (`runDurableObjectAlarm`): whether it was set. Core's tests
+ * hold a store's alarm (held-objects.ts) but while a test runs it here;
+ * runs of one store at once are each counted, so one ending lets none
+ * through that another still runs.
+ */
+export const ownAlarmRun = async (
+  store: DurableObjectStub<Rpc.DurableObjectBranded | undefined>
+): Promise<boolean> => {
+  const name = store.id.name ?? "";
+  alarmsRunByTests.set(name, (alarmsRunByTests.get(name) ?? 0) + 1);
+  try {
+    return await runDurableObjectAlarm(store);
+  } finally {
+    const left = (alarmsRunByTests.get(name) ?? 1) - 1;
+    if (left === 0) {
+      alarmsRunByTests.delete(name);
+    } else {
+      alarmsRunByTests.set(name, left);
+    }
+  }
+};
 
 /** One tick of the clock's Brain tasks, one after the other, as the clock lists them. */
 const brainTick = async (): Promise<void> => {
@@ -42,8 +81,13 @@ const allEmbedded = (embedding: WorkOverview["embedding"]): boolean =>
   (embedding.rebuilt &&
     embedding.embedded + embedding.unembeddable === embedding.chunks);
 
-/** Whether a store whose work overview is `overview` has nothing left to do. */
+/**
+ * Whether a store whose work overview is `overview` has nothing left to
+ * do: its erasures' ledger read through, every passage embedded, nothing
+ * waiting and no erasure under way.
+ */
 const settled = (overview: WorkOverview): boolean =>
+  overview.ledgerReplay === "through" &&
   allEmbedded(overview.embedding) &&
   overview.waiting.length === 0 &&
   overview.erasing === 0;
@@ -62,7 +106,7 @@ const ownWorked = async (
   let overview = await store.workOverview();
   for (let run = 0; !settled(overview) && run < ticksMost; run += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one alarm after the other
-    const awake = await runDurableObjectAlarm(store);
+    const awake = await ownAlarmRun(store);
     // oxlint-disable-next-line no-await-in-loop -- read after each alarm
     overview = await store.workOverview();
     if (!awake) {

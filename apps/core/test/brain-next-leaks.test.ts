@@ -14,7 +14,7 @@ import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -90,7 +90,11 @@ import {
   twinOf,
 } from "./brain-next-surfaces.ts";
 import type { Probing } from "./brain-next-surfaces.ts";
-import { brainWorkedNow, ownStoreSettled } from "./brain-worked.ts";
+import {
+  brainWorkedNow,
+  ownStoreSettled,
+  ownAlarmRun,
+} from "./brain-worked.ts";
 import { chatIdsOf, codeStepTrace } from "./code-step-trace.ts";
 import { mockIdp } from "./idp.ts";
 import type { Claims } from "./idp.ts";
@@ -3128,7 +3132,7 @@ describe(
           readers: { kind: "owner", personId: other },
           reason: "deleted",
         });
-        await runDurableObjectAlarm(ownStoreOf(other));
+        await ownAlarmRun(ownStoreOf(other));
         await workBrain(env, new Date(), noProducers);
         await brainStaffReport(env);
         await Promise.allSettled([

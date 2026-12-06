@@ -3,7 +3,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { addSource } from "../src/brain-next.ts";
+import { clockTasks } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import {
+  brainWorkTasks,
+  heldClockTasks,
+  runningClockTasks,
+} from "./brain-held.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 
 // Core's tests hold the Brain's work (brain-held.ts, core-worker.ts): a
@@ -24,6 +30,33 @@ const ownPassage = async (personId: string) => {
 };
 
 describe("the Brain's work in core's tests", () => {
+  it("knows of every task of core's clock whether core's tests hold it or let it run, and of none that core's clock lacks", () => {
+    const names = clockTasks.map(({ name }) => name);
+    const listed = [...heldClockTasks, ...runningClockTasks];
+
+    expect({
+      unlisted: names.filter((name) => !listed.includes(name)),
+      both: names.filter(
+        (name) => heldClockTasks.has(name) && runningClockTasks.has(name)
+      ),
+      stale: listed.filter((name) => !names.includes(name)),
+      // What `brainWorkedNow` runs is held: native sync alone is held and
+      // left to the tests that sync.
+      heldNotRun: [...heldClockTasks].filter(
+        (name) => !brainWorkTasks.has(name)
+      ),
+      runNotHeld: [...brainWorkTasks].filter(
+        (name) => !heldClockTasks.has(name)
+      ),
+    }).toStrictEqual({
+      unlisted: [],
+      both: [],
+      stale: [],
+      heldNotRun: ["brain.sync"],
+      runNotHeld: [],
+    });
+  });
+
   it("embeds nothing when a person's own store's alarm fires on its own, and everything once a test runs the Brain's work", async () => {
     const store = await ownPassage(`person-${crypto.randomUUID()}`);
     // Due now: the runtime fires it.

@@ -4,7 +4,6 @@ import {
   personalBrainOf,
   recallBudgetMax,
 } from "@grasp-os/brain-next/contract";
-import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -33,6 +32,7 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { recalledByMeaning } from "./brain-next-leaks-harness.ts";
 import { outWord } from "./brain-next-out-reads.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { putVector, questionVectorIn } from "./meaning-vectors.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -274,7 +274,7 @@ const ownEmbedded = async (personId: string): Promise<void> => {
   let awake = true;
   for (let run = 0; awake && run < ownAlarmsMost; run += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one alarm after another
-    awake = await runDurableObjectAlarm(own);
+    awake = await ownAlarmRun(own);
   }
   const { embedding } = await own.workOverview();
   if (
