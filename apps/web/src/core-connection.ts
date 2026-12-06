@@ -42,9 +42,8 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 // - What they typed and didn't send (chat drafts, chat/drafts.ts; a
 //   half-done setup with the message they wrote to their employees and
 //   the lines said on its steps, onboarding/kept.ts), kept per person,
-//   by one rule (`forgetTyped`): pressing Sign out forgets everyone's
-//   typed text on the browser at once (`signOut`), before anything else,
-//   even should the sign-out then fail; a session found ended forgets the typed text of the person
+//   by one rule (`forgetTyped`): a sign-out pressed on this page forgets
+//   everyone's typed text on the browser (`signOut`); a session found ended forgets the typed text of the person
 //   whose session it was, never anyone else's, unless it merely ran out,
 //   when it stays for them to find once they sign in again; a sign-in
 //   keeps only the signed-in person's (as every connection answers; the
@@ -85,15 +84,24 @@ export const forgetTyped = (whose?: Whose): void => {
 /**
  * Forgets what this browser kept of `person`, whose session ended, `why`
  * (see above): all of it, but for what they typed and didn't send when it
- * merely ran out; never what anyone else typed. A session nobody was known
- * on (signed out from a page that never connected) is the browser's own:
- * everyone's typed text goes.
+ * merely ran out; never what anyone else typed. Sign out pressed on this
+ * page (`signingOut`), or a session nobody was known on (signed out from a
+ * page that never connected), is the browser's own: everyone's typed text
+ * goes. The last thing a page does before it loads again, so nothing it
+ * still runs (a timer, an effect, a question failing as signed out) can
+ * write any of it back.
  */
-const forgetEnded = (why: SessionEnded, person: Identity | undefined): void => {
+const forgetEnded = (
+  why: SessionEnded,
+  person: Identity | undefined,
+  signingOut: boolean
+): void => {
   forgetSignedOut();
   forgetChatLink();
   forgetKeptWhileSigningIn();
-  if (why !== "expired") {
+  if (signingOut) {
+    forgetTyped();
+  } else if (why !== "expired") {
     forgetTyped(person === undefined ? undefined : { of: person.userId });
   }
 };
@@ -113,23 +121,9 @@ const endedErrors: Readonly<Record<SessionEnded, () => Error>> = {
   "principal-changed": () => authErrors.create("auth.principal_changed"),
 };
 
-/**
- * Has the Apps' addresses this browser opened forget what they kept, when
- * the session ended for good (not for someone else signed in, whose
- * session an App's address forgets at its next open), then loads the page
- * again: what every page of Grasp does once its session ended (app-routes,
- * interview-routes).
- */
-const reloadSignedOut = (why: SessionEnded): void => {
-  void (async () => {
-    try {
-      if (why !== "principal-changed") {
-        await forgetAppAddresses();
-      }
-    } finally {
-      window.location.reload();
-    }
-  })();
+/** Loads the page again: what every page of Grasp does once its session ended. */
+const reload = (): void => {
+  window.location.reload();
 };
 
 const closedError = (): Error =>
@@ -312,9 +306,10 @@ export const onceMoreIfDropped = async <T>(
 /** What a tab's connection is made with. */
 export interface CoreConnectionOptions {
   /**
-   * Called once the person's session ended under the page, `why`, after
-   * every App frame on the connection was told: by default, the Apps'
-   * addresses forget, and the page loads again (`reloadSignedOut`). A
+   * Called once the person's session ended under the page, `why`, as the
+   * page's last act: every App frame on the connection told, the Apps'
+   * addresses forgotten, and what the browser kept of the person
+   * (`forgetEnded`). By default the page loads again (`reload`); a
    * stand-in in tests.
    */
   onSessionEnded?: (why: SessionEnded) => void;
@@ -449,6 +444,8 @@ export class CoreConnection {
   #closed = false;
   /** Refuses whoever waits for a connection once the connection closed. */
   readonly #closing = new AbortController();
+  /** Whether Sign out was pressed on this page and core hasn't refused it (`signOut`). */
+  #signingOut = false;
   /** Who the last connection that answered someone was signed in as. */
   #person: Identity | undefined;
   /** The open connection; none while connecting. */
@@ -481,7 +478,7 @@ export class CoreConnection {
   #heartbeat: ReturnType<typeof setInterval> | undefined;
 
   constructor({
-    onSessionEnded = reloadSignedOut,
+    onSessionEnded = reload,
     connect = connectCore,
     watchPage = onPageBack,
     clock = pageClock,
@@ -764,11 +761,41 @@ export class CoreConnection {
         failures.push(error);
       }
     }
-    forgetEnded(why, this.#person);
-    this.#onSessionEnded(why);
+    void this.#leave(why);
     if (failures.length > 0) {
       throw new AggregateError(failures, "Stopping a frame failed.");
     }
+  }
+
+  /**
+   * Sign out was pressed on this page: whatever ends it from now on
+   * forgets everyone's typed text. Returns what says core refused it.
+   */
+  signOutPressed(): () => void {
+    this.#signingOut = true;
+    return () => {
+      this.#signingOut = false;
+    };
+  }
+
+  /**
+   * Leaves the page as its session ended, `why`: the Apps' addresses this
+   * browser opened forget what they kept, when the session ended for good
+   * (not for someone else signed in, whose session an App's address
+   * forgets at its next open); then, at once and last, what the browser
+   * kept of the person (`forgetEnded`), and the page loads again.
+   */
+  async #leave(why: SessionEnded): Promise<void> {
+    if (why !== "principal-changed") {
+      try {
+        await forgetAppAddresses();
+      } catch {
+        // The page loads again all the same; an address forgets at its
+        // next open.
+      }
+    }
+    forgetEnded(why, this.#person, this.#signingOut);
+    this.#onSessionEnded(why);
   }
 
   /**
@@ -1391,27 +1418,31 @@ export const readWithin = async <T>(
 
 /**
  * Ends this browser's session and the tab's connection, which stops every
- * App frame on it, forgets what the browser kept of the person
- * (`forgetEnded`) and loads the page again, signed out
- * (`onSessionEnded`, which first has every App's address this browser
- * opened forget what it kept): as when core ends the session under the
+ * App frame on it, has the Apps' addresses forget, forgets what the
+ * browser kept, everyone's typed text with it, and loads the page again,
+ * signed out: as when core ends the session under the page. Marked as
+ * pressed before core is asked, so however the page ends meanwhile (core
+ * closing the connection as the session ran out, or ended in a tab that
+ * knew someone else), it forgets everyone's typed text last; a sign-out
+ * core refuses, or that never reaches it, keeps the person's text and the
  * page.
- *
- * Everyone's typed text on this browser goes the moment Sign out is
- * pressed, before core is asked: nobody will be signed in here, and no
- * close or reload of the page while core answers can come in between. A
- * sign-out that then fails (offline) leaves the person signed in without
- * their unsent text: the safe side of a Sign out they asked for.
  */
 export const signOut = async (core: CoreConnection): Promise<void> => {
-  forgetTyped();
-  const response = await fetch("/api/auth/sign-out", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: "{}",
-  });
+  const refused = core.signOutPressed();
+  let response: Response;
+  try {
+    response = await fetch("/api/auth/sign-out", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+  } catch (error) {
+    refused();
+    throw error;
+  }
   // Core didn't sign the person out (it failed, or a proxy answered).
   if (!response.ok) {
+    refused();
     throw new Error(`Signing out failed (${response.status}).`);
   }
   core.end("signed-out");

@@ -16,7 +16,7 @@ import { routeTree } from "./routeTree.gen.ts";
 // The tab's one connection to core, made once and handed to every route
 // and every App frame. When the person's session ends, the frames stop,
 // the Apps' addresses forget what they kept, and the page loads again
-// (core-connection.ts `reloadSignedOut`): the shell finds nobody signed
+// (core-connection.ts `#leave`): the shell finds nobody signed
 // in, and sends them to sign in and back to where they were.
 // Whether the company's onboarding is behind it is asked as it opens only
 // where the page the tab opened on asks it at once (the shell's pages and

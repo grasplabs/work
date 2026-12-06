@@ -36,6 +36,7 @@ import {
   takeKeptWhileSigningIn,
 } from "./interview/signing-in.ts";
 import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
+import { rememberAppAddress } from "./pages/app-addresses.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
 import { coreStandIn } from "./test-core.ts";
@@ -535,6 +536,7 @@ describe("the tab's one connection to core", () => {
     const kept = pendingChatLink();
 
     await signOut(core);
+    await vi.advanceTimersByTimeAsync(0);
 
     expect({
       kept,
@@ -566,6 +568,7 @@ describe("the tab's one connection to core", () => {
     localStorage.setItem("grasp.voice.on", "off");
 
     await signOut(core);
+    await vi.advanceTimersByTimeAsync(0);
 
     expect({
       earlier,
@@ -584,6 +587,7 @@ describe("the tab's one connection to core", () => {
 
     // Signed out on another device, or removed: core closes the connection.
     opened[0]?.endSession();
+    await vi.advanceTimersByTimeAsync(0);
 
     expect({
       told: frame.told,
@@ -609,6 +613,7 @@ describe("the tab's one connection to core", () => {
     leftOpen();
 
     opened[0]?.expireSession();
+    await vi.advanceTimersByTimeAsync(0);
     const after = {
       told: [...frame.told],
       ended: [...ended],
@@ -689,7 +694,7 @@ describe("the tab's one connection to core", () => {
     // browser and typed: two's session ends, and the tab hears of it.
     { close: "endSession" },
   ] as const)(
-    "forgets everyone's typed text on the browser the moment Sign out is pressed, before the page can reload under the sign-out ($close)",
+    "forgets everyone's typed text, written before or while Sign out is on its way, once the page ends under it ($close)",
     async ({ close }) => {
       const answered = Promise.withResolvers<Response>();
       vi.stubGlobal(
@@ -704,10 +709,13 @@ describe("the tab's one connection to core", () => {
       });
       await core.session();
       typedBy("one");
-      typedBy("two");
 
       const signingOut = signOut(core);
+      // A timer, an effect or another tab writes while core is asked.
+      typedBy("one");
+      typedBy("two");
       opened[0]?.[close]();
+      await vi.advanceTimersByTimeAsync(0);
       const reloadedWith = [...atReload];
       answered.resolve(new Response("{}"));
       await signingOut;
@@ -716,7 +724,27 @@ describe("the tab's one connection to core", () => {
     }
   );
 
-  it("forgets everyone's typed text on the browser when Sign out is pressed, even when the sign-out then fails", async () => {
+  it("forgets what is typed back while the Apps' addresses forget, once the page loads again as the session ended elsewhere", async () => {
+    rememberAppAddress("https://quiet.apps.example");
+    const atReload: unknown[] = [];
+    const { core, opened } = tab([one], {
+      onReload: () => {
+        atReload.push(typedOf("one"));
+      },
+    });
+    await core.session();
+
+    opened[0]?.endSession();
+    // A question on its way fails as signed out, and goes back into the
+    // box's draft while the Apps' addresses still forget.
+    await vi.advanceTimersByTimeAsync(1000);
+    typedBy("one");
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(atReload).toStrictEqual([noneTyped]);
+  });
+
+  it("keeps the person's typed text, and the page, when Sign out fails", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -726,23 +754,17 @@ describe("the tab's one connection to core", () => {
     const { core, ended } = tab([one]);
     await core.session();
     typedBy("one");
-    typedBy("two");
 
     const refused = await signOut(core).then(
       () => "signed out",
       (error: unknown) => (error instanceof Error ? error.message : "")
     );
+    await vi.advanceTimersByTimeAsync(0);
 
-    expect({
-      refused,
-      ended,
-      one: typedOf("one"),
-      two: typedOf("two"),
-    }).toStrictEqual({
+    expect({ refused, ended, one: typedOf("one") }).toStrictEqual({
       refused: "Signing out failed (503).",
       ended: [],
-      one: noneTyped,
-      two: noneTyped,
+      one: allTyped,
     });
   });
 
@@ -756,6 +778,7 @@ describe("the tab's one connection to core", () => {
     typedBy("two");
 
     opened[0]?.endSession();
+    await vi.advanceTimersByTimeAsync(0);
 
     expect({ one: typedOf("one"), two: typedOf("two") }).toStrictEqual({
       one: noneTyped,
@@ -834,6 +857,7 @@ describe("the tab's one connection to core", () => {
     expect(() => {
       core.end("signed-out");
     }).toThrow(AggregateError);
+    await vi.advanceTimersByTimeAsync(0);
     expect(after.told).toStrictEqual(["signed-out"]);
     expect(ended).toStrictEqual(["page reloads"]);
   });

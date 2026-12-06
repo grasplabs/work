@@ -79,6 +79,9 @@ const shown = async (secret: string) => {
   );
   window.history.replaceState(null, "", `/interview#${secret}`);
   const core = {
+    signOutPressed: () => () => {
+      // Core signs out every sign-out in these tests.
+    },
     end: (why: SessionEnded) => {
       ended.push(why);
     },

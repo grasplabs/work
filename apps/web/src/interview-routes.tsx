@@ -35,7 +35,7 @@ const routeTree = rootRoute.addChildren([interviewRoute]);
 
 // Its own connection to core, as the app's: when the session ends, the
 // Apps' addresses forget what they kept and the page loads again, asking
-// who signs in (core-connection.ts `reloadSignedOut`).
+// who signs in (core-connection.ts `#leave`).
 const core = new CoreConnection({});
 
 /**
