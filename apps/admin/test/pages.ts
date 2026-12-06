@@ -138,18 +138,16 @@ export const callServerFn = async <Data, Result>(
     method?: string;
   },
   // A function that takes no data is called without it.
-  ...[
-    data,
-    {
-      email = "staff@grasp.test",
-      application = "pages",
-      from = origin,
-      fetchSite,
-    } = {},
-  ]: undefined extends Data
+  ...[data, caller = {}]: undefined extends Data
     ? [data?: Data, caller?: Caller]
     : [data: Data, caller?: Caller]
 ): Promise<Result> => {
+  const {
+    email = "staff@grasp.test",
+    application = "pages",
+    from = origin,
+    fetchSite,
+  }: Caller = caller;
   const id = fn.serverFnMeta?.id;
   if (id === undefined) {
     throw new Error("Not a server function");
