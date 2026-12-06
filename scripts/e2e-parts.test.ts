@@ -121,11 +121,10 @@ describe("keeping a serial file's tests together", () => {
   });
 });
 
+const named = (title: string) => testsIn(report([["chat.e2e.ts", title, []]]));
+
 describe("naming the tests in a test list", () => {
   it("refuses a title a test list can't name, rather than run it in no part", () => {
-    const named = (title: string) =>
-      testsIn(report([["chat.e2e.ts", title, []]]));
-
     expect(() => listable(named("asks › answers"))).toThrow(/asks › answers/u);
     expect(() => listable(named("asks "))).toThrow(/asks /u);
     expect(() => listable(named("asks\nagain"))).toThrow(/line break/u);
@@ -186,6 +185,10 @@ describe("reading Playwright's tests", () => {
   });
 });
 
+const run = (seconds: number): string[] => [
+  report([["chat.e2e.ts", "asks", [[seconds * 1000, "passed"]]]]),
+];
+
 describe("recording the e2e tests' times", () => {
   it("counts a test's passing attempt, or its last when none passed", () => {
     expect(
@@ -219,9 +222,6 @@ describe("recording the e2e tests' times", () => {
 
   it("takes the median of runs, and keeps tests no run named", () => {
     const asks = "[chromium] › chat.e2e.ts › a describe block › asks";
-    const run = (seconds: number): string[] => [
-      report([["chat.e2e.ts", "asks", [[seconds * 1000, "passed"]]]]),
-    ];
 
     expect(
       updatedDurations({ "[chromium] › old.e2e.ts › gone": 9, [asks]: 99 }, [

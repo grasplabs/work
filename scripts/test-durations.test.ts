@@ -8,6 +8,11 @@ import { fileSecondsIn, updatedDurations } from "./test-durations.ts";
 
 const log = (...lines: string[]): string => `${lines.join("\n")}\n`;
 
+const run = (ms: number) =>
+  log(
+    `2026-10-16T10:00:42.023Z passed ${ms}ms admin test/x.test.ts > x > runs`
+  );
+
 describe("reading test files' durations from progress logs", () => {
   it("times each file from its first test's start to its last's end, and counts a test without a time as none", () => {
     const seconds = fileSecondsIn(
@@ -102,11 +107,6 @@ describe("reading test files' durations from progress logs", () => {
   });
 
   it("takes each file's median over the runs, and keeps the files no run named", () => {
-    const run = (ms: number) =>
-      log(
-        `2026-10-16T10:00:42.023Z passed ${ms}ms admin test/x.test.ts > x > runs`
-      );
-
     expect(
       updatedDurations(
         { "admin test/x.test.ts": 99, "admin test/y.test.ts": 3 },

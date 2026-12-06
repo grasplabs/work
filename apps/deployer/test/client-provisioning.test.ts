@@ -85,10 +85,7 @@ const unobserved = async (clientId: string): Promise<boolean> => {
 };
 
 const errorOf = async (task: Promise<unknown>): Promise<unknown> =>
-  await task.then(
-    () => null,
-    (error: unknown) => error
-  );
+  await task.then(() => null).catch((error: unknown) => error);
 
 describe("provisioning a client's resources", () => {
   it("creates each database and bucket once, under its own name, for two clients in one account", async () => {

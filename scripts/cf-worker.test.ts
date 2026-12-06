@@ -207,6 +207,28 @@ describe("the admin's Worker for cf", () => {
   });
 });
 
+const without = (names: readonly string[]): string =>
+  everySecret
+    .split(",")
+    .filter((name) => !names.includes(name))
+    .join(",");
+
+const settings = (stage: "production" | "staging") => {
+  const worker = cfWorker(deployerText, stage);
+  return Object.fromEntries(
+    [
+      "STAGE",
+      "CF_ACCESS_AUD",
+      "CF_ACCESS_MCP_AUD",
+      "CF_ACCESS_ISS",
+      "ENTRA_CLIENT_ID",
+      "GOOGLE_CLIENT_ID",
+      "CLIENT_DOMAIN",
+      "ADMIN_HOST",
+    ].map((name) => [name, bindingOf(worker, name)?.value])
+  );
+};
+
 describe("the deployer's Worker for cf", () => {
   it("names every resource for its stage, answers on no route, and traces its stage's share of requests, from the stage's view of wrangler.jsonc", () => {
     const production = cfWorker(deployerText, "production");
@@ -348,11 +370,6 @@ describe("the deployer's Worker for cf", () => {
   });
 
   it("deploys each stage when the store lacks only the other stage's secrets", () => {
-    const without = (names: readonly string[]): string =>
-      everySecret
-        .split(",")
-        .filter((name) => !names.includes(name))
-        .join(",");
     expect({
       production: deploy(deployerText, "production", {
         ...deployed,
@@ -438,21 +455,6 @@ describe("the deployer's Worker for cf", () => {
   });
 
   it("takes every setting from the stage's vars in wrangler.jsonc", () => {
-    const settings = (stage: "production" | "staging") => {
-      const worker = cfWorker(deployerText, stage);
-      return Object.fromEntries(
-        [
-          "STAGE",
-          "CF_ACCESS_AUD",
-          "CF_ACCESS_MCP_AUD",
-          "CF_ACCESS_ISS",
-          "ENTRA_CLIENT_ID",
-          "GOOGLE_CLIENT_ID",
-          "CLIENT_DOMAIN",
-          "ADMIN_HOST",
-        ].map((name) => [name, bindingOf(worker, name)?.value])
-      );
-    };
     expect({
       production: settings("production"),
       staging: settings("staging"),

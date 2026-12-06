@@ -430,14 +430,13 @@ describe("the OAuth relay", () => {
 
   it("shows nothing a request carried on its pages", async () => {
     const marker = "<script>alert(1)</script>";
+    const state = await signInState("initech", marker);
     const responses = await Promise.all([
       get(
         `${relay}/callback/sign-in?${query({ code: marker, state: marker })}`
       ),
       get(`${relay}/${encodeURIComponent(marker)}`),
-      get(
-        `${relay}/callback/sign-in?${query({ code: marker, state: await signInState("initech", marker) })}`
-      ),
+      get(`${relay}/callback/sign-in?${query({ code: marker, state })}`),
     ]);
     const pages = await Promise.all(responses.map(refusal));
 

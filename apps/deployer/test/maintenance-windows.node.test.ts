@@ -40,6 +40,12 @@ const openAt = (window: MaintenanceWindow, times: readonly string[]) =>
     times.map((time) => [time, isWindowOpen(window, new Date(time))])
   );
 
+const weeknightsWindow = (from: string, to: string) => ({
+  ...weeknights,
+  from,
+  to,
+});
+
 describe("a maintenance window", () => {
   it("opens on its days at its time in its own zone, and closes the next day when it crosses midnight", () => {
     expect(
@@ -178,18 +184,12 @@ describe("a maintenance window", () => {
   });
 
   it("is open at least an hour: a shorter one is refused, as it could be missed every week", () => {
-    const window = (from: string, to: string) => ({
-      ...weeknights,
-      from,
-      to,
-    });
-
     expect(
       [
-        window("22:00", "22:30"),
-        window("23:30", "00:29"),
-        window("22:00", "23:00"),
-        window("23:30", "00:30"),
+        weeknightsWindow("22:00", "22:30"),
+        weeknightsWindow("23:30", "00:29"),
+        weeknightsWindow("22:00", "23:00"),
+        weeknightsWindow("23:30", "00:30"),
       ].map((each) => maintenanceWindowSchema.safeParse(each).success)
     ).toStrictEqual([false, false, true, true]);
   });
