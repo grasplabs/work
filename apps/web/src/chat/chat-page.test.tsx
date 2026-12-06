@@ -133,6 +133,8 @@ const opened = async (
   const asked: string[] = [];
   /** The key each attaching of a file went with, in turn. */
   const attachedWith: (string | undefined)[] = [];
+  /** The name of each file attached, in turn. */
+  const attachedNames: string[] = [];
   /** The files each question sent names. */
   const named: string[][] = [];
   const chats = {
@@ -154,6 +156,7 @@ const opened = async (
       key?: string
     ) => {
       attachedWith.push(key);
+      attachedNames.push(file.name);
       const id = `file-${attachedWith.length}`;
       const failure = attaches.shift();
       if (failure !== undefined) {
@@ -231,7 +234,7 @@ const opened = async (
     await router.load();
   });
   await settled();
-  return { asked, attachedWith, named, router };
+  return { asked, attachedWith, attachedNames, named, router };
 };
 
 /** The box to ask in, if the page has one. */
@@ -335,6 +338,12 @@ const buttonLabelled = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === name || wordsOf(each) === name
   );
+
+/** The files in the box, by their buttons that take each off. */
+const fileCards = (): string[] =>
+  [...document.querySelectorAll("button")]
+    .map((each) => each.getAttribute("aria-label") ?? "")
+    .filter((name) => name.startsWith("Remove "));
 
 /** A question or an answer of a chat, by its ID. */
 const message = (id: number, role: "user" | "assistant"): ChatMessage =>
@@ -589,6 +598,45 @@ describe("a chat's own page", () => {
       keys: [expect.stringMatching(/^[\da-f-]{36}$/u), key],
       asked: ["send chat-files What do these rows say?"],
       named: [["file-2"]],
+    });
+  });
+
+  it("sends a question with the files left in the box once one was taken off, attaching only those, and empties the box of them", async () => {
+    const { asked, attachedNames, named } = await opened("chat-files");
+    await act(async () => {
+      seen.chat?.composer.onAttach?.([
+        new File(["# Plan"], "plan.md"),
+        new File(["Notes"], "notes.txt"),
+      ]);
+      await Promise.resolve();
+    });
+    const picked = fileCards();
+    await act(async () => {
+      buttonLabelled("Remove notes.txt")?.click();
+      await Promise.resolve();
+    });
+    const left = fileCards();
+    await typed("What does the plan say?");
+
+    await act(async () => {
+      box()?.closest("form")?.requestSubmit();
+      await Promise.resolve();
+    });
+
+    expect({
+      picked,
+      left,
+      attachedNames,
+      asked,
+      named,
+      after: fileCards(),
+    }).toStrictEqual({
+      picked: ["Remove plan.md", "Remove notes.txt"],
+      left: ["Remove plan.md"],
+      attachedNames: ["plan.md"],
+      asked: ["send chat-files What does the plan say?"],
+      named: [["file-1"]],
+      after: [],
     });
   });
 
