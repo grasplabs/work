@@ -6,6 +6,7 @@ import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -14,7 +15,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { TeamsPanel } from "./teams.tsx";
+import { Route } from "../routes/_shell.settings.teams.tsx";
 
 // Settings › Members › Teams: creating a team and renaming one in its
 // dialog, and deleting one, as the admin hears why Better Auth refused it
@@ -81,9 +82,24 @@ const shown = async (): Promise<void> => {
       run: (reached: typeof session) => Promise<T>
     ): Promise<T> => await run(session),
   };
+  const top = createRootRoute();
+  // The shell's part: an admin signed in, in the page's context.
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+  });
+  const pageAt = {
+    id: "/settings/teams",
+    path: "/settings/teams",
+    getParentRoute: () => shell,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
-    routeTree: createRootRoute({ component: TeamsPanel }),
-    history: createMemoryHistory(),
+    routeTree: top.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ["/settings/teams"] }),
     context: { core },
   });
   const host = document.createElement("div");

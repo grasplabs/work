@@ -55,13 +55,13 @@ import { radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { useId, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { DirectoryPlacementSections } from "./directory-placement.tsx";
 import { LoadingLines, RowNote, SettingsGroup } from "./section.tsx";
 import { createTeam, deleteTeam } from "./team-changes.ts";
@@ -102,22 +102,18 @@ interface TeamsData {
   placement: DirectoryPlacement;
 }
 
-const readTeams = async (
-  core: Pick<CoreConnection, "withSession">,
-  left?: AbortSignal
+/** The tab's reads, all at once, for its route's loader. */
+export const readTeams = async (
+  core: Pick<CoreConnection, "withSession">
 ): Promise<Loaded<TeamsData>> =>
-  await loadFromCore(
-    core,
-    async (session) => {
-      const [teams, members, placement] = await Promise.all([
-        session.members.teams(),
-        session.members.list(),
-        session.members.directoryPlacement(),
-      ]);
-      return { teams, members, placement };
-    },
-    left
-  );
+  await loadFromCore(core, async (session) => {
+    const [teams, members, placement] = await Promise.all([
+      session.members.teams(),
+      session.members.list(),
+      session.members.directoryPlacement(),
+    ]);
+    return { teams, members, placement };
+  });
 
 /** A team's name, asked for in a dialog: for a new team, or a new name. */
 const TeamNameDialog = ({
@@ -444,34 +440,27 @@ const TeamsList = ({
   );
 };
 
-/** The Teams tab: read when it is first opened, and again after each change. */
-export const TeamsPanel = () => {
+/** The Teams tab while its route reads it. */
+export const TeamsPending = () => {
   const { t } = useLingui();
-  const core = useCore();
-  const [loaded, setLoaded] = useState<Loaded<TeamsData>>();
-  useEffect(() => {
-    const left = new AbortController();
-    const read = async (): Promise<void> => {
-      const first = await readTeams(core, left.signal);
-      if (!left.signal.aborted) {
-        setLoaded(first);
-      }
-    };
-    void read();
-    return () => {
-      left.abort();
-    };
-  }, [core]);
+  return (
+    <SettingsGroup title={t`Teams`}>
+      <LoadingLines lines={3} />
+    </SettingsGroup>
+  );
+};
+
+/**
+ * The Teams tab, as its route read it (`readTeams`), and read again by
+ * the route after each change.
+ */
+export const TeamsPanel = ({ loaded }: { loaded: Loaded<TeamsData> }) => {
+  const { t } = useLingui();
+  const router = useRouter();
+  // `sync` waits for the loader, so a change shows once it is read again.
   const reload = async (): Promise<void> => {
-    setLoaded(await readTeams(core));
+    await router.invalidate({ sync: true });
   };
-  if (loaded === undefined) {
-    return (
-      <SettingsGroup title={t`Teams`}>
-        <LoadingLines lines={3} />
-      </SettingsGroup>
-    );
-  }
   return loaded.state === "ready" ? (
     <TeamsList data={loaded.data} onChanged={reload} />
   ) : (
