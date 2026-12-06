@@ -296,9 +296,9 @@ const unheld = (): void => {
  * opened, five minutes into one that never paused every further second was time away, so the
  * minutes stood still and the time was never up; counted both ways, an outage rewound them.
  */
-const clocked = (progress: InterviewProgress): InterviewProgress => {
+export const clocked = (progress: InterviewProgress): InterviewProgress => {
   const at = heldSince ?? Date.now();
-  return (progress.seenAt ?? 0) > at ? progress : ticked(progress, at);
+  return (progress.seenAt ?? 0) >= at ? progress : ticked(progress, at);
 };
 
 /** Nothing stands in the bar any more. */
@@ -405,6 +405,10 @@ const openingFor = (
   const summing = switched !== "type" && sumUpOnJoin;
   if (switched !== "type") {
     sumUpOnJoin = false;
+  }
+  if (summing) {
+    // Told as it opens (`timeUpNote` below): not again once the countdown reaches its end.
+    toldTimeUp = true;
   }
   const open = summing ? null : openQuestion();
   const why = switched === "type" ? told.typedNote : told.backNote;
@@ -1352,7 +1356,7 @@ const converse = async (): Promise<void> => {
     liveTextOnly,
     // His first line, and where it stands: back after a pause or a reload, why, and the question
     // that was open.
-    openingFor(told, before.length > 0, minutesAt(now, Date.now()))
+    openingFor(told, before.length > 0, standing.minutes)
   );
   if (!on || liveCount !== count) {
     if (joined !== null && !isRefused(joined)) {
