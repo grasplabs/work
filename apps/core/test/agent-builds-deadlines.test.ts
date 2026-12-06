@@ -129,13 +129,16 @@ export const Route = createFileRoute("/late")({ component: Page });
       await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
     });
 
-    // pi ends the aborted call with its own result; the run's record says
-    // how the call itself ended.
+    // Described from its run's record, as every result with a run is: how
+    // the call ended, and what pi says of the stop.
     const [written] = await toolResults(chat.stub, chat.chat.id);
     expect([written?.tool, written?.isError, written?.text]).toStrictEqual([
       "writeFile",
       true,
-      "Tool writeFile was aborted",
+      JSON.stringify({
+        status: "cancelled",
+        error: "Tool writeFile was aborted",
+      }),
     ]);
     await vi.waitFor(async () => {
       await expect(

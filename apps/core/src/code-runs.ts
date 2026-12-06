@@ -142,7 +142,9 @@ const refusedInput = (result: ToolExecutionResult): boolean =>
  * `end`: pi's text, described as every result is, and nothing else of
  * pi's (its details list each call with its arguments, which quote what
  * the script read). A stopped script's words never reach the model, only
- * what pi says of the stop.
+ * what pi says of the stop; nor are pi's words of a call it ended itself
+ * ever what a completed run returned (a tool's call whose answer a
+ * restart lost before pi kept it).
  */
 const described = (
   result: ToolExecutionResult,
@@ -160,7 +162,12 @@ const described = (
         type: "text",
         text: describeRun(
           end.status === "completed"
-            ? { status: end.status, ...(text === "" ? {} : { result: text }) }
+            ? {
+                status: end.status,
+                ...(text === "" || result.isError === true
+                  ? {}
+                  : { result: text }),
+              }
             : { status: end.status, error: text },
           end.readFrom,
           end.held === undefined ? [] : [{ held: end.held, status: "waiting" }]
@@ -172,6 +179,17 @@ const described = (
   };
 };
 
+/** Whether `result` is the one a tool's own call built of run `runId` (agent-tools.ts `callAs`). */
+const builtBy = (result: ToolExecutionResult, runId: string): boolean => {
+  const { details } = result;
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    !Array.isArray(details) &&
+    details.runId === runId
+  );
+};
+
 /**
  * Opens a script's run before pi starts it, and closes it with its
  * result, which it describes for the model (`described`); and counts and
@@ -180,9 +198,11 @@ const described = (
  * built from its run's record alone, whatever state that is in: the same
  * as pi first settles it and as pi takes it up again after a restart,
  * between the run's end and its result kept, where pi answers with the
- * script's result it kept and the run closed already keeps its end. pi's
- * own result reaches the model only for a call with no run, whose
- * arguments pi refused before the run opened.
+ * script's result it kept and the run closed already keeps its end. A
+ * tool's own call describes its result as its run ends (agent-tools.ts
+ * `callAs`); one pi ended itself (a stop, a restart) is described here
+ * from its run's record too. pi's own result reaches the model only for a
+ * call with no run: one pi refused or ended before its run opened.
  */
 export const codeRunHooks = ({
   env,
@@ -229,12 +249,12 @@ export const codeRunHooks = ({
         }
         return result;
       }
-      if (call.name !== CODEMODE_TOOL_NAME) {
-        return result;
-      }
       const runId = await runs.of(call.id);
       if (runId === undefined) {
         return scrubbed(result);
+      }
+      if (call.name !== CODEMODE_TOOL_NAME && builtBy(result, runId)) {
+        return result;
       }
       // A run a revocation closed hands nothing on: the write it held is
       // declined in connect as far as it can be reached

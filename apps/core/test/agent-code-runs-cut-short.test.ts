@@ -14,6 +14,7 @@ import {
   readResult,
   says,
   setObjectEnv,
+  toolStep,
   transcript,
 } from "./agent-chat.ts";
 import {
@@ -142,13 +143,17 @@ const keyScript =
 type Chat = Awaited<ReturnType<ReturnType<typeof chatsWith>["newChat"]>>;
 
 /**
- * The chat's code step as the model reads it, with the details kept beside
- * it, and the run its record keeps of it (never the recall's).
+ * The chat's step of `tool` (its code step by default) as the model reads
+ * it, with the details kept beside it, and the run its record keeps of it
+ * (never the recall's).
  */
-const stepOf = async (chat: Chat) => {
+const stepOf = async (chat: Chat, tool = "codemode") => {
   const messages = await transcript(chat.stub, chat.chat.id);
+  // The recall before a question names its calls `recall_…`.
   const results = messages.flatMap((message) =>
-    message.role === "toolResult" && message.toolName === "codemode"
+    message.role === "toolResult" &&
+    message.toolName === tool &&
+    !message.toolCallId.startsWith("recall_")
       ? [message]
       : []
   );
@@ -266,9 +271,10 @@ const restartedAsRunEnds = async (chat: Chat, revoke: boolean) => {
   );
 };
 
-/** Whether `batches` keep a code step's result, as its step settles. */
-const keepsCodeResult = (
-  batches: readonly (readonly StorageWrite[])[]
+/** Whether `batches` keep the result of a step of `tool`, as it settles. */
+const keepsResultOf = (
+  batches: readonly (readonly StorageWrite[])[],
+  tool: string
 ): boolean =>
   batches.some((writes) =>
     writes.some(
@@ -276,20 +282,22 @@ const keepsCodeResult = (
         write.type === "entry" &&
         (write.value.model ?? []).some(
           (message) =>
-            message.role === "toolResult" && message.toolName === "codemode"
+            message.role === "toolResult" && message.toolName === tool
         )
     )
   );
 
 /**
- * Asks the chat's agent to run its step, on a host of the test's, and
- * restarts the chat's object once the step's run ended and was recorded,
- * as the commit that keeps its result is about to be stored. With
- * `revoke`, a permission is revoked as the run ends, so it ends revoked.
+ * Asks the chat's agent to run its step (of `tool`, its code step by
+ * default), on a host of the test's, and restarts the chat's object once
+ * the step's run ended and was recorded, as the commit that keeps its
+ * result is about to be stored. With `revoke`, a permission is revoked as
+ * the run ends, so it ends revoked.
  */
 const restartedAsResultKept = async (
   chat: Chat,
-  revoke: boolean
+  revoke: boolean,
+  tool = "codemode"
 ): Promise<boolean> => {
   const gates: HostGates = {};
   return await withHostedHarness(
@@ -308,7 +316,7 @@ const restartedAsResultKept = async (
         }
       };
       gates.storing = (batches) => {
-        if (!restarted && keepsCodeResult(batches)) {
+        if (!restarted && keepsResultOf(batches, tool)) {
           restarted = true;
           throw new Error("The object restarted");
         }
@@ -434,6 +442,32 @@ describe("a code step whose chat's object restarts after its run closed, before 
     const restarted = await restartedAsResultKept(chat, true);
 
     const { results, runs } = await stepOf(chat);
+    const [run] = runs;
+    expect({
+      restarted,
+      results,
+      runs,
+      withheld: await withheldLater(chat, run?.id),
+    }).toStrictEqual({
+      restarted: true,
+      results: [
+        { text: revokedText, details: { status: "revoked", runId: run?.id } },
+      ],
+      runs: [{ id: run?.id, status: "revoked" }],
+      withheld: "withheld",
+    });
+  });
+
+  it("withholds the result of a tool's own call that ended revoked, which pi answers as cut off when the restart comes as its result is kept", async () => {
+    const chat = await newChat(
+      toolStep("searchBrain", { question: "What do we charge?" }),
+      says("Done."),
+      says("Withheld now.")
+    );
+
+    const restarted = await restartedAsResultKept(chat, true, "searchBrain");
+
+    const { results, runs } = await stepOf(chat, "searchBrain");
     const [run] = runs;
     expect({
       restarted,

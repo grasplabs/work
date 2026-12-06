@@ -247,18 +247,27 @@ describe("a round of the chat's tool calls", () => {
 
     await expect(stopped).resolves.toBeTruthy();
     await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
+    const stoppedText = "Tool searchBrain was aborted";
+    const results = await toolResults(stub, chat.id);
     expect({
-      results: await toolResults(stub, chat.id),
+      results: results
+        .map(({ tool, isError, text }) => `${tool} ${String(isError)} ${text}`)
+        .toSorted(),
       // The fifth never opened a run.
       runs: await statusesOf(stub, chat.id),
       // No request after the stopped round.
       requests: provider.requests.length,
     }).toStrictEqual({
-      results: calls.map(() => ({
-        tool: "searchBrain",
-        isError: true,
-        text: "Tool searchBrain was aborted",
-      })),
+      // Described from its run's record, as every result with a run is;
+      // pi's own words alone for the one that never opened one.
+      results: [
+        ...Array.from({ length: 4 }, () =>
+          JSON.stringify({ status: "cancelled", error: stoppedText })
+        ),
+        stoppedText,
+      ]
+        .map((text) => `searchBrain true ${text}`)
+        .toSorted(),
       runs: Array.from({ length: 4 }, () => "cancelled"),
       requests: 1,
     });
