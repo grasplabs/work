@@ -26,7 +26,7 @@ import { api, workflows } from "./notes/server/_generated/api.ts";
 // (`queries.run`, `queries.canStart`), read on render, and its starts and
 // controls as calls of the reference's mutations (workflow-calls.ts),
 // against the page the client reaches the host through. How a query is
-// followed and a call recovered is the client's own (client.node.test.ts);
+// followed and a call recovered is the client's own (client.test.ts);
 // core's side of these functions is its own test.
 
 /** A call the host was sent, as the client wrote it. */

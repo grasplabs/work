@@ -733,18 +733,19 @@ export default defineConfig({
       "packages/workerflow/vite.conformance.config.ts",
       "packages/connectors/*",
       // Node's tests: repo tooling's, the end-to-end specs' own pure logic,
-      // and every `*.node.test.ts` of a package whose tests otherwise run in
-      // workerd: its pure logic and its build steps. Each of those
+      // and every `*.node.test.ts` of the packages whose tests otherwise run
+      // in workerd: their pure logic and their build steps. Each of those
       // projects leaves them out; the Workers pool's start and each file's
       // reset there (core's, a fresh database) took longer than these
-      // files' tests.
+      // files' tests. Connect's are not among them while its tests are
+      // rebuilt: its build step's test is named here.
       {
         test: {
           name: "scripts",
           include: [
             "scripts/**/*.test.ts",
             "e2e/**/*.test.ts",
-            "{apps,packages}/**/*.node.test.ts",
+            "{apps/{core,admin,deployer,router,gateway},packages/{brain-next,chat,embed,runtime,workerflow,workflow-schema}}/**/*.node.test.ts",
             "apps/connect/build.test.ts",
           ],
           environment: "node",
