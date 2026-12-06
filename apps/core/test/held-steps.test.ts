@@ -6,6 +6,7 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
@@ -245,6 +246,80 @@ describe("a step that held calls", setUpTime, () => {
       waiting: [],
     });
   });
+
+  it.each([
+    ["approved", "approve", "Both sent."],
+    ["declined", "decline", "The first wasn't sent; the second was."],
+  ] as const)(
+    "completes a request for two changes one approval at a time, the first %s: the second waits in the turn that follows, alone, and is made once approved",
+    async (_, first, said) => {
+      const { person, mail, chat } = await setUp(
+        sequentialSendStep(),
+        // The turn that follows the first decision asks for the second.
+        codeStep(
+          `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(mails[1])} })).pending?.id ?? null;`
+        ),
+        says(said)
+      );
+      const asked = await chat.ask("Send Ben the two mails.");
+      expect(asked.outcome).toBe("waiting");
+
+      // The first change waits alone: the second wasn't held beside it.
+      const {
+        held: [one],
+      } = await waitingStep(person, chat.chat.id, 1);
+      if (one === undefined) {
+        throw new Error("Expected the first change to wait");
+      }
+      const heldFirst = await inboxHeld(person);
+      const waitingFirst = heldFirst.map(({ id }) => id);
+      await person.api.chats.decide(chat.chat.id, [
+        first === "approve" ? approve(one) : decline(one),
+      ]);
+      // The turn that follows holds the second, alone.
+      const second = await vi.waitFor(
+        async () => {
+          const {
+            held: [two],
+          } = await waitingStep(person, chat.chat.id, 1);
+          if (two === undefined || two.id === one.id) {
+            throw new Error("The second change doesn't wait yet");
+          }
+          return two;
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const heldSecond = await inboxHeld(person);
+      const waitingSecond = heldSecond.map(({ id }) => id);
+      await person.api.chats.decide(chat.chat.id, [approve(second)]);
+      const answer = await decidedTurnEnded(chat, 1);
+
+      expect({
+        waitingFirst,
+        waitingSecond,
+        answer,
+        // Each decision told once, in the turn after it, as it went.
+        held: decidedNotes(chat.provider).map((note) => {
+          const [call] = z
+            .array(z.object({ id: z.string() }).loose())
+            .parse(readResult(note).held);
+          return call?.id;
+        }),
+        sent: await mail.did(),
+        waiting: await inboxHeld(person),
+      }).toStrictEqual({
+        waitingFirst: [one.id],
+        waitingSecond: [second.id],
+        answer: said,
+        held: [one.id, second.id],
+        sent: {
+          calls: first === "approve" ? 2 : 1,
+          sent: first === "approve" ? mails.slice(0, 2) : [mails[1]],
+        },
+        waiting: [],
+      });
+    }
+  );
 
   it("sends the chat's pages its waiting step each time it changes: it waits, and is gone once decided", async () => {
     const { person, chat } = await setUp(
