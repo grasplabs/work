@@ -193,12 +193,15 @@ export const Route = createFileRoute("/_shell/brain")({
       data: { workspace: read.data, brain: buildBrain(read.data) },
     };
   },
-  // Read again as it is entered, so coming back to the Brain shows what
-  // the chat saved meanwhile, and when it is itself invalidated; not going
-  // from note to note (each read is a page of the brain's records per
-  // type), nor when a page of it reads its own data again (an `invalidate`
-  // filtered to that page, which reloads every match still stale).
-  shouldReload: ({ cause }) => cause === "enter",
+  // Never read again while it stays (`stay`): not going from note to note
+  // (each read is a page of the brain's records per type), nor when a page
+  // of it reads its own data again (an `invalidate` filtered to that page,
+  // which otherwise reloads every match still stale). As it is entered or
+  // read ahead, the router's own rules (undefined): coming back reads it
+  // again, so it shows what the chat saved meanwhile, and a read ahead by
+  // a link is kept for the click. An `invalidate` of the Brain itself
+  // reads it again. As the App's page does.
+  shouldReload: ({ cause }) => (cause === "stay" ? false : undefined),
   // Every page of the brain waits for this read on the way in: the
   // skeleton is the page the address names, under its bar.
   pendingComponent: BrainPending,

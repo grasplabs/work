@@ -82,7 +82,8 @@ const shown = async (
     | (() => Opportunity[] | Promise<Opportunity[]>),
   onChange: (routine: string, hide: boolean) => void = () => {
     // Core keeps nothing else here.
-  }
+  },
+  start = "/brain/opportunities"
 ) => {
   const calls: string[] = [];
   const opportunities = {
@@ -149,11 +150,17 @@ const shown = async (
   const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
     routeTree: top.addChildren([
-      shell.addChildren([brain.addChildren([page])]),
+      shell.addChildren([
+        // Chat, a page outside the Brain.
+        createRoute({
+          getParentRoute: () => shell,
+          path: "/",
+          component: () => <p data-page="Chat">Chat</p>,
+        }),
+        brain.addChildren([page]),
+      ]),
     ]),
-    history: createMemoryHistory({
-      initialEntries: ["/brain/opportunities"],
-    }),
+    history: createMemoryHistory({ initialEntries: [start] }),
     context: { core },
     // Its skeleton at once while core hasn't answered, never in between.
     defaultPendingMs: 0,
@@ -360,6 +367,63 @@ describe("Opportunities", () => {
       shown: { saysHidden: false, open: ["Closing the month"] },
       calls: ["list", "dismiss work-1", "list", "restore work-1", "list"],
       brainReads: 1,
+    });
+  });
+
+  it("forgets the one hidden last once core lists it open again: another admin hiding it later shows no Undo", async () => {
+    let core = [proposed(1, "closing the month", "workflow", 9)];
+    const keep = (dismissed: boolean): void => {
+      core = core.map((each) => ({ ...each, dismissed }));
+    };
+    const { router, readAgain } = await shown(
+      () => core,
+      (_routine, hide) => {
+        keep(hide);
+      }
+    );
+    const hiding = readAgain();
+    press("Hide for every admin");
+    await act(async () => {
+      await hiding;
+    });
+    const hidden = saysHidden();
+    // Another admin shows it again, then hides it again; the page reads it each time.
+    for (const dismissed of [false, true]) {
+      keep(dismissed);
+      // oxlint-disable-next-line no-await-in-loop -- one read after another
+      await act(async () => {
+        await router.invalidate({ sync: true });
+      });
+    }
+
+    expect({ hidden, later: saysHidden() }).toStrictEqual({
+      hidden: true,
+      later: false,
+    });
+  });
+
+  it("reads the Brain and its opportunities once, when a link read them ahead and is then followed", async () => {
+    const { calls, router, brainReads } = await shown(
+      [proposed(1, "closing the month", "workflow", 9)],
+      undefined,
+      "/"
+    );
+    // Pointed at: the link reads the page ahead, as the router does.
+    await act(async () => {
+      await router.preloadRoute({ to: "/brain/opportunities" });
+    });
+    const ahead = { calls: [...calls], brainReads: brainReads() };
+    await act(async () => {
+      await router.navigate({ to: "/brain/opportunities" });
+    });
+    await untilShown("li h2");
+
+    expect({
+      ahead,
+      followed: { calls, brainReads: brainReads() },
+    }).toStrictEqual({
+      ahead: { calls: ["list"], brainReads: 1 },
+      followed: { calls: ["list"], brainReads: 1 },
     });
   });
 

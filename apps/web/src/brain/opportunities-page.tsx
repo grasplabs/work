@@ -515,18 +515,28 @@ export const OpportunitiesPage = ({
   const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(
     new Map()
   );
+  // The one hidden last on this page, with Undo, while core keeps it hidden.
+  const [hidden, setHidden] = useState<Opportunity | undefined>();
   const [changedOn, setChangedOn] = useState(read);
   if (read !== changedOn) {
     setChangedOn(read);
     setChanged(new Map());
+    const listed =
+      read.state === "ready"
+        ? read.data.find(({ routine }) => routine === hidden?.routine)
+        : undefined;
+    if (hidden !== undefined && listed?.dismissed !== true) {
+      setHidden(undefined);
+    }
   }
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
-  // The one hidden last on this page, with Undo, until the page is left.
-  const [hidden, setHidden] = useState<Opportunity | undefined>();
 
-  /** Hides `opportunity` for every admin, or shows it again. */
+  /** Hides `opportunity` for every admin, or shows it again; one at a time. */
   const act = (opportunity: Opportunity, hide: boolean) => {
+    if (busy) {
+      return;
+    }
     setBusy(true);
     setFailed(undefined);
     void (async () => {
