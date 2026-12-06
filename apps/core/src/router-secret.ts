@@ -12,7 +12,7 @@ type RouterSecretCheck =
  * flag with `wrangler dev --var`; it is never set in wrangler.jsonc. Even when
  * set, it only applies to requests addressed to this machine. Read only
  * behind the build-time `import.meta.env.DEV` (src/env.d.ts), so a release
- * holds neither this nor its callers (dev-shortcuts.bundle.test.ts).
+ * holds neither this nor its callers (dev-shortcuts.bundle.node.test.ts).
  */
 export const isLocalDevRequest = (request: Request, env: Env): boolean =>
   env.DEV_SKIP_ROUTER_SECRET === "true" &&

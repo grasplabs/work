@@ -235,7 +235,7 @@ const partsPair = (text: string, at: number): boolean => {
 /**
  * An emoji placeholder, as the Chat SDK writes and converts one: a copy of
  * its `EMOJI_PLACEHOLDER_REGEX`, which it doesn't export, flags and all
- * (channels-cards.test.ts holds it to the SDK's own conversion). Never cut
+ * (channels-cards.node.test.ts holds it to the SDK's own conversion). Never cut
  * inside, or both halves show as text.
  */
 // oxlint-disable-next-line require-unicode-regexp -- the SDK's own flags, exactly
