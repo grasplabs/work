@@ -1217,7 +1217,7 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
     };
     const stuck = await owed();
     // The alarm, with releasing the links failing on its way.
-    const { failed, alarm } = await runInDurableObject(
+    const { failed, mailed, alarm } = await runInDurableObject(
       onboardingStore(env),
       async (held, state) => {
         // SAFETY: the onboarding's object is the store's (onboarding/object.ts).
@@ -1226,6 +1226,8 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
         const release = vi
           .spyOn(instance, "releaseDue")
           .mockRejectedValue(new Error("Releasing failed."));
+        // What comes after it still runs: the mail waits behind nothing.
+        const mail = vi.spyOn(instance, "deliverMail");
         let threw = false;
         try {
           // The store's alarm as it runs, while its timer's stays held.
@@ -1235,7 +1237,13 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
         } finally {
           release.mockRestore();
         }
-        return { failed: threw, alarm: await state.storage.getAlarm() };
+        const delivered = mail.mock.calls.length > 0;
+        mail.mockRestore();
+        return {
+          failed: threw,
+          mailed: delivered,
+          alarm: await state.storage.getAlarm(),
+        };
       }
     );
     // The claim he is one of those behind is gone from the page.
@@ -1243,12 +1251,14 @@ describe("the alarm, while something else fails", { timeout: 180_000 }, () => {
     expect({
       stuck,
       failed,
+      mailed,
       after: await owed(),
       claim: statements.includes("Tickets arrive in Zendesk."),
       armed: alarm !== null,
     }).toStrictEqual({
       stuck: false,
       failed: true,
+      mailed: true,
       after: false,
       claim: false,
       armed: true,

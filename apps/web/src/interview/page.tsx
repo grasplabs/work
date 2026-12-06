@@ -367,10 +367,12 @@ const BeforeTalk = ({
   /** Core keeps that they take part, then they talk; or it says why not. */
   const agree = async (): Promise<void> => {
     const link = linkNow();
-    if (link === null) {
+    if (link === null || asking) {
       return;
     }
+    setAsking(true);
     const answer = await participate(link.secret);
+    setAsking(false);
     if (isRefused(answer)) {
       setRefusal(answer.message);
       return;

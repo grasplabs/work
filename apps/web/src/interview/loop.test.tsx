@@ -15,7 +15,12 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
+import {
+  holdInterview,
+  progressNow,
+  releaseInterview,
+  update,
+} from "./kept.ts";
 import { goOn, setLoopWords, startLoop, stopLoop, useLoop } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
 import type { LoopWords } from "./words.ts";
@@ -26,7 +31,9 @@ import type { LoopWords } from "./words.ts";
 // says why, as core said it, offers to try again only where that can
 // help, and asks for nothing else in its place. One kept at the old
 // read-back, from before there was one summary only, opens the
-// conversation again, where he sums it up.
+// conversation again, where he sums it up. A refusal that passes within
+// seconds (the conversation before still closing) is asked again quietly
+// first; a save core refuses for good stops the conversation, and says why.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -127,14 +134,20 @@ const doing = async (what: () => void, ms = 0): Promise<void> => {
   });
 };
 
+/** Core keeping each save. */
+const keeping = (version: number): Response =>
+  Response.json({ saved: true, version });
+
 /**
  * The interview running from `progress`, on a core whose live
- * conversation endpoint answers each request as `voice` says: every
- * request it got, and every other address asked.
+ * conversation endpoint answers each request as `voice` says, and that
+ * answers each save as `saved` does: every request it got, and every
+ * other address asked.
  */
 const running = async (
   progress: InterviewProgress,
-  voice: (asked: VoiceAsked) => Response
+  voice: (asked: VoiceAsked) => Response,
+  saved: (version: number) => Response = keeping
 ) => {
   const asked: VoiceAsked[] = [];
   const others: string[] = [];
@@ -157,11 +170,13 @@ const running = async (
       if (url.pathname === "/api/interview") {
         const { action } = voiceAsked.parse(body);
         version += 1;
-        return Response.json(
-          action === "approve"
-            ? { approved: true, receipt: "receipt", at: "2026-11-26T10:00:00Z" }
-            : { saved: true, version }
-        );
+        return action === "approve"
+          ? Response.json({
+              approved: true,
+              receipt: "receipt",
+              at: "2026-11-26T10:00:00Z",
+            })
+          : saved(version);
       }
       others.push(url.pathname);
       return new Response(null, { status: 404 });
@@ -183,8 +198,8 @@ const running = async (
 };
 
 /** Why core opened no conversation, as its voice endpoint says it. */
-const refusal = (error: string, status: number): Response =>
-  Response.json({ error, status }, { status });
+const refusal = (error: string, status: number, code?: string): Response =>
+  Response.json({ error, status, code }, { status });
 
 describe("the interview as it runs", () => {
   beforeAll(() => {
@@ -265,6 +280,57 @@ describe("the interview as it runs", () => {
       asked: [{ action: "open", event: "resume" }],
       wants: "answer",
       others: [],
+    });
+  });
+
+  it("asks again quietly while core still closes the conversation before, about ten seconds, before the bar says so", async () => {
+    const closing =
+      "Your last conversation is still closing. Try again in a minute.";
+    const { asked } = await running(starting, () =>
+      refusal(closing, 503, "interview.voice_closing")
+    );
+    const quiet = { asked: asked.length, trouble: seen().trouble };
+    await doing(() => {
+      // Nothing pressed: the page asks again by itself.
+    }, 4 * 2500);
+    expect({
+      quiet,
+      asked: asked.length,
+      trouble: seen().trouble,
+    }).toStrictEqual({
+      quiet: { asked: 1, trouble: null },
+      asked: 5,
+      trouble: { message: closing, again: true },
+    });
+  });
+
+  it("stops the conversation and says why once core refuses for good to keep what is said", async () => {
+    await running(
+      starting,
+      () => refusal("The interview could not start. Try again.", 503),
+      () =>
+        Response.json(
+          {
+            error: "The interviews are paused.",
+            status: 403,
+            code: "interview.paused",
+          },
+          { status: 403 }
+        )
+    );
+    await doing(() => {
+      update((progress) => ({
+        ...progress,
+        lines: [{ from: "person", text: "I check it.", typed: true }],
+      }));
+    }, 400);
+    expect(seen()).toStrictEqual({
+      doing: "idle",
+      // In the page's own words for core's code.
+      trouble: {
+        message: "The interviews are paused for now. Try again a little later.",
+        again: false,
+      },
     });
   });
 });

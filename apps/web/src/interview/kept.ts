@@ -91,6 +91,8 @@ let showingSaving: number | undefined;
 const listeners = new Set<() => void>();
 /** Told when the copy kept elsewhere took the place of this one. */
 const takers = new Set<() => void>();
+/** Told, with core's words, when nothing more is kept from here (`onRefusedForGood`). */
+const stoppers = new Set<(message: string) => void>();
 
 const notify = (): void => {
   for (const listener of listeners) {
@@ -172,6 +174,9 @@ const saveOnce = async (mine: Kept): Promise<void> => {
     } else {
       mine.gone = true;
       setSaveState({ state: "refused", message: answer.message });
+      for (const stopper of stoppers) {
+        stopper(answer.message);
+      }
     }
     return;
   }
@@ -367,6 +372,17 @@ const onPageHide = (): void => {
   );
 };
 
+/**
+ * The page is hidden: what is not kept yet goes now, as a plain request.
+ * A phone discards a tab in the background without `pagehide` (iOS), so
+ * waiting for it loses what was said since the last save.
+ */
+const onHidden = (): void => {
+  if (document.visibilityState === "hidden") {
+    keepNow();
+  }
+};
+
 /** The interview core holds for this link, from now on held here. */
 export const holdInterview = ({
   secret,
@@ -403,6 +419,8 @@ export const holdInterview = ({
   saveState = { state: "saved" };
   window.removeEventListener("pagehide", onPageHide);
   window.addEventListener("pagehide", onPageHide);
+  document.removeEventListener("visibilitychange", onHidden);
+  document.addEventListener("visibilitychange", onHidden);
   notify();
 };
 
@@ -413,6 +431,7 @@ export const releaseInterview = (): void => {
   }
   kept = null;
   window.removeEventListener("pagehide", onPageHide);
+  document.removeEventListener("visibilitychange", onHidden);
   notify();
 };
 
@@ -462,6 +481,20 @@ export const onTaken = (taker: () => void): (() => void) => {
   takers.add(taker);
   return () => {
     takers.delete(taker);
+  };
+};
+
+/**
+ * Tells `stopper`, with core's words, once core refuses to keep anything
+ * more for good (interviews paused, sign-in expired, the interview
+ * closed): the conversation stops then, as nothing said in it is kept.
+ */
+export const onRefusedForGood = (
+  stopper: (message: string) => void
+): (() => void) => {
+  stoppers.add(stopper);
+  return () => {
+    stoppers.delete(stopper);
   };
 };
 

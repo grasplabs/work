@@ -212,6 +212,7 @@ import {
   deliverMail,
   dropMailAbout,
   mailAbout,
+  mailsByAbout,
   mailState,
   mailWaitsForLimit,
   releaseHeld,
@@ -738,6 +739,39 @@ const gonePrefix = "gone:";
 
 /** How long after a purge of the brain failed it is tried again. */
 const purgeRetryMs = 60 * 1000;
+/**
+ * How long an alarm starts model work for (`alarm`): Cloudflare cuts an
+ * alarm handler off after 15 minutes of wall time, and one intake runs up
+ * to about 14, so none starts past 10.
+ */
+const alarmBudgetMs = 10 * 60 * 1000;
+
+/**
+ * Someone's latest mail, when it failed for good, for staff: which, why
+ * and when, from their mails, the newest first. A mail sent or still
+ * queued since means it isn't, unless it is their link that failed: the
+ * company's admin is told of that (`#linkMailFailed`) until it goes, so
+ * staff see it too, to send it again, though a reminder reached them since.
+ */
+const failedMailIn = (mails: readonly MailState[]): FailedMail | null => {
+  const [latest] = mails;
+  const link = mails.find(({ key }) => key.startsWith("link/"));
+  let failed: MailState | undefined;
+  if (latest?.state === "failed") {
+    failed = latest;
+  } else if (link?.state === "failed") {
+    failed = link;
+  }
+  if (failed === undefined) {
+    return null;
+  }
+  const [kind] = failed.key.split("/");
+  return {
+    kind: kind === "reminder" ? "reminder" : "link",
+    reason: failed.reason,
+    at: failed.settledAt ?? failed.queuedAt,
+  };
+};
 
 /** What the reminder rule (`owesReminder`) reads of one person. */
 interface ReminderFacts {
@@ -853,6 +887,8 @@ const drawRetryMs = [60_000, 5 * 60_000, 30 * 60_000] as const;
  */
 const mapRetryLaterMs = 6 * 60 * 60_000;
 const mapRetriesLater = 8;
+/** How long a team's intake is claimed (`#intakeDue`): past the 15 minutes an alarm may run. */
+const intakeClaimMs = 20 * 60_000;
 /** How long a proposal asked is claimed: past the 3 minutes the gateway gives a call. */
 const proposeClaimMs = 5 * 60_000;
 /** When a proposal given up is due: never. */
@@ -2810,7 +2846,7 @@ export class Onboarding extends CoreObject {
     const after = this.#admittedKeys(person.id, keeping, revisions);
     const lost = before.some((key) => !after.includes(key));
     const changed = admissionKey(before) !== admissionKey(after);
-    this.ctx.storage.transactionSync(() => {
+    const forgetting = this.ctx.storage.transactionSync(() => {
       this.#db
         .update(links)
         .set({
@@ -2849,11 +2885,14 @@ export class Onboarding extends CoreObject {
       if (changed) {
         this.#admissionChanged(person, after.length > 0, lost, now);
       }
-      this.#keepErased(person.id, erasing, now);
+      return this.#keepErased(person.id, erasing, now);
     });
-    // What it queued goes from the cache now; whatever the cache doesn't
-    // take waits for the alarm.
-    await this.forgetLinesNow();
+    // The lines it queued go from the cache before it answers, so the
+    // voice serves none of what they erased once they see it gone; what
+    // the cache doesn't take waits for the alarm. Only its own: after a
+    // staff-list save or an erasure thousands of lines may wait, and every
+    // save waited on their R2 calls, whoever they were said for.
+    await this.forgetLinesNow(forgetting);
     if (lost) {
       // What rested on a revision that no longer counts leaves the brain
       // now, or from the alarm until it does.
@@ -3863,6 +3902,19 @@ export class Onboarding extends CoreObject {
       return null;
     }
     const item = `brain:${due.team}`;
+    // Claimed before the model is asked, and counted as a try: an alarm
+    // cut off mid-intake (15 minutes) leaves its claim, so the team is
+    // tried again once it runs out, a try further on, rather than at the
+    // head of the queue at once, ahead of every other team, for ever.
+    const claimed = new Date(now + intakeClaimMs).toISOString();
+    this.#db
+      .insert(drawFailures)
+      .values({ item, tries: due.tries + 1, after: claimed })
+      .onConflictDoUpdate({
+        target: drawFailures.item,
+        set: { tries: due.tries + 1, after: claimed },
+      })
+      .run();
     try {
       await this.#intakeTeam(due.team, due.dueAt, new Date(now).toISOString());
       this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
@@ -3873,7 +3925,14 @@ export class Onboarding extends CoreObject {
         tries,
         error: error instanceof Error ? error.name : "unknown",
       });
-      const wait = drawRetryMs[tries - 1];
+      // Tried again as a map is (`drawNext`): soon at first, then every
+      // few hours for two days, before it is given up until the team
+      // agrees to something new. An outage of the provider longer than
+      // half an hour dropped every team's intake.
+      let wait: number | undefined = drawRetryMs[tries - 1];
+      if (wait === undefined && tries <= drawRetryMs.length + mapRetriesLater) {
+        wait = mapRetryLaterMs;
+      }
       this.ctx.storage.transactionSync(() => {
         if (wait === undefined) {
           this.#db
@@ -5445,7 +5504,7 @@ export class Onboarding extends CoreObject {
         .from(voiceConversations)
         .where(gt(voiceConversations.at, mayRun))
         .all()
-        .filter((row) => !over.includes(row.hold));
+        .filter((row) => row.endedAt === null && !over.includes(row.hold));
       if (
         live.some(
           (row) =>
@@ -5524,6 +5583,33 @@ export class Onboarding extends CoreObject {
         this.meter({ ...conversationTook, seconds: held.seconds }, now);
       }
     });
+  }
+
+  /**
+   * The conversation `hold` is no longer live at ElevenLabs: ended there,
+   * `processing` or over. From now on it holds none of the deployment's
+   * conversations (`reserveListening`), though what it held of the day
+   * stays held until ElevenLabs reports how long it ran
+   * (`settleListening`). Right after a hang-up ElevenLabs reports
+   * `processing` for a while: counted as live, every finished interview
+   * kept its slot for up to `maxConversationSeconds`.
+   */
+  conversationEnded(
+    who: string,
+    hold: string,
+    now: string = new Date().toISOString()
+  ): void {
+    this.#db
+      .update(voiceConversations)
+      .set({ endedAt: now })
+      .where(
+        and(
+          eq(voiceConversations.hold, hold),
+          eq(voiceConversations.who, who),
+          isNull(voiceConversations.endedAt)
+        )
+      )
+      .run();
   }
 
   /**
@@ -6821,41 +6907,14 @@ export class Onboarding extends CoreObject {
    */
   failedMails(): Map<string, FailedMail> {
     const failed = new Map<string, FailedMail>();
+    const mails = mailsByAbout(this.ctx.storage.sql);
     for (const { id } of this.#roster()?.people ?? []) {
-      const mail = this.#failedMail(id);
+      const mail = failedMailIn(mails.get(id) ?? []);
       if (mail !== null) {
         failed.set(id, mail);
       }
     }
     return failed;
-  }
-
-  /**
-   * Someone's latest mail, when it failed for good, for staff: which, why
-   * and when. A mail sent or still queued since means it isn't, unless it
-   * is their link that failed: the company's admin is told of that
-   * (`#linkMailFailed`) until it goes, so staff see it too, to send it
-   * again, though a reminder reached them since.
-   */
-  #failedMail(person: string): FailedMail | null {
-    const mails = mailAbout(this.ctx.storage.sql, person);
-    const [latest] = mails;
-    const link = mails.find(({ key }) => key.startsWith("link/"));
-    let failed: MailState | undefined;
-    if (latest?.state === "failed") {
-      failed = latest;
-    } else if (link?.state === "failed") {
-      failed = link;
-    }
-    if (failed === undefined) {
-      return null;
-    }
-    const [kind] = failed.key.split("/");
-    return {
-      kind: kind === "reminder" ? "reminder" : "link",
-      reason: failed.reason,
-      at: failed.settledAt ?? failed.queuedAt,
-    };
   }
 
   /**
@@ -7627,11 +7686,52 @@ export class Onboarding extends CoreObject {
    * the next.
    */
   override async alarm(): Promise<void> {
+    const began = Date.now();
+    /** What failed first: thrown once every step ran, so the alarm is retried as Cloudflare retries one. */
+    let failed: unknown;
+    /**
+     * Runs one step of the alarm on its own: one that throws is logged and
+     * the rest still run, so a row that always fails can't hold up mail,
+     * reminders or anyone's intake for good.
+     */
+    const step = async (name: string, run: () => unknown): Promise<void> => {
+      try {
+        await run();
+      } catch (error) {
+        failed ??= error;
+        log.error("onboarding.alarm_step_failed", {
+          step: name,
+          error: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    };
+    /**
+     * A step that calls a model starts only while the alarm has time for
+     * it: Cloudflare cuts an alarm handler off after 15 minutes, where it
+     * is, so none starts past `alarmBudgetMs`. What is left goes on the
+     * next alarm, set below.
+     */
+    const modelStep = async (
+      name: string,
+      run: () => unknown
+    ): Promise<void> => {
+      if (Date.now() - began > alarmBudgetMs) {
+        log.info("onboarding.alarm_step_deferred", { step: name });
+        return;
+      }
+      await step(name, run);
+    };
     try {
       // Erasure first (GRA-329): nothing else that fails holds it up.
-      this.#decideInterviews();
-      this.#forgetFallen();
-      await this.forgetLinesNow();
+      await step("decide", () => {
+        this.#decideInterviews();
+      });
+      await step("forget_fallen", () => {
+        this.#forgetFallen();
+      });
+      await step("forget_lines", async () => {
+        await this.forgetLinesNow();
+      });
       try {
         await this.eraseTakenOutAfterClose();
       } catch (error) {
@@ -7640,29 +7740,51 @@ export class Onboarding extends CoreObject {
         });
         await this.#alarmBy(Date.now() + purgeRetryMs);
       }
-      await this.#drainAudit();
-      await this.releaseDue();
-      // A team's map opens its links.
-      if ((await this.drawNext()) !== null) {
+      await step("audit", async () => {
+        await this.#drainAudit();
+      });
+      await step("release", async () => {
         await this.releaseDue();
-      }
-      await this.remindDue();
-      await this.remindAsked();
-      await this.sendUpdate();
-      await this.deliverMail();
+      });
+      // A team's map opens its links.
+      await modelStep("draw", async () => {
+        if ((await this.drawNext()) !== null) {
+          await this.releaseDue();
+        }
+      });
+      await step("remind", async () => {
+        await this.remindDue();
+      });
+      await step("remind_asked", async () => {
+        await this.remindAsked();
+      });
+      await step("update", async () => {
+        await this.sendUpdate();
+      });
+      await step("mail", async () => {
+        await this.deliverMail();
+      });
       // The Brain's teams into regions after a save of the staff list
       // (GRA-1993): one model call, before the intake's many.
-      await this.arrangeNext();
+      await modelStep("arrange", async () => {
+        await this.arrangeNext();
+      });
       // Last: a team's intake makes the most model calls of anything here,
-      // and an alarm that runs out of time (15 minutes of wall time for an
-      // alarm handler) is cut off where it is. Reminders, the update and
-      // mail never wait behind it, and read nothing it writes. The
-      // company's opinions follow it: one team's step or the merge a run.
-      await this.intakeNext();
+      // and an alarm that runs out of time is cut off where it is.
+      // Reminders, the update and mail never wait behind it, and read
+      // nothing it writes. The company's opinions follow it: one team's
+      // step or the merge a run.
+      await modelStep("intake", async () => {
+        await this.intakeNext();
+      });
       // What Grasp proposes for each routine standing with none yet
       // (GRA-1750): after the intake that notes it, never in a request.
-      await this.proposeNext();
-      await this.opinionsNext();
+      await modelStep("propose", async () => {
+        await this.proposeNext();
+      });
+      await modelStep("opinions", async () => {
+        await this.opinionsNext();
+      });
     } finally {
       // Set again whatever failed above, so what is left is tried again.
       await this.#armLinks();
@@ -7672,7 +7794,14 @@ export class Onboarding extends CoreObject {
     // The deck staff asked for from the admin (#2930's map and every
     // drawing): a dozen model calls, which may outrun the alarm, so only
     // once everything people wait on is done and the alarm is set again.
-    await this.deckNext();
+    await modelStep("deck", async () => {
+      await this.deckNext();
+    });
+    if (failed !== undefined) {
+      throw failed instanceof Error
+        ? failed
+        : new Error("An onboarding alarm step failed.");
+    }
   }
 
   /**
@@ -12410,7 +12539,7 @@ export class Onboarding extends CoreObject {
     person: string,
     erasing: { lines: number; dropped: string[] },
     now: string
-  ): void {
+  ): string[] {
     if (erasing.dropped.length > 0) {
       this.#db
         .delete(approvals)
@@ -12424,12 +12553,14 @@ export class Onboarding extends CoreObject {
       // A deck may hold what was drawn from them while they counted.
       this.#forgetDeck();
     }
-    if (erasing.lines > 0 || erasing.dropped.length > 0) {
-      this.#queueSpokenOf(person);
-    }
+    const forgetting =
+      erasing.lines > 0 || erasing.dropped.length > 0
+        ? this.#queueSpokenOf(person)
+        : [];
     if (erasing.lines > 0) {
       this.#noted(person, "interview.line_removed", now);
     }
+    return forgetting;
   }
 
   /**
@@ -12588,15 +12719,15 @@ export class Onboarding extends CoreObject {
    * an interview takes all of its speech out: a cache, said again when
    * asked.
    */
-  #queueSpokenOf(person: string): number {
+  #queueSpokenOf(person: string): string[] {
     return this.#queueSpokenBy(eq(spokenKeys.who, `${linkWho}${person}`));
   }
 
   /**
    * Queues the keys noted (`#noteSpoken`) for whoever `who` matches, and
-   * forgets them, in the transaction it is called in. Returns how many.
+   * forgets them, in the transaction it is called in. Returns the keys.
    */
-  #queueSpokenBy(who: SQL): number {
+  #queueSpokenBy(who: SQL): string[] {
     const keys = this.#db
       .delete(spokenKeys)
       .where(who)
@@ -12604,7 +12735,7 @@ export class Onboarding extends CoreObject {
       .all()
       .map(({ key }) => key);
     this.#queueLines(keys);
-    return keys.length;
+    return keys;
   }
 
   /** Keeps the voice's lines `keys` waiting to go, in the transaction it is called in. */
@@ -12668,15 +12799,19 @@ export class Onboarding extends CoreObject {
   /**
    * Takes the voice's lines still waiting (`linesToForget`) out of the
    * cache, a page at a time, each forgotten here once the cache confirms
-   * it. What fails, or is left past this call's tries, waits for the
-   * alarm. Returns how many went.
+   * it: all of them, or only those of `only`. What fails, or is left past
+   * this call's tries, waits for the alarm. Returns how many went.
    */
-  async forgetLinesNow(): Promise<number> {
+  async forgetLinesNow(only?: readonly string[]): Promise<number> {
+    if (only?.length === 0) {
+      return 0;
+    }
     let gone = 0;
     for (let tries = 0; tries < Onboarding.#triesPerCall; tries += 1) {
       const page = this.#db
         .select({ key: linesToForget.key, queued: linesToForget.queued })
         .from(linesToForget)
+        .where(only === undefined ? undefined : inList(linesToForget.key, only))
         .orderBy(asc(linesToForget.key))
         .limit(Onboarding.#linesPerTry)
         .all();
