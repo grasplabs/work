@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { forgetStoredUnder, goes } from "../stored.ts";
+import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 import type { BoxMention } from "./mentions.tsx";
 
@@ -95,6 +95,10 @@ const told = (): void => {
 };
 
 const keep = (key: string, draft: Draft): void => {
+  // The session ended: the page only loads again, and keeps nothing more.
+  if (!writesTyped()) {
+    return;
+  }
   const kept = draft.text.trim() === "" ? null : JSON.stringify(draft);
   read.set(key, { kept, draft });
   try {

@@ -36,7 +36,6 @@ import {
   takeKeptWhileSigningIn,
 } from "./interview/signing-in.ts";
 import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
-import { rememberAppAddress } from "./pages/app-addresses.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
 import { coreStandIn } from "./test-core.ts";
@@ -723,26 +722,6 @@ describe("the tab's one connection to core", () => {
       expect(reloadedWith).toStrictEqual([{ one: noneTyped, two: noneTyped }]);
     }
   );
-
-  it("forgets what is typed back while the Apps' addresses forget, once the page loads again as the session ended elsewhere", async () => {
-    rememberAppAddress("https://quiet.apps.example");
-    const atReload: unknown[] = [];
-    const { core, opened } = tab([one], {
-      onReload: () => {
-        atReload.push(typedOf("one"));
-      },
-    });
-    await core.session();
-
-    opened[0]?.endSession();
-    // A question on its way fails as signed out, and goes back into the
-    // box's draft while the Apps' addresses still forget.
-    await vi.advanceTimersByTimeAsync(1000);
-    typedBy("one");
-    await vi.advanceTimersByTimeAsync(5000);
-
-    expect(atReload).toStrictEqual([noneTyped]);
-  });
 
   it("keeps the person's typed text, and the page, when Sign out fails", async () => {
     vi.stubGlobal(

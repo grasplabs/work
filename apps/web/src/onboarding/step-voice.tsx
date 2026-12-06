@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 import { useNewestError } from "../frame/top-error.tsx";
 import { isPrepared, prepare, speak } from "../voice/voice.ts";
-import { keptLinesKey } from "./kept.ts";
+import { keptLinesKey, writeKept } from "./kept.ts";
 
 // Stephen on the setup's steps, as one conversation (Ruben: "react on what
 // i clicked previously so it feels continuously smooth and interactive").
@@ -68,11 +68,7 @@ const read = (userId: string): Lines => {
 };
 
 const write = (userId: string, lines: Lines): void => {
-  try {
-    localStorage.setItem(keptLinesKey(userId), JSON.stringify(lines));
-  } catch {
-    // Storage refused: the lines are fetched as their steps arrive.
-  }
+  writeKept(keptLinesKey(userId), lines);
 };
 
 /** Tells what Stephen said as the step arrived. */

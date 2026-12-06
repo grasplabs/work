@@ -1,6 +1,22 @@
 // What the web keeps in this browser's storage under a prefix of its own,
 // forgotten all at once.
 
+/** Whether this page's session ended (`stopTypedWrites`). */
+let typedStopped = false;
+
+/**
+ * This page's session ended: from now on it writes nobody's typed text
+ * (chat/drafts.ts, onboarding/kept.ts), whatever it still runs before it
+ * loads again (core-connection.ts `end`). Never undone: a page whose
+ * session ended only loads again.
+ */
+export const stopTypedWrites = (): void => {
+  typedStopped = true;
+};
+
+/** Whether this page may still write typed text (`stopTypedWrites`). */
+export const writesTyped = (): boolean => !typedStopped;
+
 /**
  * Forgets every key of `storage` under `prefix`, but those `keeps` says
  * stay. Storage that refuses kept nothing to forget.
