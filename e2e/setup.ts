@@ -71,7 +71,7 @@ const stackHasModel = async (): Promise<boolean> => {
  */
 const stackWarm = async (): Promise<void> => {
   const deadline = AbortSignal.timeout(warmWithinMs);
-  // Any request arms the clock (apps/core/src/entry.ts).
+  // Any request core routes arms the clock (apps/core/src/routes.ts).
   const first = await fetch(new URL("/health", origin), { signal: deadline });
   await first.body?.cancel();
   if (!first.ok) {

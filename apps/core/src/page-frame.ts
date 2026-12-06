@@ -907,7 +907,7 @@ const kitFileHeaders = {
  * kit's is a 404 no cache keeps.
  *
  * Served by core, not by the static assets directly: a deployment in a
- * dispatch namespace answers its static files `max-age=0` (entry.ts
+ * dispatch namespace answers its static files `max-age=0` (frontend.ts
  * `cacheControlOf`), whether its assets would answer such a path without
  * starting core there isn't known, and an older release's file isn't
  * among them anyway. On-prem, core answers the same way, over its assets

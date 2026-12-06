@@ -45,6 +45,7 @@ describe("router secret", () => {
     const paths = [
       "/",
       "/index.html",
+      "/assets/index-DkT3x9aQ.js",
       "/health",
       connectVersionPath,
       "/rpc",
@@ -65,7 +66,7 @@ describe("router secret", () => {
     }
   });
 
-  it("refuses a wrong secret, however close", async () => {
+  it("refuses a wrong secret, however close, static files included", async () => {
     const secret = env.ROUTER_SECRET;
     const wrong = [
       "",
@@ -74,16 +75,19 @@ describe("router secret", () => {
       secret.toUpperCase(),
       `${secret}, ${secret}`,
     ];
+    const paths = ["/health", "/", "/assets/index-DkT3x9aQ.js"];
     const responses = await Promise.all(
-      wrong.map(
-        async (presented) =>
-          await exports.default.fetch(
-            presenting("https://core/health", presented)
-          )
+      paths.flatMap((path) =>
+        wrong.map(
+          async (presented) =>
+            await exports.default.fetch(
+              presenting(`https://core${path}`, presented)
+            )
+        )
       )
     );
     expect(responses.map((response) => response.status)).toStrictEqual(
-      wrong.map(() => 403)
+      paths.flatMap(() => wrong.map(() => 403))
     );
   });
 
@@ -189,24 +193,38 @@ describe("router secret", () => {
   });
 
   it("strips the secret before anything else sees the request", async () => {
+    const paths = ["/index.html", "/", "/assets/index-DkT3x9aQ.js"];
     const seen: Request[] = [];
     const assets = assetsThat((request) => {
       seen.push(request);
       return new Response("ok");
     });
-    const request = new Request("https://core/index.html", {
-      headers: { [routerSecretHeader]: env.ROUTER_SECRET, accept: "text/html" },
-    });
-    const response = await worker.fetch(
-      request,
-      { ...env, ASSETS: assets },
-      createExecutionContext()
+    const responses = await Promise.all(
+      paths.map(
+        async (path) =>
+          await worker.fetch(
+            new Request(`https://core${path}`, {
+              headers: {
+                [routerSecretHeader]: env.ROUTER_SECRET,
+                accept: "text/html",
+              },
+            }),
+            { ...env, ASSETS: assets },
+            createExecutionContext()
+          )
+      )
     );
 
-    expect(response.status).toBe(200);
-    expect(seen).toHaveLength(1);
-    expect(seen[0]?.headers.has(routerSecretHeader)).toBeFalsy();
-    expect(seen[0]?.headers.get("accept")).toBe("text/html");
+    expect(responses.map((response) => response.status)).toStrictEqual(
+      paths.map(() => 200)
+    );
+    expect(
+      seen.map((request) => new URL(request.url).pathname).toSorted()
+    ).toStrictEqual(paths.toSorted());
+    for (const request of seen) {
+      expect(request.headers.has(routerSecretHeader)).toBeFalsy();
+      expect(request.headers.get("accept")).toBe("text/html");
+    }
   });
 });
 
@@ -279,6 +297,42 @@ describe("routing", () => {
     });
   });
 
+  it("answers a path the static files would read as another with a 404, without asking them", async () => {
+    // The browser matches the page's policy on the path as written; the
+    // static files would decode these into a path outside the frontend's.
+    const asked: string[] = [];
+    const assets = assetsThat((request) => {
+      asked.push(new URL(request.url).pathname);
+      return new Response("ok");
+    });
+    const paths = [
+      "/assets/..%2Fdocs/x",
+      "/assets/..%5Chealth",
+      "/assets/%2e%2e%2Fhealth",
+      "/assets/%E0%A4%A",
+    ];
+    const errors = await Promise.all(
+      paths.map(
+        async (path) =>
+          await errorOf(
+            await worker.fetch(
+              presenting(`https://core${path}`, env.ROUTER_SECRET),
+              { ...env, ASSETS: assets },
+              createExecutionContext()
+            )
+          )
+      )
+    );
+    expect(errors).toStrictEqual(
+      paths.map(() => ({
+        status: 404,
+        code: "request.not_found",
+        requestIdMatches: true,
+      }))
+    );
+    expect(asked).toStrictEqual([]);
+  });
+
   it("answers unknown API routes with a 404 error, not the frontend", async () => {
     const paths = ["/api", "/api/", "/api/unknown"];
     const errors = await Promise.all(
@@ -293,13 +347,17 @@ describe("routing", () => {
     }
   });
 
-  it("gives every response its own request ID", async () => {
-    const responses = await Promise.all([routed("/health"), routed("/health")]);
-    const [first, second] = responses.map((response) =>
+  it("gives every response its own request ID, static files included", async () => {
+    const responses = await Promise.all(
+      ["/health", "/health", "/", "/assets/index-DkT3x9aQ.js"].map(
+        async (path) => await routed(path)
+      )
+    );
+    const ids = responses.map((response) =>
       response.headers.get(requestIdHeader)
     );
-    expect(first).toBeTruthy();
-    expect(first).not.toBe(second);
+    expect(ids.every((id) => id !== null && id !== "")).toBeTruthy();
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("answers an unexpected failure with a 500 that leaks nothing", async () => {
@@ -333,9 +391,9 @@ const requestLine = z.object({
 });
 
 describe("each request's log line", () => {
-  it("names the isolate that served it, and how many it has served", async () => {
+  it("names the isolate that served it, and how many it has served, static files included", async () => {
     const logged = vi.spyOn(console, "info");
-    const first = await routed("/health");
+    const first = await routed("/assets/index-DkT3x9aQ.js");
     const second = await routed("/health");
     const lines = logged.mock.calls.flatMap(([fields]: unknown[]) => {
       const line = requestLine.safeParse(fields);

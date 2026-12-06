@@ -12,7 +12,7 @@ import { platformVersions } from "./db/core/schema.ts";
 // deploys carries a `PLATFORM_CHANGE` var (@grasp-os/shared/platform-change)
 // saying who changed what. A version runs only in isolates that start
 // with it, so an isolate, the first time it sees a version
-// (`recordPlatformUpdateOnce`: at a request, entry.ts, or its clock's
+// (`recordPlatformUpdateOnce`: at a request, routes.ts, or its clock's
 // alarm, clock.ts), inserts it (the `CF_VERSION_METADATA` binding) into
 // `platform_versions`, one row per version ever recorded, and stores
 // `platform.updated` in the same batch only if that insert added the row.

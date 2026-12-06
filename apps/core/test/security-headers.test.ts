@@ -226,6 +226,53 @@ describe("security headers on the frontend", () => {
     expect(policyOf(response).get("frame-ancestors")).toStrictEqual(["'none'"]);
   });
 
+  it("gives the frontend's built files the same headers as its pages", async () => {
+    // The static files as a build has them: a script under /assets/, and
+    // index.html for any other path.
+    const assets: Fetcher = {
+      fetch: async (input, init) => {
+        const { pathname } = new URL(new Request(input, init).url);
+        return await Promise.resolve(
+          pathname === "/assets/index-DkT3x9aQ.js"
+            ? new Response("export {};", {
+                headers: { "content-type": "text/javascript" },
+              })
+            : new Response('<div id="root"></div>', {
+                headers: { "content-type": "text/html" },
+              })
+        );
+      },
+      connect: () => {
+        throw new Error("Core never opens sockets to its assets");
+      },
+    };
+    const coreEnv = { ...env, ASSETS: assets };
+    const page = await routedIn(coreEnv, "/");
+    const file = await routedIn(coreEnv, "/assets/index-DkT3x9aQ.js");
+    await page.body?.cancel();
+    await file.body?.cancel();
+    expect({
+      type: file.headers.get("content-type"),
+      cache: file.headers.get("cache-control"),
+    }).toStrictEqual({
+      type: "text/javascript",
+      cache: "public, max-age=31536000, immutable",
+    });
+    const headers = [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "strict-transport-security",
+    ];
+    expect(
+      Object.fromEntries(headers.map((name) => [name, file.headers.get(name)]))
+    ).toStrictEqual(
+      Object.fromEntries(headers.map((name) => [name, page.headers.get(name)]))
+    );
+    expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
   it("keeps API responses what they are, and never sniffed", async () => {
     const response = await routed("/api/unknown");
     expect(response.status).toBe(404);
