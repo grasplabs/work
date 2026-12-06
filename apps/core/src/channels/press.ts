@@ -405,7 +405,7 @@ const failedAs = (
   }
   const unrun = unrunAs(error);
   if (unrun !== undefined) {
-    return { state: "skipped", outcome: ranBefore ? "stopped" : unrun };
+    return { state: "notRun", outcome: ranBefore ? "stopped" : unrun };
   }
   return { state: "failed", outcome: stopLineOf(error) };
 };
@@ -457,8 +457,8 @@ const lapsed = (press: Press): boolean =>
   press.endsAt !== undefined && press.endsAt <= Date.now();
 
 /**
- * Declines each of `held`, one at a time, each marked skipped on its card:
- * `afterFailure`, left unrun as an earlier write on it failed.
+ * Declines each of `held`, one at a time, each marked on its card as not
+ * run: `afterFailure`, skipped as an earlier write on it failed.
  */
 const declineEach = async (
   env: Env,
@@ -474,7 +474,7 @@ const declineEach = async (
     } catch (error) {
       log.warn("channel.decline_failed", errorFields(error));
     }
-    write.view.state = "skipped";
+    write.view.state = afterFailure ? "skipped" : "notRun";
   }
 };
 
@@ -597,7 +597,7 @@ export const pressCard = async (
     // The card ends, as every press that runs nothing more does.
     log.info("channel.press_refused", { platform, reason: "expired" });
     for (const write of writes) {
-      write.state = "skipped";
+      write.state = "notRun";
     }
     await editCard(event, shown("expired"));
     return;

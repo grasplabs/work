@@ -439,14 +439,20 @@ export const lineCard = (line: string): PostableCard => ({
   ),
 });
 
-/** Where a held write is: waiting for the press, or as the press ran it. */
+/**
+ * Where a held write is: waiting for the press, or as the press ran it;
+ * `skipped`, declined unrun as an earlier write on the card failed;
+ * `notRun`, declined unrun for what the card's foot says (cancelled,
+ * expired, changed since), which says nothing of it on its own.
+ */
 export type WriteState =
   | "held"
   | "running"
   | "done"
   | "failed"
   | "unknown"
-  | "skipped";
+  | "skipped"
+  | "notRun";
 
 /** A held write, as the person sees it before it runs. */
 export interface HeldWriteView {
@@ -589,7 +595,7 @@ const stateLines = {
   failed: "stepFailed",
   unknown: "stepUnknown",
   skipped: "stepSkipped",
-} as const satisfies Record<Exclude<WriteState, "held">, LineName>;
+} as const satisfies Record<Exclude<WriteState, "held" | "notRun">, LineName>;
 
 /**
  * Whether a field of `label` and `value` shows whole on `platform`: on
@@ -812,7 +818,10 @@ export const heldWritesCard = ({
               ))}
             </Fields>
           )}
-          {write.state === "held" ? null : (
+          {/* One change's line would say again what the foot says. */}
+          {write.state === "held" ||
+          write.state === "notRun" ||
+          (writes.length === 1 && outcome !== undefined) ? null : (
             <CardText style="muted">
               {say(stateLines[write.state], locale)}
             </CardText>

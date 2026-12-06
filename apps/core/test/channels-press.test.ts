@@ -464,18 +464,23 @@ describe("a press that mustn't run anything", setUpTime, () => {
       card: [
         edits.at(-1)?.includes(inJson(say("expired", "en"))),
         edits.at(-1)?.includes(confirmAction),
+        // Nothing before it failed: it says no earlier change didn't work.
+        edits.at(-1)?.includes(inJson(say("stepSkipped", "en"))),
       ],
       said: await linesAfterCard(confirmed),
       declined: await waitingOf(cancelled.person),
-      cancelledCard: cancelledCard.includes(inJson(say("cancelled", "en"))),
+      cancelledCard: [
+        cancelledCard.includes(inJson(say("cancelled", "en"))),
+        cancelledCard.includes(inJson(say("stepSkipped", "en"))),
+      ],
     }).toStrictEqual({
       // When its write lapses, as connect holds it.
       endsAt: endOf(await heldFor(confirmed.person, "chat_app")),
       mail: { calls: 0, to: [] },
-      card: [true, false],
+      card: [true, false, false],
       said: [say("alreadyAnswered", "en")],
       declined: [],
-      cancelledCard: true,
+      cancelledCard: [true, false],
     });
   });
 
@@ -493,11 +498,12 @@ describe("a press that mustn't run anything", setUpTime, () => {
         card.includes(inJson(say("expired", "en"))),
         card.includes(inJson(say("stopped", "en"))),
         card.includes(confirmAction),
+        card.includes(inJson(say("stepSkipped", "en"))),
       ],
     }).toStrictEqual({
       mail: { calls: 0, to: [] },
       waiting: [],
-      card: [true, false, false],
+      card: [true, false, false, false],
     });
   });
 
@@ -631,6 +637,8 @@ describe("the person's own press", setUpTime, () => {
       // Running it, then done.
       edits: edits.length,
       done: edits.at(-1)?.includes(say("allDone", "en")),
+      // Said once, at its foot, not again as its one change's line.
+      doneTwice: edits.at(-1)?.includes(JSON.stringify(say("stepDone", "en"))),
       confirmed: confirmed.map(({ actor }) => actor),
       carried: carried !== "",
       heard: decidedHeld(turn.person.provider),
@@ -640,6 +648,7 @@ describe("the person's own press", setUpTime, () => {
       waiting: [],
       edits: 2,
       done: true,
+      doneTwice: false,
       confirmed: [{ type: "person", userId: turn.person.userId, via: "teams" }],
       carried: true,
       heard: [
