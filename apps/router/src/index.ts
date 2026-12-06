@@ -53,6 +53,14 @@ import type { SignInBroker } from "./sign-in-broker.ts";
 interface Route {
   script: string;
   secret: string;
+  /**
+   * The next generation's secret. A rotation gives core the new secret,
+   * keeping the old one as its previous, before the map takes the new
+   * generation, and a router sees that only once this cache and KV's
+   * propagation catch up: until then core already signs in to the
+   * sign-in broker with the next one (`brokerOf`).
+   */
+  nextSecret: string;
 }
 
 /**
@@ -90,6 +98,7 @@ const loadRoute = async (host: string, env: Env): Promise<Route | null> => {
   return {
     script,
     secret: await deriveRouterSecret(routerKey, clientId, generation),
+    nextSecret: await deriveRouterSecret(routerKey, clientId, generation + 1),
   };
 };
 
@@ -362,16 +371,17 @@ const limitRefusal = async (
 
 /**
  * The sign-in broker (./sign-in-broker.ts) of `stage`: its clients are the
- * map's, each with the router secret the map entry derives, and it alone
+ * map's, each with the router secrets it may hold (the map entry's
+ * generation's and, while a rotation reaches the map, the next one's), and it alone
  * holds Grasp's Google and Entra apps' secrets and its signing keys, read
  * from Secrets Store when a request needs them: an app's secret only for
  * the code exchange.
  */
 const brokerOf = (env: Env, stage: Stage): SignInBroker => ({
   stage,
-  routerSecretOf: async (label) => {
+  routerSecretsOf: async (label) => {
     const route = await routeFor(`${label}.${clientDomain(stage)}`, env);
-    return route?.secret ?? null;
+    return route === null ? null : [route.secret, route.nextSecret];
   },
   google: {
     clientId: env.GOOGLE_CLIENT_ID,

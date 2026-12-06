@@ -11,7 +11,7 @@ import { accountedTransport } from "@grasp-os/shared/rpc-accounting";
 import type { RpcAccountingLimits } from "@grasp-os/shared/rpc-accounting";
 import { RpcSession, WebSocketTransport } from "capnweb";
 
-import { oidcProviders, providerIds, signInConfig } from "./auth/config.ts";
+import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
 import { checkedInCall } from "./call-context.ts";
 import { workspace } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
@@ -115,7 +115,7 @@ const maxQueuedRechecks = 4096;
 const signInOptions = (env: Env): SignInOption[] => {
   const config = signInConfig(env);
   return config
-    ? oidcProviders(env, config).map(({ providerId, label }) => ({
+    ? signInProviders(env, config).map(({ providerId, label }) => ({
         providerId,
         label,
         staff: providerId === providerIds.staff,

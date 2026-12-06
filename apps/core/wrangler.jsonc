@@ -8,7 +8,12 @@
   "name": "grasp-os-core",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-15",
-  "compatibility_flags": ["nodejs_compat"],
+  // global_fetch_strictly_public: a request core makes to its own zone's
+  // hosts goes through the front door, as anyone's would. Sign-in redeems
+  // its code at the sign-in broker on the relay host (src/auth/config.ts),
+  // which the router answers; without it, such a request skips the router
+  // and fails.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // No address of its own: the router reaches core through the clients'
   // dispatch namespace alone. Preview URLs stay off: each would serve an
   // uploaded version of core, older ones included, at an address of its own.
