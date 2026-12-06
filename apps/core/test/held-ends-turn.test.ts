@@ -343,7 +343,7 @@ describe("a change held for its person", setUpTime, () => {
       sent: await mail.did(),
     }).toStrictEqual({
       outcome: "waiting",
-      handedBack: { texts: [question], stop: "agent.busy" },
+      handedBack: { texts: [question], stop: "agent.change_waiting" },
       during: { requests: 1, waiting: ["mail.send"], step: 1 },
       answer: "Nothing was sent.",
       asked: false,
@@ -1705,11 +1705,11 @@ const followedUp = async (
 
 /**
  * Why a turn hands its questions back as it ends on a change it held: the
- * chat was still at work.
+ * change waits for its person's OK.
  */
 const handedBackStop = {
-  code: "agent.busy",
-  message: agentErrors.create("agent.busy").message,
+  code: "agent.change_waiting",
+  message: agentErrors.create("agent.change_waiting").message,
 };
 
 describe(

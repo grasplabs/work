@@ -68,6 +68,7 @@ export type RefusedLine =
   | "declined"
   | "chatFull"
   | "accessStopped"
+  | "changeWaiting"
   | "removed"
   | "failed";
 
@@ -109,8 +110,11 @@ const agentLines: Partial<
   "agent.busy": "busy",
   "agent.chat_full": "chatFull",
   "agent.history_revoked": "accessStopped",
-  // A message that would decline a change being sent: sent again later.
-  "agent.held_sending": "busy",
+  // Queued into a turn that ended on a change it held: handed back.
+  "agent.change_waiting": "changeWaiting",
+  // A message that would decline a change being sent: not answered, and
+  // sent again in a moment. The AI model isn't busy.
+  "agent.held_sending": "failed",
   // One whose change couldn't be declined, connect out of reach.
   "agent.held_not_cancelled": "failed",
 };
@@ -156,6 +160,7 @@ export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   declined: "failed",
   chatFull: "failed",
   accessStopped: "failed",
+  changeWaiting: "stopped",
   removed: "stopped",
   failed: "failed",
 };
@@ -176,6 +181,8 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
     chatFull: "failed",
     accessStopped: "failed",
     failed: "failed",
+    // A change waits for its person: nothing went wrong.
+    changeWaiting: null,
     // Someone removed since the door let them in: nothing about Stephen.
     removed: null,
   };

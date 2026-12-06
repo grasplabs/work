@@ -3557,9 +3557,10 @@ export class ChatHarness {
    * inside the round's `afterTools`, so before the round's end, whose
    * final boundary would place them in a run of their own; the turn takes
    * no more (`#close`, `queueQuestion`). Their words go to the chat's
-   * followers with why (`ChatHandedBack`: the chat was still at work,
-   * `agent.busy`), for the page to put back in its box, until its person
-   * asks again; a channel answers each with its line (`notTaken`). In
+   * followers with why (`ChatHandedBack`: a change waits for its
+   * person's OK, `agent.change_waiting`), for the page to put back in its
+   * box, until its person asks again; a channel answers each with its
+   * line (`notTaken`). In
    * memory only, as a stop's are: a restart before the page reads them
    * loses the words, never the write's outcome.
    */
@@ -3569,7 +3570,7 @@ export class ChatHarness {
     if (dropped.length === 0) {
       return;
     }
-    const { code, message } = agentErrors.create("agent.busy");
+    const { code, message } = agentErrors.create("agent.change_waiting");
     const stop = { code, message };
     this.#host.show({
       handedBack: { turnId, texts: dropped.map(({ text }) => text), stop },

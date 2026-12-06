@@ -837,11 +837,11 @@ describe("a chat's own page", () => {
   });
 
   it("puts the questions a turn handed back unasked in the box once, saying why where a refused send says it", async () => {
-    const sending = {
-      code: "agent.held_sending",
-      message: "A change you approved is still being sent.",
+    const waiting = {
+      code: "agent.change_waiting",
+      message: "A change is waiting for your OK.",
     };
-    // The turn ended on a change being sent, Germany? handed back; the
+    // The turn ended on a change it held, Germany? handed back; the
     // same again in the next update, as core sends it until the next
     // question starts.
     const handedBack = async (
@@ -854,7 +854,7 @@ describe("a chat's own page", () => {
         ...answering([]),
         partial: null,
         running: false,
-        handedBack: { turnId: "turn-1", texts: ["Germany?"], stop: sending },
+        handedBack: { turnId: "turn-1", texts: ["Germany?"], stop: waiting },
       };
       onUpdate(update);
       onUpdate({ ...update, messages: [] });
@@ -863,7 +863,7 @@ describe("a chat's own page", () => {
     await opened("chat-a", undefined, handedBack);
     await settled();
     const why =
-      "A change you approved is still being sent. Send your message again in a moment.";
+      "A change is waiting for your OK. Approve or cancel it, then send your message again.";
 
     expect({
       box: box()?.textContent,

@@ -800,7 +800,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("answers a message queued into the turn before its change was held with the line that it is still at work, once, asks nothing for it, and leaves the change waiting", async () => {
+  it("answers a message queued into the turn before its change was held with the line that the change waits for their OK, once, asks nothing for it, and leaves the change waiting", async () => {
     const admin = await signedInApi(idp, "admin");
     // A send, and a search the mail server holds until the test lets it go.
     const mail = await mailConnection(
@@ -862,7 +862,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     await mail.release();
     // The turn ends with the round that held the send: its card comes.
     await lastCard(person.teams.conversation);
-    const line = say("busy", "en");
+    const line = say("changeWaiting", "en");
     await vi.waitFor(
       async () => {
         const { lines } = await reached(person.teams.conversation);

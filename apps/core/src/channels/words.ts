@@ -266,6 +266,18 @@ const lines = {
     fr: "Je me suis arrêté, car cela utilisait quelque chose auquel vous n’avez plus accès. Posez-moi à nouveau la question, et je le laisserai de côté.",
     es: "Me he detenido porque esto usaba algo a lo que ya no tienes acceso. Vuelve a preguntarme y lo dejaré fuera.",
   },
+  /**
+   * A message sent while the turn ended on a change it held: handed back
+   * unasked, as the change waits for its person (chat-harness.ts
+   * `#handBack`).
+   */
+  changeWaiting: {
+    en: "A change is waiting for your OK. Approve or cancel it, then send your message again.",
+    nl: "Er wacht een wijziging op je akkoord. Keur hem goed of annuleer hem, en stuur je bericht daarna opnieuw.",
+    de: "Eine Änderung wartet auf Ihr OK. Genehmigen Sie sie oder brechen Sie sie ab, und senden Sie Ihre Nachricht dann noch einmal.",
+    fr: "Une modification attend votre accord. Approuvez-la ou annulez-la, puis renvoyez votre message.",
+    es: "Hay un cambio que espera tu visto bueno. Apruébalo o cancélalo y vuelve a enviar tu mensaje.",
+  },
   /** Any other turn that failed. */
   failed: {
     en: "I couldn't answer just now. Try again in a moment.",

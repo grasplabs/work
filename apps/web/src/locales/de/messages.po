@@ -1877,6 +1877,10 @@ msgstr "Ein gesperrtes Tool kann auf keiner Verbindung erlaubt werden, auch nich
 msgid "A change applies to runs that start after it."
 msgstr "Eine Änderung gilt für Läufe, die danach starten."
 
+#: src/error-words.ts
+msgid "A change is waiting for your OK. Approve or cancel it, then send your message again."
+msgstr "Eine Änderung wartet auf Ihr OK. Genehmigen Sie sie oder brechen Sie sie ab, und senden Sie Ihre Nachricht dann noch einmal."
+
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "A change to an existing App"

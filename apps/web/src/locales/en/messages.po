@@ -1877,6 +1877,10 @@ msgstr "A blocked tool can't be allowed on any connection, a person's own too, a
 msgid "A change applies to runs that start after it."
 msgstr "A change applies to runs that start after it."
 
+#: src/error-words.ts
+msgid "A change is waiting for your OK. Approve or cancel it, then send your message again."
+msgstr "A change is waiting for your OK. Approve or cancel it, then send your message again."
+
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
 msgid "A change to an existing App"
