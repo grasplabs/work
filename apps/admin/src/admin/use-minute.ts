@@ -12,9 +12,13 @@ const listeners = new Set<() => void>();
 /** Ends the one timer and the one listener, while anyone shows the time. */
 let stop: (() => void) | undefined;
 
-/** Reads the time again, and tells everyone who shows it. */
+/** Reads the time again, and tells everyone who shows it if it moved. */
 const readAgain = (): void => {
-  now = new Date();
+  const next = Date.now();
+  if (next === now.getTime()) {
+    return;
+  }
+  now = new Date(next);
   for (const listener of listeners) {
     listener();
   }
@@ -28,9 +32,11 @@ const onVisible = (): void => {
 };
 
 /**
- * Adds `listener`. The first one starts one timer for every component
- * and the page's visibility listener, reading the time at once, as it
- * may have been read long before; the last one to leave ends both.
+ * Adds `listener`, reading the time again: a component that mounts while
+ * others show it gets it now, not as last read, and those already
+ * mounted move on with it. The first one starts one timer for every
+ * component and the page's visibility listener; the last one to leave
+ * ends both.
  */
 const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener);
@@ -41,8 +47,8 @@ const subscribe = (listener: () => void): (() => void) => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-    readAgain();
   }
+  readAgain();
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0) {

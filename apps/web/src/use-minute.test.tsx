@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import {
   afterEach,
   beforeEach,
@@ -22,13 +23,19 @@ const Shown = ({ name }: { name: string }) => (
   <time data-name={name}>{useMinute().toISOString()}</time>
 );
 
-/** Shows `names`, one component each; what unmounts them all. */
-const shown = async (...names: string[]): Promise<() => Promise<void>> => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
+/** The root the components are shown in, while any are. */
+let root: Root | undefined;
+
+/** Shows `names`, one component each, in one root: those already shown stay mounted. */
+const show = async (...names: string[]): Promise<void> => {
+  if (root === undefined) {
+    const container = document.createElement("div");
+    document.body.replaceChildren(container);
+    root = createRoot(container);
+  }
+  const mounted = root;
   await act(async () => {
-    root.render(
+    mounted.render(
       <>
         {names.map((name) => (
           <Shown key={name} name={name} />
@@ -37,13 +44,19 @@ const shown = async (...names: string[]): Promise<() => Promise<void>> => {
     );
     await Promise.resolve();
   });
-  return async () => {
+};
+
+/** Unmounts every shown component. */
+const leave = async (): Promise<void> => {
+  const mounted = root;
+  root = undefined;
+  if (mounted !== undefined) {
     await act(async () => {
-      root.unmount();
+      mounted.unmount();
       await Promise.resolve();
     });
-    container.remove();
-  };
+  }
+  document.body.replaceChildren();
 };
 
 /** The time each shown component shows, by its name. */
@@ -72,19 +85,19 @@ describe("the time shown as minutes pass", () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     vi.setSystemTime(start);
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await leave();
     Reflect.deleteProperty(document, "visibilityState");
     vi.useRealTimers();
   });
 
   it("is read again each minute, by one timer for every component showing it", async () => {
-    const leave = await shown("list", "row");
+    await show("list", "row");
     const timers = vi.getTimerCount();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(minuteMs);
     });
     const after = showing();
-    await leave();
 
     expect({ timers, after }).toStrictEqual({
       timers: 1,
@@ -95,15 +108,33 @@ describe("the time shown as minutes pass", () => {
     });
   });
 
+  it("is read anew for a component that mounts while another shows it, which moves on with it, by the same one timer", async () => {
+    // The sidebar shows it for as long as the app is open.
+    await show("sidebar");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    await show("sidebar", "chats");
+    const opened = showing();
+    const timers = vi.getTimerCount();
+
+    expect({ opened, timers }).toStrictEqual({
+      opened: {
+        sidebar: "2026-12-06T09:00:30.000Z",
+        chats: "2026-12-06T09:00:30.000Z",
+      },
+      timers: 1,
+    });
+  });
+
   it("is read again at once when the page is seen again, as after a laptop slept", async () => {
-    const leave = await shown("list");
+    await show("list");
     await visibility("hidden");
     // Asleep for a night: no timer ran.
     vi.setSystemTime(new Date("2026-12-07T07:30:00.000Z"));
     const asleep = showing();
     await visibility("visible");
     const woken = showing();
-    await leave();
 
     expect({ asleep, woken }).toStrictEqual({
       asleep: { list: "2026-12-06T09:00:00.000Z" },
@@ -112,13 +143,12 @@ describe("the time shown as minutes pass", () => {
   });
 
   it("leaves no timer once the last component showing it is gone, and reads the time anew for the next", async () => {
-    const leave = await shown("list", "row");
+    await show("list", "row");
     await leave();
     const timers = vi.getTimerCount();
     vi.setSystemTime(new Date("2026-12-06T12:00:00.000Z"));
-    const again = await shown("later");
+    await show("later");
     const later = showing();
-    await again();
 
     expect({ timers, later }).toStrictEqual({
       timers: 0,
