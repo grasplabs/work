@@ -55,7 +55,6 @@ import {
   asc,
   desc,
   eq,
-  exists,
   inArray,
   isNotNull,
   isNull,
@@ -681,15 +680,15 @@ export const listWorkflowResources = async (
   by: Acting
 ): Promise<WorkflowResource[]> => {
   const db = drizzle(env.DB);
+  // The workflows shared with them, found from their own member rows
+  // (`workflow_resource_members_member_idx`) and their owned ones by owner
+  // (`workflow_resources_owner_idx`): not correlated with each workflow,
+  // so the list reads theirs, never every workflow. Their role in each is
+  // still `rolesIn`'s to decide.
   const shared = db
-    .select({ one: sql`1` })
+    .select({ id: workflowResourceMembers.workflowResourceId })
     .from(workflowResourceMembers)
-    .where(
-      and(
-        eq(workflowResourceMembers.workflowResourceId, workflowResources.id),
-        rowsOf(workflowResourceMembers, by)
-      )
-    );
+    .where(rowsOf(workflowResourceMembers, by));
   const rows = await db
     .select(liveColumns)
     .from(workflowResources)
@@ -698,7 +697,10 @@ export const listWorkflowResources = async (
         isNull(workflowResources.deletedAt),
         isAdmin(by.role)
           ? undefined
-          : or(eq(workflowResources.ownerId, by.userId), exists(shared))
+          : or(
+              eq(workflowResources.ownerId, by.userId),
+              inArray(workflowResources.id, shared)
+            )
       )
     )
     .orderBy(asc(workflowResources.name));

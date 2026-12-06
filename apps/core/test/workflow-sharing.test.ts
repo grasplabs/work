@@ -70,7 +70,7 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
     });
   });
 
-  it("lets a builder who isn't an admin share it with a person and a team, who then see it, until it is unshared", async () => {
+  it("lets a builder who isn't an admin share it with a person and a team, who then open it and find it in their list, until it is unshared", async () => {
     const admin = await personApi("admin");
     const owner = await personApi("builder");
     const [ada, teammate, outsider] = await Promise.all([
@@ -80,8 +80,12 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
     ]);
     const team = await newTeam(admin, [teammate]);
     const workflow = await workflowOf(owner);
-    const sees = async (who: Person) =>
-      await outcome(who.api.workflowResources.get(workflow));
+    // Whether they may open it, and whether their Workflows list shows it.
+    const sees = async (who: Person) => {
+      const opens = await outcome(who.api.workflowResources.get(workflow));
+      const list = await who.api.workflowResources.list();
+      return { opens, listed: list.some(({ id }) => id === workflow) };
+    };
 
     const before = { ada: await sees(ada), teammate: await sees(teammate) };
     await owner.api.workflowResources.members.add(workflow, {
@@ -96,6 +100,7 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
     });
     const listed = await ada.api.workflowResources.members.list(workflow);
     const shared = {
+      owner: await sees(owner),
       ada: await sees(ada),
       teammate: await sees(teammate),
       outsider: await sees(outsider),
@@ -132,13 +137,14 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
       after: { ada: await sees(ada), teammate: await sees(teammate) },
     }).toStrictEqual({
       before: {
-        ada: "workflow.resource_unavailable",
-        teammate: "workflow.resource_unavailable",
+        ada: { opens: "workflow.resource_unavailable", listed: false },
+        teammate: { opens: "workflow.resource_unavailable", listed: false },
       },
       shared: {
-        ada: "ok",
-        teammate: "ok",
-        outsider: "workflow.resource_unavailable",
+        owner: { opens: "ok", listed: true },
+        ada: { opens: "ok", listed: true },
+        teammate: { opens: "ok", listed: true },
+        outsider: { opens: "workflow.resource_unavailable", listed: false },
         members: [
           { type: "person", id: ada.userId, role: "user" },
           { type: "team", id: team, role: "user" },
@@ -147,8 +153,8 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
         asBuilder: "workflow.resource_invalid",
       },
       after: {
-        ada: "workflow.resource_unavailable",
-        teammate: "workflow.resource_unavailable",
+        ada: { opens: "workflow.resource_unavailable", listed: false },
+        teammate: { opens: "workflow.resource_unavailable", listed: false },
       },
     });
   });
