@@ -809,63 +809,29 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       core,
       async (session): Promise<People> => await readWorkflowNames(session)
     );
-    const resourceRead = loadFromCore(
-      core,
-      async (session) => await session.workflowResources.get(workflow)
-    );
-    // Only its builders read its draft, as soon as core says who reads:
-    // beside the page's other reads, not after them.
-    const draftRead = async (): Promise<Loaded<WorkflowDraft> | undefined> => {
-      const read = await resourceRead;
-      return read.state === "ready" && read.data.role === "builder"
-        ? await loadFromCore(
-            core,
-            async (session) => await session.workflowResources.draft(workflow)
-          )
-        : undefined;
-    };
-    // What it keeps between runs: its builders' and the organization's
-    // admins' to read, as its runs' results are.
-    const stateRead = async (): Promise<Loaded<WorkflowState> | undefined> => {
-      const read = await resourceRead;
-      return read.state === "ready" &&
-        (read.data.role === "builder" || isAdmin(identity.role))
-        ? await loadFromCore(
-            core,
-            async (session) => await session.workflowResources.state(workflow)
-          )
-        : undefined;
-    };
-    // What starts it, for whether anything can: only where the reader
-    // manages its triggers, its builders and the organization's admins.
-    // Core lists anyone else their own alone, which says nothing of it.
-    const triggersRead = async (): Promise<
-      Loaded<WorkflowTrigger[]> | undefined
-    > => {
-      const read = await resourceRead;
-      return read.state === "ready" &&
-        (read.data.role === "builder" || isAdmin(identity.role))
-        ? await loadFromCore(
-            core,
-            async (session) =>
-              await session.workflowResources.triggers.list(workflow)
-          )
-        : undefined;
-    };
+    // Every read at once, those of its builders and admins too: core
+    // refuses a draft or kept state to anyone else, and the reader's role,
+    // which comes with the workflow, decides below which the page keeps.
     const [
       resource,
-      draft,
+      draftRead,
       versions,
       params,
-      state,
+      stateRead,
       runs,
       askable,
       activity,
-      triggers,
+      triggersRead,
       waiting,
     ] = await Promise.all([
-      resourceRead,
-      draftRead(),
+      loadFromCore(
+        core,
+        async (session) => await session.workflowResources.get(workflow)
+      ),
+      loadFromCore(
+        core,
+        async (session) => await session.workflowResources.draft(workflow)
+      ),
       loadFromCore(
         core,
         async (session) => await workflowVersions(session, workflow)
@@ -874,7 +840,10 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) => await session.workflowResources.params(workflow)
       ),
-      stateRead(),
+      loadFromCore(
+        core,
+        async (session) => await session.workflowResources.state(workflow)
+      ),
       loadFromCore(
         core,
         async (session) => await session.workflowResources.runs(workflow)
@@ -887,10 +856,33 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) => await session.workflowResources.activity(workflow)
       ),
-      triggersRead(),
+      loadFromCore(
+        core,
+        async (session) =>
+          await session.workflowResources.triggers.list(workflow)
+      ),
       // The answers its runs wait for that the reader may give.
-      loadFromCore(core, async (session) => await session.decisions.waiting()),
+      loadFromCore(
+        core,
+        async (session) => await session.decisions.waiting(workflow)
+      ),
     ]);
+    const role = resource.state === "ready" ? resource.data.role : undefined;
+    const manages =
+      role !== undefined && (role === "builder" || isAdmin(identity.role));
+    // Its draft, for its builders alone. What it keeps between runs, as
+    // its runs' results, for its builders and the organization's admins.
+    const draft: Loaded<WorkflowDraft> | undefined =
+      role === "builder" ? draftRead : undefined;
+    const state: Loaded<WorkflowState> | undefined = manages
+      ? stateRead
+      : undefined;
+    // What starts it, for whether anything can: only where the reader
+    // manages its triggers. Core lists anyone else their own alone, which
+    // says nothing of it.
+    const triggers: Loaded<WorkflowTrigger[]> | undefined = manages
+      ? triggersRead
+      : undefined;
     return {
       resource,
       draft,
@@ -900,12 +892,7 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       runs,
       askable,
       activity,
-      decisions:
-        waiting.state === "ready"
-          ? waiting.data.filter(
-              ({ workflowResource }) => workflowResource.id === workflow
-            )
-          : [],
+      decisions: waiting.state === "ready" ? waiting.data : [],
       triggers,
       blocked:
         triggers?.state === "ready" ? workflowBlock(triggers.data) : null,
