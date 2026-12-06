@@ -288,7 +288,13 @@ type FrameApi = Awaited<ReturnType<Session["pages"]["frame"]>>;
  * `close` lets go of it, and core of everything the frame followed
  * through it; nothing is asked for once it is closed.
  */
-interface FrameHold {
+export interface FrameHold {
+  /**
+   * Asks core for it now, ahead of the frame's first call, which then
+   * finds it asked (`use`). One refused is asked again by that call, which
+   * hears why.
+   */
+  ask: () => void;
   use: <T>(run: (frame: FrameApi) => Promise<T>) => Promise<T>;
   /**
    * Sends one of the frame's plain requests as the link's person: `send`
@@ -320,7 +326,7 @@ const letGo = async (frame: Promise<FrameApi>): Promise<void> => {
   }
 };
 
-const holdFrame = (
+export const holdFrame = (
   link: FrameLink,
   { app, lease }: Pick<PageBundle, "app" | "lease">
 ): FrameHold => {
@@ -374,6 +380,15 @@ const holdFrame = (
     return await run(frame);
   };
   return {
+    ask: () => {
+      void (async () => {
+        try {
+          await current();
+        } catch {
+          // The frame's first call asks again, and hears why.
+        }
+      })();
+    },
     use: inFrame,
     asPerson: async (send) => {
       if (closed) {
@@ -826,7 +841,8 @@ const releaseWatch = async (
  * A preview of the App's draft: what its page reports to the agent; it
  * starts no workflow run, finds none, and follows none. Its function
  * calls, streams and live queries go where every page's go, under the
- * bundle's lease, which names the App's draft (core's page-calls.ts): they
+ * bundle's lease, through `frameHold` (made as the frame's start asked
+ * for it), which names the App's draft (core's page-calls.ts): they
  * run on the draft as it is, on the App's preview's test data. A version of the draft opened read-only has no lease:
  * nothing it calls runs (`app.preview_outdated`).
  *
@@ -837,14 +853,15 @@ const releaseWatch = async (
 export const previewTarget = (
   link: FrameLink,
   bundle: PreviewBundle,
+  frameHold: FrameHold | undefined,
   location: FrameLocation,
   follow?: PreviewFollow
-): FrameTarget & { moved: (at: PreviewAt) => void; close: () => void } => {
+): FrameTarget & { moved: (at: PreviewAt) => void } => {
   const { app, lease } = bundle;
   const hold =
-    lease === undefined
+    lease === undefined || frameHold === undefined
       ? undefined
-      : { lease, frame: holdFrame(link, { app, lease }) };
+      : { lease, frame: frameHold };
   /** The frame's hold and lease: a version opened read-only calls nothing. */
   const leased = (): { lease: string; frame: FrameHold } => {
     if (hold === undefined) {
@@ -942,9 +959,6 @@ export const previewTarget = (
         }
       }
     },
-    close: () => {
-      hold?.frame.close();
-    },
     callFunction: async (request) => {
       let answer: unknown;
       try {
@@ -1035,8 +1049,17 @@ export const previewTarget = (
   };
 };
 
-/** Which build a frame runs, and the App's name to show around it. */
-type FrameCode = Pick<PageBundle, "name" | "artifact" | "frameToken">;
+/**
+ * Which build a frame runs, of which App, the App's name to show around
+ * it, and core's lease for it, if it has one (a version of a draft opened
+ * read-only has none).
+ */
+type FrameCode = Pick<
+  PageBundle,
+  "app" | "name" | "artifact" | "frameToken"
+> & {
+  lease?: string | undefined;
+};
 
 /** What a frame's bridge reaches, and what runs once its page does. */
 interface Connected {
@@ -1065,13 +1088,15 @@ interface FrameSource<Bundle extends FrameCode> {
   /** The tab's connection, which the frame goes over (`tabLink`). */
   core: CoreConnection;
   /**
-   * What the frame's bridge reaches on the tab's `link`: `refused` stops
+   * What the frame's bridge reaches on the tab's `link`, through `hold`,
+   * the frame's way to its App for a leased build: `refused` stops
    * the frame (core no longer hands its build the data, or the browser's
    * session is someone else's), and `cleanups` stop what it starts.
    */
   connect: (
     link: FrameLink,
     bundle: Bundle,
+    hold: FrameHold | undefined,
     refused: (reason: Refused) => void,
     cleanups: (() => void)[],
     /**
@@ -1211,6 +1236,20 @@ const runFrame = <Bundle extends FrameCode>(
     if (stopped.signal.aborted) {
       return;
     }
+    // The frame's way to its App, for a leased build: asked for now,
+    // beside the frame's document, so the frame's first call finds it
+    // asked rather than wait a round for it.
+    const { lease } = bundle;
+    const hold =
+      lease === undefined
+        ? undefined
+        : holdFrame(link, { app: bundle.app, lease });
+    if (hold !== undefined) {
+      cleanups.push(() => {
+        hold.close();
+      });
+      hold.ask();
+    }
     let running: Connected["running"];
     const started = await startFrame(frame, bundle, stopped.signal, {
       ready: () => {
@@ -1225,6 +1264,7 @@ const runFrame = <Bundle extends FrameCode>(
         const connected = source.connect(
           link,
           bundle,
+          hold,
           refused,
           cleanups,
           acts.take
@@ -1321,11 +1361,11 @@ export const appPage = (
 ): Omit<FrameSource<PageBundle>, "core"> => ({
   openMs: pageLimits.openMs,
   open: async (session) => await session.pages.open(app),
-  connect: (link, bundle, refused, cleanups, acted = () => false) => {
-    const hold = holdFrame(link, bundle);
-    cleanups.push(() => {
-      hold.close();
-    });
+  connect: (link, bundle, hold, refused, cleanups, acted = () => false) => {
+    // A page's build is always leased (`PageBundle.lease`), so held.
+    if (hold === undefined) {
+      throw new Error("A page's frame is held for its lease.");
+    }
     // A request of core's own channels (files, links), as the page sends
     // it: one refused as someone else's stops the frame, and one refused
     // for the build has the page ask core about it.
@@ -1500,11 +1540,9 @@ export const previewPage = (
         await session.apps.preview.open(app, point, version),
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
-      connect: (link, bundle, _refused, cleanups) => {
+      connect: (link, bundle, hold, _refused, cleanups) => {
         if (bundle.refresh === undefined || tellings === undefined) {
-          const target = previewTarget(link, bundle, location);
-          cleanups.push(target.close);
-          return { target };
+          return { target: previewTarget(link, bundle, hold, location) };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
         const updates = new PreviewUpdates(
@@ -1534,7 +1572,7 @@ export const previewPage = (
           }
         );
         ({ health } = updates);
-        const target = previewTarget(link, bundle, location, {
+        const target = previewTarget(link, bundle, hold, location, {
           problem: () => {
             updates.problem();
           },
@@ -1564,7 +1602,6 @@ export const previewPage = (
         cleanups.push(() => {
           tellings.listener = undefined;
           updates.close();
-          target.close();
         });
         return { target };
       },

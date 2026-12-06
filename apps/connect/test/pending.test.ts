@@ -18,6 +18,12 @@ import {
   pendingActions,
 } from "../src/db/schema.ts";
 import {
+  declineChatActions,
+  expireHeldActions,
+  heldFor as heldRowFor,
+  take,
+} from "../src/pending.ts";
+import {
   addConnection,
   agentFor,
   appFor,
@@ -33,6 +39,7 @@ import {
 } from "./connect.ts";
 import type { Call, Signed } from "./connect.ts";
 import { fakeMcpServer } from "./mcp-server.ts";
+import { racingDb } from "./racing-db.ts";
 
 // Side effects held until the person they act for confirms them (threat
 // model R7, CN7, CN8, CN15). The ways it can fail come first: a write
@@ -77,6 +84,9 @@ const mail = (connectionId: string, to = "ben@acme.test"): Call => ({
   input: { to, subject: "Invoice" },
   idempotencyKey: `chat-1:${crypto.randomUUID()}`,
 });
+
+/** The chat `chatOrigin` names, as core names it to forget it. */
+const originChat = { workspaceId: "workspace-1", chatId: "chat-1" };
 
 /** Makes `call` from chat, as core signs it: the reference connect held. */
 const hold = async (
@@ -524,6 +534,135 @@ describe("a side effect from chat", () => {
         .map(({ detail }) => detail)
     ).toStrictEqual([
       { pendingActionId: held.id, reason: "connect.pending_not_found" },
+    ]);
+  });
+
+  it("left when its chat is forgotten is declined with the chat's others, and one its person decides meanwhile stays as they decided it, recorded as theirs alone", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const calls = [
+      mail(connectionId, "ben@acme.test"),
+      mail(connectionId, "cleo@acme.test"),
+    ];
+    for (const call of calls) {
+      // oxlint-disable-next-line no-await-in-loop -- held one after the other
+      await hold(inChat(anna), call);
+    }
+    const [pressed] = await waitingFor(anna);
+    const confirmed = calls.find(
+      ({ idempotencyKey }) => idempotencyKey === pressed?.idempotencyKey
+    );
+    if (pressed === undefined || confirmed === undefined) {
+      throw new Error("Expected held actions");
+    }
+    // Anna presses Confirm on one card once the sweep has read the chat's
+    // held actions, before it declines any of them.
+    let decided: Promise<ConnectResult> | undefined;
+    const declined = await declineChatActions(
+      {
+        ...env,
+        DB: racingDb(async () => {
+          decided ??= confirm(anna, pressed);
+          await decided;
+        }),
+      },
+      { person: anna, ...originChat }
+    );
+    expect({
+      declined,
+      ran: server.ran,
+      waiting: await waitingFor(anna),
+    }).toStrictEqual({
+      declined: 1,
+      ran: [{ tool: "mail.send", input: confirmed.input }],
+      waiting: [],
+    });
+    // Anna's confirmation and what the sweep declined, and no refusal:
+    // nobody was refused anything.
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.action.confirmed", actor: "person", outcome: null },
+      { action: "connection.call", actor: "agent", outcome: "ok" },
+      { action: "connection.action.declined", actor: "person", outcome: null },
+    ]);
+  });
+
+  it("declined by its person as its chat's sweep takes it first is refused to them as not found, and recorded as refused", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    await hold(inChat(anna), mail(connectionId));
+    const held = await heldFor(anna);
+    // The chat is forgotten once Anna's press found the action, before it
+    // takes it.
+    let swept: Promise<number> | undefined;
+    const pressed = await outcome(
+      take(
+        {
+          ...env,
+          DB: racingDb(async () => {
+            swept ??= declineChatActions(env, { person: anna, ...originChat });
+            await swept;
+          }),
+        },
+        anna,
+        await heldRowFor(env, anna, held.id, "decline"),
+        "decline"
+      )
+    );
+    expect({ pressed, swept: await swept }).toStrictEqual({
+      pressed: "connect.pending_not_found",
+      swept: 1,
+    });
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.action.declined", actor: "person", outcome: null },
+      {
+        action: "connection.action.decline_refused",
+        actor: "person",
+        outcome: "connect.pending_not_found",
+      },
+    ]);
+  });
+
+  it("left when its chat is forgotten twice at once is declined once, by whichever sweep takes it, and neither records a refusal", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    for (const to of ["ben@acme.test", "cleo@acme.test", "dan@acme.test"]) {
+      // oxlint-disable-next-line no-await-in-loop -- held one after the other
+      await hold(inChat(anna), mail(connectionId, to));
+    }
+    // The other sweep runs whole once this one has read the chat's held
+    // actions, before it declines any of them.
+    let other: Promise<number> | undefined;
+    const first = await declineChatActions(
+      {
+        ...env,
+        DB: racingDb(async () => {
+          other ??= declineChatActions(env, { person: anna, ...originChat });
+          await other;
+        }),
+      },
+      { person: anna, ...originChat }
+    );
+    expect({
+      first,
+      other: await other,
+      waiting: await waitingFor(anna),
+    }).toStrictEqual({ first: 0, other: 3, waiting: [] });
+    const declined = {
+      action: "connection.action.declined",
+      actor: "person",
+      outcome: null,
+    };
+    const held = { action: "connection.call", actor: "agent", outcome: "held" };
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      held,
+      held,
+      held,
+      declined,
+      declined,
+      declined,
     ]);
   });
 
@@ -1562,6 +1701,47 @@ describe("a write held from a chat platform", () => {
         actor: "system",
         outcome: "expired",
       },
+    ]);
+  });
+
+  it("whose day ends as its chat is forgotten is expired by the clock alone, and the sweep declines only the rest", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const midnight = Date.now() + hourMs;
+    for (const [to, heldUntil] of [
+      ["ben@acme.test", midnight],
+      ["cleo@acme.test", midnight + 24 * hourMs],
+    ] as const) {
+      const { idempotencyKey: _key, ...call } = mail(connectionId, to);
+      // oxlint-disable-next-line no-await-in-loop -- held one after the other
+      await hold(inChat(anna), call, { heldUntil });
+    }
+    // Connect's clock passes midnight once the sweep has read the chat's
+    // held actions, before it declines any of them.
+    let expired: Promise<void> | undefined;
+    const declined = await declineChatActions(
+      {
+        ...env,
+        DB: racingDb(async () => {
+          expired ??= expireHeldActions(env, new Date(midnight));
+          await expired;
+        }),
+      },
+      { person: anna, ...originChat }
+    );
+    expect({ declined, waiting: await waitingFor(anna) }).toStrictEqual({
+      declined: 1,
+      waiting: [],
+    });
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      {
+        action: "connection.action.expired",
+        actor: "system",
+        outcome: "expired",
+      },
+      { action: "connection.action.declined", actor: "person", outcome: null },
     ]);
   });
 

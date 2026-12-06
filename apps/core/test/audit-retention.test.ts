@@ -13,7 +13,6 @@ import type { AuditLog } from "../src/audit-log.ts";
 import { auditLog } from "../src/audit-log.ts";
 import { allEvents, exportReader, verifyAll } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { runQuarterHourTasks } from "./maintenance.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
 // Retention: the audit log's own alarm moves events past retention out of
@@ -355,18 +354,6 @@ describe("audit log retention", () => {
     await expect(held(old, log)).resolves.toBeFalsy();
   });
 
-  it("arms the deployment's log from the 15-minute clock, also when nothing is appended", async () => {
-    const log = auditLog(env);
-    // As after a release: no alarm, an object started afresh, no appends.
-    await runInDurableObject(log, async (_instance, state) => {
-      await state.storage.deleteAlarm();
-    });
-    await evictDurableObject(log);
-
-    await runQuarterHourTasks();
-    await expect(alarmOf(log)).resolves.not.toBeNull();
-  });
-
   it("works off a backlog larger than one pass takes, a pass after another", async () => {
     const log = newLog();
     const first = await logged(log);
@@ -423,7 +410,7 @@ describe("audit log retention", () => {
     await expect(held(event, log)).resolves.toBeFalsy();
   });
 
-  it("arms again from the 15-minute clock after the alarm couldn't set the next one", async () => {
+  it("arms again at the next append after the alarm couldn't set the next one", async () => {
     const log = newLog();
     // Armed, and known to be by this object.
     await logged(log);
@@ -443,8 +430,8 @@ describe("audit log retention", () => {
     });
     await expect(alarmOf(log)).resolves.toBeNull();
 
-    // What the clock calls.
-    await log.armRetention();
+    // The next event appended arms it again.
+    await logged(log);
     await expect(alarmOf(log)).resolves.not.toBeNull();
   });
 });

@@ -160,7 +160,7 @@ describe("a Worker's secrets", () => {
     await expect(
       workerSecrets(
         "connect",
-        { ...connect, requiredSecrets: ["MICROSOFT_CLIENT_SECRET"] },
+        { ...connect, requiredSecrets: ["APP_OAUTH_CLIENTS"] },
         secrets,
         { id: "acme", generation: 1, rotationLiveAt: null },
         now,

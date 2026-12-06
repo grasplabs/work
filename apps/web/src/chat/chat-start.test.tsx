@@ -3,11 +3,13 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { Blueprint } from "@grasp-os/shared/apps";
 import type {
+  ChatFile,
   ChatMake,
   ChatPlanKind,
   ChatQuestion,
 } from "@grasp-os/shared/chat";
 import { blueprintIdSchema } from "@grasp-os/shared/ids";
+import type { ModelEfforts } from "@grasp-os/shared/models";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
@@ -121,6 +123,7 @@ const shown = async (
     from,
     models = Promise.resolve(["openai/gpt-5"]),
     modelsAgain = models,
+    efforts = {},
     sends = [],
     creates = [],
     taking = Promise.resolve(true),
@@ -130,6 +133,8 @@ const shown = async (
     models?: Promise<string[]>;
     /** What it says when the page asks again (Try again). */
     modelsAgain?: Promise<string[]>;
+    /** The efforts each model that thinks takes, as core offers them. */
+    efforts?: Record<string, ModelEfforts>;
     /** How each send goes, in turn, before they all go through: a failure throws. */
     sends?: (Error | undefined)[];
     /** How each making of a chat goes, in turn, before they all go through. */
@@ -139,6 +144,11 @@ const shown = async (
   } = {}
 ) => {
   const asked: string[] = [];
+  /** The model and effort each question went with. */
+  const askedWith: Pick<ChatQuestion, "model" | "effort">[] = [];
+  /** Each file attached, by name, and the files each question named. */
+  const attached: string[] = [];
+  const named: string[][] = [];
   /** Whether the tab has lost its connection: every call fails before it goes. */
   let offline = false;
   /** The page names each new chat: by the order they were named here. */
@@ -160,12 +170,28 @@ const shown = async (
       modelReads += 1;
       return {
         models: await (modelReads === 1 ? models : modelsAgain),
-        efforts: {},
+        efforts,
       };
     },
     list: async () => await Promise.resolve([]),
+    // As core keeps a file: its own ID, its name, and the kind it told.
+    attachFile: async (
+      _chatId: string,
+      file: { name: string; bytes: Uint8Array }
+    ): Promise<ChatFile> => {
+      attached.push(file.name);
+      return await Promise.resolve({
+        id: `file-${attached.length}`,
+        name: file.name,
+        type: "md",
+        bytes: file.bytes.byteLength,
+        createdAt: "2026-11-01T09:00:00.000Z",
+      });
+    },
     send: async (chatId: string, question: ChatQuestion) => {
       keys.push(`send ${question.key}`);
+      askedWith.push({ model: question.model, effort: question.effort });
+      named.push(question.files ?? []);
       const { start } = question;
       if (start !== undefined) {
         keys.push(`create ${start.key}`);
@@ -290,7 +316,19 @@ const shown = async (
   };
   /** How often the page asked core which models there are. */
   const modelsRead = () => modelReads;
-  return { asked, keys, reach, kept, nameOf, path, goOffline, modelsRead };
+  return {
+    asked,
+    askedWith,
+    attached,
+    named,
+    keys,
+    reach,
+    kept,
+    nameOf,
+    path,
+    goOffline,
+    modelsRead,
+  };
 };
 
 const box = (): HTMLElement => {
@@ -358,6 +396,47 @@ const pick = async (title: string): Promise<void> => {
   await settled();
 };
 
+/** The one control for the model and how hard it thinks, by the name it is said by. */
+const modelControl = (): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find((each) =>
+    (each.getAttribute("aria-label") ?? "").startsWith("Model: ")
+  );
+
+const press = async (element: Element | null | undefined): Promise<void> => {
+  await act(async () => {
+    if (element instanceof HTMLElement) {
+      element.click();
+    }
+    await Promise.resolve();
+  });
+};
+
+/** A maker or a model in the open control, by its value. */
+const option = (value: string): Element | null =>
+  document.querySelector(`[role="option"][id$="-option-${value}"]`);
+
+/** How hard the chosen model thinks, in the open control, if it does. */
+const efforts = (): Element | null =>
+  document.querySelector('[role="group"][aria-label="How hard it thinks"]');
+
+/** The files in the box, by their buttons that take each off. */
+const cards = (): string[] =>
+  [...document.querySelectorAll("button")]
+    .map((each) => each.getAttribute("aria-label") ?? "")
+    .filter((name) => name.startsWith("Remove "));
+
+/** Asks `question` from the box. */
+const asks = async (question: string): Promise<void> => {
+  await act(async () => {
+    typeInPrompt(box(), question);
+    await Promise.resolve();
+  });
+  await act(async () => {
+    box().closest("form")?.requestSubmit();
+    await Promise.resolve();
+  });
+};
+
 describe("Chat's page from Make something", () => {
   // The thread's code, which the chat's page a question opens draws: in
   // before any test, as the app loads it ahead, never within a test's time.
@@ -378,7 +457,7 @@ describe("Chat's page from Make something", () => {
 
   it("offers an App's blueprints, each filling the box with a sentence naming it, and makes nothing", async () => {
     const { asked } = await shown(
-      { kind: "app", project: "project-1" },
+      { kind: "app" },
       { kind: "app", blueprints: [blueprint] }
     );
     const offered = ideas();
@@ -516,10 +595,7 @@ describe("Chat's page from Make something", () => {
   });
 
   it("makes the chat with what to make, which it keeps, on the first question", async () => {
-    const { asked, nameOf } = await shown({
-      kind: "app",
-      project: "project-1",
-    });
+    const { asked, nameOf } = await shown({ kind: "app" });
 
     await act(async () => {
       typeInPrompt(box(), "Track the month-end close");
@@ -533,7 +609,7 @@ describe("Chat's page from Make something", () => {
 
     expect({ asked, open: nameOf(activeChat() ?? "") }).toStrictEqual({
       asked: [
-        'create Track the month-end close {"kind":"app","project":"project-1"}',
+        'create Track the month-end close {"kind":"app"}',
         "send chat-1 Track the month-end close",
       ],
       // The chat it made opens, over the page.
@@ -1018,6 +1094,105 @@ describe("Chat's page from Make something", () => {
       notes: [],
       box: "What waits on me today?",
       reads: 2,
+    });
+  });
+
+  it("asks with the model and how hard it thinks picked in one control, and with them again once the page is loaded anew", async () => {
+    const offer = {
+      models: Promise.resolve(["mistral/mistral-large", "anthropic/claude"]),
+      efforts: {
+        "anthropic/claude": {
+          levels: ["low", "medium", "high", "max"],
+          default: "medium",
+        },
+      } satisfies Record<string, ModelEfforts>,
+    };
+    const first = await shown(undefined, undefined, offer);
+    const atFirst = modelControl()?.getAttribute("aria-label");
+    await press(modelControl());
+    const levelsOfDefault = efforts();
+    await press(option("anthropic"));
+    await press(option("anthropic/claude"));
+    const closedOnPick = document.querySelector('[role="dialog"]') === null;
+    await press(modelControl());
+    const levels = [...(efforts()?.querySelectorAll("button") ?? [])];
+    await press(levels.find((each) => each.textContent === "Max"));
+    await press(modelControl());
+    const chosen = modelControl()?.getAttribute("aria-label");
+    await asks("Think hard.");
+    // Loaded anew: the choice is the person's in this browser.
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const again = await shown(undefined, undefined, offer);
+    const reloaded = modelControl()?.getAttribute("aria-label");
+    await asks("And again.");
+
+    expect({
+      atFirst,
+      levelsOfDefault,
+      closedOnPick,
+      levels: levels.map((each) => each.textContent),
+      chosen,
+      sent: first.askedWith,
+      reloaded,
+      sentAgain: again.askedWith,
+    }).toStrictEqual({
+      // The default model doesn't think: the control names it alone.
+      atFirst: "Model: mistral-large. Change model",
+      levelsOfDefault: null,
+      closedOnPick: true,
+      levels: ["Low", "Medium", "High", "Max"],
+      chosen: "Model: claude, thinking max. Change model or thinking",
+      sent: [{ model: "anthropic/claude", effort: "max" }],
+      reloaded: "Model: claude, thinking max. Change model or thinking",
+      sentAgain: [{ model: "anthropic/claude", effort: "max" }],
+    });
+  });
+
+  it("attaches the files picked for a question, takes one off, and sends the question with the other alone, the box then empty of files", async () => {
+    const { asked, attached, named } = await shown();
+    const picker =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+    // Picked with the box's own file input, as a person picks them.
+    await act(async () => {
+      if (picker !== null) {
+        Object.defineProperty(picker, "files", {
+          configurable: true,
+          value: [
+            new File(["# Plan\n\nShip it."], "plan.md", {
+              type: "text/markdown",
+            }),
+            new File(["Notes"], "notes.txt", { type: "text/plain" }),
+          ],
+        });
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    const picked = cards();
+    await press(buttonNamed("Remove notes.txt"));
+    const left = cards();
+    await asks("What does the plan say?");
+
+    expect({
+      picked,
+      left,
+      attached,
+      named,
+      asked,
+      after: cards(),
+    }).toStrictEqual({
+      picked: ["Remove plan.md", "Remove notes.txt"],
+      left: ["Remove plan.md"],
+      attached: ["plan.md"],
+      named: [["file-1"]],
+      asked: [
+        "create What does the plan say? null",
+        "send chat-1 What does the plan say?",
+      ],
+      after: [],
     });
   });
 

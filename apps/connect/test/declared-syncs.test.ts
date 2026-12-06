@@ -14,16 +14,15 @@ import { eventServer } from "../src/connectors.ts";
 import { connections } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { someone } from "./connect.ts";
-import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // A sync a release's connector declares, served as its events are and
 // marked as one: Pipedrive's deals (fixtures/pipedrive/deals-sync.ts),
 // polled end to end in a fresh isolate of the connector, as connect polls
-// an event, held to the sync's read action. Connect doesn't keep a sync's
-// records yet (GRA-2451): until it does, a sync is no event a trigger
-// can listen for, and nothing polls it as one.
+// an event, held to the sync's read action. How connect reads a sync's
+// pages where a listener names it is sync-reads.test.ts's.
 
 const host = "api.pipedrive.com";
 
@@ -383,28 +382,9 @@ describe("a declared sync", () => {
     });
   });
 
-  it("isn't an event a trigger can listen for, and isn't polled as one", async () => {
-    const { id, person } = await connected();
-    put(1);
+  it("isn't offered as an event a trigger can listen for", async () => {
+    const { id } = await connected();
     const offered = await exports.default.connectionEvents(id);
-    await exports.default.syncEventSources([
-      {
-        type: "pipedrive/deals",
-        connection: id,
-        resource: null,
-        owner: person.userId,
-        action: "deals.list",
-      },
-    ]);
-    const { results } = await env.DB.prepare(
-      "SELECT type FROM event_sources WHERE connection_id = ?"
-    )
-      .bind(id)
-      .all();
-    expect({
-      offered: offered.map(({ type }) => type),
-      sources: results,
-      polled: sent.filter(({ path }) => path.startsWith("/api/v2/deals")),
-    }).toStrictEqual({ offered: [], sources: [], polled: [] });
+    expect(offered.map(({ type }) => type)).toStrictEqual([]);
   });
 });

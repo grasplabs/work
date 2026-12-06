@@ -18,13 +18,7 @@ import type {
   BreakableEmbedder,
   Breakage,
 } from "../../../packages/embed/test/test-models.ts";
-import {
-  addSource,
-  brainStaffReport,
-  brainWorkOverview,
-  recallAs,
-  workBrain,
-} from "../src/brain-next.ts";
+import { addSource, brainStaffReport, recallAs } from "../src/brain-next.ts";
 import type {
   RecalledPack,
   SourceReaders,
@@ -33,8 +27,9 @@ import type {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionVectorMs } from "../src/embedder.ts";
 import { soleReadersOf } from "./brain-next-sole-readers.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
-import { noProducers } from "./no-producers.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
 // Recall by meaning through core (GRA-1769), with the embed package's
@@ -74,25 +69,6 @@ const dutch = "Pallets staan klaar in hal drie.";
 
 /** A question the words way finds `dutch` for. */
 const withWords = `${question} En de pallets?`;
-
-/** Ticks of the Brain's work, an hour apart, until every passage is embedded. */
-const embedEverything = async (): Promise<void> => {
-  let at = Date.now();
-  for (let tick = 0; tick < 50; tick += 1) {
-    at += 60 * 60 * 1000;
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
-    await workBrain(env, new Date(at), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    const { embedding } = await brainWorkOverview(env);
-    if (
-      embedding.rebuilt &&
-      embedding.embedded + embedding.unembeddable === embedding.chunks
-    ) {
-      return;
-    }
-  }
-  throw new Error("Not every passage was embedded");
-};
 
 /** How many recalls the store counted by meaning, and without it for any reason. */
 const recallCounts = async (): Promise<{
@@ -262,6 +238,17 @@ describe("recall by meaning, through core", () => {
         text,
         readers,
       });
+      if (text === english) {
+        // What it means is the question's meaning: the test model's
+        // scores mean nothing.
+        // oxlint-disable-next-line no-await-in-loop -- one source at a time
+        await meantAs(
+          brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+          source,
+          1,
+          question
+        );
+      }
     }
     // What the person may not read, holding the words they recall by, so a
     // recall that goes without meaning shows whether it keeps to them.
@@ -280,8 +267,8 @@ describe("recall by meaning, through core", () => {
         readers: othersReaders,
       });
     }
-    await embedEverything();
-    // Loaded once, as core's clock warms it, so no question waits for it.
+    await brainWorkedNow();
+    // Loaded once, as the clock warms it, so no question waits for it.
     await questions().embed("Warm-up.");
   };
 

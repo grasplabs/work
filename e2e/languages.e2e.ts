@@ -13,7 +13,7 @@ test("follows the browser's language, then the one the person picks", async ({
   const { member } = peopleIn("languages");
   const page = await pageOf(member, { locale: "de-DE" });
 
-  await page.goto("/projects");
+  await page.goto("/workflows");
   const nav = page.getByRole("navigation", { name: "Hauptmenü" });
   await expect(nav.getByRole("link", { name: "Gehirn" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
@@ -28,16 +28,13 @@ test("follows the browser's language, then the one the person picks", async ({
   await expect(page.getByRole("heading", { name: "Profiel" })).toBeVisible();
 
   // Kept for this browser, over its own language.
-  await page.goto("/projects");
-  await expect(
-    page.getByRole("navigation", { name: "Hoofdmenu" }).getByRole("link", {
-      name: "Brein",
-    })
-  ).toBeVisible();
+  await page.goto("/workflows");
+  const brain = page
+    .getByRole("navigation", { name: "Hoofdmenu" })
+    .getByRole("link", { name: "Brein" });
+  await expect(brain).toBeVisible();
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "Projecten", exact: true })
-  ).toBeVisible();
+  await expect(brain).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "nl");
 
   // And back, in the same place.

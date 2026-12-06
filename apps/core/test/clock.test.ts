@@ -1,3 +1,4 @@
+import { routerSecretHeader } from "@grasp-os/shared/router";
 import { clockLeaseMs, clockPeriods } from "@grasp-os/workerflow/clock";
 import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 import {
@@ -10,8 +11,12 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clock, clockStarter, clockTasks } from "../src/clock.ts";
+import type { Clock } from "../src/clock.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
+import { questionEmbedderOf } from "../src/embedder.ts";
+import worker from "../src/index.ts";
+import { everyTaskClock } from "./brain-held.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
-import { whileLogDown } from "./maintenance.ts";
 
 // The client's clock (src/clock.ts) runs core's maintenance on its own
 // alarm: core has no cron. Tests run that alarm as Cloudflare does, and
@@ -30,7 +35,14 @@ import { whileLogDown } from "./maintenance.ts";
 // - A deployment upgraded from a clock that ran each task once a slot
 //   (its record in `clock_tasks`) runs nothing, or keeps that record.
 
-const stub = () => clock(env);
+/**
+ * Core's clock with every task, the Brain's work included: the one of
+ * core's test Worker named for it (held-objects.ts), beside core's own
+ * (`clock`), which holds the Brain's work. Its alarm is run below as
+ * Cloudflare runs it.
+ */
+const stub = (): DurableObjectStub<Clock> =>
+  inJurisdiction(env, env.CLOCK).getByName(everyTaskClock);
 
 /**
  * Runs the clock's alarm as Cloudflare does, then waits for the tasks it
@@ -38,6 +50,9 @@ const stub = () => clock(env);
  * `running`, the ones a test keeps running.
  */
 const alarm = async (running: readonly string[] = []): Promise<void> => {
+  // Armed first if nothing armed it, as a request arms core's own clock:
+  // nothing but these tests reaches this one.
+  await stub().ensure();
   await runDurableObjectAlarm(stub());
   await vi.waitFor(
     async () => {
@@ -89,16 +104,19 @@ const at = (ms: number): void => {
   vi.setSystemTime(ms);
 };
 
-/** When the clock's alarm is armed for; null when it isn't. */
-const alarmAt = async (): Promise<number | null> =>
+/**
+ * When the clock's alarm is armed for; null when it isn't. Of `of`: the
+ * clock a request and mail arm (CLOCK) for the tests of its arming.
+ */
+const alarmAt = async (of = stub()): Promise<number | null> =>
   await runInDurableObject(
-    stub(),
+    of,
     async (_, state) => await state.storage.getAlarm()
   );
 
 /** Clears the clock's alarm, as anything that lost it would. */
-const clearAlarm = async (): Promise<void> => {
-  await runInDurableObject(stub(), async (_, state) => {
+const clearAlarm = async (of = stub()): Promise<void> => {
+  await runInDurableObject(of, async (_, state) => {
     await state.storage.deleteAlarm();
   });
 };
@@ -125,10 +143,46 @@ const freshDay = (): number => {
   return reached;
 };
 
+/** An onboarding store whose every call fails, as one that can't be reached. */
+const down = (): never => {
+  throw new Error("Onboarding unavailable");
+};
+
+/**
+ * Runs `run` while every call to the onboarding's store does `call`
+ * instead: only the clock's `onboarding.brain_erasures` reaches it.
+ */
+const whileOnboarding = async (
+  call: () => unknown,
+  run: () => Promise<void>
+): Promise<void> => {
+  const real = env.ONBOARDING.getByName.bind(env.ONBOARDING);
+  const replaced = vi.spyOn(env.ONBOARDING, "getByName").mockImplementation(
+    (name) =>
+      new Proxy(real(name), {
+        get: (target, property): unknown =>
+          property === "then" ? undefined : async () => await call(),
+      })
+  );
+  try {
+    await run();
+  } finally {
+    replaced.mockRestore();
+  }
+};
+
 const minutes = namesOf("minute");
 const quarterHours = namesOf("quarterHour");
 const days = namesOf("day");
 const all = [...minutes, ...quarterHours, ...days];
+
+/** Whether the question embedder has its model loaded, by its own record. */
+const loaded = async (): Promise<boolean> =>
+  await runInDurableObject(
+    questionEmbedderOf(env),
+    (_, state) =>
+      state.storage.sql.exec("SELECT 1 FROM loaded_model").toArray().length > 0
+  );
 
 /** The cleanups due next at the start of the day after `now`. */
 const dueTomorrow = async (now: number): Promise<string[]> => {
@@ -165,7 +219,7 @@ describe("the client's clock", () => {
   it("is armed by a request when nothing has armed it, for straight away", async () => {
     const now = freshTime();
     at(now);
-    await clearAlarm();
+    await clearAlarm(clock(env));
 
     // A fresh isolate's first request arms it, in the background.
     const ctx = createExecutionContext();
@@ -173,15 +227,15 @@ describe("the client's clock", () => {
     await waitOnExecutionContext(ctx);
 
     await vi.waitFor(async () => {
-      await expect(alarmAt()).resolves.not.toBeNull();
+      await expect(alarmAt(clock(env))).resolves.not.toBeNull();
     });
     // Due now, not a period on: the tasks it missed run at once.
-    expect(((await alarmAt()) ?? 0) - now).toBeLessThanOrEqual(1000);
+    expect(((await alarmAt(clock(env))) ?? 0) - now).toBeLessThanOrEqual(1000);
   });
 
   it("is armed by mail when nothing has armed it, as a quiet deployment may get only mail", async () => {
     at(freshTime());
-    await clearAlarm();
+    await clearAlarm(clock(env));
 
     await deliver(
       "nobody@grasp.test",
@@ -189,7 +243,7 @@ describe("the client's clock", () => {
     );
 
     await vi.waitFor(async () => {
-      await expect(alarmAt()).resolves.not.toBeNull();
+      await expect(alarmAt(clock(env))).resolves.not.toBeNull();
     });
   });
 
@@ -255,8 +309,8 @@ describe("the client's clock", () => {
     const stale = now - 3 * 24 * 60 * clockPeriods.minute;
     await env.DB.prepare(
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
-       INSERT INTO channel_links (secret_hash, platform, platform_user_id, created_at, expires_at)
-       SELECT 'stale-' || i, 'slack', 'U' || i, ?1, ?1 FROM n`
+       INSERT INTO channel_links (secret_hash, platform, platform_user_id, name, email_hash, created_at, expires_at)
+       SELECT 'stale-' || i, 'slack', 'U' || i, 'Stale ' || i, 'hash-' || i, ?1, ?1 FROM n`
     )
       .bind(stale)
       .run();
@@ -290,65 +344,37 @@ describe("the client's clock", () => {
     });
   });
 
-  it("runs the rest when one task fails, keeps its alarm armed and tries the failed one again sooner and sooner, never later than its period", async () => {
+  it("runs the rest when one task fails, keeps its alarm armed and runs the failed one again at its next slot", async () => {
     const now = freshTime();
     at(now);
-    // The audit log can't be reached while the alarm runs: arming its
-    // retention fails (the drain leaves its events waiting, and says so).
-    await whileLogDown(async () => {
+    await whileOnboarding(down, async () => {
       await alarm();
     });
     const tasks = await stub().tasks();
     const failed = tasks
       .filter(({ outcome }) => outcome !== "ok")
-      .map(({ name }) => name)
-      .toSorted();
-    // Tried again a minute on, not at the next quarter hour.
+      .map(({ name }) => name);
     expect({
       failed,
-      armed: (await alarmAt()) !== null,
-      retention: await scheduleOf("audit.retention"),
+      armed: await alarmAt(),
+      erasures: await scheduleOf("onboarding.brain_erasures"),
     }).toStrictEqual({
-      failed: ["audit.retention"],
-      armed: true,
-      retention: {
-        dueAt: now + clockPeriods.minute,
+      failed: ["onboarding.brain_erasures"],
+      armed: nextSlot("minute", now),
+      erasures: {
+        dueAt: slotStart("minute", now),
         outcome: "failed",
         failures: 1,
       },
     });
 
-    // It fails again: two minutes after that.
-    at(now + clockPeriods.minute);
-    await whileLogDown(async () => {
-      await alarm();
-    });
-    await expect(scheduleOf("audit.retention")).resolves.toStrictEqual({
-      dueAt: now + 3 * clockPeriods.minute,
-      outcome: "failed",
-      failures: 2,
-    });
-
-    // And again, and again: never later than its period's next slot.
-    for (const after of [3, 7]) {
-      at(now + after * clockPeriods.minute);
-      // oxlint-disable-next-line no-await-in-loop -- one failure after another
-      await whileLogDown(async () => {
-        await alarm();
-      });
-    }
-    await expect(scheduleOf("audit.retention")).resolves.toStrictEqual({
-      dueAt: slotStart("quarterHour", now),
-      outcome: "failed",
-      failures: 4,
-    });
-
-    // Its next run works, and it is back to its period.
-    reached = nextSlot("quarterHour", now);
-    at(reached);
+    // The next minute's alarm runs it again, and it recovers.
+    at(nextSlot("minute", now));
     await alarm();
-    await expect(scheduleOf("audit.retention")).resolves.toStrictEqual({
-      dueAt: slotStart("quarterHour", reached),
+    await expect(
+      scheduleOf("onboarding.brain_erasures")
+    ).resolves.toStrictEqual({
+      dueAt: slotStart("minute", nextSlot("minute", now)),
       outcome: "ok",
       failures: 0,
     });
@@ -445,51 +471,78 @@ describe("the client's clock", () => {
   it("runs the other tasks on time while one is slow, and arms the next without waiting for it", async () => {
     const now = freshTime();
     at(now);
-    // Arming the audit log's retention hangs until the test lets it go.
+    // The onboarding's store answers nothing until the test lets it go.
     const gate = Promise.withResolvers<boolean>();
-    const real = env.AUDIT_LOG.getByName.bind(env.AUDIT_LOG);
-    const slow = vi
-      .spyOn(env.AUDIT_LOG, "getByName")
-      .mockImplementation((name) => {
-        const log = real(name);
-        return new Proxy(log, {
-          get: (target, property): unknown => {
-            if (property === "armRetention") {
-              return async () => {
-                await gate.promise;
-              };
-            }
-            const value: unknown = Reflect.get(target, property);
-            return value;
-          },
+    const slowOne = "onboarding.brain_erasures";
+    const others = minutes.filter((name) => name !== slowOne);
+    await whileOnboarding(
+      async () => {
+        await gate.promise;
+      },
+      async () => {
+        const before = await runsByTask();
+        await alarm([slowOne]);
+        const armed = await alarmAt();
+
+        // A minute on, the minute's other tasks run again; the slow one
+        // still runs.
+        at(now + clockPeriods.minute);
+        await alarm([slowOne]);
+
+        const slow = await stateOf(slowOne);
+        expect({
+          armed,
+          others: ranSince(before, await runsByTask(), others),
+          stillRunning: slow?.runningSince !== null,
+        }).toStrictEqual({
+          armed: nextSlot("minute", now),
+          others: each(others, 2),
+          stillRunning: true,
         });
-      });
-    try {
-      const before = await runsByTask();
-      await alarm(["audit.retention"]);
-      const armed = await alarmAt();
-
-      // A minute on, the minute's tasks run again; the slow one still runs.
-      at(now + clockPeriods.minute);
-      await alarm(["audit.retention"]);
-      const retention = await stateOf("audit.retention");
-
-      expect({
-        armed: (armed ?? 0) <= nextSlot("minute", now),
-        minutes: ranSince(before, await runsByTask(), minutes),
-        stillRunning: retention?.runningSince !== null,
-      }).toStrictEqual({
-        armed: true,
-        minutes: each(minutes, 2),
-        stillRunning: true,
-      });
-    } finally {
-      gate.resolve(true);
-      slow.mockRestore();
-    }
+        gate.resolve(true);
+      }
+    );
     await vi.waitFor(async () => {
-      const retention = await stateOf("audit.retention");
-      expect(retention?.runningSince).toBeNull();
+      await expect(stateOf(slowOne)).resolves.toMatchObject({
+        runningSince: null,
+      });
+    });
+  });
+
+  it("warms the question embedder at its first alarm each time it starts, and no request does", async () => {
+    at(freshTime());
+    // The question embedder holds no model, as one never asked: it loads
+    // it at its next question.
+    await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+      state.storage.sql.exec("DELETE FROM loaded_model");
+    });
+    await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+      state.abort("evicted");
+    }).catch(() => "evicted");
+
+    // A request warms nothing.
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+      new Request("https://core/health", {
+        headers: { [routerSecretHeader]: env.ROUTER_SECRET },
+      }),
+      env,
+      ctx
+    );
+    await response.body?.cancel();
+    await waitOnExecutionContext(ctx);
+    const afterRequest = await loaded();
+
+    // The clock starts again, as a deploy restarts it; its first alarm
+    // warms it.
+    await runInDurableObject(stub(), (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+    await alarm();
+
+    expect(afterRequest).toBeFalsy();
+    await vi.waitFor(async () => {
+      await expect(loaded()).resolves.toBeTruthy();
     });
   });
 

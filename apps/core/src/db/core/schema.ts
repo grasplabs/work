@@ -391,7 +391,14 @@ export const channelLinks = sqliteTable(
     secretHash: text("secret_hash").primaryKey(),
     platform: text().notNull(),
     platformUserId: text("platform_user_id").notNull(),
-    name: text(),
+    /** Whose account it is, as the platform names it: shown before linking. */
+    name: text().notNull(),
+    /**
+     * A keyed hash of the address the platform confirmed for the account
+     * (channels/accounts.ts), never the address: only the person signed in
+     * with it opens and takes the link.
+     */
+    emailHash: text("email_hash").notNull(),
     createdAt: timestamp("created_at").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
     /** Set once, by the sign-in it linked, with whose. */
@@ -1277,8 +1284,8 @@ export const accessRevocations = sqliteTable(
 
 /**
  * Whom each App is shared with (src/app-access.ts): a person
- * (`member_type` `person`, `member_id` their user ID), a team, or everyone
- * in a project (`project`, src/projects.ts), with their role in it.
+ * (`member_type` `person`, `member_id` their user ID) or a team, with
+ * their role in it.
  * Sharing again changes the role; unsharing deletes the row.
  * Who did which is in the audit log. The App's owner has no row: they are
  * always one of its builders.
@@ -1289,9 +1296,7 @@ export const appMembers = sqliteTable(
     appId: text("app_id")
       .notNull()
       .references(() => apps.id),
-    memberType: text("member_type", {
-      enum: ["person", "team", "project"],
-    }).notNull(),
+    memberType: text("member_type", { enum: ["person", "team"] }).notNull(),
     memberId: text("member_id").notNull(),
     role: text({ enum: ["user", "builder"] }).notNull(),
     addedBy: text("added_by").notNull(),
@@ -2096,6 +2101,27 @@ export const runLineageChildren = sqliteTable("run_lineage_children", {
  */
 export const brainDefaultReads = sqliteTable(
   "brain_default_reads",
+  {
+    subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    firstReadAt: timestamp("first_read_at").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.subjectType, table.subjectId] })]
+);
+
+/**
+ * Each App or workflow the Brain handed what it kept of a connection
+ * (brain-next-origins.ts `connectionOfSource`: a passage of a
+ * connection's record, a memory drawn from one), granted or by default,
+ * from the first such read on (resource-brain.ts, workflows/
+ * brain-calls.ts): written before what it read is handed over, never
+ * removed, as what it read may stay in its data. What a reader of it
+ * then takes may carry what a third party wrote (app-provenance.ts
+ * `outsideHeld`). One that only ever read what the company wrote
+ * (uploads, interviews, its own notes) has no row.
+ */
+export const brainOutsideReads = sqliteTable(
+  "brain_outside_reads",
   {
     subjectType: text("subject_type", { enum: ["app", "workflow"] }).notNull(),
     subjectId: text("subject_id").notNull(),
@@ -3263,7 +3289,7 @@ export const improvementSignals = sqliteTable(
 );
 
 /**
- * Every version of core the clock has seen running (src/platform-updates.ts),
+ * Every version of core an isolate has seen running (src/platform-updates.ts),
  * each recorded once: the insert of a version not here is audited as
  * `platform.updated` in the same batch.
  */
@@ -3337,12 +3363,15 @@ export const notifications = sqliteTable(
      * part of it (a mailbox, a drive; null for the account's own), and,
      * for a stop, why
      * (`refused`: the provider refused access; `failed`: its reads kept
-     * failing).
+     * failing; `service_off`: they did, as the service isn't switched on
+     * for Grasp).
      */
     connectionId: text("connection_id"),
     eventType: text("event_type"),
     eventResource: text("event_resource"),
-    stopReason: text("stop_reason", { enum: ["refused", "failed"] }),
+    stopReason: text("stop_reason", {
+      enum: ["refused", "failed", "service_off"],
+    }),
     /**
      * What an `app_message` row's App told the person
      * (app-notifications.ts): its title and its body (null for none); its
@@ -3572,8 +3601,8 @@ export const workflowResourceVersions = sqliteTable(
 
 /**
  * Whom each workflow is shared with (src/workflow-resources.ts): a person
- * (`member_type` `person`, `member_id` their user ID), a team or everyone
- * in a project (`project`, src/projects.ts), in role `user` or `builder`.
+ * (`member_type` `person`, `member_id` their user ID) or a team, in role
+ * `user` or `builder`.
  * Sharing again changes the role; unsharing deletes the row; who did
  * which is in the audit log. Its owner has no row.
  */
@@ -3583,9 +3612,7 @@ export const workflowResourceMembers = sqliteTable(
     workflowResourceId: text("workflow_resource_id")
       .notNull()
       .references(() => workflowResources.id),
-    memberType: text("member_type", {
-      enum: ["person", "team", "project"],
-    }).notNull(),
+    memberType: text("member_type", { enum: ["person", "team"] }).notNull(),
     memberId: text("member_id").notNull(),
     role: text({ enum: ["user", "builder"] }).notNull(),
     addedBy: text("added_by").notNull(),
@@ -5025,77 +5052,6 @@ export const stephenRequestQuestions = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (table) => [index("stephen_request_questions_topic_idx").on(table.topicId)]
-);
-
-/**
- * Projects (src/projects.ts): a grouping of Apps and workflows for a
- * process, team or goal. Its owner, who made it, is always one of its
- * builders; whoever else is in it has a row in `project_members`. Deleting
- * one deletes its rows, never its Apps or workflows.
- */
-export const projects = sqliteTable(
-  "projects",
-  {
-    id: text().primaryKey(),
-    name: text().notNull(),
-    description: text().notNull(),
-    /** One of the icons `projectIcons` names (@grasp-os/shared/projects). */
-    icon: text().notNull(),
-    ownerId: text("owner_id").notNull(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  // Every access check reads the projects someone owns (`projectsOfSql`).
-  (table) => [index("projects_owner_idx").on(table.ownerId)]
-);
-
-/**
- * Who is in each project besides its owner: a person (`member_type`
- * `person`, `member_id` their user ID) or a team, as a `user`, who sees
- * it, or a `builder`, who also changes it. Being in a project reaches only
- * the Apps and workflows shared with it (`member_type` `project` in
- * `app_members` and `workflow_resource_members`), never what is merely
- * filed in it.
- */
-export const projectMembers = sqliteTable(
-  "project_members",
-  {
-    projectId: text("project_id")
-      .notNull()
-      .references(() => projects.id),
-    memberType: text("member_type", { enum: ["person", "team"] }).notNull(),
-    memberId: text("member_id").notNull(),
-    role: text({ enum: ["user", "builder"] }).notNull(),
-    addedBy: text("added_by").notNull(),
-    addedAt: timestamp("added_at").notNull(),
-  },
-  (table) => [
-    primaryKey({
-      columns: [table.projectId, table.memberType, table.memberId],
-    }),
-    index("project_members_member_idx").on(table.memberType, table.memberId),
-  ]
-);
-
-/**
- * What is filed in each project: an App (`item_type` `app`) or an
- * independent workflow (`workflow`). Filing shares nothing: whom an item
- * reaches is its own members' rows alone.
- */
-export const projectItems = sqliteTable(
-  "project_items",
-  {
-    projectId: text("project_id")
-      .notNull()
-      .references(() => projects.id),
-    itemType: text("item_type", { enum: ["app", "workflow"] }).notNull(),
-    itemId: text("item_id").notNull(),
-    addedBy: text("added_by").notNull(),
-    addedAt: timestamp("added_at").notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.projectId, table.itemType, table.itemId] }),
-    index("project_items_item_idx").on(table.itemType, table.itemId),
-  ]
 );
 
 /**

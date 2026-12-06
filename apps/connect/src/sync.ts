@@ -177,6 +177,9 @@ const failureError = ({
     case "service_off": {
       return syncErrors.create("sync.service_off", named);
     }
+    case "org_blocked": {
+      return syncErrors.create("sync.org_blocked", named);
+    }
     case "failed": {
       return syncErrors.create("sync.provider_failed", named);
     }

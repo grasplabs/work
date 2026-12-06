@@ -30,13 +30,15 @@ export const needsAttentionAction = "provision.needs_attention";
 
 /**
  * What a staff member does that starts an episode afresh: adding the
- * client, placing it, starting or resuming it, or switching its release.
+ * client, placing it, starting or resuming it, switching its release, or
+ * taking it back from offboarded (src/hosting/offboarding.ts).
  */
 const byHandActions = [
   "client.create",
   "client.place",
   "client.provision_placed",
   "provision.switch_release",
+  "client.take_back",
 ];
 
 /** Where a client's episode stands, as its audit events tell it. */
@@ -55,7 +57,7 @@ export interface Episode {
  * fixed), whichever is later. A client that waited to start counts its
  * time from when it started.
  */
-const episodeStart = async (
+export const episodeStart = async (
   db: AdminDatabase,
   clientId: string
 ): Promise<Date> => {

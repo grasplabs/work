@@ -1,6 +1,7 @@
 import { googleErrors } from "@grasp-os/connector-google-workspace/errors";
 import { stampHeader } from "@grasp-os/runtime/connector";
 import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
+import type { OwnEventType } from "@grasp-os/shared/connect";
 import { z } from "zod";
 
 import {
@@ -54,8 +55,10 @@ const googleSpec = {
   hosts: [gmailHost, apisHost],
   // Gmail answers a history ID it no longer keeps with a 404.
   resyncStatuses: [404],
-  // Its rate limits and an API not switched on in the Cloud project of
-  // the deployment's Google OAuth client, as the connector tells them.
+  // Its rate limits, an API not switched on in the Cloud project of the
+  // deployment's Google OAuth client, and a service the company's
+  // Workspace admins switched off for Grasp (Drive's or Gmail's
+  // `domainPolicy`), as the connector tells them.
   errors: googleErrors,
 };
 const google = readFromProvider(googleSpec);
@@ -598,8 +601,8 @@ const fileCreated: EventKind = {
   },
 };
 
-/** Google Workspace's event types. */
-export const googleEventKinds: Readonly<Record<string, EventKind>> = {
+/** Google Workspace's event types, each one of the release's own. */
+export const googleEventKinds = {
   "google.mail.received": mailReceived,
   "google.file.created": fileCreated,
-};
+} satisfies Readonly<Partial<Record<OwnEventType, EventKind>>>;

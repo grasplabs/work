@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import type { Readiness } from "@grasp-os/shared/deployer/platform";
 import type {
@@ -81,7 +82,7 @@ const never = async (): Promise<never> =>
   // oxlint-disable-next-line promise/avoid-new -- a read that never answers
   await new Promise(() => {});
 
-/** An offboarded client, `days` days ago, its 30 days kept. */
+/** An offboarded client, a day ago, its days kept (`retentionDays`). */
 const offboarded = (
   overrides: Partial<OffboardedClient> = {}
 ): OffboardedClient => {
@@ -91,9 +92,13 @@ const offboarded = (
     name: "Gone",
     destinationId: "grasp-cloud-eu",
     offboardedAt,
-    deletableFrom: new Date(offboardedAt.getTime() + 30 * 86_400_000),
+    deletableFrom: new Date(
+      offboardedAt.getTime() + retentionDays * 86_400_000
+    ),
     deletable: false,
     remaining: 3,
+    deleted: 0,
+    wasLive: true,
     emptying: [],
     ...overrides,
   };
@@ -117,6 +122,16 @@ const offboardedItem = (root: Element, name: string) => {
         : confirm.hasAttribute("disabled") ||
           confirm.getAttribute("aria-disabled") === "true",
   };
+};
+
+/** Presses Take it back on the Offboarded page `page` shows. */
+const takeBackOn = async (page: Awaited<ReturnType<typeof openAdmin>>) => {
+  await act(() => {
+    [...page.container.querySelectorAll<HTMLButtonElement>("main button")]
+      .find((button) => button.textContent === "Take it back")
+      ?.click();
+  });
+  await settle();
 };
 
 describe("Home's banner and Platform's Readiness", () => {
@@ -542,12 +557,77 @@ describe("Platform's Offboarded and Releases", () => {
     }).toStrictEqual({ confirm: false, waits: false, emptying: true });
   });
 
-  it("says so when no client is offboarded", async () => {
+  it("offers taking an organization back while its retention runs, asks the deployer for it, and opens its Setup; not once its retention is over, nor once deleting it began, nor for one never live", async () => {
+    const page = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded()],
+      takeBackPlacedClientFn: { runId: "gone-p1", refused: null },
+    });
+    const offer = page
+      .main()
+      .includes("Taking it back deploys its current release");
+    await takeBackOn(page);
+    const opened = page.router.state.location.pathname;
+    const asked = page.calls
+      .filter(({ fn }) => fn === "takeBackPlacedClientFn")
+      .map(({ data }) => data);
+    const due = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded({ deletable: true })],
+    });
+    const dueOffer = due.main().includes("Take it back");
+    const begun = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded({ deleted: 2 })],
+    });
+    const begunShows = {
+      offer: begun.main().includes("Take it back"),
+      says: offboardedItem(begun.container, "gone").text.includes(
+        "Deleting its Grasp and its data has begun."
+      ),
+    };
+    const neverLive = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded({ wasLive: false })],
+    });
+    const neverLiveOffer = neverLive.main().includes("Take it back");
+
+    expect({
+      offer,
+      asked,
+      opened,
+      due: dueOffer,
+      neverLive: neverLiveOffer,
+      begun: begunShows,
+    }).toStrictEqual({
+      offer: true,
+      asked: [{ clientId: "gone" }],
+      opened: "/organizations/gone/setup",
+      due: false,
+      neverLive: false,
+      begun: { offer: false, says: true },
+    });
+  });
+
+  it("says why taking an organization back was refused, the organization still listed", async () => {
+    const page = await openAdmin("/platform/offboarded", {
+      fetchOffboardedClients: [offboarded()],
+      takeBackPlacedClientFn: { runId: null, refused: "already_running" },
+    });
+    await takeBackOn(page);
+
+    expect({
+      said: page
+        .main()
+        .includes(
+          "Something is working on the organization right now, such as deleting its data"
+        ),
+      listed: offboardedItem(page.container, "gone").text !== "",
+    }).toStrictEqual({ said: true, listed: true });
+  });
+
+  it("says so when no organization is offboarded", async () => {
     const { main } = await openAdmin("/platform/offboarded", {
       fetchOffboardedClients: [],
     });
 
-    expect(main()).toContain("No client is offboarded");
+    expect(main()).toContain("No organization is offboarded");
   });
 
   it("says a release that isn't one isn't there, asking the Worker nothing", async () => {
@@ -1377,5 +1457,81 @@ describe("reading what a change to Stable does", () => {
       reopenedStale: false,
       reads: 3,
     });
+  });
+});
+
+/** Where the links in `root` go. */
+const links = (root: Element): (string | null)[] =>
+  [...root.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+
+describe("Platform's channels and Maintenance, as staff find their way", () => {
+  it("says a channel with no release waits for one to be promoted, opens each of a channel's organizations on its Setup, and has its releases on a page of their own", async () => {
+    const stable: ChannelProgress = {
+      ...beta,
+      channel: "stable",
+      releaseId: null,
+      halted: false,
+      total: 0,
+      upToDate: 0,
+      following: 0,
+      clients: [],
+      promotable: [],
+    };
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: {
+        channels: [beta, stable],
+        history: [],
+        events: [],
+        importFailures: [],
+      },
+      fetchChannels: [beta, stable],
+    });
+    // Each channel's own section, or none: never the whole page, whose list
+    // of what needs a look links to the same Setups.
+    const panelOf = (channel: string) =>
+      page.container.querySelector(
+        `section[aria-labelledby="channel-${channel}"]`
+      );
+    const stablePanel = panelOf("stable");
+    const betaSection = panelOf("beta");
+
+    expect({
+      stableWaits:
+        stablePanel?.textContent?.includes(
+          "No release yet. Promote a release to Stable first: its organizations wait until then."
+        ) ?? false,
+      opensSetup:
+        betaSection === null
+          ? false
+          : links(betaSection).includes("/organizations/a/setup"),
+      releases: links(page.container).includes("/platform/releases"),
+    }).toStrictEqual({ stableWaits: true, opensSetup: true, releases: true });
+  });
+
+  it("lists on Maintenance what staff did, an organization named as the grid has it", async () => {
+    const { container } = await openAdmin("/platform/maintenance", {
+      fetchClientGrid: [gridRow({ id: "laggard", name: "Laggard" })],
+      fetchPlatform: {
+        channels: [],
+        history: [],
+        events: [
+          {
+            id: "create-laggard",
+            at: new Date(Date.UTC(2026, 10, 30, 12, 0)),
+            actor: "staff@grasp.test",
+            action: "client.create",
+            clientId: "laggard",
+            target: null,
+          },
+        ],
+        importFailures: [],
+      },
+      fetchAlertChannelsFn: [],
+    });
+
+    expect(rowsOf(container, "done-here")).toStrictEqual([
+      "staff@grasp.test added Laggard30 Nov 2026, 12:00 UTC",
+    ]);
   });
 });

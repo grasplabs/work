@@ -1,3 +1,5 @@
+import { createAuditEvent } from "@grasp-os/shared/audit";
+import type { AuditEvent } from "@grasp-os/shared/audit";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -8,6 +10,7 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { ChannelConversation } from "../src/channel-conversation.ts";
+import { undoAction } from "../src/channels/cards.tsx";
 import { inertOn } from "../src/channels/inert.ts";
 import { channelConversation } from "../src/durable-objects.ts";
 import { keepMadeInObject } from "../src/object-drafts.ts";
@@ -17,7 +20,7 @@ import {
 } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
-import { codeStep, model, pausedReply, says } from "./agent-chat.ts";
+import { codeStep, model, pausedReply, says, toolStep } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   connectionRequestsOf,
@@ -41,6 +44,8 @@ import {
 import { startedThrough } from "./started-chats.ts";
 import {
   conversationTurn,
+  handOver,
+  holdsBack,
   member,
   memberAnsweredBy,
   mentionIn,
@@ -50,6 +55,7 @@ import {
   post,
   reached,
   teamsConversationOf,
+  turnOverIn,
   watched,
 } from "./teams-door.ts";
 
@@ -126,32 +132,55 @@ const connectOutOfReach = async (
 };
 
 /**
- * A conversation's object with connect answering its forgetting only once
- * `until` settles: forgetting under way for as long as a test needs. The
- * returned function puts connect back.
+ * `userId`'s conversation `chatId`'s object with connect answering its
+ * forgetting's decline only once `open` is called, and everything else as
+ * it does: forgetting under way for as long as a test needs. `at.reached`
+ * counts the declines that reached it (set inside the object, read here:
+ * plain memory, no I/O). `putBack` gives connect back, through a stub made
+ * then, so also after a restart (the objects of a test share one env); the
+ * test's end opens and puts back too, should it fail first.
  */
-const connectWaiting = async (
-  stub: ConversationStub,
-  until: Promise<unknown>,
-  onReach: () => void
-): Promise<() => Promise<void>> => {
-  const real: unknown = await runInDurableObject(stub, (instance) => {
-    const objectEnv = envOf(instance);
-    const was: unknown = Reflect.get(objectEnv, "CONNECT");
-    Reflect.set(objectEnv, "CONNECT", {
-      declineChatActions: async () => {
-        onReach();
-        await until;
-        return 0;
-      },
-    });
-    return was;
-  });
-  return async () => {
-    await runInDurableObject(stub, (instance) => {
+const connectWaiting = async (userId: string, chatId: string) => {
+  const gate = Promise.withResolvers<boolean>();
+  const at = { reached: 0 };
+  const real: unknown = await runInDurableObject(
+    conversationObject(userId, chatId),
+    (instance) => {
+      const objectEnv = envOf(instance);
+      const was: unknown = Reflect.get(objectEnv, "CONNECT");
+      if (typeof was !== "object" || was === null) {
+        throw new TypeError("The object has no connect");
+      }
+      Reflect.set(
+        objectEnv,
+        "CONNECT",
+        new Proxy(was, {
+          get: (target, key): unknown =>
+            key === "declineChatActions"
+              ? async () => {
+                  at.reached += 1;
+                  await gate.promise;
+                  return 0;
+                }
+              : Reflect.get(target, key),
+        })
+      );
+      return was;
+    }
+  );
+  const open = () => {
+    gate.resolve(true);
+  };
+  const putBack = async () => {
+    await runInDurableObject(conversationObject(userId, chatId), (instance) => {
       Reflect.set(envOf(instance), "CONNECT", real);
     });
   };
+  onTestFinished(async () => {
+    open();
+    await putBack();
+  });
+  return { at, open, putBack };
 };
 
 /** What `userId` was recorded deleting of their chats, oldest first. */
@@ -173,6 +202,73 @@ const deletionsBy = async (userId: string) => {
     }));
 };
 
+/**
+ * Each step of retiring `userId`'s memories, as the audit log has it,
+ * oldest first: how it went, and why, when it wasn't their own act.
+ */
+const retirementsOf = async (userId: string) => {
+  const events = await allEvents();
+  return events.flatMap(({ action, detail }) =>
+    action === "brain.memory.forgotten" && detail.onBehalfOf === userId
+      ? [{ outcome: detail.outcome, cause: detail.cause }]
+      : []
+  );
+};
+
+/**
+ * One retirement of a memory whose notice its person never saw, as the
+ * audit log keeps it: its attempt, then how it went (brain-audited.ts).
+ */
+const retiredOnce = [
+  { outcome: "attempted", cause: "no_asker" },
+  { outcome: "done", cause: "no_asker" },
+];
+
+/**
+ * A member whose Teams direct message saved a memory whose notice Teams
+ * holds back for the rest of the test: still unseen when the conversation
+ * is forgotten or erased, which retires it (channel-conversation.ts
+ * `erasing`), each time its erase runs, recorded in the audit log.
+ */
+const savedUnseen = async () => {
+  const statement = `Depot d${unique()} opens at nine`;
+  const person = await member(
+    idp,
+    toolStep("remember", {
+      about: { kind: "customer", name: "Depot" },
+      type: "fact",
+      statement,
+      quote: statement,
+    }),
+    // The second check (agent-remember.ts): it is theirs.
+    says(JSON.stringify({ theirs: true })),
+    says("Noted.")
+  );
+  const thread = person.teams.conversation;
+  const notice = await holdsBack(thread, undoAction);
+  onTestFinished(notice.letGo);
+  await handOver(
+    messageFrom(person.teams, {
+      text: `${statement} from now on, just so you know.`,
+    })
+  );
+  // A whole turn: the save, its check, the answer and its posting, as
+  // channels-held-app-writes.test.ts waits for one.
+  await vi.waitFor(
+    async () => {
+      const { held } = await reached(thread);
+      expect(held).toStrictEqual([undoAction]);
+    },
+    { timeout: 30_000, interval: 50 }
+  );
+  const [conversation = ""] = await conversationsOf(person.userId);
+  const stub = conversationObject(person.userId, conversation);
+  await turnOverIn(stub, async () => {
+    await Promise.resolve();
+  });
+  return { ...person, conversation, stub };
+};
+
 /** What every request of the session API naming chat `chatId` answers. */
 const answersFor = async (api: Api, chatId: string) => ({
   summary: await outcome(api.chats.summary(chatId)),
@@ -186,7 +282,6 @@ const answersFor = async (api: Api, chatId: string) => ({
   rename: await outcome(api.chats.rename(chatId, "Mine now")),
   archive: await outcome(api.chats.archive(chatId)),
   unarchive: await outcome(api.chats.unarchive(chatId)),
-  unfile: await outcome(api.chats.setProject(chatId, null)),
   remove: await outcome(api.chats.remove(chatId)),
   attachFile: await outcome(
     api.chats.attachFile(chatId, {
@@ -653,40 +748,55 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     });
   });
 
-  it("is deleted once when asked again while its delete is under way, which says so, and recorded once", async () => {
-    const { api, userId, teams } = await member(idp, says("Noted."));
-    await post(messageFrom(teams, { text: "Hello." }));
-    const [conversation = ""] = await conversationsOf(userId);
-    const gate = Promise.withResolvers<boolean>();
+  it("is deleted once when asked again, or woken by its alarm, while its delete is under way: the second Forget says so, and its deletion and the retirement of what it saved unseen are each recorded once", async () => {
+    const { api, userId, conversation, stub } = await savedUnseen();
+    const connect = await connectWaiting(userId, conversation);
     // Set inside the conversation's object, read here: plain memory, no I/O.
-    const at = { connect: false };
-    const putBack = await connectWaiting(
-      conversationObject(userId, conversation),
-      gate.promise,
-      () => {
-        at.connect = true;
-      }
-    );
+    const at = { alarm: false };
 
     const first = api.channelAccounts.forgetConversations();
     // The first is at connect, past the Brain, before the second asks.
     await vi.waitFor(
       () => {
-        expect(at.connect).toBeTruthy();
+        expect(connect.at.reached).toBe(1);
       },
       { timeout: 15_000, interval: 20 }
     );
     const second = await outcome(api.channelAccounts.forgetConversations());
-    gate.resolve(true);
+    // Its alarm fires while connect still holds the first, as it does a
+    // minute on when the deletions outside it take that long: run here,
+    // with no clock, and flagged once it has read its mark of the delete.
+    const woken = runInDurableObject(stub, async (instance) => {
+      const alarm = instance.alarm();
+      at.alarm = true;
+      await alarm;
+    });
+    await vi.waitFor(
+      () => {
+        expect(at.alarm).toBeTruthy();
+      },
+      { timeout: 15_000, interval: 20 }
+    );
+    connect.open();
     const deleted = await first;
-    await putBack();
+    // The alarm's own run of the steps, had it started one, reached
+    // connect before it could end.
+    await woken;
+    await connect.putBack();
 
     // Every outbox drained first (`allEvents`): a stray second event would
     // be in the log by now.
     const recorded = await deletionsBy(userId);
-    expect({ second, deleted, recorded }).toStrictEqual({
+    expect({
+      second,
+      deleted,
+      reached: connect.at.reached,
+      recorded,
+      retired: await retirementsOf(userId),
+    }).toStrictEqual({
       second: "agent.delete_under_way",
       deleted: 1,
+      reached: 1,
       recorded: [
         {
           action: "chat.apps_deleted",
@@ -695,6 +805,319 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
           failed: 0,
         },
       ],
+      retired: retiredOnce,
+    });
+  });
+
+  it("is still deleted, once, when its object restarts while its delete is under way: its alarm finishes it, and the next Forget records it", async () => {
+    const { api, userId, conversation, stub } = await savedUnseen();
+    const connect = await connectWaiting(userId, conversation);
+
+    const first = outcome(api.channelAccounts.forgetConversations());
+    await vi.waitFor(
+      () => {
+        expect(connect.at.reached).toBe(1);
+      },
+      { timeout: 15_000, interval: 20 }
+    );
+    // Restarted where it is, as an eviction or a deploy does: the Forget
+    // fails, and nothing in memory is left of its steps.
+    await runInDurableObject(stub, (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    const failed = await first;
+    connect.open();
+    await connect.putBack();
+    const again = conversationObject(userId, conversation);
+    // Its row stays, for its person's erasure to find, until it is done.
+    const kept = await conversationsOf(userId);
+    // Its alarm finishes it, and then has nothing more to do.
+    const finished = await runDurableObjectAlarm(again);
+    const after = await runDurableObjectAlarm(again);
+    const forgotten = await api.channelAccounts.forgetConversations();
+
+    await vi.waitFor(
+      async () => {
+        await expect(deletionsBy(userId)).resolves.toHaveLength(1);
+      },
+      { timeout: 15_000, interval: 200 }
+    );
+    expect({
+      failed: failed !== "ok",
+      kept,
+      finished,
+      after,
+      forgotten,
+      left: await conversationsOf(userId),
+      recorded: await deletionsBy(userId),
+      retired: await retirementsOf(userId),
+    }).toStrictEqual({
+      failed: true,
+      kept: [conversation],
+      finished: true,
+      after: false,
+      forgotten: 1,
+      left: [],
+      recorded: [
+        {
+          action: "chat.apps_deleted",
+          target: "person",
+          deleted: 1,
+          failed: 0,
+        },
+      ],
+      retired: retiredOnce,
+    });
+  });
+
+  it("is erased once when its person's erasure comes while its delete waits on connect, and the delete still finishes, recorded once, with nothing left to wake it", async () => {
+    const { api, userId, conversation, stub } = await savedUnseen();
+    const connect = await connectWaiting(userId, conversation);
+
+    const first = api.channelAccounts.forgetConversations();
+    await vi.waitFor(
+      () => {
+        expect(connect.at.reached).toBe(1);
+      },
+      { timeout: 15_000, interval: 20 }
+    );
+    // Their erasure (person-erasure.ts) erases it while the delete's steps
+    // outside it still wait: the delete's own erase then finds it erased.
+    await stub.eraseFor(userId);
+    connect.open();
+    const deleted = await first;
+    await connect.putBack();
+    const left = await runInDurableObject(stub, async (_instance, state) => ({
+      mark: state.storage.kv.get("forget") ?? null,
+      alarm: await state.storage.getAlarm(),
+    }));
+
+    const recorded = await deletionsBy(userId);
+    expect({
+      deleted,
+      left,
+      conversations: await conversationsOf(userId),
+      recorded,
+      retired: await retirementsOf(userId),
+    }).toStrictEqual({
+      deleted: 1,
+      left: { mark: null, alarm: null },
+      conversations: [],
+      recorded: [
+        {
+          action: "chat.apps_deleted",
+          target: "person",
+          deleted: 1,
+          failed: 0,
+        },
+      ],
+      retired: retiredOnce,
+    });
+  });
+
+  it("is erased once when its person's erasure is asked again while it erases: the second waits for the first, and what it saved unseen is retired once", async () => {
+    const { userId, conversation, stub } = await savedUnseen();
+    const event = createAuditEvent(
+      {
+        actor: { type: "system" },
+        action: "chat.erase_waits",
+        target: { type: "chat", id: conversation },
+        detail: {},
+      },
+      "core"
+    );
+    const gate = Promise.withResolvers<boolean>();
+    // Set inside the conversation's object, read here: plain memory, no I/O.
+    const at = { drains: 0, second: false };
+    /** The audit log, taking the waiting event only once the gate opens, counting each try. */
+    const gated = (namespace: Env["AUDIT_LOG"]): Env["AUDIT_LOG"] =>
+      new Proxy(namespace, {
+        get: (target, key): unknown => {
+          if (key === "jurisdiction") {
+            return (name: DurableObjectJurisdiction) =>
+              gated(target.jurisdiction(name));
+          }
+          if (key !== "getByName") {
+            return Reflect.get(target, key);
+          }
+          return (name: string) => {
+            const log = target.getByName(name);
+            return new Proxy(log, {
+              get: (inner, method): unknown =>
+                method === "append"
+                  ? async (events: AuditEvent[]) => {
+                      if (events.some(({ id }) => id === event.id)) {
+                        at.drains += 1;
+                        await gate.promise;
+                      }
+                      return await inner.append(events);
+                    }
+                  : Reflect.get(inner, method),
+            });
+          };
+        },
+      });
+    // An event of the conversation waits in its outbox, which its erase
+    // hands to the log before anything of it goes: held there.
+    const real: unknown = await runInDurableObject(stub, (instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)",
+        event.id,
+        JSON.stringify(event),
+        Date.now()
+      );
+      const objectEnv = envOf(instance);
+      const was: unknown = Reflect.get(objectEnv, "AUDIT_LOG");
+      Reflect.set(objectEnv, "AUDIT_LOG", gated(env.AUDIT_LOG));
+      return was;
+    });
+    const putBack = async () => {
+      await runInDurableObject(
+        conversationObject(userId, conversation),
+        (instance) => {
+          Reflect.set(envOf(instance), "AUDIT_LOG", real);
+        }
+      );
+    };
+    onTestFinished(async () => {
+      gate.resolve(true);
+      await putBack();
+    });
+
+    const first = outcome(stub.eraseFor(userId));
+    await vi.waitFor(
+      () => {
+        expect(at.drains).toBe(1);
+      },
+      { timeout: 15_000, interval: 20 }
+    );
+    // Asked again while the first waits on the log inside its erase,
+    // flagged once its erase was asked: an erase of its own would hand the
+    // waiting event to the log in the same task, before the flag is read.
+    const second = runInDurableObject(stub, async (instance) => {
+      const erasing = outcome(instance.eraseFor(userId));
+      at.second = true;
+      return await erasing;
+    });
+    await vi.waitFor(
+      () => {
+        expect(at.second).toBeTruthy();
+      },
+      { timeout: 15_000, interval: 20 }
+    );
+    gate.resolve(true);
+    const outcomes = [await first, await second];
+    await putBack();
+
+    expect({
+      outcomes,
+      drains: at.drains,
+      retired: await retirementsOf(userId),
+    }).toStrictEqual({
+      outcomes: ["ok", "ok"],
+      drains: 1,
+      retired: retiredOnce,
+    });
+  });
+
+  it("is erased when its person's erasure asks again after the audit log refused what its outbox held, which an ask during that erase was refused for alike", async () => {
+    const { userId, teams } = await member(idp, says("Noted."));
+    await post(messageFrom(teams, { text: "Hello." }));
+    const [conversation = ""] = await conversationsOf(userId);
+    const stub = conversationObject(userId, conversation);
+    const event = createAuditEvent(
+      {
+        actor: { type: "system" },
+        action: "chat.erase_waits",
+        target: { type: "chat", id: conversation },
+        detail: {},
+      },
+      "core"
+    );
+    const gate = Promise.withResolvers<boolean>();
+    onTestFinished(() => {
+      gate.resolve(true);
+    });
+    // Set inside the conversation's object, read here: plain memory, no I/O.
+    const at = { drains: 0, second: false };
+    // The log refuses everything the object delivers, for now: what holds
+    // the waiting event once the gate opens, counting each try.
+    const failing = {
+      getByName: () => ({
+        append: async (events: AuditEvent[]) => {
+          if (events.some(({ id }) => id === event.id)) {
+            at.drains += 1;
+            await gate.promise;
+          }
+          throw new Error("The audit log is out");
+        },
+      }),
+      jurisdiction: () => failing,
+    };
+    // An event of the conversation waits in its outbox while the log is
+    // out: its erase can't finish, as every event of it is in the log
+    // before its outbox goes.
+    const real: unknown = await runInDurableObject(stub, (instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)",
+        event.id,
+        JSON.stringify(event),
+        Date.now()
+      );
+      const objectEnv = envOf(instance);
+      const was: unknown = Reflect.get(objectEnv, "AUDIT_LOG");
+      Reflect.set(objectEnv, "AUDIT_LOG", failing);
+      return was;
+    });
+    let refused: string[];
+    try {
+      const first = outcome(stub.eraseFor(userId));
+      await vi.waitFor(
+        () => {
+          expect(at.drains).toBe(1);
+        },
+        { timeout: 15_000, interval: 20 }
+      );
+      // Asked again inside the first's erase, as it waits on the log: past
+      // the mark of its going, which a second ask at the same time could
+      // still be reading as the first erase began.
+      const second = runInDurableObject(stub, async (instance) => {
+        const erasing = outcome(instance.eraseFor(userId));
+        at.second = true;
+        return await erasing;
+      });
+      await vi.waitFor(
+        () => {
+          expect(at.second).toBeTruthy();
+        },
+        { timeout: 15_000, interval: 20 }
+      );
+      gate.resolve(true);
+      refused = [await first, await second];
+    } finally {
+      await runInDurableObject(stub, (instance) => {
+        Reflect.set(envOf(instance), "AUDIT_LOG", real);
+      });
+    }
+    const erased = await outcome(stub.eraseFor(userId));
+    const kept = await runInDurableObject(
+      stub,
+      (_instance, state) => state.storage.kv.get("erased") ?? null
+    );
+    const events = await allEvents();
+
+    expect({
+      refused,
+      erased,
+      kept,
+      delivered: events.filter(({ id }) => id === event.id).length,
+    }).toStrictEqual({
+      refused: ["internal.unexpected", "internal.unexpected"],
+      erased: "ok",
+      kept: true,
+      delivered: 1,
     });
   });
 
@@ -947,7 +1370,9 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       });
     });
 
-    const { outcome: answered } = await conversationTurn(userId, "Hi.");
+    // A question, not a greeting alone, which the turn would recall
+    // nothing for and make no analysis of.
+    const { outcome: answered } = await conversationTurn(userId, "What's new?");
 
     // Seven routings: the turn's model admitted, and again by pi, its one
     // request, the recall's analysis, and the request's sorting (its

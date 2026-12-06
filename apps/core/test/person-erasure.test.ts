@@ -3421,7 +3421,7 @@ describe("erasing a person", () => {
         "INSERT INTO channel_accounts (id, platform, platform_user_id, user_id, name, linked_at, linked_how) VALUES (?, 'teams', ?, ?, 'Them on Teams', ?, 'sign_in_link')"
       ).bind(crypto.randomUUID(), `teams-${userId}`, userId, now),
       env.DB.prepare(
-        "INSERT INTO channel_links (secret_hash, platform, platform_user_id, name, created_at, expires_at, used_at, used_by) VALUES (?, 'teams', ?, 'Them on Teams', ?, ?, ?, ?)"
+        "INSERT INTO channel_links (secret_hash, platform, platform_user_id, name, email_hash, created_at, expires_at, used_at, used_by) VALUES (?, 'teams', ?, 'Them on Teams', 'a-hash', ?, ?, ?, ?)"
       ).bind(
         `hash-${userId}`,
         `teams-${userId}`,

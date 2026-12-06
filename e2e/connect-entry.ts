@@ -82,6 +82,7 @@ globalThis.fetch = async (input, init) => {
 // Every export wrangler.jsonc binds, as apps/connect/src/index.ts has
 // them, by name (`export *` is a barrel the linter refuses).
 export {
+  CallWrites,
   Clock,
   ConnectorEgress,
   default,

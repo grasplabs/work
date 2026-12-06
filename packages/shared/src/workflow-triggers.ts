@@ -215,6 +215,17 @@ export interface WorkflowTrigger {
 }
 
 /**
+ * An enabled trigger as a workflow's listing carries it
+ * (`ListedWorkflowResource.triggers`): what starts the workflow and whether
+ * it can, without its connection's reported events, which only a read of
+ * the workflow's own triggers asks connect for.
+ */
+export type ListedTrigger = Pick<
+  WorkflowTrigger,
+  "kind" | "config" | "nextAt" | "source" | "stopped" | "start" | "events"
+>;
+
+/**
  * The binding name a trigger's `start` on its workflow is asked for under,
  * as it is created and whenever it is asked for again.
  */

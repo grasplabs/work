@@ -186,7 +186,7 @@ const listening = async () => {
 /** `count` events of `connection` in the outbox, waiting for core. */
 const fillOutbox = async (connection: string, count: number) => {
   await env.DB.prepare(
-    "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT 'filler-' || i, 'filler-' || i, ?, '{}', 0, 0 FROM n"
+    "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT 'filler-' || i, json_array('filler', i), ?, '{}', 0, 0 FROM n"
   )
     .bind(count, connection)
     .run();
@@ -1354,7 +1354,7 @@ describe("connector events", () => {
       ids.map((id, at) =>
         env.DB.prepare(
           "INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at) VALUES (?, ?, 'connection', '{}', 0, 0, 0)"
-        ).bind(id, `settle-${at}`)
+        ).bind(id, JSON.stringify(["source", `settle-${at}`]))
       )
     );
     const done = ids.slice(0, 40);

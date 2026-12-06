@@ -101,8 +101,11 @@ export const localePreload = (): Plugin => {
             };
           }
         }
+        // By locale, not in the bundle's order, which isn't the source's.
         const catalogs: Record<string, PartFiles> = {};
-        for (const [locale, found] of Object.entries(files)) {
+        for (const [locale, found] of Object.entries(files).toSorted(
+          ([a], [b]) => (a < b ? -1 : 1)
+        )) {
           catalogs[locale] = allParts(found, `${locale} catalog`);
         }
         const html = bundle["index.html"];

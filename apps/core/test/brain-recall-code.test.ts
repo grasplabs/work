@@ -35,7 +35,6 @@ import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import {
   addSource,
-  brainWorkOverview,
   eraseSource,
   recallAs,
   recallPassagesAs,
@@ -81,9 +80,9 @@ import {
 } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { makeLive } from "./live-version.ts";
-import { noProducers } from "./no-producers.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import type { Fixture } from "./sealed-apps.ts";
 import { unique } from "./sign-in.ts";
@@ -243,23 +242,6 @@ const forEveryone = async (text: string): Promise<SourceRef> => {
  */
 const claimed = async (text: string): Promise<SourceRef> =>
   await added(text, { kind: "members" }, "claim");
-
-/** Most ticks of the Brain's work `embeddedAll` waits for. */
-const embedTicksMax = 30;
-
-/** Runs the Brain's work until every current chunk of the shared store is embedded, or found unembeddable. */
-const embeddedAll = async (): Promise<void> => {
-  for (let tick = 1; tick <= embedTicksMax; tick += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time
-    await workBrain(env, new Date(Date.now() + tick * 60_000), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time
-    const { embedding } = await brainWorkOverview(env);
-    if (embedding.embedded + embedding.unembeddable === embedding.chunks) {
-      return;
-    }
-  }
-  throw new Error(`Not every chunk was embedded in ${embedTicksMax} ticks.`);
-};
 
 /** A WebVTT file saying `text`, as a person uploads one. */
 const vttFile = (text: string) => ({
@@ -689,6 +671,38 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     // Each audited for her, with what it found counted, never said.
     const events = await recallEvents(ada.userId, 3);
     expect(JSON.stringify(events)).not.toContain(word);
+  });
+
+  it("searches what an App asks as written, a single name or a word of thanks alike", async () => {
+    const { admin, ada } = await company();
+    const tag = `depot${unique().replaceAll(/\W/gu, "")}`;
+    const lease = `Dale signs the lease of the ${tag}.`;
+    const cards = `Thanks from the ${tag}: the cards arrived.`;
+    await forEveryone(lease);
+    await forEveryone(cards);
+    const app = await askOf(ada, []);
+    const grant = await granted(
+      ada,
+      admin,
+      brainGrant({ type: "app", appId: app.app }),
+      app.release.manifest.resourceVersion
+    );
+    await approveResourceBinding(env, admin, {
+      app: app.app,
+      alias: "brain",
+      target: { kind: "brain", permissionId: grant },
+      reviewed: { version: 1 },
+    });
+
+    const asked = async (question: string) =>
+      textsOf(await askedOf(app, ada, { question, tokens: 4000 }));
+    const name = await asked("Dale?");
+    const thanks = await asked("Thanks!");
+
+    expect({
+      name: name.includes(lease),
+      thanks: thanks.includes(cards),
+    }).toStrictEqual({ name: true, thanks: true });
   });
 
   it("finds an upload for everyone at an App's recall, and never one for a team or for its uploader alone", async () => {
@@ -2428,7 +2442,7 @@ describe("code's recall beside team claims", setUpTime, () => {
     // A budget that holds one passage: what the company may read for the
     // question, recalled with room to spare and counted as the Brain
     // counts it. Whatever else took a place would show.
-    await embeddedAll();
+    await brainWorkedNow();
     const { items: roomy } = await recallPassagesAs(env, ada.userId, {
       question,
       budget: { tokens: 2000 },
@@ -2478,7 +2492,7 @@ describe("code's recall beside team claims", setUpTime, () => {
       app: await askedOf(app, ada, asked),
       run: await ranOf(ada, workflow.id, asked),
     });
-    await embeddedAll();
+    await brainWorkedNow();
     const before = await codeRecalls();
     await ask("What about leave?");
     // Claims that match the question better than anything code may read,
@@ -2494,7 +2508,7 @@ describe("code's recall beside team claims", setUpTime, () => {
       await claimed(text);
     }
     // Embedded too, so the search by meaning is asked of them as well.
-    await embeddedAll();
+    await brainWorkedNow();
     const after = await codeRecalls();
     await ask("And now?");
     const [chatBefore, chatAfter] = await codeResults(stub, chat.id);

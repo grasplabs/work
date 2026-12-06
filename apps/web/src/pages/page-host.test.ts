@@ -25,11 +25,13 @@ import {
   appPage,
   failureOf,
   fileRefusal,
+  holdFrame,
   previewPage,
   previewTarget,
 } from "./page-host.ts";
 import type {
   DraftTellings,
+  FrameHold,
   FrameLocation,
   PageOpening,
   PageState,
@@ -77,6 +79,26 @@ const noNavigation: PageOpening = {
   leaveGuard: () => {
     // Nothing to confirm.
   },
+};
+
+/**
+ * The frame's way to its App for a leased build, as the frame's start
+ * makes it (page-host.ts `runFrame`), let go of with `cleanups`; none
+ * without a lease.
+ */
+const heldFor = (
+  link: FrameLink,
+  { app, lease }: { app: string; lease?: string | undefined },
+  cleanups: (() => void)[] = []
+): FrameHold | undefined => {
+  if (lease === undefined) {
+    return undefined;
+  }
+  const hold = holdFrame(link, { app: appIdSchema.parse(app), lease });
+  cleanups.push(() => {
+    hold.close();
+  });
+  return hold;
 };
 
 // Core stands in here as one connection, signed in as Ada, whose frames'
@@ -215,6 +237,7 @@ const runningPage = async (
   const { running } = source.connect(
     link,
     bundle,
+    heldFor(link, bundle, cleanups),
     () => {
       // Core never refuses the build here.
     },
@@ -270,6 +293,7 @@ const callingPage = (
   ).connect(
     tab.link,
     bundle,
+    heldFor(tab.link, bundle),
     () => {
       // Core never refuses the build here.
     },
@@ -479,6 +503,7 @@ describe("a running page as its App's version changes", () => {
     ).connect(
       link,
       bundle,
+      heldFor(link, bundle, cleanups),
       (reason) => {
         refused.push(reason);
       },
@@ -620,6 +645,7 @@ describe("a running page whose query core refuses for its build", () => {
     const { target } = source.connect(
       link,
       bundle,
+      heldFor(link, bundle, cleanups),
       (reason) => {
         stopped.resolve(reason);
       },
@@ -695,6 +721,7 @@ describe("where in the App a frame is, as the page carries it", () => {
     ).connect(
       link,
       bundle,
+      heldFor(link, bundle, cleanups),
       () => {
         // Core never refuses the build here.
       },
@@ -802,9 +829,15 @@ const previewOver = (answer: unknown, lease: string | null = "lease") => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- see SAFETY
   const asLink = link as unknown as FrameLink;
   const { lease: _bundleLease, ...unleased } = bundle;
+  const opened = {
+    ...unleased,
+    revision: 1,
+    ...(lease === null ? {} : { lease }),
+  };
   const target = previewTarget(
     asLink,
-    { ...unleased, revision: 1, ...(lease === null ? {} : { lease }) },
+    opened,
+    heldFor(asLink, opened),
     atRoot,
     {
       problem: () => {
@@ -1082,6 +1115,7 @@ const previewFollowing = async (link: FrameLink, tellings: DraftTellings) => {
   const { target } = source.connect(
     link,
     opened,
+    heldFor(link, opened, cleanups),
     () => {
       // Core never refuses the build here.
     },
@@ -1253,18 +1287,16 @@ describe("a preview stopped as it leaves the tab's connection", () => {
       const joined = tabLink(core, () => {
         // Never ends here.
       });
-      const target = previewTarget(
-        joined.link,
-        {
-          app: appIdSchema.parse("notes"),
-          name: "Notes",
-          artifact: "artifact",
-          frameToken: "token",
-          lease: "lease",
-          revision: 1,
-        },
-        atRoot
-      );
+      const opened = {
+        app: appIdSchema.parse("notes"),
+        name: "Notes",
+        artifact: "artifact",
+        frameToken: "token",
+        lease: "lease",
+        revision: 1,
+      };
+      const hold = holdFrame(joined.link, opened);
+      const target = previewTarget(joined.link, opened, hold, atRoot);
       using toFrame = new RpcStub(async () => {
         await Promise.resolve();
       });
@@ -1276,7 +1308,7 @@ describe("a preview stopped as it leaves the tab's connection", () => {
       });
       // Stopped: it leaves the connection first, then lets go of what it held.
       joined.leave();
-      target.close();
+      hold.close();
       // Rejections nobody handled are told after the turns that made them.
       await wait(0);
       expect({ unhandled, connected: core.connected }).toStrictEqual({

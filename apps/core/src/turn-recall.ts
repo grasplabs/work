@@ -38,6 +38,7 @@ import { questionText } from "./chat-agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { models } from "./models.ts";
+import { isPhatic } from "./phatic.ts";
 
 // The recall before a chat's question (GRA-1732), from the Brain
 // (brain-next.ts), as the person whose chat it is. The question is
@@ -538,7 +539,8 @@ const findsOf = (
  * with the analysis alongside, as a run of the chat whose reads are
  * pinned with it before anything is handed over. What it found, or what
  * happened instead, goes with the question, as data. Nothing for a
- * question with no words.
+ * question with no words, nor for a phatic one (`isPhatic`: "Thanks!"),
+ * which embeds nothing, asks no store and waits for no analysis.
  */
 export const recallForTurn = async (
   recalling: Recalling,
@@ -546,7 +548,7 @@ export const recallForTurn = async (
 ): Promise<TurnRecall | undefined> => {
   const query = asQuestion(question);
   const reads = readsAs(recalling);
-  if (query === "" || reads === undefined) {
+  if (query === "" || reads === undefined || isPhatic(query)) {
     return undefined;
   }
   const { env, turn } = recalling;

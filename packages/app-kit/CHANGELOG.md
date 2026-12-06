@@ -11,6 +11,21 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A save resolves once the page shows it
+
+Surface: 9d0b46ee1a325bf4
+
+- Nothing to change: a client transport's `watch` callback may answer with a promise, which Grasp waits for before it takes a push as shown. App code makes no client.
+- Behaviour: a mutation's call (`useMutation`, a form's submit, a `DataTable` cell's edit) resolves only once every query the page follows that the mutation changed shows its change, as Grasp saved it: code after `await` never sees what was there before, and a value the server changed (a trimmed name) shows as it saved it. Its answer comes a little later than before; what the page shows does not.
+- Behaviour: an `optimisticUpdate` shows until its mutation resolves or fails, Grasp's own result showing from then on. Mutations with one are sent in the order made, each once the one before has resolved or failed; what an earlier one saved stays in view while later ones wait.
+
+## A table's cell edit shows as saving, not as done
+
+Surface: d399e97d6c031117
+
+- Nothing to change: `DataTable`'s columns take `edit` as before.
+- Behaviour: a `DataTable` cell no longer treats an edit as done before Grasp has it. Its editor closes, and the cell shows the value the person gave in muted text (`text-muted-foreground`), marked busy (`aria-busy`), until the save answers; then Grasp's value as the App's query shows it. Nothing else on the page changes meanwhile, and no spinner shows. Other cells stay editable; the cell itself takes its next edit once the save answers. A refused save shows the cell's value again with its reason under it, as before. An App asked to show the edit's effect on the rest of the page at once (a count, another list) passes its own `optimisticUpdate` in the column's `edit`: `edit: async (row, name) => await rename({ id: row._id, name })` → `edit: async (row, name) => await rename({ id: row._id, name }, { optimisticUpdate: (localStore) => { … } })`.
+
 ## A mutation's call can show its result at once
 
 Surface: d399e97d6c031117

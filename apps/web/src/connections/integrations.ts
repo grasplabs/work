@@ -5,6 +5,7 @@ import {
 import type {
   CatalogAuth,
   CatalogGroup,
+  CatalogLogin,
   CatalogSource,
   ListedConnection,
   OfferedCatalog,
@@ -54,6 +55,12 @@ export interface Integration {
    * reached at through the company network: only admins connect it, shared.
    */
   companyNetwork?: string;
+  /**
+   * For a native app that signs in with a login, its fields by name and
+   * the one that names the account (`CatalogEntry.login`): only admins
+   * connect it, shared.
+   */
+  login?: CatalogLogin;
   /** Whether the catalog lists it to this person. */
   listed: boolean;
   /** Its connections this person can see, newest first. */
@@ -135,6 +142,7 @@ export const integrationsOf = (
     ...(entry.companyNetwork === undefined
       ? {}
       : { companyNetwork: entry.companyNetwork }),
+    ...(entry.login === undefined ? {} : { login: entry.login }),
     listed: true,
     connections: of(entry.source, entry.id),
   }));
