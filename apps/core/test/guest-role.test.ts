@@ -3,6 +3,7 @@ import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { appLinksPath } from "@grasp-os/shared/app-link-limits";
 import { appPicturePath } from "@grasp-os/shared/apps";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
+import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
 import { chatFilePath } from "@grasp-os/shared/chat";
 import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
@@ -15,7 +16,6 @@ import { speechPath } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { brainOwnExportPath } from "../src/brain-next-exports.ts";
 import { recallAs } from "../src/brain-next.ts";
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";

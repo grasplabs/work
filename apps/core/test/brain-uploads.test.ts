@@ -1,4 +1,5 @@
 import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainExportsPath } from "@grasp-os/shared/brain-exports";
 import type {
   BrainSourceRef,
   BrainUploadReaders,
@@ -12,7 +13,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { brainExportsPath } from "../src/brain-next-exports.ts";
 import { uploadSource } from "../src/brain-next-origins.ts";
 import {
   addSource,
@@ -39,6 +39,7 @@ import { textOf } from "./brain-next-surfaces.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
 
 // Files uploaded straight into the Brain on Brain › Sources (GRA-1824),
@@ -1940,7 +1941,11 @@ describe("uploading a file straight into the Brain", () => {
       // An export of the company's Brain holding it, written before.
       const started = await routed(brainExportsPath, {
         method: "POST",
-        headers: { cookie: admin.session, "sec-fetch-site": "same-origin" },
+        headers: {
+          cookie: admin.session,
+          origin: clientOrigin,
+          "sec-fetch-site": "same-origin",
+        },
       });
       const { id: exportId } = z
         .object({ id: z.string() })
