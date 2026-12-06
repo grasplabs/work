@@ -507,11 +507,11 @@ const lines = {
     es: "Cancelado. No se ha cambiado nada.",
   },
   stopped: {
-    en: "One change didn't work, so I stopped there. Nothing after it was changed.",
-    nl: "Eén wijziging lukte niet, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
-    de: "Eine Änderung hat nicht geklappt, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
-    fr: "Une modification n’a pas fonctionné, je me suis donc arrêté là. Rien n’a été modifié après elle.",
-    es: "Un cambio no ha funcionado, así que me he detenido ahí. No se ha cambiado nada después.",
+    en: "One change didn't work, so I stopped there.",
+    nl: "Eén wijziging lukte niet, dus daar ben ik gestopt.",
+    de: "Eine Änderung hat nicht geklappt, deshalb habe ich dort aufgehört.",
+    fr: "Une modification n’a pas fonctionné, je me suis donc arrêté là.",
+    es: "Un cambio no ha funcionado, así que me he detenido ahí.",
   },
   /**
    * `stopped`, for a change that failed for a cause it names (press.ts
@@ -523,53 +523,76 @@ const lines = {
    * App ran into a problem with it (`agent.held_call_failed`).
    */
   stoppedRefused: {
-    en: "A service turned down one change, so I stopped there. Nothing after it was changed.",
-    nl: "Een dienst weigerde één wijziging, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
-    de: "Ein Dienst hat eine Änderung abgelehnt, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
-    fr: "Un service a refusé une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
-    es: "Un servicio ha rechazado un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+    en: "A service turned down one change, so I stopped there.",
+    nl: "Een dienst weigerde één wijziging, dus daar ben ik gestopt.",
+    de: "Ein Dienst hat eine Änderung abgelehnt, deshalb habe ich dort aufgehört.",
+    fr: "Un service a refusé une modification, je me suis donc arrêté là.",
+    es: "Un servicio ha rechazado un cambio, así que me he detenido ahí.",
   },
   stoppedUnavailable: {
-    en: "A service couldn't take one change just now, so I stopped there. Nothing after it was changed.",
-    nl: "Een dienst kon één wijziging nu niet aannemen, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
-    de: "Ein Dienst konnte eine Änderung gerade nicht annehmen, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
-    fr: "Un service n’a pas pu accepter une modification pour le moment, je me suis donc arrêté là. Rien n’a été modifié après elle.",
-    es: "Un servicio no ha podido aceptar un cambio en este momento, así que me he detenido ahí. No se ha cambiado nada después.",
+    en: "A service couldn't take one change just now, so I stopped there.",
+    nl: "Een dienst kon één wijziging nu niet aannemen, dus daar ben ik gestopt.",
+    de: "Ein Dienst konnte eine Änderung gerade nicht annehmen, deshalb habe ich dort aufgehört.",
+    fr: "Un service n’a pas pu accepter une modification pour le moment, je me suis donc arrêté là.",
+    es: "Un servicio no ha podido aceptar un cambio en este momento, así que me he detenido ahí.",
   },
   stoppedConnection: {
-    en: "The connection for one change no longer works, so I stopped there. Nothing after it was changed.",
-    nl: "De koppeling voor één wijziging werkt niet meer, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
-    de: "Die Verbindung für eine Änderung funktioniert nicht mehr, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
-    fr: "La connexion d’une modification ne fonctionne plus, je me suis donc arrêté là. Rien n’a été modifié après elle.",
-    es: "La conexión de un cambio ya no funciona, así que me he detenido ahí. No se ha cambiado nada después.",
+    en: "The connection for one change no longer works, so I stopped there.",
+    nl: "De koppeling voor één wijziging werkt niet meer, dus daar ben ik gestopt.",
+    de: "Die Verbindung für eine Änderung funktioniert nicht mehr, deshalb habe ich dort aufgehört.",
+    fr: "La connexion d’une modification ne fonctionne plus, je me suis donc arrêté là.",
+    es: "La conexión de un cambio ya no funciona, así que me he detenido ahí.",
   },
   stoppedNotAllowed: {
-    en: "I'm not allowed to make one change, so I stopped there. Nothing after it was changed.",
-    nl: "Ik mag één wijziging niet doorvoeren, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
-    de: "Ich darf eine Änderung nicht vornehmen, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
-    fr: "Je n’ai pas le droit d’effectuer une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
-    es: "No tengo permiso para hacer un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+    en: "I'm not allowed to make one change, so I stopped there.",
+    nl: "Ik mag één wijziging niet doorvoeren, dus daar ben ik gestopt.",
+    de: "Ich darf eine Änderung nicht vornehmen, deshalb habe ich dort aufgehört.",
+    fr: "Je n’ai pas le droit d’effectuer une modification, je me suis donc arrêté là.",
+    es: "No tengo permiso para hacer un cambio, así que me he detenido ahí.",
   },
   stoppedUnsupported: {
-    en: "The service for one change works in a way Grasp doesn't support yet, so I stopped there. Nothing after it was changed. Connecting it again won't help: contact Grasp support.",
-    nl: "De dienst voor één wijziging werkt op een manier die Grasp nog niet ondersteunt, dus daar ben ik gestopt. Niets daarna is gewijzigd. Opnieuw koppelen helpt niet: neem contact op met Grasp-support.",
-    de: "Der Dienst für eine Änderung arbeitet auf eine Weise, die Grasp noch nicht unterstützt, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert. Erneutes Verbinden hilft nicht: Wenden Sie sich an den Grasp-Support.",
-    fr: "Le service d’une modification fonctionne d’une manière que Grasp ne prend pas encore en charge, je me suis donc arrêté là. Rien n’a été modifié après elle. Le reconnecter n’y changera rien : contactez le support Grasp.",
-    es: "El servicio de un cambio funciona de una forma que Grasp aún no admite, así que me he detenido ahí. No se ha cambiado nada después. Volver a conectarlo no servirá: contacta con el soporte de Grasp.",
+    en: "The service for one change works in a way Grasp doesn't support yet, so I stopped there. Connecting it again won't help: contact Grasp support.",
+    nl: "De dienst voor één wijziging werkt op een manier die Grasp nog niet ondersteunt, dus daar ben ik gestopt. Opnieuw koppelen helpt niet: neem contact op met Grasp-support.",
+    de: "Der Dienst für eine Änderung arbeitet auf eine Weise, die Grasp noch nicht unterstützt, deshalb habe ich dort aufgehört. Erneutes Verbinden hilft nicht: Wenden Sie sich an den Grasp-Support.",
+    fr: "Le service d’une modification fonctionne d’une manière que Grasp ne prend pas encore en charge, je me suis donc arrêté là. Le reconnecter n’y changera rien : contactez le support Grasp.",
+    es: "El servicio de un cambio funciona de una forma que Grasp aún no admite, así que me he detenido ahí. Volver a conectarlo no servirá: contacta con el soporte de Grasp.",
   },
   stoppedApp: {
-    en: "The App ran into a problem with one change, so I stopped there. Nothing after it was changed.",
-    nl: "De App liep tegen een probleem aan bij één wijziging, dus daar ben ik gestopt. Niets daarna is gewijzigd.",
-    de: "Die App hatte ein Problem mit einer Änderung, deshalb habe ich dort aufgehört. Danach wurde nichts mehr geändert.",
-    fr: "L’App a rencontré un problème avec une modification, je me suis donc arrêté là. Rien n’a été modifié après elle.",
-    es: "La App ha tenido un problema con un cambio, así que me he detenido ahí. No se ha cambiado nada después.",
+    en: "The App ran into a problem with one change, so I stopped there.",
+    nl: "De App liep tegen een probleem aan bij één wijziging, dus daar ben ik gestopt.",
+    de: "Die App hatte ein Problem mit einer Änderung, deshalb habe ich dort aufgehört.",
+    fr: "L’App a rencontré un problème avec une modification, je me suis donc arrêté là.",
+    es: "La App ha tenido un problema con un cambio, así que me he detenido ahí.",
   },
+  /**
+   * After `stopped` and the like, when a change came after the one that
+   * stopped the press: none of them was made.
+   */
+  nothingAfter: {
+    en: "Nothing after it was changed.",
+    nl: "Niets daarna is gewijzigd.",
+    de: "Danach wurde nichts mehr geändert.",
+    fr: "Rien n’a été modifié après elle.",
+    es: "No se ha cambiado nada después.",
+  },
+  /**
+   * A change sent with no word of whether it took effect: where to check,
+   * the connection or App its card names (`unknownOutcomeIn`), else
+   * whether it was made.
+   */
   unknownOutcome: {
-    en: "I can't tell whether one change went through. Check it in Grasp before you try again.",
-    nl: "Ik weet niet zeker of één wijziging is gelukt. Controleer het in Grasp voordat je het opnieuw probeert.",
-    de: "Ich kann nicht sagen, ob eine Änderung durchgegangen ist. Prüfen Sie es in Grasp, bevor Sie es noch einmal versuchen.",
-    fr: "Je ne sais pas si une modification a abouti. Vérifiez-la dans Grasp avant de réessayer.",
-    es: "No sé si un cambio se ha completado. Compruébalo en Grasp antes de volver a intentarlo.",
+    en: "I can't tell whether one change went through. Check whether it was made before you ask for it again.",
+    nl: "Ik weet niet zeker of één wijziging is gelukt. Kijk of die is doorgevoerd voordat je het opnieuw vraagt.",
+    de: "Ich kann nicht sagen, ob eine Änderung durchgegangen ist. Prüfen Sie, ob sie vorgenommen wurde, bevor Sie noch einmal darum bitten.",
+    fr: "Je ne sais pas si une modification a abouti. Vérifiez si elle a été effectuée avant de la redemander.",
+    es: "No sé si un cambio se ha completado. Comprueba si se ha hecho antes de volver a pedirlo.",
+  },
+  unknownOutcomeIn: {
+    en: "I can't tell whether one change went through. Check {where} before you ask for it again.",
+    nl: "Ik weet niet zeker of één wijziging is gelukt. Kijk in {where} voordat je het opnieuw vraagt.",
+    de: "Ich kann nicht sagen, ob eine Änderung durchgegangen ist. Sehen Sie in {where} nach, bevor Sie noch einmal darum bitten.",
+    fr: "Je ne sais pas si une modification a abouti. Vérifiez dans {where} avant de la redemander.",
+    es: "No sé si un cambio se ha completado. Compruébalo en {where} antes de volver a pedirlo.",
   },
   /**
    * A connection a change goes through is paused (`connect.rate_limited`):

@@ -95,6 +95,8 @@ describe("a held write on the card", () => {
     expect(viewOf(write, "en")).toStrictEqual({
       id: write.id,
       inputHash: write.inputHash,
+      // Where it acts, for a line that says where to check it.
+      where: write.connectionName,
       title: "Put an event in your calendar",
       values: [
         { label: "Title", value: "Focus" },

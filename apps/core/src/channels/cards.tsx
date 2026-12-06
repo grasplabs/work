@@ -468,6 +468,12 @@ export interface HeldWriteView {
   endsAt?: number;
   /** What it does, in the person's words. */
   title: string;
+  /**
+   * Where it acts, by the name the person knows it by: its connection's,
+   * or its App's. None when that has no name (a removed App), to say only
+   * of a change whose outcome isn't known where to check it.
+   */
+  where?: string;
   /** Its exact values, as its connector describes them. */
   values: readonly { label: string; value: string }[];
   state: WriteState;
@@ -626,10 +632,40 @@ const pressOfWrites = (
   });
 };
 
-/** The line at the foot of a card whose press ended as `outcome`. */
-const outcomeLine = (outcome: PressOutcome, locale: ChannelLocale): string => {
+/** The lines that say a press stopped at a change that didn't work. */
+const stoppedLines: ReadonlySet<PressLine> = new Set([
+  "stopped",
+  "stoppedRefused",
+  "stoppedUnavailable",
+  "stoppedConnection",
+  "stoppedNotAllowed",
+  "stoppedUnsupported",
+  "stoppedApp",
+]);
+
+/**
+ * The line at the foot of a card of `writes` whose press ended as
+ * `outcome`: one that stopped at a change says nothing after it was
+ * changed only when a change came after it; one of unknown outcome says
+ * where to check it, by the name its card knows that by.
+ */
+const outcomeLine = (
+  outcome: PressOutcome,
+  locale: ChannelLocale,
+  writes: readonly HeldWriteView[]
+): string => {
+  if (outcome === "unknownOutcome") {
+    const where = writes.find(({ state }) => state === "unknown")?.where;
+    return where === undefined
+      ? say(outcome, locale)
+      : say("unknownOutcomeIn", locale, { where });
+  }
   if (typeof outcome === "string") {
-    return say(outcome, locale);
+    // The change it stopped at: the first not made.
+    const at = writes.findIndex(({ state }) => state !== "done");
+    return stoppedLines.has(outcome) && at !== -1 && at < writes.length - 1
+      ? `${say(outcome, locale)} ${say("nothingAfter", locale)}`
+      : say(outcome, locale);
   }
   const { waiting, minutes, newCard } = outcome;
   if (!newCard) {
@@ -785,7 +821,7 @@ export const heldWritesCard = ({
       ))}
       {why === null ? null : <CardText>{say(why, locale)}</CardText>}
       {outcome === undefined ? null : (
-        <CardText style="bold">{outcomeLine(outcome, locale)}</CardText>
+        <CardText style="bold">{outcomeLine(outcome, locale, writes)}</CardText>
       )}
       {cancellable ? (
         <Actions>

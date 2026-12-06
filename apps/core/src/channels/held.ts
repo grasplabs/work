@@ -47,11 +47,14 @@ export const viewOf = (
   const { description, input: exact } = held;
   const ends =
     held.endsAt === undefined ? {} : { endsAt: Date.parse(held.endsAt) };
+  const where =
+    held.connectionName === null ? {} : { where: held.connectionName };
   if (description?.complete === true) {
     return {
       id: held.id,
       inputHash: held.inputHash,
       ...ends,
+      ...where,
       title: description.title,
       values: description.fields.map(({ label, value }) => ({
         label,
@@ -77,6 +80,7 @@ export const viewOf = (
     id: held.id,
     inputHash: held.inputHash,
     ...ends,
+    ...where,
     title:
       held.visits === undefined
         ? (description?.title ?? held.action)
@@ -103,6 +107,7 @@ export const appViewOf = (
   inputHash: call.requestHash,
   chatId,
   endsAt: Date.parse(call.expiresAt),
+  ...(call.appName === null ? {} : { where: call.appName }),
   title: say("heldAppWrite", locale, {
     function: call.function,
     app: call.appName ?? call.appId,
@@ -222,6 +227,7 @@ export const inertView = (
   return {
     ...view,
     title: inert(view.title),
+    ...(view.where === undefined ? {} : { where: inert(view.where) }),
     values: view.values.map(({ label, value }) => ({
       label: inert(label),
       value: inert(value),

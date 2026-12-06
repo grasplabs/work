@@ -584,15 +584,20 @@ describe("a press that mustn't run anything", setUpTime, () => {
     }
   );
 
-  it("says on the card when a confirmed write's server took it and answered nothing usable: it may have gone out, so its outcome is unknown, never failed", async () => {
+  it("says on the card when a confirmed write's server took it and answered nothing usable: it may have gone out, so its outcome is unknown, never failed, and to check the connection it went through", async () => {
     const turn = await heldTurn(idp, ["invalid"]);
+    // The connection the writes go through, by the name connect knows it by.
+    const [first] = await heldFor(turn.person, "chat_app");
+    const where = first?.connectionName ?? "";
     await post(pressOn(turn.person.teams, turn));
     await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
     const edits = await editsOf(turn);
     expect({
       mail: await mailOf(turn.mail),
       waiting: await waitingOf(turn.person),
-      said: edits.at(-1)?.includes(say("unknownOutcome", "en")),
+      said: edits
+        .at(-1)
+        ?.includes(inJson(say("unknownOutcomeIn", "en", { where }))),
     }).toStrictEqual({
       mail: { calls: 1, to: [] },
       waiting: [],
