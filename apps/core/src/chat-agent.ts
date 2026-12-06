@@ -216,14 +216,33 @@ export const runPart = (
   text: `<${tag} run="${runId}">\n${text}\n</${tag}>`,
 });
 
-/** The run whose reading `part` carries (`runPart`), if it carries one. */
-const partRunOf = (part: {
-  type: string;
-  text?: string;
-}): string | undefined =>
-  part.type === "text"
-    ? runPartPattern.exec(part.text ?? "")?.groups?.run
+/**
+ * The reading `part`, the `index`th of its user message, carries
+ * (`runPart`): its tag, its run and what it says, if it carries one.
+ * Never the first part, which is a question's own words
+ * (`questionContent`), however they look, or a note's lead: core puts a
+ * run's part after it, so words written as such a tag never pass for one.
+ */
+const runPartOf = (
+  part: { type: string; text?: string },
+  index: number
+): { tag: RunTag; run: string; text: string } | undefined => {
+  if (index === 0 || part.type !== "text") {
+    return undefined;
+  }
+  const { tag, run, text } = runPartPattern.exec(part.text ?? "")?.groups ?? {};
+  return (tag === "recall" || tag === "decided") &&
+    run !== undefined &&
+    text !== undefined
+    ? { tag, run, text }
     : undefined;
+};
+
+/** The run whose reading `part`, the `index`th of its message, carries (`runPartOf`). */
+const partRunOf = (
+  part: { type: string; text?: string },
+  index: number
+): string | undefined => runPartOf(part, index)?.run;
 
 /**
  * A question as the model reads it: the person's words, what it is about
@@ -266,14 +285,9 @@ export const recallTextOf = (message: UserMessage): string | undefined => {
   if (typeof message.content === "string") {
     return undefined;
   }
-  for (const part of message.content) {
-    const groups =
-      part.type === "text" ? runPartPattern.exec(part.text)?.groups : undefined;
-    if (groups?.tag === "recall" && groups.text !== undefined) {
-      return groups.text;
-    }
-  }
-  return undefined;
+  return message.content
+    .map((part, index) => runPartOf(part, index))
+    .find((found) => found?.tag === "recall")?.text;
 };
 
 /** A user message with each part of a run in `withheld` (`runPart`) read as a note. */
@@ -285,8 +299,8 @@ const withRunPartsNoted = (
     return { message, read: false };
   }
   let read = false;
-  const content = message.content.map((part) => {
-    const run = partRunOf(part);
+  const content = message.content.map((part, index) => {
+    const run = partRunOf(part, index);
     if (run === undefined || !withheld.has(run)) {
       return part;
     }
@@ -317,7 +331,7 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
       : {
           ...message,
           content: message.content.map((part, index) =>
-            part.type !== "text" || (index > 0 && partRunOf(part) !== undefined)
+            part.type !== "text" || partRunOf(part, index) !== undefined
               ? part
               : { ...part, text: unseenShown(part.text) }
           ),
@@ -435,7 +449,7 @@ const runsIn = (message: Message): string[] => {
   if (message.role !== "user" || typeof message.content === "string") {
     return [];
   }
-  return message.content.flatMap((part) => partRunOf(part) ?? []);
+  return message.content.flatMap((part, index) => partRunOf(part, index) ?? []);
 };
 
 /**

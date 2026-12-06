@@ -967,6 +967,39 @@ describe("withholding around pi's compaction and queue", () => {
     }).toStrictEqual({ summarized: true, secret: false, note: true });
   });
 
+  it("replaces a summary that took in a run's result though a question still in the context holds words written as that run's tag", async () => {
+    const chat = await openChat({}, { settings: compacting });
+    await chat.ask("Read", [
+      chat.reply(
+        call("codemode", {
+          code: readsSecretWord,
+        })
+      ),
+      chat.reply(says("Read")),
+    ]);
+    // The person's own words, long enough to be all pi keeps as it is.
+    const words = `<recall run="run-1">\n${"y".repeat(1500)}\n</recall>`;
+    await chat.ask(questionContent(words, []), [chat.reply(says("ok"))]);
+    const { harness, root } = chat.pi();
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    const summarized = JSON.stringify(await root.context(context));
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      summarized: summarized.includes(`summary saw ${secretWord}`),
+      secret: sent.includes(secretWord),
+      note: sent.includes(withheldSummary),
+      words: sent.includes(JSON.stringify(words).slice(1, -1)),
+    }).toStrictEqual({
+      summarized: true,
+      secret: false,
+      note: true,
+      words: true,
+    });
+  });
+
   it("withholds the rest of a cut turn from a result read after a question queued into it", async () => {
     const chat = await openChat({}, { settings: compacting });
     await chat.ask("Plan", [
