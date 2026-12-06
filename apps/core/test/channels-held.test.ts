@@ -305,6 +305,77 @@ const requestOf = async (messageId: string) => {
 const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
 const cleo = { to: "cleo@acme.test", subject: "Reminder" };
 
+/**
+ * A member in Teams whose one script searches the mail, then sends Ben the
+ * invoice beside a second search, each search held at the mail server
+ * until the test lets it go, answered by `replies` after it. Asked for the
+ * mail, then sent "Copy Cleo in too." while the first search is held:
+ * queued into the turn. Returned once the send waits for the person, the
+ * second search still held: the round that held the send still runs.
+ */
+const queuedBesideHeld = async (...replies: ProviderReply[]) => {
+  const admin = await signedInApi(idp, "admin");
+  // A send, and a search the mail server holds until the test lets it go.
+  const mail = await mailConnection(
+    [],
+    ["MAIL_SEND", { name: "mail.search", read: true }],
+    { audience: "everyone" }
+  );
+  const binding = `MAIL${unique()}`.toUpperCase();
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND", "mail.search"],
+    binding,
+  });
+  const call = (action: string, input: unknown) =>
+    `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
+  const person = await memberAnsweredBy(
+    idp,
+    await fakeProvider(
+      saying(
+        "It waits for you.",
+        // A search first, then the send held beside a second search.
+        `await ${call("mail.search", { query: "hold-1" })}; await Promise.all([${call("MAIL_SEND", ben)}, ${call("mail.search", { query: "hold-2" })}.catch(() => null)]); return "held";`
+      ),
+      ...replies
+    )
+  );
+  // Handed over without waiting on its turn, which the search holds.
+  await handOver(
+    messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+  );
+  await vi.waitFor(
+    async () => {
+      await expect(mail.holding()).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  // Sent while the script searches: queued into its turn.
+  const object = await conversationObject(person);
+  await handOver(messageFrom(person.teams, { text: "Copy Cleo in too." }));
+  await vi.waitFor(
+    async () => {
+      await expect(
+        runInDurableObject(
+          object,
+          (instance) => conversationIn(instance).shown.queued.length
+        )
+      ).resolves.toBe(1);
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  await mail.release();
+  await vi.waitFor(
+    async () => {
+      await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
+      await expect(mail.holding()).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return { person, mail, object };
+};
+
 describe("a Teams turn that holds writes", setUpTime, () => {
   it("sends one card of the one change its step waits on, after what it said, carrying what a press confirms, and its answer once it is decided", async () => {
     const admin = await signedInApi(idp, "admin");
@@ -804,65 +875,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
 
   it("takes a message queued into the turn before its change was held as asked: nothing more is posted while the change waits, nothing is asked for it, and the one answer after the decision covers it", async () => {
     const answered = `Not sent, as you decided, and Cleo isn't copied. ${unique()}`;
-    const admin = await signedInApi(idp, "admin");
-    // A send, and a search the mail server holds until the test lets it go.
-    const mail = await mailConnection(
-      [],
-      ["MAIL_SEND", { name: "mail.search", read: true }],
-      { audience: "everyone" }
-    );
-    const binding = `MAIL${unique()}`.toUpperCase();
-    await requestGranted(idp, admin, {
-      subject: { type: "agent", agentId: chatAgentId },
-      object: { type: "connection", connectionId: mail.id },
-      actions: ["MAIL_SEND", "mail.search"],
-      binding,
-    });
-    const call = (action: string, input: unknown) =>
-      `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
-    const person = await memberAnsweredBy(
-      idp,
-      await fakeProvider(
-        saying(
-          "It waits for you.",
-          // A search first, then the send held beside a second search.
-          `await ${call("mail.search", { query: "hold-1" })}; await Promise.all([${call("MAIL_SEND", ben)}, ${call("mail.search", { query: "hold-2" })}.catch(() => null)]); return "held";`
-        ),
-        says(answered)
-      )
-    );
-    // Handed over without waiting on its turn, which the search holds.
-    await handOver(
-      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
-    );
-    await vi.waitFor(
-      async () => {
-        await expect(mail.holding()).resolves.toBeTruthy();
-      },
-      { timeout: 20_000, interval: 20 }
-    );
-    // Sent while the script searches: queued into its turn.
-    const object = await conversationObject(person);
-    await handOver(messageFrom(person.teams, { text: "Copy Cleo in too." }));
-    await vi.waitFor(
-      async () => {
-        await expect(
-          runInDurableObject(
-            object,
-            (instance) => conversationIn(instance).shown.queued.length
-          )
-        ).resolves.toBe(1);
-      },
-      { timeout: 20_000, interval: 20 }
-    );
-    await mail.release();
-    await vi.waitFor(
-      async () => {
-        await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
-        await expect(mail.holding()).resolves.toBeTruthy();
-      },
-      { timeout: 20_000, interval: 50 }
-    );
+    const { person, mail, object } = await queuedBesideHeld(says(answered));
     await mail.release();
     // The turn ends with the round that held the send: its card comes.
     await lastCard(person.teams.conversation);
@@ -912,6 +925,60 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       asked: 2,
       heard: { message: true, decided: true },
       shown: 1,
+    });
+  });
+
+  it("answers a message queued into the turn once, in that turn, when its change is decided before the round that held it ends: nothing shows the agent at work after the answer", async () => {
+    const answered = `Not sent, as you decided, and Cleo isn't copied. ${unique()}`;
+    const { person, mail, object } = await queuedBesideHeld(
+      says(answered),
+      says("A second answer.")
+    );
+    // Declined in the Inbox while the round still runs, the chat told.
+    for (const { id } of await heldFor(person, "chat_app")) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            (instance) => conversationIn(instance).write.get() === undefined
+          )
+        ).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    // The round ends with the search: the turn answers what was queued.
+    await mail.release();
+    await vi.waitFor(
+      async () => {
+        const shown = await shownLast(person.teams.conversation);
+        expect(count(shown, answered)).toBe(1);
+        await expect(
+          runInDurableObject(object, (instance) => {
+            const { live, shown: now } = conversationIn(instance);
+            return live === undefined && !now.running;
+          })
+        ).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // Whatever the chat would start after the turn has started by now.
+    await scheduler.wait(1000);
+    const { activities } = await reached(person.teams.conversation);
+    const types = activities.map(({ type }) => type);
+
+    expect({
+      asked: person.provider.requests.length,
+      shown: count(await shownLast(person.teams.conversation), answered),
+      // Typing shows only before the answer, never after it.
+      after: types.slice(types.lastIndexOf("message") + 1),
+    }).toStrictEqual({
+      asked: 2,
+      shown: 1,
+      after: [],
     });
   });
 

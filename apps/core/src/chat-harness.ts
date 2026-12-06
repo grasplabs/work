@@ -40,6 +40,7 @@ import type {
   SubmissionDraft,
   SubmissionId,
   SubmissionRecord,
+  Tx,
   Wake,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -536,11 +537,14 @@ const nextWakeOf = (wake: Wake, behind: boolean): Wake => {
 
 /**
  * The ID of the turn that follows write `id` once its agent was told what
- * became of it: the write's own, beside its note's (`decided:<id>`), so
+ * became of it: the write's own, beside its note's (`decidedNoteOf`), so
  * the turn is started once however often its start is asked
  * (`ChatHarness.#react`).
  */
 const followUpOf = (id: string): string => `follows:${id}`;
+
+/** The request ID of the note of what became of write `id` (`ChatHarness.#react`). */
+const decidedNoteOf = (id: string): string => `decided:${id}`;
 
 /**
  * Most a turn pi runs may go without pi committing anything (a word, a
@@ -742,9 +746,11 @@ const StoppedDoc = defineDoc<{ turnId: string }>({
  * often its holder says it; with the turn that held it (`turnId`).
  * `followUp` while its holder told it, and no turn has been claimed since:
  * the commit that claims any turn after it gives it up, the turn that
- * follows included. `stoppedId`, the write its person pressed Stop on
- * last (`ChatHarness.abort`): whatever its holder says of it after, no
- * turn follows it, even one that finished being sent after the stop.
+ * follows included, as does the one that settles the turn that held it,
+ * should that turn have answered after the note (`ChatHarness.#readNote`).
+ * `stoppedId`, the write its person pressed Stop on last
+ * (`ChatHarness.abort`): whatever its holder says of it after, no turn
+ * follows it, even one that finished being sent after the stop.
  * Whether that turn is owed is `followUpDue`'s alone.
  */
 interface Reacted extends JsonObject {
@@ -2236,6 +2242,10 @@ export class ChatHarness {
     // read up to, later, in the background (`#record`).
     const newest = end === undefined ? undefined : await this.#newest();
     const upTo = newest?.id;
+    // And where pi placed the last input the turn answered (`#readNote`).
+    const last =
+      end === undefined ? undefined : await this.#lastInputOf(turnId);
+    const answered = await last?.status(context);
     await this.#host.settling?.(turnId);
     const settled = await this.#conversation.commit(async (tx) => {
       const turn = await tx.doc(TurnDoc);
@@ -2248,6 +2258,9 @@ export class ChatHarness {
         return null;
       }
       turn.ended = true;
+      if (answered?.status === "done" && answered.entry !== undefined) {
+        await this.#readNote(tx, turnId, answered.entry);
+      }
       turn.request = JSON.stringify({ ...settling, context: { skills: [] } });
       if (end !== undefined && end.stopped === undefined) {
         const owed: TurnCapture = {
@@ -2302,6 +2315,31 @@ export class ChatHarness {
       return undefined;
     }
     return done;
+  }
+
+  /**
+   * In the commit that settles turn `turnId` (`#settle`): its last input
+   * answered, placed at entry `placed`, after the note of the write it held
+   * (`#react`), as a question queued into it is placed once the round that
+   * held the write ends, decided meanwhile. That answer read the note, so
+   * no turn follows the write (`followUpDue`).
+   */
+  async #readNote(tx: Tx, turnId: string, placed: EntryId): Promise<void> {
+    const reacted = await tx.doc(ReactedDoc);
+    if (!reacted.followUp || reacted.turnId !== turnId) {
+      return;
+    }
+    const note = await tx.submissionByRequest(
+      this.#conversation.id,
+      `${noteRequestPrefix}${decidedNoteOf(reacted.id)}`
+    );
+    if (
+      note?.status === "done" &&
+      note.entry !== undefined &&
+      note.entry < placed
+    ) {
+      reacted.followUp = false;
+    }
   }
 
   /**
@@ -3270,7 +3308,7 @@ export class ChatHarness {
       if (note.content !== undefined) {
         await this.#conversation.admit(
           tx,
-          noteOf(note.content, `decided:${id}`)
+          noteOf(note.content, decidedNoteOf(id))
         );
       }
       last.id = id;

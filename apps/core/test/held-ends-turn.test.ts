@@ -1981,8 +1981,11 @@ describe(
         JSON.stringify(body)
       );
       const answering = sent.filter((body) => body.includes(question));
-      // After the turn that held it, the turn that follows it at most.
-      const later = turns.slice(1).map(({ id }) => id);
+      // The chat's last turn, as its object last started one.
+      const last = await runInDurableObject(
+        chatObjectOf(chat.stub, chat.chat.id),
+        (instance) => conversationIn(instance).lastTurn
+      );
 
       expect({
         ...result,
@@ -1992,9 +1995,10 @@ describe(
         answering: answering.map((body) => timesIn(body, "<decided")),
         notes: decidedNotes(chat.provider).length,
         requests: sent.length,
-        later:
-          later.length <= 1 &&
-          later.every((id) => id === `follows:${change.id}`),
+        // No turn started after the one that held it: its person never
+        // sees the chat at work again once it answered.
+        turns: turns.map(({ id }) => id),
+        last: last === turns[0]?.id,
         stopped: shown.stopped,
         cutOff: shown.cutOff,
       }).toStrictEqual({
@@ -2007,7 +2011,8 @@ describe(
         answering: [1],
         notes: 1,
         requests: 2,
-        later: true,
+        turns: [turns[0]?.id],
+        last: true,
         stopped: null,
         cutOff: false,
       });
