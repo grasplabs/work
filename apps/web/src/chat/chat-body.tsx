@@ -1,5 +1,5 @@
 import { waitingOf } from "@grasp-os/shared/chat";
-import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldStep, ChatWaits } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { MessageSkeleton } from "@grasp-os/ui/components/message";
 import {
@@ -20,6 +20,7 @@ import { failureText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
+import type { HeldStatus } from "./chat-states.ts";
 import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -141,13 +142,28 @@ const continuesNow = (
 const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
   stopped === null ? null : failureText(stopped, "own");
 
-/** The step whose call waits for the person's OK now (`ChatHeldStep`), by its call's ID. */
-const heldStepsOf = (waits: ChatWaits | undefined): ReadonlySet<string> => {
+/** How a held step's change stands (`heldStepsOf`). */
+const heldStatusOf = ({ calls }: ChatHeldStep): HeldStatus => {
+  if (calls.some(({ state }) => state === "waiting")) {
+    return "waiting";
+  }
+  return calls.some(({ state }) => state === "sending") ? "running" : "done";
+};
+
+/**
+ * The step that holds a change for the person (`ChatHeldStep`), by its
+ * call's ID, as the change stands in connect's record: waiting for them
+ * while a call of it does, being sent while one is, else decided. The
+ * card says how each call was decided.
+ */
+const heldStepsOf = (
+  waits: ChatWaits | undefined
+): ReadonlyMap<string, HeldStatus> => {
   const steps = waits === undefined ? undefined : waitingOf(waits, "step");
-  return new Set(
+  return new Map(
     steps === undefined || !("found" in steps)
       ? []
-      : steps.found.map(({ step }) => step)
+      : steps.found.map((step) => [step.step, heldStatusOf(step)])
   );
 };
 

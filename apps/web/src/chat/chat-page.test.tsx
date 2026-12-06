@@ -898,6 +898,77 @@ describe("a chat's own page", () => {
     });
   });
 
+  it.each([
+    ["waiting", true],
+    ["sending", false],
+    ["done", false],
+    ["declined", false],
+    ["failed", false],
+    ["unknown", false],
+  ] as const)(
+    "says the step that holds a change waits for the person only while connect's record says it waits: %s",
+    async (state, waiting) => {
+      const id = crypto.randomUUID();
+      const update: ChatUpdate = {
+        ...answering([]),
+        messages: [
+          {
+            id: 1,
+            role: "user",
+            text: "Put the call-back in my calendar.",
+            at: "2026-11-01T08:00:00.000Z",
+          },
+          {
+            id: 2,
+            role: "assistant",
+            text: "",
+            code: [{ callId: "call-1", code: "return 1;", description: "" }],
+            tools: [],
+            end: "done",
+            at: "2026-11-01T08:00:01.000Z",
+          },
+        ],
+        // The call its code held, recorded once, as it was held.
+        tools: [
+          {
+            id: 1,
+            callId: "call-1",
+            method: "connections.call",
+            target: null,
+            summary: {},
+            outcome: "pending",
+            reason: null,
+            at: "2026-11-01T08:00:01.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+        // Core still lists the step until the chat hears the decision.
+        waits: {
+          at: 1,
+          waiting: [
+            {
+              kind: "step",
+              item: { step: "call-1", calls: [{ id, state }] },
+            },
+          ],
+          more: {},
+          refused: [],
+        },
+      };
+      await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        onUpdate(update);
+        return await Promise.withResolvers<never>().promise;
+      });
+      await settled();
+
+      expect(
+        document.body.textContent.includes("Waiting for you")
+      ).toStrictEqual(waiting);
+    }
+  );
+
   it("puts the questions Stop dropped back in an empty box", async () => {
     const { asked } = await opened("chat-a", undefined, answeringWithQueued);
     await settled();

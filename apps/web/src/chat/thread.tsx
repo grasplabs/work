@@ -70,7 +70,7 @@ import type { ThreadBuild } from "./build-progress.tsx";
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { answerStatusOf, stepFinished, stepStatusOf } from "./chat-states.ts";
-import type { StepStatus } from "./chat-states.ts";
+import type { HeldStatus, StepStatus } from "./chat-states.ts";
 import { modelName } from "./composer.tsx";
 import { ConnectAiProvider } from "./connect-ai-provider.tsx";
 import { CutOff } from "./cut-off.tsx";
@@ -328,8 +328,11 @@ interface StepContext {
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
   recovered: ReadonlySet<string>;
-  /** The steps whose calls wait for the person's OK, by their call's ID. */
-  held: ReadonlySet<string>;
+  /**
+   * The steps that hold a change for the person, by their call's ID, each
+   * as that stands in connect's record (`HeldStatus`).
+   */
+  held: ReadonlyMap<string, HeldStatus>;
   /** The calls of the chat's code, oldest first, each under the code step that made it. */
   tools: readonly ChatToolEvent[];
   /** Whether the agent is working on the chat now. */
@@ -354,15 +357,16 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
 /**
  * How each call of the chat's code ended, as its line says it. A held call
  * (`pending`) is recorded once, as it was held, and never again as it is
- * decided: it waits only while its step still holds calls for the person
- * (`held`), and is done with once the step no longer does.
+ * decided: while its step holds it, it stands as connect's record says
+ * (`held`: waiting for the person, being sent, decided), and is done with
+ * once the step no longer does.
  */
 const callStatusOf = (
   outcome: ChatToolEvent["outcome"],
-  held: boolean
+  held: HeldStatus | undefined
 ): StepStatus => {
   if (outcome === "pending") {
-    return held ? "waiting" : "done";
+    return held ?? "done";
   }
   return outcome === "ok" ? "done" : outcome;
 };
@@ -381,7 +385,7 @@ const apiKinds: Readonly<Record<string, StepKind>> = {
  */
 const useCallStep = (): ((
   call: ChatToolEvent,
-  held: boolean,
+  held: HeldStatus | undefined,
   sourceNames: ReadonlyMap<string, SourceName>
 ) => AnswerStep) => {
   const { t } = useLingui();
@@ -471,7 +475,7 @@ const useAnswerSteps = (): ((
           writing: writing[at] ?? false,
           running: context.running,
           recovered: context.recovered.has(callId),
-          held: context.held.has(callId),
+          held: context.held.get(callId),
         });
         // A step that never finished reads as it went: "Searching the brain",
         // stopped; one that failed or waits for the person, as what it did.
@@ -507,7 +511,7 @@ const useAnswerSteps = (): ((
           calls: context.tools
             .filter((call) => call.callId === callId)
             .map((call) =>
-              callStep(call, context.held.has(callId), context.sourceNames)
+              callStep(call, context.held.get(callId), context.sourceNames)
             ),
         };
       })
@@ -1972,8 +1976,8 @@ export const ChatThread = ({
   pending?: PendingQuestion | undefined;
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
-  /** The steps whose calls wait for the person's OK, by their call's ID (`ChatHeldStep`). */
-  held: ReadonlySet<string>;
+  /** The steps that hold a change for the person, by their call's ID, as it stands (`ChatHeldStep`). */
+  held: ReadonlyMap<string, HeldStatus>;
   /**
    * Whether a change waits for the person's decision: Grasp answers what
    * was queued or asked after its step once they decide, and Send now

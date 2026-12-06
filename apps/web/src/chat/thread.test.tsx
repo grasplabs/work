@@ -21,6 +21,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { HeldStatus } from "./chat-states.ts";
 import type { PendingQuestion } from "./pending-question.ts";
 import { ChatThread } from "./thread.tsx";
 import { newLineRow } from "./unread.ts";
@@ -83,7 +84,7 @@ const thread = async (
   /** Whether the box under it shows how hard the model thinks. */
   thinkingControl?: boolean,
   /** The steps waiting for the person's OK, as the page passes them. */
-  held?: ReadonlySet<string>,
+  held?: ReadonlyMap<string, HeldStatus>,
   /** What waits for the person, as the page passes it. */
   forYou?: ReactNode
 ): Promise<void> => {
@@ -139,7 +140,7 @@ const thread = async (
         sources={sources}
         pending={pending}
         sourceNames={sourceNames ?? new Map()}
-        held={held ?? new Set()}
+        held={held ?? new Map()}
         forYou={forYou}
         thinkingControl={thinkingControl}
       />
@@ -1129,7 +1130,7 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       // The last code step's call waits for the person's OK.
-      new Set(["send"])
+      new Map([["send", "waiting"]])
     );
     const closed = {
       line: firstStep().line,

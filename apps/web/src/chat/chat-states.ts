@@ -63,6 +63,12 @@ export type StepStatus =
   | "refused"
   | "stopped";
 
+/**
+ * How a change a step holds for the person stands, as its step says it:
+ * waiting for them, being sent, or decided (`ChatHeldStep`).
+ */
+export type HeldStatus = Extract<StepStatus, "waiting" | "running" | "done">;
+
 /** A step's status from its result and where its turn is. */
 export const stepStatusOf = ({
   result,
@@ -79,8 +85,12 @@ export const stepStatusOf = ({
   running: boolean;
   /** It failed, and a later step of its turn recovered. */
   recovered: boolean;
-  /** What it does waits for the person's OK (`ChatHeldStep`). */
-  held: boolean;
+  /**
+   * While it holds a change for the person (`ChatHeldStep`), how that
+   * stands as connect's record says: waiting for them, being sent, or
+   * decided.
+   */
+  held: HeldStatus | undefined;
 }): StepStatus => {
   if (writing) {
     return "writing";
@@ -91,8 +101,8 @@ export const stepStatusOf = ({
     }
     return recovered ? "retried" : "failed";
   }
-  if (held) {
-    return "waiting";
+  if (held !== undefined) {
+    return held;
   }
   // Without a result once the agent stopped, it never finished.
   return running ? "running" : "stopped";
