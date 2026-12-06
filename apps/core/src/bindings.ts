@@ -220,31 +220,6 @@ export const signedUngrantedCall = async (
 };
 
 /**
- * Calls an action on a connection for an App or agent working in
- * `context`, by its permission `permissionId`, with the capability
- * `signedCall` makes for it.
- */
-export const callConnection = async (
-  env: Env,
-  authority: Authority,
-  context: WorkContext,
-  connection: ConnectionObject,
-  {
-    action,
-    input,
-    idempotencyKey,
-  }: Pick<ConnectCall, "action" | "input" | "idempotencyKey">,
-  permissionId: PermissionId
-): Promise<ConnectResult> => {
-  const { capability, scope } = await signedCall(
-    env,
-    { authority, context, connection, permissionId },
-    { action, idempotencyKey }
-  );
-  return await env.CONNECT.call({ capability, ...scope, input });
-};
-
-/**
  * What an error looks like inside a sandbox: expected refusals as they are,
  * anything else replaced, so no internals reach App or agent code.
  */

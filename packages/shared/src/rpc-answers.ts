@@ -1,3 +1,5 @@
+import { log } from "./log.ts";
+
 // The rule: a method called over RPC never returns another call's answer
 // with that call's disposer still on it. Every RPC answer that is an
 // object carries one (Cloudflare's RPC lifecycle: "When an RPC returns any
@@ -20,8 +22,14 @@
  * on as it is: a primitive, a `Response` (its body is read through, and
  * its call ends once it has been), and an object whose only disposer is
  * its class's or a prototype's (a live handle of the caller's own, never
- * the runtime's on an answer). Throws when the disposer can't be taken
- * off, rather than hand on what would hold the call open.
+ * the runtime's on an answer).
+ *
+ * Releasing never fails the call: the call it answers has already acted
+ * (a mail sent, a connection's action run, a quota set), so a throw here
+ * would have its caller try the act again. A disposer that throws is
+ * logged and left; one that can't be taken off leaves a copy of the data
+ * (`structuredClone`, which drops symbol keys) handed on in its place, and
+ * an answer that can't even be copied goes on as it is, logged.
  *
  * Only for a call answered with data: a stub or a stream in the answer
  * goes with the call.
@@ -35,12 +43,21 @@ export const releasedAnswer = <T>(answer: T): T => {
   ) {
     return answer;
   }
-  const dispose: unknown = Reflect.get(answer, Symbol.dispose);
-  if (typeof dispose === "function") {
-    Reflect.apply(dispose, answer, []);
+  try {
+    const dispose: unknown = Reflect.get(answer, Symbol.dispose);
+    if (typeof dispose === "function") {
+      Reflect.apply(dispose, answer, []);
+    }
+  } catch {
+    log.warn("rpc.answer_release_failed", {});
   }
-  if (!Reflect.deleteProperty(answer, Symbol.dispose)) {
-    throw new TypeError("An answer's disposer could not be taken off");
+  try {
+    if (Reflect.deleteProperty(answer, Symbol.dispose)) {
+      return answer;
+    }
+    return structuredClone(answer);
+  } catch {
+    log.warn("rpc.answer_unreleased", {});
+    return answer;
   }
-  return answer;
 };

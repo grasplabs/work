@@ -80,7 +80,6 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
       log.error("gateway.mail_no_stage", { organization });
       throw mailError(internalError, "The gateway has no stage");
     }
-    let sent: EmailSendResult;
     try {
       const mail = mailOf(message, platformMailSender(stage));
       const { success } = await this.env.MAIL_LIMIT.limit({
@@ -104,11 +103,14 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
           { limit: admission.cap }
         );
       }
-      sent = await cloudflareTransport(this.env.MAIL).send(mail);
+      const sent = await cloudflareTransport(this.env.MAIL).send(mail);
       log.info("gateway.mail_sent", {
         organization,
         messageId: sent.messageId,
       });
+      // As data: with Email Sending's disposer on it, it would hold this
+      // call open until core let go of it.
+      return releasedAnswer(sent);
     } catch (error) {
       // Answered in one shape whatever threw it: a fresh error with the
       // code as its own property, which crosses the binding back to core.
@@ -124,8 +126,5 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
         typeof limit === "number" ? { limit } : {}
       );
     }
-    // Handed on as data, after the try: with Email Sending's disposer on
-    // it, it would hold this call open until core let go of it.
-    return releasedAnswer(sent);
   }
 }

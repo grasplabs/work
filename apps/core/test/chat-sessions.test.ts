@@ -1877,17 +1877,38 @@ describe("a call to an object (callObject)", () => {
     });
   });
 
-  it("refuses an answer whose disposer can't be taken off", async () => {
-    const held = Object.defineProperty({}, Symbol.dispose, {
+  // The call has acted by the time it answers: releasing its answer never
+  // fails it, or its caller would make it again.
+  it("hands back an answer whose disposer can't be taken off, or fails, as its data with no function on it", async () => {
+    const stuck = Object.defineProperty({ kind: "sent" }, Symbol.dispose, {
       value: () => {
         // Nothing to let go of.
       },
       configurable: false,
     });
+    const failing = Object.defineProperty({ kind: "set" }, Symbol.dispose, {
+      value: () => {
+        throw new Error("The call broke as it was let go of");
+      },
+      configurable: true,
+    });
 
-    await expect(
-      callObject(async () => await Promise.resolve(held))
-    ).rejects.toThrow("An answer's disposer could not be taken off");
+    const handed = [
+      await callObject(async () => await Promise.resolve(stuck)),
+      await callObject(async () => await Promise.resolve(failing)),
+    ];
+
+    expect({
+      handed,
+      functions: handed.flatMap((answer) =>
+        Reflect.ownKeys(answer).filter(
+          (key) => typeof Reflect.get(answer, key) === "function"
+        )
+      ),
+    }).toStrictEqual({
+      handed: [{ kind: "sent" }, { kind: "set" }],
+      functions: [],
+    });
   });
 
   it("retries a call whose object reset, or reset for holding its calls too long, and nothing else the platform marks overloaded", async () => {
