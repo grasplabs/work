@@ -42,14 +42,22 @@ export const startupSizeBudget = 6000;
 
 /**
  * The most JavaScript the app's page may load as it starts, in bytes: it
- * loaded 2,416,159 once the Members page's loading state stopped bringing
- * the data table, with the table library under it (125 KB), into it
- * (December 2026). About 69 KB above that: room for what ordinary changes
- * add to the route tree, yet under 125 KB, so a slip the size of the table
- * library still fails, for the same reason as core's budget above. Change
- * it here, saying why in the pull request.
+ * loaded 2,154,819 once its start came in a few files rather than a
+ * hundred, each with its own imports and exports (December 2026). About
+ * 70 KB above that: room for what ordinary changes add to the route tree,
+ * yet under 125 KB, so a slip the size of the table library under the
+ * data table still fails, for the same reason as core's budget above.
+ * Change it here, saying why in the pull request.
  */
-export const pageStartupSizeBudget = 2_485_000;
+export const pageStartupSizeBudget = 2_225_000;
+
+/**
+ * The most files the app's page may load as it starts: 5 (December 2026),
+ * as the build groups them (apps/web/vite.config.ts), against 116 when
+ * Rolldown gave each set of pages that shares a module a file of its own.
+ * Each is a request through the router and core before anything shows.
+ */
+export const pageStartupFilesBudget = 8;
 
 /** The script index.html runs to preload the page's files (apps/web/boot-preload.ts). */
 const bootPreload = /^\/assets\/boot-preload-[\w-]+\.js$/u;
@@ -240,7 +248,7 @@ if (import.meta.main) {
   const page = pageStartupFiles(release, "core");
   const pageSize = page.reduce((sum, file) => sum + file.size, 0);
   console.info(
-    `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, in ${page.length} files (budget ${pageStartupSizeBudget.toLocaleString("en")}).`
+    `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, in ${page.length} files (budgets ${pageStartupSizeBudget.toLocaleString("en")} bytes, ${pageStartupFilesBudget} files).`
   );
   const failures: string[] = [];
   if (size > startupSizeBudget) {
@@ -256,6 +264,17 @@ if (import.meta.main) {
       "The largest modules it imports as it starts:",
       ...largest,
       "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it."
+    );
+  }
+  if (page.length > pageStartupFilesBudget) {
+    failures.push(
+      `The app's page loads ${page.length} files of JavaScript as it starts, over its budget of ${pageStartupFilesBudget} (scripts/release/startup-size.ts).`,
+      "The files it loads as it starts:",
+      ...page.map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes`
+      ),
+      "Its start comes in the files apps/web/vite.config.ts groups it into (`startChunks`): a module the start runs that no group takes gets a file of its own."
     );
   }
   if (pageSize > pageStartupSizeBudget) {
