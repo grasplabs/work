@@ -42,9 +42,9 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 // - What they typed and didn't send (chat drafts, chat/drafts.ts; a
 //   half-done setup with the message they wrote to their employees and
 //   the lines said on its steps, onboarding/kept.ts), kept per person,
-//   by one rule (`forgetTyped`): signing out of the browser forgets
-//   everyone's typed text there (`signOut`), as nobody is signed in on it
-//   after; a session found ended forgets the typed text of the person
+//   by one rule (`forgetTyped`): pressing Sign out forgets everyone's
+//   typed text on the browser at once (`signOut`), before anything else,
+//   even should the sign-out then fail; a session found ended forgets the typed text of the person
 //   whose session it was, never anyone else's, unless it merely ran out,
 //   when it stays for them to find once they sign in again; a sign-in
 //   keeps only the signed-in person's (as every connection answers; the
@@ -1395,11 +1395,16 @@ export const readWithin = async <T>(
  * (`forgetEnded`) and loads the page again, signed out
  * (`onSessionEnded`, which first has every App's address this browser
  * opened forget what it kept): as when core ends the session under the
- * page. Signed out, nobody is signed in on this browser: everyone's typed
- * text goes, whoever this tab last knew, and however its connection
- * ended before (a session that ran out just then keeps nothing).
+ * page.
+ *
+ * Everyone's typed text on this browser goes the moment Sign out is
+ * pressed, before core is asked: nobody will be signed in here, and no
+ * close or reload of the page while core answers can come in between. A
+ * sign-out that then fails (offline) leaves the person signed in without
+ * their unsent text: the safe side of a Sign out they asked for.
  */
 export const signOut = async (core: CoreConnection): Promise<void> => {
+  forgetTyped();
   const response = await fetch("/api/auth/sign-out", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -1409,6 +1414,5 @@ export const signOut = async (core: CoreConnection): Promise<void> => {
   if (!response.ok) {
     throw new Error(`Signing out failed (${response.status}).`);
   }
-  forgetTyped();
   core.end("signed-out");
 };

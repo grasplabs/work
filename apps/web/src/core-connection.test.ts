@@ -96,9 +96,16 @@ interface Fake {
  * A tab on a stand-in core: `answers` says who each new connection finds
  * signed in, in turn, the last for every connection after. With
  * `pageEvents`, it hears the document's own events, and reads whether it
- * is shown from the document, in place of `page`.
+ * is shown from the document, in place of `page`. `onReload` is told the
+ * moment the page would load again, where a browser stops running it.
  */
-const tab = (answers: Answer[], { pageEvents = false } = {}) => {
+const tab = (
+  answers: Answer[],
+  {
+    pageEvents = false,
+    onReload,
+  }: { pageEvents?: boolean; onReload?: () => void } = {}
+) => {
   /**
    * Whether the tab is in front, what a fresh request to core finds, and
    * how long core takes to say it.
@@ -126,6 +133,7 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
   const core = new CoreConnection({
     onSessionEnded: () => {
       ended.push("page reloads");
+      onReload?.();
     },
     connect: () => {
       const answer = answers[Math.min(opened.length, answers.length - 1)];
@@ -673,29 +681,68 @@ describe("the tab's one connection to core", () => {
     });
   });
 
-  it("forgets everyone's typed text on the browser when Sign out is pressed, in a tab that knew someone else, or after their session ran out", async () => {
+  it.each([
+    // Its session ran out just then: the sign-out's own deletion can close
+    // the connection so.
+    { close: "expireSession" },
+    // A tab still knowing one, while two signed in elsewhere on the
+    // browser and typed: two's session ends, and the tab hears of it.
+    { close: "endSession" },
+  ] as const)(
+    "forgets everyone's typed text on the browser the moment Sign out is pressed, before the page can reload under the sign-out ($close)",
+    async ({ close }) => {
+      const answered = Promise.withResolvers<Response>();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => await answered.promise)
+      );
+      const atReload: unknown[] = [];
+      const { core, opened } = tab([one], {
+        onReload: () => {
+          atReload.push({ one: typedOf("one"), two: typedOf("two") });
+        },
+      });
+      await core.session();
+      typedBy("one");
+      typedBy("two");
+
+      const signingOut = signOut(core);
+      opened[0]?.[close]();
+      const reloadedWith = [...atReload];
+      answered.resolve(new Response("{}"));
+      await signingOut;
+
+      expect(reloadedWith).toStrictEqual([{ one: noneTyped, two: noneTyped }]);
+    }
+  );
+
+  it("forgets everyone's typed text on the browser when Sign out is pressed, even when the sign-out then fails", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => await Promise.resolve(new Response("{}")))
+      vi.fn(
+        async () => await Promise.resolve(new Response("", { status: 503 }))
+      )
     );
-    // A tab still knowing one, while two signed in elsewhere on the
-    // browser and typed: signing out ends two's session too.
-    const stale = tab([one]);
-    await stale.core.session();
+    const { core, ended } = tab([one]);
+    await core.session();
     typedBy("one");
     typedBy("two");
-    await signOut(stale.core);
-    const afterStale = { one: typedOf("one"), two: typedOf("two") };
-    // Sign out pressed just as core closed the connection as run out.
-    const racing = tab([one]);
-    await racing.core.session();
-    typedBy("one");
-    racing.opened[0]?.expireSession();
-    await signOut(racing.core);
 
-    expect({ afterStale, afterRacing: typedOf("one") }).toStrictEqual({
-      afterStale: { one: noneTyped, two: noneTyped },
-      afterRacing: noneTyped,
+    const refused = await signOut(core).then(
+      () => "signed out",
+      (error: unknown) => (error instanceof Error ? error.message : "")
+    );
+
+    expect({
+      refused,
+      ended,
+      one: typedOf("one"),
+      two: typedOf("two"),
+    }).toStrictEqual({
+      refused: "Signing out failed (503).",
+      ended: [],
+      one: noneTyped,
+      two: noneTyped,
     });
   });
 

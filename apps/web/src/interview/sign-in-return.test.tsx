@@ -152,6 +152,7 @@ describe("an interview link opened signed out", () => {
 
   afterEach(() => {
     unmounted();
+    window.history.replaceState(null, "", "/");
     localStorage.clear();
     sessionStorage.clear();
     left.length = 0;
