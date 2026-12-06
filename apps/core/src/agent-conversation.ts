@@ -3258,7 +3258,9 @@ export class AgentConversation {
     live.ended.resolve();
     this.live = undefined;
     // The turn that follows a write its person decided meanwhile starts
-    // only now that none runs (`ChatHarness.followUpIfOwed`).
+    // only now that none runs (`ChatHarness.followUpIfOwed`): asked here
+    // alone for a turn this object waited on (`ChatHarness.#settle` asks
+    // for one nothing waits on).
     if (live.started && !this.erasing) {
       this.#ctx.waitUntil(this.#followUpAfterTurn());
     }

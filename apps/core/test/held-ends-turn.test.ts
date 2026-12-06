@@ -1159,6 +1159,8 @@ describe(
           const end = await hosted
             .harness()
             .run(await hosted.request("Send Ben the mail."));
+          // As the chat asks once the turn it waited on ended (`endLive`).
+          await hosted.harness().followUpIfOwed();
           await hosted.settled();
           return {
             outcome: end.outcome,
