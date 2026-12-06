@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -262,11 +263,19 @@ const writeUrlConnector = async (): Promise<void> => {
   );
 };
 
-const setup = async (project: TestProject): Promise<void> => {
-  project.provide(
-    "recording",
-    recording === undefined ? null : await recordingOf(recording)
-  );
+/** What a live recording run records, as the build below writes it for the setup. */
+const recordingFile = path.join(
+  import.meta.dirname,
+  "../dist/test/recording.json"
+);
+
+/**
+ * Builds the test connectors and what the tests add to them, and writes
+ * what a live recording run records (`recordingFile`).
+ */
+const buildTestConnectors = async (): Promise<void> => {
+  const recorded =
+    recording === undefined ? null : await recordingOf(recording);
   const entries = [
     ...connectorEntries(),
     path.join(import.meta.dirname, "fixtures/sample-connector.ts"),
@@ -300,6 +309,45 @@ const setup = async (project: TestProject): Promise<void> => {
   withUnreachedTool(testConnectorsFile);
   withRelayConnector(testConnectorsFile);
   await writeUrlConnector();
+  writeFileSync(recordingFile, JSON.stringify(recorded));
+};
+
+// The build, in a Node process of its own (`setup` below).
+if (import.meta.main) {
+  await buildTestConnectors();
+}
+
+const recordingSchema = z
+  .object({ name: z.string(), file: z.string(), plan: fixturesSchema })
+  .nullable();
+
+/**
+ * Builds the connectors in a Node process of its own, then hands the tests
+ * what a live recording run records. Not in this one: the setup runs under
+ * the test runner's module resolution, which for a Workers project
+ * resolves a package as a browser would (the Cloudflare plugin's
+ * conditions), and esbuild-wasm's browser build can't build in Node.
+ */
+const setup = async (project: TestProject): Promise<void> => {
+  const build = spawn(process.execPath, [import.meta.filename], {
+    stdio: "inherit",
+  });
+  const built = Promise.withResolvers<null>();
+  build.on("error", built.reject);
+  build.on("close", (code) => {
+    if (code === 0) {
+      built.resolve(null);
+      return;
+    }
+    built.reject(
+      new Error(`The test connectors' build exited with ${String(code)}`)
+    );
+  });
+  await built.promise;
+  project.provide(
+    "recording",
+    recordingSchema.parse(JSON.parse(readFileSync(recordingFile, "utf-8")))
+  );
 };
 
 export default setup;
