@@ -7,8 +7,9 @@
  * https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time);
  * a module behind an `await import()` waits for the request that needs it
  * (apps/core/bundle.ts). Unlike a time, a size measures the same on every
- * machine: a change that pulls more into core's startup fails its pull
- * request here, and says by how much. startup-time.ts times the whole.
+ * machine: a change that pulls more into core's startup fails in the
+ * merge queue here (release-checks in ci.yml), and says by how much.
+ * startup-time.ts times the whole.
  *
  * And the JavaScript the app's page loads as it starts, checked against
  * `pageStartupSizeBudget` the same way: every page waits for it, on every

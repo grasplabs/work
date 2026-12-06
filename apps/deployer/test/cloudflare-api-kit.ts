@@ -19,6 +19,8 @@ import type {
 } from "@grasp-os/shared/brain-report";
 import type { OnboardingSummary } from "@grasp-os/shared/onboarding-summary";
 
+import type { AnalyticsState } from "./cloudflare-analytics.ts";
+
 export const base = "https://api.cloudflare.com/client/v4";
 
 export type Json = Record<string, unknown>;
@@ -103,6 +105,8 @@ export interface AccountState {
    * the account's scripts was live on at that moment.
    */
   scriptUploads: { script: string; live: Record<string, string | undefined> }[];
+  /** What Cloudflare's analytics hold of it, as the GraphQL Analytics API answers them (test/cloudflare-analytics.ts). */
+  analytics: AnalyticsState;
 }
 
 /** How a request reached a client's core: the namespace, the router, or its public address. */
