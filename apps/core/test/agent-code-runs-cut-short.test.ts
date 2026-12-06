@@ -11,6 +11,7 @@ import {
   codeResults,
   codeStatuses,
   codeStep,
+  pausedReply,
   readResult,
   says,
   setObjectEnv,
@@ -477,6 +478,96 @@ describe("a code step whose chat's object restarts after its run closed, before 
       ],
       runs: [{ id: run?.id, status: "revoked" }],
       withheld: "withheld",
+    });
+  });
+});
+
+/** Whether `batches` keep that turn `turnId` was stopped (`StoppedDoc`). */
+const keepsStopOf = (
+  batches: readonly (readonly StorageWrite[])[],
+  turnId: string
+): boolean =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        (write.type === "document.create" ||
+          write.type === "document.change") &&
+        JSON.stringify(write).includes(`"turnId":"${turnId}"`)
+    )
+  );
+
+describe("a turn its person stopped, whose chat's object restarted before the stop reached pi", () => {
+  it("stays stopped as the object wakes: nothing of it is set up again, its request is never sent again, and the turn ends stopped", async () => {
+    const cut = pausedReply(says("Never finished."), 1);
+    const chat = await newChat(cut.reply, says("Never asked."));
+    const gates: HostGates = {};
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      gates,
+      async (hosted) => {
+        const request = await hosted.request("Hi.");
+        const running = hosted
+          .harness()
+          .run(request)
+          .catch(() => "restarted");
+        await vi.waitFor(
+          () => {
+            expect(chat.provider.requests).toHaveLength(1);
+          },
+          { timeout: 10_000, interval: 20 }
+        );
+        // The stop is kept, and the object restarts before it stops pi's
+        // run: pi closes as the commit that keeps it is stored.
+        let restarted = false;
+        gates.stored = (batches) => {
+          if (!restarted && keepsStopOf(batches, request.turnId)) {
+            restarted = true;
+            throw new Error("The object restarted");
+          }
+        };
+        await hosted
+          .harness()
+          .abort(request.turnId)
+          .catch(() => "restarted");
+        cut.release();
+        await running;
+        // Each read of the turn's guard from here on: what sets the turn up
+        // again, and what each of its requests asks first.
+        let guarded = 0;
+        gates.turnGuard = async () => {
+          guarded += 1;
+          await Promise.resolve();
+        };
+        await hosted.reopen();
+        // Until the turn settled, however it ends.
+        await vi.waitFor(
+          () => {
+            expect(hosted.harness().activeTurn()).toBeUndefined();
+          },
+          { timeout: 10_000, interval: 20 }
+        );
+        await hosted.settled();
+        return {
+          restarted,
+          guarded,
+          active: hosted.harness().activeTurn(),
+          stopped: hosted.sql
+            .exec<{ stopped: number }>(
+              `SELECT count(*) AS stopped FROM ${piTablePrefix}entries WHERE json_extract(record, '$.kind') = 'grasp.stopped' OR record LIKE '%"stopReason":"aborted"%'`
+            )
+            .one().stopped,
+        };
+      }
+    );
+
+    expect({ ...seen, requests: chat.provider.requests.length }).toStrictEqual({
+      restarted: true,
+      // Nothing of it is set up again, nor asked for.
+      guarded: 0,
+      active: undefined,
+      stopped: 1,
+      requests: 1,
     });
   });
 });

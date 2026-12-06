@@ -2013,6 +2013,30 @@ export class ChatHarness {
   }
 
   /**
+   * A turn `turnId` stopped before the model said anything (`newest`, the
+   * chat's newest entry, is no answer) ends in the chat as cancelled all
+   * the same: pi keeps no response of it, so the object writes its end
+   * (`stoppedKind`), once however often it is asked.
+   */
+  async #keepStop(
+    turnId: string,
+    newest: EntryRecord | undefined
+  ): Promise<void> {
+    if (newest?.kind === "pi.assistant") {
+      return;
+    }
+    const written = await this.#conversation.submit(
+      {
+        type: "write",
+        requestId: `stopped:${turnId}`,
+        entry: { kind: stoppedKind, data: { at: Date.now() } },
+      },
+      context
+    );
+    await written.wait(context);
+  }
+
+  /**
    * Takes `request`'s turn: its question once (a retry with the same turn
    * finds it and only waits), then waits until its runs end (`#ended`),
    * settles it (`#settle`), and keeps everything in the chat's transcript.
@@ -2072,19 +2096,8 @@ export class ChatHarness {
         });
       }
     }
-    // A turn stopped before the model said anything ends in the chat as
-    // cancelled all the same: pi keeps no response of it, so the object
-    // writes its end (`stoppedKind`), once however often it is asked.
-    if (end.outcome === "cancelled" && newest?.kind !== "pi.assistant") {
-      const written = await this.#conversation.submit(
-        {
-          type: "write",
-          requestId: `stopped:${request.turnId}`,
-          entry: { kind: stoppedKind, data: { at: Date.now() } },
-        },
-        context
-      );
-      await written.wait(context);
+    if (end.outcome === "cancelled") {
+      await this.#keepStop(request.turnId, newest);
     }
     const done = await this.#settle(
       request.turnId,
@@ -2727,7 +2740,8 @@ export class ChatHarness {
    * meanwhile. A turn restarts cut off too often pi ends itself (`#endOf`).
    * With `lost`, the host gave the turn up while pi couldn't open, and its
    * Workspace showed it failed: it is stopped and settled here, so the
-   * next question is taken.
+   * next question is taken. A turn its person stopped (`StoppedDoc`) is
+   * stopped here, and set up no more.
    */
   async setUpStored(lost = false): Promise<void> {
     const turn = await this.#harness.snapshot(TurnDoc, context);
@@ -2753,6 +2767,21 @@ export class ChatHarness {
     // restart kept from being placed (`#placeHeld`).
     const held = this.#inbox.length > 0 && turn?.ended === false;
     if (!(this.#running || held) || request === undefined) {
+      return;
+    }
+    // Its person stopped it, and a restart came before the stop reached
+    // pi: it stops now, before pi resumes anything of it, nothing of it set
+    // up, and settles as a stop ends it (`#take`): cancelled.
+    const stopped = await this.#harness.snapshot(StoppedDoc, context);
+    if (stopped?.turnId === request.turnId) {
+      this.#close(request.turnId);
+      await this.#halt();
+      await this.#keepStop(request.turnId, await this.#newest());
+      await this.#settle(
+        request.turnId,
+        { outcome: "cancelled", answer: "" },
+        true
+      );
       return;
     }
     this.#pace = paceOf(request.turnId, true);
