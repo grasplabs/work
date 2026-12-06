@@ -5,7 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { maxSessionSeconds } from "../src/onboarding/transcription.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { allEvents } from "./audit-events.ts";

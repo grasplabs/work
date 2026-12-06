@@ -23,7 +23,8 @@ import {
 } from "../src/durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "../src/erased-people.ts";
 import { brainVersionRead } from "../src/history-access.ts";
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import {
   erasureAreas,
   erasureInventory,

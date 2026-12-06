@@ -62,11 +62,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@grasp-os/ui/components/sheet";
-import { Text } from "@grasp-os/ui/components/text";
 import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@grasp-os/ui/components/tabs";
+import { Text } from "@grasp-os/ui/components/text";
 import {
   DatabaseIcon,
   DownloadIcon,
@@ -717,6 +719,20 @@ const formatAgo = (value: string, now: Date = new Date()): string => {
   return say.format(-Math.floor(ago / minuteMs), "minute");
 };
 
+/**
+ * A field's name as a column's head reads it: its words apart, the first
+ * capitalised (`createdAt` and `created_at` both "Created at"). The App's
+ * own word, not translated.
+ */
+const fieldLabel = (name: string): string => {
+  const words = name
+    .replaceAll(/(?<before>[a-z0-9])(?<after>[A-Z])/gu, "$<before> $<after>")
+    .replaceAll(/[_-]+/gu, " ")
+    .trim()
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 /** A column of a table's records: the field whose values it shows, and its name in the head. */
 interface RecordColumn {
   field: string;
@@ -748,7 +764,8 @@ const recordColumns = (
   return [
     {
       id: "_id",
-      header: words.record,
+      // Named after the field that names a record, where it has one.
+      header: naming === undefined ? words.record : fieldLabel(naming.field),
       // The row's name: it wraps in whole words where the row is narrow,
       // as a table's first column does, so it stands in no control's box.
       value: (record) => recordName(record),
@@ -759,7 +776,7 @@ const recordColumns = (
       .filter((column) => column !== naming)
       .map(({ field, header, number }): DataTableColumn<AppDataRecord> => ({
         id: field,
-        header,
+        header: fieldLabel(header),
         ...(number === true ? { align: "end" } : {}),
         value: (record) => {
           const value = record.fields[field];
@@ -1225,44 +1242,48 @@ export const AppData = ({
     );
   }
   return (
-    <TableRecords
-      app={app}
-      // Its own state for each App and table: nothing read of one is
-      // shown, or kept, for another.
-      key={`${app}/${version}/${table.name}`}
-      columns={table.fields.map(({ name, kind }) => ({
-        field: name,
-        header: name,
-        number: kind === "number",
-      }))}
-      label={table.name}
-      table={table}
-      toolbar={
-        // The App's tables, each with how many records it holds.
-        <ToggleGroup
-          aria-label={t`Table`}
-          onValueChange={(chosen: unknown[]) => {
-            const [value] = chosen;
-            if (typeof value === "string") {
-              setPicked({ app, table: value });
-            }
-          }}
-          size="xs"
-          value={[table.name]}
-        >
-          {tables.map(({ name, records }) => (
-            <ToggleGroupItem key={name} value={name}>
-              {name}
-              {records === null ? null : (
-                <Text as="span" size="xs" color="muted">
-                  {formatNumber(records)}
-                </Text>
-              )}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      }
-      source={{ kind: "live", version }}
-    />
+    // The App's tables as tabs, each with how many records it holds, over
+    // the panels; the chosen one's panel holds its records. The tabs stay
+    // put as another is chosen, so focus stays on them.
+    <Tabs
+      onValueChange={(value) => {
+        if (value !== null) {
+          setPicked({ app, table: value });
+        }
+      }}
+      value={table.name}
+    >
+      <TabsList aria-label={t`Tables`} variant="line">
+        {tables.map(({ name, records }) => (
+          <TabsTrigger key={name} value={name}>
+            {name}
+            {records === null ? null : " "}
+            {records === null ? null : (
+              <Text as="span" size="sm" color="muted">
+                {formatNumber(records)}
+              </Text>
+            )}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {tables.map((each) => (
+        <TabsContent key={each.name} value={each.name}>
+          <TableRecords
+            app={app}
+            // Its own state for each App and table: nothing read of one is
+            // shown, or kept, for another.
+            key={`${app}/${version}/${each.name}`}
+            columns={each.fields.map(({ name, kind }) => ({
+              field: name,
+              header: name,
+              number: kind === "number",
+            }))}
+            label={each.name}
+            source={{ kind: "live", version }}
+            table={each}
+          />
+        </TabsContent>
+      ))}
+    </Tabs>
   );
 };

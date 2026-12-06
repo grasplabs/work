@@ -9,7 +9,7 @@ import type { Roster } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { claimsAbout } from "../src/onboarding/team-claims.ts";
 import {
   answering,

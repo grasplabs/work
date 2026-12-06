@@ -24,7 +24,7 @@ import {
   addOwedInterviews,
   eraseOwedOnboardingSources,
 } from "../src/onboarding/new-brain.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { adminCommands } from "./admin-command.ts";
 import {

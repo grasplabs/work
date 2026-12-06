@@ -10,7 +10,8 @@ import {
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clock, clockStarter, clockTasks } from "../src/clock.ts";
+import { clock, clockStarter } from "../src/clock-start.ts";
+import { clockTasks } from "../src/clock.ts";
 import type { Clock } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionEmbedderOf } from "../src/embedder.ts";

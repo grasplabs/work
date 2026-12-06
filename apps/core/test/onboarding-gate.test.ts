@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { signInConfig } from "../src/auth/config.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
 import { gateView, mayComeIn, memberMayBeIn } from "../src/onboarding/gate.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
