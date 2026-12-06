@@ -112,9 +112,12 @@ const drawnAndPublished = async (
   const chat = page.getByRole("region", { name: "Chat" });
   await expect(chat.getByText(approvalDrawn)).toBeVisible(agentTurn);
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
-  await expect(diagram.getByRole("listitem", { name: "approve" })).toBeVisible(
-    pageRead
-  );
+  await expect(
+    diagram
+      .getByRole("listitem", { name: /approve/iu })
+      .getByRole("button")
+      .first()
+  ).toBeVisible(pageRead);
 
   // Publish, in its bar, makes the draft its first version.
   await page

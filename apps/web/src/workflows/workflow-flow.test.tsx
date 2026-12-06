@@ -3,26 +3,34 @@ import type {
   DiagramTask,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
-import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
+import type {
+  WorkflowDraft,
+  WorkflowPublishedDiagram,
+} from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { WorkflowFlow } from "./workflow-flow.tsx";
+import { LiveFlow, WorkflowFlow } from "./workflow-flow.tsx";
 
-// A workflow's Flow: the draft's checkpoint drawn from where it starts to
-// where it ends, what starts it a press away; nothing to change by hand
-// (Grasp's chat changes it); and, while the latest revision doesn't pass,
-// the drawing it last passed with, and why.
+// A workflow's Flow, read only: its builders' draft drawn on its canvas
+// under what starts it (by hand, with no trigger), a step opened from its
+// card in a panel docked beside it, which says what it is and where it
+// goes, and, a tab away, its own fields as the draft holds them; Escape in
+// the panel or on its step closes it and gives focus back to its card, and
+// anywhere else is left alone. Nothing drawn while the
+// latest revision doesn't pass, with why. The live version someone who
+// uses it sees: drawn, a step opened, with no fields, never the draft's.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-/** Lets every reply already on its way arrive. */
+/** Lets every update already on its way land. */
 const settled = async (): Promise<void> => {
   for (let turn = 0; turn < 10; turn += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one turn after another
@@ -36,7 +44,7 @@ const task = (id: string, index: number): DiagramTask => ({
   pointer: `/steps/${index}`,
   kind: "wait",
   label: null,
-  detail: null,
+  detail: "1 minute",
   guarded: false,
   next: { kind: "continue" },
   scopes: [],
@@ -70,48 +78,50 @@ const draftOf = (
   };
 };
 
-/** The Flow of `draft`, as the page holds it; what it asked the page for, in `asked`. */
-const shown = async (draft: WorkflowDraft): Promise<unknown[]> => {
-  const asked: unknown[] = [];
+const shown = async (page: ReactNode): Promise<void> => {
   await act(async () => {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <WorkflowFlow
-          draft={draft}
-          onTriggers={() => {
-            asked.push("triggers");
-          }}
-        />
-      </I18nProvider>
-    );
+    root.render(<I18nProvider i18n={i18n}>{page}</I18nProvider>);
     await settled();
   });
-  return asked;
 };
 
-/** The tasks drawn on the canvas, in order. */
+/** The steps drawn on the canvas, in order, as a screen reader lists them. */
 const drawn = (): string[] =>
-  [...document.querySelectorAll("[data-ground] li[aria-label]")].map(
-    (each) => each.getAttribute("aria-label") ?? ""
+  [
+    ...document.querySelectorAll(
+      "[data-slot='workflow-canvas'] li[aria-label]"
+    ),
+  ].map((each) => each.getAttribute("aria-label") ?? "");
+
+/** The card of step `name`. */
+const card = (name: string): HTMLButtonElement | null =>
+  document.querySelector<HTMLButtonElement>(
+    `li[aria-label="${name}"] > [data-slot='workflow-canvas-step']`
   );
 
-/** The button labelled `label`, if there is one. */
-const button = (label: string): HTMLButtonElement | undefined =>
-  [...document.querySelectorAll("button")].find(
-    (each) =>
-      each.getAttribute("aria-label") === label ||
-      each.textContent.trim() === label
-  );
-
-const press = async (label: string): Promise<void> => {
+const act$ = async (run: () => void): Promise<void> => {
   await act(async () => {
-    button(label)?.click();
+    run();
     await settled();
   });
 };
+
+/** The open step's panel, as its words read. */
+const panel = (): string | undefined =>
+  document.querySelector("[aria-label='Step']")?.textContent ?? undefined;
+
+/** Whether the workflow's document is shown, in its popover. */
+const shownSource = (): boolean =>
+  document.querySelector("pre")?.textContent.includes("greet") ?? false;
+
+/** The tab named `name` of the open step's panel. */
+const tab = (name: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("[role='tab']")].find(
+    (each) => each.textContent.trim() === name
+  );
 
 describe("a workflow's Flow", () => {
   afterEach(() => {
@@ -122,34 +132,175 @@ describe("a workflow's Flow", () => {
     document.body.replaceChildren();
   });
 
-  it("draws the draft from where it starts to where it ends, with no step to change by hand, and shows what starts it on a press", async () => {
-    const asked = await shown(draftOf(2, ["greet", "finished"]));
-    const ground = document.querySelector("[data-ground]")?.textContent;
-    await press("See what starts it");
+  it("draws the draft under what starts it, opens a step in its panel, read only, its fields a tab away, and closes it with Escape back to its card", async () => {
+    await shown(
+      <WorkflowFlow draft={draftOf(2, ["greet", "finished"])} trigger={null} />
+    );
+    const starts = document.querySelector(
+      "[data-slot='workflow-canvas-world']"
+    )?.textContent;
+    await act$(() => {
+      card("Greet")?.click();
+    });
+    const opened = panel();
+    const tabs = [...document.querySelectorAll("[role='tab']")].map(
+      (each) => each.textContent
+    );
+    await act$(() => {
+      tab("Setup")?.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0 })
+      );
+      tab("Setup")?.click();
+    });
+    const setup = document.querySelector(
+      "[role='tabpanel']:not([hidden])"
+    )?.textContent;
+    await act$(() => {
+      document
+        .querySelector("[aria-label='Step']")
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
+    });
 
     expect({
       drawn: drawn(),
-      starts: ground?.startsWith("Starts"),
-      ends: ground?.endsWith("Done"),
-      fields: document.querySelectorAll("textarea, input").length,
-      asked,
+      starts: starts?.includes("By hand or from a chat"),
+      opened: [
+        opened?.includes("Read only"),
+        opened?.includes("What it does1 minute"),
+      ],
+      tabs,
+      setup: setup?.includes("Waits for1 minute"),
+      closed: panel(),
+      focused: document.activeElement === card("Greet"),
+      save: document.querySelector("textarea"),
     }).toStrictEqual({
-      drawn: ["greet", "finished"],
+      drawn: ["Greet", "Finished"],
       starts: true,
-      ends: true,
-      fields: 0,
-      asked: ["triggers"],
+      opened: [true, true],
+      tabs: ["Overview", "Setup", "Settings"],
+      setup: true,
+      closed: undefined,
+      focused: true,
+      save: null,
     });
   });
 
-  it("says why nothing is drawn while the draft doesn't pass", async () => {
-    await shown(draftOf(2, ["greet"], false));
+  describe("Escape, with a step's panel open", () => {
+    /** Escape pressed on `where`, as a key press lands; whether it was used. */
+    const escapeOn = async (where: Element | null): Promise<boolean> => {
+      const press = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      await act$(() => {
+        where?.dispatchEvent(press);
+      });
+      return press.defaultPrevented;
+    };
+    /** Opens step Greet in its panel, from its focused card. */
+    const opened = async (): Promise<void> => {
+      await shown(
+        <WorkflowFlow
+          draft={draftOf(2, ["greet", "finished"])}
+          trigger={null}
+        />
+      );
+      await act$(() => {
+        card("Greet")?.focus();
+        card("Greet")?.click();
+      });
+    };
+
+    it("pressed in the panel closes it and gives focus back to its step", async () => {
+      await opened();
+      await act$(() => {
+        tab("Setup")?.focus();
+      });
+      const from = document.activeElement === tab("Setup");
+      await escapeOn(document.activeElement);
+
+      expect({
+        from,
+        panel: panel(),
+        focused: document.activeElement === card("Greet"),
+      }).toStrictEqual({ from: true, panel: undefined, focused: true });
+    });
+
+    it("pressed on the open step's card closes it, focus staying on the step", async () => {
+      await opened();
+      await escapeOn(card("Greet"));
+
+      expect({
+        panel: panel(),
+        focused: document.activeElement === card("Greet"),
+      }).toStrictEqual({ panel: undefined, focused: true });
+    });
+
+    it("pressed on the document's button closes only its popover", async () => {
+      await opened();
+      const documentButton = document.querySelector<HTMLButtonElement>(
+        "button[aria-label='The workflow as a document']"
+      );
+      await act$(() => {
+        documentButton?.focus();
+        documentButton?.click();
+      });
+      const before = shownSource();
+      await escapeOn(documentButton);
+
+      expect({
+        before,
+        source: shownSource(),
+        panel: panel() !== undefined,
+      }).toStrictEqual({ before: true, source: false, panel: true });
+    });
+
+    it("pressed outside the canvas stays that place's: not taken, the panel open", async () => {
+      await opened();
+      const elsewhere = document.createElement("input");
+      document.body.append(elsewhere);
+      elsewhere.focus();
+      const taken = await escapeOn(elsewhere);
+
+      expect({ taken, panel: panel() !== undefined }).toStrictEqual({
+        taken: false,
+        panel: true,
+      });
+    });
+  });
+
+  it("draws nothing while the draft doesn't pass, and says why", async () => {
+    await shown(
+      <WorkflowFlow draft={draftOf(2, ["greet"], false)} trigger={null} />
+    );
 
     expect({
       drawn: drawn(),
-      said: document.body.textContent.includes(
-        "The draft doesn't pass yet: ask Grasp in the chat to fix it."
-      ),
+      said: document.body.textContent.includes("The draft doesn't pass yet"),
     }).toStrictEqual({ drawn: [], said: true });
+  });
+
+  it("draws someone who uses it the live version, and opens a step to read, with no fields", async () => {
+    const live: WorkflowPublishedDiagram = {
+      version: 3,
+      diagram: { tasks: [task("greet", 0), task("finished", 1)] },
+    };
+    await shown(<LiveFlow published={live} />);
+    await act$(() => {
+      card("Finished")?.click();
+    });
+
+    expect({
+      drawn: drawn(),
+      opened: panel()?.includes("What it does1 minute"),
+      tabs: document.querySelectorAll("[role='tab']").length,
+    }).toStrictEqual({
+      drawn: ["Greet", "Finished"],
+      opened: true,
+      tabs: 0,
+    });
   });
 });

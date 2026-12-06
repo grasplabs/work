@@ -13,7 +13,7 @@ import { goTo } from "./tabs-nav.ts";
 // back. Its definition is written into its draft as Grasp's chat writes
 // it (here over the RPC, as a test sets up; people don't edit it by
 // hand). The workflow opens on its page, whose Workshop opens its Steps:
-// the Flow, drawn from the draft every builder shares. Publish, in its
+// the Flow, drawn from the draft every builder shares, read only. Publish, in its
 // bar, makes the draft the team's. A run opens on a page of its own. Its
 // History rolls back to a version. Making one with Grasp's chat is
 // workflow-drawn-decides.e2e.ts.
@@ -184,12 +184,17 @@ test("a builder sees every declared branch of the checked definition, a test run
   await written(builder, id, routing());
   await view(page, "Steps");
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
-  const route = diagram.getByRole("listitem", { name: "route" });
-  await expect(route.getByText("When it holds")).toBeVisible();
-  await expect(route.getByText("Otherwise")).toBeVisible();
-  for (const task of ["greetAda", "greetOther", "finished"]) {
+  const route = diagram.getByRole("listitem", { name: "Route" });
+  // Its ways, each a list in it, named on its line on the canvas.
+  await expect(route.getByText("Yes", { exact: true })).toBeVisible();
+  await expect(route.getByText("No", { exact: true })).toBeVisible();
+  // Each step by its ID in words, where it has no title.
+  for (const task of ["Greet ada", "Greet other", "Finished"]) {
+    // Each step's card on the canvas, a button in its item.
     // oxlint-disable-next-line no-await-in-loop -- one task at a time
-    await expect(diagram.getByRole("listitem", { name: task })).toBeVisible();
+    await expect(
+      diagram.getByRole("listitem", { name: task }).getByRole("button").first()
+    ).toBeVisible();
   }
 
   await publish(page, core);

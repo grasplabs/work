@@ -554,6 +554,7 @@ const cast = {
   notesAppSignedOut: { first: "builder" },
   writerApp: { builder: "builder" },
   workflowDiagram: { builder: "builder", admin: "admin" },
+  workflowCanvas: { builder: "builder", reader: "user" },
   productPageScripts: { builder: "builder" },
   memberRemoval: { admin: "admin", leaving: "user" },
   memberErasure: { admin: "admin", leaving: "user" },
