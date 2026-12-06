@@ -1,3 +1,4 @@
+import type { OwnSession } from "@grasp-os/shared/sign-in";
 // @vitest-environment happy-dom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -35,14 +36,29 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The page for a member, or one of Grasp's staff (`staff`): the reads core was asked for. */
-const shown = async ({ staff }: { staff: boolean }): Promise<string[]> => {
+/**
+ * The page for a member, or one of Grasp's staff (`staff`), signed in on
+ * `devices`: the reads core was asked for, and the sessions it ended.
+ */
+const shown = async ({
+  staff,
+  devices = [],
+}: {
+  staff: boolean;
+  devices?: OwnSession[];
+}): Promise<string[]> => {
   const asked: string[] = [];
+  let kept = devices;
   const session = {
     sessions: {
       list: async () => {
         asked.push("sessions");
-        return await Promise.resolve([]);
+        return await Promise.resolve(kept);
+      },
+      end: async (id: string) => {
+        asked.push(`end ${id}`);
+        kept = kept.filter((each) => each.id !== id);
+        return await Promise.resolve("ended" as const);
       },
     },
     channelAccounts: {
@@ -110,6 +126,30 @@ const unmounted = (): void => {
   document.body.replaceChildren();
 };
 
+/** A browser the person is signed in on; `current` is this one. */
+const device = (id: string, browser: string, current: boolean): OwnSession => ({
+  id,
+  device: { browser, system: "macOS", mobile: false },
+  signedInAt: "2026-11-30T09:00:00.000Z",
+  lastActiveAt: "2026-11-30T09:00:00.000Z",
+  expiresAt: "2026-12-30T09:00:00.000Z",
+  current,
+});
+
+/** The Devices card's rows, each as it reads. */
+const deviceRows = (): string[] =>
+  [...document.querySelectorAll('[data-slot="item"]')].map(
+    (row) => row.textContent
+  );
+
+/** A button by its words, or its name where it has one. */
+const buttonOf = (words: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (each) =>
+      each.textContent.trim() === words ||
+      (each.getAttribute("aria-label") ?? "").startsWith(words)
+  );
+
 describe("Settings › Security", () => {
   // The page's own file loads once, before the first test's clock starts.
   beforeAll(async () => {
@@ -136,6 +176,58 @@ describe("Settings › Security", () => {
         titles: ["Chat apps", "Devices"],
       },
       staff: { asked: ["sessions"], titles: ["Devices"] },
+    });
+  });
+
+  it("lists the person's devices, this one marked, and signs out another only once they confirm, its row going", async () => {
+    const asked = await shown({
+      staff: false,
+      devices: [
+        device("here", "Firefox", true),
+        device("there", "Chrome", false),
+      ],
+    });
+    const listed = deviceRows();
+    const signOuts = [...document.querySelectorAll("button")].filter((each) =>
+      (each.getAttribute("aria-label") ?? "").startsWith("Sign out ")
+    ).length;
+    await act(async () => {
+      buttonOf("Sign out Chrome")?.click();
+      await Promise.resolve();
+    });
+    const confirming = {
+      asks: document
+        .querySelector('[role="alertdialog"]')
+        ?.textContent.includes("Sign out this device?"),
+      ended: asked.filter((each) => each.startsWith("end ")),
+    };
+    await act(async () => {
+      [
+        ...(document
+          .querySelector('[role="alertdialog"]')
+          ?.querySelectorAll("button") ?? []),
+      ]
+        .find((each) => each.textContent.startsWith("Sign out"))
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect({
+      listed: listed.map((row) => row.includes("This device")),
+      signOuts,
+      confirming,
+      ended: asked.filter((each) => each.startsWith("end ")),
+      left: deviceRows().map((row) => row.includes("This device")),
+    }).toStrictEqual({
+      listed: [true, false],
+      // This one signs out from the person menu, not here.
+      signOuts: 1,
+      confirming: {
+        asks: true,
+        ended: [],
+      },
+      ended: ["end there"],
+      left: [true],
     });
   });
 });
