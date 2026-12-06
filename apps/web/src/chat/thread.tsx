@@ -1118,8 +1118,10 @@ const Question = ({
  * thread's end, as T3 Code and Claude Code list theirs: the person's own
  * words in an outlined bubble, as it isn't asked yet, saying it is queued,
  * or, while a change waits for the person, that it is answered once they
- * decide. On the newest, Send now (Claude Code's and T3 Code's) has Grasp
- * take them all at once.
+ * decide. That line is how it stands, so it shows at all times, under the
+ * bubble as an asked question's does, not in the footer a pointer shows
+ * only on a hover. On the newest, Send now (Claude Code's and T3 Code's)
+ * has Grasp take them all at once.
  */
 const QueuedQuestion = ({
   row: { text, onSendNow, waits },
@@ -1131,20 +1133,20 @@ const QueuedQuestion = ({
       <Bubble align="end" variant="outline">
         <BubbleContent>{text}</BubbleContent>
       </Bubble>
-      <MessageFooter>
-        {waits ? (
-          <AnsweredOnceDecided />
-        ) : (
-          <Text color="muted" size="sm">
-            <Trans>Queued</Trans>
-          </Text>
-        )}
-        {onSendNow === undefined ? null : (
+      {waits ? (
+        <AnsweredOnceDecided />
+      ) : (
+        <Text color="muted" size="sm">
+          <Trans>Queued</Trans>
+        </Text>
+      )}
+      {onSendNow === undefined ? null : (
+        <MessageFooter>
           <Button onClick={onSendNow} size="sm" variant="ghost">
             <Trans>Send now</Trans>
           </Button>
-        )}
-      </MessageFooter>
+        </MessageFooter>
+      )}
     </MessageContent>
   </Message>
 );

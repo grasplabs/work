@@ -274,6 +274,15 @@ const drawn = (words = "Spain?") =>
     .filter((row) => row.textContent.includes(words))
     .map((row) => wordsOf(row));
 
+/**
+ * Whether `words` show only on a hover or focus: in a message's footer,
+ * which a pointer device shows only then (Damsko's MessageFooter).
+ */
+const hoverOnly = (words: string): boolean =>
+  [...document.querySelectorAll('[data-slot="message-footer"]')].some((foot) =>
+    foot.textContent.includes(words)
+  );
+
 /** Grasp answering France?, with `queued` behind it, as core sends it. */
 const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
   messages: [
@@ -817,9 +826,14 @@ describe("a chat's own page", () => {
     });
     await settled();
 
-    expect({ onItsWay, queuedByCore: drawn() }).toStrictEqual({
+    expect({
+      onItsWay,
+      queuedByCore: drawn(),
+      hidden: hoverOnly("Queued"),
+    }).toStrictEqual({
       onItsWay: [expect.stringContaining("Queued")],
       queuedByCore: [expect.stringContaining("Queued")],
+      hidden: false,
     });
   });
 
@@ -872,6 +886,8 @@ describe("a chat's own page", () => {
     const queued = {
       row: drawn("Germany?"),
       sendNow: buttonNamed("Send now") !== undefined,
+      // Shown without a hover too: not in the footer that shows only then.
+      hidden: hoverOnly(hint),
     };
     // The round ended: Germany? is asked, and waits on the decision.
     await act(async () => {
@@ -892,9 +908,18 @@ describe("a chat's own page", () => {
     });
     await settled();
 
-    expect({ queued, asked: drawn("Germany?") }).toStrictEqual({
-      queued: { row: [expect.stringContaining(hint)], sendNow: false },
+    expect({
+      queued,
+      asked: drawn("Germany?"),
+      askedHidden: hoverOnly(hint),
+    }).toStrictEqual({
+      queued: {
+        row: [expect.stringContaining(hint)],
+        sendNow: false,
+        hidden: false,
+      },
       asked: [expect.stringContaining(hint)],
+      askedHidden: false,
     });
   });
 
