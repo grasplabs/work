@@ -118,41 +118,43 @@ const withoutStage = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
+const setupOf = async (clientId: string) => {
+  const view = await getProvisioning(env, clientId);
+  const operation = await db
+    .select({ releaseId: clientProvisions.releaseId })
+    .from(clientProvisions)
+    .where(eq(clientProvisions.clientId, clientId))
+    .get();
+  return {
+    phase: view?.phase,
+    notStarted: view?.notStarted,
+    operation: operation?.releaseId ?? null,
+    audited: await actions(clientId),
+  };
+};
+
+const addClient = async () => {
+  const input = inputOf();
+  await callServerFn(startClient, input, { email: staff.email });
+  return input.clientId;
+};
+
 describe("adding a client", () => {
   it("starts provisioning by itself as it's added once a destination and a release are there, and says which is missing until then", async () => {
     // First, before any test imports a release.
     using runs = startsOf(adminWorkflows.provisionPlacedClient);
-    const add = async () => {
-      const input = inputOf();
-      await callServerFn(startClient, input, { email: staff.email });
-      return input.clientId;
-    };
-    const setupOf = async (clientId: string) => {
-      const view = await getProvisioning(env, clientId);
-      const operation = await db
-        .select({ releaseId: clientProvisions.releaseId })
-        .from(clientProvisions)
-        .where(eq(clientProvisions.clientId, clientId))
-        .get();
-      return {
-        phase: view?.phase,
-        notStarted: view?.notStarted,
-        operation: operation?.releaseId ?? null,
-        audited: await actions(clientId),
-      };
-    };
 
     // Each read as it's added: what keeps it is what's missing now.
     const noDestination = await withoutStage(
-      async () => await setupOf(await add())
+      async () => await setupOf(await addClient())
     );
-    const noRelease = await setupOf(await add());
+    const noRelease = await setupOf(await addClient());
     const older = await importedRelease();
     // Imported alone, a release isn't its channel's.
     await importedRelease();
-    const imported = await setupOf(await add());
+    const imported = await setupOf(await addClient());
     await onChannel(older);
-    const started = await setupOf(await add());
+    const started = await setupOf(await addClient());
 
     expect({
       noDestination,

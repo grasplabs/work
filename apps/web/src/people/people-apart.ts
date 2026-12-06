@@ -35,8 +35,8 @@ const spaces = /\s+/gu;
 const nameKey = (name: string): string =>
   name
     .normalize("NFKC")
-    .replace(invisible, "")
-    .replace(spaces, " ")
+    .replaceAll(invisible, "")
+    .replaceAll(spaces, " ")
     .trim()
     .toLocaleLowerCase();
 

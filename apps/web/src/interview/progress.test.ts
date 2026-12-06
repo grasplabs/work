@@ -41,22 +41,22 @@ const said = withLine(
   { from: "person", text: "I open the invoice in Exact.", typed: true }
 );
 
-describe("where a line goes", () => {
-  /** Where each tag's line starts out, in an interview of `kind`. */
-  const startsOf = (kind: InterviewKind) =>
-    afterTurn(
-      said,
-      turn({
-        facts: factTags.map((tag) => ({
-          tag,
-          text: `A ${tag}.`,
-          record: `A ${tag}.`,
-          quote: "",
-        })),
-      }),
-      { answered: 1, kind }
-    ).facts.map(({ tag, share }) => `${tag}: ${share ?? "anonymous"}`);
+/** Where each tag's line starts out, in an interview of `kind`. */
+const startsOf = (kind: InterviewKind) =>
+  afterTurn(
+    said,
+    turn({
+      facts: factTags.map((tag) => ({
+        tag,
+        text: `A ${tag}.`,
+        record: `A ${tag}.`,
+        quote: "",
+      })),
+    }),
+    { answered: 1, kind }
+  ).facts.map(({ tag, share }) => `${tag}: ${share ?? "anonymous"}`);
 
+describe("where a line goes", () => {
   it("starts from what kind of line it is: how the work runs as how the team works; a wish, AI, an own list or tool, and any tag not listed, only counted anonymously; who does it never shared, nor the work someone says they do instead in their own interview", () => {
     expect({ own: startsOf("own"), lead: startsOf("lead") }).toStrictEqual({
       own: [

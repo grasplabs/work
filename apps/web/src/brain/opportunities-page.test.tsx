@@ -125,6 +125,23 @@ const emptyState = () => ({
   empty: document.body.textContent.includes("Nothing to automate yet"),
 });
 
+const both = (id: number, toldOnly: string[] | null): Opportunity => ({
+  ...proposed(id, `routine ${id}`, "workflow", id),
+  basis: "both",
+  seen: {
+    steps: [
+      {
+        system: "zendesk",
+        step: "tickets.read",
+        hoursAfter: null,
+        copied: false,
+      },
+    ],
+    variants: [],
+  },
+  differs: { seenOnly: [], toldOnly },
+});
+
 describe("Opportunities", () => {
   afterEach(() => {
     act(() => {
@@ -219,22 +236,6 @@ describe("Opportunities", () => {
   });
 
   it("says described and seen use the same systems only once a proposal says which the description names", async () => {
-    const both = (id: number, toldOnly: string[] | null): Opportunity => ({
-      ...proposed(id, `routine ${id}`, "workflow", id),
-      basis: "both",
-      seen: {
-        steps: [
-          {
-            system: "zendesk",
-            step: "tickets.read",
-            hoursAfter: null,
-            copied: false,
-          },
-        ],
-        variants: [],
-      },
-      differs: { seenOnly: [], toldOnly },
-    });
     await shown([both(2, []), both(1, null)]);
     const same = "What was described and what was seen use the same systems.";
 
