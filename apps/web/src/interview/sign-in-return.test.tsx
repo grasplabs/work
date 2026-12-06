@@ -62,10 +62,9 @@ const button = (): HTMLButtonElement | undefined =>
     (each) => each.textContent === "Sign in with Microsoft"
   );
 
-/** The page opened at `address`, nobody signed in, until it asks to sign in. */
-const opened = async (address: string): Promise<void> => {
-  window.history.replaceState(null, "", address);
-  const core = new CoreConnection({
+/** The tab's connection to a stand-in core where nobody is signed in. */
+const signedOut = (): CoreConnection =>
+  new CoreConnection({
     onSessionEnded: () => {
       // Nobody is signed in to end.
     },
@@ -84,20 +83,29 @@ const opened = async (address: string): Promise<void> => {
       // The page never comes back to the tab in these tests.
     },
   });
-  const top = createRootRoute({ component: Outlet });
-  const pageAt = {
-    id: "/interview",
-    path: "/interview",
-    getParentRoute: () => top,
-  };
-  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
-  const router = createRouter({
+
+const top = createRootRoute({ component: Outlet });
+const pageAt = {
+  id: "/interview",
+  path: "/interview",
+  getParentRoute: () => top,
+};
+// SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
+
+/** The interview's route alone, as the app's router has it, on `core`. */
+const routerOn = (core: CoreConnection) =>
+  createRouter({
     routeTree: top.addChildren([page]),
     history: createMemoryHistory({ initialEntries: ["/interview"] }),
     context: { core },
   });
+
+/** The page opened at `address`, nobody signed in, until it asks to sign in. */
+const opened = async (address: string): Promise<void> => {
+  window.history.replaceState(null, "", address);
+  const router = routerOn(signedOut());
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -132,7 +140,11 @@ const unmounted = (): void => {
 };
 
 describe("an interview link opened signed out", () => {
-  beforeAll(() => {
+  // The page's code is a chunk of its own (the router plugin splits each
+  // route's component), which the first page loaded imports: loaded once
+  // here, before any test's clock starts, as the app loads it ahead.
+  beforeAll(async () => {
+    await routerOn(signedOut()).loadRouteChunk(page);
     vi.stubGlobal(
       "fetch",
       vi.fn<(input: string) => Promise<Response>>(async (input) => {
@@ -148,7 +160,7 @@ describe("an interview link opened signed out", () => {
     vi.spyOn(window.location, "assign").mockImplementation((address) => {
       left.push(String(address));
     });
-  });
+  }, 60_000);
 
   afterEach(() => {
     unmounted();

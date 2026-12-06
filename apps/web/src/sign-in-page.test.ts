@@ -6,7 +6,7 @@ import {
   createRouter,
   Outlet,
 } from "@tanstack/react-router";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "./core-connection.ts";
 import { keptKey } from "./onboarding/kept.ts";
@@ -38,16 +38,9 @@ const stillTyped = () => ({
   setup: localStorage.getItem(keptKey("ada")) !== null,
 });
 
-/** The sign-in page loaded, core's session read answering `session`. */
-const loaded = async (session: unknown): Promise<void> => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn<(input: string) => Promise<Response>>(async () => {
-      await Promise.resolve();
-      return Response.json(session);
-    })
-  );
-  const core = new CoreConnection({
+/** The tab's connection to a stand-in core where nobody is signed in. */
+const signedOut = (): CoreConnection =>
+  new CoreConnection({
     onSessionEnded: () => {
       // Nobody is signed in to end.
     },
@@ -62,24 +55,45 @@ const loaded = async (session: unknown): Promise<void> => {
       // The page never comes back to the tab in these tests.
     },
   });
-  const top = createRootRoute({ component: Outlet });
-  const pageAt = {
-    id: "/sign-in",
-    path: "/sign-in",
-    getParentRoute: () => top,
-  };
-  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
-  const router = createRouter({
+
+const top = createRootRoute({ component: Outlet });
+const pageAt = {
+  id: "/sign-in",
+  path: "/sign-in",
+  getParentRoute: () => top,
+};
+// SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
+
+/** The sign-in route alone, as the app's router has it, on `core`. */
+const routerOn = (core: CoreConnection) =>
+  createRouter({
     routeTree: top.addChildren([page]),
     history: createMemoryHistory({ initialEntries: ["/sign-in"] }),
     context: { core },
   });
-  await router.load();
+
+/** The sign-in page loaded, core's session read answering `session`. */
+const loaded = async (session: unknown): Promise<void> => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<(input: string) => Promise<Response>>(async () => {
+      await Promise.resolve();
+      return Response.json(session);
+    })
+  );
+  await routerOn(signedOut()).load();
 };
 
 describe("the sign-in page", () => {
+  // The page's code is a chunk of its own (the router plugin splits each
+  // route's component), which the first load imports: loaded once here,
+  // before any test's clock starts, as the app loads it ahead.
+  beforeAll(async () => {
+    await routerOn(signedOut()).loadRouteChunk(page);
+  }, 60_000);
+
   afterEach(() => {
     vi.unstubAllGlobals();
     localStorage.clear();
