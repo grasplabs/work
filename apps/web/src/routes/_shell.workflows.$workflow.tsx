@@ -504,7 +504,7 @@ const useWorkshop = (
     {
       id: "settings",
       title: viewNames.settings,
-      description: t`Its name, who it's shared with, its parameters and its definition.`,
+      description: t`Its name, who it's shared with and its parameters.`,
       to: { view: "settings", section: "general" },
     },
   ];
@@ -633,11 +633,7 @@ const WorkflowResourceView = ({
     resource.currentVersion === null
   );
   const { draft: shared, reread } = useDraft(built, chat.worked);
-  const { draft: latest, onDraft } = useWorkflowDraft(
-    resource.id,
-    draft,
-    shared?.revision
-  );
+  const latest = useWorkflowDraft(resource.id, draft, shared?.revision);
   const [shares, setShares] = useState(0);
   // Whom it is shared with, for one who builds it; none for anyone else.
   const members = useMembers(built, shares);
@@ -757,8 +753,6 @@ const WorkflowResourceView = ({
         <WorkflowSettings
           read={{
             ...read,
-            latest,
-            onDraft,
             savedAt: shared?.updatedAt ?? null,
           }}
           section={section}

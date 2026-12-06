@@ -4655,14 +4655,6 @@ msgctxt "inbox item kind"
 msgid "Check a workflow"
 msgstr "Check a workflow"
 
-#: src/workflows/definition-editor.tsx
-msgid "Check again"
-msgstr "Check again"
-
-#: src/workflows/definition-editor.tsx
-msgid "Check and save"
-msgstr "Check and save"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Check now"
@@ -4707,10 +4699,6 @@ msgstr "Checking the App…"
 #: src/frame/page-states.tsx
 msgid "Checking whether Grasp can be reached"
 msgstr "Checking whether Grasp can be reached"
-
-#: src/workflows/definition-editor.tsx
-msgid "Checking…"
-msgstr "Checking…"
 
 #: src/drafts/draft-history.tsx
 msgid "Checkpoints"
@@ -5997,15 +5985,6 @@ msgstr "Default"
 #: src/settings/ai-providers.tsx
 msgid "Default model"
 msgstr "Default model"
-
-#: src/workflows/definition-editor.tsx
-msgid "Definition"
-msgstr "Definition"
-
-#: src/workflows/workflow-settings.tsx
-msgctxt "a workflow's settings section"
-msgid "Definition"
-msgstr "Definition"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -9771,10 +9750,6 @@ msgstr "It didn't happen: {who}"
 msgid "It didn't run on {when}"
 msgstr "It didn't run on {when}"
 
-#: src/workflows/definition-editor.tsx
-msgid "It doesn't pass yet: what to fix is below."
-msgstr "It doesn't pass yet: what to fix is below."
-
 #: src/inbox/item-detail.tsx
 msgid "It happened"
 msgstr "It happened"
@@ -9864,10 +9839,6 @@ msgstr "It only reads. What it wants to change waits in that person's chat."
 #: src/drafts/sharing.tsx
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "It opens for the member who created it, the admins, and whoever it is shared with."
-
-#: src/workflows/definition-editor.tsx
-msgid "It passes its checks."
-msgstr "It passes its checks."
 
 #: src/agents/new-agent.tsx
 msgid "It reads, and what it wants to change waits for you"
@@ -10068,8 +10039,8 @@ msgid "Its models are ready to use."
 msgstr "Its models are ready to use."
 
 #: src/routes/_shell.workflows.$workflow.tsx
-msgid "Its name, who it's shared with, its parameters and its definition."
-msgstr "Its name, who it's shared with, its parameters and its definition."
+msgid "Its name, who it's shared with and its parameters."
+msgstr "Its name, who it's shared with and its parameters."
 
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
@@ -10098,6 +10069,10 @@ msgstr "Its source files"
 #: src/workflows/workflow-triggers.tsx
 msgid "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
 msgstr "Its source was deleted, so it starts nothing: delete it, or add a trigger on another source."
+
+#: src/workflows/workflow-flow.tsx
+msgid "Its steps show as they last passed."
+msgstr "Its steps show as they last passed."
 
 #: src/apps/draft-changes.tsx
 msgid "Its tables may say who sees and changes which rows."
@@ -10215,10 +10190,6 @@ msgstr "Keep it to one page."
 #: src/interview/closed.tsx
 msgid "Keep my interview"
 msgstr "Keep my interview"
-
-#: src/workflows/definition-editor.tsx
-msgid "Keep my text"
-msgstr "Keep my text"
 
 #: src/make/examples.ts
 msgid "Keep the compliance checks"
@@ -15944,14 +15915,6 @@ msgstr "Saved the company's groups of teams"
 msgid "Saved to memory"
 msgstr "Saved to memory"
 
-#: src/workflows/definition-editor.tsx
-msgid "Saved."
-msgstr "Saved."
-
-#: src/workflows/definition-editor.tsx
-msgid "Saved. It couldn't be checked just now: check again in a moment."
-msgstr "Saved. It couldn't be checked just now: check again in a moment."
-
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
 #: src/frame/ui-words.tsx
@@ -17106,10 +17069,6 @@ msgstr "Someone changed it meanwhile. Look at its history again, then try again.
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Someone changed this data at the same time. Try again."
 
-#: src/workflows/definition-editor.tsx
-msgid "Someone changed this draft since you read it. Your text is still here: read their revision, then save again, or take theirs instead."
-msgstr "Someone changed this draft since you read it. Your text is still here: read their revision, then save again, or take theirs instead."
-
 #: src/workflows/activity-words.ts
 msgid "Someone else"
 msgstr "Someone else"
@@ -17870,10 +17829,6 @@ msgstr "Take off {name}"
 #: src/agents/agent-share.tsx
 msgid "Take on"
 msgstr "Take on"
-
-#: src/workflows/definition-editor.tsx
-msgid "Take theirs"
-msgstr "Take theirs"
 
 #: src/agents/agent-apps-card.tsx
 msgid "Taken off"
@@ -18693,8 +18648,8 @@ msgid "The documents couldn't be loaded. Reload the page."
 msgstr "The documents couldn't be loaded. Reload the page."
 
 #: src/workflows/workflow-flow.tsx
-msgid "The draft doesn't pass yet: what to fix is under Definition. Its steps show as they last passed."
-msgstr "The draft doesn't pass yet: what to fix is under Definition. Its steps show as they last passed."
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it."
+msgstr "The draft doesn't pass yet: ask Grasp in the chat to fix it."
 
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
@@ -20277,10 +20232,6 @@ msgid "This step failed too many times, so the run stopped."
 msgstr "This step failed too many times, so the run stopped."
 
 #: src/error-words.ts
-msgid "This step no longer exists. Reload the page, then try again."
-msgstr "This step no longer exists. Reload the page, then try again."
-
-#: src/error-words.ts
 msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."
 msgstr "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."
 
@@ -20453,10 +20404,6 @@ msgstr "This workflow couldn't be prepared, so it wasn't published. Contact Gras
 #: src/error-words.ts
 msgid "This workflow has a problem in its code and was stopped. Ask Grasp in the chat to fix it."
 msgstr "This workflow has a problem in its code and was stopped. Ask Grasp in the chat to fix it."
-
-#: src/error-words.ts
-msgid "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first."
-msgstr "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first."
 
 #: src/error-words.ts
 msgid "This workflow has errors. Ask Grasp in the chat to fix them, then publish."
@@ -21057,10 +21004,6 @@ msgstr "Unread"
 #: src/activity/audit-log.tsx
 msgid "Unreadable event"
 msgstr "Unreadable event"
-
-#: src/workflows/definition-editor.tsx
-msgid "Unsaved changes"
-msgstr "Unsaved changes"
 
 #: src/onboarding/leads-step.tsx
 msgid "Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first."
@@ -22229,10 +22172,6 @@ msgstr "What to ask it each time"
 msgid "What to deliver"
 msgstr "What to deliver"
 
-#: src/workflows/definition-editor.tsx
-msgid "What to fix"
-msgstr "What to fix"
-
 #: src/agents/agent-brief.ts
 msgid "What to look at"
 msgstr "What to look at"
@@ -22822,10 +22761,6 @@ msgstr "Workflow run details"
 msgctxt "inbox item kind"
 msgid "Workflow start"
 msgstr "Workflow start"
-
-#: src/workflows/definition-editor.tsx
-msgid "workflow.json"
-msgstr "workflow.json"
 
 #: src/brain/goals-editor.tsx
 #: src/brain/sources-page.tsx

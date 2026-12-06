@@ -553,7 +553,6 @@ const cast = {
   notesAppTwoTabs: { first: "builder", next: "user" },
   notesAppSignedOut: { first: "builder" },
   writerApp: { builder: "builder" },
-  workflowEditor: { builder: "builder" },
   workflowDiagram: { builder: "builder", admin: "admin" },
   workflowCanvas: { builder: "builder", reader: "user" },
   productPageScripts: { builder: "builder" },
