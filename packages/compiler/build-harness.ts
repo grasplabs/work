@@ -127,33 +127,21 @@ export const versionIn = (versionModule: string): string =>
 export const releasesIn = (assets: string): string[] =>
   readdirSync(path.join(assets, compilerAssets.directory(""))).toSorted();
 
-/**
- * A build into `assets` that runs on its own: resolves to its exit code,
- * and `waiting` resolves once it says another build holds the lock.
- */
+/** A build into `assets` that runs on its own: resolves to its exit code. */
 export const startBuild = (
   assets: string,
   versionModule: string
-): { done: Promise<number | null>; waiting: Promise<true> } => {
+): { done: Promise<number | null> } => {
   const child = spawn(process.execPath, [buildScript, assets, versionModule], {
-    stdio: ["ignore", "ignore", "pipe"],
+    stdio: "ignore",
   });
   running.push(child);
-  const { promise: waiting, resolve: saidWaiting } =
-    Promise.withResolvers<true>();
-  let said = "";
-  child.stderr.on("data", (chunk: Buffer) => {
-    said += chunk.toString();
-    if (said.includes("Waiting for another build")) {
-      saidWaiting(true);
-    }
-  });
   const done = (async () => {
     const exited: unknown[] = await once(child, "exit");
     const [code] = exited;
     return typeof code === "number" ? code : null;
   })();
-  return { done, waiting };
+  return { done };
 };
 
 /**
