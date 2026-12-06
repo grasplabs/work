@@ -121,10 +121,20 @@ const shown = async (listed: Opportunity[] | Promise<Opportunity[]>) => {
       </I18nProvider>
     );
   });
-  // Until core answers, the page stands as its route's pending view.
+  // The page's load, which ends once core answered and the page shows;
+  // until then the page stands as its route's pending view.
+  let loaded: Promise<void> = Promise.resolve();
+  act(() => {
+    loaded = router.load();
+  });
   await nextTask();
+  if (!(listed instanceof Promise)) {
+    await act(async () => {
+      await loaded;
+    });
+  }
   await settle();
-  return { calls, router };
+  return { calls, router, loaded };
 };
 
 /** Each card's title, with where its Draft it leads; none when it has none. */
@@ -159,10 +169,12 @@ describe("Opportunities", () => {
 
   it("stands busy until core answers, then says there is nothing to automate yet", async () => {
     const { promise, resolve } = Promise.withResolvers<Opportunity[]>();
-    await shown(promise);
+    const { loaded } = await shown(promise);
     const waiting = emptyState();
     resolve([]);
-    await settle();
+    await act(async () => {
+      await loaded;
+    });
 
     expect({ waiting, answered: emptyState() }).toStrictEqual({
       waiting: { busy: true, empty: false },
