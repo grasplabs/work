@@ -1,7 +1,11 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema, triggerIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { pageLimits } from "@grasp-os/shared/pages";
+import {
+  appFunctionPath,
+  pageLimits,
+  pagePersonHeader,
+} from "@grasp-os/shared/pages";
 import type { PageBundle } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
@@ -30,10 +34,12 @@ import {
   modulePartsOf,
 } from "./page-frames.ts";
 import { calledAs, person as actingAs } from "./sealed-apps.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
   openRpc,
   outcome,
+  routed,
   signedInApi,
   unique,
 } from "./sign-in.ts";
@@ -545,7 +551,66 @@ export const ask = action({
     return pack.items.length;
   },
 });
+
+// The same read, its outcome sent on as progress before the result.
+export const told = action({
+  args: {},
+  returns: v.null(),
+  stream: v.object({ text: v.string() }),
+  handler: async (ctx) => {
+    const pack = await ctx.brain.recall({ question: "What does the company do?", budget: { tokens: 500 } });
+    await ctx.emit({ text: \`recalled \${pack.items.length}\` });
+    return null;
+  },
+});
 `,
+};
+
+/**
+ * Every frame a stream of `app`'s action `name` sends `person` with no
+ * lease of core's, as code core didn't serve posts it: each frame's type,
+ * and its refusal's code if it is one.
+ */
+const streamedUnleased = async (
+  person: Person,
+  app: string,
+  name: string
+): Promise<string[]> => {
+  const response = await routed(`${appFunctionPath}/${app}/stream`, {
+    method: "POST",
+    headers: {
+      origin: clientOrigin,
+      "content-type": "application/json",
+      cookie: person.session,
+      [pagePersonHeader]: person.userId,
+    },
+    body: JSON.stringify({
+      reference: { name, kind: "action" },
+      args: {},
+      idempotencyKey: `stream-${unique()}`,
+    }),
+  });
+  if (!response.ok) {
+    const { error } = z
+      .object({ error: z.object({ code: z.string() }) })
+      .parse(await response.json());
+    return [`refused ${error.code}`];
+  }
+  const text = await response.text();
+  return text
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const frame = z
+        .looseObject({
+          type: z.string(),
+          error: z.object({ code: z.string() }).optional(),
+        })
+        .parse(JSON.parse(line));
+      return frame.error === undefined
+        ? frame.type
+        : `${frame.type} ${frame.error.code}`;
+    });
 };
 
 /** A workflow's recall of the Brain by the Brain's own alias. */
@@ -1546,6 +1611,24 @@ describe("page delivery", { timeout: 60_000 }, () => {
       asked: "page.unreviewed",
       gated: [["sensitive", "page.unreviewed"]],
       classified: [{ app, brainReadByDefault: app }],
+    });
+  });
+
+  it("sends code core didn't serve no progress of a stream whose first read of the Brain by default makes its App's data sensitive again", async () => {
+    const admin = await personApi("admin");
+    const builder = await personApi("builder");
+    const app = await sampleApp(builder);
+    await classifyAs(admin, app, "ordinary");
+    await release(builder, app, recallingFiles);
+
+    const frames = await streamedUnleased(builder, app, "brain.told");
+
+    expect({
+      frames,
+      gated: await gatedNow(builder, [app]),
+    }).toStrictEqual({
+      frames: ["refused page.unreviewed"],
+      gated: [["sensitive", "page.unreviewed"]],
     });
   });
 
