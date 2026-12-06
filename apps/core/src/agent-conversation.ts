@@ -3037,7 +3037,8 @@ export class AgentConversation {
   /**
    * The code step of `personId`'s own chat that waits on its held calls
    * (`ChatHarness.heldStep`), each as connect's record of it says it
-   * stands now (`heldStateOf`): what waits reads it (`ChatWaits.step`).
+   * stands now, with what that names it by (`heldStateOf`): what waits
+   * reads it (`ChatWaits.step`).
    */
   async heldStep(personId: string): Promise<ChatHeldStep | null> {
     await this.ownChat(personId);
@@ -3055,7 +3056,7 @@ export class AgentConversation {
       calls: await Promise.all(
         held.calls.map(async ({ id }) => ({
           id,
-          state: await heldStateOf(this.#env, scope, id),
+          ...(await heldStateOf(this.#env, scope, id)),
         }))
       ),
     };

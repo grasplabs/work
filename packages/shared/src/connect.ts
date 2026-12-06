@@ -2405,14 +2405,24 @@ export type HeldCallRequest = z.input<typeof heldCallRequestSchema>;
  * connection, the one resource its capability named (`null` for the whole
  * connection), the action, and the key connect made for it; and how it
  * stands (`HeldOutcome`'s state), which needs no capability, as it says
- * nothing the call read. Never its input.
+ * nothing the call read. Never its input. Its card is drawn from it once
+ * it no longer waits, so it says what was decided however it is read
+ * again: the connection's name (`PendingAction.connectionName`), its
+ * tool's own title (`ActionDescription.title`, the same for every call
+ * of it), and, for one that ended so, why it failed (an error's code).
  */
 export interface HeldCall {
   connectionId: string;
+  /** The connection's name for people; null once connect no longer has it. */
+  connectionName: string | null;
   resource: string | null;
   action: string;
+  /** Its tool's own title, where its tool describes itself. */
+  title?: string;
   idempotencyKey: string;
   state: HeldOutcome["state"];
+  /** For one that `failed`: why, as an error's code. */
+  reason?: string;
 }
 
 /**

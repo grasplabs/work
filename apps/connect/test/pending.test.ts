@@ -176,6 +176,13 @@ const decline = async (
   await exports.default.declineAction({ person, id: held.id });
 };
 
+/** What a held call's card names it by, and how it stands. */
+const named = ({ title, connectionName, state }: HeldCall) => ({
+  title,
+  connectionName,
+  state,
+});
+
 /** Where an App's call comes from, as core signs it. */
 const appOrigin = {
   permissionId: "permission-mail",
@@ -367,6 +374,48 @@ describe("a side effect from chat", () => {
     await expect(
       exports.default.pendingAction({ person: anna, id: held.id })
     ).resolves.toStrictEqual(held);
+  });
+
+  it("names a chat's held call as its card did once it is decided too: its tool's title and the connection's name, never its input", async () => {
+    const anna = someone();
+    const connectionId = await addConnection({
+      provider: "microsoft",
+      serverKind: "native",
+      server: "microsoft-365",
+      accountName: "anna@acme.test",
+    });
+    const sent = await hold(inChat(anna), {
+      connectionId,
+      action: "users.sendMail",
+      input: { mailbox: "anna@acme.test", message: { subject: "Invoice" } },
+    });
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id: sent.pending?.id ?? "",
+    };
+    const waiting = await exports.default.heldCall(chat);
+    await decline(anna, await heldFor(anna));
+    const declined = await exports.default.heldCall(chat);
+    expect({
+      waiting: named(waiting),
+      declined: named(declined),
+      input: JSON.stringify(declined).includes("Invoice"),
+    }).toStrictEqual({
+      waiting: {
+        title: "Send an email",
+        connectionName: "Microsoft 365 (anna@acme.test)",
+        state: "waiting",
+      },
+      declined: {
+        title: "Send an email",
+        connectionName: "Microsoft 365 (anna@acme.test)",
+        state: "declined",
+      },
+      input: false,
+    });
   });
 
   it("describes a held call of a tool written on the SDK with what it shows, where its nested args hold each value", async () => {
@@ -793,6 +842,7 @@ describe("a side effect from chat", () => {
     }).toStrictEqual({
       sent: {
         connectionId,
+        connectionName: "mail",
         resource: null,
         action: "mail.send",
         idempotencyKey: `chat-1:${id}`,
@@ -923,11 +973,14 @@ describe("a side effect from chat", () => {
     expect({
       refused,
       state: held.state,
+      // Why, as its card says it however often it is read again.
+      reason: held.reason,
       read: await readOutcome(inChat(anna), held, {}),
       ran: server.ran.length,
     }).toStrictEqual({
       refused: "connect.server_unavailable",
       state: "failed",
+      reason: "connect.server_unavailable",
       read: {
         state: "failed",
         reason: "connect.server_unavailable",

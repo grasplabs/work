@@ -457,7 +457,10 @@ describe("a step that held calls", setUpTime, () => {
       pressed: [
         { id: one.id, outcome: "refused", reason: "permission.denied" },
       ],
-      after: { step: [{ id: one.id, state: "waiting" }], inbox: [one.id] },
+      after: {
+        step: [expect.objectContaining({ id: one.id, state: "waiting" })],
+        inbox: [one.id],
+      },
       held: [
         { id: one.id, action: "mail.send", notRun: "the person declined it" },
       ],
@@ -983,7 +986,7 @@ describe("a step that held calls", setUpTime, () => {
       still: still?.calls,
     }).toStrictEqual({
       unknown: ["duplicate"],
-      still: [{ id: held.id, state: "waiting" }],
+      still: [expect.objectContaining({ id: held.id, state: "waiting" })],
     });
   });
 
@@ -1239,7 +1242,7 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("sends a page that opens while connect sends the approved call how connect says it stands: waiting, then being sent, nothing left to decide", async () => {
+  it("sends a page that opens while connect sends the approved call how connect says it stands, named as connect's record names it: waiting, then being sent, nothing left to decide", async () => {
     const { person, mail, chat } = await setUpWith(
       ["slow"],
       sendStep(mails.slice(0, 1)),
@@ -1258,6 +1261,12 @@ describe("a step that held calls", setUpTime, () => {
     await mail.release();
     await confirming;
     await endOf(chat, asked);
+    // As connect's record names it, which its card says on any page.
+    const named = {
+      action: "mail.send",
+      connectionId: held.connectionId,
+      connectionName: held.connectionName,
+    };
 
     expect({
       before: {
@@ -1269,8 +1278,12 @@ describe("a step that held calls", setUpTime, () => {
         actions: actionsIn(during).map(({ id }) => id),
       },
     }).toStrictEqual({
-      before: { step: [{ id: held.id, state: "waiting" }], actions: [held.id] },
-      during: { step: [{ id: held.id, state: "sending" }], actions: [] },
+      before: {
+        step: [{ id: held.id, state: "waiting", named }],
+        actions: [held.id],
+      },
+      // Gone from what waits in connect, it is still named as it was.
+      during: { step: [{ id: held.id, state: "sending", named }], actions: [] },
     });
   });
 

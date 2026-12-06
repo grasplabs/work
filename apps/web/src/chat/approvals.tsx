@@ -5,6 +5,7 @@ import type {
   ChatWaits,
   ChatWaitsPart,
   HeldAppCall,
+  HeldCallNamed,
 } from "@grasp-os/shared/chat";
 import { shownVisibly, waitingOf } from "@grasp-os/shared/chat";
 import { visitedHosts } from "@grasp-os/shared/connect";
@@ -132,6 +133,24 @@ const keptOf = (action: PendingAction): Kept => ({
   connectionId: action.connectionId,
   connectionName: action.connectionName,
   ...(action.endsAt === undefined ? {} : { endsAt: action.endsAt }),
+});
+
+/**
+ * What connect's record names a step's call by (`ChatHeldStep`), as the
+ * page keeps it: the same tool's name and title, and connection, as the
+ * call it held showed, so a decided one says what was decided on any page.
+ */
+const keptOfRecord = ({
+  action,
+  title,
+  connectionId,
+  connectionName,
+}: HeldCallNamed): Kept => ({
+  action,
+  ...(title === undefined ? {} : { title }),
+  visit: false,
+  connectionId,
+  connectionName,
 });
 
 /** Where a held call acts, as the chat names its connections; never by an ID alone. */
@@ -360,6 +379,8 @@ interface StepCall {
   step: string;
   /** How connect's record of it said it stands, as the last read of the step had it. */
   state?: HeldState;
+  /** Why it failed, as connect's record says (`ChatHeldStep`). */
+  reason?: string;
   /** What connect holds of it, while the last read of connect returned it. */
   action?: PendingAction;
   /** What shows of it without its content, once connect gave it. */
@@ -380,10 +401,17 @@ interface Group {
 }
 
 /** A step's call without its content: what the page keeps of it. */
-const contentless = ({ id, step, state, kept }: StepCall): StepCall => ({
+const contentless = ({
+  id,
+  step,
+  state,
+  reason,
+  kept,
+}: StepCall): StepCall => ({
   id,
   step,
   ...(state === undefined ? {} : { state }),
+  ...(reason === undefined ? {} : { reason }),
   ...(kept === undefined ? {} : { kept }),
 });
 
@@ -421,16 +449,20 @@ const nextGroup = (
     unread: actions === undefined,
     calls: [
       ...carried,
-      ...step.calls.map(({ id, state }): StepCall => {
+      ...step.calls.map(({ id, state, named, reason }): StepCall => {
         const action = byId.get(id);
+        // What connect returned of it, else what the page kept of that (a
+        // visit's, its end), else what connect's record names it by.
         const kept =
           action === undefined
-            ? (same ? before.get(id) : undefined)?.kept
+            ? ((same ? before.get(id) : undefined)?.kept ??
+              (named === undefined ? undefined : keptOfRecord(named)))
             : keptOf(action);
         return {
           id,
           step: step.step,
           state,
+          ...(reason === undefined ? {} : { reason }),
           ...(action === undefined ? {} : { action }),
           ...(kept === undefined ? {} : { kept }),
         };
@@ -450,6 +482,20 @@ const recordedStates: Readonly<Record<HeldState, CallState>> = {
   unknown: { is: "unknown" },
   // Its person said what became of it, after its outcome was unknown.
   resolved: { is: "decided" },
+};
+
+/**
+ * Why a call connect's record says failed or is of unknown outcome did,
+ * in the page's words, as a press of it here would have said: on every
+ * page, a reload too, until the person dismisses it.
+ */
+const recordedReason = ({ state, reason }: StepCall): string | undefined => {
+  if (state === "failed") {
+    return reasonText(reason ?? "connect.action_failed");
+  }
+  return state === "unknown"
+    ? reasonText("connect.outcome_unknown")
+    : undefined;
 };
 
 /**
@@ -548,6 +594,8 @@ interface Seen {
 interface Presses {
   choices: ReadonlyMap<string, Press>;
   failures: ReadonlyMap<string, Failure>;
+  /** The calls whose reason the person dismissed here, connect's record's too. */
+  dismissed: ReadonlySet<string>;
   /** How many of the chat's turns began while the card was drawn. */
   turn: number;
   /** The step as the last read showed it. */
@@ -558,6 +606,7 @@ interface Presses {
 type Changing = Presses & {
   choices: Map<string, Press>;
   failures: Map<string, Failure>;
+  dismissed: Set<string>;
 };
 
 /**
@@ -596,6 +645,7 @@ const usePresses = () => {
   const [presses, setPresses] = useState<Presses>({
     choices: new Map(),
     failures: new Map(),
+    dismissed: new Set(),
     turn: 0,
   });
   const change = (work: (now: Changing) => void) => {
@@ -604,6 +654,7 @@ const usePresses = () => {
         ...was,
         choices: new Map(was.choices),
         failures: new Map(was.failures),
+        dismissed: new Set(was.dismissed),
       };
       work(now);
       return now;
@@ -683,8 +734,9 @@ const usePresses = () => {
       });
     },
     dismiss: (id: string) => {
-      change(({ failures }) => {
+      change(({ failures, dismissed }) => {
         failures.delete(id);
+        dismissed.add(id);
       });
     },
     /**
@@ -740,12 +792,12 @@ const decisionsOf = (
   });
 
 /** What the person pressed and why a press didn't go through, by call (`usePresses`). */
-type Pressed = Pick<Presses, "choices" | "failures">;
+type Pressed = Pick<Presses, "choices" | "failures" | "dismissed">;
 
 /** The step's calls as its card shows them, each as it stands. */
 const stepCardOf = (
   group: Group,
-  { choices, failures }: Pressed,
+  { choices, failures, dismissed }: Pressed,
   sourceNames: ReadonlyMap<string, SourceName>,
   words: Words
 ): CardCall[] => {
@@ -772,7 +824,11 @@ const stepCardOf = (
       isPast(call.kept?.endsAt)
         ? { is: "expired" }
         : standing;
-    const failure = failures.get(call.id)?.reason;
+    const failure =
+      failures.get(call.id)?.reason ??
+      (holding(call) && !dismissed.has(call.id)
+        ? recordedReason(call)
+        : undefined);
     return call.action === undefined
       ? keptCall(
           call.id,

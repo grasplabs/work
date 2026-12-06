@@ -66,6 +66,7 @@ import type { GuardedChange } from "./audit.ts";
 import { providerName } from "./catalog.ts";
 import type { Connection } from "./connections.ts";
 import { connectorFor } from "./connector-lookup.ts";
+import type { Connector } from "./connector-lookup.ts";
 import {
   connections,
   erasedPeople,
@@ -225,30 +226,44 @@ export const heldFilesOf = async (
   return entries.success ? entries.data : "unreadable";
 };
 
+/** How a native connector's tool describes its calls, as its manifest says. */
+type ToolDescribe = NonNullable<
+  Connector["manifest"]["actions"][string]["describe"]
+>;
+
 /**
- * The held call as its tool describes it: only a native connector's tool
- * does, in the manifest `connectorFor` finds, the release's for now, which
- * is ours and reviewed. The values are the stored input's own, so the
- * person reads what will run; whatever a Composio server says of its
- * tools is never shown as a description.
+ * How the tool `action` describes its calls: only a native connector's
+ * tool does, in the manifest `connectorFor` finds, the release's for now,
+ * which is ours and reviewed; whatever a Composio server says of its
+ * tools never is.
+ */
+const describedBy = async (
+  env: Env,
+  action: string,
+  connection: ShownConnection
+): Promise<ToolDescribe | undefined> => {
+  const connector =
+    connection?.serverKind === "native"
+      ? await connectorFor(env, connection.server)
+      : undefined;
+  const manifest = connector?.manifest;
+  return manifest !== undefined &&
+    manifest.provider === connection?.provider &&
+    Object.hasOwn(manifest.actions, action)
+    ? manifest.actions[action]?.describe
+    : undefined;
+};
+
+/**
+ * The held call as its tool describes it (`describedBy`). The values are
+ * the stored input's own, so the person reads what will run.
  */
 export const descriptionOf = async (
   env: Env,
   call: Pick<ConnectCall, "action" | "input">,
   connection: ShownConnection
 ): Promise<ActionDescription | undefined> => {
-  if (connection?.serverKind !== "native") {
-    return undefined;
-  }
-  const connector = await connectorFor(env, connection.server);
-  const manifest = connector?.manifest;
-  if (
-    manifest?.provider !== connection.provider ||
-    !Object.hasOwn(manifest.actions, call.action)
-  ) {
-    return undefined;
-  }
-  const describe = manifest.actions[call.action]?.describe;
+  const describe = await describedBy(env, call.action, connection);
   if (describe === undefined) {
     return undefined;
   }
@@ -1154,6 +1169,44 @@ export const heldStateOf = (
 };
 
 /**
+ * What a held call's card names it by, whatever became of it: its
+ * connection's name, and its tool's own title where its tool describes
+ * itself (`describedBy`).
+ */
+const shownCallOf = async (
+  env: Env,
+  action: string,
+  connection: ShownConnection
+): Promise<Pick<HeldCall, "connectionName" | "title">> => {
+  const [connectionName, describe] = await Promise.all([
+    nameOf(env, connection),
+    describedBy(env, action, connection),
+  ]);
+  return {
+    connectionName,
+    ...(describe === undefined ? {} : { title: describe.title }),
+  };
+};
+
+/**
+ * Why a held call whose key's row is `row` failed, by that row alone, as
+ * reading its outcome says (call.ts `heldOutcome`): it ran and failed
+ * (`connect.action_failed`), or was dropped unsent, with why (`declinedAs`).
+ */
+const failedReasonOf = (
+  row: Pick<typeof idempotentCalls.$inferSelect, "state" | "output">
+): string | undefined => {
+  if (row.state === "failed") {
+    return "connect.action_failed";
+  }
+  if (row.state === "declined") {
+    const declined = declinedAs(row.output);
+    return declined.state === "failed" ? declined.reason : undefined;
+  }
+  return undefined;
+};
+
+/**
  * Which call a held action of a chat was (`ConnectApi.heldCall`), for the
  * chat whose agent asked for it, and how it stands. A chat's code has only
  * the ID its held call was answered with, so that finds it: while it
@@ -1181,8 +1234,10 @@ export const heldCall = async (
       connectionId: pendingActions.connectionId,
       resource: pendingActions.resource,
       action: pendingActions.action,
+      connection: shownConnection,
     })
     .from(pendingActions)
+    .leftJoin(connections, eq(connections.id, pendingActions.connectionId))
     .where(
       and(
         eq(pendingActions.id, id),
@@ -1194,7 +1249,13 @@ export const heldCall = async (
     )
     .get();
   if (waiting !== undefined) {
-    return { ...waiting, idempotencyKey, state: "waiting" };
+    const { connection, ...call } = waiting;
+    return {
+      ...call,
+      ...(await shownCallOf(env, call.action, connection)),
+      idempotencyKey,
+      state: "waiting",
+    };
   }
   const taken = await db
     .select({
@@ -1205,8 +1266,10 @@ export const heldCall = async (
       output: idempotentCalls.output,
       claimedAt: idempotentCalls.claimedAt,
       createdAt: idempotentCalls.createdAt,
+      connection: shownConnection,
     })
     .from(idempotentCalls)
+    .leftJoin(connections, eq(connections.id, idempotentCalls.connectionId))
     .where(
       and(
         eq(idempotentCalls.idempotencyKey, idempotencyKey),
@@ -1219,12 +1282,16 @@ export const heldCall = async (
   if (taken === undefined) {
     throw connectErrors.create("connect.pending_not_found");
   }
+  const state = heldStateOf(taken, Date.now());
+  const reason = failedReasonOf(taken);
   return {
     connectionId: taken.connectionId,
     resource: taken.resource,
     action: taken.action,
+    ...(await shownCallOf(env, taken.action, taken.connection)),
     idempotencyKey,
-    state: heldStateOf(taken, Date.now()),
+    state,
+    ...(state === "failed" && reason !== undefined ? { reason } : {}),
   };
 };
 

@@ -7,6 +7,7 @@ import {
   ToolTask,
 } from "@earendil-works/pi-durable";
 import type { AfterToolsDecision, Extension } from "@earendil-works/pi-durable";
+import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   HeldOutcome as ConnectOutcome,
@@ -190,24 +191,37 @@ const unreadAnswer = async (
 
 /**
  * How the held call `id` of the chat of `scope` stands, as connect's one
- * record of it says now (`heldCallOf`, which needs no capability): what
- * the chat's pages draw its card from (`ChatHeldStep`). One connect has no
- * record of at all is of unknown outcome, never "not done".
+ * record of it says now (`heldCallOf`, which needs no capability), with
+ * what that record names it by and why one that failed did: what the
+ * chat's pages draw its card from (`ChatHeldStep`), so a decided one says
+ * what was decided on any page, a reload too. One connect has no record
+ * of at all is of unknown outcome, never "not done", and named by nothing.
  */
 export const heldStateOf = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   id: string
-): Promise<HeldCall["state"]> => {
+): Promise<Omit<ChatHeldStep["calls"][number], "id">> => {
+  let held: HeldCall;
   try {
-    const { state } = await heldCallOf(env, scope, id);
-    return state;
+    held = await heldCallOf(env, scope, id);
   } catch (error) {
     if (notFound(error)) {
-      return "unknown";
+      return { state: "unknown" };
     }
     throw error;
   }
+  const { state, action, connectionId, connectionName, title, reason } = held;
+  return {
+    state,
+    named: {
+      action,
+      connectionId,
+      connectionName,
+      ...(title === undefined ? {} : { title }),
+    },
+    ...(state === "failed" && reason !== undefined ? { reason } : {}),
+  };
 };
 
 /**

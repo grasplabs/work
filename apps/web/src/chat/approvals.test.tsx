@@ -360,9 +360,23 @@ const shown = async (
   const refusing: { actions?: string; apps?: string } = {};
   // Each change of what waits, as core counts them (`ChatWaits.at`).
   let at = 0;
+  // Each call named as connect's record names it, which core sends with
+  // its state, whether or not it still waits (held-steps.ts `heldStateOf`).
   const step: ChatHeldStep = {
     step: "call-1",
-    calls: actions.map(({ id }) => ({ id, state: states[id] ?? "waiting" })),
+    calls: actions.map(
+      ({ id, action: tool, connectionId, connectionName, description }) => ({
+        id,
+        state: states[id] ?? "waiting",
+        named: {
+          action: tool,
+          connectionId,
+          connectionName,
+          ...(description === undefined ? {} : { title: description.title }),
+        },
+        ...(states[id] === "failed" ? { reason: "connect.action_failed" } : {}),
+      })
+    ),
   };
   /** What waits now, as core reads it: nothing else than the step and the App writes. */
   const waitsNow = (): ChatWaits => {
@@ -1724,14 +1738,50 @@ describe("a step's held calls", () => {
     ["unknown", "Outcome unknown"],
     ["resolved", "Decided"],
   ] as const)(
-    "draw a call connect's record says is %s as that, nothing pressed here, as a page opened or reloaded then does: nothing to decide",
+    "draw a call connect's record says is %s as that, nothing pressed here, as a page opened or reloaded then does: named as the record names it, nothing to decide",
     async (state, words) => {
       await shown([issue], { states: { [issue.id]: state } });
 
-      // Connect no longer lists it as waiting: what it held isn't shown.
-      expect({ statuses: statuses(), answers: answersOf() }).toStrictEqual({
-        statuses: [`Do something outside Grasp: ${words}`],
+      // Connect no longer lists it as waiting: what it held isn't shown,
+      // but what it was and where it acts are, from connect's record.
+      expect({
+        statuses: statuses(),
+        marks: marks(),
+        answers: answersOf(),
+      }).toStrictEqual({
+        statuses: [`Create issue: ${words}`],
+        marks: ["Linear"],
         answers: [],
+      });
+    }
+  );
+
+  it.each([
+    ["failed", "This action didn't work."],
+    [
+      "unknown",
+      "This change may or may not have been made. Check before you ask for it again.",
+    ],
+  ] as const)(
+    "say why a call connect's record says is %s, nothing pressed here, as a page opened or reloaded then does, by its own title",
+    async (state, said) => {
+      const page = await shown([email], { states: { [email.id]: state } });
+      const before = pageText().includes(said);
+      await press("Dismiss");
+      // Read again, it stays dismissed here.
+      page.stand(email.id, state);
+      await page.changed();
+
+      expect({
+        statuses: statuses(),
+        before,
+        dismissed: pageText().includes(said),
+      }).toStrictEqual({
+        statuses: [
+          `Send an email: ${state === "failed" ? "Not done" : "Outcome unknown"}`,
+        ],
+        before: true,
+        dismissed: false,
       });
     }
   );

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
-import type { HeldOutcome, PendingAction } from "./connect.ts";
+import type { HeldCall, HeldOutcome, PendingAction } from "./connect.ts";
 import type { DependencyRequest } from "./dependencies.ts";
 import type { HeldStart } from "./held-starts.ts";
 import { lazy } from "./lazy.ts";
@@ -1554,8 +1554,23 @@ export interface ChatHeldStep {
      * of unknown outcome. Every page draws it from this, a reload too.
      */
     state: HeldOutcome["state"];
+    /**
+     * What connect's record names the call by (`HeldCall`), which its card
+     * says whatever became of it, as decided calls leave connect's list
+     * of what waits (`ChatWaitingKinds.action`): none for one connect has
+     * no record of.
+     */
+    named?: HeldCallNamed;
+    /** For one that `failed`: why, as an error's code. */
+    reason?: string;
   }[];
 }
+
+/** What a held call is named by on its card (`ChatHeldStep`), as connect's record has it. */
+export type HeldCallNamed = Pick<
+  HeldCall,
+  "action" | "connectionId" | "connectionName" | "title"
+>;
 
 /** The person's decision on one held call of a step (`ChatsApi.decide`). */
 export const chatHeldDecisionSchema = z.discriminatedUnion("decision", [
