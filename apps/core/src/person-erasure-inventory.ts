@@ -459,8 +459,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "chat.run_sources": { erased: "workspace" },
   "chat.code_runs": { erased: "workspace" },
   // The write the chat waits on, by connect's key and the step that held
-  // it: the action itself is connect's, declined there as the chat is
-  // erased (chat-harness.ts `abort`).
+  // it: the action itself is connect's. Erasing the chat's object leaves
+  // it as it is (chat-harness.ts `abort` with `decline` false): a deleted
+  // chat's is declined in connect before (agent-conversation.ts
+  // `deleteOutside`), and an erased person's goes with connect's own
+  // erasure of them (`erasePersonal`).
   "chat.pending_write": { erased: "workspace" },
   "chat.tool_events": { erased: "workspace" },
   "chat.work": { erased: "workspace" },
