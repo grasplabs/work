@@ -42,6 +42,7 @@ import type { Loaded } from "../load-from-core.tsx";
 import { examplesFor } from "../make/examples.ts";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { activeChat, forgetActiveChats } from "./active-chat.ts";
+import { chooseLook } from "./backdrop-look.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { ChatPage } from "./chat-page.tsx";
 import { ChatStart } from "./chat-start.tsx";
@@ -54,8 +55,9 @@ import { typeInPrompt } from "./test-typing.ts";
 // questions (an App's blueprints, a workflow's starting sentences), each
 // only filling the box, nothing made; from an opportunity an admin drafts,
 // the box starts with its brief, nothing asked until it is sent; the
-// first question makes the chat with what to make, which the chat keeps.
-// Core is faked at its session.
+// first question makes the chat with what to make, which the chat keeps;
+// behind it all, the background the person chose in Appearance. Core is
+// faked at its session.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -1194,6 +1196,23 @@ describe("Chat's page from Make something", () => {
       ],
       after: [],
     });
+  });
+
+  it("puts the scene the person chose in Appearance behind it, not the default sand", async () => {
+    chooseLook(identity.userId, {
+      backdrop: "cliffs",
+      pattern: "bayer",
+      tone: "aurora",
+    });
+    await shown();
+
+    expect(
+      [
+        ...document.querySelectorAll<HTMLCanvasElement>(
+          '[data-slot="backdrop-canvas"]'
+        ),
+      ].map((canvas) => canvas.dataset.backdrop)
+    ).toStrictEqual(["cliffs"]);
   });
 
   it("lets a question held for the models go unsent on Stop, its words kept", async () => {
