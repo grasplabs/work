@@ -1,10 +1,16 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { OpportunitiesPage } from "../brain/opportunities-page.tsx";
+import {
+  OpportunitiesPage,
+  OpportunitiesPending,
+  readOpportunities,
+} from "../brain/opportunities-page.tsx";
 
 // Brain › Opportunities: what Grasp could automate or improve, from how the
 // company's teams describe their work, for admins (GRA-1750).
+
+const Opportunities = () => <OpportunitiesPage read={Route.useLoaderData()} />;
 
 export const Route = createFileRoute("/_shell/brain/opportunities")({
   // Only the organization's admins: anyone else who follows a link here
@@ -16,5 +22,7 @@ export const Route = createFileRoute("/_shell/brain/opportunities")({
       throw redirect({ to: "/brain", replace: true });
     }
   },
-  component: OpportunitiesPage,
+  pendingComponent: OpportunitiesPending,
+  component: Opportunities,
+  loader: async ({ context: { core } }) => await readOpportunities(core),
 });
