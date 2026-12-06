@@ -8,7 +8,7 @@ import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
 import { gateView } from "./gate.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 
 // The gate over `/rpc` (gate.ts): the company's admin sees where it stands
 // and how much Grasp knows. Grasp's staff close it, give the go and set

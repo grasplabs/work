@@ -64,7 +64,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
 import { hasText, signatures } from "./files/upload-checks.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 
 // Files a person uploads straight into the Brain, on Brain › Sources
 // (GRA-1824; its threat model is on the issue). The uploader chooses who

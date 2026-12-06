@@ -29,7 +29,7 @@ import {
   mapInputOf,
   writeOpportunityMap,
 } from "./opportunity-map.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { StandingDrawing } from "./store.ts";
 
 // The opportunity deck (`@grasp-os/shared/opportunity-deck`): the map

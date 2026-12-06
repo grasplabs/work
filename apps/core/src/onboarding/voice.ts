@@ -33,7 +33,7 @@ import { usualHostsOf } from "../platform-hosts.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { interviewCaller } from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { ListeningRefusal, TurnContext } from "./store.ts";
 import { maxSessionSeconds } from "./transcription.ts";
 

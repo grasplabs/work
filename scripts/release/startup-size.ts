@@ -61,6 +61,19 @@ export const startupSizeBudget = 6000;
 export const staticFileSizeBudget = 700_000;
 
 /**
+ * The most JavaScript core may import to open a browser's connection
+ * (`/rpc`) before anyone is signed in on it, in bytes (`connectionModules`):
+ * what the sign-in page waits for on every first load, and every new
+ * connection before its first answer. 1,707,988 bytes (December 2026),
+ * against 5,209,086 when a connection loaded every route and every area
+ * of a session with it. About 90 KB above that: room for ordinary changes
+ * to the session check and the starters, while importing a session's
+ * area or a route, each hundreds of kilobytes, fails. Change it here,
+ * saying why in the pull request.
+ */
+export const connectionSizeBudget = 1_800_000;
+
+/**
  * The most JavaScript the app's page may load as it starts, in bytes: it
  * loaded 2,154,819 once its start came in a few files rather than a
  * hundred, each with its own imports and exports (December 2026). About
@@ -254,6 +267,67 @@ export const startupModules = (
 ): { name: string; size: number }[] =>
   modulesReached(release, worker, (main) => [main]);
 
+const sourceMapSchema = z.object({ sources: z.array(z.string()) });
+
+/**
+ * The module of `worker` holding each of `sources` (paths from the
+ * repository's root), by its source map. Throws for one no module holds:
+ * the check would follow nothing.
+ */
+const modulesHolding = (
+  { manifest, blobs }: VerifiedRelease,
+  worker: string,
+  sources: readonly string[]
+): string[] => {
+  const maps = (manifest.workers[worker]?.modules ?? []).filter(
+    ({ type }) => type === "sourcemap"
+  );
+  return sources.map((wanted) => {
+    const map = maps.find(({ sha256 }) => {
+      const bytes = blobs.get(moduleKey(sha256));
+      const parsed =
+        bytes === undefined
+          ? undefined
+          : sourceMapSchema.safeParse(JSON.parse(bytes.toString("utf-8")));
+      return (
+        parsed?.success === true &&
+        parsed.data.sources.some((source) => source.endsWith(wanted))
+      );
+    });
+    if (map === undefined) {
+      throw new Error(`no module of ${worker}'s holds ${wanted}`);
+    }
+    return map.name.replace(/\.map$/u, "");
+  });
+};
+
+/**
+ * What a browser's connection (`/rpc`) runs before it opens, past the
+ * fetch handler: its own code, and what each copy of core starts with its
+ * first request past the frontend's files (apps/core/src/entry.ts).
+ */
+const connectionSources = [
+  "apps/core/src/rpc.ts",
+  "apps/core/src/isolate-start.ts",
+];
+
+/**
+ * The JavaScript modules `worker` of `release` imports to open a browser's
+ * connection, each with its size: what it imports to answer one of the
+ * frontend's files, and the modules holding `connectionSources`, with what
+ * those import statically, followed through; never what a signed-in
+ * session reaches, which loads only for one (apps/core/src/rpc.ts).
+ */
+export const connectionModules = (
+  release: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] =>
+  modulesReached(release, worker, (main, source) => [
+    main,
+    ...fetchImportsOf(main, source(main)),
+    ...modulesHolding(release, worker, connectionSources),
+  ]);
+
 /**
  * The JavaScript modules `worker` of `release` imports to answer a request
  * for one of the frontend's files, each with its size: what it imports as
@@ -269,8 +343,6 @@ export const staticFileModules = (
     main,
     ...fetchImportsOf(main, source(main)),
   ]);
-
-const sourceMapSchema = z.object({ sources: z.array(z.string()) });
 
 /** The package or source folder of a source map's `source`. */
 const placeOf = (source: string): string => {
@@ -346,6 +418,14 @@ if (import.meta.main) {
   console.info(
     `Core imports ${staticFileSize.toLocaleString("en")} bytes of JavaScript to answer one of the frontend's files, in ${staticFile.length} modules (budget ${staticFileSizeBudget.toLocaleString("en")}).`
   );
+  const connection = connectionModules(release, "core");
+  const connectionSize = connection.reduce(
+    (sum, module) => sum + module.size,
+    0
+  );
+  console.info(
+    `Core imports ${connectionSize.toLocaleString("en")} bytes of JavaScript to open a browser's connection, in ${connection.length} modules (budget ${connectionSizeBudget.toLocaleString("en")}).`
+  );
   const page = pageStartupFiles(release, "core");
   const pageSize = page.reduce((sum, file) => sum + file.size, 0);
   console.info(
@@ -380,6 +460,21 @@ if (import.meta.main) {
       "The largest modules it imports for one:",
       ...largest,
       "What answers every request (apps/core/src/entry.ts, frontend.ts) imports only what the frontend's files need: import anything else in routes.ts, which loads for a request that needs it."
+    );
+  }
+  if (connectionSize > connectionSizeBudget) {
+    const largest = connection
+      .toSorted((a, b) => b.size - a.size)
+      .slice(0, 5)
+      .map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
+      );
+    failures.push(
+      `Core imports ${connectionSize.toLocaleString("en")} bytes of JavaScript to open a browser's connection, over its budget of ${connectionSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest modules it imports for one:",
+      ...largest,
+      "A connection's own code (apps/core/src/rpc.ts) and what each copy starts (isolate-start.ts) reach the objects they start and the session check alone: import what a signed-in session uses in session-rpc.ts, which loads only for one."
     );
   }
   if (page.length > pageStartupFilesBudget) {

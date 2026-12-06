@@ -19,10 +19,9 @@ import {
   builtinsInstaller,
   builtinsRetryMs,
   fingerprintOf,
-  installBuiltins,
-  loadBuiltinRelease,
   thisRelease,
-} from "../src/builtins.ts";
+} from "../src/builtins-start.ts";
+import { installBuiltins, loadBuiltinRelease } from "../src/builtins.ts";
 import worker from "../src/index.ts";
 import { releaseContracts } from "../src/release-contracts.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";

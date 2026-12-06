@@ -13,6 +13,7 @@ import {
   writeRelease,
 } from "./manifest-lib.ts";
 import {
+  connectionModules,
   pageStartupFiles,
   startupModules,
   staticFileModules,
@@ -146,6 +147,108 @@ describe("what core imports as it starts", () => {
         name,
         size: sizes.get(name),
       }))
+    );
+  });
+
+  it("to open a connection, is what a frontend's file needs and the modules holding the connection's code and what each copy starts, followed through, never what a signed-in session or a route needs", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    const sizes = new Map<string, number>();
+    const write = (name: string, source: string): void => {
+      writeFileSync(path.join(bundle, name), source);
+      sizes.set(name, Buffer.byteLength(source));
+    };
+    const map = (name: string, source: string): void => {
+      writeFileSync(
+        path.join(bundle, `${name}.map`),
+        JSON.stringify({
+          version: 3,
+          sources: [source],
+          sourcesContent: [""],
+          mappings: "",
+        })
+      );
+    };
+    write(
+      "index.js",
+      'export default { fetch: async (request) => (await import("./chunk-E.js")).handle(request) };\n'
+    );
+    write(
+      "chunk-E.js",
+      [
+        "export const handle = async (request) =>",
+        '  request.url.endsWith("/rpc")',
+        '    ? (await import("./chunk-R.js")).open(await import("./chunk-I.js"))',
+        '    : (await import("./chunk-T.js")).route(request);',
+        "",
+      ].join("\n")
+    );
+    write(
+      "chunk-R.js",
+      'import { c } from "./chunk-C.js";\nexport const open = async () => (await import("./chunk-S.js")).s + c;\n'
+    );
+    map("chunk-R.js", "../../apps/core/src/rpc.ts");
+    write("chunk-C.js", "export const c = 1;\n");
+    write("chunk-I.js", "export const i = 2;\n");
+    map("chunk-I.js", "../../apps/core/src/isolate-start.ts");
+    write("chunk-S.js", `export const s = "${"s".repeat(1000)}";\n`);
+    write("chunk-T.js", `export const route = () => "${"t".repeat(1000)}";\n`);
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    expect(
+      connectionModules(await verifyRelease(out), "core").toSorted((x, y) =>
+        x.name.localeCompare(y.name)
+      )
+    ).toStrictEqual(
+      ["chunk-C.js", "chunk-E.js", "chunk-I.js", "chunk-R.js", "index.js"].map(
+        (name) => ({ name, size: sizes.get(name) })
+      )
+    );
+  });
+
+  it("fails when no module holds the connection's code, rather than count less", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    writeFileSync(
+      path.join(bundle, "index.js"),
+      'export default { fetch: async () => (await import("./chunk-E.js")).e };\n'
+    );
+    writeFileSync(path.join(bundle, "chunk-E.js"), "export const e = 1;\n");
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    const release = await verifyRelease(out);
+    expect(() => connectionModules(release, "core")).toThrow(
+      "no module of core's holds apps/core/src/rpc.ts"
     );
   });
 

@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { heardBudgets } from "../src/onboarding/transcription.ts";
 import { writtenText } from "./ai-providers-fake.ts";
 import { allEvents, eventsAfter, logHead } from "./audit-events.ts";

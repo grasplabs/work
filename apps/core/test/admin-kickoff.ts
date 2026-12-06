@@ -14,7 +14,7 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { commandStaff } from "./admin-command.ts";
 import { routed } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";

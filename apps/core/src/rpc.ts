@@ -32,7 +32,7 @@ import {
   sessionRecheckMs,
 } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { SessionRpc } from "./session-rpc.ts";
+import type { SessionRpc } from "./session-rpc.ts";
 import { followObject } from "./upstream.ts";
 
 /** What the frontend reaches over `/rpc`, signed in or not. */
@@ -205,10 +205,10 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  * - A telling forged, late or twice: it only makes the connection read;
  *   its own session decides.
  */
-const sessionApi = (
+const sessionApi = async (
   { env, headers, connectedAs, sessionId, expiresAt }: ConnectionSession,
   server: WebSocket
-): SessionRpc => {
+): Promise<SessionRpc> => {
   /**
    * Whether the connection is open and belongs to the request running
    * now. A timer runs in the request that set it, but a clock something
@@ -383,6 +383,9 @@ const sessionApi = (
   };
   server.addEventListener("close", end);
   server.addEventListener("error", end);
+  // What a session reaches loads only for a connection signed in, not for
+  // the sign-in page's.
+  const { SessionRpc } = await import("./session-rpc.ts");
   return new SessionRpc(env, callCheck, sessionId, ending.signal);
 };
 
@@ -400,7 +403,7 @@ const browserConnection = async (
 ): Promise<{ api: CoreRpc; signedIn: boolean }> => {
   const signedIn = await connectionSession(env, headers);
   const session = signedIn
-    ? sessionApi(
+    ? await sessionApi(
         {
           env,
           headers,

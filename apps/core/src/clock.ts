@@ -1,8 +1,5 @@
 import { errorFields, log } from "@grasp-os/shared/log";
-import {
-  ClockObject,
-  clockStarter as starter,
-} from "@grasp-os/workerflow/clock";
+import { ClockObject } from "@grasp-os/workerflow/clock";
 import type { ClockReport, ClockTask } from "@grasp-os/workerflow/clock";
 
 import { retryAccessRevocations } from "./access-revocations.ts";
@@ -24,7 +21,7 @@ import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
 import { eraseOwedDrafts } from "./draft-erasures.ts";
-import { inJurisdiction, objectEnv } from "./durable-objects.ts";
+import { objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
 import { retryDisconnects } from "./members.ts";
@@ -347,20 +344,3 @@ export class Clock extends ClockObject<Env> {
     await super.alarm();
   }
 }
-
-/** The client's one clock. */
-export const clock = (
-  env: Pick<Env, "CLOCK" | "DURABLE_OBJECT_JURISDICTION">
-): DurableObjectStub<Clock> =>
-  inJurisdiction(env, env.CLOCK).getByName("clock");
-
-/** How core logs a clock it couldn't arm. */
-const ensureFailed = (error: unknown): void => {
-  log.error("clock.ensure_failed", errorFields(error));
-};
-
-/** An isolate's starter of the clock, which the first request it serves runs. */
-export const clockStarter = () => starter<Env>(clock, ensureFailed);
-
-/** This isolate's starter. */
-export const ensureClockOnce = clockStarter();

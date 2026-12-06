@@ -33,7 +33,7 @@ import {
   platformTranscription,
 } from "../transcription.ts";
 import { interviewCaller } from "./interview-caller.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { Took, TranscriptionSessionNote } from "./store.ts";
 
 // `GET /api/transcription` (`@grasp-os/shared/voice`): what someone says

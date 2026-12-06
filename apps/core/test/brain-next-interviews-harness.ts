@@ -16,7 +16,8 @@ import {
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { settleOnboardingBrain } from "../src/onboarding/new-brain.ts";
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import { createIdp } from "./fake-idp.ts";
 import { accountOf, answering, answeringWith } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
