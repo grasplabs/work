@@ -6,28 +6,19 @@ import {
   ClockIcon,
   CodeIcon,
   DatabaseIcon,
-  LaptopIcon,
   LinkIcon,
   SettingsIcon,
-  SmartphoneIcon,
-  TabletIcon,
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import {
-  Link,
-  useLocation,
-  useMatch,
-  useNavigate,
-} from "@tanstack/react-router";
+import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
-import type { SidebarSection, SidebarSectionViews } from "../frame/sidebar.tsx";
-import { ProcessTile } from "../workflows/business-process.tsx";
+import type { SidebarSection } from "../frame/sidebar.tsx";
+import { ProcessGlyph } from "../workflows/business-process.tsx";
 import { preloadAppCode } from "./app-code-load.ts";
 import { buildsApp } from "./app-role.ts";
 import type { WorkspaceView } from "./app-workspace.tsx";
-import { previewWidthOrder, usePreviewWidth } from "./preview-controls.tsx";
 import { sectionLabels, shownSections } from "./settings-sections.ts";
 import type { AppSettingsSection } from "./settings-sections.ts";
 
@@ -36,9 +27,9 @@ import type { AppSettingsSection } from "./settings-sections.ts";
 // opens the App itself), then its views (Code, Data) and its settings'
 // sections as rows. They are the workspace's
 // own addresses (`?view=`, `?section=`), so a row is a link the page reads.
-// Under its name, while the preview shows, how wide it is drawn (`?width=`).
 // It takes the views out of the App's bar, which keeps the preview's own
-// controls and Share; and the settings' tabs out of Settings. Whoever only
+// controls (preview-controls.tsx) and Share; and the settings' tabs out of
+// Settings. Whoever only
 // uses the App gets the live App, with no section: the main list stays.
 
 /** Each settings section's icon, as its row shows it. */
@@ -56,8 +47,6 @@ export const useAppSection = (
 ): SidebarSection | undefined => {
   const { t, i18n } = useLingui();
   const match = useMatch({ from: "/_shell/apps/$app", shouldThrow: false });
-  const width = usePreviewWidth();
-  const navigate = useNavigate({ from: "/apps/$app" });
   const page = match?.loaderData;
   const app = page?.state === "ready" ? page.data.app : undefined;
   const builds = app !== undefined && buildsApp(app);
@@ -102,37 +91,14 @@ export const useAppSection = (
     ),
     current: view === each,
   });
-  const widthViews: SidebarSectionViews = {
-    label: t`Preview width`,
-    value: width,
-    tabs: [
-      { value: "desktop", label: t`Desktop`, icon: LaptopIcon },
-      { value: "tablet", label: t`Tablet`, icon: TabletIcon },
-      { value: "phone", label: t`Phone`, icon: SmartphoneIcon },
-    ],
-    onChange: (chosen) => {
-      const picked = previewWidthOrder.find((each) => each === chosen);
-      void navigate({
-        replace: true,
-        search: (before) => ({
-          ...before,
-          width: picked === "desktop" ? undefined : picked,
-        }),
-      });
-    },
-  };
   const sections = shownSections(app, identity);
   return {
     id: `app/${app.id}`,
     title: name,
     ...(app.process === null
       ? { icon: AppWindowIcon }
-      : { mark: <ProcessTile process={app.process} /> }),
+      : { mark: <ProcessGlyph process={app.process} /> }),
     navLabel: t`${name}'s workspace`,
-    // How wide the preview is drawn, under the App's name while the preview
-    // shows, as the main list's Home and Inbox: out of the App's bar, which
-    // keeps Reload, the page and Open.
-    ...(view === "preview" ? { views: widthViews } : {}),
     back: {
       label: t`Apps`,
       link: <Link activeOptions={{ exact: true }} to="/apps" />,
