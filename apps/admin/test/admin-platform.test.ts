@@ -327,18 +327,26 @@ describe("the Platform page's data", () => {
         action: "client.retry",
         clientId: `acme-${tag}`,
       },
+      {
+        id: `create-${tag}`,
+        at: later(7),
+        actor: "ops@grasp.test",
+        action: "client.create",
+        clientId: `acme-${tag}`,
+      },
     ]);
 
     const events = await staffEvents(db);
 
     expect({
       words: events
-        .slice(0, 3)
+        .slice(0, 4)
         .map((event) => eventWords(event, (id) => id.split("-")[0] ?? id)),
       // The admin's own job, even with an action staff take, isn't listed.
       system: events.some(({ id }) => id === `system-${tag}`),
     }).toStrictEqual({
       words: [
+        "ops@grasp.test added acme",
         "ops@grasp.test retried acme's failed deploy",
         "ops@grasp.test set a channel to r2",
         "ops@grasp.test pinned acme to r1",

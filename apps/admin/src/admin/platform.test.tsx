@@ -1459,3 +1459,73 @@ describe("reading what a change to Stable does", () => {
     });
   });
 });
+
+/** Where the links in `root` go. */
+const links = (root: Element): (string | null)[] =>
+  [...root.querySelectorAll("a")].map((link) => link.getAttribute("href"));
+
+describe("Platform's channels and Maintenance, as staff find their way", () => {
+  it("says a channel with no release waits for one to be promoted, opens each of a channel's organizations on its Setup, and has its releases on a page of their own", async () => {
+    const stable: ChannelProgress = {
+      ...beta,
+      channel: "stable",
+      releaseId: null,
+      halted: false,
+      total: 0,
+      upToDate: 0,
+      following: 0,
+      clients: [],
+      promotable: [],
+    };
+    const page = await openAdmin("/platform", {
+      ...platformAnswers(ready),
+      fetchPlatform: {
+        channels: [beta, stable],
+        history: [],
+        events: [],
+        importFailures: [],
+      },
+      fetchChannels: [beta, stable],
+    });
+    const stablePanel =
+      page.container.querySelector(
+        'section[aria-labelledby="channel-stable"]'
+      ) ?? page.container;
+
+    expect({
+      stableWaits: (stablePanel.textContent ?? "").includes(
+        "No release yet. Promote a release to Stable first: its organizations wait until then."
+      ),
+      opensSetup: links(betaPanel(page.container)).includes(
+        "/organizations/a/setup"
+      ),
+      releases: links(page.container).includes("/platform/releases"),
+    }).toStrictEqual({ stableWaits: true, opensSetup: true, releases: true });
+  });
+
+  it("lists on Maintenance what staff did, an organization named as the grid has it", async () => {
+    const { container } = await openAdmin("/platform/maintenance", {
+      fetchClientGrid: [gridRow({ id: "laggard", name: "Laggard" })],
+      fetchPlatform: {
+        channels: [],
+        history: [],
+        events: [
+          {
+            id: "create-laggard",
+            at: new Date(Date.UTC(2026, 10, 30, 12, 0)),
+            actor: "staff@grasp.test",
+            action: "client.create",
+            clientId: "laggard",
+            target: null,
+          },
+        ],
+        importFailures: [],
+      },
+      fetchAlertChannelsFn: [],
+    });
+
+    expect(rowsOf(container, "done-here")).toStrictEqual([
+      "staff@grasp.test added Laggard30 Nov 2026, 12:00 UTC",
+    ]);
+  });
+});
