@@ -19398,7 +19398,7 @@ msgstr "Deze blauwdruk bestaat niet meer."
 
 #: src/pages/frame-failure.tsx
 msgid "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
-msgstr "Deze browser blokkeert wat apps nodig hebben om te openen. Werk hem bij of sta cookies toe voor de apps van Grasp."
+msgstr "Deze browser blokkeert wat Apps nodig hebben om te openen. Werk hem bij of sta cookies toe voor de Apps van Grasp."
 
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old"

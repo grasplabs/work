@@ -3470,7 +3470,7 @@ msgstr "Les applications ne sont pas encore configurées"
 
 #: src/pages/frame-failure.tsx
 msgid "Apps can't open in this browser"
-msgstr "Les applications ne peuvent pas s’ouvrir dans ce navigateur"
+msgstr "Les Apps ne peuvent pas s’ouvrir dans ce navigateur"
 
 #: src/pages/frame-failure.tsx
 msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
@@ -19398,7 +19398,7 @@ msgstr "Ce modèle n’existe plus."
 
 #: src/pages/frame-failure.tsx
 msgid "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
-msgstr "Ce navigateur bloque ce dont les applications ont besoin pour s’ouvrir. Mettez-le à jour ou autorisez les cookies pour les applications de Grasp."
+msgstr "Ce navigateur bloque ce dont les Apps ont besoin pour s’ouvrir. Mettez-le à jour ou autorisez les cookies pour les Apps de Grasp."
 
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old"
