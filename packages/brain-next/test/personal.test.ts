@@ -2480,10 +2480,15 @@ describe("a group in a person's own store", () => {
     const { reached, release } = await holdFileWrites(own());
     const adding = called(addIn(group, "2", "Wombat in flight"));
     await reached;
+    const store = own();
 
     const erasing = called(
-      own().eraseSource({ source: group, reason: "deleted" })
+      store.eraseSource({ source: group, reason: "deleted" })
     );
+    // Calls on one stub reach the store in the order they were made: once
+    // this read answers, the erasure is in the store, the add still
+    // writing its file.
+    await store.recall({ question: "Wombat", reader: me(), budget: whole });
     release();
 
     await expect(adding).resolves.toMatchObject({ version: 1 });
