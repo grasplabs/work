@@ -2,52 +2,38 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import {
-  interviewApiPath,
-  participationNotice,
-} from "@grasp-os/shared/interview-links";
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import { expect } from "@playwright/test";
 
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
-import { interviewLinkOf } from "./interview-link.ts";
 import {
   apiOf,
-  sessionCookie,
   signInAs,
   signInConfiguredAdmin,
   signInStaff,
   signInTo,
 } from "./people.ts";
 import type { Person } from "./people.ts";
-import { installReadingClock, readInto, readOn } from "./speech.ts";
-import { origin, stateDir } from "./stack.ts";
+import { stateDir } from "./stack.ts";
 
-// What only Grasp's staff do in a client's onboarding (GRA-320), end to
-// end: they put the agreements in place, and the links that waited for
-// them go out; from Grasp's admin (e2e/admin-steering.ts) they read where
-// an interview stands, never a word of it, give the go, and the company's
-// people sign in, and see the programme's week in their Inbox, from the
-// plan, and save its report; and they ask a team in late, its lead first. Its
-// own Playwright project, after all the others: taking the go back signs
-// out everyone the other tests signed in (playwright.config.ts). The
-// admin's own steps come last, as each replaces the deployment's roster:
-// their journey through the wizard, and last, with interviews seeded,
-// what they see while Stephen talks to the team. A company's own flow and
-// a large staff list from Excel, which need nothing of these tests, run
-// on a stack of their own (e2e/onboarding-flow.e2e.ts).
+// A client's onboarding, end to end (GRA-320): Grasp's staff put the
+// agreements in place from Grasp's admin (e2e/admin-steering.ts), and the
+// links that waited for them go out, on the plan the people after it read;
+// a member sees the programme's week in their Inbox, from that plan, and
+// saves its report; and last, with interviews seeded, the admin sees what
+// happens while Stephen talks to the team. Its own Playwright project,
+// after all the others (playwright.config.ts). Where an interview stands
+// for staff, Grasp's go, and a team asked in late are core's tests
+// (apps/core/test/admin-snapshot.test.ts, onboarding-gate.test.ts,
+// onboarding-staff-interviews.test.ts), and the admin's own way through
+// the wizard is e2e/admin-journey.e2e.ts. A company's own flow and a large
+// staff list from Excel, which need nothing of these tests, run on a
+// stack of their own (e2e/onboarding-flow.e2e.ts).
 
 test.describe.configure({ mode: "serial" });
 
 /** Today, as core's plan reads it (UTC). */
 const today = (): string => new Date().toISOString().slice(0, 10);
-
-/** A day as the page writes it in English ("11/24/2026"), as core's plan has it ("2026-11-24"). */
-const isoOf = (shown: string): string => {
-  const [month, day, year] = shown.split("/");
-  return `${year}-${month}-${day}`;
-};
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -136,154 +122,6 @@ test("staff put the agreements in place, and the links that waited go out", asyn
   expect(cspViolations).toStrictEqual([]);
 });
 
-/** What someone said in their interview, with what Stephen marked in it. */
-const said = "Every morning I open the invoices in Exact first.";
-
-/** Lea's interview, finished and agreed to, as her page keeps it. */
-const leasInterview = (): InterviewProgress => ({
-  person: "completed",
-  told: true,
-  mode: "type",
-  lines: [
-    { from: "stephen", text: "What do you do first in the morning?" },
-    {
-      from: "person",
-      text: said,
-      typed: true,
-      marks: [{ quote: "open the invoices in Exact", tag: "system" }],
-    },
-  ],
-  facts: [
-    {
-      id: "f1",
-      tag: "system",
-      text: "You open the invoices in Exact first.",
-      record: "Open the invoices in Exact first.",
-      agreed: true,
-    },
-  ],
-  phase: "readback",
-  wants: "end",
-  startedAt: Date.now() - 20 * 60 * 1000,
-  confirmed: 1,
-  adding: false,
-  addedAt: 0,
-  rating: 5,
-  interviewer: "claire",
-});
-
-/** One call of the interview page to core. */
-const interviewCall = async (
-  body: object,
-  cookie: string
-): Promise<unknown> => {
-  const response = await fetch(new URL(interviewApiPath, origin), {
-    method: "POST",
-    headers: {
-      origin,
-      "content-type": "application/json",
-      "sec-fetch-site": "same-origin",
-      cookie: `${sessionCookie}=${encodeURIComponent(cookie)}`,
-    },
-    body: JSON.stringify(body),
-  });
-  expect(response.ok).toBe(true);
-  return await response.json();
-};
-
-/**
- * Keeps `progress` on a person's link, as their page does once they signed
- * in with the company's sign-in at `email`, the address it went to.
- */
-const interviewOn = async (
-  link: string,
-  email: string,
-  progress: InterviewProgress
-): Promise<void> => {
-  const secret = link.split("#")[1] ?? "";
-  const cookie = await signInAs(email);
-  await interviewCall({ action: "session", secret }, cookie);
-  // They take part before anything they say is kept, as their page has them.
-  await interviewCall(
-    { action: "participate", secret, notice: participationNotice.version },
-    cookie
-  );
-  await interviewCall({ action: "save", secret, version: 0, progress }, cookie);
-};
-
-test("staff read where someone's interview stands from the admin, never a word of it", async ({
-  cspViolations,
-}) => {
-  // Lea, the lead whose link the test before sent out, talks with Claire.
-  const before = await adminSnapshot();
-  const leas = before.roster?.people.find(
-    (person) =>
-      person.name === "Lea" &&
-      before.links.some(
-        (link) => link.person === person.id && link.sentAt !== null
-      )
-  );
-  const lea = leas?.id ?? "";
-  await interviewOn(
-    await interviewLinkOf(lea),
-    leas?.email ?? "",
-    leasInterview()
-  );
-
-  // Where it stands, who held it and its numbers; nothing she said, and
-  // nothing written down from it (GRA-329).
-  const after = await adminSnapshot();
-  const interview = after.interviews.find(({ person }) => person === lea);
-  const text = JSON.stringify(after);
-  expect({
-    agreed: interview?.agreed,
-    interviewer: interview?.interviewer,
-    facts: interview?.facts,
-    said: text.includes(said),
-    written: text.includes("Open the invoices in Exact first."),
-  }).toStrictEqual({
-    agreed: true,
-    interviewer: "claire",
-    facts: 1,
-    said: false,
-    written: false,
-  });
-  expect(cspViolations).toStrictEqual([]);
-});
-
-test("staff give the go, and the company's people sign in", async ({
-  cspViolations,
-}) => {
-  // Grasp gave its go once already: the local stack can't come to know
-  // enough of the company for a first one (no model reads its kickoff),
-  // so the go given here is the one after it was taken back.
-  await adminCommand({ type: "onboarding.gate.close", payload: {} });
-  const closed = await adminSnapshot();
-  expect(closed.gate.open).toBe(false);
-
-  const waiting = `person.${crypto.randomUUID()}@acme.test`;
-  await expect(signInAs(waiting)).rejects.toThrow(/not_open_yet/u);
-
-  await adminCommand({ type: "onboarding.gate.open", payload: {} });
-  const opened = await adminSnapshot();
-  expect(opened.gate.open).toBe(true);
-
-  // The same person who was turned away comes in now, as a member.
-  const member = await signInAs(waiting);
-  const signedIn = apiOf({ cookie: member });
-  try {
-    const { email, role, staff: isStaff } = await signedIn.api.whoami();
-    expect({ email, role, isStaff }).toStrictEqual({
-      email: waiting,
-      role: "user",
-      isStaff: false,
-    });
-  } finally {
-    signedIn.core[Symbol.dispose]();
-  }
-  expect(cspViolations).toStrictEqual([]);
-});
-
 test("the Inbox shows the programme's week so far, and saves its report", async ({
   page,
   cspViolations,
@@ -320,219 +158,6 @@ test("the Inbox shows the programme's week so far, and saves its report", async 
   await sheet.getByRole("button", { name: "Download" }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe("weekly-report-week-01.html");
-  expect(cspViolations).toStrictEqual([]);
-});
-
-test("staff ask a team in late, its lead first", async ({ cspViolations }) => {
-  const staff = await signInStaff();
-  const run = crypto.randomUUID().slice(0, 8);
-  const { core, api } = apiOf(staff);
-  try {
-    // The agreements are in since the first test: links go out by the plan.
-    await api.onboarding.confirmRoster({
-      teams: [
-        { id: `sales-${run}`, name: "Sales", lead: `lea-${run}` },
-        {
-          id: `support-${run}`,
-          name: "Support",
-          lead: `sol-${run}`,
-          off: true,
-        },
-      ],
-      people: [
-        { id: `lea-${run}`, name: "Lea Lind", team: `sales-${run}` },
-        { id: `sol-${run}`, name: "Sol Sand", team: `support-${run}` },
-        { id: `sid-${run}`, name: "Sid Stam", team: `support-${run}` },
-      ],
-    });
-    await api.onboarding.savePlan({ start: today() });
-  } finally {
-    core[Symbol.dispose]();
-  }
-  /** Whether each of Support's links is out. */
-  const support = async () => {
-    const { links } = await adminSnapshot();
-    const sent = (person: string) =>
-      links.some((link) => link.person === person && link.sentAt !== null);
-    return { sol: sent(`sol-${run}`), sid: sent(`sid-${run}`) };
-  };
-  expect(await support()).toStrictEqual({ sol: false, sid: false });
-
-  // Support is asked in late, as the admin's button asks it, by the id the
-  // snapshot holds: Sol's link goes out now, Sid's waits for Sol.
-  const { roster } = await adminSnapshot();
-  await adminCommand({
-    type: "onboarding.ask_in",
-    payload: { team: teamIdOf(roster, "Support") },
-  });
-  expect(await support()).toStrictEqual({ sol: true, sid: false });
-  expect(cspViolations).toStrictEqual([]);
-});
-
-test("the company's admin goes through their onboarding: the staff list, the organization as Stephen will interview it, and the plan", async ({
-  page,
-  cspViolations,
-}) => {
-  // Late in the serial run: what it keeps replaces the roster and the plan
-  // the tests before it read.
-  const admin = await signInConfiguredAdmin();
-  // The first test's plan runs from today with the agreements in, so the
-  // store's alarm would send the links due under it to the staff list saved
-  // below before its organization is confirmed and its own plan made. A
-  // start still to come holds every link back, as before an onboarding's
-  // first plan.
-  const held = apiOf(admin);
-  try {
-    await held.api.onboarding.savePlan({ start: daysFromToday(2) });
-  } finally {
-    held.core[Symbol.dispose]();
-  }
-  await signInTo(page.context(), admin);
-  // The story on "How this works" is told at once.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  // The voice isn't reached from the local stack: it says nothing.
-  await page.route("**/api/speech", async (route) => {
-    await route.fulfill({
-      status: 503,
-      json: { code: "speech.failed", message: "Not here" },
-    });
-  });
-  // The steps' lines are read silently, at the pace of reading on the
-  // page's clock: the test goes on it to read them (`readOn`).
-  await installReadingClock(page);
-  await page.goto("/setup?step=welcome");
-  // A language picked goes straight on.
-  await page.getByRole("button", { name: "English" }).click();
-
-  // Which AI Grasp runs on, before anything needs it: connected here.
-  await expect(
-    page.getByRole("heading", { name: "Choose the AI Grasp runs on" })
-  ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "Continue" }));
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // Who works where, from a staff list read in the browser: kept, the step
-  // goes on as Stephen says so, on the page's quick clock (`readInto`).
-  await expect(
-    page.getByRole("heading", {
-      level: 1,
-      name: /^(?:Import your staff|Upload your staff list)$/u,
-    })
-  ).toBeVisible();
-  const run = crypto.randomUUID().slice(0, 8);
-  await page.locator('input[type="file"]').setInputFiles({
-    name: "staff.csv",
-    mimeType: "text/csv",
-    buffer: Buffer.from(
-      [
-        "Name,Email,Team,Job title,Team lead",
-        `Lea Bakker,lea.${run}@acme.test,Sales,Head of sales,yes`,
-        `Sam Visser,sam.${run}@acme.test,Sales,Account manager,`,
-        `Ona Smit,ona.${run}@acme.test,Ops,Planner,`,
-        `Kai de Wit,kai.${run}@acme.test,Legal,Counsel,`,
-      ].join("\n")
-    ),
-  });
-  // Where the documents live, and documents, are passed by (e2e/setup-voice.e2e.ts notes them).
-  await readInto(
-    page,
-    page.getByRole("heading", {
-      name: "Where does your company’s knowledge live?",
-    })
-  );
-  await readOn(page, page.getByRole("button", { name: "Continue" }));
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(
-    page.getByRole("heading", {
-      name: "Upload documents about how you work",
-    })
-  ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "Continue" }));
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // The leads as the list said them; Ops gets Ona as its lead, and Legal does not take part.
-  await expect(
-    page.getByRole("heading", { name: "Choose who to interview" })
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Ona Smit leads the team" }).click();
-  await page.getByRole("checkbox", { name: "Everyone in Legal" }).click();
-  await readOn(page, page.getByRole("button", { name: "Continue" }));
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // The message to send, the day the first links go out, and Ops held back.
-  await expect(
-    page.getByRole("heading", {
-      name: "Schedule the interviews",
-    })
-  ).toBeVisible();
-  // The second of the day's tiles, then its date in the field "Other day" shows.
-  await page
-    .getByRole("group", { name: "Day" })
-    .getByRole("button")
-    .nth(1)
-    .click();
-  await page.getByRole("button", { name: "Other day" }).click();
-  const start = isoOf(
-    await page.locator('input[aria-label="Other day"]').inputValue()
-  );
-  // Only the teams that take part are there to hold back.
-  await expect(page.getByRole("button", { name: /^Legal/u })).toHaveCount(0);
-  await page.getByRole("button", { name: /^Ops/u }).click();
-  // Taken out, Ops waits, unplanned, and what happens next says so. Support,
-  // asked in late above, is on the list still: a staff list adds to the
-  // one saved before (apps/web/src/onboarding/staff-list.ts `addedTo`).
-  await expect(
-    page.getByText(
-      /^The leads of 2 teams get their link .* Ops gets no link yet\.$/u
-    )
-  ).toBeVisible();
-  await readOn(page, page.getByRole("button", { name: "Continue" }));
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // The story of what happens next, from the day set.
-  await expect(
-    page.getByRole("heading", { name: "What happens next" })
-  ).toBeVisible();
-
-  // Core keeps what was set: the leads, Legal off, the plan from that day
-  // with Ops held back, unplanned, and links for the three who take part,
-  // none out before the start.
-  const { core, api } = apiOf(admin);
-  try {
-    const { roster, plan } = await api.onboarding.view();
-    const teamOf = (name: string) =>
-      roster?.teams.find((team) => team.name === name);
-    const leadOf = (name: string) =>
-      roster?.people.find((person) => person.id === teamOf(name)?.lead)?.name;
-    const ops = teamOf("Ops")?.id ?? "";
-    const opsAt = plan?.later?.[ops];
-    // Everyone on this list who takes part, none of their links out yet
-    // (the list adds to the one saved before, whose people stay).
-    const links = await api.onboarding.links();
-    const waiting = links.filter(
-      ({ path: link, email }) => link === null && email.includes(`.${run}@`)
-    ).length;
-    expect({
-      leads: [leadOf("Sales"), leadOf("Ops")],
-      off: roster?.teams.filter((team) => team.off).map(({ name }) => name),
-      start: plan?.start,
-      held: Object.keys(plan?.later ?? {}),
-      // No moment of its own yet.
-      opsLater: opsAt ?? null,
-      waiting,
-    }).toStrictEqual({
-      // Sales keeps the lead it had (Lea Lind, from the test above): a list
-      // added to the roster never takes a picked lead away.
-      leads: ["Lea Lind", "Ona Smit"],
-      off: ["Legal"],
-      start,
-      held: [ops],
-      opsLater: null,
-      waiting: 3,
-    });
-  } finally {
-    core[Symbol.dispose]();
-  }
   expect(cspViolations).toStrictEqual([]);
 });
 

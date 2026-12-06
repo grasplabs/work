@@ -150,6 +150,27 @@ const company = async (value: string): Promise<void> => {
   });
 };
 
+/** Types `value` into the open dialog's field labelled `label`. */
+const fill = async (label: string, value: string): Promise<void> => {
+  const named = [
+    ...document.querySelectorAll<HTMLLabelElement>('[role="dialog"] label'),
+  ].find((each) => each.textContent.trim() === label);
+  const input = document.querySelector<HTMLInputElement>(
+    `[id="${named?.htmlFor ?? ""}"]`
+  );
+  if (input === null) {
+    throw new TypeError(`No ${label} field`);
+  }
+  await act(async () => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+};
+
 describe("Settings › Billing", () => {
   afterEach(() => {
     act(() => {
@@ -172,5 +193,25 @@ describe("Settings › Billing", () => {
       company: kept().company,
       emailInvoices: kept().emailInvoices,
     }).toStrictEqual({ company: "Acme BV", emailInvoices: false });
+  });
+
+  it("saves the VAT number and billing email from the dialog, and shows them on the card as core keeps them", async () => {
+    const { kept } = await shown();
+
+    await press("Edit billing information");
+    await fill("VAT number", "NL123456789B01");
+    await fill("Billing email", "finance@acme.test");
+    await press("Save");
+
+    const card = document.body.textContent;
+    expect({
+      kept: { vatNumber: kept().vatNumber, email: kept().email },
+      shown: ["NL123456789B01", "finance@acme.test"].map((words) =>
+        card.includes(words)
+      ),
+    }).toStrictEqual({
+      kept: { vatNumber: "NL123456789B01", email: "finance@acme.test" },
+      shown: [true, true],
+    });
   });
 });
