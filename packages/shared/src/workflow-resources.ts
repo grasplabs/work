@@ -1222,7 +1222,9 @@ export interface WorkflowResourcesApi {
    * Saves its draft's whole `workflow.json` (`workflowDraftEditSchema`) as
    * the draft's next revision, then checks it, as the person's own
    * checkpoint; `draft.conflict` once the draft moved past the revision
-   * read. For builders.
+   * read. For builders. No page calls it (people don't write a workflow by
+   * hand): the seed, end-to-end journeys and core's tests write one with
+   * it, as Grasp's chat does (`editWorkflowDraft`).
    */
   edit: (id: string, input: unknown) => Promise<WorkflowDraft>;
   /**
