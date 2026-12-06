@@ -80,6 +80,7 @@ import { readThinkingBrain } from "./brain-rpc.ts";
 import {
   chatAgent,
   mustWithhold,
+  noteAsWithheld,
   noteKind,
   noticeKind,
   questionContent,
@@ -3196,9 +3197,14 @@ export class ChatHarness {
         return false;
       }
       if (note.content !== undefined) {
+        // Its step's run may be withheld already (its source erased, a
+        // permission revoked while the write was sent): read so at once.
         await this.#conversation.admit(
           tx,
-          noteOf(note.content, `decided:${id}`)
+          noteOf(
+            await noteAsWithheld(tx, this.#conversation, note.content),
+            `decided:${id}`
+          )
         );
       }
       last.id = id;

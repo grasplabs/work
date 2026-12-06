@@ -28,8 +28,11 @@ import type { CodeRunEnd, TurnSkill } from "../src/agent.ts";
 import {
   chatAgent,
   mustWithhold,
+  noteAsWithheld,
+  noteKind,
   noticeKind,
   questionContent,
+  runPart,
   withhold,
   withheldSummary,
 } from "../src/chat-agent.ts";
@@ -371,10 +374,32 @@ const openChat = async (
   /** Whether the chat's context must withhold more before its next turn. */
   const mustWithholdMore = async (): Promise<boolean> =>
     await mustWithhold(opened.root, revoked, context);
+  /**
+   * The note of a decided write whose answer run `runId` read, `text`
+   * (`<decided>`), written as the host writes it (chat-harness.ts
+   * `#react`): starting no turn.
+   */
+  const decided = async (runId: string, text: string): Promise<void> => {
+    const { root } = opened;
+    await root.commit(async (tx) => {
+      const content = await noteAsWithheld(tx, root, [
+        { type: "text", text: "The person decided the changes:" },
+        runPart("decided", runId, text),
+      ]);
+      await root.admit(tx, {
+        type: "write",
+        entry: {
+          kind: noteKind,
+          model: [{ role: "user", content, timestamp: Date.now() }],
+        },
+      });
+    }, context);
+  };
   return {
     ask,
     answers,
     steer,
+    decided,
     withheld,
     compactHeld,
     mustWithholdMore,
@@ -762,6 +787,19 @@ describe("what a chat can no longer read", () => {
     expect(chat.stopped.map(({ message }) => message)).toStrictEqual([
       "revocations unreadable",
     ]);
+  });
+
+  it("writes a decided write's answer as withheld at once when its step's run was withheld before the note came", async () => {
+    const chat = await openChat();
+    await chat.ask("Send it", [
+      chat.reply(call("codemode", { code: readsSecret })),
+      chat.reply(says("It waits for your OK.")),
+    ]);
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.decided("run-1", "Sent. The reply says secret.");
+    await chat.ask("Did it go?", [chat.reply(says("ok"))]);
+    expect(JSON.stringify(chat.requests.at(-1))).not.toContain("secret");
   });
 });
 

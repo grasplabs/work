@@ -25,6 +25,7 @@ import type {
   Harness,
   HookApi,
   ToolRegistration,
+  Tx,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import {
@@ -322,6 +323,28 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
           ),
         }
   );
+
+/**
+ * `content`, a note the host writes into `conversation`'s context in
+ * commit `tx` (a decided write's answer, chat-harness.ts `#react`), with
+ * each part of a run the context withholds already read as a note, as
+ * `withhold` reads it: a run is withheld once, for good (`WithheldDoc`),
+ * so nothing would withhold a part of it written after.
+ */
+export const noteAsWithheld = async (
+  tx: Tx,
+  conversation: Conversation,
+  content: UserMessage["content"]
+): Promise<UserMessage["content"]> => {
+  if (typeof content === "string") {
+    return content;
+  }
+  const doc = await tx.doc(WithheldDoc, conversation.id);
+  return withRunPartsNoted(
+    { role: "user", content, timestamp: 0 },
+    new Set(doc.runs)
+  ).message.content;
+};
 
 /** Whether the context withholds every run in `withheld` already. */
 const leftOut = (
