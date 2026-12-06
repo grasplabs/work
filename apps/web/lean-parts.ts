@@ -462,8 +462,9 @@ export const leanParts = ({
           `${base}${this.getFileName(this.emitFile({ type: "asset", name, source }))}`;
         // In place of the stylesheet Vite wrote, its two parts (above).
         Reflect.deleteProperty(bundle, whole.fileName);
-        // What the page paints first, first in the head after its title,
-        // so the browser asks for it before anything else.
+        // What the page paints first, right after the head's own script
+        // (src/theme.js), which so never waits for it: as early as the
+        // browser can ask for it, before the app's modules.
         const firstPaint = `<link rel="stylesheet" href="${emit("first-paint.css", stylesheetPart(whole.source, "hand"))}">`;
         const metas = [
           `<meta name="${stylesMeta("whole")}" content="${emit("app.css", stylesheetPart(whole.source, {}))}">`,
@@ -474,11 +475,14 @@ export const leanParts = ({
             `<meta name="${stylesMeta(page)}" content="${emit(`${page}.css`, stylesheetPart(whole.source, { used: pageUses }))}">`
           );
         }
-        if (!html.source.includes("</title>")) {
-          throw new Error("lean-parts: index.html has no title");
+        const headScript = /<script src="[^"]+"><\/script>/u.exec(
+          html.source
+        )?.[0];
+        if (headScript === undefined) {
+          throw new Error("lean-parts: index.html has no head script");
         }
         html.source = html.source
-          .replace("</title>", `</title>\n    ${firstPaint}`)
+          .replace(headScript, `${headScript}\n    ${firstPaint}`)
           .replace("</head>", `  ${metas.join("\n    ")}\n  </head>`);
       },
     },
