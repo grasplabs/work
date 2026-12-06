@@ -30,6 +30,7 @@ import {
   useMatchRoute,
   useNavigate,
   useRouter,
+  useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
@@ -97,12 +98,17 @@ const useGroups = ({
 }): AppShellNavGroup[] => {
   const { t } = useLingui();
   const matchRoute = useMatchRoute();
+  // While a page is being opened, it is the one marked (`pending`): a page
+  // that reads before it shows has its skeleton up, never the page left.
+  const pending = useRouterState({
+    select: (state) => state.status === "pending",
+  });
   const inbox = useInboxGroups(waitingItems);
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
     to: "/" | "/brain" | "/apps" | "/workflows" | "/agents" | "/connectors",
     fuzzy = true
-  ) => matchRoute({ to, fuzzy }) !== false;
+  ) => matchRoute({ to, fuzzy, pending }) !== false;
   const sections: AppShellNavGroup = {
     id: "sections",
     rows: [
