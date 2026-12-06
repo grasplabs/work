@@ -18,7 +18,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { signOut } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
-import { OrganizationName, useOrganizationName } from "./organization-name.tsx";
+import { useOrganizationName } from "./organization-name.tsx";
 import {
   applyTheme,
   applyThemeId,
@@ -89,7 +89,7 @@ export const PersonMenu = ({
   };
   return (
     <AppShellProfile
-      detail={<OrganizationName core={core} />}
+      detail={<span data-slot="organization-name">{organization}</span>}
       entries={[
         {
           action: {
