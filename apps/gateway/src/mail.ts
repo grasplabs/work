@@ -3,6 +3,7 @@ import { mailError, mailOf } from "@grasp-os/mail/sender";
 import { clientIdPattern } from "@grasp-os/shared/client-secrets";
 import { log } from "@grasp-os/shared/log";
 import { platformMailSender, stageNamed } from "@grasp-os/shared/names";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { quotaOf } from "./mail-quota.ts";
@@ -79,6 +80,7 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
       log.error("gateway.mail_no_stage", { organization });
       throw mailError(internalError, "The gateway has no stage");
     }
+    let sent: EmailSendResult;
     try {
       const mail = mailOf(message, platformMailSender(stage));
       const { success } = await this.env.MAIL_LIMIT.limit({
@@ -102,12 +104,11 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
           { limit: admission.cap }
         );
       }
-      const sent = await cloudflareTransport(this.env.MAIL).send(mail);
+      sent = await cloudflareTransport(this.env.MAIL).send(mail);
       log.info("gateway.mail_sent", {
         organization,
         messageId: sent.messageId,
       });
-      return sent;
     } catch (error) {
       // Answered in one shape whatever threw it: a fresh error with the
       // code as its own property, which crosses the binding back to core.
@@ -123,5 +124,8 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
         typeof limit === "number" ? { limit } : {}
       );
     }
+    // Handed on as data, after the try: with Email Sending's disposer on
+    // it, it would hold this call open until core let go of it.
+    return releasedAnswer(sent);
   }
 }

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { bindingsFor } from "../src/bindings.ts";
+import { ConnectionBinding } from "../src/connection-binding.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionIn, newChat } from "./contexts.ts";
@@ -149,6 +150,45 @@ describe("a side effect an agent asks for in chat", () => {
       { action: "connection.call", by: "agent" },
       { action: "connection.call", by: "agent" },
     ]);
+  });
+
+  // What the agent's code gets back: with the disposer of core's own call
+  // to connect on it, the answer would hold the binding's call open until
+  // that code let go of it (packages/shared/src/rpc-answers.ts).
+  it("is answered to the agent's code as data alone, holding nothing of core's call to connect", async () => {
+    const { owner, mail, agent, chat, permissionId } = await setUp();
+    // The binding as `bindingsFor` makes it for the agent in this chat.
+    const binding: unknown = Reflect.construct(ConnectionBinding, [
+      {
+        props: {
+          context: chat,
+          permissionId,
+          connection: { type: "connection", connectionId: mail.id },
+          authority: authoritySchema.parse({
+            subject: agent,
+            onBehalfOf: owner.userId,
+            mode: "interactive",
+          }),
+        },
+        waitUntil: () => {},
+        passThroughOnException: () => {},
+      },
+      env,
+    ]);
+    if (!(binding instanceof ConnectionBinding)) {
+      throw new TypeError("expected the connection binding");
+    }
+
+    const answer = await binding.call("mail.send", invoiceMail, {
+      idempotencyKey: `chat:${unique()}`,
+    });
+
+    expect({
+      held: answer.pending === undefined ? "not held" : "held",
+      functions: Reflect.ownKeys(answer).filter(
+        (key) => typeof Reflect.get(answer, key) === "function"
+      ),
+    }).toStrictEqual({ held: "held", functions: [] });
   });
 
   it("is seen and decided by nobody else: not another member or someone removed", async () => {
