@@ -142,16 +142,23 @@ const importedFrom = (
  */
 const installed = /^\0vite\/|[\\/](?:node_modules|packages[\\/]ui)[\\/]/u;
 
-/** A file of the modules a start runs (`$initial`) that `takes` takes. */
-const startGroup = (
-  name: string,
-  priority: number,
-  takes: (id: string, context: Rolldown.ChunkingContext) => boolean
-): Rolldown.CodeSplittingGroup => ({
-  name: (id, context) => (takes(id, context) ? name : null),
-  priority,
-  tags: ["$initial"],
-});
+/** What a page outside the app may run, worked out once per chunking. */
+const outsideApp = new WeakMap<Rolldown.ChunkingContext, Set<string>>();
+
+const runsOutsideApp = (
+  id: string,
+  context: Rolldown.ChunkingContext
+): boolean => {
+  let reached = outsideApp.get(context);
+  if (reached === undefined) {
+    reached = importedFrom(
+      [appFile("index.html"), appFile("src/interview-routes.tsx")],
+      context
+    );
+    outsideApp.set(context, reached);
+  }
+  return reached.has(id);
+};
 
 /**
  * The files a page runs as it starts, as few as the build can make them.
@@ -164,7 +171,8 @@ const startGroup = (
  * Rolldown tags `$initial` the modules an entry of the build runs, as it
  * tree-shakes (not what a package's index re-exports that nothing uses),
  * so the app's route tree is an entry too (`rolldownOptions.input`).
- * Those modules make four files: what a page outside the app may run too
+ * One group sorts those modules into four files, by the name it gives
+ * each: what a page outside the app may run too
  * (main.tsx's and the interview's), and what only the app's start runs,
  * each split into what we install and what we write. The installed files
  * change only when a package does, so a release leaves them in the
@@ -178,31 +186,17 @@ const startGroup = (
  * takes it (`includeDependenciesRecursively: false`): Rolldown's default
  * would add every module it imports, through those same indexes.
  */
-const startChunks = (): Rolldown.CodeSplittingOptions => {
-  let outsideApp: Set<string> | undefined;
-  const runsOutsideApp = (
-    id: string,
-    context: Rolldown.ChunkingContext
-  ): boolean => {
-    outsideApp ??= importedFrom(
-      [appFile("index.html"), appFile("src/interview-routes.tsx")],
-      context
-    );
-    return outsideApp.has(id);
-  };
-  return {
-    includeDependenciesRecursively: false,
-    groups: [
-      startGroup(
-        "start-installed",
-        4,
-        (id, context) => installed.test(id) && runsOutsideApp(id, context)
-      ),
-      startGroup("start", 3, runsOutsideApp),
-      startGroup("app-installed", 2, (id) => installed.test(id)),
-      startGroup("app", 1, () => true),
-    ],
-  };
+const startChunks: Rolldown.CodeSplittingOptions = {
+  includeDependenciesRecursively: false,
+  groups: [
+    {
+      tags: ["$initial"],
+      name: (id, context) => {
+        const scope = runsOutsideApp(id, context) ? "start" : "app";
+        return installed.test(id) ? `${scope}-installed` : scope;
+      },
+    },
+  ],
 };
 
 export default defineConfig(({ command }) => ({
@@ -293,7 +287,7 @@ export default defineConfig(({ command }) => ({
         index: appFile("index.html"),
         "app-routes": appFile("src/app-routes.tsx"),
       },
-      output: { codeSplitting: startChunks() },
+      output: { codeSplitting: startChunks },
     },
   },
   test: {

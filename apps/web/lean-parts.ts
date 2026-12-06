@@ -177,11 +177,13 @@ export const leanModules = (
   const { route, routes } = leanPages[page];
   const ownRoute = path.join(srcDir, "routes", route);
   const ownRoutes = path.join(srcDir, routes);
-  const routeTrees = new Set(
-    Object.values(leanPages).map((each) => path.join(srcDir, each.routes))
-  );
-  // The app's route tree is an entry of the build too (vite.config.ts),
-  // which only the pages it serves run.
+  // Every route tree main.tsx may load (boot-path.ts): the app's, which is
+  // an entry of the build too (vite.config.ts) that only the pages it
+  // serves run, and each lean page's.
+  const routeTrees = new Set([
+    path.join(srcDir, "app-routes.tsx"),
+    ...Object.values(leanPages).map((each) => path.join(srcDir, each.routes)),
+  ]);
   const roots = [...graph.ids()].filter(
     (id) =>
       (graph.info(id)?.isEntry === true && !routeTrees.has(id)) ||

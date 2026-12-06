@@ -269,6 +269,11 @@ if (import.meta.main) {
   if (page.length > pageStartupFilesBudget) {
     failures.push(
       `The app's page loads ${page.length} files of JavaScript as it starts, over its budget of ${pageStartupFilesBudget} (scripts/release/startup-size.ts).`,
+      "The files it loads as it starts:",
+      ...page.map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes`
+      ),
       "Its start comes in the files apps/web/vite.config.ts groups it into (`startChunks`): a module the start runs that no group takes gets a file of its own."
     );
   }
