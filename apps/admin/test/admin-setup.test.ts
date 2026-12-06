@@ -64,6 +64,9 @@ const sectionOf = (html: string, id: string): string => {
 const textOf = (html: string): string =>
   html.replaceAll(/<[^>]+>/gu, "").replaceAll("&#x27;", "'");
 
+const sectionFor = async (clientId: string): Promise<string> =>
+  sectionOf((await setupPage(clientId)) ?? "", "ai");
+
 describe("an organization's Setup", () => {
   useStoreSecrets({ deployer: token });
   // The newest release is each test's own: an earlier test's clients are
@@ -340,8 +343,6 @@ describe("an organization's Setup", () => {
       await liveClient(emptyAdminSnapshot("Acme")),
     ];
 
-    const sectionFor = async (clientId: string): Promise<string> =>
-      sectionOf((await setupPage(clientId)) ?? "", "ai");
     const sections: string[] = [];
     for (const { clientId } of shown) {
       // oxlint-disable-next-line no-await-in-loop -- one page at a time

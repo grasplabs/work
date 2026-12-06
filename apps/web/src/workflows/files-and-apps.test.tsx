@@ -362,6 +362,13 @@ const pick = async (name: string) => {
   );
 };
 
+const found = async (words: string): Promise<string[]> => {
+  await typeInto(searchField(), words);
+  return [...document.querySelectorAll('[role="option"]')].map((each) =>
+    wordsOf(each)
+  );
+};
+
 describe("a workflow's Files and apps tab", () => {
   afterEach(() => {
     act(() => {
@@ -493,12 +500,6 @@ describe("a workflow's Files and apps tab", () => {
     answerFirstCatalog();
     await shown(session, true);
     await press(button("Add who answers"));
-    const found = async (words: string): Promise<string[]> => {
-      await typeInto(searchField(), words);
-      return [...document.querySelectorAll('[role="option"]')].map((each) =>
-        wordsOf(each)
-      );
-    };
 
     const byName = await found("Eva");
     const byEmail = await found("w.berg");

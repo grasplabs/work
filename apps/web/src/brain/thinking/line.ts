@@ -43,6 +43,7 @@ export const useSteppedLine = (
   if (still) {
     return steps.at(-1);
   }
+  // None begun yet: -1, which no step has.
   const shown = began.filter((at) => at <= now).length - 1;
-  return shown < 0 ? undefined : steps[shown];
+  return steps[shown];
 };

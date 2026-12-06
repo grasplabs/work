@@ -363,6 +363,37 @@ const byHand = (links: LinkToSend[]): Fake =>
     links,
   });
 
+const reasonOf = (name: string): string | null | undefined => {
+  const why = found('[role="checkbox"]', `Select ${name}`).getAttribute(
+    "aria-describedby"
+  );
+  return why === null
+    ? null
+    : document.querySelector(`#${CSS.escape(why)}`)?.textContent;
+};
+
+const sortedBy = (): string[] =>
+  [...tableOf("Teams").querySelectorAll("th[aria-sort]")]
+    .filter((head) => head.getAttribute("aria-sort") !== "none")
+    .map((head) => `${wordsOf(head)} ${head.getAttribute("aria-sort")}`);
+
+const mailHeldWords = async (mailHeld: OnboardingView["mailHeld"]) => {
+  await shown(fakeOf({ view: { ...view, mailHeld } }));
+  const text = pageText();
+  act(() => {
+    root?.unmount();
+  });
+  return {
+    paused: text.includes(
+      "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself."
+    ),
+    limit: text.includes("Today’s email limit is reached."),
+    perDay: text.includes(
+      "Grasp sends up to 1,000 emails a day for your organization. The rest go out over the coming days."
+    ),
+  };
+};
+
 describe("Settings › Interviews", () => {
   afterEach(() => {
     act(() => {
@@ -559,14 +590,6 @@ describe("Settings › Interviews", () => {
   });
 
   it("lets no reminder go to a team reminded today, where everyone talked, or outside the plan's days", async () => {
-    const reasonOf = (name: string): string | null | undefined => {
-      const why = found('[role="checkbox"]', `Select ${name}`).getAttribute(
-        "aria-describedby"
-      );
-      return why === null
-        ? null
-        : document.querySelector(`#${CSS.escape(why)}`)?.textContent;
-    };
     await shown(
       fakeOf({
         campaign: {
@@ -630,10 +653,6 @@ describe("Settings › Interviews", () => {
     });
     await shown(fake);
     const first = namesOf("Teams", 1);
-    const sortedBy = (): string[] =>
-      [...tableOf("Teams").querySelectorAll("th[aria-sort]")]
-        .filter((head) => head.getAttribute("aria-sort") !== "none")
-        .map((head) => `${wordsOf(head)} ${head.getAttribute("aria-sort")}`);
     const firstSort = sortedBy();
 
     await click(found("table th button", "Team"));
@@ -944,27 +963,10 @@ describe("Settings › Interviews", () => {
   });
 
   it("says when Grasp's email is paused, or today's limit is reached and the rest go tomorrow, and nothing of either otherwise", async () => {
-    const said = async (mailHeld: OnboardingView["mailHeld"]) => {
-      await shown(fakeOf({ view: { ...view, mailHeld } }));
-      const text = pageText();
-      act(() => {
-        root?.unmount();
-      });
-      return {
-        paused: text.includes(
-          "Email from Grasp is paused. No links or reminders go out by email for now. You can still copy each link and send it yourself."
-        ),
-        limit: text.includes("Today’s email limit is reached."),
-        perDay: text.includes(
-          "Grasp sends up to 1,000 emails a day for your organization. The rest go out over the coming days."
-        ),
-      };
-    };
-
     expect({
-      stopped: await said({ kind: "stopped" }),
-      limit: await said({ kind: "limit", limit: 1000 }),
-      neither: await said(null),
+      stopped: await mailHeldWords({ kind: "stopped" }),
+      limit: await mailHeldWords({ kind: "limit", limit: 1000 }),
+      neither: await mailHeldWords(null),
     }).toStrictEqual({
       stopped: { paused: true, limit: false, perDay: false },
       limit: { paused: false, limit: true, perDay: true },

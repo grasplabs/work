@@ -36,7 +36,7 @@ const radio = (name: string): HTMLInputElement => {
   );
   const input = found?.querySelector("input");
   if (!(input instanceof HTMLInputElement)) {
-    throw new Error(`No ${name}`);
+    throw new TypeError(`No ${name}`);
   }
   return input;
 };
