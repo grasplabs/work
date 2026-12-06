@@ -29,6 +29,7 @@ import { pageHref, useAppAddress } from "../pages/app-address.ts";
 import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameStatus } from "../pages/page-frame.tsx";
 import { buildsApp } from "./app-role.ts";
+import { loadAppWorkspace } from "./app-workspace-load.ts";
 import type {
   ReadOnlyShown,
   WorkspaceEnv,
@@ -223,10 +224,11 @@ const LiveApp = ({
   );
 };
 
-// The workspace's code loads only for one who builds the App, behind the
-// page's own loading view: one who uses it loads the live App alone.
+// The workspace's code loads only for one who builds the App: with the
+// App, in its route's loader, or else behind the page's own loading view
+// (app-workspace-load.ts). One who uses it loads the live App alone.
 const AppWorkspace = lazy(async () => {
-  const { AppWorkspace: workspace } = await import("./app-workspace.tsx");
+  const { AppWorkspace: workspace } = await loadAppWorkspace();
   return { default: workspace };
 });
 

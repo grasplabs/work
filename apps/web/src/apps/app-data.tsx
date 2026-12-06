@@ -145,13 +145,6 @@ const styles = stylex.create({
     borderBottomColor: colors.border,
   },
   spacer: { flexGrow: 1 },
-  tabs: { flexGrow: 1, minHeight: 0 },
-  // The tabs' row as tall as the tabs, the chosen table's records the rest.
-  tables: {
-    flexGrow: 1,
-    minHeight: 0,
-    gridTemplateRows: "auto minmax(0, 1fr)",
-  },
   barField: { width: BAR_FIELD, maxWidth: "100%" },
   notes: {
     display: "grid",

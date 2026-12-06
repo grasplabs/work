@@ -1076,6 +1076,29 @@ const MainArea = ({
 );
 
 /**
+ * Whether "…" leads to what the team sees: only where it leads somewhere
+ * else, and only once. The team has a version, the workspace doesn't show
+ * it already, the line of changes doesn't hold the way there, and the view
+ * is one the team's version shows otherwise: not Settings, which are one.
+ */
+const offersTeam = ({
+  app,
+  theirs,
+  changesLine,
+  view,
+}: {
+  app: App;
+  theirs: boolean;
+  changesLine: boolean;
+  view: WorkspaceView;
+}): boolean =>
+  app.currentVersion !== null &&
+  !app.archived &&
+  !theirs &&
+  !changesLine &&
+  view !== "settings";
+
+/**
  * Whether the workspace shows what the team sees: only when asked for
  * (`?env=live`), never an earlier state or version History opened.
  * Otherwise it shows the builders' version, the draft, which is the
@@ -1369,16 +1392,7 @@ const Building = ({
           settingUp={settingUp}
           status={status}
           testData={!theirs && shown === undefined}
-          // Only where it leads somewhere else, and only once: the line of
-          // changes holds it while there are changes.
-          team={
-            app.currentVersion !== null &&
-            !app.archived &&
-            !theirs &&
-            !changesLine
-          }
-          // While the team has a version and no line of changes holds the
-          // way to it.
+          team={offersTeam({ app, theirs, changesLine, view })}
           view={view}
         />
       }

@@ -75,7 +75,7 @@ import { useCoreRead } from "./use-core-read.ts";
 export type PreviewWidth = "desktop" | "tablet" | "phone";
 
 /** The widths, in their order. */
-export const previewWidthOrder: readonly PreviewWidth[] = [
+const previewWidthOrder: readonly PreviewWidth[] = [
   "desktop",
   "tablet",
   "phone",
@@ -110,8 +110,7 @@ const isParameter = (segment: string): boolean =>
   segment.startsWith("$") || segment.startsWith("{");
 
 /** Whether page `page` opens only on a value of its own (`/orders/$orderId`). */
-export const takesValue = (page: string): boolean =>
-  page.split("/").some(isParameter);
+const takesValue = (page: string): boolean => page.split("/").some(isParameter);
 
 /** A segment of an address as it reads: `caf%C3%A9` as `café`. */
 const decoded = (segment: string): string => {
@@ -135,8 +134,14 @@ export const pageFinder = (
   pages: readonly string[]
 ): ((href: string) => string | undefined) => {
   const root = createRootRoute();
+  // A page with no value of its own is an index route, as its file is in
+  // file-based routing (`files/index.tsx`, `/files/`), so it comes before
+  // a sibling that takes the rest or an optional value.
   const routes = pages.map((page) =>
-    createRoute({ getParentRoute: () => root, path: page })
+    createRoute({
+      getParentRoute: () => root,
+      path: takesValue(page) || page === "/" ? page : `${page}/`,
+    })
   );
   const router = createRouter({
     routeTree: root.addChildren(routes),
@@ -477,7 +482,8 @@ const PageChoice = ({
       .filter(
         (page) =>
           shows(nameOf(page), readablePattern(page)) ||
-          address.startsWith(pathBefore(page))
+          // A value first (`/$slug`): every address starts with its "/".
+          (pathBefore(page) !== "/" && address.startsWith(pathBefore(page)))
       )
       .map((page) => ({
         value: `${PICK}${page}`,

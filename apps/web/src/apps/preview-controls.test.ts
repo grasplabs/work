@@ -114,6 +114,22 @@ describe("an App's pages, from its route files", () => {
     ]);
   });
 
+  it("finds a page of its own before a sibling that takes the rest or an optional value", () => {
+    expect({
+      splat: pageFinder(["/", "/files", "/files/$"])("/files"),
+      splatRest: pageFinder(["/", "/files", "/files/$"])("/files/a"),
+      optional: pageFinder(["/", "/{-$lang}/about", "/about"])("/about"),
+      optionalGiven: pageFinder(["/", "/{-$lang}/about", "/about"])(
+        "/nl/about"
+      ),
+    }).toStrictEqual({
+      splat: "/files",
+      splatRest: "/files/$",
+      optional: "/about",
+      optionalGiven: "/{-$lang}/about",
+    });
+  });
+
   it("names a page in words, from its last segment that is no parameter", () => {
     expect(
       [

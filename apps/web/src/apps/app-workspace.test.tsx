@@ -386,6 +386,9 @@ const earlierFor =
     });
   };
 
+/** The workspace's views, as its address names them (`?view=`). */
+const views = ["preview", "code", "data", "settings"] as const;
+
 /** A watch that is answered: release it, and it is gone. */
 const watching = () => ({
   release: async () => {
@@ -542,7 +545,11 @@ const opened = async (
         pages
         section={undefined}
         shown={shown}
-        view={addressed && search.get("view") === "code" ? "code" : "preview"}
+        view={
+          addressed
+            ? (views.find((each) => each === search.get("view")) ?? "preview")
+            : "preview"
+        }
       />
     );
   };
@@ -1170,6 +1177,62 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("gives one who uses the App Reload and its open page at full size, where it is, and Settings; an archived one Settings alone", async () => {
+    // The bar's controls: each one's name, and where a link goes.
+    const bar = (): string[] =>
+      [...document.querySelectorAll<HTMLElement>("header button, header a")]
+        .filter((each) =>
+          ["Reload", "Open full page", "Settings"].includes(nameOf(each))
+        )
+        .map((each) =>
+          `${nameOf(each)} ${each.getAttribute("href") ?? ""}`.trim()
+        );
+    const { router } = await opened(
+      fakeApps({ role: "user" }).apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "desktop"
+    );
+    await act(async () => {
+      router.history.push("/apps/invoice-desk?status=open#top");
+      await router.load();
+    });
+    await settled();
+    const using = bar();
+    takenDown();
+
+    await opened(
+      fakeApps({ role: "user", archived: true }).apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "desktop"
+    );
+    await settled();
+
+    expect({ using, archived: bar() }).toStrictEqual({
+      using: [
+        "Reload",
+        "Open full page /apps/invoice-desk/full?status=open#top",
+        "Settings /apps/invoice-desk/settings",
+      ],
+      archived: ["Settings /apps/invoice-desk/settings"],
+    });
+  });
+
   it("asks what the App should do where it has no page yet, never a card in its place", async () => {
     const said: Record<string, unknown> = {};
     // Nothing written to it and no version: asked at once, with no
@@ -1412,6 +1475,85 @@ describe(AppWorkspace, () => {
       definitionOnly: { teams: false, previews: 1, offered: 1 },
       changesShared: { teams: false, previews: 1, offered: 1 },
       theirs: 0,
+    });
+  });
+
+  it("offers in \u2026 only what leads somewhere: what the team sees where versions differ, and on a phone's bar Reload and the open page at full size", async () => {
+    socketsTo(new PreviewingCore());
+    const { router } = await opened(
+      fakeApps().apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk", [])),
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "desktop"
+    );
+    await settled();
+    // Each "\u2026" there is, its items, as a press opens it.
+    const menus = async (): Promise<string[][]> => {
+      const seen: string[][] = [];
+      for (const more of [...document.querySelectorAll("button")].filter(
+        (each) => nameOf(each) === "More"
+      )) {
+        // oxlint-disable-next-line no-await-in-loop -- one menu at a time
+        await press(more);
+        seen.push(
+          [...document.querySelectorAll('[role="menuitem"]')].map((item) =>
+            `${item.textContent?.trim() ?? ""} ${item.getAttribute("href") ?? ""}`.trim()
+          )
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one menu at a time
+        await press(more);
+      }
+      return seen;
+    };
+    const go = async (to: string, on: typeof router = router) => {
+      await act(async () => {
+        on.history.push(to);
+        await on.load();
+      });
+      await settled();
+    };
+    const preview = await menus();
+    await go("/apps/invoice-desk?width=desktop&env=live");
+    const theirs = await menus();
+    await go("/apps/invoice-desk?width=desktop");
+    takenDown();
+    // With no version of the team's, only the phone bar's.
+    socketsTo(new PreviewingCore());
+    const second = await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "draft",
+      undefined,
+      "desktop"
+    );
+    await go("/apps/invoice-desk?width=desktop", second.router);
+    const noVersion = await menus();
+
+    expect({ preview, theirs, noVersion }).toStrictEqual({
+      // The wide bar's, then the phone bar's.
+      preview: [
+        ["See what your team sees /apps/invoice-desk?width=desktop&env=live"],
+        [
+          "Reload",
+          "Open full page /apps/invoice-desk/draft",
+          "See what your team sees /apps/invoice-desk?width=desktop&env=live",
+        ],
+      ],
+      theirs: [["Reload", "Open full page /apps/invoice-desk/full"]],
+      noVersion: [["Reload", "Open full page /apps/invoice-desk/draft"]],
     });
   });
 

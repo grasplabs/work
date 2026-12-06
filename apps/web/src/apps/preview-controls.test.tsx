@@ -28,10 +28,10 @@ let root: Root | undefined;
 const pages = ["/", "/orders", "/orders/$orderId"];
 
 /** The controls, at `/apps/desk`, over a preview that goes where it is sent. */
-const shown = async () => {
+const shown = async (given: readonly string[] = pages) => {
   const Bar = () => {
     const [at, setAt] = useState<string>();
-    const [served, setServed] = useState(pages);
+    const [served, setServed] = useState(given);
     return (
       <>
         <button
@@ -82,6 +82,15 @@ const shown = async () => {
     await router.load();
   });
   return router;
+};
+
+/** Takes the controls down. */
+const takenDown = (): void => {
+  act(() => {
+    root?.unmount();
+  });
+  root = undefined;
+  document.body.replaceChildren();
 };
 
 /** Lets what was started land. */
@@ -147,13 +156,7 @@ const type = async (text: string) => {
 };
 
 describe("the preview's controls", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-  });
+  afterEach(takenDown);
 
   it("goes to an address typed, by its page's name, and lists a place with a value it went to", async () => {
     await shown();
@@ -181,6 +184,44 @@ describe("the preview's controls", () => {
       now: "Page: Orders",
       group: "OpenedOrders/orders/12",
     });
+  });
+
+  it("says no page has what was typed, and lists nothing for an App with no pages", async () => {
+    await shown(["/", "/orders"]);
+    await press(button("Page: "));
+    await type("/nowhere");
+    const typed = {
+      options: options(),
+      empty: document.body.textContent.includes(
+        "No page has that name or address"
+      ),
+    };
+    takenDown();
+
+    await shown([]);
+    await press(button("Page: "));
+
+    expect({
+      typed,
+      none: {
+        name: button("Page: ")?.getAttribute("aria-label"),
+        options: options(),
+        empty: document.body.textContent.includes(
+          "No page has that name or address"
+        ),
+      },
+    }).toStrictEqual({
+      typed: { options: [], empty: true },
+      none: { name: "Page: Home", options: [], empty: true },
+    });
+  });
+
+  it("offers a page whose first segment is a value only by what was typed, not for every text", async () => {
+    await shown(["/", "/orders", "/$slug"]);
+    await press(button("Page: "));
+    await type("ord");
+
+    expect(options()).toStrictEqual(["Go to Home/ord", "Orders/orders"]);
   });
 
   it("lists a place gone to only while a page of the App serves it", async () => {
