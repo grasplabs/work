@@ -43,7 +43,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import type { InboxItem } from "../inbox/items.ts";
 import { useInboxGroups, useWaitingItems } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
-import { useWorkflowsWaiting } from "../workflows/nav-item.tsx";
+import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
 import { GraspMark } from "./grasp-mark.ts";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
@@ -98,7 +98,7 @@ const useGroups = ({
   const { t } = useLingui();
   const matchRoute = useMatchRoute();
   const inbox = useInboxGroups(waitingItems);
-  const workflowsWaiting = useWorkflowsWaiting();
+  const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
     to: "/" | "/brain" | "/apps" | "/workflows" | "/agents" | "/connectors",
     fuzzy = true
