@@ -1116,6 +1116,14 @@ const readBody = async (request: Request): Promise<unknown> => {
 /** Composio's API, as the admin's readiness reads it. */
 const composioApi = "https://backend.composio.dev/api/v3.1/";
 
+/** The client a version runs as: the `CLIENT_ID` its bindings give. */
+const clientOf = (live: VersionState): string => {
+  const clientId = bindingsSchema
+    .parse(live.metadata.bindings ?? [])
+    .find(({ name }) => name === "CLIENT_ID")?.json;
+  return typeof clientId === "string" ? clientId : "";
+};
+
 export const fakeCloudflareApi = (token: string) => {
   const accounts = new Map<string, AccountState>();
   const calls: ApiCall[] = [];
@@ -1216,14 +1224,6 @@ export const fakeCloudflareApi = (token: string) => {
     };
     cores.set(clientId, core);
     return core;
-  };
-
-  /** The client a version runs as: the `CLIENT_ID` its bindings give. */
-  const clientOf = (live: VersionState): string => {
-    const clientId = bindingsSchema
-      .parse(live.metadata.bindings ?? [])
-      .find(({ name }) => name === "CLIENT_ID")?.json;
-    return typeof clientId === "string" ? clientId : "";
   };
 
   /**

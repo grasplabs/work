@@ -814,10 +814,11 @@ describe("a trigger starting a workflow", () => {
       workflow.id,
       greetingOf(undefined, "Version 3")
     );
-    const decidedBefore = await admitWorkflowStart(env, beforePublish).then(
-      () => "ok",
-      (error: unknown) => (isStaleRefusal(error) ? "stale" : String(error))
-    );
+    const decidedBefore = await admitWorkflowStart(env, beforePublish)
+      .then(() => "ok")
+      .catch((error: unknown) =>
+        isStaleRefusal(error) ? "stale" : String(error)
+      );
     const published = {
       decidedBefore,
       old: await outcome(startWorkflow(env, invoker, workflow.id, request(2))),
@@ -1186,6 +1187,9 @@ describe("a trigger starting a workflow", () => {
   });
 });
 
+const askPermission = async (by: Person, permission: PermissionRequest) =>
+  await outcome(requestPermission(env, by, permission, rolesOf(by)));
+
 describe("permissions of independent resources", () => {
   it("are asked for only by a subject's builders, and only for what it can use", async () => {
     const ada = await person("builder");
@@ -1197,31 +1201,29 @@ describe("permissions of independent resources", () => {
       config: await webhookConfig(),
     });
     const subject = { type: "workflow", workflowId: workflow.id } as const;
-    const ask = async (by: Person, permission: PermissionRequest) =>
-      await outcome(requestPermission(env, by, permission, rolesOf(by)));
     expect({
       // Bob builds neither: as if neither existed.
-      notBuilder: await ask(bob, startsOn(subject, workflow.id)),
-      notInWorkflow: await ask(
+      notBuilder: await askPermission(bob, startsOn(subject, workflow.id)),
+      notInWorkflow: await askPermission(
         bob,
         startsOn(
           { type: "agent", agentId: agentIdSchema.parse("agent-x") },
           workflow.id
         )
       ),
-      triggerReads: await ask(ada, {
+      triggerReads: await askPermission(ada, {
         subject: { type: "trigger", triggerId: trigger.id },
         object: { type: "workflow", workflowId: workflow.id },
         actions: ["read"],
         binding: "READS",
       }),
-      triggerConnects: await ask(ada, {
+      triggerConnects: await askPermission(ada, {
         subject: { type: "trigger", triggerId: trigger.id },
         object: { type: "connection", connectionId: "connection-mail" },
         actions: ["mail.send"],
         binding: "MAIL",
       }),
-      workflowPlatform: await ask(ada, {
+      workflowPlatform: await askPermission(ada, {
         subject,
         object: { type: "platform" },
         actions: ["statistics"],
@@ -1393,8 +1395,6 @@ describe("what code and triggers may learn and name", () => {
       workflowId: theirs.id,
       config: await webhookConfig(),
     });
-    const ask = async (by: Person, permission: PermissionRequest) =>
-      await outcome(requestPermission(env, by, permission, rolesOf(by)));
     // A trigger reaches nothing but a start, and a connector trigger its
     // own connection: said as such, not as what else it named.
     const triggerWrites: unknown = await refusal(
@@ -1413,7 +1413,7 @@ describe("what code and triggers may learn and name", () => {
     );
     expect({
       // Bob has a role in the object, none in the subject.
-      subjectNotBuilt: await ask(
+      subjectNotBuilt: await askPermission(
         bob,
         startsOn({ type: "workflow", workflowId: theirs.id }, shared.id)
       ),
@@ -1429,12 +1429,12 @@ describe("what code and triggers may learn and name", () => {
           rolesOf(ada)
         )
       ),
-      triggerElsewhere: await ask(
+      triggerElsewhere: await askPermission(
         ada,
         startsOn({ type: "trigger", triggerId: trigger.id }, shared.id)
       ),
       // Not a connector trigger: it hears no connection.
-      systemHears: await ask(ada, {
+      systemHears: await askPermission(ada, {
         subject: { type: "trigger", triggerId: trigger.id },
         object: {
           type: "connection",

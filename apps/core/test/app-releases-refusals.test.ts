@@ -122,10 +122,9 @@ describe("App code that a seal refuses", { timeout: 120_000 }, () => {
           'interface Shape {\n  name: string;\n}\n\nconst shape: Shape = { name: "x" };\nthrow new Error("broken " + shape.name);\nexport {};\n',
       })
     );
-    const refused: unknown = await seal(fixture).then(
-      () => {},
-      (error: unknown) => error
-    );
+    const refused: unknown = await seal(fixture)
+      .then(() => {})
+      .catch((error: unknown) => error);
     const { code, details } = z
       .object({
         code: z.string(),
@@ -149,10 +148,9 @@ describe("App code that a seal refuses", { timeout: 120_000 }, () => {
           "const fixedNow = () => 0;\nDate.now = fixedNow;\nexport {};\n",
       })
     );
-    const refused: unknown = await seal(fixture).then(
-      () => {},
-      (error: unknown) => error
-    );
+    const refused: unknown = await seal(fixture)
+      .then(() => {})
+      .catch((error: unknown) => error);
     const { code, details } = z
       .object({
         code: z.string(),
@@ -185,10 +183,9 @@ describe("App code that a seal refuses", { timeout: 120_000 }, () => {
           'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const hello = query({ args: {}, returns: v.string(), handler: () => "hello" });\n',
       })
     );
-    const refused: unknown = await seal(fixture).then(
-      () => {},
-      (error: unknown) => error
-    );
+    const refused: unknown = await seal(fixture)
+      .then(() => {})
+      .catch((error: unknown) => error);
     const { code, details } = z
       .object({ code: z.string(), details: z.object({ message: z.string() }) })
       .parse(refused);

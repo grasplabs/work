@@ -1433,15 +1433,14 @@ export class ChatSession extends ConversationObject {
     const read = await Promise.all(
       kinds.map(
         async (kind) =>
-          await readers[kind]().then(
-            (waiting) => ({ waiting, refused: [] }),
-            (error: unknown) => {
+          await readers[kind]()
+            .then((waiting) => ({ waiting, refused: [] }))
+            .catch((error: unknown) => {
               // An unplanned failure logged once while reads go on failing.
               const stop = stopReason(ref.chatId, error, waits.logged);
               waits.logged ??= stop.details?.requestId;
               return { waiting: [], refused: [{ kind, stop }] };
-            }
-          )
+            })
       )
     );
     return {

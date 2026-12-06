@@ -80,6 +80,15 @@ const exists = async (definition: string, id: string): Promise<boolean> => {
   }
 };
 
+const purgeDelay = async (definition: string, id: string): Promise<unknown> => {
+  const { run } = await journalOf(definition, id);
+  return {
+    status: run.status,
+    after: (run.purge_at ?? 0) - (run.ended_at ?? 0),
+    alarm: (await alarmOf(definition, id)) === run.purge_at,
+  };
+};
+
 describe("an ended run's retention", () => {
   it("starts when it completes: it is purged then, its tombstone kept, and its start delivered again creates nothing", async () => {
     const id = newId();
@@ -181,18 +190,6 @@ describe("an ended run's retention", () => {
     held.release();
     await ended("orders", completed);
     await ended("uncaught", errored);
-
-    const purgeDelay = async (
-      definition: string,
-      id: string
-    ): Promise<unknown> => {
-      const { run } = await journalOf(definition, id);
-      return {
-        status: run.status,
-        after: (run.purge_at ?? 0) - (run.ended_at ?? 0),
-        alarm: (await alarmOf(definition, id)) === run.purge_at,
-      };
-    };
 
     await expect(purgeDelay("orders", completed)).resolves.toStrictEqual({
       status: "complete",

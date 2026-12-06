@@ -210,14 +210,15 @@ describe("mounted", () => {
   });
 });
 
-describe("the frame's answer whether it is still the document the page started", () => {
-  const pong = (changes: Partial<FrameMessage> = {}): FrameMessage => ({
-    source: frameWindow,
-    origin: appOrigin,
-    data: { type: pageFramePong, load: expected.load },
-    ...changes,
-  });
+/** The frame's answer that it is still the document the page started, with `changes`. */
+const pong = (changes: Partial<FrameMessage> = {}): FrameMessage => ({
+  source: frameWindow,
+  origin: appOrigin,
+  data: { type: pageFramePong, load: expected.load },
+  ...changes,
+});
 
+describe("the frame's answer whether it is still the document the page started", () => {
   it("counts from the frame's own window, at its App's address, for this load", () => {
     expect(isPong(pong(), frame, appOrigin, expected.load)).toBeTruthy();
   });

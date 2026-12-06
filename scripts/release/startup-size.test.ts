@@ -12,7 +12,11 @@ import {
   verifyRelease,
   writeRelease,
 } from "./manifest-lib.ts";
-import { pageStartupFiles, startupModules } from "./startup-size.ts";
+import {
+  pageStartupFiles,
+  startupModules,
+  staticFileModules,
+} from "./startup-size.ts";
 
 describe("what core imports as it starts", () => {
   let dir = "";
@@ -79,6 +83,109 @@ describe("what core imports as it starts", () => {
       ["chunk-A.js", "chunk-C.js", "chunk-D.js", "chunk-E.js", "index.js"].map(
         (name) => ({ name, size: sizes.get(name) })
       )
+    );
+  });
+
+  it("to answer one of the frontend's files, is that and what its fetch handler imports, followed through, never what an object's or another handler's code imports, nor what the handler's code imports only when a request needs it", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    const sizes = new Map<string, number>();
+    const write = (name: string, source: string): void => {
+      writeFileSync(path.join(bundle, name), source);
+      sizes.set(name, Buffer.byteLength(source));
+    };
+    write(
+      "index.js",
+      [
+        'import { a } from "./chunk-A.js";',
+        'export class Object { async fetch() { return (await import("./chunk-O.js")).o; } }',
+        "const handlers = {",
+        '  fetch: async (request) => (await import("./chunk-F.js")).answer(request, a),',
+        '  email: async () => (await import("./chunk-M.js")).m,',
+        "};",
+        "export { handlers as default };",
+        "",
+      ].join("\n")
+    );
+    write("chunk-A.js", "export const a = 1;\n");
+    write(
+      "chunk-F.js",
+      [
+        'import { g } from "./chunk-G.js";',
+        'export const answer = async (request, a) => request.url === "/" ? g + a : (await import("./chunk-R.js")).r;',
+        "",
+      ].join("\n")
+    );
+    write("chunk-G.js", "export const g = 2;\n");
+    write("chunk-R.js", `export const r = "${"r".repeat(1000)}";\n`);
+    write("chunk-O.js", `export const o = "${"o".repeat(1000)}";\n`);
+    write("chunk-M.js", `export const m = "${"m".repeat(1000)}";\n`);
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    expect(
+      staticFileModules(await verifyRelease(out), "core").toSorted((x, y) =>
+        x.name.localeCompare(y.name)
+      )
+    ).toStrictEqual(
+      ["chunk-A.js", "chunk-F.js", "chunk-G.js", "index.js"].map((name) => ({
+        name,
+        size: sizes.get(name),
+      }))
+    );
+  });
+
+  it("fails when the fetch handler imports nothing it can follow, rather than count the startup alone", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    writeFileSync(
+      path.join(bundle, "index.js"),
+      [
+        'import { a } from "./chunk-A.js";',
+        'const fetch = async (request) => (await import("./chunk-F.js")).answer(request, a);',
+        "export default { fetch };",
+        "",
+      ].join("\n")
+    );
+    writeFileSync(path.join(bundle, "chunk-A.js"), "export const a = 1;\n");
+    writeFileSync(
+      path.join(bundle, "chunk-F.js"),
+      "export const answer = () => new Response();\n"
+    );
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    const release = await verifyRelease(out);
+    expect(() => staticFileModules(release, "core")).toThrow(
+      "index.js's fetch handler imports no module of its own by name"
     );
   });
 

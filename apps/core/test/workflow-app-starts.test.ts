@@ -305,10 +305,10 @@ const runnerFor =
   (alias: string): Runner =>
   async (path, args, channel: FunctionChannel) => {
     if (path === "requests.plainAction" || path === "requests.plainMutation") {
-      return await channel.permission(alias, "start", [{ who: "Rogue" }]).then(
-        () => "started",
-        (error: unknown) => codeOf(error)
-      );
+      return await channel
+        .permission(alias, "start", [{ who: "Rogue" }])
+        .then(() => "started")
+        .catch((error: unknown) => codeOf(error));
     }
     return await runFunction(startsApp, path, args, channel);
   };
@@ -1173,21 +1173,26 @@ describe("a mutation starting a workflow after it commits", () => {
         intents,
         result: null,
       });
+    /** The second commit's answer: the first's again, or a commit of its own. */
+    const secondCommit = async (
+      firstHeld: Held,
+      secondHeld: Held
+    ): Promise<string> => {
+      const committed = await commitOf(firstHeld, []);
+      return await commitOf(secondHeld, [
+        {
+          kind: "workflow.start",
+          data: starts.intent("followUp", { who: "Twice" }),
+        },
+      ])
+        .then((again) =>
+          again.commit === committed.commit ? "answered" : "committed"
+        )
+        .catch((error: unknown) => codeOf(error));
+    };
     const answered =
       "held" in first && "held" in second
-        ? await commitOf(first.held, []).then(
-            async (committed) =>
-              await commitOf(second.held, [
-                {
-                  kind: "workflow.start",
-                  data: starts.intent("followUp", { who: "Twice" }),
-                },
-              ]).then(
-                (again) =>
-                  again.commit === committed.commit ? "answered" : "committed",
-                (error: unknown) => codeOf(error)
-              )
-          )
+        ? await secondCommit(first.held, second.held)
         : "unclaimed";
     await delivered(fx.store);
     const receipts = await receiptsOf(fx.app);

@@ -301,6 +301,26 @@ ${body.includes("owner") ? '    const owner = t.withIdentity({ name: "desk-user"
 });
 `;
 
+/** How `options`' run ended, its counts, and its activations. */
+const ranWith = async (options: StartOptions) => {
+  const app = await requestsApp({ steps: [summarize], status: line }, options);
+  const { session, run, runId } = await runningIn(app);
+  const ended: unknown = JSON.parse(await session.runOutcome(run));
+  const completed = await session.completedCount(run, "summarize");
+  const requests = await session.modelRequestCount(run, "summarize");
+  const activations = await runInDurableObject(
+    runObjectOf(env, runId),
+    (_object, state) =>
+      state.storage.sql
+        .exec<{ generation: number; ended: string | null }>(
+          "SELECT generation, ended FROM activations ORDER BY generation"
+        )
+        .toArray()
+  );
+  await session.close();
+  return { ended, completed, requests, activations };
+};
+
 describe("a workflow test's model calls", { timeout: 180_000 }, () => {
   it("answer a model call with the start's answer, and never ask a model or leave a trace of one", async () => {
     const provider = await watchedProvider();
@@ -438,28 +458,6 @@ describe("a workflow test's model calls", { timeout: 180_000 }, () => {
 
   it("restart a run for real after the step its fault names, replaying it from the journal: the step's effect isn't repeated", async () => {
     const provider = await watchedProvider();
-    /** How `options`' run ended, its counts, and its activations. */
-    const ranWith = async (options: StartOptions) => {
-      const app = await requestsApp(
-        { steps: [summarize], status: line },
-        options
-      );
-      const { session, run, runId } = await runningIn(app);
-      const ended: unknown = JSON.parse(await session.runOutcome(run));
-      const completed = await session.completedCount(run, "summarize");
-      const requests = await session.modelRequestCount(run, "summarize");
-      const activations = await runInDurableObject(
-        runObjectOf(env, runId),
-        (_object, state) =>
-          state.storage.sql
-            .exec<{ generation: number; ended: string | null }>(
-              "SELECT generation, ended FROM activations ORDER BY generation"
-            )
-            .toArray()
-      );
-      await session.close();
-      return { ended, completed, requests, activations };
-    };
     const models = { ai: { line: "Hello" } };
     const faulted = await ranWith({ models, restartAfterStep: "summarize" });
     const plain = await ranWith({ models });

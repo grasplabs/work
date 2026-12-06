@@ -1,7 +1,8 @@
 // What core's Worker exports, each loading its code on first use, so a
 // new isolate evaluates only what its first event needs: an object woken
-// there its own class's code (lazy-object.ts), a request the Worker's
-// routes (entry.ts), a message mail receiving. Core's bundle splits at
+// there its own class's code (lazy-object.ts), a request what answers it
+// (entry.ts, and the routes only for a request that isn't for one of the
+// frontend's files), a message mail receiving. Core's bundle splits at
 // each `import()` (apps/core/bundle.ts), so this module imports nothing
 // heavier than the shells (scripts/release/startup-size.ts holds it to it).
 // oxlint-disable max-classes-per-file -- one line per class: the Worker's exports, each a shell (lazy-object.ts)

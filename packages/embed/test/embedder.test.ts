@@ -144,15 +144,16 @@ const [kind, heads, feedForward, floatChannels] = [0, 1, 2, 3] as const;
 const hex = (bytes: Uint8Array): string =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 
+const named = async (bytes: Uint8Array) => ({
+  sha256: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))),
+  size: bytes.byteLength,
+});
+
 /** A model named `name` made of `files`, each named by its own hash and put in the bucket. */
 const uploadedModel = async (
   name: string,
   files: Record<Which, Uint8Array>
 ): Promise<EmbedModel> => {
-  const named = async (bytes: Uint8Array) => ({
-    sha256: hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))),
-    size: bytes.byteLength,
-  });
   const model: EmbedModel = {
     name,
     tokenizer: await named(files.tokenizer),

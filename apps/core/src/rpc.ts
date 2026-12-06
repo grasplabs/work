@@ -85,8 +85,19 @@ export const toClientError = (
 ): Error | undefined =>
   isExpectedError(error) ? undefined : toOpaqueError(error, { requestId });
 
-/** The close code a connection gets when its session ends. */
+/**
+ * The close code a connection gets when its session ends before its time:
+ * signed out, here or elsewhere, revoked, removed.
+ */
 export const sessionEndedCloseCode = 4401;
+
+/**
+ * The close code a connection gets when its session ran its fixed length
+ * (auth/auth.ts `sessionLifetimeMs`): the page keeps what the person typed
+ * and didn't send, for them to find once they sign in again (the web's
+ * core-connection.ts). A session ended before then never gets it.
+ */
+export const sessionExpiredCloseCode = 4410;
 
 /**
  * The close code a connection gets when its session couldn't be read as a
@@ -212,8 +223,19 @@ const sessionApi = (
       return false;
     }
   };
+  /**
+   * Closes the connection as its session ended: as run out once its time
+   * has come, whichever way it was found (the timer below, or a reading
+   * that finds it gone), and as ended before its time otherwise. Its time
+   * is core's own clock against the session's own end, so no skew.
+   */
   const close = (): void => {
-    if (openHere()) {
+    if (!openHere()) {
+      return;
+    }
+    if (Date.now() >= expiresAt.getTime()) {
+      server.close(sessionExpiredCloseCode, "Session expired");
+    } else {
       server.close(sessionEndedCloseCode, "Session ended");
     }
   };
@@ -465,7 +487,7 @@ export const serveRpc = (
   );
   // The session runs itself from its read loop; the socket and the
   // transport keep it reachable for as long as the connection is open.
-  const connection = new RpcSession(transport, api, {
+  const _connection = new RpcSession(transport, api, {
     limits: {
       maxDepth: pageLimits.rpc.maxDepth,
       maxBigIntDigits: pageLimits.rpc.maxBigIntDigits,
@@ -493,7 +515,6 @@ export const serveRpc = (
       return sent;
     },
   });
-  void connection;
 };
 
 /**

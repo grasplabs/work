@@ -7,7 +7,11 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { signedInSession } from "../src/auth/identity.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { reconnectCloseCode, sessionEndedCloseCode } from "../src/rpc.ts";
+import {
+  reconnectCloseCode,
+  sessionEndedCloseCode,
+  sessionExpiredCloseCode,
+} from "../src/rpc.ts";
 import {
   coalesced,
   recheckedEvery,
@@ -78,6 +82,11 @@ const holdingObject = async (
     },
   };
 };
+
+const burst = async (api: RpcStub<SessionApi>) =>
+  await Promise.all(
+    Array.from({ length: callsPerBurst }, async () => await api.whoami())
+  );
 
 describe("sessions end", () => {
   it("after twelve hours, and aren't extended by use", async () => {
@@ -372,7 +381,8 @@ describe("sessions end", () => {
 
       await vi.advanceTimersByTimeAsync(12 * hour);
 
-      await expect(connection.closed).resolves.toBe(sessionEndedCloseCode);
+      // As run out, not ended: the page keeps what they typed for them.
+      await expect(connection.closed).resolves.toBe(sessionExpiredCloseCode);
     } finally {
       vi.useRealTimers();
     }
@@ -438,10 +448,6 @@ describe("sessions end", () => {
     const reads = { sessions: 0 };
     const counted = { ...env, DB: countingSessionReads(env.DB, reads) };
     const session = await signedIn(idp, "microsoft", entraPerson(acmeTenant));
-    const burst = async (api: RpcStub<SessionApi>) =>
-      await Promise.all(
-        Array.from({ length: callsPerBurst }, async () => await api.whoami())
-      );
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const { core } = await openRpc(session, { coreEnv: counted });

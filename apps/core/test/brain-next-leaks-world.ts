@@ -1185,10 +1185,9 @@ const plantWorld = async () => {
     `Plan for the holder ${sharedWord} ${toHolderMarker}`,
     { kind: "owner", personId: holder },
     toHolder
-  ).then(
-    () => "added",
-    () => "refused"
-  );
+  )
+    .then(() => "added")
+    .catch(() => "refused");
 
   // Through the upload producer too (brain-uploads.ts): the holder's
   // file for only them, and one for a team the outsider isn't in,
@@ -1614,10 +1613,9 @@ const plantWorld = async () => {
   const outsiderOpens =
     outsiderMember === undefined
       ? "not a member"
-      : await appFor(env, outsiderMember, withFile, "user").then(
-          () => "opens it",
-          String
-        );
+      : await appFor(env, outsiderMember, withFile, "user")
+          .then(() => "opens it")
+          .catch(String);
 
   // Their own stores embedded before any pass, so every pass asks of
   // what they hold embedded (`ownStoreSettled`).

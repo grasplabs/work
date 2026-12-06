@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 import { useNewestError } from "../frame/top-error.tsx";
 import { isPrepared, prepare, speak } from "../voice/voice.ts";
-import { keptKey } from "./kept.ts";
+import { keptLinesKey, writeKept } from "./kept.ts";
 
 // Stephen on the setup's steps, as one conversation (Ruben: "react on what
 // i clicked previously so it feels continuously smooth and interactive").
@@ -36,9 +36,6 @@ import { keptKey } from "./kept.ts";
 // hold the admin's name and the company's numbers, so it is forgotten with
 // it, when the session ends, they sign out, or start over.
 
-/** Where this browser keeps the lines said on `userId`'s steps: under the setup's own prefix, so forgotten with it. */
-const linesKey = (userId: string): string => keptKey(`lines.${userId}`);
-
 /** The lines said on each step, by language and step. */
 type Lines = Record<string, string[]>;
 
@@ -51,7 +48,7 @@ const placeOf = (language: string, step: string): string =>
 const read = (userId: string): Lines => {
   try {
     const stored: unknown = JSON.parse(
-      localStorage.getItem(linesKey(userId)) ?? "{}"
+      localStorage.getItem(keptLinesKey(userId)) ?? "{}"
     );
     if (typeof stored !== "object" || stored === null) {
       return {};
@@ -71,11 +68,7 @@ const read = (userId: string): Lines => {
 };
 
 const write = (userId: string, lines: Lines): void => {
-  try {
-    localStorage.setItem(linesKey(userId), JSON.stringify(lines));
-  } catch {
-    // Storage refused: the lines are fetched as their steps arrive.
-  }
+  writeKept(keptLinesKey(userId), lines);
 };
 
 /** Tells what Stephen said as the step arrived. */

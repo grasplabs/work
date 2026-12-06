@@ -130,6 +130,11 @@ const unavailable = workflowResourceErrors.create(
   "workflow.resource_unavailable"
 ).message;
 
+const workflowBuildCalls = (workflow: string) =>
+  tryEach({
+    draft: `typeof (await env.workflowBuildDraft({ workflow: ${JSON.stringify(workflow)} })).revision`,
+  });
+
 describe("the agent building an independent workflow", () => {
   it("drafts and test-runs a workflow as its person, recorded as the agent acting for them and as its chat's work, and never publishes it", async () => {
     const name = `summary-${unique()}`;
@@ -442,15 +447,11 @@ describe("the agent building an independent workflow", () => {
   });
 
   it("builds for a builder with no permission of the agent's own, and nothing for a person who doesn't build", async () => {
-    const calls = (workflow: string) =>
-      tryEach({
-        draft: `typeof (await env.workflowBuildDraft({ workflow: ${JSON.stringify(workflow)} })).revision`,
-      });
     const ungranted = await setUp([]);
     const own = await ungranted.person.api.workflowResources.create(
       `own-${unique()}`
     );
-    await fakeProvider(codeStep(calls(own.id)), says("Read."));
+    await fakeProvider(codeStep(workflowBuildCalls(own.id)), says("Read."));
     await ungranted.chat.ask("Work on my workflow");
     const theirs = await ungranted.builder.api.workflowResources.create(
       `theirs-${unique()}`
@@ -460,10 +461,12 @@ describe("the agent building an independent workflow", () => {
     // as code a model wrote anyway would reach it.
     const asUser = await setUp([], "user");
     const { workflowBuild } = await buildingApisIn(asUser.chat);
-    const forUser = await workflowBuild.draft(theirs.id).then(
-      ({ revision }) => typeof revision,
-      (error: unknown) => (error instanceof Error ? error.message : error)
-    );
+    const forUser = await workflowBuild
+      .draft(theirs.id)
+      .then(({ revision }) => typeof revision)
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : error
+      );
 
     const [read] = await codeResults(
       ungranted.chat.stub,

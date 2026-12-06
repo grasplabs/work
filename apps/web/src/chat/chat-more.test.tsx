@@ -334,6 +334,9 @@ const dialogButton = (name: string): HTMLButtonElement => {
   return found;
 };
 
+const disabled = (name: string): string | null =>
+  byRole("menuitem", name).getAttribute("aria-disabled");
+
 describe("the open chat's menu", () => {
   afterEach(async () => {
     act(() => {
@@ -525,8 +528,6 @@ describe("the open chat's menu", () => {
   it("copies and downloads nothing until the chat's messages are in", async () => {
     const { answerWatch } = await opened(leave, { slow: true });
     await openMenu();
-    const disabled = (name: string): string | null =>
-      byRole("menuitem", name).getAttribute("aria-disabled");
     const items = [
       "Copy as Markdown",
       "Download as Markdown",

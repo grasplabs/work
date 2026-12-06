@@ -132,6 +132,9 @@ const rangeOf = (
   return range.low === range.high ? null : range;
 };
 
+const weekly = (value: number, per: "week" | "month") =>
+  per === "week" ? value : value / weeksPerMonth;
+
 /**
  * How many come in a week for the whole team, as much as can be told: a lead's (or anyone's)
  * count for the whole team first. Without one, each person's own count: the middle of them times
@@ -146,8 +149,6 @@ const sizedOf = (
   own: readonly OwnCount[],
   minutes: number | null
 ): Sized | null => {
-  const weekly = (value: number, per: "week" | "month") =>
-    per === "week" ? value : value / weeksPerMonth;
   const team = volumes.find(({ of }) => of === "team");
   if (team !== undefined) {
     const cases = weekly(middleOf(team.low, team.high), team.per);

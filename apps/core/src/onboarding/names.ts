@@ -16,7 +16,7 @@ const marks = /\p{M}/gu;
 
 /** A word as it is compared: without its accents ("José" is written "Jose" as often as not), in small letters. */
 const folded = (word: string): string =>
-  word.normalize("NFD").replace(marks, "").toLowerCase();
+  word.normalize("NFD").replaceAll(marks, "").toLowerCase();
 
 const wordsOf = (text: string): string[] =>
   text
@@ -112,6 +112,9 @@ const formsOf = (part: string): string[] =>
         ]),
       ];
 
+const alone = (part: string, midSentence: boolean): NameMark[] =>
+  formsOf(part).map((word) => ({ word, caseless: false, midSentence }));
+
 /**
  * What of someone's name gives them away. A name of two parts or more:
  * whole, any way of case; its surname with the small words before it
@@ -137,8 +140,6 @@ const nameMarks = (name: string): NameMark[] => {
   if (whole.length < namePartMin) {
     return [];
   }
-  const alone = (part: string, midSentence: boolean): NameMark[] =>
-    formsOf(part).map((word) => ({ word, caseless: false, midSentence }));
   if (parts.length === 1) {
     return alone(whole, false);
   }

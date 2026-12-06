@@ -369,6 +369,11 @@ const activated = async (
   return found.currentVersion === 1 ? "current" : found.currentVersion;
 };
 
+const asking = (names: string[]) =>
+  approvalSteps(
+    reviewOf({ recipients: names.map((name) => `person:${name}`) })
+  );
+
 describe(
   "a decision a workflow test's run waits for",
   { timeout: 120_000 },
@@ -506,10 +511,6 @@ describe(
     });
 
     it("is answered by any one of the principals it asks, never with the run's own among them", async () => {
-      const asking = (names: string[]) =>
-        approvalSteps(
-          reviewOf({ recipients: names.map((name) => `person:${name}`) })
-        );
       const both = await invoicesApp(
         { deciders: ["approver", "other"] },
         { steps: asking(["approver", "other"]) }

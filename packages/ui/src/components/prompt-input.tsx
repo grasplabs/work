@@ -2180,6 +2180,39 @@ const focusTakeover = (form: HTMLFormElement | null) => {
   )?.focus({ preventScroll: true });
 };
 
+/** Keeps a drag that carries files from the browser's own handling, so it can be dropped. */
+const holdFileDrag = (event: globalThis.DragEvent) => {
+  if (hasFiles(event.dataTransfer)) {
+    event.preventDefault();
+  }
+};
+
+/**
+ * How many mounted prompt inputs hold file drags on the window: one listener for them all,
+ * added with the first and removed with the last. The window keeps a function once however
+ * often it is added, so one input letting go must not take it from the others.
+ */
+let fileDragHolders = 0;
+
+/** Holds file drags on the window for one prompt input (`holdFileDrag`); what lets go, once. */
+const holdFileDrags = (): (() => void) => {
+  if (fileDragHolders === 0) {
+    window.addEventListener("dragover", holdFileDrag);
+  }
+  fileDragHolders += 1;
+  let holding = true;
+  return () => {
+    if (!holding) {
+      return;
+    }
+    holding = false;
+    fileDragHolders -= 1;
+    if (fileDragHolders === 0) {
+      window.removeEventListener("dragover", holdFileDrag);
+    }
+  };
+};
+
 /**
  * A file dragged over the page makes the card a target (`setDragging`), until it is dropped or
  * leaves. Dropped anywhere but on the card nothing happens (the browser would otherwise open the
@@ -2208,11 +2241,6 @@ const listenForFileDrags = (
       setDragging(false);
     }
   };
-  const hold = (event: globalThis.DragEvent) => {
-    if (hasFiles(event.dataTransfer)) {
-      event.preventDefault();
-    }
-  };
   const drop = (event: globalThis.DragEvent) => {
     depth = 0;
     setDragging(false);
@@ -2231,12 +2259,12 @@ const listenForFileDrags = (
   };
   window.addEventListener("dragenter", enter, true);
   window.addEventListener("dragleave", leave, true);
-  window.addEventListener("dragover", hold);
+  const releaseFileDrags = holdFileDrags();
   window.addEventListener("drop", drop, true);
   return () => {
     window.removeEventListener("dragenter", enter, true);
     window.removeEventListener("dragleave", leave, true);
-    window.removeEventListener("dragover", hold);
+    releaseFileDrags();
     window.removeEventListener("drop", drop, true);
   };
 };

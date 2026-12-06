@@ -40,6 +40,7 @@ import {
   topOrganizationsMost,
 } from "./platform-spend-sums.ts";
 import type { PlatformSpend, SpendOverview } from "./platform-spend-sums.ts";
+import { useMinute } from "./use-minute.ts";
 import { dollars, dollarsWhole, formatList, formatMonth } from "./words.ts";
 
 const styles = stylex.create({
@@ -292,7 +293,8 @@ const leftOutLines = ({ unread, unreported, organizations }: PlatformSpend) => [
  */
 const PlatformFigures = ({ all }: { all: PlatformSpend }) => {
   const { thisMonth, lastMonth } = all;
-  const pace = monthPace(thisMonth, new Date());
+  const now = useMinute();
+  const pace = monthPace(thisMonth, now);
   const limited = all.byOrganization.filter(
     ({ graspAi }) => graspAi !== null && graspAi.limit > 0
   ).length;

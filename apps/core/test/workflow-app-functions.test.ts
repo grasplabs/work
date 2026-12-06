@@ -215,6 +215,33 @@ const titlesOf = async (
 ): Promise<string[]> =>
   z.array(z.string()).parse(await called(run, app, id, {}));
 
+// Publishes the version `next` makes of the Notes App while a
+// workflow's request on `create` is granted just before the statement
+// that makes it current lands, after the publish checked what
+// workflows call: what it answers, and the version current after.
+const raced = async (nextOf: (source: TestApp) => TestApp) => {
+  const source = notes();
+  const { builder, app, workflow } = await setUp(source);
+  const { id: asked } = await builder.api.permissions.request(
+    callRequest(workflow.id, app, await idOf(app, "notes.create"))
+  );
+  const { version } = await commitApp(builder.api, app, nextOf(source));
+  const racing = racingDb(
+    async () =>
+      await env.DB.prepare(
+        "UPDATE permissions SET status = 'active', granted_by = requested_by, granted_at = ? WHERE id = ?"
+      )
+        .bind(Date.now(), asked)
+        .run(),
+    /update "apps" set "current_version"/u
+  );
+  const refused = await refusal(
+    makeLive({ ...env, DB: racing }, await builder.api.whoami(), app, version)
+  );
+  const { currentVersion } = await builder.api.apps.get(app);
+  return { refused, currentVersion };
+};
+
 describe("a workflow calling an App's functions", () => {
   it("reaches only the function it was granted, of the App it was granted on, by its ID", async () => {
     const source = notes();
@@ -361,10 +388,9 @@ export const create = mutation({
     const by = await admin.api.whoami();
     const { revision } = await draftOf(env, app);
     const restored = await restoreVersion(env, appKind, by, app, 1, revision);
-    const back = await publish(env, appKind, by, app, restored.revision).then(
-      ({ version }) => version,
-      (error: unknown) => appErrors.codeOf(error)
-    );
+    const back = await publish(env, appKind, by, app, restored.revision)
+      .then(({ version }) => version)
+      .catch((error: unknown) => appErrors.codeOf(error));
     await called(run, app, create, { title: "Mine again" });
 
     expect({
@@ -607,38 +633,6 @@ export const stamp = action({
   });
 
   it("refuses a publish that takes away or breaks a function granted to a workflow as it was published", async () => {
-    // Publishes the version `next` makes of the Notes App while a
-    // workflow's request on `create` is granted just before the statement
-    // that makes it current lands, after the publish checked what
-    // workflows call: what it answers, and the version current after.
-    const raced = async (nextOf: (source: TestApp) => TestApp) => {
-      const source = notes();
-      const { builder, app, workflow } = await setUp(source);
-      const { id: asked } = await builder.api.permissions.request(
-        callRequest(workflow.id, app, await idOf(app, "notes.create"))
-      );
-      const { version } = await commitApp(builder.api, app, nextOf(source));
-      const racing = racingDb(
-        async () =>
-          await env.DB.prepare(
-            "UPDATE permissions SET status = 'active', granted_by = requested_by, granted_at = ? WHERE id = ?"
-          )
-            .bind(Date.now(), asked)
-            .run(),
-        /update "apps" set "current_version"/u
-      );
-      const refused = await refusal(
-        makeLive(
-          { ...env, DB: racing },
-          await builder.api.whoami(),
-          app,
-          version
-        )
-      );
-      const { currentVersion } = await builder.api.apps.get(app);
-      return { refused, currentVersion };
-    };
-
     const removed = await raced((source) =>
       withFiles(source, { "server/notes.ts": notesCode("write") })
     );
@@ -721,10 +715,9 @@ export const stamp = action({
     const source = notes();
     const { builder, app } = await setUp(source);
     const commitOf = async (next: TestApp) =>
-      await commitApp(builder.api, app, next).then(
-        () => "ok",
-        (error: unknown) => error
-      );
+      await commitApp(builder.api, app, next)
+        .then(() => "ok")
+        .catch((error: unknown) => error);
     const listed = `${notesCode("write")}
 export const list = query({
   args: {},

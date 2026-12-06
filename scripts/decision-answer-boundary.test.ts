@@ -184,6 +184,8 @@ const disallowed = (file: string, found: Reach[]): Reach[] =>
       true
   );
 
+const of = (source: string): Reach[] => reachesOf("agents/agent.ts", source);
+
 describe("who answers a person's decision", () => {
   it("is reached from the person's session and the pages' bridge only, which the pages' session alone reaches", async () => {
     const reached: Record<string, Reach[]> = {};
@@ -214,8 +216,6 @@ describe("who answers a person's decision", () => {
     const bridge = "workflows/page-decisions.ts";
     // A template with a placeholder, as written in a source.
     const computed = `\`../decisions/\${name}.ts\``;
-    const of = (source: string): Reach[] =>
-      reachesOf("agents/agent.ts", source);
 
     expect({
       named: of(`import { answerDecision } from ${from};`),

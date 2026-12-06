@@ -694,6 +694,46 @@ const leftBeforeErasure = async (account?: string) => {
   return { admin, person, listed, roster, without };
 };
 
+const queuedFor = async (id: string) => {
+  const rows = await onList(
+    "SELECT key FROM mail_outbox WHERE about = ? AND state = 'queued'",
+    id
+  );
+  return rows.length;
+};
+
+const referralsBy = async (id: string) => {
+  const rows = await onList(
+    "SELECT person FROM referrals WHERE person = ?",
+    id
+  );
+  return rows.length;
+};
+
+const leadIs = async (id: string) => {
+  await onList(
+    "UPDATE teams SET lead = ? WHERE id = (SELECT team FROM people WHERE id = ?)",
+    id,
+    id
+  );
+};
+
+// A reminder to them, still to go, as the onboarding queues one.
+const queue = async (id: string): Promise<void> => {
+  await onList(
+    "INSERT INTO mail_outbox (key, about, to_address, mail, state, next_at, queued_at) VALUES (?, ?, 'them@acme.test', '{}', 'queued', ?, ?)",
+    `reminder:${id}`,
+    id,
+    Date.now() + 86_400_000,
+    new Date().toISOString()
+  );
+};
+
+const listedCount = async (id: string) => {
+  const rows = await onList("SELECT id FROM people WHERE id = ?", id);
+  return rows.length;
+};
+
 describe("erasing a person", () => {
   it("deletes every kept value a run of their chats set and every pin of theirs, whatever the run's age, leaving other people's: withheld once they are removed, gone once erased", async () => {
     const { admin, person } = await removedPerson();
@@ -1754,16 +1794,6 @@ describe("erasing a person", () => {
     const { theirs, others, theirSecret, otherSecret, roster } =
       await onTheList(String(person.person.email));
     const before = await sessionWith(theirSecret, String(person.person.email));
-    // A reminder to them, still to go, as the onboarding queues one.
-    const queue = async (id: string): Promise<void> => {
-      await onList(
-        "INSERT INTO mail_outbox (key, about, to_address, mail, state, next_at, queued_at) VALUES (?, ?, 'them@acme.test', '{}', 'queued', ?, ?)",
-        `reminder:${id}`,
-        id,
-        Date.now() + 86_400_000,
-        new Date().toISOString()
-      );
-    };
     await queue(theirs);
     await queue(others);
     // A referral each, still to be drawn: who does what put right from what
@@ -1780,31 +1810,13 @@ describe("erasing a person", () => {
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
-    const listed = async (id: string) => {
-      const rows = await onList("SELECT id FROM people WHERE id = ?", id);
-      return rows.length;
-    };
-    const queuedFor = async (id: string) => {
-      const rows = await onList(
-        "SELECT key FROM mail_outbox WHERE about = ? AND state = 'queued'",
-        id
-      );
-      return rows.length;
-    };
-    const referralsBy = async (id: string) => {
-      const rows = await onList(
-        "SELECT person FROM referrals WHERE person = ?",
-        id
-      );
-      return rows.length;
-    };
     expect({
       before,
       // Their old link opens nothing any more, so nothing new is saved.
       after: await sessionWith(theirSecret, String(person.person.email)),
       other: await sessionWith(otherSecret, roster.people[1]?.email ?? ""),
-      theirEntry: await listed(theirs),
-      otherEntry: await listed(others),
+      theirEntry: await listedCount(theirs),
+      otherEntry: await listedCount(others),
       theirMail: await queuedFor(theirs),
       otherMail: await queuedFor(others),
       theirReferral: await referralsBy(theirs),
@@ -1921,13 +1933,6 @@ describe("erasing a person", () => {
     const { admin, person } = await removedPerson();
     const { theirs, others } = await onTheList(String(person.person.email));
     const store = onboardingStore(env);
-    const leadIs = async (id: string) => {
-      await onList(
-        "UPDATE teams SET lead = ? WHERE id = (SELECT team FROM people WHERE id = ?)",
-        id,
-        id
-      );
-    };
     await leadIs(theirs);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
@@ -2875,7 +2880,8 @@ describe("erasing a person", () => {
         );
         const leaving = store
           .saveRoster(without, { type: "system" })
-          .then(() => "saved", String);
+          .then(() => "saved")
+          .catch(String);
         await store.saveRoster(
           {
             ...roster,

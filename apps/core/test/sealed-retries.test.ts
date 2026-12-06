@@ -49,13 +49,21 @@ const refused = (decide: () => unknown): boolean => {
   }
 };
 
+const delays = (backoff: "constant" | "linear" | "exponential") =>
+  [1, 2, 3].map(
+    (round) => retryDecided(tryOf("t", retrying(backoff)), round, true).delayMs
+  );
+
+const pick = (tries: readonly Try[]) => retryingTry(tries, caught)?.id;
+
+const retryDecision = (
+  catcher: Try["catch"],
+  round: number,
+  choice?: unknown
+) => retryDecided(tryOf("t", catcher), round, choice).retry;
+
 describe("a sealed run's retry decision", () => {
   it("backs off as its policy grows, each round", () => {
-    const delays = (backoff: "constant" | "linear" | "exponential") =>
-      [1, 2, 3].map(
-        (round) =>
-          retryDecided(tryOf("t", retrying(backoff)), round, true).delayMs
-      );
     expect({
       constant: delays("constant"),
       linear: delays("linear"),
@@ -68,21 +76,19 @@ describe("a sealed run's retry decision", () => {
   });
 
   it("retries no more once its rounds or a year are spent, or its `when` doesn't hold", () => {
-    const decide = (catcher: Try["catch"], round: number, choice?: unknown) =>
-      retryDecided(tryOf("t", catcher), round, choice).retry;
     expect({
-      lastRound: decide(retrying("constant", { attempts: 3 }), 3, true),
-      pastAYear: decide(
+      lastRound: retryDecision(retrying("constant", { attempts: 3 }), 3, true),
+      pastAYear: retryDecision(
         retrying("exponential", { delayMs: 200 * 86_400_000 }),
         2,
         true
       ),
-      within: decide(retrying("constant", { attempts: 3 }), 2, true),
-      whenFails: decide(retrying("constant"), 1, false),
+      within: retryDecision(retrying("constant", { attempts: 3 }), 2, true),
+      whenFails: retryDecision(retrying("constant"), 1, false),
       // Its code failed to choose: its `when` failed as it ran.
-      failedInside: decide(retrying("constant"), 1),
+      failedInside: retryDecision(retrying("constant"), 1),
       refused: refused(() =>
-        decide(retrying("constant"), 1, { by: "t", retry: true })
+        retryDecision(retrying("constant"), 1, { by: "t", retry: true })
       ),
     }).toStrictEqual({
       lastRound: false,
@@ -96,7 +102,6 @@ describe("a sealed run's retry decision", () => {
 
   it("retries only by the try around the call whose catch retries, its code filter the error's, and no catch further in taking it first", () => {
     const outer = tryOf("outer", retrying("constant"));
-    const pick = (tries: readonly Try[]) => retryingTry(tries, caught)?.id;
     expect({
       alone: pick([outer]),
       // A catch further in with a `when` may not take it: the retry runs.

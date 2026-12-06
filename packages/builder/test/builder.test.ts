@@ -387,6 +387,61 @@ const caseNamed = (name: string): FixtureApp => {
   return found;
 };
 
+const aliased = (data: string) =>
+  refusalApp(
+    {
+      "package.json": JSON.stringify({
+        name: "subject",
+        version: "1.0.0",
+        exports: {
+          ".": "./index.js",
+          "./data": "./data.json",
+          "./styles": "./style.css",
+          "./logo": "./logo.png",
+        },
+      }),
+      "index.js": "export const value = 1;",
+      "data.json": data,
+      "style.css": "a {}",
+      "logo.png": "x",
+    },
+    {
+      imports: {
+        subject: ["value"],
+        "subject/data": ["default", "prefix"],
+        "subject/styles": ["default"],
+        "subject/logo": ["default"],
+      },
+    }
+  );
+
+/** `app` asked of a builder held to `limits`: its status, what it says, and how its record is found. */
+const askedOf = async (app: FixtureApp, limits: Partial<BuilderLimits>) => {
+  const response = await ask(builder(limits), "/build", {
+    lock: await lockOf(app),
+    target: "browser",
+    imports: app.imports,
+  });
+  const body: unknown = await response.json();
+  const record = recordOf(response);
+  return {
+    status: response.status,
+    body,
+    found: [
+      field(record, "level"),
+      field(record, "outcome"),
+      field(record, "why"),
+    ],
+  };
+};
+
+const build = async (tarball: Uint8Array, limits: Partial<BuilderLimits>) =>
+  await ask(builder(limits), "/build", {
+    lock: subjectLock(tarball),
+    target: "browser",
+    imports: { subject: ["value"] },
+  });
+
 describe("the package builder", () => {
   beforeAll(async () => {
     registry.listen(0, "127.0.0.1");
@@ -629,33 +684,6 @@ describe("the package builder", () => {
     });
 
     it("tells an entry's kind by the file its package's exports map it to, never by its name: valid JSON builds, invalid JSON and a stylesheet or image are refused in their sentences", async () => {
-      const aliased = (data: string) =>
-        refusalApp(
-          {
-            "package.json": JSON.stringify({
-              name: "subject",
-              version: "1.0.0",
-              exports: {
-                ".": "./index.js",
-                "./data": "./data.json",
-                "./styles": "./style.css",
-                "./logo": "./logo.png",
-              },
-            }),
-            "index.js": "export const value = 1;",
-            "data.json": data,
-            "style.css": "a {}",
-            "logo.png": "x",
-          },
-          {
-            imports: {
-              subject: ["value"],
-              "subject/data": ["default", "prefix"],
-              "subject/styles": ["default"],
-              "subject/logo": ["default"],
-            },
-          }
-        );
       const valid = await built(aliased(JSON.stringify({ prefix: "mdi" })));
       const invalid = await built(aliased("{ prefix: 1 }"));
       const sentences = {
@@ -1006,13 +1034,6 @@ describe("the package builder", () => {
   });
 
   describe("its defences against a hostile tarball", () => {
-    const build = async (tarball: Uint8Array, limits: Partial<BuilderLimits>) =>
-      await ask(builder(limits), "/build", {
-        lock: subjectLock(tarball),
-        target: "browser",
-        imports: { subject: ["value"] },
-      });
-
     it("takes a package of any depth and size, as a build on a computer of its own does", async () => {
       // No depth, count or size of its own: 100 folders deep builds.
       const deep = await build(
@@ -1233,26 +1254,6 @@ describe("the package builder", () => {
 
   describe("its limits", () => {
     const fixture = refusalApp({ "index.js": "export const value = 1;" });
-
-    /** `app` asked of a builder held to `limits`: its status, what it says, and how its record is found. */
-    const askedOf = async (app: FixtureApp, limits: Partial<BuilderLimits>) => {
-      const response = await ask(builder(limits), "/build", {
-        lock: await lockOf(app),
-        target: "browser",
-        imports: app.imports,
-      });
-      const body: unknown = await response.json();
-      const record = recordOf(response);
-      return {
-        status: response.status,
-        body,
-        found: [
-          field(record, "level"),
-          field(record, "outcome"),
-          field(record, "why"),
-        ],
-      };
-    };
 
     it("refuses a build past its time in a sentence of its own, never for good, logged as a warning with its reason", async () => {
       // A millisecond: no build's process gets as far as an answer.
