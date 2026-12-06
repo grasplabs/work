@@ -214,6 +214,10 @@ export const withHostedHarness = async <T>(
           return await conversation.turnGuard(person);
         },
         write: conversation.write,
+        heldIn: (turnId) => conversation.runs.heldIn(turnId),
+        wentOn: (turnId) => {
+          conversation.runs.wentOn(turnId);
+        },
         keepHeldAnswer: (step, answered) => {
           const { event: _event, ...kept } = conversation.runs.keepHeldAnswer(
             step,

@@ -9,7 +9,8 @@ import { pendingWrite } from "./db/chat/schema.ts";
 // became of the write is connect's alone (connect's pending.ts). The row
 // goes only once connect says what became of it (chat-harness.ts
 // `#react`), so nothing the Inbox lists is a write the chat forgot, and
-// the chat's card and the Inbox always agree.
+// the chat's card and the Inbox always agree. That a run held it, which
+// outlasts the row, is the run's own record (chat-code-runs.ts `keepHeld`).
 
 /** The write a chat waits on, as its record keeps it. */
 export type PendingWriteRow = Omit<typeof pendingWrite.$inferSelect, "slot">;
@@ -20,14 +21,6 @@ const slot = 1;
 /** The write the chat whose object holds `db` waits on. */
 export class PendingWrite {
   readonly #db: DrizzleSqliteDODatabase;
-
-  /**
-   * The turn that held a write here last (`heldIn`): its turn ends with
-   * the round that held it however soon the write is decided. In memory,
-   * and after a restart as the chat's record of the decision says
-   * (`heldBefore`).
-   */
-  #heldIn: string | undefined;
 
   constructor(db: DrizzleSqliteDODatabase) {
     this.#db = db;
@@ -54,35 +47,7 @@ export class PendingWrite {
       .values({ slot, ...held })
       .onConflictDoNothing()
       .run();
-    const now = this.get();
-    if (now?.id !== held.id) {
-      return false;
-    }
-    this.#heldIn = held.turnId;
-    return true;
-  }
-
-  /**
-   * Whether turn `turnId` held a write: while the chat waits on it, and,
-   * once it is decided, until the turn goes on past it (`goesOn`).
-   */
-  heldIn(turnId: string): boolean {
-    return this.#heldIn === turnId || this.get()?.turnId === turnId;
-  }
-
-  /**
-   * Turn `turnId` held a write decided before a restart, which its turn's
-   * memory of it didn't outlive (`heldIn`): read again as the chat opens.
-   */
-  heldBefore(turnId: string): void {
-    this.#heldIn = turnId;
-  }
-
-  /** Turn `turnId` goes on past the write it held, decided now (`heldIn`). */
-  goesOn(turnId: string): void {
-    if (this.#heldIn === turnId) {
-      this.#heldIn = undefined;
-    }
+    return this.get()?.id === held.id;
   }
 
   /** The chat no longer waits on write `id`: whether it did. */

@@ -245,6 +245,13 @@ export interface ChatOwn {
   /** The write the chat waits on (pending-write.ts). */
   write: PendingWrite;
   /**
+   * Whether turn `turnId` held a write, as the run that held it records
+   * (`ChatCodeRuns.heldIn`): decided since or not, a restart since or not.
+   */
+  heldIn: (turnId: string) => boolean;
+  /** Turn `turnId` goes on past the write it held (`ChatCodeRuns.wentOn`). */
+  wentOn: (turnId: string) => void;
+  /**
    * Keeps what the held call of code step `step` answered as a direct
    * call's answer is kept (`ChatCodeRuns.keepHeldAnswer`): the step's run,
    * and what it hands on as read from outside; no run once the chat no
@@ -1787,21 +1794,8 @@ export class ChatHarness {
     );
     current.harness = opened;
     // Before pi is watched: only the sync that watch starts moves it.
-    const [shown, reacted, turn] = await Promise.all([
-      harness.snapshot(ShownDoc, context),
-      harness.snapshot(ReactedDoc, context),
-      harness.snapshot(TurnDoc, context),
-    ]);
+    const shown = await harness.snapshot(ShownDoc, context);
     opened.#shownThrough = shown?.after ?? null;
-    // A turn still under way whose write was decided before a restart
-    // ends with the round that held it all the same (`#endsHere`).
-    if (
-      reacted?.followUp === true &&
-      turn?.ended === false &&
-      requestOf(turn)?.turnId === reacted.turnId
-    ) {
-      host.own.write.heldBefore(reacted.turnId);
-    }
     // The one watch of pi, an observer, so it sees each commit as pi
     // adopts it, partial answers included, as the object's state must
     // (`#running`). Whatever the chat's object was last shown, and whatever
@@ -2118,7 +2112,8 @@ export class ChatHarness {
       // oxlint-disable-next-line no-await-in-loop -- one round after another
       const answered = await this.#endOf(settled);
       const check =
-        answered.outcome === "answered" && !this.#write.heldIn(request.turnId)
+        answered.outcome === "answered" &&
+        !this.#host.own.heldIn(request.turnId)
           ? // oxlint-disable-next-line no-await-in-loop -- see above
             await turnCheck(
               this.#env,
@@ -2848,7 +2843,7 @@ export class ChatHarness {
     }
     // A turn that held a write takes none: it ends with it, and the
     // question, a turn of its own, declines the write first (`#submit`).
-    if (this.#open !== turnId || this.#write.heldIn(turnId)) {
+    if (this.#open !== turnId || this.#host.own.heldIn(turnId)) {
       return false;
     }
     const input = questionInput(question);
@@ -3360,7 +3355,7 @@ export class ChatHarness {
     }
     try {
       await this.#decline(held, { by: "revoked" });
-      this.#write.goesOn(held.turnId);
+      this.#host.own.wentOn(held.turnId);
     } catch {
       // Logged as it failed (`#decline`).
     }
@@ -3484,8 +3479,8 @@ export class ChatHarness {
    */
   async #endsHere({ turnId }: TurnRequest): Promise<boolean> {
     const [asked] = this.#inbox;
-    if (asked === undefined || !this.#write.heldIn(turnId)) {
-      return this.#write.heldIn(turnId);
+    if (asked === undefined || !this.#host.own.heldIn(turnId)) {
+      return this.#host.own.heldIn(turnId);
     }
     try {
       const held = this.#write.get();
@@ -3502,7 +3497,7 @@ export class ChatHarness {
         reacted.followUp = false;
       }
     }, context);
-    this.#write.goesOn(turnId);
+    this.#host.own.wentOn(turnId);
     return false;
   }
 
@@ -3646,8 +3641,8 @@ export class ChatHarness {
     const extensions = [
       // First: its gate decides before any other opens a run for a call.
       heldEndsTurn({
-        // Decided since or not (`PendingWrite.heldIn`).
-        holds: () => this.#write.heldIn(request.turnId),
+        // Decided since or not (`ChatCodeRuns.heldIn`).
+        holds: () => this.#host.own.heldIn(request.turnId),
         endsHere: async () => await this.#endsHere(request),
       }),
       ...chatAgent({

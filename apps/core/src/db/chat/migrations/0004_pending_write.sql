@@ -5,3 +5,5 @@ CREATE TABLE `pending_write` (
 	`step` text NOT NULL,
 	CONSTRAINT "pending_write_one" CHECK("pending_write"."slot" = 1)
 );
+--> statement-breakpoint
+ALTER TABLE `code_runs` ADD `held_write` text;

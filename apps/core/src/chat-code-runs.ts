@@ -55,13 +55,13 @@ export const codeRunRecordsKept = 1000;
 
 /**
  * A code run as the object keeps its lease: open, with the API calls it
- * has made and when it opened (a revocation after that ends it), and
- * whether it held a write for its person, after which it stays open but
- * every call of it is refused (`#waits`); or closed, by its end or a
- * revocation, with whether a call after that was logged yet.
+ * has made and when it opened (a revocation after that ends it); or
+ * closed, by its end or a revocation, with whether a call after that was
+ * logged yet. One that held a write for its person stays open, but its
+ * record refuses every call of it after (`#waits`).
  */
 export type CodeRunLease =
-  | { calls: number; openedAt: number; held?: true }
+  | { calls: number; openedAt: number }
   | { closed: "ended" | "revoked"; reported: boolean };
 
 /** What a code run's record keeps of its module, as it opens. */
@@ -228,9 +228,9 @@ export class ChatCodeRuns {
    * The run of tool call `toolCallId` taken up again where a restart cut
    * it off, as pi resumes its script: as it was, from when it first opened
    * (so a revocation since then closes it, as it would have), open with
-   * the calls it made counted; one whose step the chat waits on still
-   * refuses every call after it (`#waits`). Undefined when the call has no
-   * such run.
+   * the calls it made counted; one that held a write still refuses every
+   * call after it, as its record says (`#waits`). Undefined when the call
+   * has no such run.
    */
   #reopened(toolCallId: string): string | undefined {
     const cut = this.#db
@@ -298,16 +298,50 @@ export class ChatCodeRuns {
   }
 
   /**
-   * Whether run `runId` held a write for its person: nothing it does
-   * after that runs, as it acts on what hasn't happened yet (agent.ts
-   * `codeSection`), whatever became of the write since; nor, taken up
-   * again after a restart, while the chat waits on its step's write.
+   * Whether run `runId` held a write for its person, as its record says
+   * (`keepHeld`): nothing it does after that runs, as it acts on what
+   * hasn't happened yet (agent.ts `codeSection`), whatever became of the
+   * write since, and however often a restart took it up again.
    */
   #waits(runId: string): boolean {
-    const lease = this.#leases.get(runId);
+    const run = this.#db
+      .select({ heldWrite: codeRuns.heldWrite })
+      .from(codeRuns)
+      .where(eq(codeRuns.id, runId))
+      .get();
+    return run !== undefined && run.heldWrite !== null;
+  }
+
+  /**
+   * Whether turn `turnId` held a write for its person, as the record of
+   * the run that held it says (`keepHeld`): its turn ends with the round
+   * that held it however soon the write is decided, a restart between
+   * them or not, unless it went on past it (`wentOn`).
+   */
+  heldIn(turnId: string): boolean {
     return (
-      (lease !== undefined && "held" in lease) || this.held(runId) !== undefined
+      this.#db
+        .select({ id: codeRuns.id })
+        .from(codeRuns)
+        .where(
+          and(eq(codeRuns.turnId, turnId), eq(codeRuns.heldWrite, "ends_turn"))
+        )
+        .get() !== undefined
     );
+  }
+
+  /**
+   * Turn `turnId` goes on past the write it held, decided now (`heldIn`):
+   * the run that held it still refuses every call after it (`#waits`).
+   */
+  wentOn(turnId: string): void {
+    this.#db
+      .update(codeRuns)
+      .set({ heldWrite: "turn_went_on" })
+      .where(
+        and(eq(codeRuns.turnId, turnId), eq(codeRuns.heldWrite, "ends_turn"))
+      )
+      .run();
   }
 
   /**
@@ -317,6 +351,8 @@ export class ChatCodeRuns {
    * its pending reference on. One write waits per chat, so per turn and
    * per run too: another, even one under way as the first came to wait,
    * is refused, so what waits never depends on which call came first.
+   * That the run held it is kept with its record, for good, in the same
+   * transaction as the wait (`#waits`, `heldIn`).
    */
   keepHeld(runId: string, id: string): CodeRunAdmission["call"] {
     const lease = this.#leases.get(runId);
@@ -327,10 +363,21 @@ export class ChatCodeRuns {
     if (turnId === null || callId === null) {
       return "ended";
     }
-    if (!this.#write.hold({ id: z.uuid().parse(id), turnId, step: callId })) {
+    const held = { id: z.uuid().parse(id), turnId, step: callId };
+    const waits = this.#storage.transactionSync(() => {
+      if (!this.#write.hold(held)) {
+        return false;
+      }
+      this.#db
+        .update(codeRuns)
+        .set({ heldWrite: "ends_turn" })
+        .where(eq(codeRuns.id, runId))
+        .run();
+      return true;
+    });
+    if (!waits) {
       return "waits";
     }
-    this.#leases.set(runId, { ...lease, held: true });
     this.heldNow(id);
     return "open";
   }

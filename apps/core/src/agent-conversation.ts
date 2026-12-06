@@ -607,6 +607,10 @@ export class AgentConversation {
         isOpen: (runId) => this.runs.openedAt(runId) !== undefined,
         turnGuard: async (personId) => await this.#guardOf(personId),
         write: this.write,
+        heldIn: (turnId) => this.runs.heldIn(turnId),
+        wentOn: (turnId) => {
+          this.runs.wentOn(turnId);
+        },
         keepHeldAnswer: (step, answered) =>
           this.#keepHeldAnswer(step, answered),
       },

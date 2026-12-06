@@ -1,6 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -34,6 +34,7 @@ import { mockIdpWith } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import type { ProviderReply } from "./model-provider.ts";
+import { turnRecordsOf } from "./model-usage.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // A change a chat's code holds for its person ends the turn it was held
@@ -1329,6 +1330,85 @@ describe(
         waiting: [one?.id],
         sent: { calls: 0, sent: [] },
         searched: ["hold"],
+      });
+    });
+
+    it("still refuses every later call of its script once its change was decided in the Inbox before the restart, and its turn ends with one turn after it", async () => {
+      const { person, mail, chat } = await setUp(
+        [],
+        codeStep(
+          `const [, one] = await Promise.all([${heldSearch}.catch(() => null), ${send("One")}]); const after = async (call) => { try { await call(); return "ran"; } catch (error) { return String(error.message); } }; return { one: one.pending?.id ?? null, read: await after(() => tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "later" } })), two: await after(() => ${send("Two")}) };`
+        ),
+        says("Not sent.")
+      );
+
+      const reply = chat.ask("Send Ben both mails.").then(
+        () => "settled",
+        () => "settled"
+      );
+      // The first send waits for the person, the search still at the mail
+      // server: the script is under way after its change was held.
+      await vi.waitFor(
+        async () => {
+          await expect(mail.holding()).resolves.toBeTruthy();
+          await expect(inboxHeld(person)).resolves.toHaveLength(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const [held] = await inboxHeld(person);
+      if (held === undefined) {
+        throw new Error("Expected a held change");
+      }
+      // Declined in the Inbox, which tells the chat: it waits on it no
+      // more before the object restarts, the script still under way.
+      await person.api.pendingActions.decline(held.id);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            heldStepIn(chatObjectOf(chat.stub, chat.chat.id), chat.personId)
+          ).resolves.toBeNull();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await runInDurableObject(
+        chatObjectOf(chat.stub, chat.chat.id),
+        (_instance, state) => {
+          state.abort("restart");
+        }
+      ).catch(() => "aborted");
+      await mail.release();
+      await reply;
+      await runDurableObjectAlarm(chatObjectOf(chat.stub, chat.chat.id));
+      const answer = await decidedTurnEnded(chat);
+      const [result] = await codeResults(chat.stub, chat.chat.id);
+      // The turn that held it and the one that follows, each recorded as
+      // it settled.
+      const turns = await turnRecordsOf(chat.chat.id, 2);
+
+      expect({
+        returned: readResult(result?.text).returned,
+        waiting: await inboxHeld(person),
+        sent: await mail.did(),
+        // Its read after the restart never reached the mail server.
+        searched: await mail.searched(),
+        answer,
+        // Only the turn that follows asked the model with the note.
+        told: chat.provider.requests.filter(({ body }) =>
+          JSON.stringify(body).includes("<decided")
+        ).length,
+        turns: turns.map(({ id }) => id).slice(1),
+      }).toStrictEqual({
+        returned: {
+          one: held.id,
+          read: agentErrors.create("agent.run_waits").message,
+          two: agentErrors.create("agent.run_waits").message,
+        },
+        waiting: [],
+        sent: { calls: 0, sent: [] },
+        searched: ["hold"],
+        answer: "Not sent.",
+        told: 1,
+        turns: [`follows:${held.id}`],
       });
     });
   }

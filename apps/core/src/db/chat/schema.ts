@@ -163,6 +163,13 @@ export const codeRuns = sqliteTable(
     outsideText: text("outside_text", { mode: "json" }).$type<
       OutsideTextNote[]
     >(),
+    /**
+     * That the run held a write for its person (chat-code-runs.ts
+     * `keepHeld`), for good: none of its calls after it runs, whatever
+     * became of the write. `ends_turn` while its turn ends with it,
+     * `turn_went_on` once its turn went on past it (`wentOn`).
+     */
+    heldWrite: text("held_write", { enum: ["ends_turn", "turn_went_on"] }),
   },
   (table) => [
     index("code_runs_started").on(table.startedAt),

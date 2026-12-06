@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "39f92770-6dce-4af2-b476-350841683918",
+  "id": "298e0ba9-8fa4-4a9b-a997-ca33a6834974",
   "prevId": "80b2e57b-7c39-42e9-8504-f610795cf03b",
   "tables": {
     "answers": {
@@ -162,6 +162,13 @@
         },
         "outside_text": {
           "name": "outside_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "held_write": {
+          "name": "held_write",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
