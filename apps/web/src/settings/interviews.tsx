@@ -35,10 +35,8 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { formatDay, formatDayMonth, formatNumber } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { todayIndex } from "../onboarding/campaign/campaign-words.ts";
 import { InterviewLinks } from "./interview-links.tsx";
@@ -46,8 +44,10 @@ import type { LinksFilter } from "./interview-links.tsx";
 import { linkRows, needsAdmin } from "./interview-rows.ts";
 import type { LinkRow } from "./interview-rows.ts";
 import { InterviewTeams } from "./interview-teams.tsx";
+import { useFigureNames } from "./interviews-loading.tsx";
+import type { InterviewsData } from "./interviews-read.ts";
 import { interviewStyles as styles } from "./interviews.styles.ts";
-import { LoadingLines, SettingsGroup } from "./section.tsx";
+import { SettingsGroup } from "./section.tsx";
 
 // Settings › Interviews, for the company's own admins: where the
 // onboarding's interviews stand, on one page. The figures and, in one
@@ -60,26 +60,6 @@ import { LoadingLines, SettingsGroup } from "./section.tsx";
 // link that is out, a mail that failed. The campaign page
 // (`/setup?step=listening`) draws the same campaign as a week; this is
 // the place to read it and act on it.
-
-/** What the section shows, as core answers it. */
-interface InterviewsData {
-  view: OnboardingView;
-  campaign: Campaign | null;
-  links: LinkToSend[];
-}
-
-/** The section's reads, all at once, for its route's loader. */
-export const readInterviews = async (
-  core: Pick<CoreConnection, "withSession">
-): Promise<Loaded<InterviewsData>> =>
-  await loadFromCore(core, async (session) => {
-    const [view, campaign, links] = await Promise.all([
-      session.onboarding.view(),
-      session.onboarding.campaign(),
-      session.onboarding.links(),
-    ]);
-    return { view, campaign, links };
-  });
 
 /** Where the line of what needs the admin jumps to: each table's place on the page. */
 const teamsPlace = "interview-teams";
@@ -166,17 +146,6 @@ const dayStat = (
     label: words.label,
     value: words.dayOf(index + 1),
     change: words.closes,
-  };
-};
-
-/** The four figures' names, which the placeholders keep while the page is read. */
-const useFigureNames = () => {
-  const { t } = useLingui();
-  return {
-    colleagues: t`Colleagues talked`,
-    leads: t`Team leads talked`,
-    day: t`Day`,
-    known: t`Grasp knows`,
   };
 };
 
@@ -527,30 +496,6 @@ const Interviews = ({
         />
       </div>
       <Activity campaign={campaign} view={view} />
-    </>
-  );
-};
-
-/** The page while it is read: the figures' and a table's placeholders. */
-/** Settings › Interviews while its route reads it. */
-export const InterviewsLoading = () => {
-  const { t } = useLingui();
-  const names = useFigureNames();
-  return (
-    <>
-      <StatGroup
-        aria-label={t`The interviews at a glance`}
-        columns={2}
-        items={Object.values(names).map((label) => ({
-          label,
-          value: "",
-          change: "",
-        }))}
-        loading
-      />
-      <SettingsGroup loading title="">
-        <LoadingLines lines={5} />
-      </SettingsGroup>
     </>
   );
 };

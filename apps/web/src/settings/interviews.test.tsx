@@ -18,7 +18,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.settings.interviews.tsx";
 
@@ -380,6 +380,12 @@ const byHand = (links: LinkToSend[]): Fake =>
   });
 
 describe("Settings › Interviews", () => {
+  // The page's own code, which its route's component brings in a file of
+  // its own: fetched before the tests, never in the time one is given.
+  beforeAll(async () => {
+    await Route.options.component?.preload?.();
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();

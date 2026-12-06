@@ -1,11 +1,9 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import {
-  InterviewsLoading,
-  InterviewsPanel,
-  readInterviews,
-} from "../settings/interviews.tsx";
+import { InterviewsLoading } from "../settings/interviews-loading.tsx";
+import { readInterviews } from "../settings/interviews-read.ts";
+import { InterviewsPanel } from "../settings/interviews.tsx";
 import { SettingsError } from "../settings/section.tsx";
 
 // Settings › Interviews, for the organization's admins: where the

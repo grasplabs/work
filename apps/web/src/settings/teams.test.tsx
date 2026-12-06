@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import type { DirectoryPlacement, Member } from "@grasp-os/shared/members";
+import type {
+  DirectoryPlacement,
+  Member,
+  OrganizationTeam,
+} from "@grasp-os/shared/members";
 import { staffListTeamRefusals } from "@grasp-os/shared/onboarding";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -13,9 +17,10 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.settings.teams.tsx";
+import { untilShown } from "../test-dom.ts";
 
 // Settings › Members › Teams: creating a team and renaming one in its
 // dialog, and deleting one, as the admin hears why Better Auth refused it
@@ -65,14 +70,26 @@ const refusing = (code: string): string[] => {
   return asked;
 };
 
-/** The Teams tab, with one team, Sales, that Ada is in. */
-const shown = async (): Promise<void> => {
+/**
+ * The Teams tab on a core that lists `teams` (one team, Sales, that Ada
+ * is in, unless given), each read once `answered` resolves; read again
+ * after each change, so a team added to `teams` meanwhile shows. Until
+ * core answers, the tab stands as its route's pending view, which shows at
+ * once (`defaultPendingMs` 0). `loaded` ends once the tab is read.
+ */
+const shown = ({
+  teams = [{ id: "team-sales", name: "Sales", memberIds: ["ada"] }],
+  answered = Promise.resolve(true),
+}: {
+  teams?: OrganizationTeam[];
+  answered?: Promise<boolean>;
+} = {}): { loaded: Promise<void>; readAgain: () => Promise<boolean> } => {
   const session = {
     members: {
-      teams: async () =>
-        await Promise.resolve([
-          { id: "team-sales", name: "Sales", memberIds: ["ada"] },
-        ]),
+      teams: async () => {
+        await answered;
+        return [...teams];
+      },
       list: async () => await Promise.resolve([ada]),
       directoryPlacement: async () => await Promise.resolve(nobodyToPlace),
     },
@@ -101,19 +118,41 @@ const shown = async (): Promise<void> => {
     routeTree: top.addChildren([shell.addChildren([page])]),
     history: createMemoryHistory({ initialEntries: ["/settings/teams"] }),
     context: { core },
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  let loaded: Promise<void> = Promise.resolve();
+  act(() => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
       </I18nProvider>
     );
-    await router.load();
+    loaded = router.load();
+  });
+  /** The tab read again, as the route does after a change: once it has. */
+  const readAgain = async () => {
+    const done = Promise.withResolvers<boolean>();
+    const stop = router.subscribe("onResolved", () => {
+      stop();
+      done.resolve(true);
+    });
+    return await done.promise;
+  };
+  return { loaded, readAgain };
+};
+
+/** The Teams tab, once read. */
+const shownRead = async (options?: Parameters<typeof shown>[0]) => {
+  const { loaded, readAgain } = shown(options);
+  await act(async () => {
+    await loaded;
   });
   await settled();
+  return { readAgain };
 };
 
 /** An element's words as a screen reader hears them: what is hidden from it left out. */
@@ -172,6 +211,12 @@ const dialogText = (role: "dialog" | "alertdialog"): string =>
   document.querySelector(`[role="${role}"]`)?.textContent ?? "";
 
 describe("Settings › Members › Teams", () => {
+  // The page's own code, which its route's component brings in a file of
+  // its own: fetched before the tests, never in the time one is given.
+  beforeAll(async () => {
+    await Route.options.component?.preload?.();
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -181,8 +226,69 @@ describe("Settings › Members › Teams", () => {
     vi.unstubAllGlobals();
   });
 
+  it("stands as the tab's skeleton until core answers, then lists its teams", async () => {
+    const { promise: answered, resolve } = Promise.withResolvers<boolean>();
+    const { loaded } = shown({ answered });
+    // The tab's skeleton, as it shows: core hasn't answered.
+    const skeleton = await untilShown('[aria-busy="true"]');
+    const waiting = {
+      busy: skeleton.getAttribute("aria-label"),
+      teams: document.body.textContent.includes("Sales"),
+    };
+    resolve(true);
+    await act(async () => {
+      await loaded;
+    });
+
+    expect({
+      waiting,
+      answered: {
+        busy: document.querySelector('[aria-busy="true"]') !== null,
+        teams: found("button", "Sales") !== undefined,
+      },
+    }).toStrictEqual({
+      waiting: { busy: "Loading…", teams: false },
+      answered: { busy: false, teams: true },
+    });
+  });
+
+  it("shows a team it made at once, as core lists it read again", async () => {
+    const teams: OrganizationTeam[] = [
+      { id: "team-sales", name: "Sales", memberIds: ["ada"] },
+    ];
+    const { readAgain } = await shownRead({ teams });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      teams.push({ id: "team-support", name: "Support", memberIds: [] });
+      return await Promise.resolve(Response.json({ id: "team-support" }));
+    });
+
+    await click(found("button", "New team"));
+    await typedName("Support");
+    const read = readAgain();
+    act(() => {
+      found("button", "Create team").click();
+    });
+    await act(async () => {
+      await read;
+    });
+
+    expect({
+      asked,
+      dialog: document.querySelector('[role="dialog"]') !== null,
+      listed: [...document.querySelectorAll("[aria-label='Teams'] button")]
+        .map((button) => button.textContent)
+        .filter((name) => name === "Sales" || name === "Support"),
+    }).toStrictEqual({
+      asked: ["/api/auth/organization/create-team"],
+      dialog: false,
+      listed: ["Sales", "Support"],
+    });
+  });
+
   it("says in the open dialog why a rename was refused: a name the staff list gives a team not made yet", async () => {
-    await shown();
+    await shownRead();
     const asked = refusing(staffListTeamRefusals.notMadeYet);
 
     await click(found("button", "Sales"));
@@ -201,7 +307,7 @@ describe("Settings › Members › Teams", () => {
   });
 
   it("says in the open dialog why a new team was refused: a name the staff list gives a team not made yet", async () => {
-    await shown();
+    await shownRead();
     const asked = refusing(staffListTeamRefusals.notMadeYet);
 
     await click(found("button", "New team"));
@@ -220,7 +326,7 @@ describe("Settings › Members › Teams", () => {
   });
 
   it("says a new team couldn't be created, for any other conflict", async () => {
-    await shown();
+    await shownRead();
     refusing("SOMETHING_ELSE");
 
     await click(found("button", "New team"));
@@ -233,7 +339,7 @@ describe("Settings › Members › Teams", () => {
   });
 
   it("says a change raced by a team deleted, or a person removed or taken off, since the page read them", async () => {
-    await shown();
+    await shownRead();
     const said: string[] = [];
     for (const code of [
       "TEAM_NOT_FOUND",
@@ -266,7 +372,7 @@ describe("Settings › Members › Teams", () => {
   });
 
   it("says in the open delete dialog why core kept the team: it is on the staff list", async () => {
-    await shown();
+    await shownRead();
     const asked = refusing(staffListTeamRefusals.onList);
 
     await click(found("button", "Actions for Sales"));

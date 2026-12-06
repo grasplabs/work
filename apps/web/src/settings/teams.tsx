@@ -1,8 +1,4 @@
-import type {
-  DirectoryPlacement,
-  Member,
-  OrganizationTeam,
-} from "@grasp-os/shared/members";
+import type { Member, OrganizationTeam } from "@grasp-os/shared/members";
 import { Alert } from "@grasp-os/ui/components/alert";
 import {
   AlertDialog,
@@ -58,14 +54,13 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { DirectoryPlacementSections } from "./directory-placement.tsx";
-import { LoadingLines, RowNote, SettingsGroup } from "./section.tsx";
+import { RowNote, SettingsGroup } from "./section.tsx";
 import { createTeam, deleteTeam } from "./team-changes.ts";
 import { isTaken, TeamDialog } from "./team-members-dialog.tsx";
+import type { TeamsData } from "./teams-read.ts";
 import { useTeamChange } from "./use-team-change.ts";
 
 // Teams, for admins (GRA-1296): the organization's teams, each with how
@@ -93,27 +88,6 @@ const styles = stylex.create({
   },
   ends: { display: "flex", alignItems: "center", gap: space["3"] },
 });
-
-/** What the tab shows: the teams, and the members to put in them. */
-interface TeamsData {
-  teams: OrganizationTeam[];
-  members: Member[];
-  /** Whom the directory leaves for an admin to place (directory-placement.tsx). */
-  placement: DirectoryPlacement;
-}
-
-/** The tab's reads, all at once, for its route's loader. */
-export const readTeams = async (
-  core: Pick<CoreConnection, "withSession">
-): Promise<Loaded<TeamsData>> =>
-  await loadFromCore(core, async (session) => {
-    const [teams, members, placement] = await Promise.all([
-      session.members.teams(),
-      session.members.list(),
-      session.members.directoryPlacement(),
-    ]);
-    return { teams, members, placement };
-  });
 
 /** A team's name, asked for in a dialog: for a new team, or a new name. */
 const TeamNameDialog = ({
@@ -437,16 +411,6 @@ const TeamsList = ({
         teams={teams}
       />
     </>
-  );
-};
-
-/** The Teams tab while its route reads it. */
-export const TeamsPending = () => {
-  const { t } = useLingui();
-  return (
-    <SettingsGroup title={t`Teams`}>
-      <LoadingLines lines={3} />
-    </SettingsGroup>
   );
 };
 
