@@ -53,6 +53,9 @@ const stub = (): DurableObjectStub<Clock> =>
  * `running`, the ones a test keeps running.
  */
 const alarm = async (running: readonly string[] = []): Promise<void> => {
+  // Armed first if nothing armed it, as a request arms core's own clock
+  // (CLOCK): nothing but these tests reaches REAL_CLOCK.
+  await stub().ensure();
   await runDurableObjectAlarm(stub());
   await vi.waitFor(
     async () => {
