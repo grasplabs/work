@@ -20,6 +20,7 @@ import {
   chatObjectOf,
   chatOf,
   codeStep,
+  conversationIn,
   decidedHeld,
   decidedNotes,
   decidedTurnEnded,
@@ -397,6 +398,45 @@ describe("a chat's ChatSession", () => {
       second.release();
       const end = await asked;
       expect(end.answer).toBe("Second.");
+    } finally {
+      second.release();
+    }
+  });
+
+  it("keeps a turn's stop when a stop for the turn before it comes late: the stopped turn is never offered to continue", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const asking = await chatOf(userId);
+    const second = pausedReply(says("Second."), 1);
+    const provider = await fakeProviderFor(
+      [model],
+      says("First."),
+      second.reply
+    );
+    const { session, request } = sessionOf(asking, userId);
+    await session().run(request("turn-a", "First?"));
+    try {
+      const asked = session().run(request("turn-b", "Second?"));
+      await vi.waitFor(
+        () => {
+          expect(provider.requests).toHaveLength(2);
+        },
+        { timeout: 10_000 }
+      );
+      await session().abort("turn-b");
+      const end = await asked;
+      // The first turn's stop, sent again after the way back broke.
+      await session().abort("turn-a");
+      const cutOff = await runInDurableObject(
+        session(),
+        async (instance) =>
+          await conversationIn(instance).work(
+            async (harness) => await harness.cutOff()
+          )
+      );
+      expect({ outcome: end.outcome, cutOff }).toStrictEqual({
+        outcome: "cancelled",
+        cutOff: false,
+      });
     } finally {
       second.release();
     }

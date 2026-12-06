@@ -3427,8 +3427,9 @@ export class ChatHarness {
 
   /**
    * Stops the turn under way, if any: its request or tool call in flight
-   * ends. With `turnId`, only that turn: kept, so it is stopped too if it
-   * hasn't submitted its question yet, as it does; and pi's run stopped
+   * ends. With `turnId`, only that turn: kept while it is the chat's turn
+   * (under way, or its record's), so it is stopped too if it hasn't
+   * submitted its question yet, as it does; and pi's run stopped
    * only while that turn is the chat's, so a stop that comes late, or is
    * sent again, never stops the question after it. The write the chat
    * waits on (of turn `turnId` alone, when given) is declined with its
@@ -3485,6 +3486,15 @@ export class ChatHarness {
       return await this.#halt();
     }
     await this.#conversation.commit(async (tx) => {
+      // Only the chat's turn, under way or the last its record holds: a
+      // stop that comes late, or is sent again, never takes a later
+      // turn's stop back.
+      if (
+        this.#active !== turnId &&
+        requestOf(await tx.doc(TurnDoc))?.turnId !== turnId
+      ) {
+        return;
+      }
       const stopped = await tx.doc(StoppedDoc);
       stopped.turnId = turnId;
     }, context);
