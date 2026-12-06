@@ -312,9 +312,10 @@ export interface Term extends Word {
  * only order what the telling words found. At most `maxTerms` of each.
  *
  * A question of stop words alone, or of no word at all ("and him?",
- * "what about that?", "👍"), asks about nothing: no telling words and no
- * stop words, so recall searches it by no way at all (recall.ts
- * `findOf`). Whatever it found would be unrelated, yet would take the
+ * "what about that?", "👍"), has no telling words and no stop words, so
+ * recall searches it neither by words nor by meaning, only for the
+ * entities it names by their names ("Who is Will?": recall.ts `findOf`).
+ * Whatever words or meaning found would be unrelated, yet would take the
  * budget and mark the chat for what it read. A follow-up such as "and
  * him?" is searched in the words the chat's analysis gives it (core's
  * turn-recall.ts), and a phrase of common words is found when quoted, as

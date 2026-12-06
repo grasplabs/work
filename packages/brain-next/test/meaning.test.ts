@@ -205,7 +205,7 @@ describe("recall by meaning", () => {
     });
   });
 
-  it("searches a question of common words alone, or of no word, by no way at all, though passages hold its words at its very vector and a memory is about whom it names; a name, thanks and a quoted phrase are searched", async () => {
+  it("searches a question of common words alone, or of no word, by neither words nor meaning, though passages hold its words at its very vector, and finds the people it names by their names; a name, thanks and a quoted phrase are searched as asked", async () => {
     const pointing = await added("And him, and her? What about that?");
     const hamlet = await added("To be or not to be, that is the question.");
     const dale = await added("Dale signs the lease. Thanks, the depot team.");
@@ -213,25 +213,26 @@ describe("recall by meaning", () => {
       // oxlint-disable-next-line no-await-in-loop -- one put at a time
       await putFor(source, along(5));
     }
-    // A person named by a common word: "ben" is a Dutch one.
+    // People named by a common word: "ben" is a Dutch one, "will" an
+    // English one.
     await store().addMemories({
       change: crypto.randomUUID(),
       access: own,
-      entities: [{ key: "p", kind: "person", names: ["Ben"] }],
-      memories: [
-        {
-          about: "p",
-          type: "fact",
-          statement: "Ben runs the depot",
-          speaker: { kind: "system" },
-          basis: { kind: "writer", writer: reader.person },
-        },
+      entities: [
+        { key: "b", kind: "person", names: ["Ben"] },
+        { key: "w", kind: "person", names: ["Will"] },
       ],
+      memories: ["b", "w"].map((about) => ({
+        about,
+        type: "fact" as const,
+        statement: about === "b" ? "Ben runs the depot" : "Will drives the van",
+        speaker: { kind: "system" as const },
+        basis: { kind: "writer" as const, writer: reader.person },
+      })),
     });
     const said = [
       "And him?",
       "What about that?",
-      "En Ben?",
       "Und er?",
       "Et lui ?",
       "¿Y él?",
@@ -244,6 +245,20 @@ describe("recall by meaning", () => {
       packs.push(await recall(question, along(5)));
     }
 
+    const named = async (question: string) => {
+      const pack = await recall(question, along(5));
+      return {
+        items: pack.items,
+        memories: pack.memories.map(({ statement, found }) => [
+          statement,
+          found,
+        ]),
+      };
+    };
+    const people = {
+      ben: await named("Wie is Ben?"),
+      will: await named("Who is Will?"),
+    };
     const searched = {
       name: cited(await recall("Dale?")),
       thanks: cited(await recall("Thanks!")),
@@ -259,6 +274,10 @@ describe("recall by meaning", () => {
         truncated: false,
       }))
     );
+    expect(people).toStrictEqual({
+      ben: { items: [], memories: [["Ben runs the depot", "entities"]] },
+      will: { items: [], memories: [["Will drives the van", "entities"]] },
+    });
     expect(searched).toStrictEqual({
       name: [{ ...dale, found: "words" }],
       thanks: [{ ...dale, found: "words" }],

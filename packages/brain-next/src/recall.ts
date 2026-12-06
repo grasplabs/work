@@ -479,12 +479,15 @@ const byMeaning = (
  * snapshot.
  *
  * A question with no telling word and no exact part (common words alone,
- * or none: words.ts `termsOf`) asks about nothing, so no way runs, not
- * meaning, not the entities. Otherwise a way runs, through `way` (which
- * counts it), only when the question has something for it: telling
- * words, exact parts, or a vector, and by meaning never as of a moment: vectors are kept for current versions
- * only, so the scan can't tell which were current then, and nearer chunks
- * added since would take every place. A way that throws fails the recall.
+ * or none: words.ts `termsOf`) is searched by neither words nor meaning:
+ * whatever those found would be unrelated. It is still searched for the
+ * entities it names, by their names as written ("Who is Will?", "Wie is
+ * Ben?"), which finds only what it names. Otherwise a way runs, through
+ * `way` (which counts it), only when the question has something for it:
+ * telling words, exact parts, or a vector, and by meaning never as of a
+ * moment: vectors are kept for current versions only, so the scan can't
+ * tell which were current then, and nearer chunks added since would take
+ * every place. A way that throws fails the recall.
  * Of `passages` alone (`findPassages`), no memory is read at all: none
  * of the memory ways runs, nor counts.
  */
@@ -533,20 +536,19 @@ const findOf = (
     meaning === undefined || !asks || asOf !== undefined
       ? []
       : way("meaning", () => byMeaning(sql, meaning, reader));
-  const memories =
-    withMemories && asks
-      ? findMemories(
-          sql,
-          {
-            question,
-            reader,
-            at: memoriesAt,
-            used: usedAt,
-            words: memoryWords,
-          },
-          way
-        )
-      : { words: [], entities: [], rivals: [] };
+  const memories = withMemories
+    ? findMemories(
+        sql,
+        {
+          question,
+          reader,
+          at: memoriesAt,
+          used: usedAt,
+          words: memoryWords,
+        },
+        way
+      )
+    : { words: [], entities: [], rivals: [] };
   return { ...words, ...exact, meaning: meant, memories };
 };
 

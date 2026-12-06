@@ -846,6 +846,42 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
+  it("finds the person a question of common words alone names, by the name, on a chat's first turn, and marks the chat for reading it", async () => {
+    const chat = await recallingChat(
+      says("He drives the van."),
+      says("He runs the depot.")
+    );
+    const tag = word();
+    const will = `Will drives the van for ${tag}`;
+    const ben = `Ben runs the depot for ${tag}`;
+    for (const [name, statement] of [
+      ["Will", will],
+      ["Ben", ben],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one memory at a time
+      await rememberAs(env, chat.personId, {
+        change: crypto.randomUUID(),
+        about: { kind: "person", names: [name] },
+        type: "fact",
+        statement,
+        quote: statement,
+      });
+    }
+
+    // Each word of both a common word of its language: "will", "ben".
+    await chat.ask("Who is Will?");
+    await chat.ask("Wie is Ben?");
+
+    const [first, second] = chat.provider.requests.map(({ body }) =>
+      recallIn(body)
+    );
+    expect({
+      will: first?.includes(will),
+      ben: second?.includes(ben),
+      marked: await chatObjectOf(chat.stub, chat.chat.id).isPrivateRead(),
+    }).toStrictEqual({ will: true, ben: true, marked: true });
+  });
+
   it("finds what a follow-up of common words alone points back to through the second pass", async () => {
     const client = word();
     const lead = word();
