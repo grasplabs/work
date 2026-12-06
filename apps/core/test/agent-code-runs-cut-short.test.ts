@@ -1,7 +1,11 @@
+import type { StorageWrite } from "@earendil-works/pi-durable";
+import { agentErrors } from "@grasp-os/shared/agent";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { withheldResult } from "../src/agent.ts";
+import { piTablePrefix } from "../src/chat-entries.ts";
 import {
   chatObjectOf,
   codeResults,
@@ -10,8 +14,17 @@ import {
   readResult,
   says,
   setObjectEnv,
+  transcript,
 } from "./agent-chat.ts";
-import { chatsWith, heldCall, runRecords } from "./agent-code-runs.ts";
+import {
+  chatsWith,
+  heldCall,
+  revokedRow,
+  runRecords,
+  withRevocationReads,
+} from "./agent-code-runs.ts";
+import { withHostedHarness } from "./chat-harness-host.ts";
+import type { HostGates } from "./chat-harness-host.ts";
 import { mockIdp } from "./idp.ts";
 
 // A chat's agent, through the Workspace object: the loop, its scripts in
@@ -116,5 +129,324 @@ describe("a script cut short", () => {
     await expect(codeStatuses(stub, chat.id)).resolves.toStrictEqual([
       "crashed",
     ]);
+  });
+});
+
+/** A key the script builds as it runs, so its source never holds it. */
+const builtKey = `AKIA${"Z".repeat(16)}`;
+
+/** A script that prints and returns {@link builtKey}. */
+const keyScript =
+  'const key = ["AKIA", "Z".repeat(16)].join(""); console.log("the key is " + key); return key;';
+
+type Chat = Awaited<ReturnType<ReturnType<typeof chatsWith>["newChat"]>>;
+
+/**
+ * The chat's code step as the model reads it, with the details kept beside
+ * it, and the run its record keeps of it (never the recall's).
+ */
+const stepOf = async (chat: Chat) => {
+  const messages = await transcript(chat.stub, chat.chat.id);
+  const results = messages.flatMap((message) =>
+    message.role === "toolResult" && message.toolName === "codemode"
+      ? [message]
+      : []
+  );
+  const runs = await runRecords(chat.stub, chat.chat.id);
+  return {
+    results: results.map((message) => ({
+      text: message.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join(""),
+      details: message.details,
+    })),
+    runs: runs.map(({ id, status }) => ({ id, status })),
+  };
+};
+
+/**
+ * How the chat's next question goes once its code step's run rests on a
+ * source no check confirms (as chat-withheld tests make one): `withheld`
+ * when the step's result, found by the run it names, is withheld from
+ * the request; else how it ended.
+ */
+const withheldLater = async (chat: Chat, runId: unknown): Promise<string> => {
+  await runInDurableObject(
+    chatObjectOf(chat.stub, chat.chat.id),
+    (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
+        runId,
+        "handbook"
+      );
+    }
+  );
+  const asked = await chat.ask("And now?").then(() => "answered", String);
+  return asked === "answered" &&
+    JSON.stringify(chat.provider.requests.at(-1)?.body).includes(withheldResult)
+    ? "withheld"
+    : asked;
+};
+
+/**
+ * Waits until `done` says so, polled: a test and an object can't settle
+ * each other's promises.
+ */
+const until = async (done: () => boolean): Promise<void> => {
+  while (!done()) {
+    // oxlint-disable-next-line no-await-in-loop -- until it is done
+    await scheduler.wait(20);
+  }
+};
+
+/** A revocation of a permission the chat's agent held in this chat, now. */
+const revokedNow = async (chat: Chat): Promise<void> => {
+  await revokedRow(chat.agent.agentId, {
+    granted: true,
+    chat: { workspaceId: chat.id, chatId: chat.chat.id },
+  });
+};
+
+/**
+ * Asks the chat's agent to run its step, and restarts the chat's object
+ * once the step's run closed, while its end still reads whether a
+ * permission was revoked since it opened: before its result is kept.
+ * With `revoke`, a permission is revoked just then.
+ */
+const restartedAsRunEnds = async (chat: Chat, revoke: boolean) => {
+  // A stub of its own each time: one that saw the object restart is
+  // broken for good.
+  const object = () => chatObjectOf(chat.stub, chat.chat.id);
+  // Read by the test and the object as each waits, never resolved across
+  // them: what the object resolves goes on in the object's I/O.
+  let reached = false;
+  let restarted = false;
+  await withRevocationReads(
+    object,
+    async () => {
+      // The recall before the question ends its run before the model is
+      // asked: only the step's run is held.
+      if (restarted || chat.provider.requests.length === 0) {
+        return;
+      }
+      reached = true;
+      await until(() => restarted);
+      throw new Error("The object restarted");
+    },
+    async () => {
+      const reply = chat.ask("Run it.").then(
+        () => "settled",
+        () => "settled"
+      );
+      await vi.waitFor(
+        () => {
+          expect(reached).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      if (revoke) {
+        await revokedNow(chat);
+      }
+      await runInDurableObject(object(), (_instance, state) => {
+        state.abort("restart");
+      }).catch(() => "aborted");
+      restarted = true;
+      // The heartbeat that takes a turn a restart cut short up again.
+      await runDurableObjectAlarm(object());
+      await expect(reply).resolves.toBe("settled");
+      await vi.waitFor(
+        async () => {
+          await expect(
+            codeResults(chat.stub, chat.chat.id)
+          ).resolves.toHaveLength(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    }
+  );
+};
+
+/** Whether `batches` keep a code step's result, as its step settles. */
+const keepsCodeResult = (
+  batches: readonly (readonly StorageWrite[])[]
+): boolean =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        write.type === "entry" &&
+        (write.value.model ?? []).some(
+          (message) =>
+            message.role === "toolResult" && message.toolName === "codemode"
+        )
+    )
+  );
+
+/**
+ * Asks the chat's agent to run its step, on a host of the test's, and
+ * restarts the chat's object once the step's run ended and was recorded,
+ * as the commit that keeps its result is about to be stored. With
+ * `revoke`, a permission is revoked as the run ends, so it ends revoked.
+ */
+const restartedAsResultKept = async (
+  chat: Chat,
+  revoke: boolean
+): Promise<boolean> => {
+  const gates: HostGates = {};
+  return await withHostedHarness(
+    chatObjectOf(chat.stub, chat.chat.id),
+    chat.personId,
+    gates,
+    async (hosted) => {
+      let restarted = false;
+      let revoked = false;
+      gates.endRun = async () => {
+        // The recall before the question ends its run before the model is
+        // asked: only the step's run ends revoked.
+        if (revoke && !revoked && chat.provider.requests.length > 0) {
+          revoked = true;
+          await revokedNow(chat);
+        }
+      };
+      gates.storing = (batches) => {
+        if (!restarted && keepsCodeResult(batches)) {
+          restarted = true;
+          throw new Error("The object restarted");
+        }
+      };
+      await hosted
+        .harness()
+        .run(await hosted.request("Run it."))
+        .catch(() => "restarted");
+      await hosted.reopen();
+      await hosted.settled();
+      // pi takes the step up again as it opens: until it answers.
+      await vi.waitFor(
+        () => {
+          expect(
+            hosted.sql
+              .exec<{ answers: number }>(
+                `SELECT count(*) AS answers FROM ${piTablePrefix}entries WHERE record LIKE '%"stopReason":"stop"%'`
+              )
+              .one().answers
+          ).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      return restarted;
+    }
+  );
+};
+
+/** What the model reads of a run a revocation closed. */
+const revokedText = JSON.stringify({
+  status: "revoked",
+  error: agentErrors.create("agent.run_revoked").message,
+});
+
+describe("a code step whose chat's object restarts after its run closed, before its result is kept", () => {
+  it("hands on its result as described, redacted and with its run, when the restart cuts the run's end short", async () => {
+    const chat = await newChat(
+      codeStep(keyScript),
+      says("Done."),
+      says("Withheld now.")
+    );
+
+    await restartedAsRunEnds(chat, false);
+
+    const { results, runs } = await stepOf(chat);
+    const [result] = results;
+    const [run] = runs;
+    expect({
+      key: result?.text.includes(builtKey),
+      redacted: result?.text.includes("[redacted]"),
+      details: result?.details,
+      runs: runs.length,
+      withheld: await withheldLater(chat, run?.id),
+    }).toStrictEqual({
+      key: false,
+      redacted: true,
+      details: { status: "completed", runId: run?.id },
+      runs: 1,
+      withheld: "withheld",
+    });
+  });
+
+  it("withholds its result when a permission was revoked before the restart cut the run's end short", async () => {
+    const chat = await newChat(
+      codeStep(keyScript),
+      says("Done."),
+      says("Withheld now.")
+    );
+
+    await restartedAsRunEnds(chat, true);
+
+    const { results, runs } = await stepOf(chat);
+    const [run] = runs;
+    expect({
+      results,
+      runs,
+      withheld: await withheldLater(chat, run?.id),
+    }).toStrictEqual({
+      results: [
+        { text: revokedText, details: { status: "revoked", runId: run?.id } },
+      ],
+      runs: [{ id: run?.id, status: "revoked" }],
+      withheld: "withheld",
+    });
+  });
+
+  it("hands on its result as described, redacted and with its run, when the restart comes as its result is kept", async () => {
+    const chat = await newChat(
+      codeStep(keyScript),
+      says("Done."),
+      says("Withheld now.")
+    );
+
+    const restarted = await restartedAsResultKept(chat, false);
+
+    const { results, runs } = await stepOf(chat);
+    const [result] = results;
+    const [run] = runs;
+    expect({
+      restarted,
+      key: result?.text.includes(builtKey),
+      redacted: result?.text.includes("[redacted]"),
+      details: result?.details,
+      runs: runs.length,
+      withheld: await withheldLater(chat, run?.id),
+    }).toStrictEqual({
+      restarted: true,
+      key: false,
+      redacted: true,
+      details: { status: "completed", runId: run?.id },
+      runs: 1,
+      withheld: "withheld",
+    });
+  });
+
+  it("withholds the result of a run that ended revoked when the restart comes as its result is kept", async () => {
+    const chat = await newChat(
+      codeStep(keyScript),
+      says("Done."),
+      says("Withheld now.")
+    );
+
+    const restarted = await restartedAsResultKept(chat, true);
+
+    const { results, runs } = await stepOf(chat);
+    const [run] = runs;
+    expect({
+      restarted,
+      results,
+      runs,
+      withheld: await withheldLater(chat, run?.id),
+    }).toStrictEqual({
+      restarted: true,
+      results: [
+        { text: revokedText, details: { status: "revoked", runId: run?.id } },
+      ],
+      runs: [{ id: run?.id, status: "revoked" }],
+      withheld: "withheld",
+    });
   });
 });

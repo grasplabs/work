@@ -37,6 +37,11 @@ export interface HostGates {
    */
   stored?: (batches: readonly (readonly StorageWrite[])[]) => void;
   /**
+   * Before a commit of pi's is stored: a throw fails it to pi with nothing
+   * of it stored, as an object that restarts just before it does.
+   */
+  storing?: (batches: readonly (readonly StorageWrite[])[]) => void;
+  /**
    * The object's SQL as pi's storage blanks a settled script's calls in it
    * (settled-calls.ts), read at each open of the storage.
    */
@@ -75,7 +80,8 @@ export interface HostedHarness {
   harness: () => ChatHarness;
   /**
    * Opens the Harness again over the same storage, as the object does
-   * after a restart: closed first, whatever it held in memory gone, then
+   * after a restart: closed first, whatever it held in memory gone, the
+   * turn it cut short set up again (`ChatHarness.setUpStored`), then
    * resumed (`ChatHarness.resume`).
    */
   reopen: () => Promise<ChatHarness>;
@@ -98,7 +104,10 @@ export interface HostedHarness {
   kv: SyncKvStorage;
 }
 
-/** `storage`, telling `gates` of each commit once it is stored (`stored`). */
+/**
+ * `storage`, telling `gates` of each commit before it is stored
+ * (`storing`) and once it is (`stored`).
+ */
 const gatedStorage = (storage: Storage, gates: HostGates): Storage =>
   new Proxy(storage, {
     get: (target, property) => {
@@ -109,6 +118,7 @@ const gatedStorage = (storage: Storage, gates: HostGates): Storage =>
           : value;
       }
       const commit: Storage["commit"] = async (batches, receive, context) => {
+        gates.storing?.(batches);
         const result = await target.commit(batches, receive, context);
         gates.stored?.(batches.slice(0, result.stored));
         return result;
@@ -203,7 +213,7 @@ export const withHostedHarness = async <T>(
       own: {
         openRun: (turnId, opening) =>
           conversation.runs.open(turnId, opening, codeRuntime(ownEnv)),
-        runOf: (toolCallId) => conversation.runs.openOf(toolCallId),
+        runOf: (toolCallId) => conversation.runs.of(toolCallId),
         endRun: async (runId, status) => {
           await gates.endRun?.(runId, status);
           return await conversation.endTurnRun(personId, runId, status);
@@ -236,6 +246,9 @@ export const withHostedHarness = async <T>(
       opened = undefined;
       harness = await ChatHarness.open(host, name, ownEnv);
       opened = harness;
+      // As the object opens it: the turn a restart cut short set up again
+      // first (agent-conversation.ts).
+      await harness.setUpStored();
       harness.resume();
       return harness;
     };

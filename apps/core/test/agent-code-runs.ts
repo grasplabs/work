@@ -134,10 +134,12 @@ export const withMembershipReads = async <O extends Rpc.DurableObjectBranded>(
  * Runs `during` with every read of revocations the object makes (the
  * permissions query `revokedSince` sends) first going through `before`:
  * a wait, or a throw. The rest of its database is untouched. Set back
- * however it ends. A chat's code runs read them in its own object.
+ * however it ends, through a stub of its own when `object` makes one: one
+ * that saw the object restart is broken for good. A chat's code runs read
+ * them in its own object.
  */
 export const withRevocationReads = async <O extends Rpc.DurableObjectBranded>(
-  stub: DurableObjectStub<O>,
+  object: DurableObjectStub<O> | (() => DurableObjectStub<O>),
   before: () => Promise<void>,
   during: () => Promise<void>
 ): Promise<void> => {
@@ -175,11 +177,12 @@ export const withRevocationReads = async <O extends Rpc.DurableObjectBranded>(
         : value;
     },
   });
-  await setObjectDb(stub, db);
+  const stubOf = typeof object === "function" ? object : () => object;
+  await setObjectDb(stubOf(), db);
   try {
     await during();
   } finally {
-    await setObjectDb(stub, real);
+    await setObjectDb(stubOf(), real);
   }
 };
 

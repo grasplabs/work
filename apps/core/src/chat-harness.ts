@@ -241,7 +241,7 @@ export interface ChatHost {
 export interface ChatOwn {
   /** Opens a code run of turn `turnId` (`ChatCodeRuns.open`): its ID. */
   openRun: (turnId: string, opening: CodeRunOpening) => string;
-  /** The run of tool call `toolCallId` not yet closed (`ChatCodeRuns.openOf`). */
+  /** The run of tool call `toolCallId`, whatever its record says (`ChatCodeRuns.of`). */
   runOf: (toolCallId: string) => string | undefined;
   /** Ends code run `runId` as `status`, with what it hands on. */
   endRun: (runId: string, status: CodeRunStatus) => Promise<CodeRunEnd>;

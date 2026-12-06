@@ -711,11 +711,15 @@ export interface CodeRunEnd {
  * cancelled, timed out or lost a permission can't act any more. A script's
  * run is its code tool call's: `open` takes it up again after a restart,
  * as pi resumes the script. `close` says how the run ended: as it says,
- * or `revoked` when a revocation closed it first.
+ * or `revoked` when a revocation closed it first; for one closed before,
+ * as its record says.
  */
 export interface CodeRuns {
   open: (opening: CodeRunOpening) => Promise<string>;
-  /** The open run of the call `toolCallId`, if it has one. */
+  /**
+   * The run of the call `toolCallId`, if it has one, whatever its record
+   * says of it: one a restart cut off taken up again.
+   */
   of: (toolCallId: string) => Promise<string | undefined>;
   close: (runId: string, status: CodeRunStatus) => Promise<CodeRunEnd>;
 }

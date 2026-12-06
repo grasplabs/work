@@ -358,7 +358,9 @@ describe("chat agent", () => {
 describe("chat agent turns", () => {
   it("can be cancelled while its code runs", async () => {
     const { stub, chat, personId, provider, ask, holding, release } =
-      await heldChat(`${heldCall}; return 'late';`);
+      await heldChat(
+        `console.log('said before the stop'); ${heldCall}; return 'late';`
+      );
 
     const reply = ask("Wait a minute.");
     // Held on its call: the step runs.
@@ -369,10 +371,16 @@ describe("chat agent turns", () => {
     await expect(reply).resolves.toMatchObject({ outcome: "cancelled" });
     await release();
     await cancelled;
-    // pi ends the aborted call with its own result; the run's record says
-    // how the run itself ended.
+    // Described from its run's record as every step is: what pi says of
+    // the stop, never what the script said before it.
     await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
-      { isError: true, text: "Tool codemode was aborted" },
+      {
+        isError: true,
+        text: JSON.stringify({
+          status: "cancelled",
+          error: "Tool codemode was aborted",
+        }),
+      },
     ]);
     await vi.waitFor(async () => {
       await expect(

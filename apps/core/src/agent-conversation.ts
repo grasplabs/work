@@ -613,7 +613,7 @@ export class AgentConversation {
       // waits on the facts, as a turn set up while pi opens can't.
       own: {
         openRun: (turnId, opening) => this.#openRun(turnId, opening),
-        runOf: (toolCallId) => this.runs.openOf(toolCallId),
+        runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
         isOpen: (runId) => this.runs.openedAt(runId) !== undefined,
         turnGuard: async (personId) => await this.#guardOf(personId),
@@ -1044,21 +1044,24 @@ export class AgentConversation {
   /**
    * Ends a code run of the chat's turn. Its lease closes first, at once
    * and whatever follows, so nothing it still does is admitted from here
-   * on. Then revocations since it opened are read once more, so one its
-   * code never called after is still noticed, whether it ran to its end
-   * or waits on a change it held: the run is recorded as
-   * revoked (once), and the turn hands on nothing of it. A read that
-   * fails is no revocation, and is never audited as one: the run ends
-   * the same way, withheld and its held calls declined (`revoked` is how
-   * a run that hands nothing on ends), never trusted unchecked, and its
-   * event says it couldn't be checked (`agent.turn_unchecked`).
+   * on. A run ended before keeps the end its record holds
+   * (`ChatCodeRuns.close`): ended again as a restart takes its step up
+   * again, between its end and its result kept. Then revocations since it
+   * opened, as its record says, are read once more, so one its code never
+   * called after is still noticed, whether it ran to its end or waits on
+   * a change it held, and one a restart cut that read short too: the run
+   * is recorded as revoked (once), and the turn hands on nothing of it. A
+   * read that fails is no revocation, and is never audited as one: the
+   * run ends the same way, withheld and its held calls declined (`revoked`
+   * is how a run that hands nothing on ends), never trusted unchecked,
+   * and its event says it couldn't be checked (`agent.turn_unchecked`).
    */
   async #endCodeRun(
     runId: string,
     status: CodeRunStatus
   ): Promise<{ ended: CodeRunStatus; unchecked: boolean }> {
-    const openedAt = this.runs.openedAt(runId);
     const ended = this.runs.close(runId, status);
+    const openedAt = this.runs.startedAt(runId);
     if (openedAt === undefined || ended === "revoked") {
       return { ended, unchecked: false };
     }

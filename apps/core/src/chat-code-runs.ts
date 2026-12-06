@@ -265,28 +265,19 @@ export class ChatCodeRuns {
   }
 
   /**
-   * The run of tool call `toolCallId` not yet closed, if it has one: its
-   * calls are its run's, refused once it held a write for its person or
-   * its lease closed. One a restart cut off is taken up again,
-   * as pi resumes its script (`#reopened`).
+   * The run of tool call `toolCallId`, whatever its record says of it, if
+   * it has one: the step's run, which its result is described from, and
+   * whose lease its calls answer to (refused once it closed). One a restart
+   * cut off is taken up again, as pi resumes its script (`#reopened`).
    */
-  openOf(toolCallId: string): string | undefined {
-    return this.#running(toolCallId) ?? this.#reopened(toolCallId);
-  }
-
-  /** The run of tool call `toolCallId` its record says is running. */
-  #running(toolCallId: string): string | undefined {
-    return this.#db
-      .select({ id: codeRuns.id })
+  of(toolCallId: string): string | undefined {
+    const run = this.#db
+      .select({ id: codeRuns.id, status: codeRuns.status })
       .from(codeRuns)
-      .where(
-        and(
-          eq(codeRuns.toolCallId, toolCallId.slice(0, maxToolCallIdChars)),
-          eq(codeRuns.status, "running")
-        )
-      )
+      .where(eq(codeRuns.toolCallId, toolCallId.slice(0, maxToolCallIdChars)))
       .orderBy(desc(codeRuns.startedAt))
-      .get()?.id;
+      .get();
+    return run?.status === "interrupted" ? this.#reopened(toolCallId) : run?.id;
   }
 
   /** The write the chat waits on that run `runId`'s step held, if any. */
@@ -456,7 +447,9 @@ export class ChatCodeRuns {
   /**
    * Closes run `runId` as it ended (`status`), unless a revocation closed
    * it first: that is how it ended, whatever its code did after. Records
-   * it, and returns how it ended.
+   * it, and returns how it ended. A run closed before keeps the end its
+   * record holds, however often it is closed again (as its step is taken
+   * up again after a restart): `status` only for a run with no record.
    */
   close(runId: string, status: CodeRunStatus): CodeRunStatus {
     const lease = this.#leases.get(runId);
@@ -467,12 +460,35 @@ export class ChatCodeRuns {
     if (lease !== undefined && !("closed" in lease)) {
       this.#closeLease(runId, "ended");
     }
-    this.#db
+    const closed = this.#db
       .update(codeRuns)
       .set({ status: ended, endedAt: new Date() })
       .where(and(eq(codeRuns.id, runId), eq(codeRuns.status, "running")))
-      .run();
-    return ended;
+      .returning({ id: codeRuns.id })
+      .get();
+    const recorded =
+      closed === undefined
+        ? this.#db
+            .select({ status: codeRuns.status })
+            .from(codeRuns)
+            .where(eq(codeRuns.id, runId))
+            .get()?.status
+        : undefined;
+    return recorded === undefined || recorded === "running" ? ended : recorded;
+  }
+
+  /**
+   * When run `runId` opened, as its record keeps it (ms): what a
+   * revocation since then is read from as it ends, open or not, whatever
+   * this object's life. Undefined for a run with no record.
+   */
+  startedAt(runId: string): number | undefined {
+    return this.#db
+      .select({ startedAt: codeRuns.startedAt })
+      .from(codeRuns)
+      .where(eq(codeRuns.id, runId))
+      .get()
+      ?.startedAt.getTime();
   }
 
   /**

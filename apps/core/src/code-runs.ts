@@ -101,6 +101,10 @@ const textsOf = (result: ToolExecutionResult): string[] =>
     part.type === "text" ? [part.text] : []
   );
 
+/** What pi says of a call it ended itself (a stop, a restart), by its diagnostics. */
+const piSaysOf = (result: ToolExecutionResult): string =>
+  (result.diagnostics ?? []).map(({ message }) => message).join("\n");
+
 /**
  * What a script output and returned, and why it failed, as pi says it,
  * after its header; or, for a call pi ended without the script's result
@@ -110,8 +114,7 @@ const textOf = (result: ToolExecutionResult): string =>
   textsOf(result)
     .filter((text, index) => index > 0 || !scriptHeader.test(text))
     .join("\n")
-    .trim() ||
-  (result.diagnostics ?? []).map(({ message }) => message).join("\n");
+    .trim() || piSaysOf(result);
 
 /**
  * How a script ended: as its sandbox said (`ChatSandbox.ended`), which
@@ -138,7 +141,8 @@ const refusedInput = (result: ToolExecutionResult): boolean =>
  * The model's view of the script `result` of run `runId`, which ended as
  * `end`: pi's text, described as every result is, and nothing else of
  * pi's (its details list each call with its arguments, which quote what
- * the script read).
+ * the script read). A stopped script's words never reach the model, only
+ * what pi says of the stop.
  */
 const described = (
   result: ToolExecutionResult,
@@ -146,7 +150,10 @@ const described = (
   end: CodeRunEnd
 ): ToolExecutionResult => {
   const details: CodeStepDetails = { status: end.status, runId };
-  const text = textOf(scrubbed(result));
+  const text =
+    end.status === "cancelled"
+      ? piSaysOf(scrubbed(result))
+      : textOf(scrubbed(result));
   return {
     output: [
       {
@@ -169,7 +176,13 @@ const described = (
  * Opens a script's run before pi starts it, and closes it with its
  * result, which it describes for the model (`described`); and counts and
  * records a script's call whose input pi refused, under the capability's
- * name, as any call of the run is.
+ * name, as any call of the run is. What the model reads of a step is
+ * built from its run's record alone, whatever state that is in: the same
+ * as pi first settles it and as pi takes it up again after a restart,
+ * between the run's end and its result kept, where pi answers with the
+ * script's result it kept and the run closed already keeps its end. pi's
+ * own result reaches the model only for a call with no run, whose
+ * arguments pi refused before the run opened.
  */
 export const codeRunHooks = ({
   env,
@@ -227,11 +240,6 @@ export const codeRunHooks = ({
       // declined in connect as far as it can be reached
       // (agent-conversation.ts `#heldRevoked`).
       const end = await runs.close(runId, statusOf(result, ended(call.id)));
-      // A stopped script's call ends as pi ends it: nothing of the script
-      // reaches the model.
-      if (end.status === "cancelled") {
-        return scrubbed(result);
-      }
       return described(result, runId, end);
     },
   });
