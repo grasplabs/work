@@ -1436,9 +1436,9 @@ const joinedTexts =
  * words or an exact part (which one depends on whether the random word
  * holds two digits), and those found by meaning that everyone may not
  * read: none, for code's recall as the company. That anything comes back
- * by meaning isn't asserted: a test run alone holds no other note for
- * everyone, and its own is found by its word, so by meaning there is
- * nothing it may get; run whole, the file's earlier notes come back.
+ * by meaning isn't asserted: a test holds no other test's note for
+ * everyone (each is erased as its test ends, `companysUntilDone`), and its
+ * own is found by its word, so by meaning there is nothing it may get.
  */
 const passedOn = (joined: unknown) => {
   const items = (typeof joined === "string" ? joined.split(" | ") : []).map(
@@ -2462,9 +2462,6 @@ describe("an App whose grant names teams", setUpTime, () => {
   });
 });
 
-// Last in this file: it embeds every chunk of the shared store, so the
-// search by meaning of any test after it would also find what earlier
-// tests added for everyone.
 describe("code's recall beside team claims", setUpTime, () => {
   it("answers an App, a workflow and a chat's code exactly as before any team claim, however many match and however small the budget, while the member reads them", async () => {
     const { word, admin, ada } = await company();

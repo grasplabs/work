@@ -34,7 +34,6 @@ import {
   addInstructionFile,
   addSource,
   brainStaffReport,
-  brainWorkOverview,
   changeSourceReaders,
   eraseSource,
   erasePerson,
@@ -363,26 +362,6 @@ const companyMemory = async (depot: string) => {
     throw new TypeError("Expected the memory added");
   }
   return { memory, statement };
-};
-
-/**
- * The shared store's work ticked, six hours apart as days pass, until
- * nothing waits and every item parked is parked for good (`final`):
- * none comes back later. Fails when that takes more than 200 ticks.
- */
-const failingWorkFinal = async (): Promise<void> => {
-  let at = Date.now();
-  for (let tick = 0; tick < 200; tick += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- read before each tick
-    const { waiting, parked } = await brainWorkOverview(env);
-    if (waiting.length === 0 && parked.every(({ final }) => final)) {
-      return;
-    }
-    at += 6 * 60 * 60 * 1000;
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
-    await workBrain(env, new Date(at), producersOf(env));
-  }
-  throw new Error("The planted world's failing work wasn't parked for good");
 };
 
 describe(
@@ -1990,9 +1969,13 @@ describe(
           reader: outsider,
         },
       };
-      // The model prompts that carried each marker while the world was
-      // planted, by the marker's name: the first test holds them to the
-      // holder's own chat, and each pass fails on any prompt after.
+      // The Brain's work on all of it done, whichever pass planted it, so no
+      // pass's own ticks embed, extract or prompt a model for what was
+      // planted while it watches; then the model prompts that carried each
+      // marker while the world was planted, that work among them, by the
+      // marker's name: the first test holds them to the holder's own chat,
+      // and each pass fails on any prompt after.
+      await brainWorkedNow();
       const promptedAtPlanting = Object.fromEntries(
         await Promise.all(
           Object.entries({ ...markers, ...companyMarkers }).map(
@@ -2002,6 +1985,12 @@ describe(
             }
           )
         )
+      );
+      const promptedBefore = Object.fromEntries(
+        Object.entries(promptedAtPlanting).map(([name, bodies]) => [
+          name,
+          bodies.length,
+        ])
       );
       // And the outsider does use it: it is theirs to open.
       const outsiderMember = await memberOf(env, outsider);
@@ -2018,7 +2007,7 @@ describe(
       await ownStoreSettled(holder);
       await ownStoreSettled(outsider);
 
-      const world = {
+      return {
         holder,
         outsider,
         secretTeam,
@@ -2028,6 +2017,7 @@ describe(
         markers,
         companyMarkers,
         promptedAtPlanting,
+        promptedBefore,
         plantedThrough,
         ownerMarker,
         interviewMarker,
@@ -2124,21 +2114,6 @@ describe(
         handbook,
         capped,
       };
-      // Then the Brain's work on all of it done, whichever pass planted it:
-      // no pass's own ticks embed, extract or prompt a model for what was
-      // planted while it watches. What fails for want of a model's answer
-      // is worked until it is parked for good, as it would be days on: an
-      // item parked comes back a day later, and a pass's ticks a day apart
-      // would otherwise prompt a model with what was planted.
-      await brainWorkedNow();
-      await failingWorkFinal();
-      // The prompts that carried each marker by then, planting's own work
-      // on what was planted among them: each pass fails on any after.
-      const promptedBefore = await promptedSoFar({
-        ...markers,
-        ...companyMarkers,
-      });
-      return { ...world, promptedBefore };
     };
 
     let planting: ReturnType<typeof plantWorld> | undefined;
@@ -2324,6 +2299,15 @@ describe(
     it("gives someone who isn't a member, or was one, nothing of the upload for everyone, nor anything else", async () => {
       const world = await plantedWorld();
       const { markers, companyMarkers } = world;
+      // The prompts that carried a forbidden marker before this pass, as
+      // planted; only the company's markers counted afresh, now: any
+      // member's chat may prompt a model with what the company may read,
+      // in another test of this file since the world was planted, and that
+      // is no prompt of this pass's.
+      const promptedBefore = {
+        ...world.promptedBefore,
+        ...(await promptedSoFar(companyMarkers)),
+      };
       // Someone who never was a member, and someone an admin removed:
       // through every surface that reads as the reader it is handed (the
       // store's, and the instruction files' rules). Core's own refuse
@@ -2336,11 +2320,6 @@ describe(
       ]);
       await admin.api.members.remove(former.userId);
       const forbidden = { ...markers, ...companyMarkers };
-      // The prompts that carried a forbidden marker before this pass: what
-      // any member's chat may prompt a model with, the company's markers
-      // among it, in another test of this file meanwhile, is no prompt of
-      // this pass's.
-      const promptedBefore = await promptedSoFar(forbidden);
       const among = surfaces.filter(
         ([name]) =>
           (readingSurfaces.has(name) && name.startsWith("store ")) ||
