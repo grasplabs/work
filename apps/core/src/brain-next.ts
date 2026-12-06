@@ -131,7 +131,7 @@ import type {
 } from "@grasp-os/shared/brain-report";
 import { brainSourceErrors, firstLineOf } from "@grasp-os/shared/brain-sources";
 import { brainConnectionIdSchema } from "@grasp-os/shared/connect";
-import { withinTime } from "@grasp-os/shared/deadline";
+import { deadline, withinTime } from "@grasp-os/shared/deadline";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
@@ -4181,12 +4181,16 @@ const waitOf = (error: unknown): ModelReply => {
  * request: when the provider limits calls or the way to a model fails, the
  * gateway doesn't wait and retry; the whole queue pauses instead (`busy`).
  * The gateway's refusal of the call as it is fails the item (`refused`):
- * no provider's or gateway's words reach the Brain.
+ * no provider's or gateway's words reach the Brain. Its time ends with the
+ * call however it ends, as the gateway's own does (`deadline`): a timer
+ * left running holds open the invocation that asked (core's clock's alarm,
+ * a store's own) until it fires.
  */
 const askModel =
   (env: Env): AskModel =>
   async ({ purpose, role, system, input, timeoutMs }) => {
-    const signal = AbortSignal.timeout(timeoutMs);
+    const limit = deadline(timeoutMs);
+    const { signal } = limit;
     try {
       const { text, model } = await models(env).call({
         model: defaultModelOf(await modelSettings(env)),
@@ -4212,6 +4216,8 @@ const askModel =
         return { kind: "refused" };
       }
       return waitOf(error);
+    } finally {
+      limit.clear();
     }
   };
 
