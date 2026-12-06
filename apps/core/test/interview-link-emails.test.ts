@@ -116,6 +116,25 @@ const whichTo = ({ to, subject }: EmailMessageBuilder) => [
   subject.startsWith("Reminder: ") ? "reminder" : "link",
 ];
 
+/** The list, Lea on it at `email` or not at all. */
+const listWith = (email: string | null) => ({
+  teams: roster.teams.map((team) => ({
+    does: "",
+    off: false,
+    ...team,
+    lead: email === null ? null : team.lead,
+  })),
+  people: roster.people
+    .filter((one) => email !== null || one.id !== "lea")
+    .map((one) => ({
+      email: "",
+      title: "",
+      away: false,
+      ...one,
+      ...(one.id === "lea" && email !== null ? { email } : {}),
+    })),
+});
+
 describe("the interview link emails", () => {
   // Each test releases, reminds and delivers by hand, on the day it
   // means, as the store's alarm would on that day. The tests from "say
@@ -993,24 +1012,6 @@ describe("the interview link emails", () => {
     const start = startMonday();
     const store = await plannedStore(start);
     const by = { type: "system" } as const;
-    /** The list, Lea on it at `email` or not at all. */
-    const listWith = (email: string | null) => ({
-      teams: roster.teams.map((team) => ({
-        does: "",
-        off: false,
-        ...team,
-        lead: email === null ? null : team.lead,
-      })),
-      people: roster.people
-        .filter((one) => email !== null || one.id !== "lea")
-        .map((one) => ({
-          email: "",
-          title: "",
-          away: false,
-          ...one,
-          ...(one.id === "lea" && email !== null ? { email } : {}),
-        })),
-    });
     // Lea's first link is mailed; she leaves the list and comes back.
     await captureMail(store);
     await store.releaseDue(morning(start));

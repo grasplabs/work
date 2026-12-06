@@ -332,10 +332,9 @@ const admitMember = async (
   const ahead =
     refusal === undefined
       ? await Promise.all([
-          boundedBody(request).then(
-            (body) => ({ body }),
-            (error: unknown) => ({ unread: error })
-          ),
+          boundedBody(request)
+            .then((body) => ({ body }))
+            .catch((error: unknown) => ({ unread: error })),
           named.success && !read.interview && admittedHere.has(named.data)
             ? appHost(env, named.data).admitRequest(read.userId)
             : undefined,

@@ -300,6 +300,11 @@ const manyModules = async (): Promise<string> => {
   return name;
 };
 
+const asked = async (name: string) => {
+  const { request } = await approvedApp([name]);
+  return request.lock;
+};
+
 describe("package versions stored for builds", () => {
   it("reads only the files a build loads: of a package of 200 modules, the index and the two its entry reaches", async () => {
     const name = await manyModules();
@@ -572,10 +577,6 @@ describe("package versions stored for builds", () => {
       await manyModules(),
       await manyModules(),
     ];
-    const asked = async (name: string) => {
-      const { request } = await approvedApp([name]);
-      return request.lock;
-    };
     const [heldLock, queuedLock, nextLock] = [
       await asked(held),
       await asked(queued),

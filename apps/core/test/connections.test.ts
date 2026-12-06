@@ -455,14 +455,14 @@ describe("connecting an account in relay mode", () => {
   });
 });
 
-describe("the catalog", () => {
-  /** Someone signed in's `connections`. */
-  const userConnections = async () => {
-    const { session } = await signedInWithRole(idp, "user");
-    const { core } = await openRpc(session);
-    return await core.authenticate().connections;
-  };
+/** Someone signed in's `connections`. */
+const userConnections = async () => {
+  const { session } = await signedInWithRole(idp, "user");
+  const { core } = await openRpc(session);
+  return await core.authenticate().connections;
+};
 
+describe("the catalog", () => {
   it("lists Composio's toolkits next to the native providers, each toolkit described, in one of Grasp's groups, and saying whose sign-in app it takes", async () => {
     const connections = await userConnections();
     const { entries, composio } = await connections.catalog();
@@ -612,19 +612,19 @@ describe("the catalog", () => {
   });
 });
 
-describe("connecting a Composio toolkit", () => {
-  /** An admin's `connections`. */
-  const signedInAdmin = async () => {
-    const { session, userId } = await signedInWithRole(idp, "admin");
-    const { core } = await openRpc(session);
-    return {
-      session,
-      userId,
-      coreEnv: env,
-      connections: core.authenticate().connections,
-    };
+/** An admin's `connections`. */
+const signedInAdmin = async () => {
+  const { session, userId } = await signedInWithRole(idp, "admin");
+  const { core } = await openRpc(session);
+  return {
+    session,
+    userId,
+    coreEnv: env,
+    connections: core.authenticate().connections,
   };
+};
 
+describe("connecting a Composio toolkit", () => {
   const request = {
     toolkit: "hubspot",
     // Each tool by name, or with the admin's rule for it.
@@ -734,10 +734,8 @@ describe("connecting a Composio toolkit", () => {
         toolkit: "acme_erp",
         tools: ["ACME_ERP_LIST_ORDERS"],
       })
-      .then(
-        () => {},
-        (error: unknown) => error
-      );
+      .then(() => {})
+      .catch((error: unknown) => error);
     expect(refused).toMatchObject({
       code: "connection.own_auth_required",
       details: { release: "26.11.900" },

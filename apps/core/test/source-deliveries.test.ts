@@ -648,10 +648,9 @@ describe("an event source", () => {
     const dropped = await send(token, secret, body, {
       id: "msg_cut",
       stream: cut,
-    }).then(
-      (response) => response.status,
-      () => "never answered"
-    );
+    })
+      .then((response) => response.status)
+      .catch(() => "never answered");
     const before = await runInputsOf(trigger.id);
     const retried = await send(token, secret, body, { id: "msg_cut" });
 

@@ -341,6 +341,43 @@ const everyCard = channelLocales.flatMap((locale) => [
   },
 ]);
 
+const pressesOf = (postable: PostableCard) => {
+  const { actions, texts } = inTeams(postable);
+  return {
+    presses: actions
+      .filter((action) => action.type === "Action.Submit")
+      .map((action) => action.data?.actionId),
+    // A conversation in a chat app is no chat in Grasp (GRA-1919):
+    // nothing on the card leads there.
+    links: actions.filter((action) => action.type === "Action.OpenUrl").length,
+    saysTooLong: texts.includes(say("cardTooLong", "de")),
+  };
+};
+
+/** Write `index` with a value of `chars` characters, an App's when held in `chatId`. */
+const sized = (index: number, chars: number, chatId?: string) => ({
+  ...write(index, { value: "v".repeat(chars) }),
+  ...(chatId === undefined ? {} : { chatId }),
+});
+
+/** Which line each card says, of those that tell cards apart. */
+const linesOf = (cards: PostableCard[]) =>
+  cards.map((card) => {
+    const { texts } = inTeams(card);
+    return {
+      later: texts.includes(say("heldLater", "en")),
+      laterConnections: texts.includes(say("heldLaterConnections", "en")),
+      tooLong: texts.includes(say("cardTooLong", "en")),
+    };
+  });
+
+const of = (writes: HeldWriteView[]) =>
+  linesOf(
+    heldWritesCards({ locale: "en", platform: "teams", writes }).map(
+      ({ card }) => card
+    )
+  );
+
 describe("Stephen's cards in Teams", () => {
   it("are all within Teams' size, action, version and element limits", () => {
     expect(
@@ -397,20 +434,6 @@ describe("Stephen's cards in Teams", () => {
   });
 
   it("never asks to confirm values it couldn't show whole, offers only Cancel then, and nothing on writes that ran", () => {
-    const pressesOf = (postable: PostableCard) => {
-      const { actions, texts } = inTeams(postable);
-      return {
-        presses: actions
-          .filter((action) => action.type === "Action.Submit")
-          .map((action) => action.data?.actionId),
-        // A conversation in a chat app is no chat in Grasp (GRA-1919):
-        // nothing on the card leads there.
-        links: actions.filter((action) => action.type === "Action.OpenUrl")
-          .length,
-        saysTooLong: texts.includes(say("cardTooLong", "de")),
-      };
-    };
-
     expect({
       tooLong: pressesOf(
         heldWritesCard({
@@ -452,28 +475,7 @@ describe("Stephen's cards in Teams", () => {
   });
 
   it("says on each card to cancel why it can't be confirmed: after the card to confirm, a connection's write not coming back, or too long to show", () => {
-    /** Write `index` with a value of `chars` characters, an App's when held in `chatId`. */
-    const sized = (index: number, chars: number, chatId?: string) => ({
-      ...write(index, { value: "v".repeat(chars) }),
-      ...(chatId === undefined ? {} : { chatId }),
-    });
-    /** Which line each card says, of those that tell cards apart. */
-    const linesOf = (cards: PostableCard[]) =>
-      cards.map((card) => {
-        const { texts } = inTeams(card);
-        return {
-          later: texts.includes(say("heldLater", "en")),
-          laterConnections: texts.includes(say("heldLaterConnections", "en")),
-          tooLong: texts.includes(say("cardTooLong", "en")),
-        };
-      });
     const none = { later: false, laterConnections: false, tooLong: false };
-    const of = (writes: HeldWriteView[]) =>
-      linesOf(
-        heldWritesCards({ locale: "en", platform: "teams", writes }).map(
-          ({ card }) => card
-        )
-      );
 
     expect({
       apps: of([sized(1, 9000, "c"), sized(2, 8000, "c"), sized(3, 100, "c")]),

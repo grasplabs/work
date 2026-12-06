@@ -175,6 +175,25 @@ const builderOf = async (owner: Person, app: AppId): Promise<Person> => {
   return builder;
 };
 
+const withField = (field: string): TestApp =>
+  testApp(
+    {
+      name: "Desk",
+      tables: {
+        notes: {
+          fields: {
+            title: "v.string().min(1).max(200)",
+            [field]: "v.boolean().optional()",
+          },
+          access: { read: "appMembers", write: "appMembers" },
+        },
+      },
+    },
+    deskFiles("Released").files
+  );
+
+const deskPage = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
+
 describe("an App's draft", { timeout: 180_000 }, () => {
   it("is one for every builder's chat: a write over a revision another moved past is refused, and the writer reads again", async () => {
     const owner = await signedInApi(idp, "builder");
@@ -581,9 +600,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const app = await deskOf(builder);
     const subject = { kind: "app", id: app } as const;
     const { drafts } = builder.api;
-    const page = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
-    await drafts.write(subject, await revisionOf(app), page("One"));
-    await drafts.write(subject, await revisionOf(app), page("Two"));
+    await drafts.write(subject, await revisionOf(app), deskPage("One"));
+    await drafts.write(subject, await revisionOf(app), deskPage("Two"));
     await drafts.discard(subject, await revisionOf(app));
     const listed = listedCheckpoints(await drafts.checkpoints(subject));
     const [two, one] = listed.listed;
@@ -667,9 +685,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const app = await deskOf(builder);
     const subject = { kind: "app", id: app } as const;
     const { drafts, versions } = builder.api;
-    const page = (marker: string) => ({ "src/routes/index.tsx": desk(marker) });
-    await drafts.write(subject, await revisionOf(app), page("One"));
-    await drafts.write(subject, await revisionOf(app), page("Two"));
+    await drafts.write(subject, await revisionOf(app), deskPage("One"));
+    await drafts.write(subject, await revisionOf(app), deskPage("Two"));
     // Back to the version live: the usual way to throw changes away.
     await versions.restore(subject, 1, await revisionOf(app));
     const afterRestore = listedCheckpoints(await drafts.checkpoints(subject));
@@ -791,22 +808,6 @@ describe("an App's draft", { timeout: 180_000 }, () => {
   it("keeps the data model that went live where a publish made elsewhere changed it as the draft did", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await deskOf(builder);
-    const withField = (field: string): TestApp =>
-      testApp(
-        {
-          name: "Desk",
-          tables: {
-            notes: {
-              fields: {
-                title: "v.string().min(1).max(200)",
-                [field]: "v.boolean().optional()",
-              },
-              access: { read: "appMembers", write: "appMembers" },
-            },
-          },
-        },
-        deskFiles("Released").files
-      );
     const drafted = await appDraftedAt(env, app);
     await writeToObject(drafted, await builder.api.whoami(), {
       revision: await revisionOf(app),

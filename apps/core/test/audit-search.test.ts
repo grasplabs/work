@@ -411,6 +411,11 @@ const exportedObligations = async (api: Api) => {
   };
 };
 
+const statusOf = async (...args: Parameters<typeof download>) => {
+  const response = await download(...args);
+  return response.status;
+};
+
 describe("audit log export", () => {
   it("ends with the open obligations, 1,000 at most, saying exactly whether that is all, and records how many it read", async () => {
     const { api } = await signedInApi(idp, "admin");
@@ -633,10 +638,6 @@ describe("audit log export", () => {
       },
     ]);
 
-    const statusOf = async (...args: Parameters<typeof download>) => {
-      const response = await download(...args);
-      return response.status;
-    };
     expect({
       builder: await statusOf(builder.session, "format=csv"),
       nobody: await statusOf(undefined, "format=csv"),
@@ -655,17 +656,18 @@ describe("audit log export", () => {
   });
 });
 
+const refusals = async (role: Role) => {
+  const { api } = await signedInApi(idp, role);
+  return await Promise.all([
+    outcome(api.audit.search()),
+    outcome(api.audit.export({}, "json")),
+    outcome(api.audit.verify()),
+    outcome(api.audit.lastVerification()),
+  ]);
+};
+
 describe("audit log access", () => {
   it("is for admins only", async () => {
-    const refusals = async (role: Role) => {
-      const { api } = await signedInApi(idp, role);
-      return await Promise.all([
-        outcome(api.audit.search()),
-        outcome(api.audit.export({}, "json")),
-        outcome(api.audit.verify()),
-        outcome(api.audit.lastVerification()),
-      ]);
-    };
     for (const role of ["builder", "user"] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
       await expect(refusals(role)).resolves.toStrictEqual([

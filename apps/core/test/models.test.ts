@@ -163,6 +163,36 @@ const refuse = (): never => {
   throw new Error("Unavailable");
 };
 
+/** The calls each cap test makes, one after another, as a person would. */
+const capCalls = async (providerEnv: Env, model: string) => {
+  const working = work();
+  const appId =
+    "context" in working && working.context.type === "app"
+      ? working.context.appId
+      : undefined;
+  const asked = [
+    { maxTokens: 500 },
+    {},
+    { maxTokens: 10_000_000 },
+    // An App's bound, as its admin approved it.
+    {
+      maxTokens: 2000,
+      binding: { app: appIdSchema.parse(appId), alias: "writer" },
+    },
+  ];
+  for (const ask of asked) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another
+    await models(providerEnv).call({
+      model,
+      input: "Write something.",
+      ...ask,
+      purpose: ask.maxTokens === 2000 ? "app.resource" : "chat.turn",
+      trigger: newPerson(),
+      work: working,
+    });
+  }
+};
+
 // A test waits up to 10 seconds for a call's audit events (`auditedFor`),
 // which reach the log through the audit outbox after the answer. Under
 // the default five seconds a slow event would fail as a test timeout, not
@@ -650,10 +680,8 @@ describe("model gateway", { timeout: 30_000 }, () => {
         trigger: newPerson(),
         work: work(),
       })
-      .then(
-        () => "admitted",
-        (error: unknown) => error
-      );
+      .then(() => "admitted")
+      .catch((error: unknown) => error);
     expect(told).toMatchObject({
       code: "model.rate_limited",
       details: { retryAfterSeconds: 60 },
@@ -686,10 +714,8 @@ describe("model gateway", { timeout: 30_000 }, () => {
         trigger: newPerson(),
         work: work(),
       })
-      .then(
-        () => "answered",
-        (error: unknown) => error
-      );
+      .then(() => "answered")
+      .catch((error: unknown) => error);
 
     expect({ told, requests: provider.requests.length }).toMatchObject({
       told: { code: "model.rate_limited", details: { retryAfterSeconds: 60 } },
@@ -799,36 +825,6 @@ describe("model gateway", { timeout: 30_000 }, () => {
       cleared.mockRestore();
     }
   });
-
-  /** The calls each cap test makes, one after another, as a person would. */
-  const capCalls = async (providerEnv: Env, model: string) => {
-    const working = work();
-    const appId =
-      "context" in working && working.context.type === "app"
-        ? working.context.appId
-        : undefined;
-    const asked = [
-      { maxTokens: 500 },
-      {},
-      { maxTokens: 10_000_000 },
-      // An App's bound, as its admin approved it.
-      {
-        maxTokens: 2000,
-        binding: { app: appIdSchema.parse(appId), alias: "writer" },
-      },
-    ];
-    for (const ask of asked) {
-      // oxlint-disable-next-line no-await-in-loop -- one after another
-      await models(providerEnv).call({
-        model,
-        input: "Write something.",
-        ...ask,
-        purpose: ask.maxTokens === 2000 ? "app.resource" : "chat.turn",
-        trigger: newPerson(),
-        work: working,
-      });
-    }
-  };
 
   // Each API names the cap its own way: Anthropic's messages `max_tokens`,
   // OpenAI's responses `max_output_tokens`, and Mistral's chat completions
@@ -1001,7 +997,7 @@ const firstWordsMs = async (
       messages: [{ role: "user", content: question, timestamp: Date.now() }],
     })
   );
-  let firstMs: number | undefined = undefined;
+  let firstMs: number | undefined;
   for await (const event of stream) {
     if (firstMs === undefined && event.type === "text_delta") {
       firstMs = performance.now() - started;

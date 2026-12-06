@@ -964,6 +964,26 @@ const rowOf = async (oid: string) =>
     .bind(oid)
     .first<number>("enabled");
 
+const suspendAfterFirstPage = async (body: string) => {
+  const [jan, kai, lee] = [
+    await memberWith(crypto.randomUUID()),
+    await memberWith(crypto.randomUUID()),
+    await memberWith(crypto.randomUUID()),
+  ];
+  await directoryHolds(
+    [user({ id: jan.oid, accountEnabled: false }), user({ id: lee.oid })],
+    [{ id: kai.oid }]
+  );
+  await deletedFailAt(0, 200, body);
+  await readAt(nextDay());
+  return {
+    status: await readStatus(),
+    jan: await suspensionOf(jan.userId),
+    kai: await suspensionOf(kai.userId),
+    lee: await rowOf(lee.oid),
+  };
+};
+
 // Slice 3b: missing from the read, and in Entra's deleted users, is a
 // leaver; missing alone is nobody's proof.
 describe("a member whose directory account was deleted", () => {
@@ -1172,25 +1192,6 @@ describe("a member whose directory account was deleted", () => {
 
   it("goes on without them when their first page came but isn't a list, empty or not JSON, and says so", async () => {
     await connectedDirectory(idp);
-    const attempt = async (body: string) => {
-      const [jan, kai, lee] = [
-        await memberWith(crypto.randomUUID()),
-        await memberWith(crypto.randomUUID()),
-        await memberWith(crypto.randomUUID()),
-      ];
-      await directoryHolds(
-        [user({ id: jan.oid, accountEnabled: false }), user({ id: lee.oid })],
-        [{ id: kai.oid }]
-      );
-      await deletedFailAt(0, 200, body);
-      await readAt(nextDay());
-      return {
-        status: await readStatus(),
-        jan: await suspensionOf(jan.userId),
-        kai: await suspensionOf(kai.userId),
-        lee: await rowOf(lee.oid),
-      };
-    };
     // The read as before 3b: people, ties and 3a's suspensions.
     const asBefore = {
       status: {
@@ -1203,8 +1204,8 @@ describe("a member whose directory account was deleted", () => {
     };
 
     expect({
-      empty: await attempt(""),
-      notJson: await attempt("<html>Sign in</html>"),
+      empty: await suspendAfterFirstPage(""),
+      notJson: await suspendAfterFirstPage("<html>Sign in</html>"),
     }).toStrictEqual({ empty: asBefore, notJson: asBefore });
   });
 

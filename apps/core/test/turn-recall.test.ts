@@ -1382,10 +1382,12 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
         }),
       },
       async () => {
-        const asked = chat.ask(`When does depot ${depot} open?`).then(
-          () => "answered",
-          (error: unknown) => (error instanceof Error ? error.message : "")
-        );
+        const asked = chat
+          .ask(`When does depot ${depot} open?`)
+          .then(() => "answered")
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : ""
+          );
         await vi.waitFor(
           () => {
             expect(step.reached).toBeTruthy();
@@ -1449,10 +1451,12 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       },
       async () => {
         // Settled here, either way: a rejection is never left unhandled.
-        const asked = chat.ask(`When does depot ${depot} open?`).then(
-          () => "answered",
-          (error: unknown) => (error instanceof Error ? error.message : "")
-        );
+        const asked = chat
+          .ask(`When does depot ${depot} open?`)
+          .then(() => "answered")
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : ""
+          );
         await vi.waitFor(
           () => {
             expect(step.reached).toBeTruthy();
@@ -1492,6 +1496,58 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 });
+
+/**
+ * In a new person's Teams direct message, code (`env.brainRecall`)
+ * or the `searchBrain` tool recalls a company source; `change`
+ * happens to it; they ask again of something else: whether the second
+ * turn's requests still carry what the first recalled.
+ */
+const recalledResentAfter = async (
+  way: "code" | "tool",
+  change: (source: SourceRef, depot: string, teamId: string) => Promise<unknown>
+) => {
+  const person = await signedInWithRole(idp, "user");
+  const teamId = crypto.randomUUID();
+  const db = drizzle(env.DB);
+  await db.insert(teams).values({
+    id: teamId,
+    name: `Team ${unique()}`,
+    organizationId,
+    createdAt: new Date(),
+  });
+  await db.insert(teamMembers).values({
+    id: crypto.randomUUID(),
+    teamId,
+    userId: person.userId,
+    createdAt: new Date(),
+  });
+  const depot = word();
+  const marker = word();
+  const source = await forEveryone(`${depot} ${marker}`);
+  const asked = { question: depot, budget: { tokens: 800 } };
+  const step =
+    way === "code"
+      ? codeStep(
+          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+        )
+      : toolStep("searchBrain", { question: asked.question });
+  const provider = await fakeProvider(step, says("Noted."), says("Noted."));
+  const ask = async (text: string) =>
+    await conversationTurn(person.userId, text, { kind: "direct" });
+  // A question the recall before it finds nothing for.
+  await ask("Please look that up.");
+  const first = JSON.stringify(provider.requests.map(({ body }) => body));
+  await change(source, depot, teamId);
+  const before = provider.requests.length;
+  await ask("Thanks, and what else is new?");
+  const second = provider.requests.slice(before).map(({ body }) => body);
+  return {
+    recalled: first.includes(marker),
+    answered: second.length > 0,
+    resent: JSON.stringify(second).includes(marker),
+  };
+};
 
 describe("what the recall before a question may reach", setUpTime, () => {
   it("recalls with no grant: what the person said about themselves in their own chat, and only what everyone may read in a chat others share, and nothing with an outsider in it", async () => {
@@ -2332,61 +2388,6 @@ describe("what the recall before a question may reach", setUpTime, () => {
   });
 
   it("withholds what a chat's code or search recalled in a direct message once the person's teams may no longer read it, as in their own chat in Grasp", async () => {
-    /**
-     * In a new person's Teams direct message, code (`env.brainRecall`)
-     * or the `searchBrain` tool recalls a company source; `change`
-     * happens to it; they ask again of something else: whether the second
-     * turn's requests still carry what the first recalled.
-     */
-    const resentAfter = async (
-      way: "code" | "tool",
-      change: (
-        source: SourceRef,
-        depot: string,
-        teamId: string
-      ) => Promise<unknown>
-    ) => {
-      const person = await signedInWithRole(idp, "user");
-      const teamId = crypto.randomUUID();
-      const db = drizzle(env.DB);
-      await db.insert(teams).values({
-        id: teamId,
-        name: `Team ${unique()}`,
-        organizationId,
-        createdAt: new Date(),
-      });
-      await db.insert(teamMembers).values({
-        id: crypto.randomUUID(),
-        teamId,
-        userId: person.userId,
-        createdAt: new Date(),
-      });
-      const depot = word();
-      const marker = word();
-      const source = await forEveryone(`${depot} ${marker}`);
-      const asked = { question: depot, budget: { tokens: 800 } };
-      const step =
-        way === "code"
-          ? codeStep(
-              `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
-            )
-          : toolStep("searchBrain", { question: asked.question });
-      const provider = await fakeProvider(step, says("Noted."), says("Noted."));
-      const ask = async (text: string) =>
-        await conversationTurn(person.userId, text, { kind: "direct" });
-      // A question the recall before it finds nothing for.
-      await ask("Please look that up.");
-      const first = JSON.stringify(provider.requests.map(({ body }) => body));
-      await change(source, depot, teamId);
-      const before = provider.requests.length;
-      await ask("Thanks, and what else is new?");
-      const second = provider.requests.slice(before).map(({ body }) => body);
-      return {
-        recalled: first.includes(marker),
-        answered: second.length > 0,
-        resent: JSON.stringify(second).includes(marker),
-      };
-    };
     /** A new version only a team the person isn't in may read. */
     const narrowedAway = async (source: SourceRef, depot: string) => {
       await narrowedToTeam(source, depot, crypto.randomUUID());
@@ -2397,16 +2398,16 @@ describe("what the recall before a question may reach", setUpTime, () => {
     // as their teams, as in Grasp, so what their team still may read stays.
     expect({
       code: {
-        unchanged: await resentAfter("code", leftAlone),
-        toTheirTeam: await resentAfter("code", narrowedToTeam),
-        away: await resentAfter("code", narrowedAway),
-        erased: await resentAfter("code", erasedWhole),
+        unchanged: await recalledResentAfter("code", leftAlone),
+        toTheirTeam: await recalledResentAfter("code", narrowedToTeam),
+        away: await recalledResentAfter("code", narrowedAway),
+        erased: await recalledResentAfter("code", erasedWhole),
       },
       tool: {
-        unchanged: await resentAfter("tool", leftAlone),
-        toTheirTeam: await resentAfter("tool", narrowedToTeam),
-        away: await resentAfter("tool", narrowedAway),
-        erased: await resentAfter("tool", erasedWhole),
+        unchanged: await recalledResentAfter("tool", leftAlone),
+        toTheirTeam: await recalledResentAfter("tool", narrowedToTeam),
+        away: await recalledResentAfter("tool", narrowedAway),
+        erased: await recalledResentAfter("tool", erasedWhole),
       },
     }).toStrictEqual({
       code: {
