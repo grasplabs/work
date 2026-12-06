@@ -23,6 +23,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { withBuildLock } from "../../../packages/compiler/build-lock.ts";
+
 const repo = path.join(import.meta.dirname, "../../..");
 
 /** Where the builds are kept, one directory per key. */
@@ -130,18 +132,19 @@ export const prebuiltKey = (root = repo): string | null => {
   return hash.digest("hex").slice(0, 32);
 };
 
-/** What is kept: where each lives in a run, and its name in the build. */
+/** What is kept: where each lives in a run, or in a build kept. */
 export interface PrebuiltFiles {
   assets: string;
   versionModule: string;
   connectBundle: string;
 }
 
-const names: readonly (readonly [keyof PrebuiltFiles, string])[] = [
-  ["assets", "assets"],
-  ["versionModule", "compiler-version.js"],
-  ["connectBundle", "connect"],
-];
+/** Where each part of a build lives in `dir`, as it is kept. */
+export const prebuiltFilesIn = (dir: string): PrebuiltFiles => ({
+  assets: path.join(dir, "assets"),
+  versionModule: path.join(dir, "compiler-version.js"),
+  connectBundle: path.join(dir, "connect"),
+});
 
 const complete = "complete";
 
@@ -157,10 +160,10 @@ export const restorePrebuilt = (key: string, files: PrebuiltFiles): boolean => {
   utimesSync(kept, now, now);
   rmSync(files.assets, { recursive: true, force: true });
   rmSync(files.connectBundle, { recursive: true, force: true });
-  for (const [what, name] of names) {
-    const to = files[what];
-    mkdirSync(path.dirname(to), { recursive: true });
-    cpSync(path.join(kept, name), to, { recursive: true });
+  const from = prebuiltFilesIn(kept);
+  for (const what of ["assets", "versionModule", "connectBundle"] as const) {
+    mkdirSync(path.dirname(files[what]), { recursive: true });
+    cpSync(from[what], files[what], { recursive: true });
   }
   return true;
 };
@@ -197,24 +200,30 @@ const pruneKept = (): void => {
 };
 
 /**
- * Keeps the run's build under `key`: written aside and moved in whole, so
- * a run reading the directory never sees half of it. Other keys' builds
- * stay for runs that still read them; only long-unused ones go.
+ * Builds into a directory of its own (`build`) what is kept under `key`,
+ * unless it is kept already, and moves it in whole, so a run reading the
+ * directory never sees half of it. One build of a key at a time, across
+ * processes (build-lock.ts): whoever waited finds it kept. Built in a
+ * directory named by the key alone, never the process, so what a build
+ * writes of its paths is the same in every build of the key. Other keys'
+ * builds stay for runs that still read them; only long-unused ones go.
  */
-export const savePrebuilt = (key: string, files: PrebuiltFiles): void => {
-  const aside = path.join(prebuiltRoot, `.${process.pid}`);
-  rmSync(aside, { recursive: true, force: true });
-  for (const [what, name] of names) {
-    cpSync(files[what], path.join(aside, name), {
-      recursive: true,
-    });
-  }
-  writeFileSync(path.join(aside, complete), key);
-  try {
-    renameSync(aside, path.join(prebuiltRoot, key));
-  } catch {
-    // Another run kept the same build first.
-    rmSync(aside, { recursive: true, force: true });
-  }
+export const keepPrebuilt = async (
+  key: string,
+  build: (dir: string) => Promise<void>
+): Promise<void> => {
+  const kept = path.join(prebuiltRoot, key);
+  await withBuildLock(kept, async () => {
+    if (existsSync(path.join(kept, complete))) {
+      return;
+    }
+    const dir = path.join(prebuiltRoot, `.${key}`);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    await build(dir);
+    writeFileSync(path.join(dir, complete), key);
+    rmSync(kept, { recursive: true, force: true });
+    renameSync(dir, kept);
+  });
   pruneKept();
 };
