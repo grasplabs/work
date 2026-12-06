@@ -480,6 +480,7 @@ const StepList = ({
 );
 
 const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
+  const { t } = useLingui();
   const scopeOf = useScopeWords();
   const lineOf = useStepLine();
   const said = useId();
@@ -506,7 +507,11 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
         </span>
       ))}
       <span id={said} {...stylex.props(visuallyHidden)}>
-        {[lineOf(task), drawn.ways.get(task.id)]
+        {[
+          lineOf(task),
+          task.guarded ? t`Only if its condition holds` : undefined,
+          drawn.ways.get(task.id),
+        ]
           .filter((words) => words !== undefined)
           .join(". ")}
       </span>
