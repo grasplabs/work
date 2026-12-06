@@ -1454,6 +1454,8 @@ export const appFrameCodes = sqliteTable(
     appId: text("app_id")
       .notNull()
       .references(() => apps.id, { onDelete: "cascade" }),
+    /** Whose it is: the person its grant opens for, so erasing them takes it (person-erasure.ts). */
+    userId: text("user_id").notNull(),
     /** What it opens, as JSON: whose, on which host, which build. */
     grant: text().notNull(),
     /** An open's: the hash of the key it goes with. */
@@ -1466,7 +1468,10 @@ export const appFrameCodes = sqliteTable(
     binding: text(),
     expiresAt: integer("expires_at").notNull(),
   },
-  (table) => [index("app_frame_codes_expires_at").on(table.expiresAt)]
+  (table) => [
+    index("app_frame_codes_expires_at").on(table.expiresAt),
+    index("app_frame_codes_user_id").on(table.userId),
+  ]
 );
 
 export const appVersions = sqliteTable(

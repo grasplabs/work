@@ -1327,7 +1327,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     await env.DB.batch(
       Array.from({ length: frameCodesSweptPerOpen + 50 }, (_, index) =>
         env.DB.prepare(
-          "INSERT INTO app_frame_codes (hash, use, app_id, grant, expires_at) VALUES (?, 'enter', ?, '{}', ?)"
+          "INSERT INTO app_frame_codes (hash, use, app_id, user_id, grant, expires_at) VALUES (?, 'enter', ?, 'nobody', '{}', ?)"
         ).bind(`swept-${app}-${index}`, app, long)
       )
     );

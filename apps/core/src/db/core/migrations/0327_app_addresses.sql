@@ -9,6 +9,7 @@ CREATE TABLE `app_frame_codes` (
 	`hash` text PRIMARY KEY NOT NULL,
 	`use` text NOT NULL,
 	`app_id` text NOT NULL,
+	`user_id` text NOT NULL,
 	`grant` text NOT NULL,
 	`key` text,
 	`binding` text,
@@ -17,6 +18,7 @@ CREATE TABLE `app_frame_codes` (
 );
 --> statement-breakpoint
 CREATE INDEX `app_frame_codes_expires_at` ON `app_frame_codes` (`expires_at`);--> statement-breakpoint
+CREATE INDEX `app_frame_codes_user_id` ON `app_frame_codes` (`user_id`);--> statement-breakpoint
 -- A removed App gets no address (app-removal.ts deletes its own): an open
 -- that races its removal records none.
 CREATE TRIGGER `app_addresses_removed_app_insert` BEFORE INSERT ON `app_addresses`

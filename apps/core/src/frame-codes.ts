@@ -57,6 +57,7 @@ export const keepFrameCodes = async (
   const kept = db(env);
   const shared = {
     appId: app,
+    userId: grant.userId,
     grant: JSON.stringify(grant),
     expiresAt: grant.until,
   };
@@ -191,6 +192,7 @@ export const keepFrameSeal = async (
       hash,
       use: "seal",
       appId: app,
+      userId: grant.userId,
       grant: JSON.stringify(grant),
       binding: await sha256Hex(binding),
       expiresAt: grant.until,
