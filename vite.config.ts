@@ -713,6 +713,15 @@ export default defineConfig({
     ignorePatterns: [...(ultracite.ignorePatterns ?? []), ...generated],
   },
   test: {
+    // No module cache on disk (Vitest 5 keeps one by default). A module it
+    // serves skips the plugins' transforms, so the admin's server functions
+    // were never registered and answered 500, and stack traces pointed at
+    // the wrong lines. Every module it marks also goes into the snapshot a
+    // fresh Workers runner is sent in one message: over workerd's 32 MiB
+    // limit for a second page file on a worker, which ends the worker
+    // (cloudflare/workers-sdk issues 16349 and 16331). CI starts each run
+    // without it, and a local second run measured no faster with it.
+    fsModuleCache: false,
     // The admin's and the deployer's Cloudflare Vite plugin cannot load as
     // a Vitest project; their tests have configs of their own.
     projects: [
