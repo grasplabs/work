@@ -2560,10 +2560,14 @@ export class AgentConversation {
     if ((await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    // The next question starts: why the last one stopped is shown no more,
-    // nor what it handed back.
+    // The next question starts: why the last one stopped is shown no more.
+    // What a turn handed back stays until its person asks again, past the
+    // turn that follows its write, which may start before the page heard
+    // it (the page takes it once a turn).
     this.shown.stopped = null;
-    this.shown.handedBack = null;
+    if (request.continues?.decided !== true) {
+      this.shown.handedBack = null;
+    }
     this.#surface.changed();
     for (let failures = 0; ; failures += 1) {
       let used: ChatHarness | undefined;

@@ -3505,8 +3505,9 @@ export class ChatHarness {
    * end, whose final boundary would place them in a run of their own; the
    * turn takes no more (`#close`, `queueQuestion`). Their words go to the
    * chat's followers with why (`ChatHandedBack`), for the page to put back
-   * in its box. In memory only, as a stop's are: a restart before the page
-   * reads them loses the words, never the write's outcome.
+   * in its box, until its person asks again. In memory only, as a stop's
+   * are: a restart before the page reads them loses the words, never the
+   * write's outcome.
    */
   async #handBack(turnId: string, error: unknown): Promise<void> {
     this.#close(turnId);

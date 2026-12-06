@@ -1723,10 +1723,12 @@ describe(
       await b.release();
       await approving;
       const answer = await decidedTurnEnded(chat);
-      // The next question starts: nothing is handed back any more.
+      // The turn after the change is no question of the person's: what was
+      // handed back is still sent, should the page not have heard it yet.
       await vi.waitFor(() => {
-        expect(shown.handedBack).toBeUndefined();
+        expect(shown.running).toBeFalsy();
       });
+      const after = shown.handedBack?.texts;
       const turns = await turnRecordsOf(chat.chat.id, 2);
       const sent = chat.provider.requests.map(({ body }) =>
         JSON.stringify(body)
@@ -1743,6 +1745,7 @@ describe(
           question: sent.some((body) => body.includes(question)),
         },
         waiting: await inboxHeld(person),
+        after,
       }).toStrictEqual({
         during: {
           requests: 1,
@@ -1760,6 +1763,7 @@ describe(
         requests: 2,
         heard: { note: true, question: false },
         waiting: [],
+        after: [question],
       });
     });
 

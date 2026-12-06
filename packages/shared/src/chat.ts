@@ -1393,9 +1393,9 @@ export interface ChatUpdate {
   stopped: ChatStop | null;
   /**
    * The questions the last turn handed back unasked (`ChatHandedBack`),
-   * which the page puts back in its box, once, saying why. Kept until the
-   * next question starts, and not over a restart; left out while there
-   * are none.
+   * which the page puts back in its box, once, saying why. Kept until its
+   * person's next question starts (past the turn that follows the write),
+   * and not over a restart; left out while there are none.
    */
   handedBack?: ChatHandedBack;
   /**
