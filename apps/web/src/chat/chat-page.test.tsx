@@ -836,43 +836,6 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("puts the questions a turn handed back unasked in the box once, saying why where a refused send says it", async () => {
-    const waiting = {
-      code: "agent.change_waiting",
-      message: "A change is waiting for your OK.",
-    };
-    // The turn ended on a change it held, Germany? handed back; the
-    // same again in the next update, as core sends it until the next
-    // question starts.
-    const handedBack = async (
-      _chatId: string,
-      _after: number | null,
-      onUpdate: (update: ChatUpdate) => void
-    ): Promise<never> => {
-      await Promise.resolve();
-      const update: ChatUpdate = {
-        ...answering([]),
-        partial: null,
-        running: false,
-        handedBack: { turnId: "turn-1", texts: ["Germany?"], stop: waiting },
-      };
-      onUpdate(update);
-      onUpdate({ ...update, messages: [] });
-      return await Promise.withResolvers<never>().promise;
-    };
-    await opened("chat-a", undefined, handedBack);
-    await settled();
-    const why =
-      "A change is waiting for your OK. Approve or cancel it, then send your message again.";
-
-    expect({
-      box: box()?.textContent,
-      // The box's own line, where a send it took back says why.
-      said: seen.chat?.composer.failure,
-      shown: document.body.textContent.includes(why),
-    }).toStrictEqual({ box: "Germany?", said: why, shown: true });
-  });
-
   it("says an answer cut off was, with Continue, which picks its turn up with the model chosen in the box", async () => {
     const { asked } = await opened(
       "chat-a",

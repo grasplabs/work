@@ -5,11 +5,7 @@ import {
   chatFileTypeOf,
   seedTitleOf,
 } from "@grasp-os/shared/chat";
-import type {
-  ChatHandedBack,
-  ChatMake,
-  ChatStart,
-} from "@grasp-os/shared/chat";
+import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { Subject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
@@ -31,7 +27,6 @@ import {
 import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
 import { emptyDraft, moveNewDraft, useDraft } from "./drafts.ts";
-import type { Draft } from "./drafts.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { chatMentionsOf } from "./mentions.tsx";
 import {
@@ -270,69 +265,6 @@ const chatFor = (
     : { chatId, start: startOf(chatId) };
 
 /**
- * `typed` with the questions `back` before it, the oldest first: what a
- * stop dropped, or a turn handed back unasked, into the box again, to send
- * again or let go.
- */
-export const withQuestionsBack = (
-  back: readonly string[],
-  typed: string
-): string => [...back, typed].filter((each) => each.trim() !== "").join("\n\n");
-
-/**
- * The turns whose handed-back questions a box of this tab took, by chat
- * and turn: each goes into one box once.
- */
-const handedBackTaken = new Set<string>();
-
-/**
- * Puts what chat `chatId`'s last turn handed back unasked (core's
- * `ChatHandedBack`: it ended on a change it held after they were queued) into
- * the box, as a stop's dropped questions go, once a turn, and says why
- * where a refused send says it (`said`); none the box holds already, as
- * a draft kept over a reload may.
- */
-const useHandedBack = (
-  chatId: string | undefined,
-  handedBack: ChatHandedBack | null,
-  changeDraft: (change: (now: Draft) => Draft) => void,
-  said: (why: string) => void
-): void => {
-  const handedTurn =
-    handedBack === null || chatId === undefined
-      ? undefined
-      : `${chatId}/${handedBack.turnId}`;
-  const [handedIn, setHandedIn] = useState<string>();
-  if (
-    handedBack !== null &&
-    handedTurn !== undefined &&
-    handedTurn !== handedIn &&
-    !handedBackTaken.has(handedTurn)
-  ) {
-    setHandedIn(handedTurn);
-    said(failureText(handedBack.stop, "own"));
-  }
-  useEffect(() => {
-    if (
-      handedBack === null ||
-      handedIn === undefined ||
-      handedIn !== handedTurn ||
-      handedBackTaken.has(handedIn)
-    ) {
-      return;
-    }
-    handedBackTaken.add(handedIn);
-    changeDraft((now) => ({
-      ...now,
-      text: withQuestionsBack(
-        handedBack.texts.filter((each) => !now.text.includes(each)),
-        now.text
-      ),
-    }));
-  }, [handedBack, handedIn, handedTurn, changeDraft]);
-};
-
-/**
  * What the box to ask in needs: the text, model and effort, and asking in
  * `chatId`, or in a new chat named after the question.
  */
@@ -398,8 +330,7 @@ export const useAsk = (
   // Whether the box that sent it is still on the page: once it goes, this
   // one takes back what failed (`takesBack`).
   const senderHere = useSenderHere(here);
-  const { messages, queued, running, handedBack } =
-    useFollowedChat(chatId).view;
+  const { messages, queued, running } = useFollowedChat(chatId).view;
   const reconnecting = useReconnecting(busy || running);
   // A question from the box that failed to send comes back into it, which
   // says why: the box that sent it, or, once that one is gone (Chat's
@@ -417,8 +348,6 @@ export const useAsk = (
       setFileProblem(back.problem);
     }
   }
-  // What the chat's last turn handed back unasked, into this box.
-  useHandedBack(chatId, handedBack, changeDraft, setReturnedWhy);
   // Taken back, or core's copy in the thread: it is no longer on its way.
   // Taken back, its key is this box's to send it again with, so core
   // takes it once even if the first try reached it.
@@ -687,7 +616,9 @@ export const useAsk = (
     const { dropped } = ended;
     changeDraft((now) => ({
       ...now,
-      text: withQuestionsBack(dropped, now.text),
+      text: [...dropped, now.text]
+        .filter((each) => each.trim() !== "")
+        .join("\n\n"),
     }));
   };
   /** Has the agent take the questions queued behind its answer at once. */

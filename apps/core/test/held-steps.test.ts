@@ -1411,15 +1411,14 @@ const shownFrom = async (
         );
 };
 
-// A question queued into a turn before its step held a call: whatever the
-// design, the person still sees it while the call waits, the model is
-// asked nothing meanwhile, and the answer after the decision answers it.
-// Expected to fail until that is so: today the turn hands it back unasked.
+// A question queued into a turn before its step held a call: the person
+// still sees it while the call waits, the model is asked nothing
+// meanwhile, and the answer after the decision answers it.
 describe(
-  "a question queued into a turn before its step held a call, expected to fail until it is answered after the decision",
+  "a question queued into a turn before its step held a call",
   setUpTime,
   () => {
-    it.fails.each([
+    it.each([
       ["approved", "approve", "Sent. Nobody else was copied."],
       ["declined", "decline", "Not sent. Nobody else was copied."],
       ["ended with its day", "expire", "It ended. Nobody else was copied."],

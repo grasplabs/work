@@ -287,14 +287,11 @@ const heldRefusal =
  * Ends the turn's run once its code held a write for its person that
  * still stands (`holds`, read from the write's record as each call asks):
  * no call of the model's runs after it, in the same round or later, and
- * the round that held it is its last (`endsHere`, which hands back what
- * was queued into the turn). A script's own calls after it are refused
- * by its run (chat-code-runs.ts `keepHeld`).
+ * the round that held it is its last, however soon it was decided. A
+ * script's own calls after it are refused by its run (chat-code-runs.ts
+ * `keepHeld`).
  */
-export const heldEndsTurn = (turn: {
-  holds: () => boolean;
-  endsHere: () => Promise<boolean>;
-}): Extension =>
+export const heldEndsTurn = (turn: { holds: () => boolean }): Extension =>
   defineExtension({
     name: "grasp.held-ends-turn",
     tasks: [HeldEndsRun],
@@ -306,10 +303,8 @@ export const heldEndsTurn = (turn: {
             : undefined,
       }),
       hook(GenerationTask, {
-        afterTools: async () =>
-          (await turn.endsHere())
-            ? { tasks: [hookTask(HeldEndsRun, null)] }
-            : undefined,
+        afterTools: () =>
+          turn.holds() ? { tasks: [hookTask(HeldEndsRun, null)] } : undefined,
       }),
     ],
   });

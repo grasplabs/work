@@ -802,7 +802,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("answers a message queued into the turn before its change was held with the line that the change waits for their OK, once, asks nothing for it, and leaves the change waiting", async () => {
+  it("takes a message queued into the turn before its change was held as asked: nothing more is posted while the change waits, nothing is asked for it, and the one answer after the decision covers it", async () => {
+    const answered = `Not sent, as you decided, and Cleo isn't copied. ${unique()}`;
     const admin = await signedInApi(idp, "admin");
     // A send, and a search the mail server holds until the test lets it go.
     const mail = await mailConnection(
@@ -826,7 +827,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
           "It waits for you.",
           // A search first, then the send held beside a second search.
           `await ${call("mail.search", { query: "hold-1" })}; await Promise.all([${call("MAIL_SEND", ben)}, ${call("mail.search", { query: "hold-2" })}.catch(() => null)]); return "held";`
-        )
+        ),
+        says(answered)
       )
     );
     // Handed over without waiting on its turn, which the search holds.
@@ -864,22 +866,53 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     await mail.release();
     // The turn ends with the round that held the send: its card comes.
     await lastCard(person.teams.conversation);
-    const line = say("changeWaiting", "en");
     await vi.waitFor(
       async () => {
-        const { lines } = await reached(person.teams.conversation);
-        expect(lines).toContain(line);
+        await expect(
+          runInDurableObject(object, (instance) => {
+            const { live, shown } = conversationIn(instance);
+            return live === undefined && !shown.running;
+          })
+        ).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const { lines } = await reached(person.teams.conversation);
+    const during = {
+      // Cards alone, the turn's and its change's: no line of words for
+      // the queued message.
+      lines: lines.filter((line) => line !== ""),
+      asked: person.provider.requests.length,
+      waiting: await heldFor(person, "chat_app"),
+    };
+    // Declined in the Inbox: the one turn after it answers both.
+    for (const { id } of during.waiting) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    await vi.waitFor(
+      async () => {
+        const shown = await shownLast(person.teams.conversation);
+        expect(count(shown, answered)).toBe(1);
       },
       { timeout: 20_000, interval: 50 }
     );
-    const { lines } = await reached(person.teams.conversation);
-    const waiting = await heldFor(person, "chat_app");
+    const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
 
     expect({
-      said: lines.filter((each) => each === line).length,
+      during: { ...during, waiting: during.waiting.length },
       asked: person.provider.requests.length,
-      waiting: waiting.length,
-    }).toStrictEqual({ said: 1, asked: 1, waiting: 1 });
+      heard: {
+        message: last.includes("Copy Cleo in too."),
+        decided: last.includes("<decided"),
+      },
+      shown: count(await shownLast(person.teams.conversation), answered),
+    }).toStrictEqual({
+      during: { lines: [], asked: 1, waiting: 1 },
+      asked: 2,
+      heard: { message: true, decided: true },
+      shown: 1,
+    });
   });
 
   it("says it stopped for access, once, when a permission the step that held a change ran on is revoked before it ends: no card, nothing waiting", async () => {

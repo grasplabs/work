@@ -58,7 +58,6 @@ import { piTablePrefix } from "./chat-entries.ts";
 import type {
   ChatHarness,
   ChatHost,
-  HandedBack,
   openViewer,
   QueuedQuestion,
   TurnEnd,
@@ -331,12 +330,6 @@ export type Said = Awaited<ReturnType<ChatTranscript["answersAfter"]>>;
 export interface ConversationSurface {
   /** What its followers are shown changed: they are sent it. */
   changed: () => void;
-  /**
-   * Its turn handed questions back unasked (`ChatHost.handedBack`): a
-   * surface without a box answers each where it was asked; a page takes
-   * them from what it is shown (`ChatUpdate.handedBack`).
-   */
-  handedBack?: (handed: HandedBack) => void;
   /** Its person's list is told where it stands now, after what was told before. */
   tellList?: () => Promise<void>;
   /** The transcript shows more, committed (`ChatHost.kept`). */
@@ -550,7 +543,6 @@ export class AgentConversation {
       queued: [],
       waiting: null,
       stopped: null,
-      handedBack: null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
       held: ctx.storage.kv.get<number>(heldKey) ?? 0,
       checking: false,
@@ -587,9 +579,6 @@ export class AgentConversation {
       },
       picture: async (fileId, maxBytes) =>
         await this.#surface.picture?.(fileId, maxBytes),
-      handedBack: (handed) => {
-        this.#surface.handedBack?.(handed);
-      },
       show: (now) => {
         Object.assign(this.shown, now);
         this.#surface.changed();
@@ -2629,13 +2618,7 @@ export class AgentConversation {
       throw agentErrors.create("agent.chat_not_found");
     }
     // The next question starts: why the last one stopped is shown no more.
-    // What a turn handed back stays until its person asks again, past the
-    // turn that follows its write, which may start before the page heard
-    // it (the page takes it once a turn).
     this.shown.stopped = null;
-    if (request.continues?.decided !== true) {
-      this.shown.handedBack = null;
-    }
     this.#surface.changed();
     for (let failures = 0; ; failures += 1) {
       let used: ChatHarness | undefined;

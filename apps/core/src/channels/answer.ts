@@ -68,7 +68,6 @@ export type RefusedLine =
   | "declined"
   | "chatFull"
   | "accessStopped"
-  | "changeWaiting"
   | "removed"
   | "failed";
 
@@ -110,8 +109,6 @@ const agentLines: Partial<
   "agent.busy": "busy",
   "agent.chat_full": "chatFull",
   "agent.history_revoked": "accessStopped",
-  // Queued into a turn that ended on a change it held: handed back.
-  "agent.change_waiting": "changeWaiting",
   // A message that would decline a change being sent: not answered, and
   // sent again in a moment. The AI model isn't busy.
   "agent.held_sending": "failed",
@@ -160,7 +157,6 @@ export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   declined: "failed",
   chatFull: "failed",
   accessStopped: "failed",
-  changeWaiting: "stopped",
   removed: "stopped",
   failed: "failed",
 };
@@ -181,19 +177,17 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
     chatFull: "failed",
     accessStopped: "failed",
     failed: "failed",
-    // A change waits for its person: nothing went wrong.
-    changeWaiting: null,
     // Someone removed since the door let them in: nothing about Stephen.
     removed: null,
   };
 
 /**
  * Answers the member's message `messageId`, in `locale`, that the
- * conversation didn't take, refused or handed back unasked with `error`:
- * its line, its request settled as the line says, and the count it stands
- * for. The one path for a message not taken, at the door or after.
+ * conversation didn't take or refused with `error`: its line, its request
+ * settled as the line says, and the count it stands for. The one path for
+ * a message not taken.
  */
-export const notTaken = async (
+const notTaken = async (
   env: Env,
   thread: { post: (line: string) => Promise<unknown> },
   {

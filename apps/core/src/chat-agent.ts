@@ -136,6 +136,12 @@ export interface ChatAgent {
    * asked before every model request and every compaction.
    */
   withheld: () => Promise<ReadonlySet<string>>;
+  /**
+   * Whether a change waits in the chat for its person's decision
+   * (chat-harness.ts `#changeWaits`): read from its durable row before
+   * every model request, none of which goes meanwhile (`requestRefusal`).
+   */
+  changeWaits: () => boolean;
   /** Called as each of the turn's requests starts, before its guard. */
   asking: () => void;
   /**
@@ -727,16 +733,43 @@ const unreadable = (error: unknown): Error =>
     : new Error("What this chat may read could not be told.");
 
 /**
- * Why no request of `chat` may go now, or none: once its context holds
- * what is withheld, until the host withheld it (`withhold`), or when that
- * can't be told. Never throws.
+ * What a model request refused while a change waits reads as
+ * (`requestRefusal`): pi keeps it as its run's failed response, which the
+ * chat never shows (`refusedForChange`), and settles that run's input
+ * with it as its detail.
+ */
+export const changeWaitsRefusal =
+  "Not sent: a change waits for the person's decision.";
+
+/**
+ * Why a request is refused while a change waits (`requestRefusal`): the
+ * turn isn't stopped, and nothing is said. The question pi placed for
+ * the run stays as asked, and the turn that follows the decision answers
+ * it, as it reads it in the chat's context.
+ */
+export const changeWaits = new Error(changeWaitsRefusal);
+
+/** Whether `message` is a response refused while a change waited (`changeWaits`). */
+export const refusedForChange = (message: Message | undefined): boolean =>
+  message?.role === "assistant" &&
+  message.stopReason === "error" &&
+  message.errorMessage === changeWaitsRefusal;
+
+/**
+ * Why no request of `chat` may go now, or none: while a change waits in
+ * it for its person (`changeWaits`); once
+ * its context holds what is withheld, until the host withheld it
+ * (`withhold`), or when that can't be told. Never throws.
  */
 export const requestRefusal = async (
-  agent: Pick<ChatAgent, "withheld">,
+  agent: Pick<ChatAgent, "withheld" | "changeWaits">,
   chat: ChatReader,
   context: Context
 ): Promise<Error | undefined> => {
   try {
+    if (agent.changeWaits()) {
+      return changeWaits;
+    }
     return (await mayRead(agent, chat, context))
       ? undefined
       : agentErrors.create("agent.history_revoked");
@@ -833,11 +866,14 @@ export const relayedStream = (
  * summarizer, any other. Each request a model gets passes here. One the
  * guard stops is never sent, and nothing of the chat goes: the turn stops
  * (`stop`), and pi reads the request as failed, so no summary is made of
- * it either.
+ * it either. One refused while a change waits (`changeWaits`) stops
+ * nothing: pi reads it as failed, never retried (its words are no failure
+ * pi retries, and pi's retry is off once a request was asked for,
+ * chat-harness.ts `retryPolicy`), and the chat shows nothing of it.
  */
 export const guardedStream =
   (
-    agent: Pick<ChatAgent, "withheld" | "stop">,
+    agent: Pick<ChatAgent, "withheld" | "changeWaits" | "stop">,
     chat: () => ChatReader,
     context: Context,
     stream: ModelStream
@@ -858,6 +894,14 @@ export const guardedStream =
         for await (const event of stream(model, sent, options)) {
           push(event);
         }
+        return;
+      }
+      if (stop === changeWaits) {
+        push({
+          type: "error",
+          reason: "error",
+          error: failedResponse(model, changeWaitsRefusal),
+        });
         return;
       }
       try {

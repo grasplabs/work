@@ -1,6 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatHandedBack } from "@grasp-os/shared/chat";
+import type { ChatStop } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -198,6 +198,23 @@ const firstEntry = (
     )
     .one().id;
 
+/** Sends `text` in chat `chatId` as `person`, as their page does. */
+const sentAs = async (
+  person: Awaited<ReturnType<typeof setUp>>["person"],
+  chatId: string,
+  text: string
+): Promise<void> => {
+  await person.api.chats.send(chatId, { text, model });
+};
+
+/** Presses Stop in chat `chatId` as `person`, as their page does. */
+const stoppedAs = async (
+  person: Awaited<ReturnType<typeof setUp>>["person"],
+  chatId: string
+): Promise<void> => {
+  await person.api.chats.cancel(chatId);
+};
+
 /** Declines the step the chat waits on, and waits for the turn after. */
 const declined = async (
   person: Awaited<ReturnType<typeof setUp>>["person"],
@@ -278,83 +295,6 @@ describe("a change held for its person", setUpTime, () => {
       outcome: "waiting",
       checks: [],
       requests: 2,
-    });
-  });
-
-  it("ends its turn with the round all the same when a question was queued into it before it was held: the question is handed back unasked, and the change still waits for its person", async () => {
-    const question = "No, show me the draft first.";
-    const { person, mail, chat } = await setUp(
-      [],
-      // Waits at the mail server, then sends.
-      codeStep(
-        `await ${heldSearch}; return (await ${send("One")}).pending?.id ?? null;`
-      ),
-      says("Nothing was sent.")
-    );
-    const shown: { handedBack?: ChatHandedBack } = {};
-    await person.api.chats.watch(chat.chat.id, null, ({ handedBack }) => {
-      if (handedBack !== undefined && handedBack !== null) {
-        shown.handedBack = handedBack;
-      }
-    });
-
-    const asked = chat.ask("Send Ben the mail.");
-    await serverHolds(mail);
-    // Sent while the turn runs: queued into it, before the change is held.
-    await person.api.chats.send(chat.chat.id, { text: question, model });
-    await mail.release();
-    const answered = await asked;
-    const handedBack = await vi.waitFor(
-      () => {
-        expect(shown.handedBack).toBeDefined();
-        return shown.handedBack;
-      },
-      { timeout: 20_000, interval: 20 }
-    );
-    const waiting = await inboxHeld(person);
-    const step = await heldStepIn(
-      chatObjectOf(chat.stub, chat.chat.id),
-      chat.personId
-    );
-    const during = {
-      requests: chat.provider.requests.length,
-      waiting: waiting.map(({ action }) => action),
-      step: step?.calls.length,
-    };
-    // Its person declines it in the Inbox: the turn that follows hears it.
-    const [change] = waiting;
-    if (change === undefined) {
-      throw new Error("Expected the held send");
-    }
-    await person.api.pendingActions.decline(change.id);
-    const answer = await decidedTurnEnded(chat);
-    const sent = chat.provider.requests.map(({ body }) => JSON.stringify(body));
-
-    expect({
-      outcome: answered.outcome,
-      handedBack: handedBack && {
-        texts: handedBack.texts,
-        stop: handedBack.stop.code,
-      },
-      during,
-      answer,
-      // The question was never asked: its person sends it again.
-      asked: sent.some((body) => body.includes(question)),
-      held: decidedHeld(chat.provider),
-      sent: await mail.did(),
-    }).toStrictEqual({
-      outcome: "waiting",
-      handedBack: { texts: [question], stop: "agent.change_waiting" },
-      during: { requests: 1, waiting: ["mail.send"], step: 1 },
-      answer: "Nothing was sent.",
-      asked: false,
-      held: [
-        expect.objectContaining({
-          action: "mail.send",
-          notRun: "the person declined it",
-        }),
-      ],
-      sent: { calls: 0, sent: [] },
     });
   });
 
@@ -1603,12 +1543,14 @@ const sendBesideSearch = async (...replies: ProviderReply[]) => {
   const shown: {
     queued: string[];
     running: boolean;
-    handedBack: ChatHandedBack | undefined;
-  } = { queued: [], running: false, handedBack: undefined };
+    stopped: ChatStop | null;
+    cutOff: boolean;
+  } = { queued: [], running: false, stopped: null, cutOff: false };
   await person.api.chats.watch(chat.chat.id, null, (update) => {
     shown.queued = (update.queued ?? []).map(({ text }) => text);
     shown.running = update.running;
-    shown.handedBack = update.handedBack;
+    shown.stopped = update.stopped;
+    shown.cutOff = update.cutOff;
   });
   return { person, admin, chat, a, b, readA, shown };
 };
@@ -1633,7 +1575,7 @@ const roundEnds = async <T>(
   );
   await serverHolds(a);
   // Sent while the script runs: queued into its turn.
-  await person.api.chats.send(chat.chat.id, { text: question, model });
+  await sentAs(person, chat.chat.id, question);
   await vi.waitFor(() => {
     expect(shown.queued).toStrictEqual([question]);
   });
@@ -1673,22 +1615,6 @@ const approvedHeld = async (
 };
 
 /**
- * What the page of `set` shows once the turn handed its questions back
- * and no turn runs (`ChatUpdate.handedBack`).
- */
-const handedBackShown = async (
-  set: Awaited<ReturnType<typeof sendBesideSearch>>
-) =>
-  await vi.waitFor(
-    () => {
-      expect(set.shown.running).toBeFalsy();
-      expect(set.shown.handedBack).toBeDefined();
-      return { ...set.shown };
-    },
-    { timeout: 20_000, interval: 20 }
-  );
-
-/**
  * What the turn that follows the change `chat`'s first turn held answered,
  * once it ended: the model's second request, whatever it heard.
  */
@@ -1704,206 +1630,12 @@ const followedUp = async (
   return await turnEnded(chat);
 };
 
-/**
- * Why a turn hands its questions back as it ends on a change it held: the
- * change waits for its person's OK.
- */
-const handedBackStop = {
-  code: "agent.change_waiting",
-  message: agentErrors.create("agent.change_waiting").message,
-};
-
-describe(
-  "a question queued into a turn before the change it ends on was held",
-  setUpTime,
-  () => {
-    it("is handed back unasked while the change is sent, no run starting, and the turn after the change hears only it", async () => {
-      const question = "And who else should get it?";
-      const set = await sendBesideSearch(says("Sent to Ben."));
-      const { person, chat, b, shown } = set;
-      const {
-        change,
-        result: { approving },
-      } = await roundEnds(
-        set,
-        question,
-        async (held) => await approvedHeld(set, held)
-      );
-      // While it is sent: nothing runs or asks the model again, the
-      // question is no longer queued but handed back, and the send waits.
-      const step = await heldStepIn(
-        chatObjectOf(chat.stub, chat.chat.id),
-        chat.personId
-      );
-      const [first] = await turnRecordsOf(chat.chat.id, 1);
-      const seen = await handedBackShown(set);
-      const during = {
-        requests: chat.provider.requests.length,
-        queued: seen.queued,
-        running: seen.running,
-        handedBack: seen.handedBack,
-        waits: step?.calls.map(({ id }) => id),
-      };
-      await b.release();
-      await approving;
-      const answer = await decidedTurnEnded(chat);
-      // The turn after the change is no question of the person's: what was
-      // handed back is still sent, should the page not have heard it yet.
-      await vi.waitFor(() => {
-        expect(shown.running).toBeFalsy();
-      });
-      const after = shown.handedBack?.texts;
-      const turns = await turnRecordsOf(chat.chat.id, 2);
-      const sent = chat.provider.requests.map(({ body }) =>
-        JSON.stringify(body)
-      );
-
-      expect({
-        during,
-        answer,
-        // One turn after the change, which heard it, and not the question.
-        turns: turns.map(({ id }) => id).slice(1),
-        requests: sent.length,
-        heard: {
-          note: sent.at(-1)?.includes("<decided"),
-          question: sent.some((body) => body.includes(question)),
-        },
-        waiting: await inboxHeld(person),
-        after,
-      }).toStrictEqual({
-        during: {
-          requests: 1,
-          queued: [],
-          running: false,
-          handedBack: {
-            turnId: first?.id,
-            texts: [question],
-            stop: handedBackStop,
-          },
-          waits: [change.id],
-        },
-        answer: "Sent to Ben.",
-        turns: [`follows:${change.id}`],
-        requests: 2,
-        heard: { note: true, question: false },
-        waiting: [],
-        after: [question],
-      });
-    });
-
-    it("is handed back unasked while the change is sent though a permission the script read with was revoked, and the turn after the change withholds that script and the note under it", async () => {
-      const question = "And what did the search find?";
-      const set = await sendBesideSearch(
-        says("That read is no longer mine to share.")
-      );
-      const { admin, chat, b, readA } = set;
-      const {
-        change,
-        result: { approving },
-      } = await roundEnds(set, question, async (held) => {
-        const approved = await approvedHeld(set, held);
-        // A's grant goes, B's stays.
-        await admin.api.permissions.revoke(readA);
-        return approved;
-      });
-      const seen = await handedBackShown(set);
-      const during = {
-        requests: chat.provider.requests.length,
-        handedBack: seen.handedBack?.stop,
-      };
-      await b.release();
-      await approving;
-      // Its note withheld, the turn after it names nothing decided.
-      const answer = await followedUp(chat);
-      const turns = await turnRecordsOf(chat.chat.id, 2);
-      const [run] = await runRecords(chat.stub, chat.chat.id);
-      const sent = chat.provider.requests.map(({ body }) =>
-        JSON.stringify(body)
-      );
-
-      expect({
-        during,
-        answer,
-        turns: turns.map(({ id }) => id).slice(1),
-        status: run?.status,
-        // The script's result and the note of the send, both withheld.
-        withheld: timesIn(sent.at(-1) ?? "", withheldResult),
-        leaked: sent.filter(
-          (body) => body.includes(found) || body.includes(markers.sent)
-        ).length,
-      }).toStrictEqual({
-        during: { requests: 1, handedBack: handedBackStop },
-        answer: "That read is no longer mine to share.",
-        turns: [`follows:${change.id}`],
-        status: "revoked",
-        withheld: 2,
-        leaked: 0,
-      });
-    });
-
-    it("is handed back unasked with nothing asked of connect, out of reach or not, and the change still waits for its person", async () => {
-      const question = "Actually, hold off.";
-      const set = await sendBesideSearch(says("Not sent."));
-      const { person, chat } = set;
-      const connect = connectFailing("declineAction", 1);
-      const { change, result: restore } = await roundEnds(
-        set,
-        question,
-        async () =>
-          await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
-            CONNECT: connect.CONNECT,
-          })
-      );
-      await restore();
-      const waitingNow = await inboxHeld(person);
-      const seen = await handedBackShown(set);
-      const during = {
-        requests: chat.provider.requests.length,
-        queued: seen.queued,
-        handedBack: seen.handedBack && {
-          texts: seen.handedBack.texts,
-          stop: seen.handedBack.stop,
-        },
-        waiting: waitingNow.map(({ id }) => id),
-        // Its decline never tried: connect would have refused it once.
-        declinesLeft: connect.left.times,
-      };
-      await person.api.pendingActions.decline(change.id);
-      const answer = await decidedTurnEnded(chat);
-      const turns = await turnRecordsOf(chat.chat.id, 2);
-
-      expect({
-        during,
-        answer,
-        turns: turns.map(({ id }) => id).slice(1),
-        requests: chat.provider.requests.length,
-      }).toStrictEqual({
-        during: {
-          requests: 1,
-          queued: [],
-          handedBack: {
-            texts: [question],
-            stop: handedBackStop,
-          },
-          waiting: [change.id],
-          declinesLeft: 1,
-        },
-        answer: "Not sent.",
-        turns: [`follows:${change.id}`],
-        requests: 2,
-      });
-    });
-  }
-);
-
-// A question queued into a turn before its code held a change, and Send
-// now pressed meanwhile, or the question reaching pi only after the hold:
-// what the person must get whatever the design. No model request goes
-// while the change waits, the change still waits for them, the question
-// stays theirs to see (asked or queued), and the answer after the
-// decision answers it. Each is expected to fail until that is so: today
-// Send now asks the model while the change waits, and a question that
-// reached pi after the hold is withdrawn.
+// A question queued into a turn before its code held a change: pi places
+// it as the round that held the change ends, Send now pressed meanwhile or
+// not, or should it reach pi only after the hold. No model request goes
+// while the change waits (chat-agent.ts `requestRefusal`), nothing is said
+// of it, the change still waits for its person, the question stays theirs
+// to see, and the answer after the decision answers it.
 
 /**
  * Presses Send now in `chat` as its person, as their page's call reaches
@@ -1996,11 +1728,32 @@ const lastAsked = (
 ): boolean =>
   JSON.stringify(chat.provider.requests.at(-1)?.body ?? "").includes(question);
 
+/**
+ * Waits until nothing of `chat` runs and its model was sent nothing more
+ * for a while: whatever the chat would start after a turn has started,
+ * and ended, by then.
+ */
+const quiet = async (
+  chat: Awaited<ReturnType<typeof sendBesideSearch>>["chat"]
+): Promise<void> => {
+  let last = -1;
+  await vi.waitFor(
+    async () => {
+      await turnEnded(chat);
+      const now = chat.provider.requests.length;
+      const same = now === last;
+      last = now;
+      expect(same).toBeTruthy();
+    },
+    { timeout: 20_000, interval: 500 }
+  );
+};
+
 describe(
-  "a question queued into a turn before the change it ends on was held, expected to fail until it is answered after the decision",
+  "a question queued into a turn before the change it ends on was held",
   setUpTime,
   () => {
-    it.fails("asks the model nothing on Send now while the change waits, which still waits, and the answer after the approval answers the question", async () => {
+    it("asks the model nothing on Send now while the change waits, which still waits, and the answer after the approval answers the question", async () => {
       const question = "And who else should get it?";
       const set = await sendBesideSearch(says("Sent to Ben, and nobody else."));
       const { chat, b } = set;
@@ -2030,7 +1783,7 @@ describe(
       });
     });
 
-    it.fails("asks the model nothing once the object wakes from a restart just after Send now, the change still waiting, and the answer after the approval answers the question", async () => {
+    it("asks the model nothing once the object wakes from a restart just after Send now, the change still waiting, and the answer after the approval answers the question", async () => {
       const question = "Copy Cleo in too?";
       const set = await sendBesideSearch(
         says("Sent to Ben. Cleo wasn't copied.")
@@ -2064,7 +1817,7 @@ describe(
       });
     });
 
-    it.fails("keeps a question that reached pi after the change was held and before its round ended, asks the model nothing while the change waits, and answers it after the decline", async () => {
+    it("keeps a question that reached pi after the change was held and before its round ended, asks the model nothing while the change waits, and answers it after the decline", async () => {
       const question = "Who else gets it?";
       const { person, mail, chat } = await setUp(
         [],
@@ -2189,6 +1942,178 @@ describe(
         asked: true,
         waiting: [],
         sent: { calls: 0, sent: [] },
+      });
+    });
+
+    it("is answered once, after the decision and with its note, when its person approves the change before the round that held it ends: no turn more, and nothing asked while the change waited", async () => {
+      const question = "And who else should get it?";
+      const set = await sendBesideSearch(
+        says("Sent to Ben, and nobody else."),
+        says("A second answer.")
+      );
+      const { chat, b, shown } = set;
+      const { change, result } = await roundEnds(
+        set,
+        question,
+        async (held) => {
+          // The change waits, the round's second search still held.
+          const waiting = {
+            requests: chat.provider.requests.length,
+            waits: await chatWaitsOn(chat),
+          };
+          // Approved in the Inbox and sent, and the chat told, all before
+          // the round ends.
+          const { approving } = await approvedHeld(set, held);
+          await b.release();
+          await approving;
+          await vi.waitFor(
+            async () => {
+              await expect(chatWaitsOn(chat)).resolves.toBeNull();
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+          return { waiting, decided: chat.provider.requests.length };
+        }
+      );
+      await quiet(chat);
+      const turns = await turnRecordsOf(chat.chat.id, 1);
+      const sent = chat.provider.requests.map(({ body }) =>
+        JSON.stringify(body)
+      );
+      const answering = sent.filter((body) => body.includes(question));
+      // After the turn that held it, the turn that follows it at most.
+      const later = turns.slice(1).map(({ id }) => id);
+
+      expect({
+        ...result,
+        after: await shownFrom(chat, question),
+        // The one request that carried the question came after the
+        // decision, its note in it.
+        answering: answering.map((body) => timesIn(body, "<decided")),
+        notes: decidedNotes(chat.provider).length,
+        requests: sent.length,
+        later:
+          later.length <= 1 &&
+          later.every((id) => id === `follows:${change.id}`),
+        stopped: shown.stopped,
+        cutOff: shown.cutOff,
+      }).toStrictEqual({
+        waiting: { requests: 1, waits: change.id },
+        decided: 1,
+        after: [
+          { role: "user", text: question },
+          { role: "assistant", text: "Sent to Ben, and nobody else." },
+        ],
+        answering: [1],
+        notes: 1,
+        requests: 2,
+        later: true,
+        stopped: null,
+        cutOff: false,
+      });
+    });
+
+    it("stays as asked and unanswered when its person stops while the change waits, nothing said of it: the change is declined, no turn follows, and their next question's turn reads it", async () => {
+      const question = "Who else gets it?";
+      const set = await sendBesideSearch(
+        says("Nothing was sent, and nobody else gets it.")
+      );
+      const { person, chat, shown } = set;
+      const { change } = await roundEnds(set, question, async () => {
+        // Nothing while the round runs.
+      });
+      const during = {
+        ...(await whileWaiting(set, question)),
+        said: await shownFrom(chat, question),
+        stopped: shown.stopped,
+        cutOff: shown.cutOff,
+      };
+      await stoppedAs(person, chat.chat.id);
+      const stopped = {
+        requests: chat.provider.requests.length,
+        said: await shownFrom(chat, question),
+        waiting: await inboxHeld(person),
+      };
+      const next = await chat.ask("Did anything go out?");
+
+      expect({
+        during,
+        stopped,
+        next: next.answer,
+        asked: lastAsked(chat, question),
+        heard: decidedNotes(chat.provider),
+        requests: chat.provider.requests.length,
+      }).toStrictEqual({
+        during: {
+          requests: 1,
+          seen: true,
+          waiting: [change.id],
+          said: [{ role: "user", text: question }],
+          stopped: null,
+          cutOff: false,
+        },
+        stopped: {
+          requests: 1,
+          said: [{ role: "user", text: question }],
+          waiting: [],
+        },
+        next: "Nothing was sent, and nobody else gets it.",
+        asked: true,
+        heard: [],
+        requests: 2,
+      });
+    });
+
+    it("is answered in the turn after the change though a permission the script read with was revoked while it was sent, which withholds that script and the note under it", async () => {
+      const question = "And what did the search find?";
+      const set = await sendBesideSearch(
+        says("That read is no longer mine to share.")
+      );
+      const { admin, chat, b, readA } = set;
+      const {
+        change,
+        result: { approving },
+      } = await roundEnds(set, question, async (held) => {
+        const approved = await approvedHeld(set, held);
+        // A's grant goes, B's stays.
+        await admin.api.permissions.revoke(readA);
+        return approved;
+      });
+      const during = await whileWaiting(set, question);
+      await b.release();
+      await approving;
+      // Its note withheld, the turn after it names nothing decided.
+      const answer = await followedUp(chat);
+      const turns = await turnRecordsOf(chat.chat.id, 2);
+      const [run] = await runRecords(chat.stub, chat.chat.id);
+      const sent = chat.provider.requests.map(({ body }) =>
+        JSON.stringify(body)
+      );
+
+      expect({
+        during: { requests: during.requests, seen: during.seen },
+        answer,
+        after: await shownFrom(chat, question),
+        turns: turns.map(({ id }) => id).slice(1),
+        status: run?.status,
+        // The script's result and the note of the send, both withheld.
+        withheld: timesIn(sent.at(-1) ?? "", withheldResult),
+        asked: lastAsked(chat, question),
+        leaked: sent.filter(
+          (body) => body.includes(found) || body.includes(markers.sent)
+        ).length,
+      }).toStrictEqual({
+        during: { requests: 1, seen: true },
+        answer: "That read is no longer mine to share.",
+        after: [
+          { role: "user", text: question },
+          { role: "assistant", text: "That read is no longer mine to share." },
+        ],
+        turns: [`follows:${change.id}`],
+        status: "revoked",
+        withheld: 2,
+        asked: true,
+        leaked: 0,
       });
     });
   }

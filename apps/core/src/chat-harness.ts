@@ -48,9 +48,7 @@ import type {
   ChatMake,
   ChatPartial,
   ChatPictureType,
-  ChatHandedBack,
   ChatQueued,
-  ChatStop,
 } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -80,6 +78,8 @@ import type {
 import { memberOf } from "./auth/identity.ts";
 import { readThinkingBrain } from "./brain-rpc.ts";
 import {
+  changeWaits,
+  changeWaitsRefusal,
   chatAgent,
   guardedStream,
   mustWithhold,
@@ -88,6 +88,7 @@ import {
   questionContent,
   questionText,
   recallTextOf,
+  refusedForChange,
   relayedStream,
   requestRefusal,
   runPart,
@@ -195,11 +196,6 @@ export interface ChatHost {
    */
   show: (now: Partial<TurnShown>) => void;
   /**
-   * The questions turn `turnId` handed back unasked (`HandedBack`), for a
-   * surface without a box to answer each where it was asked.
-   */
-  handedBack?: (handed: HandedBack) => void;
-  /**
    * The chat now waits on its person's decision on the write its turn's
    * code step `step` held (held-steps.ts): told once a step, after what it
    * said before it waits is kept.
@@ -279,17 +275,6 @@ export interface ChatOwn {
 }
 
 /**
- * The questions a turn handed back unasked (`ChatHarness.#handBack`):
- * each with its words, the ID it was queued with (`QueuedQuestion.id`, a
- * channel's message) and its key, when known, and why.
- */
-export interface HandedBack {
-  turnId: string;
-  questions: { text: string; id?: string; key?: string }[];
-  stop: ChatStop;
-}
-
-/**
  * The step whose write the chat waits on (`ChatHarness.heldStep`): its
  * calls by ID, how each stands read from connect as the chat's pages are
  * sent it (`ChatHeldStep`).
@@ -307,8 +292,6 @@ export interface TurnShown {
   waiting: ModelWait | null;
   /** Whether the chat's last turn ended cut off (`cutOffIn`). */
   cutOff: boolean;
-  /** The questions its last turn handed back unasked (`#handBack`). */
-  handedBack: ChatHandedBack | null;
 }
 
 /** One question of a chat, as its Workspace hands it over. */
@@ -988,19 +971,24 @@ interface LastInput {
  * person's stop (`stopped`). A model that failed, a restart, a check that
  * stopped the turn all count. Not a run that failed before a question
  * queued into the turn was answered in a run of its own: pi keeps the
- * failure through a run it starts as the failed one ends. What a continue
- * needs (`#submit`), and what the page offers Continue for.
+ * failure through a run it starts as the failed one ends. Never a turn
+ * that held a write (`held`): it ended with the round that held it, and
+ * what was queued into it is answered in the turn that follows the
+ * decision. What a continue needs (`#submit`), and what the page offers
+ * Continue for.
  */
 const cutOffIn = (
   turn: Readonly<TurnRecord> | undefined,
   stopped: Readonly<{ turnId: string }> | undefined,
   live: Readonly<LiveState> | undefined,
-  last: LastInput | undefined
+  last: LastInput | undefined,
+  held: (turnId: string) => boolean
 ): boolean => {
   const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
   return (
     turnId !== undefined &&
     turn?.ended === true &&
+    !held(turnId) &&
     last?.turnId === turnId &&
     live?.run === undefined &&
     live?.runFailure !== undefined &&
@@ -1099,9 +1087,6 @@ const inboxQuestionsOf = (inbox: unknown): InboxQuestion[] => {
       : [];
   });
 };
-
-/** What a queued question's entry says of it besides its words: its key. */
-const queuedKeySchema = z.object({ key: z.string().optional() });
 
 /** A queued question as the chat shows it: its person's own words. */
 const queuedOf = ({ id, content }: InboxQuestion): ChatQueued => ({
@@ -1245,7 +1230,11 @@ const shownOf = (entry: EntryRecord): ShownMessage[] => {
   if (entry.kind === "pi.tool-result" && message.role === "toolResult") {
     return [{ entryId, message: withPlainDiagnostics(message, entry.data) }];
   }
-  return entry.kind === "pi.assistant" ? [{ entryId, message }] : [];
+  // A response refused while a change waited was never asked for: the
+  // question stays as asked, for the turn after the decision to answer.
+  return entry.kind === "pi.assistant" && !refusedForChange(message)
+    ? [{ entryId, message }]
+    : [];
 };
 
 /**
@@ -2077,11 +2066,7 @@ export class ChatHarness {
       // started a run of its own in it: the turn waits for that too, and
       // checks what it wrote then. Then it takes no more, decided with
       // nothing awaited between, so none slips in after.
-      if (
-        !this.#running &&
-        this.#joining.size === 0 &&
-        this.#inbox.length === 0
-      ) {
+      if (!this.#busy()) {
         break;
       }
       // oxlint-disable-next-line no-await-in-loop -- see above
@@ -2400,10 +2385,13 @@ export class ChatHarness {
         cursor,
         context
       );
-      // A continue's own begin after the entry it was claimed after.
+      // A continue's own begin after the entry it was claimed after. A
+      // response refused as a change waited was never asked for.
       entries.push(
         ...page.items.filter(
-          ({ id }) => continues === undefined || id !== question
+          ({ id, model }) =>
+            (continues === undefined || id !== question) &&
+            !refusedForChange(model?.[0])
         )
       );
       cursor = page.next;
@@ -2458,7 +2446,7 @@ export class ChatHarness {
     let newest = await this.#newest();
     // And until the questions queued into it are in pi (`#joining`), and
     // placed (`#placeHeld`).
-    while (this.#running || this.#joining.size > 0 || this.#inbox.length > 0) {
+    while (this.#busy()) {
       // oxlint-disable-next-line no-await-in-loop -- until pi is idle
       await Promise.allSettled(this.#joining);
       // oxlint-disable-next-line no-await-in-loop -- until pi is idle
@@ -2519,7 +2507,10 @@ export class ChatHarness {
    * The last input of turn `turnId` pi keeps: its question (or its
    * continue), a notice it took after (`noticeRequestPrefix`), or a
    * question queued into it (`queuedRequestPrefix`), found by their
-   * request IDs.
+   * request IDs. Not a question whose run was refused as a change waited
+   * (`changeWaits`): a turn that held a write ends as the round that held
+   * it ended, and what pi placed after it is answered in the turn that
+   * follows the decision.
    */
   async #lastInputOf(turnId: string): Promise<Submission | undefined> {
     let cursor: Cursor | undefined;
@@ -2533,12 +2524,18 @@ export class ChatHarness {
         context
       );
       last = page.items.find(
-        ({ type, requestId }) =>
-          (type === "continue" && requestId === turnId) ||
-          (type === "input" &&
-            (requestId === turnId ||
-              requestId?.startsWith(noticeRequestPrefix(turnId)) === true ||
-              requestId?.startsWith(queuedRequestPrefix(turnId)) === true))
+        (record) =>
+          !(
+            record.status === "unanswered" &&
+            record.detail === changeWaitsRefusal
+          ) &&
+          ((record.type === "continue" && record.requestId === turnId) ||
+            (record.type === "input" &&
+              (record.requestId === turnId ||
+                record.requestId?.startsWith(noticeRequestPrefix(turnId)) ===
+                  true ||
+                record.requestId?.startsWith(queuedRequestPrefix(turnId)) ===
+                  true)))
       );
       cursor = page.next;
     } while (last === undefined && cursor !== undefined);
@@ -2594,7 +2591,8 @@ export class ChatHarness {
           turn,
           await tx.doc(StoppedDoc),
           await tx.doc(LiveDoc, this.#conversation.id),
-          last
+          last,
+          this.#host.own.heldIn
         )
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
@@ -2825,7 +2823,7 @@ export class ChatHarness {
       this.#harness.snapshot(LiveDoc, this.#conversation.id, context),
       this.#lastTurnInput(),
     ]);
-    return cutOffIn(turn, stopped, live, last);
+    return cutOffIn(turn, stopped, live, last, this.#host.own.heldIn);
   }
 
   /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
@@ -2837,6 +2835,31 @@ export class ChatHarness {
     return turnId === undefined || last === undefined
       ? undefined
       : { turnId, input: last.id };
+  }
+
+  /**
+   * Whether a change waits in the chat for its person: its held write's
+   * row (pending-write.ts), durable, so a restart reads the same. No model
+   * request goes meanwhile (chat-agent.ts `requestRefusal`), Send now does
+   * nothing (`sendNow`), and nothing queued is placed (`#placeHeld`).
+   */
+  #changeWaits(): boolean {
+    return this.#write.get() !== undefined;
+  }
+
+  /**
+   * Whether the turn under way has more to wait for before it settles: pi runs,
+   * a question queued into it is on its way to pi (`#joining`), or pi
+   * holds one to place (`#placeHeld`), which it places none of while a
+   * change waits (`#changeWaits`): the turn that follows the decision
+   * takes those.
+   */
+  #busy(): boolean {
+    return (
+      this.#running ||
+      this.#joining.size > 0 ||
+      (this.#inbox.length > 0 && !this.#changeWaits())
+    );
   }
 
   /**
@@ -2857,8 +2880,12 @@ export class ChatHarness {
    * turn's model and setup answer it, without a recall of its own (the
    * agent searches the brain itself). Once, by its ID, however often it is
    * sent. Waits while the turn is still on its way to pi. False when the
-   * turn takes no more (it ended, or settles now): its Workspace asks it as
-   * a turn of its own.
+   * turn takes no more (it ended, or settles now, or held a write): its
+   * Workspace asks it as a turn of its own. One queued before the turn's
+   * code held a write is placed as the round that held it ends, and asks
+   * the model nothing while the write waits (`#changeWaits`): the turn
+   * that follows the decision answers it, or, decided before that round
+   * ended, the run pi starts as it ends, the decision's note before it.
    */
   async queueQuestion(
     turnId: string,
@@ -2899,16 +2926,10 @@ export class ChatHarness {
       context
     );
     this.#join(queued);
-    const submission = await queued;
-    // Its turn held a write while it was on its way: that turn ends with
-    // the round that held it, so it takes the question no more than it
-    // would have a moment later. Withdrawn, unless pi placed it already.
-    if (
-      this.#host.own.heldIn(turnId) &&
-      (await submission.abort(context)) === "aborted"
-    ) {
-      return false;
-    }
+    // Should its turn have held a write while it was on its way, pi
+    // places it as the round that held it ends, and the guard sends
+    // nothing for it until the write is decided (`#changeWaits`).
+    await queued;
     return true;
   }
 
@@ -2919,7 +2940,9 @@ export class ChatHarness {
    * pi keeps the queued questions through it (`onAbort: "keep"`), and a
    * continue places them, in order, and answers them in the same turn. A
    * restart between the two leaves them held, and the turn places them as
-   * it goes on (`#placeHeld`).
+   * it goes on (`#placeHeld`). Nothing while a change waits
+   * (`#changeWaits`): the turn ends with the round that held it, and the
+   * turn that follows the decision answers them.
    */
   async sendNow(turnId: string): Promise<void> {
     // The chat's turn, whether a `run` waits on it or a restart left it to
@@ -2928,7 +2951,8 @@ export class ChatHarness {
     if (
       this.#active !== turnId ||
       this.#stopped !== undefined ||
-      this.#inbox.length === 0
+      this.#inbox.length === 0 ||
+      this.#changeWaits()
     ) {
       return;
     }
@@ -2944,10 +2968,11 @@ export class ChatHarness {
    * Places the questions pi holds queued while nothing runs, with a
    * continue: those Send now kept through its stop. A turn its person
    * stopped, or its guard did, drops them instead (`#withdraw`), should a
-   * restart have cut that stop off before it did.
+   * restart have cut that stop off before it did. None while a change
+   * waits (`#changeWaits`): the turn that follows the decision takes them.
    */
   async #placeHeld(turnId: string): Promise<void> {
-    if (this.#running || this.#inbox.length === 0) {
+    if (this.#running || this.#inbox.length === 0 || this.#changeWaits()) {
       return;
     }
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
@@ -2981,34 +3006,13 @@ export class ChatHarness {
    * meanwhile.
    */
   async #withdraw(): Promise<string[]> {
-    const dropped = await this.#withdrawn();
-    return dropped.map(({ text }) => text);
-  }
-
-  /**
-   * Withdraws every question pi holds queued (`#withdraw`): each it
-   * withdrew, oldest first, with its words, its request ID (`queueQuestion`
-   * names it after its turn and the question's own ID) and its key.
-   */
-  async #withdrawn(): Promise<
-    { text: string; requestId?: string; key?: string }[]
-  > {
-    const dropped: { text: string; requestId?: string; key?: string }[] = [];
+    const dropped: string[] = [];
     for (const question of this.#inbox) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
-      const record = await this.#storage.submission(question.id, context);
-      // oxlint-disable-next-line no-await-in-loop -- see above
       const queued = await this.#harness.submission(question.id, context);
       // oxlint-disable-next-line no-await-in-loop -- see above
       if ((await queued?.abort(context)) === "aborted") {
-        const { key } = queuedKeySchema.safeParse(question.data).data ?? {};
-        dropped.push({
-          text: queuedOf(question).text,
-          ...(record?.requestId === undefined
-            ? {}
-            : { requestId: record.requestId }),
-          ...(key === undefined ? {} : { key }),
-        });
+        dropped.push(queuedOf(question).text);
       }
     }
     return dropped;
@@ -3406,7 +3410,7 @@ export class ChatHarness {
    * permission it rests on was revoked: as far as its holder can be
    * reached now, else it waits as it was, and its holder refuses it on its
    * person's yes, as it rests on the permission no longer. Its turn ends
-   * with the round that held it all the same (`#endsHere`), and no turn
+   * with the round that held it all the same (`heldEndsTurn`), and no turn
    * follows it: its agent reads the step's revoked result in its person's
    * next turn. Declined, no change is left for its person to decide, and
    * the turn answers nothing more: it stops as revoked (`#endOf`), which
@@ -3550,61 +3554,6 @@ export class ChatHarness {
     return page.items[0];
   }
 
-  /**
-   * Whether turn `request` ends with the round in which its code held a
-   * write (`heldEndsTurn`): always, however soon it was decided, and
-   * whatever was queued into it before. That is handed back to its person
-   * unasked (`#handBack`), before the round's end could place it: no run
-   * starts while the write waits, and its person sends it again, which
-   * declines the write first as a question of its own (`#submit`).
-   */
-  async #endsHere({ turnId }: TurnRequest): Promise<boolean> {
-    if (!this.#host.own.heldIn(turnId)) {
-      return false;
-    }
-    await this.#handBack(turnId);
-    return true;
-  }
-
-  /**
-   * Hands the questions queued into turn `turnId` back to its person,
-   * unasked, as the turn ends on the write it held (`#endsHere`):
-   * withdrawn from pi's inbox as a stop withdraws them (`#withdraw`),
-   * inside the round's `afterTools`, so before the round's end, whose
-   * final boundary would place them in a run of their own; the turn takes
-   * no more (`#close`, `queueQuestion`). Their words go to the chat's
-   * followers with why (`ChatHandedBack`: a change waits for its
-   * person's OK, `agent.change_waiting`), for the page to put back in its
-   * box, until its person asks again; a channel answers each with its
-   * line (`notTaken`). In
-   * memory only, as a stop's are: a restart before the page reads them
-   * loses the words, never the write's outcome.
-   */
-  async #handBack(turnId: string): Promise<void> {
-    this.#close(turnId);
-    const dropped = await this.#withdrawn();
-    if (dropped.length === 0) {
-      return;
-    }
-    const { code, message } = agentErrors.create("agent.change_waiting");
-    const stop = { code, message };
-    this.#host.show({
-      handedBack: { turnId, texts: dropped.map(({ text }) => text), stop },
-    });
-    const prefix = queuedRequestPrefix(turnId);
-    this.#host.handedBack?.({
-      turnId,
-      questions: dropped.map(({ text, requestId, key }) => ({
-        text,
-        ...(requestId?.startsWith(prefix) === true
-          ? { id: requestId.slice(prefix.length) }
-          : {}),
-        ...(key === undefined ? {} : { key }),
-      })),
-      stop,
-    });
-  }
-
   /** What the chat's turn may send now (`ChatSession.turnGuard`). */
   async #guard(scope: TurnRequest["scope"]) {
     return await this.#host.own.turnGuard(scope.personId);
@@ -3712,6 +3661,8 @@ export class ChatHarness {
         this.#withheldSeen = checked.withheld;
         return new Set(checked.withheld);
       },
+      // Read before each request: none goes while a change waits.
+      changeWaits: () => this.#changeWaits(),
       stop: (reason: Error) => {
         this.#stop(stopOf(reason));
       },
@@ -3772,7 +3723,6 @@ export class ChatHarness {
       heldEndsTurn({
         // Decided since or not (`ChatCodeRuns.heldIn`).
         holds: () => this.#host.own.heldIn(request.turnId),
-        endsHere: async () => await this.#endsHere(request),
       }),
       ...chatAgent({
         // A turn's request starts: from now, pi retries nothing (`retryPolicy`).
@@ -3804,7 +3754,10 @@ export class ChatHarness {
                 async () => {
                   const stop = await requestRefusal(guard, reader(), context);
                   if (stop !== undefined) {
-                    guard.stop(stop);
+                    // A change that waits stops nothing (`changeWaits`).
+                    if (stop !== changeWaits) {
+                      guard.stop(stop);
+                    }
                     throw stop;
                   }
                 }
@@ -4085,11 +4038,7 @@ export class ChatHarness {
     // chat's object is told it ended or the capture goes. One that settles
     // during this sync is told by the next, which its settling asks for.
     const left =
-      !before.ended &&
-      !this.#running &&
-      this.#joining.size === 0 &&
-      this.#inbox.length === 0 &&
-      this.#taking?.turnId !== turnId;
+      !before.ended && !this.#busy() && this.#taking?.turnId !== turnId;
     const owed = await this.#owed();
     if (await this.#showNew()) {
       this.#sawText(turnId);
