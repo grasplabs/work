@@ -5,12 +5,17 @@
 // analysis waited for. Only the turn's own recall: a search someone
 // writes (the agent's, an App's, a workflow's) is searched as written.
 //
-// Strict on purpose. A word that can be what a question is about (a
-// subject, a time, a name, a business term: "work", "tag", "Dale",
-// "fine", "tomorrow", "Top", "Prima") is on no list, so a message holding
-// one is searched as any other; a message this misses is searched too,
-// and the Brain's floor for meaning still applies. An incomplete list
-// fails safe.
+// Strict on purpose, in three ways. A message is phatic only when one
+// language's words cover all of it, so a word of one language never
+// makes a question in another phatic ("Hey, todos?" asks about tasks). A
+// word that can be what a question is about (a subject, a time, a name,
+// a business term or an abbreviation: "work", "tomorrow", "Dale", "Top",
+// "TI", "AU", "re:") is on no list, so a message holding one is searched
+// as any other. And a pleasantry of words that can mean more apart ("au
+// revoir", "tot ziens", "you're welcome") is searched too: the Brain's
+// floor for meaning still applies. An incomplete list fails safe.
+
+import { sequenceOf } from "@grasp-os/brain-next/words";
 
 /**
  * Per language, the words that make a message phatic (`greetings`: one
@@ -21,55 +26,46 @@ const phaticWords = {
   english: {
     greetings:
       "hi hello hey hiya thanks thank thx cheers bye goodbye ok okay yes yeah yep yup welcome",
-    // "you", and the halves of the contractions it is cut into ("you're",
-    // "you'll", "you've"), as a message's words are cut.
-    with: "you u ya re ll ve so very much again too please oh ah all",
+    with: "you u ya very much again too please all",
   },
   dutch: {
     greetings:
-      "hoi hallo hey hee doei bedankt dank dankjewel dankuwel thanks ok oke okee ja goedemorgen goedemiddag goedenavond ziens",
-    with: "je jij u wel heel erg hartelijk zeer allemaal alsjeblieft alstublieft graag tot",
+      "hoi hallo hey doei bedankt dank dankjewel dankuwel thanks ok oke okee ja goedemorgen goedemiddag goedenavond",
+    with: "je jij u wel hartelijk zeer allemaal alsjeblieft alstublieft graag",
   },
   german: {
     greetings:
-      "hallo hi hey moin servus danke dankeschon dank ok okay ja tschuss ciao",
-    // "schon" as "schön" is written once folded.
-    with: "vielen schon sehr bitte gerne gern auch dir ihnen euch",
+      "hallo hi hey moin servus danke dankeschön dank ok okay ja tschüss ciao",
+    with: "vielen sehr bitte gerne gern auch ihnen euch",
   },
   french: {
-    greetings: "bonjour salut coucou bonsoir merci ok oui revoir",
-    with: "beaucoup tres au a vous toi",
+    greetings: "bonjour salut coucou bonsoir merci ok oui",
+    with: "beaucoup vous toi à",
   },
   spanish: {
-    greetings: "hola gracias ok si adios chao",
-    with: "muchas muchisimas muy a ti usted todos",
+    greetings: "hola gracias ok sí adiós",
+    with: "muchas muchísimas muy a usted",
   },
 };
 
-/** `text` folded as the lists are: lowercase, without accents. */
-const folded = (text: string): string =>
-  text.normalize("NFKD").replaceAll(/\p{M}/gu, "").toLowerCase();
-
-/** `text`'s words, folded, cut at anything that isn't a letter or digit. */
-const wordsIn = (text: string): string[] =>
-  folded(text).match(/[\p{L}\p{N}]+/gu) ?? [];
-
-const greetings: ReadonlySet<string> = new Set(
-  Object.values(phaticWords).flatMap(({ greetings: words }) => wordsIn(words))
-);
-
-const going: ReadonlySet<string> = new Set(
-  Object.values(phaticWords).flatMap(({ with: words }) => wordsIn(words))
+/** Each language's words, as the Brain folds and cuts a message's (words.ts `sequenceOf`). */
+const languages = Object.values(phaticWords).map(
+  ({ greetings, with: going }) => ({
+    greetings: new Set(sequenceOf(greetings)),
+    going: new Set(sequenceOf(going)),
+  })
 );
 
 /**
- * Whether `message` is phatic (above): it holds a greeting, thanks or an
- * acknowledgement, and every other word of it goes with one.
+ * Whether `message` is phatic (above): in one language, it holds a
+ * greeting, thanks or an acknowledgement, and every other word of it
+ * goes with one.
  */
 export const isPhatic = (message: string): boolean => {
-  const words = wordsIn(message);
-  return (
-    words.some((word) => greetings.has(word)) &&
-    words.every((word) => greetings.has(word) || going.has(word))
+  const words = sequenceOf(message);
+  return languages.some(
+    ({ greetings, going }) =>
+      words.some((word) => greetings.has(word)) &&
+      words.every((word) => greetings.has(word) || going.has(word))
   );
 };

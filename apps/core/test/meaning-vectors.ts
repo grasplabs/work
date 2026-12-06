@@ -11,9 +11,9 @@ interface VectorStore {
 }
 
 // Vectors a test chooses for passages. Core's tests run the embed
-// package's untrained test model, whose scores mean nothing: what it
-// makes of two texts can fall either side of the floor recall finds by
-// meaning above. A test that needs a passage found by meaning, or not,
+// package's untrained test model, whose scores mean nothing: which
+// passages it puts nearest a question, and in what order, is chance. A
+// test that needs a passage found by meaning, or ranked before another,
 // gives it a vector of its own before the Brain's queue embeds it.
 
 /** Most times `questionVectorIn` asks the question embedder for a vector in time. */

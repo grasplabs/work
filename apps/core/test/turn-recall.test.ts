@@ -918,11 +918,10 @@ describe("the recall before a chat's question", setUpTime, () => {
     const said = [
       "Hi!",
       "Thanks!",
-      "Danke schön!",
+      "Vielen Dank!",
       "Dank je wel!",
       "Merci beaucoup !",
       "¡Muchas gracias!",
-      "You're welcome",
     ];
     const chats = await personalChatsOf(
       builder.userId,
@@ -942,7 +941,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const mailbox = await mailConnection([], searches, {
       owner: builder.userId,
     });
-    const record = `Thanks, danke schön, dank je wel, merci beaucoup, muchas gracias, you're welcome ${word()}`;
+    const record = `Thanks, vielen Dank, dank je wel, merci beaucoup, muchas gracias ${word()}`;
     await addSource(env, {
       source: {
         producer: "capture",
@@ -989,6 +988,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       says("Nobody I know of."),
       says("You're welcome."),
       says("De rien."),
+      says("Tschüss."),
       says("Okay.")
     );
     await chat.ask(`Who keeps the ${word()} keys?`);
@@ -1005,7 +1005,12 @@ describe("the recall before a chat's question", setUpTime, () => {
         EMBEDDER: counting(env.EMBEDDER, calls),
       },
       async () => {
-        for (const question of ["Thanks!", "Merci beaucoup !", "ok"]) {
+        for (const question of [
+          "Thanks!",
+          "Merci beaucoup !",
+          "Tschüß!",
+          "ok",
+        ]) {
           // oxlint-disable-next-line no-await-in-loop -- one turn after another
           await chat.ask(question);
         }
@@ -1030,8 +1035,35 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({
       calls: [],
       analyses: 0,
-      recalls: [1, 1, 1],
+      recalls: [1, 1, 1, 1],
     });
+  });
+
+  it("searches a message that only looks like a greeting: a word of another language, an abbreviation or a name beside it", async () => {
+    const asked = [
+      "Hey, todos?",
+      "À revoir",
+      "Bonjour, TI?",
+      "Hola, TI?",
+      "Chao?",
+      "Hi, ERG?",
+      "Hi, AU?",
+      "Re: OK",
+    ];
+    const chat = await recallingChat(...asked.map(() => says("Noted.")));
+
+    for (const question of asked) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn after another
+      await chat.ask(question);
+    }
+
+    // Each a recall of its own: one more in each request than the last.
+    expect(
+      chat.provider.requests.map(
+        ({ body }) =>
+          stringsIn(body).filter((text) => recallPart.test(text)).length
+      )
+    ).toStrictEqual(asked.map((_, at) => at + 1));
   });
 
   it("hands over nothing and marks nothing for a follow-up of common words alone whose analysis fails, though the person's own passage holds its words", async () => {
