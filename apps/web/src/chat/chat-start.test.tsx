@@ -3,6 +3,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { Blueprint } from "@grasp-os/shared/apps";
 import type {
+  ChatFile,
   ChatMake,
   ChatPlanKind,
   ChatQuestion,
@@ -145,6 +146,9 @@ const shown = async (
   const asked: string[] = [];
   /** The model and effort each question went with. */
   const askedWith: Pick<ChatQuestion, "model" | "effort">[] = [];
+  /** Each file attached, by name, and the files each question named. */
+  const attached: string[] = [];
+  const named: string[][] = [];
   /** Whether the tab has lost its connection: every call fails before it goes. */
   let offline = false;
   /** The page names each new chat: by the order they were named here. */
@@ -170,9 +174,24 @@ const shown = async (
       };
     },
     list: async () => await Promise.resolve([]),
+    // As core keeps a file: its own ID, its name, and the kind it told.
+    attachFile: async (
+      _chatId: string,
+      file: { name: string; bytes: Uint8Array }
+    ): Promise<ChatFile> => {
+      attached.push(file.name);
+      return await Promise.resolve({
+        id: `file-${attached.length}`,
+        name: file.name,
+        type: "md",
+        bytes: file.bytes.byteLength,
+        createdAt: "2026-11-01T09:00:00.000Z",
+      });
+    },
     send: async (chatId: string, question: ChatQuestion) => {
       keys.push(`send ${question.key}`);
       askedWith.push({ model: question.model, effort: question.effort });
+      named.push(question.files ?? []);
       const { start } = question;
       if (start !== undefined) {
         keys.push(`create ${start.key}`);
@@ -300,6 +319,8 @@ const shown = async (
   return {
     asked,
     askedWith,
+    attached,
+    named,
     keys,
     reach,
     kept,
@@ -397,6 +418,12 @@ const option = (value: string): Element | null =>
 /** How hard the chosen model thinks, in the open control, if it does. */
 const efforts = (): Element | null =>
   document.querySelector('[role="group"][aria-label="How hard it thinks"]');
+
+/** The files in the box, by their buttons that take each off. */
+const cards = (): string[] =>
+  [...document.querySelectorAll("button")]
+    .map((each) => each.getAttribute("aria-label") ?? "")
+    .filter((name) => name.startsWith("Remove "));
 
 /** Asks `question` from the box. */
 const asks = async (question: string): Promise<void> => {
@@ -1121,6 +1148,51 @@ describe("Chat's page from Make something", () => {
       sent: [{ model: "anthropic/claude", effort: "max" }],
       reloaded: "Model: claude, thinking max. Change model or thinking",
       sentAgain: [{ model: "anthropic/claude", effort: "max" }],
+    });
+  });
+
+  it("attaches the files picked for a question, takes one off, and sends the question with the other alone, the box then empty of files", async () => {
+    const { asked, attached, named } = await shown();
+    const picker =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+    // Picked with the box's own file input, as a person picks them.
+    await act(async () => {
+      if (picker !== null) {
+        Object.defineProperty(picker, "files", {
+          configurable: true,
+          value: [
+            new File(["# Plan\n\nShip it."], "plan.md", {
+              type: "text/markdown",
+            }),
+            new File(["Notes"], "notes.txt", { type: "text/plain" }),
+          ],
+        });
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    const picked = cards();
+    await press(buttonNamed("Remove notes.txt"));
+    const left = cards();
+    await asks("What does the plan say?");
+
+    expect({
+      picked,
+      left,
+      attached,
+      named,
+      asked,
+      after: cards(),
+    }).toStrictEqual({
+      picked: ["Remove plan.md", "Remove notes.txt"],
+      left: ["Remove plan.md"],
+      attached: ["plan.md"],
+      named: [["file-1"]],
+      asked: [
+        "create What does the plan say? null",
+        "send chat-1 What does the plan say?",
+      ],
+      after: [],
     });
   });
 

@@ -12,6 +12,7 @@ import {
   reviewEvent,
   reviewTask,
 } from "./model-scripts.ts";
+import { askInNewChat } from "./new-chats.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { heldCalls } from "./seeded-calls.ts";
@@ -24,8 +25,9 @@ import { e2eModel } from "./stack.ts";
 // agent their Microsoft 365 and declines the event and the task one step
 // of its code holds for their OK; and what only a browser shows: an
 // answer's blocks drawn under the page's own policy, a long chat read back
-// with nothing moving, the log following an answer as it comes, and the
-// chat beside every other page. The stack's provider answers only a
+// with nothing moving, an unread chat taller than the window opening at
+// its New line, the log following an answer as it comes, and the chat
+// beside every other page. The stack's provider answers only a
 // scripted chat (e2e/model-scripts.ts) and refuses the key of any other,
 // so that answer is the gateway's failure; streaming, queueing, titles,
 // the list's pushes, the agent's questions and files are core's tests
@@ -352,6 +354,56 @@ test("a person reads an answer in blocks: a table, a formula, code and a diagram
   await expect(
     answer.getByRole("button", { name: "Download diagram" })
   ).toBeVisible();
+});
+
+test("a person comes back to a chat that answered while they were away, sees its dot, opens it and lands at the New line", async ({
+  pageOf,
+}) => {
+  const { user } = peopleIn("chat");
+  const page = await pageOf(user);
+  const title = `Month-end ${crypto.randomUUID().slice(0, 8)}`;
+  // Asked elsewhere (their phone, say), and answered while Grasp was
+  // nowhere open: core marked none of it seen.
+  const { core, api } = apiOf(user);
+  try {
+    const chat = {
+      id: await askInNewChat(api, title, {
+        text: `${modelScripts.answersAtLength.opener} (${title})`,
+        model: e2eModel,
+      }),
+    };
+    await expect
+      .poll(async () => await api.chats.summary(chat.id), { timeout: 30_000 })
+      .toMatchObject({ running: false, unread: true });
+  } finally {
+    core[Symbol.dispose]();
+  }
+
+  // They come back: the chat's row has its dot, said as Unread, and its
+  // title in the bold weight.
+  await page.goto("/");
+  const sidebar = page.getByRole("navigation", { name: "Main" });
+  const unread = sidebar.getByRole("link", { name: `${title} Unread` });
+  await expect(unread).toHaveCSS("font-weight", "600");
+  await unread.click();
+
+  // The chat opens at the New line, near the top, with room over it: the
+  // answer is longer than the window, so its end is below, to scroll to.
+  const messages = page.getByRole("log", { name: "Messages" });
+  const line = messages.getByRole("separator", { name: "New" });
+  await expect(line).toBeInViewport();
+  await expect(messages.getByText(monthEndCloseLast)).not.toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: "Jump to latest" })
+  ).toBeVisible();
+
+  // Read now, on core: back on Chat's start, the row has no dot, and its
+  // title is in the sections' weight again.
+  await sidebar.getByRole("link", { name: "Chat", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/u);
+  await expect(
+    sidebar.getByRole("link", { name: title, exact: true })
+  ).toHaveCSS("font-weight", "500");
 });
 
 /**

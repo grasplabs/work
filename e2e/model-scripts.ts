@@ -144,7 +144,7 @@ const budgetLines = [
 /** The question `answersAcrossDays` answers with the month-end close. */
 export const closeAsked = "Now the month-end close, step by step.";
 
-/** The long answer of `answersAcrossDays`: a step a paragraph, its last one apart. */
+/** The long answer of `answersAtLength` and `answersAcrossDays`: a step a paragraph, its last one apart. */
 export const monthEndCloseLast =
   "Last, lock the period, so nothing posts into a month you closed.";
 const monthEndClose = [
@@ -231,6 +231,14 @@ const inBlocks = [
 ].join("\n");
 
 export const modelScripts = {
+  /**
+   * A long answer, given while the person was away: taller than the
+   * window, so the chat opens at its New line, never at its end.
+   */
+  answersAtLength: {
+    opener: "Walk me through the month-end close, step by step.",
+    replies: [says(monthEndClose)],
+  },
   /**
    * A long chat: each question answered at once, as many as a test asks
    * (each step of a turn is a reply of its own).
