@@ -26,7 +26,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
   Link,
-  useLinkProps,
   useLocation,
   useNavigate,
   useRouter,
@@ -49,6 +48,7 @@ import { GraspMark } from "./grasp-mark.ts";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
 import type { SidebarSection } from "./sidebar.tsx";
+import { UnmarkedLink } from "./unmarked-link.tsx";
 import { useWayOut, WayOut } from "./way-out.tsx";
 import type { Outside } from "./way-out.tsx";
 
@@ -220,14 +220,15 @@ const useSettingsSection = (
  * Grasp's mark, the way home: a link to the chat's start, never marked as
  * the page shown (`aria-current`), which Chat's own row says.
  */
-const HomeMark = ({ onClick }: { onClick: () => void }) => {
-  const { "aria-current": _page, ...home } = useLinkProps({ to: "/", onClick });
-  return (
-    <a {...home} {...stylex.props(styles.home, focusRing)}>
-      <Icon icon={GraspMark} label="Grasp" />
-    </a>
-  );
-};
+const HomeMark = ({ onClick }: { onClick: () => void }) => (
+  <UnmarkedLink
+    onClick={onClick}
+    to="/"
+    {...stylex.props(styles.home, focusRing)}
+  >
+    <Icon icon={GraspMark} label="Grasp" />
+  </UnmarkedLink>
+);
 
 /** The sidebar: Grasp's mark, the search and the fold, the views or a level, and the person. */
 export const AppSidebar = ({

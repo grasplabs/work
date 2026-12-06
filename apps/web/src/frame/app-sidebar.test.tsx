@@ -223,6 +223,46 @@ const sidebarOn = async (start: string) => {
     pendingComponent: () => <p data-skeleton="Connectors">Loading</p>,
     component: () => <p data-page="Connectors">Connectors</p>,
   });
+  // An App its reader builds, and a company agent, as their pages read them.
+  const builtApp = createRoute({
+    getParentRoute: () => shell,
+    path: "apps/$app",
+    validateSearch: (search: Record<string, unknown>) => ({
+      view: typeof search.view === "string" ? search.view : undefined,
+    }),
+    loader: ({ params }) => ({
+      state: "ready" as const,
+      data: {
+        app: {
+          id: params.app,
+          name: "Invoices",
+          role: "builder",
+          process: null,
+        },
+      },
+    }),
+    component: () => <p data-page="An App">An App</p>,
+  });
+  const agent = createRoute({
+    getParentRoute: () => shell,
+    path: "agents/$agent",
+    validateSearch: (search: Record<string, unknown>) => ({
+      tab: typeof search.tab === "string" ? search.tab : undefined,
+    }),
+    loader: ({ params }) => ({
+      state: "ready" as const,
+      data: {
+        agent: {
+          id: params.agent,
+          name: "Scout",
+          ownerId: null,
+          wakes: [],
+          face: "",
+        },
+      },
+    }),
+    component: () => <p data-page="An agent">An agent</p>,
+  });
   const settings = createRoute({
     getParentRoute: () => shell,
     path: "settings",
@@ -252,6 +292,15 @@ const sidebarOn = async (start: string) => {
           },
         }),
         brain.addChildren([
+          createRoute({
+            getParentRoute: () => brain,
+            path: "/",
+            validateSearch: (search: Record<string, unknown>) => ({
+              region:
+                typeof search.region === "string" ? search.region : undefined,
+            }),
+            component: () => <p data-page="The Brain">The Brain</p>,
+          }),
           page(brain, "sources", "Sources"),
           slow(
             brain,
@@ -261,6 +310,8 @@ const sidebarOn = async (start: string) => {
           ),
         ]),
         connectors,
+        builtApp,
+        agent,
         settings.addChildren([
           page(settings, "profile", "Profile"),
           page(settings, "teams", "Teams"),
@@ -378,7 +429,7 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("say one page is the current one, never two: on Chat, a Settings section, a Brain page and a kind of Connectors", async () => {
+  it("say one page is the current one, never two: on Chat, a Settings section, the Brain, its part and page, a kind of Connectors, an App's code and an agent's tab", async () => {
     const { gates, go } = await sidebarOn("/");
     const chat = currentRows();
     await act(async () => {
@@ -396,12 +447,48 @@ describe("the sidebar's rows", () => {
       await go("/connectors", { group: "Chat" });
     });
     await untilShown('[data-page="Connectors"]');
+    const kind = currentRows();
+    await act(async () => {
+      await go("/brain");
+    });
+    const brain = currentRows();
+    // A part of the Brain, as its row leads there.
+    const part = new URL(
+      reachable('a[href^="/brain?region="]')[0]?.getAttribute("href") ?? "",
+      "https://grasp.test"
+    );
+    await act(async () => {
+      await go("/brain", Object.fromEntries(part.searchParams));
+    });
+    const region = currentRows();
+    await act(async () => {
+      await go("/apps/invoices", { view: "code" });
+    });
+    await untilShown('[data-page="An App"]');
+    const appCode = currentRows();
+    await act(async () => {
+      await go("/agents/scout", { tab: "instructions" });
+    });
+    await untilShown('[data-page="An agent"]');
 
-    expect({ chat, teams, opportunities, kind: currentRows() }).toStrictEqual({
+    expect({
+      chat,
+      teams,
+      opportunities,
+      kind,
+      brain,
+      region: region.length,
+      appCode,
+      agentTab: currentRows(),
+    }).toStrictEqual({
       chat: ["Chat"],
       teams: ["Teams"],
       opportunities: ["Opportunities"],
       kind: ["Chat"],
+      brain: ["Brain"],
+      region: 1,
+      appCode: ["Code"],
+      agentTab: ["Instructions"],
     });
   });
 
@@ -434,6 +521,69 @@ describe("the sidebar's rows", () => {
       // A level's title is marked for a screen reader alone.
       entering: { active: [], current: ["Connectors"] },
       kind: { active: ["CRM"], current: ["CRM"] },
+    });
+  });
+
+  it("leave an App's and an agent's rows as a page outside them is opened, not once it shows", async () => {
+    const { gates, go } = await sidebarOn("/apps/invoices?view=code");
+    await untilShown('[data-page="An App"]');
+    const inApp = marked();
+    const fromApp = go("/workflows");
+    // At the click, before the App's page gives way to the skeleton.
+    const clickedFromApp = marked();
+    await untilShown('[data-skeleton="Workflows"]');
+    const leavingApp = marked();
+    gates.workflows.resolve(true);
+    await act(async () => {
+      await fromApp;
+    });
+    await act(async () => {
+      await go("/agents/scout", { tab: "instructions" });
+    });
+    await untilShown('[data-page="An agent"]');
+    const inAgent = marked();
+    const fromAgent = go("/apps");
+    const clickedFromAgent = marked();
+    await untilShown('[data-skeleton="Apps"]');
+
+    expect({
+      inApp,
+      clickedFromApp,
+      leavingApp,
+      inAgent,
+      clickedFromAgent,
+      leavingAgent: marked(),
+    }).toStrictEqual({
+      inApp: { active: ["Code"], current: ["Code"] },
+      clickedFromApp: { active: ["Workflows"], current: ["Workflows"] },
+      leavingApp: { active: ["Workflows"], current: ["Workflows"] },
+      inAgent: { active: ["Instructions"], current: ["Instructions"] },
+      clickedFromAgent: { active: ["Apps"], current: ["Apps"] },
+      leavingAgent: { active: ["Apps"], current: ["Apps"] },
+    });
+    gates.apps.resolve(true);
+    await act(async () => {
+      await fromAgent;
+    });
+  });
+
+  it("lead home from Grasp's mark, which is never said to be the page", async () => {
+    await sidebarOn("/settings/profile");
+    const mark = reachable('a[href="/"]').find(
+      (link) => link.querySelector('[aria-label="Grasp"], title') !== null
+    );
+    const said = mark?.getAttribute("aria-current") ?? null;
+    act(() => {
+      mark?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
+      );
+    });
+    await untilShown('[data-page="Chat"]');
+
+    expect({ found: mark !== undefined, said, home: marked() }).toStrictEqual({
+      found: true,
+      said: null,
+      home: { active: ["Chat"], current: ["Chat"] },
     });
   });
 });
