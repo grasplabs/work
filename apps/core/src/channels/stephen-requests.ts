@@ -1,5 +1,9 @@
 import { errorFields, log } from "@grasp-os/shared/log";
-import { brainTool, dayFrom } from "@grasp-os/shared/stephen-requests";
+import {
+  brainTool,
+  dayFrom,
+  missingReasons,
+} from "@grasp-os/shared/stephen-requests";
 import type {
   MissingReason,
   MissingTool,
@@ -303,77 +307,163 @@ export const toolsIn = (stored: string): RequestToolCall[] => {
   }
 };
 
+const missingSchema = z.array(
+  z.object({ id: z.string(), why: z.enum(missingReasons) })
+);
+
+/** What a record keeps as off or missing, as JSON; none if it doesn't parse. */
+const missingIn = (stored: string): MissingTool[] => {
+  try {
+    return missingSchema.parse(JSON.parse(stored));
+  } catch {
+    return [];
+  }
+};
+
+/** Kinds from strongest to weakest: the first that applies (`heardFrom`). */
+const kindsByStrength = [
+  "workflow",
+  "changed",
+  "lookedUp",
+  "answered",
+] as const;
+
+/**
+ * Outcomes from strongest to weakest: finished work stands, whatever a
+ * later turn for the same message ended in. `stopped` is what a request
+ * stands as until it is settled (`takeRequest`), so any outcome is more.
+ */
+const outcomesByStrength = [
+  "done",
+  "unanswered",
+  "notPossible",
+  "failed",
+  "stopped",
+] as const;
+
+/** The stronger of `a` and `b`, by `ranked`, strongest first; `b` for an unknown `a`. */
+const stronger = <T extends string>(ranked: readonly T[], a: string, b: T): T =>
+  ranked.find((each) => each === a || each === b) ?? b;
+
 /** How a taken request ended, to settle it. */
 export interface Settled {
   ended: "answered" | "stopped" | "failed";
-  calls: readonly ToolCall[];
   sorted: Sorted | null;
 }
 
+/** What request `id` keeps of what its turns did, as `heardFrom` reads a turn. */
+const recordOf = async (
+  env: Env,
+  id: string
+): Promise<
+  | (Heard & {
+      outcome: string;
+      topicId: string | null;
+      questionId: string | null;
+    })
+  | undefined
+> => {
+  const [row] = await drizzle(env.DB)
+    .select({
+      kind: stephenRequests.kind,
+      outcome: stephenRequests.outcome,
+      tools: stephenRequests.tools,
+      missing: stephenRequests.missing,
+      topicId: stephenRequests.topicId,
+      questionId: stephenRequests.questionId,
+    })
+    .from(stephenRequests)
+    .where(eq(stephenRequests.id, id));
+  if (row === undefined) {
+    return undefined;
+  }
+  const kind = stronger(kindsByStrength, row.kind, "answered");
+  return {
+    kind,
+    worked: kind !== "answered",
+    tools: toolsIn(row.tools),
+    missing: missingIn(row.missing),
+    outcome: row.outcome,
+    topicId: row.topicId,
+    questionId: row.questionId,
+  };
+};
+
 /**
- * Keeps what request `id`'s turn did (its kind, tools and what was
- * missing) as soon as it answered, before any card of its answer can be
- * pressed: a press then has the tools it changes, and settling, once the
- * answer is sorted, keeps what the press said. It still stands as
- * `stopped`, unbilled, until it is settled.
+ * Adds what one of request `id`'s turns did (its tools, what was missing
+ * and the kind of work it was) to what its turns before did, as soon as
+ * it answered, before any card of its answer can be pressed: a press then
+ * has the tools it changes. A message is answered by every turn that
+ * follows from it (a turn that held a change, and each that hears it
+ * decided), so a record is never overwritten: its tools are all of theirs,
+ * and its kind the strongest. What the record is now; what `calls` say
+ * should it not be read. It still stands as `stopped`, unbilled, until it
+ * is settled.
  */
 export const heardRequest = async (
   env: Env,
   id: string,
-  { calls }: Pick<Settled, "calls">
-): Promise<void> => {
+  { calls }: { calls: readonly ToolCall[] }
+): Promise<Heard> => {
   const heard = heardFrom(calls);
   try {
+    const before = await recordOf(env, id);
+    if (before === undefined) {
+      return heard;
+    }
+    const kind = stronger(kindsByStrength, before.kind, heard.kind);
+    const merged: Heard = {
+      kind,
+      worked: kind !== "answered",
+      // A press since may have said a tool didn't work: it stands.
+      tools: [...before.tools, ...heard.tools],
+      missing: [
+        ...before.missing,
+        ...heard.missing.filter(
+          ({ id: tool }) => !before.missing.some((each) => each.id === tool)
+        ),
+      ],
+    };
     await drizzle(env.DB)
       .update(stephenRequests)
       .set({
-        kind: heard.kind,
-        tools: JSON.stringify(heard.tools),
-        missing: JSON.stringify(heard.missing),
+        kind: merged.kind,
+        tools: JSON.stringify(merged.tools),
+        missing: JSON.stringify(merged.missing),
       })
       .where(eq(stephenRequests.id, id));
+    return merged;
   } catch (error) {
     log.warn("stephen_requests.unheard", errorFields(error));
+    return heard;
   }
 };
 
-/** Settles request `id` as its turn ended. */
+/**
+ * Settles request `id` as one of its turns ended, from what its turns did
+ * (`heardRequest`, and what a press on a card said since): its outcome
+ * the strongest any of them came to, so finished work stays billed.
+ */
 export const settleRequest = async (
   env: Env,
   id: string,
-  { ended, calls, sorted }: Settled
+  { ended, sorted }: Settled
 ): Promise<void> => {
-  const heard = heardFrom(calls);
   try {
-    const db = drizzle(env.DB);
-    // A press on one of its cards may have come first: what it said of a
-    // tool, and that a workflow started, stand.
-    const [pressed] = await db
-      .select({ kind: stephenRequests.kind, tools: stephenRequests.tools })
-      .from(stephenRequests)
-      .where(eq(stephenRequests.id, id));
-    const before = toolsIn(pressed?.tools ?? "[]");
-    // Kept as `heardRequest` wrote them, in the same order: each stands as
-    // a press left it, and what a press added (a workflow's start) stays.
-    const tools = [
-      ...heard.tools.map((tool, at) => {
-        const kept = before[at];
-        return kept?.id === tool.id ? kept : tool;
-      }),
-      ...before.filter(
-        (each) => !heard.tools.some((tool) => tool.id === each.id)
-      ),
-    ];
-    const kind = pressed?.kind === "workflow" ? "workflow" : heard.kind;
-    await db
+    const record = await recordOf(env, id);
+    if (record === undefined) {
+      return;
+    }
+    await drizzle(env.DB)
       .update(stephenRequests)
       .set({
-        kind,
-        outcome: outcomeOf(ended, { ...heard, kind }, sorted),
-        tools: JSON.stringify(tools),
-        missing: JSON.stringify(heard.missing),
-        topicId: sorted?.topicId ?? null,
-        questionId: sorted?.questionId ?? null,
+        outcome: stronger(
+          outcomesByStrength,
+          record.outcome,
+          outcomeOf(ended, record, sorted)
+        ),
+        topicId: sorted?.topicId ?? record.topicId,
+        questionId: sorted?.questionId ?? record.questionId,
       })
       .where(eq(stephenRequests.id, id));
   } catch (error) {

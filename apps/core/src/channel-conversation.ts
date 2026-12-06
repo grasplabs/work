@@ -217,8 +217,9 @@ export class ChannelConversation extends ConversationObject {
 
   /**
    * How this object's turns ended, by their question's key, until their
-   * answers are posted: what their code did, and a line other than that
-   * something went wrong. In memory: a restart loses only these.
+   * answers are posted: what their code did, all of it, and the last one's
+   * line other than that something went wrong. In memory: a restart loses
+   * only these; what was posted is kept in the message's request.
    */
   readonly #ends = new Map<string, { calls: ToolCall[]; line?: RefusedLine }>();
 
@@ -441,8 +442,12 @@ export class ChannelConversation extends ConversationObject {
       // Its error is the gateway's sentence, which names the code it failed with.
       line = lineForFailure(modelFailureOf(end.end.error));
     }
+    // Every turn that answers the message adds what it did, until its
+    // answers are posted: a turn after one whose answer is still to go
+    // never takes that one's calls from its request (`heardRequest`).
+    const before = this.#ends.get(key)?.calls ?? [];
     this.#ends.set(key, {
-      calls: "stopped" in end ? [] : end.end.calls,
+      calls: "stopped" in end ? before : [...before, ...end.end.calls],
       ...(line === undefined || line === "failed" ? {} : { line }),
     });
     this.#stopTyping();

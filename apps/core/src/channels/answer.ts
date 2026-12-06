@@ -27,11 +27,11 @@ import type { ChannelSignal } from "./signals.ts";
 import { slackAdapter } from "./slack.ts";
 import {
   answerDecides,
-  heardFrom,
   heardRequest,
   keepCardsOf,
   settleRequest,
 } from "./stephen-requests.ts";
+import type { Heard } from "./stephen-requests.ts";
 import { teamsAdapter } from "./teams.ts";
 import { channelLocales, languageOf, say } from "./words.ts";
 import type { ChannelLocale } from "./words.ts";
@@ -215,7 +215,6 @@ export const notTaken = async (
   }
   await settleRequest(env, `${platform}:${messageId}`, {
     ended: endOfLine[line],
-    calls: [],
     sorted: null,
   });
   await thread.post(say(line, locale));
@@ -538,13 +537,20 @@ export const afterAnswers = async (
   } else if (reached && first !== undefined) {
     await countAnswered(env, platform, Date.now() - first.askedAt);
   }
+  // What the turns did is added to each request once: a request answered
+  // twice here (a turn that held a change, and the one that heard it
+  // decided) is still settled for each answer, as the strongest of them.
+  const heard = new Map<string, Heard>();
   for (const { request, question, text, line } of answers) {
     if (request === null) {
       continue;
     }
     const ended = line === undefined ? "answered" : endOfLine[line];
-    // oxlint-disable-next-line no-await-in-loop -- few, in order
-    await heardRequest(env, request, { calls });
+    const record =
+      heard.get(request) ??
+      // oxlint-disable-next-line no-await-in-loop -- few, in order
+      (await heardRequest(env, request, { calls }));
+    heard.set(request, record);
     const sorted =
       line !== undefined || text === ""
         ? null
@@ -554,10 +560,10 @@ export const afterAnswers = async (
             platform,
             message: question,
             answer: text,
-            judge: answerDecides(ended, heardFrom(calls)),
+            judge: answerDecides(ended, record),
           });
     // oxlint-disable-next-line no-await-in-loop -- few, in order
-    await settleRequest(env, request, { ended, calls, sorted });
+    await settleRequest(env, request, { ended, sorted });
   }
 };
 

@@ -14,6 +14,7 @@ import {
   undoAction,
 } from "../src/channels/cards.tsx";
 import { viewOf } from "../src/channels/held.ts";
+import { toolsIn } from "../src/channels/stephen-requests.ts";
 import { say } from "../src/channels/words.ts";
 import {
   codeStep,
@@ -285,6 +286,25 @@ const count = (all: readonly string[], text: string): number =>
  * a Teams turn shows as its step begins to wait on the person.
  */
 const saying = (text: string, code: string) => ({ ...codeStep(code), text });
+
+/**
+ * What Teams message `messageId`'s request keeps (stephen-requests.ts):
+ * its kind, its outcome, and how many mail sends it names.
+ */
+const requestOf = async (messageId: string) => {
+  const row = await env.DB.prepare(
+    "SELECT kind, outcome, tools FROM stephen_requests WHERE id = ?"
+  )
+    .bind(`teams:${messageId}`)
+    .first<{ kind: string; outcome: string; tools: string }>();
+  return {
+    kind: row?.kind,
+    outcome: row?.outcome,
+    sends: toolsIn(row?.tools ?? "[]").filter(
+      ({ id, ok }) => ok && id.endsWith(".MAIL_SEND")
+    ).length,
+  };
+};
 
 const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
 const cleo = { to: "cleo@acme.test", subject: "Reminder" };
@@ -592,11 +612,10 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     ]);
     const { conversation } = person.teams;
     await failsOnce(conversation, "REFUSED-WORDS");
-    await post(
-      messageFrom(person.teams, {
-        text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
-      })
-    );
+    const message = messageFrom(person.teams, {
+      text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
+    });
+    await post(message);
     const first = await lastCard(conversation);
     await post(pressOn(person.teams, await pressFor(person, first)));
     // The next step's words are refused once; they go again, and its card
@@ -605,6 +624,18 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     const beforeSecond = await reached(conversation);
     await post(pressOn(person.teams, await pressFor(person, second)));
     await carriedOn(conversation, second, "Both are sent.");
+    // The message's request is what every turn that answered it did: the
+    // last, which called nothing, takes neither change back.
+    await vi.waitFor(
+      async () => {
+        await expect(requestOf(message.id)).resolves.toStrictEqual({
+          kind: "changed",
+          outcome: "done",
+          sends: 2,
+        });
+      },
+      { timeout: 5000, interval: 50 }
+    );
     const secondCard = JSON.stringify(
       beforeSecond.sent.find(({ id }) => id === second)?.activity ?? {}
     );

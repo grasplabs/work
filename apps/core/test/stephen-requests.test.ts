@@ -510,7 +510,6 @@ describe("a request a card's press belongs to", setUpTime, () => {
       // oxlint-disable-next-line no-await-in-loop -- in the order a turn runs
       await settleRequest(env, id, {
         ended: "answered",
-        calls,
         sorted: { topicId: null, questionId: null, answered: true },
       });
     }
