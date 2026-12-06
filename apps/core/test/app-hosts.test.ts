@@ -813,7 +813,13 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       bareDomain: domain,
       emptyLabel: testAppsOrigin.slice("https://*".length),
     };
-    const paths = ["/health", "/api/auth/get-session", "/rpc", "/"];
+    const paths = [
+      "/health",
+      "/api/auth/get-session",
+      "/rpc",
+      "/",
+      "/assets/index-DkT3x9aQ.js",
+    ];
     const answered = Object.fromEntries(
       await Promise.all(
         Object.entries(hosts).map(async ([name, asked]) => {
@@ -832,14 +838,14 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     );
 
     expect(answered).toStrictEqual({
-      trailingDot: [404, 404, 404, 404],
-      trailingDots: [404, 404, 404, 404],
-      moreTrailingDots: [404, 404, 404, 404],
-      escapedDots: [404, 404, 404, 404],
-      ideographicStops: [404, 404, 404, 404],
-      extraLabel: [404, 404, 404, 404],
-      bareDomain: [404, 404, 404, 404],
-      emptyLabel: [404, 404, 404, 404],
+      trailingDot: [404, 404, 404, 404, 404],
+      trailingDots: [404, 404, 404, 404, 404],
+      moreTrailingDots: [404, 404, 404, 404, 404],
+      escapedDots: [404, 404, 404, 404, 404],
+      ideographicStops: [404, 404, 404, 404, 404],
+      extraLabel: [404, 404, 404, 404, 404],
+      bareDomain: [404, 404, 404, 404, 404],
+      emptyLabel: [404, 404, 404, 404, 404],
     });
   });
 

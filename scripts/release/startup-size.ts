@@ -11,6 +11,11 @@
  * merge queue here (release-checks in ci.yml), and says by how much.
  * startup-time.ts times the whole.
  *
+ * And the JavaScript core imports to answer a request for one of the
+ * frontend's files, checked against `staticFileSizeBudget` the same way:
+ * a first load asks a new copy of core for the page and a hundred-odd
+ * files, each waiting for what it imports.
+ *
  * And the JavaScript the app's page loads as it starts, checked against
  * `pageStartupSizeBudget` the same way: every page waits for it, on every
  * first visit and after every release.
@@ -22,7 +27,7 @@ import { parseArgs } from "node:util";
 import { runInNewContext } from "node:vm";
 
 import { assetKey, moduleKey } from "@grasp-os/shared/release";
-import { parseSync } from "oxc-parser";
+import { parseSync, Visitor } from "oxc-parser";
 import { z } from "zod";
 
 import { verifyRelease } from "./manifest-lib.ts";
@@ -39,6 +44,21 @@ import type { VerifiedRelease } from "./manifest-lib.ts";
  * the pull request.
  */
 export const startupSizeBudget = 6000;
+
+/**
+ * The most JavaScript core may import to answer a request for one of the
+ * frontend's files, its page or a file its build named, in bytes: what it
+ * imports as it starts, and what its fetch handler imports
+ * (`staticFileModules`). Core answers those without its routes
+ * (apps/core/src/entry.ts, frontend.ts), so a new copy of core answers the
+ * hundred-odd files of a first load without first loading the code of
+ * every route: 633,852 bytes (December 2026), against 5.2 MB when every
+ * request imported the routes. About 65 KB above that: room for what
+ * ordinary changes add to the settings and words it reads, while an
+ * import of any of the routes' modules, which bring hundreds of kilobytes
+ * with them, fails. Change it here, saying why in the pull request.
+ */
+export const staticFileSizeBudget = 700_000;
 
 /**
  * The most JavaScript the app's page may load as it starts, in bytes: it
@@ -132,22 +152,66 @@ const staticImportsOf = (name: string, source: string): string[] => {
 };
 
 /**
- * The JavaScript modules `worker` of `release` imports as it starts, each
- * with its size: its main module's static imports, followed through. An
- * import of a module the release doesn't ship fails: Cloudflare would
- * refuse the upload.
+ * The modules the main module's fetch handler imports (`await import()`
+ * in the value of a `fetch` property of an object it makes: its default
+ * export's), by name.
  */
-export const startupModules = (
+const fetchImportsOf = (name: string, source: string): string[] => {
+  const { program, module, errors } = parseSync(name, source);
+  const [error] = errors;
+  if (error !== undefined) {
+    throw new Error(`${name} doesn't parse: ${error.message}`);
+  }
+  const handlers: { start: number; end: number }[] = [];
+  new Visitor({
+    Property: ({ key, value }) => {
+      if (key.type === "Identifier" && key.name === "fetch") {
+        handlers.push(value);
+      }
+    },
+  }).visit(program);
+  return module.dynamicImports
+    .filter(({ start }) =>
+      handlers.some((handler) => start >= handler.start && start < handler.end)
+    )
+    .map(({ moduleRequest }) =>
+      z
+        .string()
+        .parse(JSON.parse(source.slice(moduleRequest.start, moduleRequest.end)))
+    )
+    .filter((request) => request.startsWith("./"));
+};
+
+/**
+ * The JavaScript modules of `worker` of `release` that `starts` import
+ * statically, followed through, each with its size. An import of a
+ * module the release doesn't ship fails: Cloudflare would refuse the
+ * upload.
+ */
+const modulesReached = (
   { manifest, blobs }: VerifiedRelease,
-  worker: string
+  worker: string,
+  starts: (main: string, source: (name: string) => string) => string[]
 ): { name: string; size: number }[] => {
   const entry = manifest.workers[worker];
   if (entry === undefined) {
     throw new Error(`the release has no ${worker}`);
   }
   const modules = new Map(entry.modules.map((module) => [module.name, module]));
+  const source = (name: string): string => {
+    const module = modules.get(name);
+    const bytes =
+      module === undefined ? undefined : blobs.get(moduleKey(module.sha256));
+    if (bytes === undefined) {
+      throw new Error(`the release lacks ${worker}'s ${name}`);
+    }
+    return bytes.toString("utf-8");
+  };
   const reached = new Map<string, number>();
-  const pending = [{ name: entry.mainModule, from: "the release's manifest" }];
+  const pending = starts(entry.mainModule, source).map((name) => ({
+    name: path.posix.normalize(name),
+    from: "the release's manifest",
+  }));
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { name, from } = next;
     const module = modules.get(name);
@@ -158,16 +222,38 @@ export const startupModules = (
       continue;
     }
     reached.set(name, module.size);
-    const bytes = blobs.get(moduleKey(module.sha256));
-    if (bytes === undefined) {
-      throw new Error(`the release lacks ${worker}'s ${name}`);
-    }
-    for (const request of staticImportsOf(name, bytes.toString("utf-8"))) {
+    for (const request of staticImportsOf(name, source(name))) {
       pending.push({ name: path.posix.normalize(request), from: name });
     }
   }
   return [...reached].map(([name, size]) => ({ name, size }));
 };
+
+/**
+ * The JavaScript modules `worker` of `release` imports as it starts, each
+ * with its size: its main module's static imports, followed through.
+ */
+export const startupModules = (
+  release: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] =>
+  modulesReached(release, worker, (main) => [main]);
+
+/**
+ * The JavaScript modules `worker` of `release` imports to answer a request
+ * for one of the frontend's files, each with its size: what it imports as
+ * it starts, and the modules its fetch handler imports, with what those
+ * import statically, followed through; never what they import only when
+ * a request needs it (core's routes, apps/core/src/entry.ts).
+ */
+export const staticFileModules = (
+  release: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] =>
+  modulesReached(release, worker, (main, source) => [
+    main,
+    ...fetchImportsOf(main, source(main)),
+  ]);
 
 const sourceMapSchema = z.object({ sources: z.array(z.string()) });
 
@@ -237,6 +323,14 @@ if (import.meta.main) {
   console.info(
     `Core imports ${size.toLocaleString("en")} bytes of JavaScript as it starts, in ${atStartup.length} modules, of ${all.toLocaleString("en")} it ships (budget ${startupSizeBudget.toLocaleString("en")}).`
   );
+  const staticFile = staticFileModules(release, "core");
+  const staticFileSize = staticFile.reduce(
+    (sum, module) => sum + module.size,
+    0
+  );
+  console.info(
+    `Core imports ${staticFileSize.toLocaleString("en")} bytes of JavaScript to answer one of the frontend's files, in ${staticFile.length} modules (budget ${staticFileSizeBudget.toLocaleString("en")}).`
+  );
   const page = pageStartupFiles(release, "core");
   const pageSize = page.reduce((sum, file) => sum + file.size, 0);
   console.info(
@@ -256,6 +350,21 @@ if (import.meta.main) {
       "The largest modules it imports as it starts:",
       ...largest,
       "Move a heavy import that only some requests need behind `await import()` where it's used, so it loads in a chunk of its own when a request needs it."
+    );
+  }
+  if (staticFileSize > staticFileSizeBudget) {
+    const largest = staticFile
+      .toSorted((a, b) => b.size - a.size)
+      .slice(0, 5)
+      .map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
+      );
+    failures.push(
+      `Core imports ${staticFileSize.toLocaleString("en")} bytes of JavaScript to answer one of the frontend's files, over its budget of ${staticFileSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest modules it imports for one:",
+      ...largest,
+      "What answers every request (apps/core/src/entry.ts, frontend.ts) imports only what the frontend's files need: import anything else in routes.ts, which loads for a request that needs it."
     );
   }
   if (pageSize > pageStartupSizeBudget) {

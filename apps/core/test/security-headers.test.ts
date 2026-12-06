@@ -226,6 +226,26 @@ describe("security headers on the frontend", () => {
     expect(policyOf(response).get("frame-ancestors")).toStrictEqual(["'none'"]);
   });
 
+  it("gives the frontend's built files the same headers as its pages", async () => {
+    const page = await routed("/");
+    const file = await routed("/assets/index-DkT3x9aQ.js");
+    await page.body?.cancel();
+    await file.body?.cancel();
+    const headers = [
+      "content-security-policy",
+      "x-content-type-options",
+      "referrer-policy",
+      "cross-origin-opener-policy",
+      "strict-transport-security",
+    ];
+    expect(
+      Object.fromEntries(headers.map((name) => [name, file.headers.get(name)]))
+    ).toStrictEqual(
+      Object.fromEntries(headers.map((name) => [name, page.headers.get(name)]))
+    );
+    expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
   it("keeps API responses what they are, and never sniffed", async () => {
     const response = await routed("/api/unknown");
     expect(response.status).toBe(404);
