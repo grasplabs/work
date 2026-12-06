@@ -384,6 +384,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },
   "core.app_default_stores": noPerson,
+  // Which App each App's address is (app-addresses.ts): a host, an App
+  // and what the address runs. Nobody's.
+  "core.app_addresses": noPerson,
+  // The one-time codes, keys and seals a frame opens an App's address
+  // with (frame-codes.ts): each a person's grant, by their ID and session,
+  // for a minute at most, swept after. Erasing them deletes theirs at once
+  // rather than wait out the minute.
+  "core.app_frame_codes": { erased: "apps" },
   "core.app_origins": noPerson,
   "core.app_test_fixtures": noPerson,
   "core.business_store_versions": noPerson,
@@ -771,6 +779,7 @@ export const reviewedPersonColumns: Readonly<
   "core.agent_wakes": ["changed_by", "made_by", "person_id"],
   "core.agent_tool_classes": ["changed_by"],
   "core.app_integrations": ["added_by"],
+  "core.app_frame_codes": ["user_id"],
   "core.app_members": ["added_by", "member_id", "member_type"],
   "core.app_pointers": ["changed_by"],
   "core.app_request_askers": ["user_id"],

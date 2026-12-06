@@ -30,7 +30,6 @@ import {
   restoreInObject,
 } from "./object-drafts.ts";
 import { callbackFor, isStub } from "./page-callbacks.ts";
-import { previewModuleToken } from "./page-frame.ts";
 import {
   check as checkDraft,
   kinds,
@@ -392,14 +391,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     if (found.kind !== "app" || !(await this.#mayNow("editable", found))) {
       return {};
     }
-    return "failed" in preview
-      ? { preview }
-      : {
-          preview: {
-            refresh: preview.refresh,
-            moduleToken: await previewModuleToken(this.#env, found.id),
-          },
-        };
+    return { preview };
   }
 
   /** The draft checked as publishing checks it (publish.ts, `check`). */

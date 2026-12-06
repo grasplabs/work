@@ -2650,6 +2650,10 @@ msgstr "Wird hinzugefügt"
 msgid "Address"
 msgstr "Adresse"
 
+#: src/settings/apps-address.tsx
+msgid "Address for Apps"
+msgstr "Adresse für Apps"
+
 #: src/settings/interview-links.tsx
 msgid "Address saved."
 msgstr "Adresse gespeichert."
@@ -3460,9 +3464,25 @@ msgstr "Apps, die {name} nutzen kann"
 msgid "Apps and agents with a permission"
 msgstr "Apps und Agenten mit einer Berechtigung"
 
+#: src/pages/frame-failure.tsx
+msgid "Apps aren't set up yet"
+msgstr "Apps sind noch nicht eingerichtet"
+
+#: src/pages/frame-failure.tsx
+msgid "Apps can't open in this browser"
+msgstr "Apps lassen sich in diesem Browser nicht öffnen"
+
+#: src/pages/frame-failure.tsx
+msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
+msgstr "Apps lassen sich noch nicht öffnen, weil ihre Adresse nicht eingerichtet ist. Fragen Sie die Person, die Grasp für Ihr Unternehmen eingerichtet hat."
+
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
 msgstr "Apps, in denen er arbeitet"
+
+#: src/settings/apps-address.tsx
+msgid "Apps share a domain with Grasp here, which keeps them less apart from it than a domain of their own would. Whoever installed Grasp can give them one."
+msgstr "Apps teilen sich hier eine Domain mit Grasp und sind dadurch weniger stark von Grasp getrennt als auf einer eigenen Domain. Wer Grasp installiert hat, kann ihnen eine eigene geben."
 
 #: src/routes/guest.tsx
 msgid "Apps shared with you"
@@ -7197,6 +7217,10 @@ msgstr "Immergrün"
 #: src/agents/setup/review-step.tsx
 msgid "Every {days} at {time}"
 msgstr "Jeden {days} um {time}"
+
+#: src/settings/apps-address.tsx
+msgid "Every App opens at an address below this one"
+msgstr "Jede App öffnet sich unter einer Adresse unterhalb dieser"
 
 #: src/workflows/business-process.tsx
 msgid "Every client question or complaint, from the first message until it is solved."
@@ -11718,6 +11742,10 @@ msgstr "Keine {unit}"
 msgid "No action matches."
 msgstr "Keine Aktion gefunden."
 
+#: src/settings/apps-address.tsx
+msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
+msgstr "Für Apps ist noch keine Adresse eingerichtet, daher lässt sich keine App öffnen. Wer Grasp installiert hat, richtet sie ein, mit einem DNS-Eintrag und einem Zertifikat dafür."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it read these events on its connection: it hears nothing until one allows it."
 msgstr "Kein Admin wurde gebeten, ihm das Lesen dieser Ereignisse an seiner Verbindung zu erlauben: Er hört nichts, bis einer es erlaubt."
@@ -12538,6 +12566,10 @@ msgstr "Nicht bedient"
 #: src/activity/audit-event.tsx
 msgid "Not set"
 msgstr "Nicht festgelegt"
+
+#: src/settings/apps-address.tsx
+msgid "Not set up"
+msgstr "Nicht eingerichtet"
 
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
@@ -17050,6 +17082,7 @@ msgid "Something to fix first"
 msgstr "Erst etwas beheben"
 
 #: src/frame/page-states.tsx
+#: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
 msgid "Something went wrong."
 msgstr "Etwas ist schiefgelaufen."
@@ -19364,6 +19397,10 @@ msgid "This blueprint no longer exists."
 msgstr "Diese Vorlage gibt es nicht mehr."
 
 #: src/pages/frame-failure.tsx
+msgid "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
+msgstr "Dieser Browser blockiert, was Apps zum Öffnen brauchen. Aktualisieren Sie ihn oder erlauben Sie Cookies für die Apps von Grasp."
+
+#: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "Dieser Browser ist zu alt"
 
@@ -19820,10 +19857,6 @@ msgstr "Diese Seite konnte nicht geprüft werden"
 #: src/pages/frame-failure.tsx
 msgid "This page couldn't load"
 msgstr "Diese Seite konnte nicht geladen werden"
-
-#: src/pages/frame-failure.tsx
-msgid "This page couldn't open. Try again."
-msgstr "Diese Seite konnte nicht geöffnet werden. Versuchen Sie es erneut."
 
 #: src/frame/page-states.tsx
 #: src/interview-routes.tsx

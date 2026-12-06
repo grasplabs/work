@@ -45,7 +45,10 @@ describe("router secret", () => {
     ).toStrictEqual([true, true, false, false, false, false, false]);
   });
 
-  it("keys hostnames in lowercase, without a trailing dot", () => {
-    expect(routerHostKey("Acme.Grasp.Test.")).toBe("acme.grasp.test");
+  it("keys hostnames in lowercase, without their trailing dots", () => {
+    expect([
+      routerHostKey("Acme.Grasp.Test."),
+      routerHostKey("Acme.Grasp.Test.."),
+    ]).toStrictEqual(["acme.grasp.test", "acme.grasp.test"]);
   });
 });

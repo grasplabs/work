@@ -11,25 +11,27 @@ import {
 } from "@grasp-os/shared/content-security-policy";
 import { strictTransportSecurity } from "@grasp-os/shared/http";
 import { organizationLogoPrefix } from "@grasp-os/shared/organization";
-import { pageFramePath, pageModulePath } from "@grasp-os/shared/pages";
+import { pageSandbox } from "@grasp-os/shared/pages";
 import { runFilesPath } from "@grasp-os/shared/run-files";
 
 /**
- * The Content Security Policy of everything core serves at `pathname` but
- * the page frame, on a deployment people reach at `origin`
- * (`frontendDirectives` says what each directive is for); the interview
- * page's also lets it reach its voice conversation's hosts, for the
- * deployment's `usual` providers (`interviewDirectives`).
+ * The Content Security Policy of everything core serves at `pathname` on
+ * Grasp's own address, a deployment people reach at `origin` whose Apps'
+ * addresses `apps` matches (`frontendDirectives` says what each directive
+ * is for); the interview page's also lets it reach its voice
+ * conversation's hosts, for the deployment's `usual` providers
+ * (`interviewDirectives`), and frames nothing.
  */
 const contentSecurityPolicy = (
   origin: string,
+  apps: string | undefined,
   pathname: string,
   usual: readonly AiProviderId[]
 ): string =>
   policy(
     isInterviewPagePath(pathname)
       ? interviewDirectives(origin, usual)
-      : frontendDirectives(origin)
+      : frontendDirectives(origin, apps)
   );
 
 /** Where core serves the SDK docs (docs.ts), among the frontend's files. */
@@ -83,79 +85,55 @@ export const docsPolicy = (origin: string, inline: InlineHashes): string =>
 export const isDocsPath = (pathname: string): boolean =>
   pathname === docsPath || pathname.startsWith(`${docsPath}/`);
 
-/** Whether `pathname` is where core serves code we didn't write: a page's modules. */
-const isThirdPartyCodePath = (pathname: string): boolean =>
-  pathname === pageModulePath || pathname.startsWith(`${pageModulePath}/`);
-
-/**
- * Whether core refuses `request`: one the product page itself makes for
- * code we didn't write. Only pages' frames load it, and a frame's
- * origin is opaque (`sandbox allow-scripts`), so a browser never calls
- * their requests same-origin; one that is comes from the product page or
- * a frame of its origin, which the page's policy should already have
- * stopped. A request without `Sec-Fetch-Site` (an older browser, a tool)
- * is let through: the policy and the address's token still hold. The
- * answers vary on the header (`setSecurityHeaders`), so a copy a frame's
- * load left in the browser's cache never answers the page.
- */
-export const isRefusedToProductPage = (request: Request): boolean =>
-  isThirdPartyCodePath(new URL(request.url).pathname) &&
-  request.headers.get("sec-fetch-site") === "same-origin";
-
 /**
  * The policy of the document pages run in (page-frame.ts), for one
- * build: App code nobody reviewed line by line, so no network at all, and
- * no script but `inline`, the hash sources of the document's own inline
- * scripts, and `directories`, the directory of the build's App modules
- * and the kit's: a source ending in `/` matches every path under it, the
- * App's directory holds one build's modules alone and never changes, and
- * the kit's holds the platform's own public code alone (page-frame.ts
- * says how), so the policy stays a few hundred bytes however many modules
- * and kit files a page loads. A document with neither runs no script.
+ * build, on the App's own address: App code nobody reviewed line by line,
+ * so no network but its own address, and no script but `inline`, the hash
+ * sources of the document's own inline scripts, and `directories`, the
+ * directory of the build's App modules and the kit's, there: a source
+ * ending in `/` matches every path under it, the App's directory holds one
+ * build's modules alone and never changes, and the kit's holds the
+ * platform's own public code alone (page-frame.ts says how), so the policy
+ * stays a few hundred bytes however many modules and kit files a page
+ * loads. A document with neither runs no script. Only `ancestor`, Grasp's
+ * own origin, may frame it; without one, nothing may.
  *
- * - `sandbox allow-scripts` gives it an opaque origin even when it is
- *   opened on its own, not framed: no cookies, storage or DOM of this
- *   origin, no popups, no top-level navigation, no forms. It follows no
- *   link either (page-frame.ts): WebKit connected to the host of a
- *   clicked link to a new tab it then refused.
+ * - `sandbox` (`pageSandbox`) holds even when it is opened on its own,
+ *   not framed: no popups, no top-level navigation. It follows no link
+ *   either (page-frame.ts): WebKit connected to the host of a clicked
+ *   link to a new tab it then refused.
  * - Scripts only from those: no `'unsafe-inline'` (so no inline script
  *   or event handler the page writes into its page), no `data:` or
  *   `blob:` module, no eval. A page that renders HTML it was sent, or
  *   imports from a string, runs none of it.
  * - WebAssembly compiles (`'wasm-unsafe-eval'`, which permits WebAssembly
  *   and nothing of JavaScript: eval and `new Function` stay refused), and
- *   workers start from `blob:` and `data:` addresses. A module worker
- *   imports, statically or not, from `blob:` and `data:` addresses and
+ *   workers start from `blob:` addresses, under the App's own origin. A
+ *   module worker imports, statically or not, from `blob:` addresses and
  *   the same two directories (`worker-src`; its imports are fetched as a
- *   worker's). An opaque origin starts no worker from any other address,
- *   whatever this says. Either runs code put together as the page runs,
- *   which the build's hash doesn't pin: code a worker or a WebAssembly
- *   module runs may come from data the page was sent. Neither reaches
- *   further than the page: a worker inherits this whole policy (no
- *   network, no eval) and an opaque origin, which no store of the
- *   browser's lets it share with another document, has no WebRTC and no
- *   document, and talks only to the frame that started it; a WebAssembly
- *   module calls only what it is handed, and its network is the page's.
- *   That holds for storage only where a worker has no Cache Storage:
- *   WebKit gives every sandboxed frame's workers one, shared by every
- *   App's frame on this origin and kept on disk, so a worker there could
- *   hand another App's page what it read. The bootstrap therefore starts
- *   workers only once two workers of its own, from `data:` and `blob:`,
- *   have found Cache Storage refused (page-frame.ts); in WebKit a page starts none, and a package falls
- *   back to its way without one, or doesn't run.
+ *   worker's). None starts from `data:`: such a worker has an opaque
+ *   origin, and WebKit gives the opaque-origin workers of every App
+ *   framed in Grasp's page one Cache Storage, kept on disk. Either runs code put together as the page runs, which the
+ *   build's hash doesn't pin: code a worker or a WebAssembly module runs
+ *   may come from data the page was sent. Neither reaches further than
+ *   the page: a worker inherits this whole policy (its own address alone,
+ *   no eval), has no WebRTC and no document, and keeps what it stores
+ *   under the App's own origin, which no other App's reaches; a
+ *   WebAssembly module calls only what it is handed, and its network is
+ *   the page's.
  * - Styles inline and from `data:` URLs, images and fonts from `data:`:
- *   how a page's CSS and assets come. Images from `blob:` too: a
- *   file's preview (spec 10.7.5), which the page hands the frame as a
- *   `Blob` and the frame shows through a URL of its own opaque origin,
- *   that no other document can load. Nothing to connect to (fetch,
+ *   how a page's CSS and assets come. Images from `blob:` too: a file's
+ *   preview (spec 10.7.5), which the page hands the frame as a `Blob`.
+ *   Nothing to connect to but its own address (`'self'`: fetch,
  *   WebSocket, beacons, EventSource), no frames, no form targets and no
- *   `<base>`.
- * - Only the product page may frame it.
+ *   `<base>`. `Connection-Allowlist` (app-hosts.ts) holds it to its own
+ *   origin in Chromium, WebRTC included.
  *
  * A sandboxed frame may still load another address in its own place. This
- * policy says nothing about that; the page's does (`frame-src 'self'`
- * above), so the frame gets no further than this origin, where the page
- * notices and stops the page (the frontend's page-host.ts).
+ * policy says nothing about that; Grasp's page's does (`frame-src`, the
+ * Apps' addresses alone), so the frame gets no further than another App's
+ * address, which answers it nothing (app-hosts.ts), and the page notices
+ * and stops the page (the frontend's page-host.ts).
  *
  * WebRTC is the one way out no directive closes in the browsers we test:
  * `connect-src` doesn't govern ICE, and `webrtc 'block'`, sent for the
@@ -180,16 +158,21 @@ export const isRefusedToProductPage = (request: Request): boolean =>
  * already read through that App's functions, which reach only the
  * connections and resources an admin granted the App
  * (page-delivery.ts). What this policy adds is that the code which runs
- * is the build core leased, and that nothing it writes leaves the frame
+ * is the build core opened, and that nothing it writes leaves the frame
  * but through its App (a declared link opens as app-link-route.ts says).
  */
-export const pageFramePolicy = (
-  inline: readonly string[] = [],
-  directories: readonly string[] = []
-): string => {
+export const pageFramePolicy = ({
+  inline = [],
+  directories = [],
+  ancestor,
+}: {
+  inline?: readonly string[];
+  directories?: readonly string[];
+  ancestor?: string;
+} = {}): string => {
   const runs = inline.length + directories.length > 0;
   return policy({
-    sandbox: "allow-scripts",
+    sandbox: pageSandbox,
     "default-src": "'none'",
     "script-src": runs
       ? [...inline, ...directories, "'wasm-unsafe-eval'"].join(" ")
@@ -197,14 +180,12 @@ export const pageFramePolicy = (
     "style-src": "data: 'unsafe-inline'",
     "img-src": "data: blob:",
     "font-src": "data:",
-    "connect-src": "'none'",
-    "worker-src": runs
-      ? ["blob:", "data:", ...directories].join(" ")
-      : "'none'",
+    "connect-src": "'self'",
+    "worker-src": runs ? ["blob:", ...directories].join(" ") : "'none'",
     "frame-src": "'none'",
     "form-action": "'none'",
     "base-uri": "'none'",
-    "frame-ancestors": "'self'",
+    "frame-ancestors": ancestor ?? "'none'",
     // Every sink of the HTML parser takes a string only through the
     // bootstrap's `default` policy, and the page may make no other: it
     // can't write markup into a nested document (page-frame.ts).
@@ -232,18 +213,6 @@ export const catalogLogoPolicy = `${policy({
 })}; sandbox`;
 
 /**
- * Sets the security headers on a response core sends for `url`, on a
- * deployment people reach at `origin`. HSTS goes only on https, since
- * browsers ignore it over http (local development). A route may send a
- * stricter referrer policy of its own, such as `no-referrer` where its
- * URL carries a secret; it is kept. So is the page frame's policy,
- * which names its build's scripts; a frame response without one runs no
- * script at all. Everything on the path of catalog logos gets its policy
- * (`catalogLogoPolicy`). Answers on the paths of code we didn't write
- * vary on `Sec-Fetch-Site`, as core refuses them to the product page
- * (`isRefusedToProductPage`).
- */
-/**
  * Whether `pathname` is where an App file's, a run file's, the
  * organization's logo's, a chat's picture's or an App version's
  * picture's bytes are sent.
@@ -256,13 +225,57 @@ const isFileContentPath = (pathname: string): boolean =>
   pathname.startsWith(chatFilesPrefix) ||
   pathname.startsWith(appPicturesPrefix);
 
+/** Where a response is served: Grasp's own address, or an App's. */
+export interface ServedAt {
+  /** Grasp's own origin, as people reach it (`SIGN_IN.origin`). */
+  origin: string;
+  /** The source matching every App's address (@grasp-os/shared/app-addresses). */
+  apps: string | undefined;
+  /** The deployment's usual AI providers (the interview's policy). */
+  usual: readonly AiProviderId[];
+  /** Whether the request came to an App's address (app-hosts.ts). */
+  app: boolean;
+}
+
+/**
+ * What any answer at an App's address but a frame's own document is held
+ * to (app-hosts.ts `atAppAddress`): should a frame be sent to it, a
+ * document of an origin of none, which runs nothing and no other frame
+ * reaches into: no page of the App's can use its window's own browser
+ * interfaces (a cookie setter the frame's start-up script never locked),
+ * and no page frames it at all.
+ */
+export const inertAppPolicy =
+  "sandbox; default-src 'none'; frame-ancestors 'none'";
+
+/**
+ * Sets the security headers on a response core sends for `url`, as
+ * `at` says where. HSTS goes only on https, since browsers ignore it over
+ * http (local development). A route may send a stricter referrer policy
+ * of its own; it is kept.
+ *
+ * On an App's address, every answer keeps the policy its route set (a
+ * frame's document names its build's scripts), and one without gets a
+ * frame's that runs nothing; none is read by another origin
+ * (`Cross-Origin-Resource-Policy`), and none sends a referrer. On Grasp's own, everything on the
+ * path of catalog logos gets its policy (`catalogLogoPolicy`), and the
+ * rest the frontend's, the docs' answers their own.
+ */
 export const setSecurityHeaders = (
   headers: Headers,
   url: URL,
-  origin: string,
-  usual: readonly AiProviderId[]
+  at: ServedAt
 ): void => {
-  if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
+  if (at.app) {
+    // Inert unless its route gave it a policy (app-hosts.ts `atAppAddress`).
+    if (!headers.has("content-security-policy")) {
+      headers.set("content-security-policy", inertAppPolicy);
+    }
+    headers.set("cross-origin-resource-policy", "same-origin");
+    // Nothing of an App's address leaves in a `Referer`: not the one-time
+    // code a frame opens with, nor the address to another site.
+    headers.set("referrer-policy", "no-referrer");
+  } else if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
     headers.set("content-security-policy", catalogLogoPolicy);
   } else if (isFileContentPath(url.pathname)) {
     // An App file's or a run file's bytes (app-file-route.ts,
@@ -274,12 +287,12 @@ export const setSecurityHeaders = (
     // loads nothing and isn't read by another site.
     headers.set("content-security-policy", "default-src 'none'; sandbox");
     headers.set("cross-origin-resource-policy", "same-origin");
-  } else if (url.pathname !== pageFramePath) {
+  } else {
     // The docs' answers carry their own, naming their inline code (docs.ts).
     if (!(isDocsPath(url.pathname) && headers.has("content-security-policy"))) {
       headers.set(
         "content-security-policy",
-        contentSecurityPolicy(origin, url.pathname, usual)
+        contentSecurityPolicy(at.origin, at.apps, url.pathname, at.usual)
       );
     }
     // A page opened from another site keeps no handle on its opener, and
@@ -287,15 +300,10 @@ export const setSecurityHeaders = (
     // read to `top.opener`, which no policy of its own stops. Popups the
     // page opens itself (a provider's sign-in) keep theirs.
     headers.set("cross-origin-opener-policy", "same-origin-allow-popups");
-  } else if (!headers.has("content-security-policy")) {
-    headers.set("content-security-policy", pageFramePolicy());
   }
   headers.set("x-content-type-options", "nosniff");
   if (headers.get("referrer-policy") !== "no-referrer") {
     headers.set("referrer-policy", "strict-origin-when-cross-origin");
-  }
-  if (isThirdPartyCodePath(url.pathname)) {
-    headers.append("vary", "sec-fetch-site");
   }
   if (url.protocol === "https:") {
     headers.set("strict-transport-security", strictTransportSecurity);

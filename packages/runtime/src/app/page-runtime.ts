@@ -1,4 +1,7 @@
-import { pageFrameMounted } from "@grasp-os/shared/page-limits";
+import {
+  pageFrameMounted,
+  pageFrameNoCookie,
+} from "@grasp-os/shared/page-limits";
 /**
  * What runs an App's pages inside its sandboxed frame, as one single
  * page app: it connects to the page around the frame over the
@@ -8,9 +11,10 @@ import { pageFrameMounted } from "@grasp-os/shared/page-limits";
  * frame's own document (served by core) loads this module first; App code
  * never imports it.
  *
- * The frame is a sandbox with an opaque origin and no network, so the port
- * is the pages' only way out: to their App's server, through the page,
- * which binds it to that one App.
+ * The frame is a sandbox at the App's own address, with no network but
+ * that address, which answers nothing of Grasp's, so the port is the
+ * pages' only way out: to their App's server, through the page, which
+ * binds it to that one App.
  */
 import type { PageMounted } from "@grasp-os/shared/pages";
 import {
@@ -111,9 +115,10 @@ export const routeBy = (router: AnyRouter, module: unknown): boolean => {
 /**
  * Which start of the frame this is, as the page handed it over with the
  * pages: the frame's load, the hash of the code and the page's name for
- * this start. The runtime only says them back (`pageFrameMounted`).
+ * this start, which the runtime only says back (`pageFrameMounted`), and
+ * the page's own origin, the only one it says them to (`host`).
  */
-export type PageStart = Omit<PageMounted, "type">;
+export type PageStart = Omit<PageMounted, "type"> & { host: string };
 
 /**
  * Renders nothing; tells the page the page has rendered for the first
@@ -133,10 +138,37 @@ const Mounted = ({
   onMounted?: () => void;
 }) => {
   useEffect(() => {
-    parent.postMessage({ type: pageFrameMounted, ...start }, "*");
+    const { host, ...said } = start;
+    parent.postMessage({ type: pageFrameMounted, ...said }, host);
     onMounted?.();
   }, [start, onMounted]);
   return null;
+};
+
+/**
+ * Tells the page when the frame's own App's address refuses its page's
+ * module, `entry`, for want of the frame's cookie: the browser kept none,
+ * as one set to block every cookie from other sites does, which the page
+ * then says in words of its own (`pageFrameNoCookie`); whether it did.
+ * Anything else that stopped the page is said as it is.
+ */
+const saidNoCookie = async (
+  entry: string,
+  start: PageStart
+): Promise<boolean> => {
+  try {
+    const asked = await fetch(entry, { method: "HEAD" });
+    if (asked.status === 403) {
+      parent.postMessage(
+        { type: pageFrameNoCookie, load: start.load },
+        start.host
+      );
+      return true;
+    }
+  } catch {
+    // Not reached: the page is said to have stopped as it is.
+  }
+  return false;
 };
 
 /** What the router's history tells its subscribers. */
@@ -273,6 +305,10 @@ export const runPage = async (
       )
     );
   } catch (error) {
-    report({ kind: "error", ...describe(error) });
+    // A browser that keeps no cookie of the App's address is no error of
+    // the App's: its builders' error log hears nothing of it.
+    if (!(await saidNoCookie(entry, start))) {
+      report({ kind: "error", ...describe(error) });
+    }
   }
 };

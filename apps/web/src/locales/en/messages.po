@@ -2650,6 +2650,10 @@ msgstr "Adding"
 msgid "Address"
 msgstr "Address"
 
+#: src/settings/apps-address.tsx
+msgid "Address for Apps"
+msgstr "Address for Apps"
+
 #: src/settings/interview-links.tsx
 msgid "Address saved."
 msgstr "Address saved."
@@ -3460,9 +3464,25 @@ msgstr "Apps {name} can use"
 msgid "Apps and agents with a permission"
 msgstr "Apps and agents with a permission"
 
+#: src/pages/frame-failure.tsx
+msgid "Apps aren't set up yet"
+msgstr "Apps aren't set up yet"
+
+#: src/pages/frame-failure.tsx
+msgid "Apps can't open in this browser"
+msgstr "Apps can't open in this browser"
+
+#: src/pages/frame-failure.tsx
+msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
+msgstr "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
+
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
 msgstr "Apps it works in"
+
+#: src/settings/apps-address.tsx
+msgid "Apps share a domain with Grasp here, which keeps them less apart from it than a domain of their own would. Whoever installed Grasp can give them one."
+msgstr "Apps share a domain with Grasp here, which keeps them less apart from it than a domain of their own would. Whoever installed Grasp can give them one."
 
 #: src/routes/guest.tsx
 msgid "Apps shared with you"
@@ -7197,6 +7217,10 @@ msgstr "Evergreen"
 #: src/agents/setup/review-step.tsx
 msgid "Every {days} at {time}"
 msgstr "Every {days} at {time}"
+
+#: src/settings/apps-address.tsx
+msgid "Every App opens at an address below this one"
+msgstr "Every App opens at an address below this one"
 
 #: src/workflows/business-process.tsx
 msgid "Every client question or complaint, from the first message until it is solved."
@@ -11718,6 +11742,10 @@ msgstr "No {unit}"
 msgid "No action matches."
 msgstr "No action matches."
 
+#: src/settings/apps-address.tsx
+msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
+msgstr "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it read these events on its connection: it hears nothing until one allows it."
 msgstr "No admin has been asked to let it read these events on its connection: it hears nothing until one allows it."
@@ -12538,6 +12566,10 @@ msgstr "Not served"
 #: src/activity/audit-event.tsx
 msgid "Not set"
 msgstr "Not set"
+
+#: src/settings/apps-address.tsx
+msgid "Not set up"
+msgstr "Not set up"
 
 #: src/drafts/draft-history.tsx
 msgid "Not shared yet"
@@ -17050,6 +17082,7 @@ msgid "Something to fix first"
 msgstr "Something to fix first"
 
 #: src/frame/page-states.tsx
+#: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
 msgid "Something went wrong."
 msgstr "Something went wrong."
@@ -19364,6 +19397,10 @@ msgid "This blueprint no longer exists."
 msgstr "This blueprint no longer exists."
 
 #: src/pages/frame-failure.tsx
+msgid "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
+msgstr "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
+
+#: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "This browser is too old"
 
@@ -19820,10 +19857,6 @@ msgstr "This page couldn't be checked"
 #: src/pages/frame-failure.tsx
 msgid "This page couldn't load"
 msgstr "This page couldn't load"
-
-#: src/pages/frame-failure.tsx
-msgid "This page couldn't open. Try again."
-msgstr "This page couldn't open. Try again."
 
 #: src/frame/page-states.tsx
 #: src/interview-routes.tsx

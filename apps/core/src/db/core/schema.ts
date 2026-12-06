@@ -1,3 +1,4 @@
+import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
 import { appWebhookEvents } from "@grasp-os/shared/app-webhooks";
 import type { AppWebhookEvent } from "@grasp-os/shared/app-webhooks";
 import type { AgentProposer } from "@grasp-os/shared/apps";
@@ -1417,6 +1418,62 @@ export const appOrigins = sqliteTable("app_origins", {
  * here beside it. Versions count up from 1 per App, and the primary key
  * makes two commits of the same version conflict instead of both landing.
  */
+/**
+ * The addresses an App answers at (app-addresses.ts), each its own origin
+ * apart from Grasp's, by its whole host: every request on one is answered
+ * by looking its host up here, never by reading the App from its name.
+ * An App's own two, its published pages' and its draft's preview's
+ * (`draft`), are recorded as it is first opened under the deployment's
+ * `APPS_ORIGIN`; a custom domain would be one more row.
+ */
+export const appAddresses = sqliteTable("app_addresses", {
+  /** The host as a request names it, lower case, its port when not the default. */
+  host: text().primaryKey(),
+  appId: text("app_id")
+    .notNull()
+    .references(() => apps.id, { onDelete: "cascade" }),
+  /**
+   * What it runs: the App's published pages (`published`), its draft's
+   * preview (`draft`), or its card picture (`picture`), each an origin of
+   * its own (@grasp-os/shared/app-addresses).
+   */
+  kind: text().$type<AppAddressKind>().notNull(),
+});
+
+/**
+ * The one-time codes, keys and seals a frame opens and enters an App's
+ * address with (app-hosts.ts), by their hash, each taken once (`DELETE …
+ * RETURNING`) and gone a minute after it was made.
+ */
+export const appFrameCodes = sqliteTable(
+  "app_frame_codes",
+  {
+    hash: text().primaryKey(),
+    /** What it does: opens the document (`open`), begins the entry (`enter`), finishes it (`seal`). */
+    use: text().$type<"open" | "enter" | "seal">().notNull(),
+    appId: text("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    /** Whose it is: the person its grant opens for, so erasing them takes it (person-erasure.ts). */
+    userId: text("user_id").notNull(),
+    /** What it opens, as JSON: whose, on which host, which build. */
+    grant: text().notNull(),
+    /** An open's: the hash of the key it goes with. */
+    key: text(),
+    /**
+     * A key's and a seal's: the hash of the value its own document's
+     * start-up script holds, set as that document's open takes its code.
+     * Unset, nothing enters with it.
+     */
+    binding: text(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [
+    index("app_frame_codes_expires_at").on(table.expiresAt),
+    index("app_frame_codes_user_id").on(table.userId),
+  ]
+);
+
 export const appVersions = sqliteTable(
   "app_versions",
   {
@@ -2738,7 +2795,9 @@ export const connectionBrainErasures = sqliteTable(
  * `:places`, its cursor where the listing goes on, and, for a shared
  * connection's picked places, the version of the picks whose un-picked
  * places core last hid (`picksVersion`: connect's, one up with each save;
- * brain-sync.ts `hideUnpickedPlaces`).
+ * brain-sync.ts `hideUnpickedPlaces`). And how many of its reads in a
+ * row its source rate limited (`throttled`), by which the next one waits
+ * longer: raised with the wait it sets, back to 0 when a read gets through.
  */
 export const brainSyncSources = sqliteTable(
   "brain_sync_sources",
@@ -2772,6 +2831,7 @@ export const brainSyncSources = sqliteTable(
     seenIn: integer("seen_in"),
     lastErrorAt: timestamp("last_error_at"),
     picksVersion: integer("picks_version"),
+    throttled: integer().notNull().default(0),
   },
   (table) => [
     primaryKey({ columns: [table.connectionId, table.feed, table.place] }),

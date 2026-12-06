@@ -23,6 +23,9 @@ import {
   clockAt,
   later,
   sync,
+  syncAt,
+  unpause,
+  listFoldersNow,
   ownSourcesOnly,
   parkWorkerSources,
 } from "./brain-sync-world.ts";
@@ -37,6 +40,8 @@ const folderOf = (id: string, text: string) => ({
 });
 
 mockIdpWith(idp);
+
+const minuteMs = 60_000;
 
 // Native sync (src/brain-sync.ts, GRA-1758): the places a sync lists: folders made and deleted, a listing started over, and the listings as queued work. The shared world,
 // fakes and clock are in test/brain-sync-world.ts.
@@ -260,6 +265,73 @@ describe("native sync", () => {
         removed: removedAt !== undefined && removedAt < 60,
         listed: listedAt !== undefined,
       }).toStrictEqual({ removed: true, listed: true });
+    }
+  );
+
+  it(
+    "lists the places of a source that rate limits its list less and less often, as long as it asks when that is longer, and every minute again once a list gets through",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const quiet = { changes: [], next: "q", more: false };
+      const { connectionId, world, listsOf } = await connectSampleFeed(owner, {
+        "": quiet,
+        q: quiet,
+      });
+      const marker = markerOf();
+      await world({
+        places: ["inbox"],
+        folders: { inbox: folderOf("inbox/a", `Invoice ${marker}`) },
+        placesThrottle: "unnamed",
+      });
+      /** Whether the folders were listed by the sync run at `time`. */
+      const listedAt = async (time: number): Promise<boolean> => {
+        const before = await listsOf();
+        await syncAt(time);
+        await unpause(connectionId);
+        return (await listsOf()) > before;
+      };
+      const waitedUntil = async (time: number) => ({
+        early: await listedAt(time - 1),
+        due: await listedAt(time),
+      });
+      later(pollMs);
+      let time = clockAt();
+      const first = await listedAt(time);
+      time += minuteMs;
+      const second = await waitedUntil(time);
+      // Its third in a row: its own wait is 4 minutes, the list asks for 10.
+      await world({ placesThrottle: 600 });
+      time += 2 * minuteMs;
+      const third = await waitedUntil(time);
+      await world({ placesThrottle: null });
+      time += 10 * minuteMs;
+      const through = await waitedUntil(time);
+      const found = await finds(owner.userId, marker);
+      await world({ placesThrottle: "unnamed" });
+      await listFoldersNow(connectionId);
+      time += minuteMs;
+      const limitedAgain = await listedAt(time);
+      const afterThat = await waitedUntil(time + minuteMs);
+      later(time + minuteMs - clockAt());
+
+      expect({
+        first,
+        second,
+        third,
+        through,
+        found,
+        limitedAgain,
+        afterThat,
+      }).toStrictEqual({
+        first: true,
+        second: { early: false, due: true },
+        third: { early: false, due: true },
+        through: { early: false, due: true },
+        found: true,
+        limitedAgain: true,
+        afterThat: { early: false, due: true },
+      });
     }
   );
 });

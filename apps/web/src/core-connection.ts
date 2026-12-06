@@ -212,10 +212,11 @@ export const onceMoreIfDropped = async <T>(
 /** What a tab's connection is made with. */
 export interface CoreConnectionOptions {
   /**
-   * Called once the person's session ended under the page, after every
-   * App frame on the connection was told (main.tsx loads the page again).
+   * Called once the person's session ended under the page, `why`, after
+   * every App frame on the connection was told (app-routes.tsx has the
+   * Apps' addresses forget, when signed out, and loads the page again).
    */
-  onSessionEnded: () => void;
+  onSessionEnded: (why: SessionEnded) => void;
   /** Opens a connection to core: a stand-in in tests. */
   connect?: () => RpcStub<CoreApi>;
   /**
@@ -335,7 +336,7 @@ const stallMs = 1000;
  * - A frame whose stopping throws: the others are told all the same.
  */
 export class CoreConnection {
-  readonly #onSessionEnded: () => void;
+  readonly #onSessionEnded: (why: SessionEnded) => void;
   readonly #connectCore: () => RpcStub<CoreApi>;
   readonly #watchPage: (back: () => void, offline: () => void) => void;
   readonly #clock: PageClock;
@@ -668,7 +669,7 @@ export class CoreConnection {
     forgetActiveChats();
     forgetChatLink();
     forgetKeptSetups();
-    this.#onSessionEnded();
+    this.#onSessionEnded(why);
     if (failures.length > 0) {
       throw new AggregateError(failures, "Stopping a frame failed.");
     }
@@ -1271,7 +1272,9 @@ export const readWithin = async <T>(
 
 /**
  * Ends this browser's session and the tab's connection, which stops every
- * App frame on it and loads the page again, signed out (`onSessionEnded`).
+ * App frame on it and loads the page again, signed out (`onSessionEnded`,
+ * which first has every App's address this browser opened forget what it
+ * kept: as when core ends the session under the page).
  */
 export const signOut = async (core: CoreConnection): Promise<void> => {
   const response = await fetch("/api/auth/sign-out", {
