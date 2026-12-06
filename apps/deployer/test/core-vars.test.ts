@@ -1,5 +1,12 @@
+import {
+  appLabel,
+  appOriginOf,
+  appsOriginSchema,
+  clientOfAppLabel,
+} from "@grasp-os/shared/app-addresses";
 import { mailInboxSchema } from "@grasp-os/shared/deployment-config";
 import {
+  appsDomain,
   clientDomain,
   platformMailSender,
   stages,
@@ -57,6 +64,7 @@ describe("a placed client's core vars", () => {
       change: vars.PLATFORM_CHANGE,
     }).toStrictEqual({
       names: [
+        "APPS_ORIGIN",
         "CLIENT_ID",
         "CLIENT_NAME",
         "MAIL_FROM",
@@ -98,6 +106,38 @@ describe("a placed client's core vars", () => {
       ],
       taken: [true, true],
     });
+  });
+});
+
+describe("a placed client's Apps' addresses", () => {
+  it("puts each stage's clients' Apps on that stage's Apps' domain, in a label the router reads the client back from", async () => {
+    const seen = await Promise.all(
+      stages.map(async (stage) => {
+        const appsOrigin = derivedCoreConfig({
+          clientId: "noord-kade",
+          name: "Noordkade",
+          stage,
+          signIn: null,
+          domain: clientDomain(stage),
+          apps: signInApps(env),
+        }).APPS_ORIGIN;
+        const parsed = appsOriginSchema.safeParse(appsOrigin);
+        const draft = new URL(
+          appOriginOf(String(appsOrigin), await appLabel("app_1", "draft"))
+        );
+        const label = draft.hostname.slice(0, -`.${appsDomain(stage)}`.length);
+        return {
+          taken: parsed.success,
+          domain: draft.hostname.endsWith(`.${appsDomain(stage)}`),
+          client: clientOfAppLabel(label),
+        };
+      })
+    );
+
+    expect(seen).toStrictEqual([
+      { taken: true, domain: true, client: "noord-kade" },
+      { taken: true, domain: true, client: "noord-kade" },
+    ]);
   });
 });
 

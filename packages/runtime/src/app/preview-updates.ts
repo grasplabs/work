@@ -27,11 +27,8 @@
  * - The module doesn't load at all (`ModuleNotLoadedError`): core refused
  *   or lost it, or the network failed. Nothing of the draft is at fault,
  *   so nothing is reported, and the page is told to start the frame
- *   afresh. An expired token isn't such a case: each version comes with
- *   the token core handed with it (`PreviewLoad.token`).
+ *   afresh.
  */
-
-import { pageAccessTokenPattern } from "@grasp-os/shared/page-limits";
 
 import { sha256Pattern } from "../common/declaration.ts";
 import type { PreviewApplied, PreviewLoad } from "./page-bridge.ts";
@@ -93,12 +90,9 @@ const isLoad = (value: unknown): value is PreviewLoad => {
   }
   const entry: unknown = Reflect.get(value, "entry");
   const visit: unknown = Reflect.get(value, "visit");
-  const token: unknown = Reflect.get(value, "token");
   return (
     typeof entry === "string" &&
     sha256Pattern.test(entry) &&
-    typeof token === "string" &&
-    pageAccessTokenPattern.test(token) &&
     Number.isSafeInteger(visit) &&
     typeof visit === "number" &&
     visit >= 0 &&

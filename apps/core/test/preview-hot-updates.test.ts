@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { sealDraftRelease } from "../src/app-releases.ts";
-import { frameAccess, frameKey } from "../src/page-frame.ts";
+import { frameKey, publishedFrame } from "../src/page-frame.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -20,7 +20,9 @@ import {
   kitFileOf,
   kitFilesStarted,
   loadFrame,
+  openedStaged,
   servedAll,
+  sessionOf,
 } from "./page-frames.ts";
 import type { LoadedFrame } from "./page-frames.ts";
 import { notesFiles, previewDraftsOf } from "./preview-drafts.ts";
@@ -233,7 +235,7 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     });
   });
 
-  it("pushes the App's draft's build, and a token for its modules, to every builder of it, and to nobody else: not to one removed while the preview is open, nor once the App is archived", async () => {
+  it("pushes the App's draft's build to every builder of it, and to nobody else: not to one removed while the preview is open, nor once the App is archived", async () => {
     const { builder, app, revision } = await setUp();
     // Another builder of the organization, who doesn't build this App yet.
     const colleague = await signedInApi(idp, "builder");
@@ -243,7 +245,7 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
       id: colleague.userId,
       role: "builder",
     });
-    // Each opens the preview, and is pushed a token for its modules.
+    // Each opens the preview, and is pushed its builds.
     await colleague.api.apps.preview.open(app);
     const shared = await pushedBuild(colleague, app, revision);
     await builder.api.apps.members.remove(app, {
@@ -267,13 +269,11 @@ describe("a preview taking its draft's writes", { timeout: 180_000 }, () => {
     expect({
       outside,
       shared: refreshed(shared).revision,
-      token: "moduleToken" in shared && shared.moduleToken !== "",
       removed,
       archived: archived.preview,
     }).toStrictEqual({
       outside: "app.not_found",
       shared: revision,
-      token: true,
       removed: "app.not_found",
       archived: undefined,
     });
@@ -348,12 +348,16 @@ export const Route = createFileRoute("/")({ component: Desk });
     /** Whether `frame`'s policy runs the module the write staged. */
     const takesUpdates = (frame: LoadedFrame | null): boolean =>
       frame !== null && allowsScript(frame, written);
-    // The draft's shared scope framed with a token that takes no updates,
-    // which core never hands out: it would name every write's modules.
-    const sharedAsIs = await frameDocument({
-      artifact: opened.artifact,
-      frameToken: await frameAccess(env, opened.artifact),
-    });
+    // The draft's shared scope opened to take no updates, which core
+    // never hands out: it would name every write's modules.
+    const sharedAsIs = await frameDocument(
+      await openedStaged(
+        await sessionOf(builder.session),
+        app,
+        opened.artifact,
+        { draft: true }
+      )
+    );
     expect({
       sharedAsIs: sharedAsIs.status,
       // Its own build's directory, a scope of its own.
@@ -361,7 +365,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       published: takesUpdates(published),
       preview: takesUpdates(preview),
       readOnly: takesUpdates(readOnly),
-      // Still no network, eval, `data:` or `blob:` script in any.
+      // Still no other address, eval, `data:` or `blob:` script in any.
       connect: [published, preview, readOnly].map((frame) =>
         frame?.policy.get("connect-src")
       ),
@@ -375,11 +379,12 @@ export const Route = createFileRoute("/")({ component: Desk });
       ),
     }).toStrictEqual({
       sharedAsIs: 403,
-      readOnlyDirectory: `/page-modules/${readOnlyOpened.artifact}/`,
+      readOnlyDirectory: `/_app/${readOnlyOpened.artifact}/`,
       published: false,
       preview: true,
       readOnly: false,
-      connect: [["'none'"], ["'none'"], ["'none'"]],
+      // Their own address alone.
+      connect: [["'self'"], ["'self'"], ["'self'"]],
       eval: [false, false, false],
     });
   });
@@ -397,21 +402,19 @@ export const Route = createFileRoute("/")({ component: Desk });
 `,
     });
     const opened = await builder.api.pages.open(app);
-    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const frame = await publishedFrame(app, opened.artifact);
+    const staged = await env.FILES.get(frameKey(frame));
     const current = stagedFrameSchema.parse(await staged?.json());
     // As a deploy before this format left it: no `preview`, at the key of
     // its own format, and none of this one's.
     const { preview: _preview, ...earlier } = current;
-    await env.FILES.delete(frameKey(opened.artifact));
-    await env.FILES.put(
-      `page-frames/${opened.artifact}.json`,
-      JSON.stringify(earlier)
-    );
+    await env.FILES.delete(frameKey(frame));
+    await env.FILES.put(`page-frames/${frame}.json`, JSON.stringify(earlier));
     const again = await builder.api.pages.open(app);
-    const frame = await loadFrame(again);
+    const loaded = await loadFrame(again);
     expect({
       sameBuild: again.artifact === opened.artifact,
-      status: frame?.status,
+      status: loaded?.status,
     }).toStrictEqual({ sameBuild: true, status: 200 });
   });
 

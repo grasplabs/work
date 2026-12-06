@@ -61,7 +61,8 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
   readonly #data: AppDataRpc;
   readonly #preview: AppPreviewRpc;
 
-  constructor(env: Env, check: SessionCheck) {
+  /** `sessionId`: the session the connection is signed in with. */
+  constructor(env: Env, check: SessionCheck, sessionId: string) {
     super();
     this.#env = env;
     this.#check = check;
@@ -71,7 +72,7 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
     this.#integrations = new AppIntegrationsRpc(env, check);
     this.#webhooks = new AppWebhooksRpc(env, check);
     this.#data = new AppDataRpc(env, check);
-    this.#preview = new AppPreviewRpc(env, check);
+    this.#preview = new AppPreviewRpc(env, check, sessionId);
   }
 
   get releases(): AppReleasesRpc {

@@ -1,5 +1,6 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import { pageSandbox } from "@grasp-os/shared/pages";
 import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import {
   AlertDialog,
@@ -364,8 +365,9 @@ interface FrameProps extends FrameSource {
 }
 
 /**
- * The sandboxed frame itself. Its document is set once the page listens
- * for it (page-host.ts); a new element is a fresh start.
+ * The sandboxed frame itself, at its App's own address. Its document is
+ * set once the page listens for it (page-host.ts); a new element is a
+ * fresh start.
  */
 const Frame = ({
   app,
@@ -453,7 +455,7 @@ const Frame = ({
       {...stylex.props(hidden ? styles.hidden : styles.frame)}
       ref={setFrame}
       referrerPolicy="no-referrer"
-      sandbox="allow-scripts"
+      sandbox={pageSandbox}
       title={title}
     />
   );
@@ -598,8 +600,11 @@ const FramedPage = ({
   onRunning,
   onFix,
   onStatus,
+  name,
 }: {
   source: FrameSource;
+  /** The App's name where the page knows it already (`PageFrameProps`). */
+  name?: string;
   /** The App's preview's: what the page heard of its draft (`FrameProps`). */
   told?: DraftHeard | undefined;
   /** Why its first start starts (`PreviewStartReason`): opened, unless the person started it again. */
@@ -661,7 +666,7 @@ const FramedPage = ({
       runningTo.current?.();
     }
   }, [state]);
-  const [appName, setAppName] = useState("");
+  const [appName, setAppName] = useState(() => name ?? "");
   // Each start of the frame, and why it starts (`PreviewStartReason`):
   // a new start is a new frame element.
   const [attempt, setAttempt] = useState<{
@@ -879,6 +884,11 @@ const FramedPage = ({
 
 interface PageFrameProps {
   app: string;
+  /**
+   * The App's name where the page knows it already: its bar says it from
+   * the first moment, a failure before its build opened included.
+   */
+  name?: string | undefined;
   /** Where the page's address says the App is: `/` for its first route. */
   at?: string | undefined;
   /** Told where the App's router went, for the page to carry in its address. */
@@ -917,6 +927,7 @@ export type FrameFix = (
 /** An App's pages, running in a sandboxed frame (`FramedPage`). */
 export const PageFrame = ({
   app,
+  name,
   at,
   onMoved,
   ownPath,
@@ -933,6 +944,7 @@ export const PageFrame = ({
       embedded={embedded}
       source={{ app }}
       title={t`App`}
+      {...(name === undefined ? {} : { name })}
       {...(at === undefined ? {} : { at })}
       {...(onMoved === undefined ? {} : { onMoved })}
       {...(ownPath === undefined ? {} : { ownPath })}

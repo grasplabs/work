@@ -122,6 +122,7 @@ export const stagedPreview = async (
     )
   );
   const staged = await stageFrame(env, artifact, built.code, {
+    app: id,
     preview: true,
     scope,
   });

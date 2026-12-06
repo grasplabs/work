@@ -6,9 +6,10 @@
  * (no Wrangler, no Miniflare), checks it answers, and waits for its built-in
  * content to install: it fails on any failure core or workerd logs before
  * that. Then opens the frontend through the on-prem profile's assets
- * service, over the static files the release build left in apps/web/dist,
- * and delivers signed raw mail to core's ingress, as the router does in
- * the cloud and a mail bridge on-prem. Connect, as the release ships it,
+ * service, and an App's address of the install's own name, over the
+ * static files the release build left in apps/web/dist, and delivers
+ * signed raw mail to core's ingress, as the router does in the cloud and
+ * a mail bridge on-prem. Connect, as the release ships it,
  * runs beside core with an install's three networks (workerd-smoke-config
  * .ts), and the run waits for core's clock to reach it over core's
  * `CONNECT` binding: every task of core's clock run, those that call
@@ -31,6 +32,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { request as httpRequest } from "node:http";
+import type { IncomingHttpHeaders } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -38,6 +41,7 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { PassThrough } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
+import { brotliDecompressSync } from "node:zlib";
 
 import { z } from "zod";
 
@@ -62,6 +66,7 @@ import type { SandboxSupervisor } from "./workerd-sandbox.ts";
 import {
   connectWranglerConfig,
   coreWranglerConfig,
+  smokeAppsOrigin,
   smokeConfig,
   smokeInbox,
 } from "./workerd-smoke-config.ts";
@@ -237,13 +242,63 @@ const frontendServed = async (origin: string): Promise<void> => {
 };
 
 /**
- * A file of the kit, as a frame imports it through core and the on-prem
- * assets service: compressed as the release built it, under the length
- * of what it built, to a client that takes Brotli, and as it is to one
- * that doesn't, each decoding to the bytes its name is the hash of.
- * Node's `fetch` decodes Brotli.
+ * What core on `port` answers for `path` at `host`, one of the install's
+ * Apps' addresses, as an App's frame asks it (`Sec-Fetch-Site:
+ * same-origin`): its status, headers and the bytes it sent, as they came.
+ * Node's `fetch` takes no Host of the caller's, so it goes over `http`
+ * itself, to this machine, as the install's own DNS sends it there.
  */
-const kitServed = async (origin: string): Promise<void> => {
+const askedAt = async (
+  port: number,
+  host: string,
+  pathname: string,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; headers: IncomingHttpHeaders; bytes: Buffer }> => {
+  const answered = Promise.withResolvers<{
+    status: number;
+    headers: IncomingHttpHeaders;
+    bytes: Buffer;
+  }>();
+  const asked = httpRequest(
+    {
+      host: "127.0.0.1",
+      port,
+      path: pathname,
+      headers: {
+        host,
+        [routerSecretHeader]: ROUTER_SECRET,
+        "sec-fetch-site": "same-origin",
+        ...headers,
+      },
+    },
+    (answer) => {
+      const chunks: Buffer[] = [];
+      answer.on("data", (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+      answer.on("end", () => {
+        answered.resolve({
+          status: answer.statusCode ?? 0,
+          headers: answer.headers,
+          bytes: Buffer.concat(chunks),
+        });
+      });
+      answer.on("error", answered.reject);
+    }
+  );
+  asked.on("error", answered.reject);
+  asked.end();
+  return await answered.promise;
+};
+
+/**
+ * A file of the kit, as a frame imports it through core and the on-prem
+ * assets service, at an App's address of the install: compressed as the
+ * release built it, under the length of what it built, to a client that
+ * takes Brotli, and as it is to one that doesn't, each decoding to the
+ * bytes its name is the hash of.
+ */
+const kitServed = async (port: number): Promise<void> => {
   const version = /"(?<version>[0-9a-f]+)"/u.exec(
     readFileSync(
       path.join(import.meta.dirname, "../packages/compiler/dist/version.js"),
@@ -267,30 +322,33 @@ const kitServed = async (origin: string): Promise<void> => {
   const twinBytes = statSync(
     path.join(release, brotliTwinPath(kitFilePath(file)))
   ).size;
+  const { host } = new URL(smokeAppsOrigin.replace("*", "check"));
   for (const accept of ["gzip, deflate, br", "gzip, deflate"]) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other
-    const response = await fetch(new URL(`${pageKitPath}/${file}.js`, origin), {
-      headers: {
-        [routerSecretHeader]: ROUTER_SECRET,
-        "accept-encoding": accept,
-      },
+    const response = await askedAt(port, host, `${pageKitPath}/${file}.js`, {
+      "accept-encoding": accept,
     });
-    // oxlint-disable-next-line no-await-in-loop -- see above
-    const bytes = Buffer.from(await response.arrayBuffer());
-    const encoding = response.headers.get("content-encoding");
-    const length = Number(response.headers.get("content-length"));
+    const encoding = response.headers["content-encoding"] ?? null;
+    const bytes =
+      encoding === "br" ? brotliDecompressSync(response.bytes) : response.bytes;
+    const length = Number(response.headers["content-length"]);
     const served = {
       named: createHash("sha256").update(bytes).digest("hex") === file,
       encoding,
       length:
-        encoding === "br" ? length === twinBytes : length === bytes.length,
+        encoding === "br"
+          ? length === twinBytes
+          : length === response.bytes.length,
     };
     const expected = {
       named: true,
       encoding: accept.includes("br") ? "br" : null,
       length: true,
     };
-    if (!response.ok || JSON.stringify(served) !== JSON.stringify(expected)) {
+    if (
+      response.status !== 200 ||
+      JSON.stringify(served) !== JSON.stringify(expected)
+    ) {
       throw new Error(
         `the kit's file ${file} for ${accept}: core answered ${String(response.status)} ${JSON.stringify(served)}`
       );
@@ -472,7 +530,7 @@ try {
     console.warn(`known on-prem gap: ${why}`);
   }
   await frontendServed(`http://127.0.0.1:${PORT}`);
-  await kitServed(`http://127.0.0.1:${PORT}`);
+  await kitServed(PORT);
   await mailDelivered(`http://127.0.0.1:${PORT}`);
   await checkedOnWorkerd(
     coreProcess,
@@ -484,8 +542,8 @@ try {
   );
   console.info(
     excused.length === 0
-      ? "core runs on workerd, its built-in content installed, it serves the frontend and the kit, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
-      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend and the kit, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
+      ? "core runs on workerd, its built-in content installed, it serves the frontend, and the kit at an App's address of the install's own name, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
+      : "core runs on workerd, its built-in content installed but for the known gaps above, it serves the frontend, and the kit at an App's address of the install's own name, it takes signed mail, and it reaches connect, which runs beside it on its three networks"
   );
 } finally {
   server?.kill();
