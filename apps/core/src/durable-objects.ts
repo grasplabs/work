@@ -3,6 +3,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema, chatKeyOf } from "@grasp-os/shared/ids";
 import type { AppId, ChatRef, WorkspaceId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import type { Subject } from "@grasp-os/shared/subject";
 import { DurableObject } from "cloudflare:workers";
 
@@ -339,13 +340,17 @@ const brokeOnTheWay = (error: unknown): boolean => {
  * (`brokeOnTheWay`), after a short wait that doubles, at most
  * `callAttempts` times in all. `call` makes a stub of its own each
  * attempt: one to an object that restarted stays broken. Only for a call
- * that is safe to make twice: one that broke may have run.
+ * that is safe to make twice: one that broke may have run. Its answer
+ * comes back as data, the call released (`releasedAnswer`), so an object
+ * may return it on from a method of its own without holding that
+ * method's call, and its caller's, open: only for a call answered with
+ * data.
  */
 export const callObject = async <T>(call: () => Promise<T>): Promise<T> => {
   for (let attempt = 1; ; attempt += 1) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- again only once it broke
-      return await call();
+      return releasedAnswer(await call());
     } catch (error) {
       if (attempt >= callAttempts || !brokeOnTheWay(error)) {
         throw error;

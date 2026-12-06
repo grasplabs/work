@@ -2,7 +2,7 @@ import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { authBodyMaxBytes } from "../src/entry.ts";
+import { authBodyMaxBytes } from "../src/routes.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant, clientOrigin } from "./sign-in-config.ts";
 import {
