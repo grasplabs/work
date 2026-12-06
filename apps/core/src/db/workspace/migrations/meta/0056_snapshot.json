@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0685e9cf-523e-4003-9e2b-65ba6d113063",
+  "id": "d2bb4327-34d6-4300-9629-b2db062921ba",
   "prevId": "8fee51c4-60b2-4a6f-b6b8-7839d6c2ff00",
   "tables": {
     "audit_outbox": {
@@ -244,23 +244,9 @@
           "notNull": false,
           "autoincrement": false
         },
-        "make_project": {
-          "name": "make_project",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "archived_at": {
           "name": "archived_at",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -312,14 +298,6 @@
           ],
           "isUnique": false
         },
-        "chats_project": {
-          "name": "chats_project",
-          "columns": [
-            "person_id",
-            "project_id"
-          ],
-          "isUnique": false
-        },
         "chats_unindexed": {
           "name": "chats_unindexed",
           "columns": [
@@ -347,45 +325,6 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "kept_event_payloads": {
-      "name": "kept_event_payloads",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "data": {
-          "name": "data",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "kept_event_payloads_expires": {
-          "name": "kept_event_payloads_expires",
-          "columns": [
-            "expires_at"
-          ],
-          "isUnique": false
-        }
-      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

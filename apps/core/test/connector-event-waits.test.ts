@@ -2496,7 +2496,11 @@ const outboxed = async (
         )
         .bind(
           ids[at],
-          `key-${unique()}`,
+          // A key as connect writes one: a source, and an event's own ID.
+          JSON.stringify([
+            `source-${event.connection}`,
+            `${event.id}-${unique()}`,
+          ]),
           event.connection,
           JSON.stringify(event),
           retryAt + at,

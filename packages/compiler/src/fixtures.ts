@@ -6,6 +6,8 @@ import type {
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
 
+import { quoted } from "./connector.ts";
+
 // What a connector's recorded vendor answers hold it to (GRA-2328): each
 // case of its fixtures (@grasp-os/runtime/connector's fixtures.ts) is
 // replayed, the vendor answering only as recorded, and the connector is
@@ -90,23 +92,27 @@ const canonical = (value: unknown): string | undefined =>
       : each
   );
 
+// Every problem quotes what the connector and its recordings say
+// (`quoted`): a tool's name as its fixtures give it, a request, a cursor,
+// an error's code and words.
+
 /** What a call of the case at `index` is called in a problem. */
 const labelOf = (fixture: FixtureCase, index: number): string =>
-  `${fixture.tool} (case ${index + 1})`;
+  `${quoted(fixture.tool)} (case ${index + 1})`;
 
 /** The problems of a request the replay found, from a call's `replayed`. */
 const requestProblems = (label: string, replayed: Replayed): string[] => [
   ...replayed.unrecorded.map(
     (request) =>
-      `${label}: output doesn't match its recordings: it sent ${request}, which isn't recorded`
+      `${label}: output doesn't match its recordings: it sent ${quoted(request)}, which isn't recorded`
   ),
   ...replayed.repeated.map(
     (request) =>
-      `${label}: output doesn't match its recordings: it sent ${request} again`
+      `${label}: output doesn't match its recordings: it sent ${quoted(request)} again`
   ),
   ...replayed.unsent.map(
     (request) =>
-      `${label}: output doesn't match its recordings: it didn't send the recorded ${request}`
+      `${label}: output doesn't match its recordings: it didn't send the recorded ${quoted(request)}`
   ),
 ];
 
@@ -125,10 +131,10 @@ const pagingProblem = (
     return "it pages, and answers no next";
   }
   if (last && next !== null) {
-    return `paging never ends: after the vendor's last recorded page it answers next "${next}"`;
+    return `paging never ends: after the vendor's last recorded page it answers next ${quoted(next)}`;
   }
   if (cursors.has(next)) {
-    return `paging never ends: its next "${next}" comes back`;
+    return `paging never ends: its next ${quoted(String(next))} comes back`;
   }
   if (!last && next === null) {
     return `output doesn't match its recordings: its paging ends at page ${index + 1} of the ${calls} recorded`;
@@ -153,7 +159,7 @@ const endOf = (
   if (error !== undefined && last) {
     const failedAs = outcome.ok
       ? "succeeded"
-      : `failed as ${outcome.code ?? "an error of no kind"}`;
+      : `failed as ${outcome.code === undefined ? "an error of no kind" : quoted(outcome.code)}`;
     return {
       problems:
         !outcome.ok && outcome.code === error
@@ -166,7 +172,7 @@ const endOf = (
   if (!outcome.ok) {
     return {
       problems: [
-        `${label}: output doesn't match its recordings: ${outcome.message}`,
+        `${label}: output doesn't match its recordings: ${quoted(outcome.message)}`,
       ],
     };
   }

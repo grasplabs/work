@@ -64,7 +64,7 @@ import type { AgentTab } from "./tabs.tsx";
 // An agent's overview (Ruben's pick of 23 November, "Agent A · Glass"):
 // one column, its name, one line on how it stands, its buttons, then what
 // it is told, when it runs and what it ran. Everything is read from what
-// core keeps (connections.agents, agentWakes, agentApps, the instruction
+// core keeps (connections.agent with its wake-ups, agentApps, the instruction
 // file): the parts core doesn't keep yet (Run now, the channel a schedule
 // posts in, a run's outcome in words, every run beyond each schedule's
 // last) are left out until it does (handoffs/core-needs.md). The other

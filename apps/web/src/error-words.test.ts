@@ -30,7 +30,6 @@ import { orgSettingsErrors } from "@grasp-os/shared/org-settings";
 import { organizationErrors } from "@grasp-os/shared/organization";
 import { packageErrors } from "@grasp-os/shared/packages";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import { projectErrors } from "@grasp-os/shared/projects";
 import { roleErrors } from "@grasp-os/shared/roles";
 import {
   serviceOutputMaxUnits,
@@ -130,6 +129,7 @@ const areaCodes: [string, string][] = [
   }),
   ...personCodes(connectErrors, {
     "connect.invalid": false,
+    "connect.mailbox_not_address": false,
     "connect.connection_not_found": true,
     "connect.connection_inactive": true,
     "connect.not_owner": false,
@@ -483,12 +483,6 @@ const settingsCodes: [string, string][] = [
     "hear.busy": true,
     "hear.unavailable": true,
     "hear.failed": true,
-  }),
-  ...personCodes(projectErrors, {
-    "project.invalid": false,
-    "project.not_found": true,
-    "project.member_invalid": true,
-    "project.item_not_found": true,
   }),
   ...personCodes(internalErrors, { "internal.unexpected": true }),
 ];

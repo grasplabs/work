@@ -52,7 +52,6 @@ import {
 import { isUniqueViolation } from "./db/d1.ts";
 import { conversation } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
-import { viaProjectSql } from "./project-sql.ts";
 import {
   approvalServing,
   listensAsApproved,
@@ -440,10 +439,7 @@ const appStatusAdmitsSql = (
           JOIN team_members ON team_members.team_id = shared.member_id
             AND team_members.user_id = ${person}
           WHERE shared.app_id = ${app} AND shared.role = 'builder'
-            AND shared.member_type = 'team')
-        OR EXISTS (SELECT 1 FROM app_members AS shared
-          WHERE shared.app_id = ${app} AND shared.role = 'builder'
-            AND ${viaProjectSql(sql.raw("shared.member_type"), sql.raw("shared.member_id"), person)})))))`;
+            AND shared.member_type = 'team')))))`;
 
 /**
  * That `person` has a role in App `app` now, as SQL: an admin of the
@@ -467,10 +463,7 @@ const appRoleSql = (
         AND teams.organization_id = ${organizationId}
       JOIN team_members ON team_members.team_id = shared.member_id
         AND team_members.user_id = ${person}
-      WHERE shared.app_id = ${app} AND shared.member_type = 'team')
-    OR EXISTS (SELECT 1 FROM app_members AS shared
-      WHERE shared.app_id = ${app}
-        AND ${viaProjectSql(sql.raw("shared.member_type"), sql.raw("shared.member_id"), person)}))
+      WHERE shared.app_id = ${app} AND shared.member_type = 'team'))
   AND ${appStatusAdmitsSql(env, person, app)})`;
 
 /** That a permission allowing `start` on `id` for the invoker holds, as SQL. */

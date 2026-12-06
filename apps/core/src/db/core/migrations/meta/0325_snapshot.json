@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "68ac1e31-1ad6-4d46-9547-cb4f050a402c",
+  "id": "6d60e76c-a749-4f7e-a228-0a31bf2035d0",
   "prevId": "66b6f678-9f62-4ee1-9975-dab49869169b",
   "tables": {
     "access_revocations": {
@@ -3034,6 +3034,45 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "brain_outside_reads": {
+      "name": "brain_outside_reads",
+      "columns": {
+        "subject_type": {
+          "name": "subject_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "first_read_at": {
+          "name": "first_read_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "brain_outside_reads_subject_type_subject_id_pk": {
+          "columns": [
+            "subject_type",
+            "subject_id"
+          ],
+          "name": "brain_outside_reads_subject_type_subject_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "brain_own_stores": {
       "name": "brain_own_stores",
       "columns": {
@@ -6058,61 +6097,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "event_wait_refusals": {
-      "name": "event_wait_refusals",
-      "columns": {
-        "event_id": {
-          "name": "event_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "step": {
-          "name": "step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "refused_at": {
-          "name": "refused_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "event_wait_refusals_refused": {
-          "name": "event_wait_refusals_refused",
-          "columns": [
-            "refused_at"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "event_wait_refusals_event_id_run_id_step_pk": {
-          "columns": [
-            "event_id",
-            "run_id",
-            "step"
-          ],
-          "name": "event_wait_refusals_event_id_run_id_step_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "event_waits": {
       "name": "event_waits",
       "columns": {
@@ -6151,8 +6135,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "origin": {
-          "name": "origin",
+        "source_id": {
+          "name": "source_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -6171,20 +6155,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "tried_at": {
-          "name": "tried_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
         "event_waits_match": {
           "name": "event_waits_match",
           "columns": [
-            "origin",
+            "source_id",
             "event_type",
             "match_hash"
           ],
@@ -6583,13 +6560,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "handed_at": {
-          "name": "handed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -6625,8 +6595,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "origin": {
-          "name": "origin",
+        "source_id": {
+          "name": "source_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -6643,7 +6613,7 @@
           "name": "data",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "received_at": {
@@ -6659,41 +6629,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "stamped_run": {
-          "name": "stamped_run",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "owner_id": {
-          "name": "owner_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "data_hash": {
-          "name": "data_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
-        "kept_events_origin": {
-          "name": "kept_events_origin",
+        "kept_events_source": {
+          "name": "kept_events_source",
           "columns": [
-            "origin",
+            "source_id",
             "received_at"
           ],
           "isUnique": false
@@ -6702,13 +6644,6 @@
           "name": "kept_events_expires",
           "columns": [
             "expires_at"
-          ],
-          "isUnique": false
-        },
-        "kept_events_owner": {
-          "name": "kept_events_owner",
-          "columns": [
-            "owner_id"
           ],
           "isUnique": false
         }
@@ -10221,30 +10156,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "stopped_connections": {
-      "name": "stopped_connections",
-      "columns": {
-        "connection_id": {
-          "name": "connection_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "stopped_at": {
-          "name": "stopped_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "stored_packages": {
       "name": "stored_packages",
       "columns": {
@@ -11253,27 +11164,6 @@
         },
         "revoked_at": {
           "name": "revoked_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "event_listen": {
-          "name": "event_listen",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "owner_consented_by": {
-          "name": "owner_consented_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "owner_consented_at": {
-          "name": "owner_consented_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,
@@ -13800,10 +13690,7 @@
   "_meta": {
     "schemas": {},
     "tables": {},
-    "columns": {
-      "\"event_waits\".\"source_id\"": "\"event_waits\".\"origin\"",
-      "\"kept_events\".\"source_id\"": "\"kept_events\".\"origin\""
-    }
+    "columns": {}
   },
   "internal": {
     "indexes": {

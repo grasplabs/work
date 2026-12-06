@@ -72,7 +72,6 @@ import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   sdkResourceBindings,
-  projectItems,
   workflowResourceLifecycles,
   workflowResourceMembers,
   workflowResourceProcesses,
@@ -189,20 +188,6 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   never served again; a share racing the deletion writes nothing.
 
 /**
- * `nextGeneration` for every workflow `where` picks (a condition on
- * `workflow_resources`): for a change that reaches many at once, such as
- * whom a project they are shared with reaches (projects.ts).
- */
-export const nextGenerationWhere = (
-  db: ReturnType<typeof drizzle>,
-  where: SQL | undefined
-) =>
-  db
-    .update(workflowResources)
-    .set({ policyGeneration: sql`${workflowResources.policyGeneration} + 1` })
-    .where(where);
-
-/**
  * Moves workflow `id`'s policy generation on, for a batch that changes who
  * may start or follow it: a start admitted under the generation before is
  * refused (workflow-starts.ts).
@@ -211,7 +196,11 @@ export const nextGeneration = (
   db: ReturnType<typeof drizzle>,
   id: string,
   landed?: SQL
-) => nextGenerationWhere(db, and(eq(workflowResources.id, id), landed));
+) =>
+  db
+    .update(workflowResources)
+    .set({ policyGeneration: sql`${workflowResources.policyGeneration} + 1` })
+    .where(and(eq(workflowResources.id, id), landed));
 
 /**
  * That the batch's previous statement changed a row, as SQL: for the
@@ -2409,22 +2398,6 @@ const deletedOnce = async (
       .returning({ id: workflowResources.id }),
     outboxedIfChanged(db, entry(by, "workflow.deleted", id)),
     // Its draft is its object's, erased once this lands (`eraseDraft`).
-    // Out of every project, filed or shared: a deleted workflow takes no
-    // project's room (projects.ts).
-    db.delete(projectItems).where(
-      and(
-        eq(projectItems.itemType, "workflow"),
-        sql`${projectItems.itemId} IN (SELECT id
-          FROM workflow_resources WHERE id = ${id} AND deleted_at IS NOT NULL)`
-      )
-    ),
-    db.delete(workflowResourceMembers).where(
-      and(
-        eq(workflowResourceMembers.memberType, "project"),
-        sql`${workflowResourceMembers.workflowResourceId} IN (SELECT id
-          FROM workflow_resources WHERE id = ${id} AND deleted_at IS NOT NULL)`
-      )
-    ),
     // What it kept between its runs (workflow-state.ts): no run of it
     // reads or writes it again.
     db.delete(workflowState).where(

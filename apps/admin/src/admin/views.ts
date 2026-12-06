@@ -14,12 +14,15 @@ import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { channelWords } from "@grasp-os/shared/deployer/channel-words";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 
-import type { Billing } from "../billing/billing.ts";
-import type { ClientAdmin } from "../clients/admin.ts";
+import type { ListBilling } from "../billing/billing.ts";
+import type { ClientAdmin, ListedAdmin } from "../clients/admin.ts";
 
-/** One organization: the client as the admin reads it, and its view when its core answered. */
+/**
+ * One organization: the client as the admin reads it, on a list or its own
+ * page, and its view when its core answered.
+ */
 export interface Organization {
-  admin: ClientAdmin;
+  admin: ListedAdmin;
   view: AdminView | null;
 }
 
@@ -27,7 +30,7 @@ export interface Organization {
  * What Stripe says needs Grasp: invoices past their due date, in the
  * currency of the first (a company is billed in one).
  */
-export const billingNeeds = (billing: Billing): Need[] => {
+export const billingNeeds = (billing: ListBilling): Need[] => {
   if (billing.state !== "read") {
     return [];
   }
@@ -51,7 +54,7 @@ export const billingNeeds = (billing: Billing): Need[] => {
  * The view of one answered client, counted up to the day its core
  * answered on, with what its billing says needs Grasp among its needs.
  */
-const viewOf = (admin: ClientAdmin): AdminView | null => {
+const viewOf = (admin: ListedAdmin): AdminView | null => {
   if (admin.state !== "answered") {
     return null;
   }
@@ -69,14 +72,14 @@ const viewOf = (admin: ClientAdmin): AdminView | null => {
 };
 
 /** One client, with its view when its core answered. */
-export const organizationOf = (admin: ClientAdmin): Organization => ({
+export const organizationOf = (admin: ListedAdmin): Organization => ({
   admin,
   view: viewOf(admin),
 });
 
 /** Every client, in the loader's order, each with its view when its core answered. */
 export const organizationsOf = (
-  admins: readonly ClientAdmin[]
+  admins: readonly ListedAdmin[]
 ): Organization[] => admins.map(organizationOf);
 
 /** Why a client's core isn't read now, in words: not deployed yet, or not answering. */
@@ -116,7 +119,9 @@ export const unreadWhy = (
   admin: Extract<ClientAdmin, { state: "unreachable" }>
 ): string => {
   if (admin.error === "not_deployed") {
-    return "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
+    return admin.client.state.setup === "returning"
+      ? "Its Grasp is being taken back, so there is nothing of it to read yet."
+      : "Its Grasp isn’t deployed yet, so there is nothing of it to read.";
   }
   if (admin.error === "staff_access_off") {
     return "This organization doesn’t let Grasp staff in. Its admins can turn Grasp staff access back on in its settings.";

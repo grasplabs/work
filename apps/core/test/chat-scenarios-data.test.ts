@@ -1329,7 +1329,11 @@ export const known = action({
       });
       const { chat, ask: question } = await chats.newChat();
 
-      await question(`What does ${supplier} want?`);
+      // A question that names nothing the Brain knows: the recall before
+      // it hands over none of the memory, so the chat has read nothing
+      // from outside yet and the App's action runs rather than wait for
+      // the person (private-reads.ts).
+      await question("Look it up.");
 
       const known: unknown = expect.objectContaining({
         result: { ok: true, value: [statement] },

@@ -69,16 +69,21 @@
   // flows nobody finished, deletes at Composio what earlier tries couldn't,
   // and seals what a rotated key sealed again. And each sync source's index
   // (src/sync-index.ts): the ids and hashes of what core has of it, and
-  // where its streams read on from.
+  // where its streams read on from. And the writes of each run of a native
+  // connector's code that can write, one object per run
+  // (src/call-writes.ts), so its egress lets out at most one write per
+  // call, as its last request.
   "durable_objects": {
     "bindings": [
       { "name": "CLOCK", "class_name": "Clock" },
       { "name": "SYNC_INDEX", "class_name": "SyncIndex" },
+      { "name": "CALL_WRITES", "class_name": "CallWrites" },
     ],
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Clock"] },
     { "tag": "v2", "new_sqlite_classes": ["SyncIndex"] },
+    { "tag": "v3", "new_sqlite_classes": ["CallWrites"] },
   ],
   // The running version's ID, which connect names to core (`version`): how
   // the admin reads which version a connect in a Workers for Platforms

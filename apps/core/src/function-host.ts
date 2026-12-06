@@ -322,8 +322,8 @@ export interface Invocation {
   /**
    * Told what the mutation the caller named committed, or committed
    * before (a receipt answered again): the generation each table it
-   * changed moved to, which a page's optimistic update waits for
-   * (client-optimistic.ts).
+   * changed moved to, which a page's answer waits for its live queries
+   * to have read (query-subscriptions.ts `settled`).
    */
   readonly observeCommit?: (generations: Record<string, number>) => void;
   /**

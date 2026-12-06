@@ -145,9 +145,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.app_integrations": { company: "integrations they added" },
   "core.access_revocations": { kept: "revocations still to tell a host" },
   "core.app_members": { company: "who has a role in an App" },
-  "core.projects": { company: "projects they made" },
-  "core.project_members": { company: "who is in a project" },
-  "core.project_items": { company: "what they filed in a project" },
   "core.blueprints": { company: "blueprints they marked" },
   // A version's picture (app-pictures.ts) is the company's, as its code is:
   // a screenshot of what the preview showed, which can hold people's names.
@@ -283,6 +280,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.kept_run_evidence": noPerson,
   "core.brain_default_reads": {
     none: "which App or workflow read the Brain by default: its subject is one of those, by id, never a person",
+  },
+  "core.brain_outside_reads": {
+    none: "which App or workflow the Brain handed what it kept of a connection: its subject is one of those, by id, never a person",
   },
   "core.run_state_writers": {
     none: "which runs a run started from the kept state of: its writer is a run, by id, never a person",
@@ -812,6 +812,8 @@ export const reviewedPersonColumns: Readonly<
   "core.blueprints": ["marked_by"],
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
+  // An App or a workflow, never a person (`brain_outside_reads` above).
+  "core.brain_outside_reads": ["subject_id", "subject_type"],
   "core.brain_gap_states": ["answered_by"],
   "core.brain_run_sources": ["person_id"],
   "core.brain_uploads": ["uploaded_by"],
@@ -855,9 +857,6 @@ export const reviewedPersonColumns: Readonly<
     "requested_by",
     "user_id",
   ],
-  "core.project_items": ["added_by"],
-  "core.project_members": ["added_by", "member_id", "member_type"],
-  "core.projects": ["owner_id"],
   "core.resource_run_mail_calls": ["recipients", "senders"],
   "core.run_chat_sources": ["person_id"],
   // `impersonated_by`: Better Auth's admin plugin's, never set here.

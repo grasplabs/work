@@ -26,7 +26,7 @@ import {
   evaluateAppQuery,
   refusalOf,
 } from "./app-functions.ts";
-import type { EvaluatedQuery } from "./app-functions.ts";
+import type { Commit, EvaluatedQuery } from "./app-functions.ts";
 import { usableApp } from "./apps.ts";
 import { admittedFrom, readCall } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
@@ -138,6 +138,19 @@ import { followObject } from "./upstream.ts";
 //   When the store won't take the watch (discarded, at its bound) nothing
 //   more is pushed, and core lets go of the page's callbacks, which tells
 //   the page to follow again, from a fresh read, later.
+// - A page's save answered before the page shows it, so what was there
+//   before shows once more after the page awaited it: core answers a
+//   frame's mutation only once every query of the App that frame follows
+//   that read a table its commit changed took a push of a read at or
+//   past the commit, or read the same (`settled`), as Convex's client
+//   resolves a mutation only once its query set is past the commit. The
+//   page's taking is its callback's answer, which the page gives once its
+//   frame holds the push. A query idle with a read older than the commit
+//   is read again at once, whether or not the store told of it yet. Never
+//   a wait of its own: a query closed, released, failed or deferred
+//   (waiting for budget, after torn reads, behind the connection's
+//   bound) holds nothing up, and its next push shows the change as any
+//   other's does; a lost connection closes every query of it.
 // - Ordering and staleness after a reconnect: a new subscription starts
 //   from a fresh read; the page orders pushes by subscription and
 //   revision, so an older connection's late push is dropped.
@@ -161,6 +174,14 @@ import { followObject } from "./upstream.ts";
 
 /** How long a read of a live query may take. */
 const evaluationMs = 30_000;
+
+/**
+ * Most mutations whose answers wait for one connection's queries at once
+ * (`settled`): as many as a person's pages of an App may ask in a burst
+ * (`pageLimits.requests`). Past it an answer goes at once, so a page that
+ * takes no pushes can't make core hold its answers without bound.
+ */
+const maxWaitingSaves = pageLimits.requests.burst;
 
 /**
  * How long one look at the person's role and the build's trust clears
@@ -291,6 +312,11 @@ interface Listener {
   readonly list: string;
   /** The latest of its evaluation's pushes sent to it (`Snapshot.seq`). */
   sent: number;
+  /**
+   * The latest of them the page took: its callback answered, which the
+   * page does once its frame holds the push (apps/web page-host.ts).
+   */
+  taken: number;
   inFlight: boolean;
   /** The one result waiting while one is in flight. */
   pending: Snapshot | undefined;
@@ -304,6 +330,11 @@ interface Listener {
   released: boolean;
   /** Told once it is let go of, however that happens. */
   readonly ended: (() => void) | undefined;
+  /**
+   * The frame that follows it (pages-rpc.ts), whose own mutations wait
+   * for it (`settled`).
+   */
+  readonly holder: object | undefined;
 }
 
 /** One query read for the subscriptions that share it. */
@@ -338,8 +369,8 @@ interface Evaluation {
   /** Changed again while it was queued or read. */
   dirty: boolean;
   /**
-   * The generation of each table the read under way saw, once it has read
-   * (`#missedWhatWasTold`).
+   * The generation of each table its latest read saw, once it has read,
+   * kept once it ended (`#missedWhatWasTold`, `#storeTold`, `#holdsUp`).
    */
   seen: Readonly<Record<string, number>> | undefined;
   /**
@@ -373,18 +404,23 @@ interface Evaluation {
   closed: boolean;
   /** The roles its latest result was read under (`rolesOf`). */
   roles?: string;
-  /**
-   * The writes of the connection's own person the store told of
-   * (`StoreTold.mine`) that no push has included yet: the generation each
-   * moved its table to. A read that includes one and finds the same
-   * result still tells the person's page so, by a push of its generations
-   * alone, so the page knows its optimistic update is in
-   * (client-optimistic.ts). Anyone else's write that changed nothing they
-   * read still pushes nothing.
-   */
-  readonly mine: Map<string, number>;
-  /** Whether the read under way pushed already (`#publish`). */
+  /** Whether its latest read offered its result (`#publish`). */
   published: boolean;
+}
+
+/**
+ * A page's mutation whose answer waits for the connection's queries
+ * (`QuerySubscriptions.settled`): its App, what its commit moved, and,
+ * for each query that read a table it changed, the push
+ * (`Snapshot.seq`) that first showed a read of it at or past the commit.
+ */
+interface Settling {
+  readonly app: AppId;
+  readonly commit: Commit;
+  /** The frame that made the mutation (`Listener.holder`). */
+  readonly holder: object;
+  readonly included: Map<Evaluation, number>;
+  readonly settle: () => void;
 }
 
 /**
@@ -735,19 +771,14 @@ const refusalResult = (error: unknown): Result => ({
 });
 
 /**
- * The push of `result` named `revision`, read at `generations`, and its
- * size: a refusal in its place past the answer bound.
+ * The push of `result` named `revision`, and its size: a refusal in its
+ * place past the answer bound.
  */
 const pushOf = (
   result: Result,
-  revision: number,
-  generations: Record<string, number>
+  revision: number
 ): { readonly push: QuerySnapshotPush; readonly bytes: number } => {
-  const push: QuerySnapshotPush = {
-    revision,
-    result,
-    ...(result.ok ? { generations } : {}),
-  };
+  const push: QuerySnapshotPush = { revision, result };
   const bytes = jsonBytes(push, pageLimits.answerBytes + 1);
   if (bytes <= pageLimits.answerBytes) {
     return { push, bytes };
@@ -758,15 +789,6 @@ const pushOf = (
   };
   return { push: refusal, bytes: jsonBytes(refusal, pageLimits.answerBytes) };
 };
-
-/**
- * The generation of each table a read saw: none for a read of nothing a
- * write moves (a workflow's runs, the people), which read every table it
- * read, none, at any generation.
- */
-const readGenerations = (
-  reads: { readonly readSet: Record<string, number> } | undefined
-): Record<string, number> => reads?.readSet ?? {};
 
 /**
  * What a result is compared by with the one pushed last: equal results
@@ -814,6 +836,8 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   readonly #lists = new Map<string, number>();
   /** Bytes of snapshots handed to the page and not yet taken. */
   #unsent = 0;
+  /** Page mutations whose answer waits for these queries (`settled`). */
+  readonly #settling = new Set<Settling>();
   /** The latest look at access, per App and build (`#look`). */
   readonly #cleared = new Map<string, AccessLook<By>>();
   /** How many looks at access the connection began (`AccessLook.begun`). */
@@ -865,7 +889,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
      * refusal, a store that can't be watched): what holds it for a frame
      * forgets it then (pages-rpc.ts).
      */
-    ended?: () => void
+    ended?: () => void,
+    /** The frame that follows it, whose mutations wait for it (`settled`). */
+    holder?: object
   ): Subscription {
     // A paginated list's pages count as one query (`listKeyOf`), so a
     // long list isn't cut off by the queries a connection follows; every
@@ -887,12 +913,14 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       toPage: onSnapshot.dup(),
       list,
       sent: 0,
+      taken: 0,
       inFlight: false,
       pending: undefined,
       behind: false,
       behindBytes: 0,
       released: false,
       ended,
+      holder,
     };
     evaluation.listeners.add(listener);
     this.#count += 1;
@@ -919,6 +947,115 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       this.#release(evaluation, listener);
       await Promise.resolve();
     });
+  }
+
+  /**
+   * Resolves once frame `holder` shows `commit`, a mutation of App `app`
+   * it made, in every query it follows that read a table the commit
+   * changed: what core waits for before it answers the frame's call
+   * (pages-rpc.ts), so a page that awaits a mutation shows its change
+   * when it resumes (see the header). Each such query either took a
+   * push of a read at or past the commit, or read the same, or stops
+   * holding the answer up: closed, released, failed, or deferred (waiting
+   * for budget, or after torn reads, or behind the connection's bound),
+   * and then the change shows with its next push, as any other's does.
+   * One idle with a read older than the commit is read again now, never
+   * waiting for the store to tell of it. Another frame's queries never
+   * hold it up, nor does this frame's taking of anything else. Past
+   * `maxWaitingSaves` waiting on the connection, it resolves at once.
+   */
+  async settled(app: AppId, commit: Commit, holder: object): Promise<void> {
+    if (
+      Object.keys(commit.generations).length === 0 ||
+      this.#settling.size >= maxWaitingSaves
+    ) {
+      return;
+    }
+    const { promise, resolve } = Promise.withResolvers<null>();
+    this.#settling.add({
+      app,
+      commit,
+      holder,
+      included: new Map(),
+      settle: () => {
+        resolve(null);
+      },
+    });
+    this.#review();
+    await promise;
+  }
+
+  /** Answers every waiting mutation no query holds up any more (`settled`). */
+  #review(): void {
+    // A settling deleted as it goes is one a `Set` iterates past.
+    for (const settling of this.#settling) {
+      let waits = false;
+      for (const evaluation of this.#evaluations.values()) {
+        // Each is looked at, so every query behind the commit is read now.
+        waits = this.#holdsUp(settling, evaluation) || waits;
+      }
+      if (!waits) {
+        this.#settling.delete(settling);
+        settling.settle();
+      }
+    }
+  }
+
+  /**
+   * Whether `evaluation` still holds up `settling`'s answer (`settled`),
+   * reading it again when it is idle with a read older than the commit.
+   */
+  #holdsUp(settling: Settling, evaluation: Evaluation): boolean {
+    const followers = [...evaluation.listeners].filter(
+      (listener) => listener.holder === settling.holder
+    );
+    if (
+      followers.length === 0 ||
+      evaluation.closed ||
+      evaluation.app !== settling.app ||
+      evaluation.timer !== undefined
+    ) {
+      return false;
+    }
+    const { generations, storeId } = settling.commit;
+    let included = settling.included.get(evaluation);
+    if (included === undefined) {
+      const { watch, seen } = evaluation;
+      if (watch === undefined) {
+        // Its first read, under way: whether it read the commit's tables
+        // is known once it has. Any other read nothing a write moves.
+        return (
+          evaluation.shown === undefined &&
+          (evaluation.running || evaluation.queued)
+        );
+      }
+      const changed = Object.keys(generations).filter((table) =>
+        Object.hasOwn(watch.readSet, table)
+      );
+      if (watch.storeId !== storeId || changed.length === 0) {
+        return false;
+      }
+      if (evaluation.running || evaluation.queued) {
+        return true;
+      }
+      const behind =
+        !evaluation.published ||
+        seen === undefined ||
+        changed.some(
+          (table) => (seen[table] ?? -1) < (generations[table] ?? 0)
+        );
+      if (behind) {
+        this.#changed(evaluation);
+        return !evaluation.closed && evaluation.timer === undefined;
+      }
+      included = evaluation.shown?.seq ?? 0;
+      settling.included.set(evaluation, included);
+    }
+    const seq = included;
+    return followers.some(
+      (listener) =>
+        !(listener.released || listener.behind) && listener.taken < seq
+    );
   }
 
   #start(
@@ -951,7 +1088,6 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       torn: 0,
       refusalsKept: new Set(),
       closed: false,
-      mine: new Map(),
       published: false,
     };
     this.#evaluations.set(key, evaluation);
@@ -992,33 +1128,29 @@ export class QuerySubscriptions<By extends Reader = Identity> {
 
   /**
    * The store told of writes to tables `evaluation` read: read it again
-   * (`#changed`), or, while it is read, kept for when that read ends
-   * (`#missedWhatWasTold`).
+   * (`#changed`), unless its latest read saw them already (read again
+   * for a page's mutation before the store told, `#holdsUp`), or, while
+   * it is read, kept for when that read ends (`#missedWhatWasTold`).
    */
   #storeTold(
     evaluation: Evaluation,
     told: {
       tables: string[];
       generations: Record<string, number>;
-      mine: boolean;
     }
   ): void {
-    if (told.mine) {
-      for (const table of told.tables) {
-        evaluation.mine.set(
-          table,
-          Math.max(
-            evaluation.mine.get(table) ?? 0,
-            told.generations[table] ?? Number.POSITIVE_INFINITY
-          )
-        );
-      }
-      // Told only once the read under way pushed, which may have read it
-      // all the same: read again, to push it.
-      evaluation.dirty ||= evaluation.running && evaluation.published;
-    }
     if (!evaluation.running) {
-      this.#changed(evaluation);
+      const { seen } = evaluation;
+      const missed =
+        seen === undefined ||
+        told.tables.some(
+          (table) =>
+            (seen[table] ?? -1) <
+            (told.generations[table] ?? Number.POSITIVE_INFINITY)
+        );
+      if (missed) {
+        this.#changed(evaluation);
+      }
       return;
     }
     for (const table of told.tables) {
@@ -1125,6 +1257,9 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       }
       evaluation.toldMeanwhile.clear();
       QuerySubscriptions.#forgetDelivered(evaluation);
+      // Before it is read again: what this read offered may be what a
+      // mutation's answer waits for (`#holdsUp`).
+      this.#review();
       if (evaluation.dirty && !evaluation.closed) {
         this.#changed(evaluation);
       }
@@ -1227,10 +1362,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     } else {
       // Waited for the budget no more once a read went through.
       evaluation.budgetWaitMs = 0;
-      this.#publish(evaluation, result, await digestOf(result), {
-        roles: before.roles,
-        generations: readGenerations(reads),
-      });
+      this.#publish(evaluation, result, await digestOf(result), before.roles);
     }
     // A store that won't take the watch now lets go of the query, which
     // the page follows again, from a fresh read, later. The result pushed
@@ -1516,26 +1648,13 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     result: Result,
     /** `result`'s digest (`digestOf`). */
     digest: string,
-    {
-      roles,
-      generations,
-    }: {
-      readonly roles: string;
-      /** What the read saw of each table (`QuerySnapshotPush.generations`). */
-      readonly generations: Record<string, number>;
-    }
+    /** The roles it was read under (`rolesOf`). */
+    roles: string
   ): void {
     if (evaluation.closed) {
       return;
     }
     evaluation.published = true;
-    // The person's own writes this read includes (`Evaluation.mine`).
-    const mine = [...evaluation.mine].filter(
-      ([table, generation]) => (generations[table] ?? -1) >= generation
-    );
-    for (const [table] of mine) {
-      evaluation.mine.delete(table);
-    }
     const { shown } = evaluation;
     // Only one read under the same roles: one read under others is never
     // pushed under these (`#send`). The same by its content, so a write
@@ -1543,41 +1662,6 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // pushes nothing, and so never tells them the table was written.
     const same =
       shown !== undefined && shown.roles === roles && shown.digest === digest;
-    if (same && mine.length > 0) {
-      // After a write of their own, which they know of: numbered as a push
-      // of its own, kept as the full result, and sent as its generations
-      // alone to whoever had the result already, so their page knows its
-      // optimistic update is in and renders nothing again; to whoever
-      // hadn't (or lost it past the connection's bound, `#catchUp`) whole.
-      const had = shown.seq;
-      evaluation.revision += 1;
-      const snapshot: Snapshot = {
-        ...pushOf(result, evaluation.revision, generations),
-        roles,
-        seq: evaluation.revision,
-      };
-      const push: QuerySnapshotPush = {
-        revision: evaluation.revision,
-        generations,
-      };
-      const told: Snapshot = {
-        push,
-        bytes: jsonBytes(push, pageLimits.answerBytes),
-        roles,
-        seq: evaluation.revision,
-      };
-      evaluation.latest = snapshot;
-      evaluation.shown = { roles, seq: snapshot.seq, digest };
-      for (const listener of evaluation.listeners) {
-        this.#offer(
-          evaluation,
-          listener,
-          listener.sent >= had ? told : snapshot
-        );
-      }
-      QuerySubscriptions.#forgetDelivered(evaluation);
-      return;
-    }
     if (same) {
       // Nothing new, but whoever hasn't had it yet gets it: as the push
       // still held for one, or else as this read, numbered as shown.
@@ -1586,7 +1670,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
         held?.seq === shown.seq
           ? held
           : {
-              ...pushOf(result, shown.seq, generations),
+              ...pushOf(result, shown.seq),
               roles,
               seq: shown.seq,
             };
@@ -1598,7 +1682,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
       return;
     }
     evaluation.revision += 1;
-    const { push, bytes } = pushOf(result, evaluation.revision, generations);
+    const { push, bytes } = pushOf(result, evaluation.revision);
     const snapshot: Snapshot = {
       push,
       bytes,
@@ -1694,20 +1778,16 @@ export class QuerySubscriptions<By extends Reader = Identity> {
           evaluation.shown = undefined;
         }
         // Not sent: the read again may find the same result, and still
-        // goes to it.
+        // goes to it. A page's mutation that waited for this push waits
+        // for that read's instead (`#holdsUp`).
         listener.sent = sentBefore;
-        listener.behind = true;
-        listener.behindBytes = 0;
-        // Nor what was to follow it as its generations alone (`#publish`),
-        // which needs this result delivered first: the page catches up on
-        // the latest whole (`#catchUp`).
-        const next = listener.pending;
-        if (next !== undefined && !("result" in next.push)) {
-          listener.pending = undefined;
-          this.#unsent -= next.bytes;
+        for (const settling of this.#settling) {
+          settling.included.delete(evaluation);
         }
+        this.#changed(evaluation);
       } else if (!listener.released) {
         await listener.toPage(snapshot.push);
+        listener.taken = snapshot.seq;
       }
     } catch {
       // The page is gone, or stopped following.
@@ -1720,6 +1800,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // it, but the room it took is free for the others.
     if (listener.released) {
       this.#catchUp();
+      this.#review();
       return;
     }
     const next = listener.pending;
@@ -1730,6 +1811,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     }
     this.#catchUp();
     QuerySubscriptions.#forgetDelivered(evaluation);
+    this.#review();
   }
 
   /**
@@ -1780,6 +1862,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     if (!this.#follows(evaluation.app)) {
       this.#unfollow(evaluation.app);
     }
+    this.#review();
     return callbacks;
   }
 
@@ -2214,5 +2297,6 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     }
     // What waited for it is dropped: room for those behind.
     this.#catchUp();
+    this.#review();
   }
 }

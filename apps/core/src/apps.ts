@@ -1056,8 +1056,8 @@ export const listAppOverviews = async (
       app: apps,
       pages: appVersions.pages,
       picture: appVersions.picture,
-      // Shared with them by name: a row of their own, not a team's or a
-      // project's they are in.
+      // Shared with them by name: a row of their own, not a team's they
+      // are in.
       named: exists(
         db
           .select({ one: sql`1` })

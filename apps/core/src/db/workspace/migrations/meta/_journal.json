@@ -397,8 +397,15 @@
     {
       "idx": 56,
       "version": "6",
-      "when": 1796410014569,
-      "tag": "0056_kept_event_payloads",
+      "when": 1796479201559,
+      "tag": "0056_projects_removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1796515377000,
+      "tag": "0057_kept_event_payloads",
       "breakpoints": true
     }
   ]

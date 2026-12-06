@@ -428,11 +428,18 @@ export interface FunctionAnswer {
   /** The release that ran, when one did. */
   readonly manifestHash: string | null;
   /**
-   * A mutation's: the generation each table its commit changed moved to
-   * (`Committed.generations`), which a page's optimistic update waits
-   * for a live query to have read (client-optimistic.ts).
+   * A page's mutation's: its store, and the generation each table its
+   * commit changed moved to (`Committed.generations`). Core answers the
+   * page once its live queries that read those tables include it
+   * (query-subscriptions.ts `settled`), and never hands it on.
    */
-  readonly generations?: Record<string, number>;
+  readonly commit?: Commit;
+}
+
+/** What a commit moved: its store, and each changed table's generation. */
+export interface Commit {
+  readonly storeId: StoreId;
+  readonly generations: Readonly<Record<string, number>>;
 }
 
 /** `error` as the caller may see it, before any function ran. */
@@ -801,14 +808,18 @@ const invokedCall = async (
       ...(refusalsKept === undefined ? {} : { refusalsKept }),
       sources,
     });
-    // Only a page waits for its commit to be read (client-optimistic.ts).
-    let generations: Record<string, number> | undefined;
+    // Only a page's answer waits for its commit to be read.
+    let commit: Commit | undefined;
+    const { store } = release;
     const observed = {
       ...observedInvocation(invocation, release, observeReads),
-      ...(options.origin === "page"
+      ...(options.origin === "page" && store !== null
         ? {
             observeCommit: (moved: Record<string, number>) => {
-              generations = moved;
+              commit = {
+                storeId: storeIdSchema.parse(store.storeId),
+                generations: moved,
+              };
             },
           }
         : {}),
@@ -858,7 +869,7 @@ const invokedCall = async (
       result,
       provenance: sources.snapshot(),
       manifestHash: release.manifestHash,
-      ...(generations === undefined || !result.ok ? {} : { generations }),
+      ...(commit === undefined || !result.ok ? {} : { commit }),
     };
   } catch (error) {
     return refused(error);

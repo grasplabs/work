@@ -55,7 +55,8 @@ import m0052 from './0052_chat_app_chats_gone.sql';
 import m0053 from './0053_chat_messages_dropped.sql';
 import m0054 from './0054_chat_list_order.sql';
 import m0055 from './0055_search_index_catch_up.sql';
-import m0056 from './0056_kept_event_payloads.sql';
+import m0056 from './0056_projects_removed.sql';
+import m0057 from './0057_kept_event_payloads.sql';
 
   export default {
     journal,
@@ -116,7 +117,8 @@ m0052,
 m0053,
 m0054,
 m0055,
-m0056
+m0056,
+m0057
     }
   }
   

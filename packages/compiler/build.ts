@@ -159,11 +159,16 @@ const exportsOf = (dir: string) => manifestOf(dir).exports ?? {};
  */
 const notShipped = /\.(?:test|d)\.tsx?$/u;
 
-/** Every source file under a directory that a release is built from. */
+/**
+ * Every source file under a directory that a release is built from, by
+ * path: a listing's order is the file system's, which differs between
+ * machines and would order what the build makes of them.
+ */
 const sourcesIn = (dir: string): string[] =>
   readdirSync(dir, { recursive: true, encoding: "utf-8" })
     .filter((file) => /\.tsx?$/u.test(file) && !notShipped.test(file))
-    .map((file) => path.join(dir, posixPath(file)));
+    .map((file) => path.join(dir, posixPath(file)))
+    .toSorted();
 
 /** A kit module's entry: its specifier and the file or virtual module it is. */
 interface Entry {
@@ -201,10 +206,11 @@ const appKitEntries = (): Entry[] =>
     }
     const [prefix = "", suffix = ""] = target.split("*");
     const dir = path.join(appKit, prefix);
+    // By name, not in the file system's order (`sourcesIn`).
     const files = existsSync(dir)
-      ? readdirSync(dir).filter(
-          (file) => file.endsWith(suffix) && !notShipped.test(file)
-        )
+      ? readdirSync(dir)
+          .filter((file) => file.endsWith(suffix) && !notShipped.test(file))
+          .toSorted()
       : [];
     return files.map((file) => ({
       specifier: `@grasp-os/app-kit/${key.slice(2, -1)}${file.slice(0, -suffix.length)}`,
@@ -903,8 +909,32 @@ const kitChunking = (
     const name = id.slice(chunkEntryPrefix.length);
     const chunk = chunks.find((each) => each.name === name);
     const ids = [...new Set(chunk?.members.map((member) => member.id))];
+    // Each loaded as the `export *` below resolves it, with the package.json
+    // the resolver finds: a module is made once, by whichever asks first,
+    // and one loaded by id alone has no package.json, so no `"type":
+    // "module"`, which decides how the bundler writes its imports of
+    // CommonJS (`__toESM`'s Node flag). Another file importing it first
+    // would make it the other way, and the kit's bytes with it.
     const loaded = await Promise.all(
-      ids.map(async (member) => await this.load({ id: member }))
+      ids.map(async (member) => {
+        const resolved = await this.resolve(member, id);
+        if (resolved === null || resolved.external !== false) {
+          throw new Error(
+            `${name} holds ${member}, which doesn't resolve to a module of the kit`
+          );
+        }
+        // A file without the package.json its import has would be made
+        // either way again: fail, rather than race.
+        if (
+          !member.startsWith("\0") &&
+          resolved.packageJsonPath === undefined
+        ) {
+          throw new Error(
+            `${name} holds ${member}, which resolves without its package.json`
+          );
+        }
+        return await this.load(resolved);
+      })
     );
     const defaults = loaded.filter(({ exports }) =>
       exports.includes("default")
@@ -1374,13 +1404,18 @@ const diskHost = (
         return missing(file, error);
       }
     },
+    // By name, not in the file system's order (`sourcesIn`): what tsrs
+    // finds in a directory orders what the kit's types hold.
     readDir: (directory) => {
       try {
-        return readdirSync(directory, { withFileTypes: true }).map(
-          (entry): ["f" | "d" | "l" | "o", string] => [
-            kindOf(entry),
-            entry.name,
-          ]
+        return (
+          readdirSync(directory, { withFileTypes: true })
+            // A directory's names are each its own: never equal.
+            .toSorted((a, b) => (a.name < b.name ? -1 : 1))
+            .map((entry): ["f" | "d" | "l" | "o", string] => [
+              kindOf(entry),
+              entry.name,
+            ])
         );
       } catch (error) {
         return missing(directory, error);
@@ -2380,7 +2415,7 @@ const writeRelease = (
  * two more builds finished: the watcher's (watch.ts), or core's own build
  * as the server starts next to it. Every build keeps as many, so no build
  * has to know whether a server is running. What a release ships is the one
- * it built: its frontend build empties the assets first
+ * it built: the release build empties the assets before core's build
  * (scripts/release/build-release.ts).
  */
 const keptReleases = 3;

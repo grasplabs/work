@@ -61,19 +61,31 @@ const mailbox = v.object({ name: v.string(), address: v.string() });
 /**
  * What one authentication method said of a message, as Email Routing's
  * own ARC set records it (`ARC-Authentication-Results`, RFC 8617, its
- * results RFC 8601 2.7's), and
- * of which domain: SPF's of the envelope sender (`smtp.mailfrom`), DKIM's
- * of the signature (`header.d`), DMARC's of the From header
- * (`header.from`). A pass vouches only for that domain: SPF and DKIM may
- * pass for any domain the sender owns, while DMARC's is reported only
- * when `from` is the message's one From mailbox at the domain it judged
- * (`dmarcOfFrom` in inbound-email.ts), so a DMARC pass means `from`'s
- * domain is verified; which address at it may send stays the domain's
- * own policy. Null when Email Routing's own ARC set
- * (authentication-results.ts) records none, or none core can trust, and
- * DMARC's also when its verdict isn't of `from` (several From headers or
- * mailboxes, a group, a From RFC 5322's grammar doesn't read, another
- * domain, or an address with several `@` or cut to fit).
+ * results RFC 8601 2.7's), and of which domain: SPF's of the envelope
+ * sender (`smtp.mailfrom`), DKIM's of the signature (`header.d`), DMARC's
+ * of the From header (`header.from`), each as its A-labels, lower case
+ * (`xn--bcher-kva.test` for mail from `bücher.test`): the name DNS holds,
+ * and the one that was verified. A pass vouches only for that domain: SPF
+ * and DKIM may pass for any domain the sender owns, while DMARC's is
+ * reported only when `from` is the message's one From mailbox at the
+ * domain it judged (`dmarcOfFrom` in inbound-email.ts), so a DMARC pass
+ * means `from`'s domain is verified; which address at it may send stays
+ * the domain's own policy.
+ *
+ * Verified isn't known: a domain in another script can look like one a
+ * reader knows (`аррӏе.com`, its letters Cyrillic, is
+ * `xn--80ak6aa92e.com`, not `apple.com`), and its owner can pass DMARC
+ * for it. So a check of who sent a message compares `dmarc.domain` with
+ * the domain it expects, in A-labels, never `from.address` or how it
+ * looks. `from.address` stays as its sender wrote it.
+ *
+ * Null when Email Routing's own ARC set (authentication-results.ts)
+ * records none, or none core can trust, and DMARC's also when its verdict
+ * isn't of `from` (several From headers or mailboxes, a group, a From RFC
+ * 5322's grammar doesn't read, another domain, one written in a form IDNA
+ * would have to map (full-width letters, a Kelvin sign) or with a
+ * character IDNA reads two ways (ß, ς, ZWJ, ZWNJ), or an address with
+ * several `@` or cut to fit).
  */
 const methodResult = v
   .object({
@@ -95,10 +107,13 @@ const methodResult = v
  * A reply as a run's inbox takes it: the message as an email trigger's run
  * gets it (`InboundEmail` in @grasp-os/shared/workflows, fitted to an
  * event's data), and what SPF, DKIM and DMARC said of it, each of which
- * domain. `from` is its one From mailbox, its domain verified only by
- * DMARC's `pass`; without one, the envelope sender SPF passed, or an
- * empty address (`messageOf` in inbound-email.ts). The workflow checks
- * who replied, never core, which takes every reply. An
+ * domain. `from` is its one From mailbox, as its sender wrote it, its
+ * domain verified only by DMARC's `pass` of `dmarc.domain`, in A-labels;
+ * without one, the envelope sender SPF passed, or an empty address
+ * (`messageOf` in inbound-email.ts). The workflow checks who replied,
+ * never core, which takes every reply: by `dmarc.domain` against the
+ * domain it expects, never by how `from.address` looks (see
+ * `methodResult`). An
  * event contract's `email` type takes exactly this
  * (workflow-catalog.ts), so every reply fits whichever contract a binding
  * pins.
