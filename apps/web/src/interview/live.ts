@@ -810,18 +810,28 @@ export const joinLive = async (
     await tellClosed();
     return null;
   }
-  // The page goes (a reload, a closed tab) with the conversation still
-  // on: it is ended and core told, kept alive (the close is small), so
-  // the page that comes back isn't told it is open in another window.
+  // Kept for Back (the back/forward cache), the page comes back with the
+  // conversation ended: the loop is told so, as of one that dropped, and
+  // opens it again.
+  const onPageShow = (event: Event): void => {
+    if (Reflect.get(event, "persisted") === true) {
+      on.ended();
+    }
+  };
+  // The page goes (a reload, a closed tab, Back) with the conversation
+  // still on: it is ended and core told, kept alive (the close is small),
+  // so the page that comes back isn't told it is open in another window.
   const onPageHide = (): void => {
     void live.close();
     void tellClosed();
+    window.addEventListener("pageshow", onPageShow, { once: true });
   };
   window.addEventListener("pagehide", onPageHide, { once: true });
   return {
     ...live,
     close: async () => {
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       await live.close();
       await tellClosed();
     },

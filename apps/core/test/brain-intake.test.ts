@@ -539,8 +539,8 @@ describe(
       const { armedIn, threw } = await runAlarmNow({ slow: "mail" });
       expect({
         threw,
-        aMinuteOn: armedIn !== null && armedIn > 59_000 && armedIn <= 60_000,
-      }).toStrictEqual({ threw: false, aMinuteOn: true });
+        armedIn,
+      }).toStrictEqual({ threw: false, armedIn: 60_000 });
     });
 
     it("sets its next alarm a minute on, never at once, when a slow step before its model work left all of it, though an intake and regions are owed", async () => {
@@ -552,8 +552,47 @@ describe(
       const { armedIn, threw } = await runAlarmNow({ slow: "forget_lines" });
       expect({
         threw,
-        aMinuteOn: armedIn !== null && armedIn > 59_000 && armedIn <= 60_000,
-      }).toStrictEqual({ threw: false, aMinuteOn: true });
+        armedIn,
+      }).toStrictEqual({ threw: false, armedIn: 60_000 });
+    });
+
+    it("keeps its next alarm a minute on when an erasure asks whether voice lines wait meanwhile", async () => {
+      const store = onboardingStore(env);
+      const ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      await answering([fiveToldReply(ids)], async () => await store.drawNext());
+      // Its next alarm a minute on: a slow step left its model work.
+      await runAlarmNow({ slow: "forget_lines" });
+      const key = `spoken-lines/0-${unique()}`;
+      await runInDurableObject(store, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
+          key
+        );
+      });
+      // A person's formal erasure asks, as it does every minute while it
+      // waits; on a clock that stands still, so how soon reads exactly.
+      const now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+      let waiting: boolean;
+      let after: number | null;
+      try {
+        waiting = await store.linesWaiting();
+        after = await runInDurableObject(
+          store,
+          async (_instance, state) => await state.storage.getAlarm()
+        );
+      } finally {
+        clock.mockRestore();
+        await runInDurableObject(store, (_instance, state) => {
+          state.storage.sql.exec("DELETE FROM forget_lines WHERE key = ?", key);
+        });
+      }
+      expect({
+        waiting,
+        armedIn: after === null ? null : after - now,
+      }).toStrictEqual({ waiting: true, armedIn: 60_000 });
     });
 
     it("goes on at once with the model work it left for time, once a draw did some", async () => {
@@ -565,9 +604,16 @@ describe(
         [fiveToldReply(ids)],
         async () => await runAlarmNow({ slow: "mail" })
       );
+      // Its alarm, half a second on, doesn't outlive the test.
+      await runInDurableObject(
+        onboardingStore(env),
+        async (_instance, state) => {
+          await state.storage.deleteAlarm();
+        }
+      );
       expect({
         threw: result.threw,
-        atOnce: result.armedIn !== null && result.armedIn <= 1000,
+        atOnce: result.armedIn !== null && result.armedIn <= 500,
       }).toStrictEqual({ threw: false, atOnce: true });
     });
 
@@ -591,10 +637,7 @@ describe(
         down.mockRestore();
         await store.forgetLinesNow();
       }
-      expect({
-        aMinuteOn:
-          ran.armedIn !== null && ran.armedIn > 59_000 && ran.armedIn <= 60_000,
-      }).toStrictEqual({ aMinuteOn: true });
+      expect(ran.armedIn).toBe(60_000);
     });
 
     it("asks no model for a team that can't show its results: nobody but its lead told it, switched off, or switched on again but waiting for the admin", async () => {

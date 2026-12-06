@@ -615,4 +615,57 @@ describe("the live interview with the ElevenLabs agent", () => {
       afterOwn: { posted: [], closes: [1] },
     });
   });
+
+  it("tells the loop the conversation ended when the page comes back from the back/forward cache, so it opens it again", async () => {
+    vi.useRealTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_input, init) => {
+        const { action } = z
+          .looseObject({ action: z.string() })
+          .parse(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+        return await Promise.resolve(
+          action === "open"
+            ? Response.json({
+                signedUrl:
+                  "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
+                location: "eu-residency",
+                context: "You are talking with Tim.",
+                pass: "pass",
+              })
+            : new Response(null, { status: 204 })
+        );
+      })
+    );
+    agentSockets();
+    const { on, ends } = handlers();
+    const live = await joinLive(
+      {
+        action: "open",
+        event: "start",
+        secret: "s".repeat(43),
+        locale: "en",
+        facts: [],
+        phase: "open",
+        minutes: 0,
+        adding: false,
+        before: [],
+      },
+      on,
+      true
+    );
+    if (live === null || "refused" in live) {
+      throw new Error("not joined");
+    }
+    // Back, then forward: the page was kept, and is shown again.
+    window.dispatchEvent(new Event("pagehide"));
+    const before = [...ends];
+    window.dispatchEvent(
+      Object.assign(new Event("pageshow"), { persisted: true })
+    );
+    expect({ before, after: ends }).toStrictEqual({
+      before: [],
+      after: ["ended"],
+    });
+  });
 });

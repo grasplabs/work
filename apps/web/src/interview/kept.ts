@@ -348,18 +348,16 @@ export const approveWhenKept = (only?: readonly string[]): void => {
 /** Whose interview the page holds: their own work's, or a lead's; theirs before one is held. */
 export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 
-/** The page goes: what is not kept yet goes with it, however it closes. */
-const onPageHide = (): void => {
-  const mine = kept;
-  // A save on its way may be cut off with the page: it goes again, kept alive.
-  if (mine === null || mine.gone || !(mine.dirty || mine.saving)) {
-    return;
-  }
+/**
+ * The interview as it is now goes at once, kept alive, past any save on
+ * its way, whose answer it doesn't wait for. A save of the page's may
+ * have landed already, its answer lost or on its way, and moved the
+ * version on past this page's: this one goes on from it, as core takes
+ * the page's later saves (`page`). Counted too, so a page brought back
+ * from the back/forward cache goes on from it.
+ */
+const sendLatest = (mine: Kept): void => {
   mine.dirty = false;
-  // A save of the page's may have landed already, its answer lost or on
-  // its way, and moved the version on past this page's: this one goes on
-  // from it, as core takes the page's later saves (`page`). Counted too,
-  // so a page brought back from the back/forward cache goes on from it.
   void saveProgress(
     {
       action: "save",
@@ -372,15 +370,33 @@ const onPageHide = (): void => {
   );
 };
 
+/** The page goes: what is not kept yet goes with it, however it closes. */
+const onPageHide = (): void => {
+  const mine = kept;
+  // A save on its way may be cut off with the page: it goes again, kept alive.
+  if (mine === null || mine.gone || !(mine.dirty || mine.saving)) {
+    return;
+  }
+  sendLatest(mine);
+};
+
 /**
- * The page is hidden: what is not kept yet goes now, as a plain request.
- * A phone discards a tab in the background without `pagehide` (iOS), so
- * waiting for it loses what was said since the last save.
+ * The page is hidden: what is not kept yet goes now. A phone discards a
+ * tab in the background without `pagehide` (iOS), so waiting for it
+ * loses what was said since the last save. Nothing on its way, it is a
+ * save as any other; one on its way, the latest goes beside it, as it
+ * would wait for that one's answer.
  */
 const onHidden = (): void => {
-  if (document.visibilityState === "hidden") {
-    keepNow();
+  if (document.visibilityState !== "hidden") {
+    return;
   }
+  const mine = kept;
+  if (mine !== null && !mine.gone && mine.saving && mine.dirty) {
+    sendLatest(mine);
+    return;
+  }
+  keepNow();
 };
 
 /** The interview core holds for this link, from now on held here. */

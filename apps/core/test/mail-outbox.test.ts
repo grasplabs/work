@@ -64,6 +64,32 @@ const mailLog = async (store: ReturnType<typeof newStore>) => {
   return entries.map(({ what, about }) => ({ what, person: about }));
 };
 
+/** A store of its own holding what `owe` leaves, its alarm gone and the object restarted: when its alarm is set once it woke. */
+const wokenWith = async (
+  owe: (state: DurableObjectState) => void
+): Promise<number | null> => {
+  const name = `mail-${crypto.randomUUID()}`;
+  await runInDurableObject(
+    env.ONBOARDING.getByName(name),
+    async (_instance, state) => {
+      owe(state);
+      await state.storage.deleteAlarm();
+    }
+  );
+  await runInDurableObject(
+    env.ONBOARDING.getByName(name),
+    (_instance, state) => {
+      state.abort("Restarted by the test");
+    }
+  ).catch(() => {
+    // Aborting fails the call that aborted: that is the restart.
+  });
+  return await runInDurableObject(
+    env.ONBOARDING.getByName(name),
+    async (_instance, state) => await state.storage.getAlarm()
+  );
+};
+
 describe("the mail outbox", () => {
   it("sends a mail once, however often it is queued and delivered", async () => {
     const store = newStore();
@@ -123,6 +149,29 @@ describe("the mail outbox", () => {
       sameAsOwn: true,
       indexed: true,
     });
+  });
+
+  it("sets its alarm again as it wakes with mail queued or a deck owed, and none set", async () => {
+    const later = Date.now() + 60 * minuteMs;
+    const mail = await wokenWith((state) => {
+      state.storage.sql.exec(
+        "INSERT INTO mail_outbox (key, about, to_address, mail, state, next_at, queued_at) VALUES ('note/woken', 'oli', 'oli@acme.test', '{}', 'queued', ?, ?)",
+        later,
+        Date.now()
+      );
+    });
+    const deck = await wokenWith((state) => {
+      state.storage.kv.put("opportunity_deck_owed", {
+        email: "staff@grasp.test",
+        since: new Date().toISOString(),
+        mark: 0,
+        started: null,
+      });
+    });
+    expect({
+      mail,
+      deck: deck !== null && deck <= Date.now() + minuteMs,
+    }).toStrictEqual({ mail: later, deck: true });
   });
 
   it("tries a mail again after a passing failure, and sends it then", async () => {

@@ -130,6 +130,47 @@ describe("what the interview page keeps", () => {
     expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false]);
   });
 
+  it("sends a change made while a save is on its way as the page is hidden, past that save", async () => {
+    vi.useFakeTimers();
+    const sent: Sent[] = [];
+    // The first save's answer never reaches the page.
+    const { promise: never } = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
+      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
+      return await never;
+    });
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => ({ ...now, phase: "readback" }));
+    await vi.advanceTimersByTimeAsync(1000);
+    // Their line removed while that save is on its way, then the tab goes to the background.
+    update((now) => withoutLine(now, 1));
+    const hidden = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    onTestFinished(() => {
+      hidden.mockRestore();
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const [first, last] = sent;
+    expect({
+      sent: sent.length,
+      last: {
+        page: last?.body.page,
+        removed: JSON.stringify(last?.body.progress).includes('"removed":true'),
+      },
+    }).toStrictEqual({
+      sent: 2,
+      last: { page: { id: pageOf(first), save: 2 }, removed: true },
+    });
+  });
+
   it("sends a save too big to keep alive as a plain request as the page goes, as browsers refuse one past 64 KiB without a word", () => {
     vi.useFakeTimers();
     const sent: Sent[] = [];

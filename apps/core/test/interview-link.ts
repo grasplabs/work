@@ -349,8 +349,9 @@ export const countedFor = async (model: string) => {
  * `mockIdp` restores every spy after each test), reached its own intake
  * amid the next test and took that test's team. So the hold ends with the
  * held alarm run once: workerd runs one alarm of an object at a time, so
- * that run starts only once any alarm going before it has ended. The
- * alarm is then set as it was.
+ * that run starts only once any alarm going before it has ended. That
+ * alarm sets the next as it ends, over the hold's: the hold's is set
+ * again until it ran. The alarm is then set as it was.
  */
 export const holdAlarmOf = async (
   store: ReturnType<typeof onboardingStore>
@@ -367,7 +368,22 @@ export const holdAlarmOf = async (
     }
   );
   await expect
-    .poll(() => held.mock.calls.length, { timeout: 30_000 })
+    .poll(
+      async () => {
+        if (held.mock.calls.length > runs) {
+          return held.mock.calls.length;
+        }
+        // An alarm going as the hold began set the next as it ended.
+        await runInDurableObject(store, async (_instance, state) => {
+          const now = await state.storage.getAlarm();
+          if (now !== null && now > 1 && held.mock.calls.length <= runs) {
+            await state.storage.setAlarm(1);
+          }
+        });
+        return held.mock.calls.length;
+      },
+      { timeout: 30_000 }
+    )
     .toBeGreaterThan(runs);
   if (set !== null) {
     await runInDurableObject(store, async (_instance, state) => {
@@ -381,25 +397,26 @@ const pastAlarmBudgetMs = 11 * 60_000;
 
 /**
  * Runs the deployment's store's own alarm once, now, while it is held
- * (`holdAlarm`), so only the test runs it; with `slow`, as one whose step
- * of that name took past its time for model work: the clock is eleven
- * minutes on from when the step begins, which then does nothing. In how
- * long the alarm it left is set for (null for none), and whether it threw,
- * as an alarm whose step failed does.
+ * (`holdAlarm`), so only the test runs it, with none set as it begins, as
+ * the platform runs one; on a clock that stands still, so how soon the
+ * next is set reads exactly. With `slow`, as one whose step of that name
+ * took past its time for model work: the clock is eleven minutes on from
+ * when the step begins, which then does nothing. When the alarm it left
+ * is set for (null for none), in how long from its clock, and whether it
+ * threw, as an alarm whose step failed does.
  */
 export const runAlarmNow = async ({
   slow,
 }: { slow?: "forget_lines" | "mail" } = {}): Promise<{
+  armedAt: number | null;
   armedIn: number | null;
   threw: boolean;
 }> =>
   await runInDurableObject(onboardingStore(env), async (instance, state) => {
     await state.storage.deleteAlarm();
-    const real = Date.now.bind(Date);
+    const base = Date.now();
     let ahead = 0;
-    const clock = vi
-      .spyOn(Date, "now")
-      .mockImplementation(() => real() + ahead);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => base + ahead);
     // The step's own call, on the object the store's class made
     // (`objectIn`): the clock jumps as it begins, and it does nothing.
     const object = objectIn(instance);
@@ -428,14 +445,18 @@ export const runAlarmNow = async ({
       await ran;
     } catch {
       threw = true;
+    } finally {
+      clock.mockRestore();
+      if (method !== undefined) {
+        Reflect.deleteProperty(object, method);
+      }
     }
     const set = await state.storage.getAlarm();
-    const armedIn = set === null ? null : set - Date.now();
-    clock.mockRestore();
-    if (method !== undefined) {
-      Reflect.deleteProperty(object, method);
-    }
-    return { armedIn, threw };
+    return {
+      armedAt: set,
+      armedIn: set === null ? null : set - (base + ahead),
+      threw,
+    };
   });
 
 /**

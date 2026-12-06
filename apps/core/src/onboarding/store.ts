@@ -215,6 +215,7 @@ import {
   mailsByAbout,
   mailState,
   mailWaitsForLimit,
+  nextMailAt,
   releaseHeld,
   queueAgain,
   queueMail,
@@ -343,6 +344,12 @@ const storeName = onboardingStoreName;
  * it still finds, or keeps nothing.
  */
 const purgesKey = "purges";
+
+/**
+ * The KV key prefix of whom an erasure found on the list by an address's
+ * keyed hash (`matchedBefore`): its account, under the hash.
+ */
+const matchedPrefix = "erasure_matched:";
 
 /**
  * The KV key of the number the last key queued to go from the voice's
@@ -1679,11 +1686,13 @@ export class Onboarding extends CoreObject {
       .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })
       .onConflictDoNothing()
       .run();
-    // Woken with work due and no alarm set (a migration made a team due,
-    // say, on an onboarding long finished): the alarm is set for it.
+    // Woken with work owed and no alarm set (one cut off at its limit
+    // and past Cloudflare's retries, or a migration that made a team due
+    // on an onboarding long finished): the alarm is set for all of it,
+    // as each alarm sets it as it ends (`#armOwed`).
     void ctx.blockConcurrencyWhile(async () => {
       if ((await ctx.storage.getAlarm()) === null) {
-        await this.#armDrawing();
+        await this.#armOwed();
       }
     });
   }
@@ -6744,9 +6753,11 @@ export class Onboarding extends CoreObject {
    * why it was held back. Tried once: the ask notes when it began
    * (`started`), so one cut off on its way (an alarm out of time, a
    * restart) is held back as `cut_off` when the next alarm finds it, never
-   * put together again on Grasp's key; a failure is held back too. A later
-   * alarm is set for when it can't still run, so one cut off is found
-   * though nothing else is due. Kept only while nothing was purged or
+   * put together again on Grasp's key; a failure is held back too. The
+   * alarm is asked for when it can't still run: an alarm cut off as it
+   * makes it sets none, so the object that wakes next sets it from the
+   * deck owed (`#armOwed`), and one cut off is found though nothing else
+   * is due. Kept only while nothing was purged or
    * erased since it was asked. Staff ask again. Whether it asked a model
    * for one.
    */
@@ -7272,6 +7283,9 @@ export class Onboarding extends CoreObject {
         }
       }
       this.#forgetAddresses(theirs);
+      if (found > 0 && hash !== null) {
+        this.ctx.storage.kv.put(`${matchedPrefix}${hash}`, account);
+      }
       return { found, closed, forgetting };
     });
     if (done === null) {
@@ -7445,6 +7459,15 @@ export class Onboarding extends CoreObject {
       erasing.add(hash);
     }
     return erasing;
+  }
+
+  /**
+   * Whether an erasure of `userId` found an entry on the list by the
+   * address that hashes to `hash` (`eraseEntries`): once it did, a later
+   * attempt finds none, as that one closed it.
+   */
+  matchedBefore(hash: string, userId: string): boolean {
+    return this.ctx.storage.kv.get(`${matchedPrefix}${hash}`) === userId;
   }
 
   /**
@@ -7869,17 +7892,19 @@ export class Onboarding extends CoreObject {
           async () => (await this.opinionsNext()) !== null
         );
       } finally {
-        // Set again whatever failed above, so what is left is tried again.
-        await this.#armLinks();
-        await this.#armDrawing();
-        await this.#armOpinions();
+        // The deck staff asked for from the admin (#2930's map and every
+        // drawing): a dozen model calls, which may outrun the alarm, so
+        // only once everything people wait on is done.
+        await modelStep("deck", async () => await this.deckNext());
       }
-      // The deck staff asked for from the admin (#2930's map and every
-      // drawing): a dozen model calls, which may outrun the alarm, so only
-      // once everything people wait on is done and armed.
-      await modelStep("deck", async () => await this.deckNext());
     } finally {
-      await this.#nextAlarm({ deferred, worked });
+      // Whatever is owed now, failed above or still to come, is asked of
+      // the next alarm, which is set once, here.
+      try {
+        await this.#armOwed();
+      } finally {
+        await this.#nextAlarm({ deferred, worked });
+      }
     }
     if (failed !== undefined) {
       throw failed instanceof Error
@@ -7909,12 +7934,6 @@ export class Onboarding extends CoreObject {
     let next = deferred ? Math.min(asked, now + drawNextMs) : asked;
     if (deferred && !worked) {
       next = Math.max(next, now + purgeRetryMs);
-    }
-    // None is set while the alarm runs but one set meanwhile outside
-    // `#alarmBy`: the sooner goes.
-    const set = await this.ctx.storage.getAlarm();
-    if (set !== null) {
-      next = Math.min(next, set);
     }
     if (Number.isFinite(next)) {
       await this.ctx.storage.setAlarm(next);
@@ -8541,6 +8560,59 @@ export class Onboarding extends CoreObject {
     });
     this.#deliverAudit();
     return await this.releaseDue(now);
+  }
+
+  /**
+   * Asks the alarm for everything that can be owed, from what is stored:
+   * links, reminders, the update and the erasure at the close
+   * (`#armLinks`); drawings, intakes, regions, proposals asked or failed
+   * and the voice's lines (`#armDrawing`); the company's opinions
+   * (`#armOpinions`); mail queued; audit events not delivered yet; a deck
+   * asked for, or found cut off; and a routine never proposed yet. Each
+   * alarm asks it as it ends, and the object as it wakes with none set,
+   * so nothing owed waits for something else to wake it.
+   */
+  async #armOwed(): Promise<void> {
+    await this.#armLinks();
+    await this.#armDrawing();
+    await this.#armOpinions();
+    const now = Date.now();
+    const mail = nextMailAt(this.ctx.storage.sql);
+    if (mail !== null) {
+      await this.#alarmBy(Math.max(mail, now));
+    }
+    if (
+      this.#db.select({ id: auditOutbox.id }).from(auditOutbox).limit(1).all()
+        .length > 0
+    ) {
+      await this.#alarmBy(now + auditRetryMs.first);
+    }
+    const deck = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
+    if (deck.success) {
+      await this.#alarmBy(
+        deck.data.started === null
+          ? now
+          : Date.parse(deck.data.started) + deckAttemptMs
+      );
+    }
+    // Never asked: one asked, failed or given up has its row (`#armDrawing`).
+    const proposer = this.#proposer;
+    if (proposer !== undefined) {
+      const asked = new Set(
+        this.#db
+          .select({ item: drawFailures.item })
+          .from(drawFailures)
+          .where(like(drawFailures.item, "propose:%"))
+          .all()
+          .map(({ item }) => item)
+      );
+      const owed = await proposer.owed(
+        this.standingDrawings().map(({ source }) => source)
+      );
+      if (owed.some((source) => !asked.has(`propose:${source}`))) {
+        await this.#alarmBy(now + drawNextMs);
+      }
+    }
   }
 
   /**
@@ -12946,7 +13018,7 @@ export class Onboarding extends CoreObject {
         .limit(1)
         .all().length > 0;
     if (waiting) {
-      await this.#armDrawing();
+      await this.#alarmBy(Date.now() + purgeRetryMs);
     }
     return waiting;
   }

@@ -1836,6 +1836,126 @@ describe("erasing a person", () => {
     });
   });
 
+  it("waits on the voice's lines without a failure until the Brain's bound for its own erasure, then counts and logs the interview area as failed, once", async () => {
+    await holdAlarm();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "admin");
+    const said = await sayForAdmin(
+      person.session,
+      `Hello ${uniqueLetters()}, I'm Stephen.`
+    );
+    await admin.api.members.remove(person.userId);
+    // The cache refuses to take any line out, all along.
+    const deleting = env.FILES.delete.bind(env.FILES);
+    const down = vi
+      .spyOn(env.FILES, "delete")
+      .mockImplementation(async (keys) => {
+        const each = Array.isArray(keys) ? keys : [keys];
+        if (each.some((key) => key.startsWith("spoken-lines/"))) {
+          throw new Error("The cache can't be reached.");
+        }
+        await deleting(keys);
+      });
+    const failed: string[] = [];
+    const logged = vi.spyOn(console, "error").mockImplementation((...args) => {
+      failed.push(JSON.stringify(args));
+    });
+    const attempts = async (): Promise<unknown> => {
+      const row = await env.DB.prepare(
+        "SELECT attempts FROM person_erasure_areas WHERE user_id = ? AND area = 'interview'"
+      )
+        .bind(person.userId)
+        .first<{ attempts: number }>();
+      return row?.attempts;
+    };
+    let within: unknown;
+    let past: unknown;
+    let after: unknown;
+    try {
+      await admin.api.members.erase(person.userId, String(person.person.name));
+      await runMinuteTasks();
+      within = await attempts();
+      // Asked for longer ago than the Brain lets its own erasure take, and
+      // not counted as failed since.
+      const askedAt = Date.now() - stillDeletingAtMostMs - 60_000;
+      await env.DB.prepare(
+        "UPDATE person_erasures SET requested_at = ? WHERE user_id = ?"
+      )
+        .bind(askedAt, person.userId)
+        .run();
+      await env.DB.prepare(
+        "UPDATE person_erasure_areas SET updated_at = ? WHERE user_id = ? AND area = 'interview'"
+      )
+        .bind(askedAt, person.userId)
+        .run();
+      await runMinuteTasks();
+      past = await attempts();
+      await runMinuteTasks();
+      after = await attempts();
+    } finally {
+      down.mockRestore();
+      logged.mockRestore();
+    }
+    expect({
+      said,
+      within,
+      past,
+      after,
+      logged: failed.filter(
+        (line) =>
+          line.includes("member.erasure_failed") &&
+          line.includes('"interview"') &&
+          line.includes("past the time they may take")
+      ).length,
+    }).toStrictEqual({ said: 200, within: 0, past: 1, after: 1, logged: 1 });
+  });
+
+  it("warns that a person wasn't on the list, though the erasure that found nobody waited on the voice's lines first", async () => {
+    await holdAlarm();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "admin");
+    await sayForAdmin(person.session, `Hello ${uniqueLetters()}, I'm Stephen.`);
+    await admin.api.members.remove(person.userId);
+    const deleting = env.FILES.delete.bind(env.FILES);
+    const down = vi
+      .spyOn(env.FILES, "delete")
+      .mockImplementation(async (keys) => {
+        const each = Array.isArray(keys) ? keys : [keys];
+        if (each.some((key) => key.startsWith("spoken-lines/"))) {
+          throw new Error("The cache can't be reached.");
+        }
+        await deleting(keys);
+      });
+    const warned: string[] = [];
+    const warning = vi.spyOn(console, "warn").mockImplementation((...args) => {
+      warned.push(JSON.stringify(args));
+    });
+    try {
+      try {
+        await admin.api.members.erase(
+          person.userId,
+          String(person.person.name)
+        );
+      } finally {
+        down.mockRestore();
+      }
+      // The store's alarm takes the line out; the clock finishes the area.
+      await runHeldAlarm();
+      await runMinuteTasks();
+    } finally {
+      warning.mockRestore();
+    }
+    const done = await admin.api.members.erasure(person.userId);
+    expect({
+      done: areaOf(done, "interview"),
+      unmatched: warned.filter(
+        (line) =>
+          line.includes("member.erasure_interview_unmatched") &&
+          line.includes(person.userId)
+      ).length,
+    }).toStrictEqual({ done: "complete", unmatched: 1 });
+  });
+
   it("deletes their interview, found on the list by the address that was theirs, closes their link, and leaves their entry and everyone else's", async () => {
     // A referral is due as soon as it is made: the store's own alarm, armed
     // half a second on by the list and the erasure, would draw the ones
