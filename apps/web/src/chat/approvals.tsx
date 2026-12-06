@@ -76,8 +76,9 @@ interface Press {
   choice: Choice;
   /**
    * None while core hasn't answered it: no read shows it yet. Then the
-   * change whose reads show it (`ChatHeldAnswer.at`); 0 for an App
-   * write's, as a decided write never waits again.
+   * change whose reads show it (`ChatHeldAnswer.at`), or, where core
+   * couldn't say, the one after the last read seen; 0 for an App write's,
+   * as a decided write never waits again.
    */
   answered?: number;
 }
@@ -578,15 +579,22 @@ const usePresses = () => {
       return now;
     });
   };
-  /** Core answered the presses of `ids`, shown from change `at` on. */
-  const answer = (ids: readonly string[], at: number, choice?: Choice) => {
+  /**
+   * Core answered the presses of `ids`, shown from change `at` on; with
+   * none (`null`), from the chat's next change after the last read seen.
+   */
+  const answer = (
+    ids: readonly string[],
+    at: number | null,
+    choice?: Choice
+  ) => {
     change((now) => {
       for (const id of ids) {
         const press = now.choices.get(id);
         if (choice !== undefined || press !== undefined) {
           now.choices.set(id, {
             choice: choice ?? press?.choice ?? "elsewhere",
-            answered: at,
+            answered: at ?? (now.seen?.at ?? 0) + 1,
           });
         }
       }
@@ -605,7 +613,7 @@ const usePresses = () => {
         }
       });
     },
-    answered: (ids: readonly string[], at: number) => {
+    answered: (ids: readonly string[], at: number | null) => {
       answer(ids, at);
     },
     rollBack: (failed: readonly { id: string; reason: string }[]) => {
@@ -616,14 +624,14 @@ const usePresses = () => {
         }
       });
     },
-    elsewhere: (ids: readonly string[], at: number) => {
+    elsewhere: (ids: readonly string[], at: number | null) => {
       answer(ids, at, "elsewhere");
     },
     /**
      * Approved and sent, with no word of whether it took effect: shown as
      * such, with why, never as not done.
      */
-    unknown: (ids: readonly string[], at: number, reason: string) => {
+    unknown: (ids: readonly string[], at: number | null, reason: string) => {
       answer(ids, at, "unknown");
       change(({ failures, turn }) => {
         for (const id of ids) {

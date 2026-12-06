@@ -13581,6 +13581,10 @@ msgstr "Anders"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Ons eerste gesprek is verwijderd. Ik ben nog bezig de rest te wissen—dat rond ik automatisch af."
 
+#: src/chat/approval-parts.tsx
+msgid "Outcome unknown"
+msgstr "Uitkomst onbekend"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Outlook-mail en -agenda's, en bestanden in OneDrive en SharePoint."

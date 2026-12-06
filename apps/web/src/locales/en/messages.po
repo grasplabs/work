@@ -13581,6 +13581,10 @@ msgstr "Otherwise"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 
+#: src/chat/approval-parts.tsx
+msgid "Outcome unknown"
+msgstr "Outcome unknown"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Outlook mail and calendars, and files in OneDrive and SharePoint."

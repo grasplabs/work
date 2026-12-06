@@ -304,8 +304,10 @@ type Answer = (
  * decline of an App write; `moreApps` how many more App writes wait than
  * core sends; `run` starts or ends the chat's turn;
  * `changed` sends what waits now, as core does once it changed and once
- * it read again what it couldn't. Each decision changes what waits: core
- * sends it before its answer. Shown, it waits out the pause its arrival
+ * it read again what it couldn't; `again` sends it as of the last change,
+ * as a read that began before a decision does. Each decision changes what
+ * waits: core sends it before its answer, unless it couldn't ask the chat
+ * after it (`unasked`), when its answer names no change. Shown, it waits out the pause its arrival
  * holds, as a person reading it does.
  */
 const shown = async (
@@ -320,6 +322,7 @@ const shown = async (
     tabs = 1,
     moreApps = 0,
     starts = [],
+    unasked = false,
   }: {
     answer?: Answer;
     running?: boolean;
@@ -332,6 +335,7 @@ const shown = async (
     moreApps?: number;
     /** The starts of workflows the chat holds. */
     starts?: HeldStart[];
+    unasked?: boolean;
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
@@ -429,6 +433,9 @@ const shown = async (
       ): Promise<ChatHeldAnswer> => {
         decides.push(decisions);
         const decided = await (answer ?? taken)(decisions);
+        if (unasked) {
+          return { decided, at: null };
+        }
         send();
         return { decided, at };
       },
@@ -526,6 +533,15 @@ const shown = async (
     },
     changed: async () => {
       act(send);
+      await settled();
+    },
+    again: async () => {
+      act(() => {
+        const waits = waitsNow();
+        for (const to of sends) {
+          to(waits);
+        }
+      });
       await settled();
     },
     /** Core sends what waits now in the update that says the turn ended. */
@@ -1358,9 +1374,36 @@ describe("a step's held calls", () => {
       ),
       notDone: pageText().includes("Not done"),
     }).toStrictEqual({
-      statuses: ["Create issue: Approved"],
+      statuses: ["Create issue: Outcome unknown"],
       said: true,
       notDone: false,
+    });
+  });
+
+  it("keep a call pressed when core couldn't ask the chat after it, over a read from before, until what waits changes", async () => {
+    const page = await shown([issue, visit], {
+      unasked: true,
+      answer: async () =>
+        await Promise.resolve([{ id: issue.id, outcome: "decided" as const }]),
+    });
+    await press("Approve: Create issue");
+    // A read that began before the decision: it still waits there.
+    await page.again();
+    const kept = { statuses: statuses(), answers: answersOf() };
+    // What waits changes: core's word on it from then on.
+    decidedIn(page.step, [issue]);
+    await page.changed();
+    const visitAnswers = [
+      "Decline: Open a web page on example.com",
+      "Approve: Open a web page on example.com",
+    ];
+
+    expect({
+      kept,
+      changed: { statuses: statuses(), answers: answersOf() },
+    }).toStrictEqual({
+      kept: { statuses: ["Create issue: Approved"], answers: visitAnswers },
+      changed: { statuses: [], answers: visitAnswers },
     });
   });
 

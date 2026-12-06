@@ -1584,11 +1584,12 @@ export type ChatHeldDecided =
 
 /**
  * How `ChatsApi.decide` took each decision, and the change of what waits
- * from which a read shows them all (`ChatWaits.at`).
+ * from which a read shows them all (`ChatWaits.at`): `null` when the chat
+ * couldn't be asked after them, so the next change of what waits does.
  */
 export interface ChatHeldAnswer {
   decided: ChatHeldDecided[];
-  at: number;
+  at: number | null;
 }
 
 /** The signed-in person's chats with the organization's agent. */

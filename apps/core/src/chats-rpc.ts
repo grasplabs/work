@@ -1056,8 +1056,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       }
       // Asked after should connect's word to the chat have been lost. What
       // connect carried out stands should the ask fail: the chat asks
-      // again as it opens and as its person writes, and a read shows it.
-      let at = 0;
+      // again as it opens and as its person writes, and a read shows it;
+      // the page then has no change to read it from (`at` null).
+      let at: number | null = null;
       try {
         at = await chatSession(this.#env, chat).heldAt(person.userId);
       } catch (error) {

@@ -367,6 +367,9 @@ describe("a step that held calls", setUpTime, () => {
       }
     });
     const { at } = await person.api.chats.decide(chat.chat.id, [approve(one)]);
+    if (at === null) {
+      throw new Error("Expected the change the decision is shown from");
+    }
     const shown = await vi.waitFor(
       () => {
         const first = sent.find((waits) => waits.at >= at);

@@ -13581,6 +13581,10 @@ msgstr "Sinon"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Notre premier échange est supprimé. Je termine d’effacer les données associées automatiquement."
 
+#: src/chat/approval-parts.tsx
+msgid "Outcome unknown"
+msgstr "Résultat inconnu"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "E-mails et agendas Outlook, et fichiers dans OneDrive et SharePoint."

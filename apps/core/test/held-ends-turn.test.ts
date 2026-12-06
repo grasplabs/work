@@ -364,6 +364,37 @@ describe("a change held for its person", setUpTime, () => {
     });
   });
 
+  it("is decided from its card though the chat can't be asked after it then, the answer naming no change to read it from", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Sent."));
+    await chat.ask("Send Ben the mail.");
+    const {
+      held: [held],
+    } = await waitingStep(person, chat.chat.id, 1);
+    if (held === undefined) {
+      throw new Error("Expected a held change");
+    }
+    // The chat's object can't answer as the card asks it after the decision.
+    await runInDurableObject(
+      chatObjectOf(chat.stub, chat.chat.id),
+      (instance) => {
+        Reflect.set(instance, "heldAt", async () => {
+          await Promise.resolve();
+          throw new Error("The chat's object is out of reach");
+        });
+      }
+    );
+    const card = await person.api.chats.decide(chat.chat.id, [
+      { id: held.id, decision: "approve", inputHash: held.inputHash },
+    ]);
+    const answer = await decidedTurnEnded(chat);
+
+    expect({ card, answer, sent: await sentCalls(mail) }).toStrictEqual({
+      card: { decided: [{ id: held.id, outcome: "decided" }], at: null },
+      answer: "Sent.",
+      sent: 1,
+    });
+  });
+
   it("lets the turn that follows it hold a change of its own at once, which waits as the first did", async () => {
     const { person, mail, chat } = await setUp(
       [],

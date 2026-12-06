@@ -487,7 +487,8 @@ export const Status = ({
     words = t`Not done`;
     badge = <Badge>{words}</Badge>;
   } else if (state.is === "unknown") {
-    // Approved, as the person did; whether it was made, its line says.
+    // Whether it was made, its line says.
+    words = t`Outcome unknown`;
     badge = <Badge>{words}</Badge>;
   } else if (state.is === "decided") {
     words = t`Decided`;
