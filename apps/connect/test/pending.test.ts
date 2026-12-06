@@ -1457,6 +1457,48 @@ describe("a side effect from chat", () => {
     });
   });
 
+  it("reads as of unknown outcome at once when something unexpected fails after it was taken, never as being sent", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const { idempotencyKey: _key, ...call } = mail(connectionId);
+    const sent = await hold(inChat(anna), call);
+    const chat = {
+      agentId: "agent-chat",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id: sent.pending?.id ?? "",
+    };
+    // The mail goes out, its answer lost on the way back, and the database
+    // fails the first write that would end the call's claim.
+    server.network = "drop";
+    const prepare = env.DB.prepare.bind(env.DB);
+    let failed = false;
+    vi.spyOn(env.DB, "prepare").mockImplementation((query) => {
+      if (!failed && query.startsWith('update "idempotent_calls" set')) {
+        failed = true;
+        throw new Error("D1 is unavailable");
+      }
+      return prepare(query);
+    });
+    const confirmed = await outcome(confirm(anna, await heldFor(anna)));
+    vi.restoreAllMocks();
+    const held = await exports.default.heldCall(chat);
+    expect({
+      failed,
+      confirmed,
+      state: held.state,
+      read: await readOutcome(inChat(anna), held, {}),
+      ran: server.ran.length,
+    }).toStrictEqual({
+      failed: true,
+      confirmed: "connect.outcome_unknown",
+      state: "unknown",
+      read: { state: "unknown", reason: "connect.outcome_unknown" },
+      ran: 1,
+    });
+  });
+
   it("frees its key when the server turns it away before it was taken", async () => {
     const anna = someone();
     const connectionId = await addConnection();
