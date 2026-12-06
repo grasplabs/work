@@ -134,7 +134,6 @@
   "@grasp-os/connect test/google-workspace-attachments.test.ts": 10.4,
   "@grasp-os/connect test/google-workspace.live.test.ts": 5.1,
   "@grasp-os/connect test/google-workspace.test.ts": 28.7,
-  "@grasp-os/connect test/health.test.ts": 6.5,
   "@grasp-os/connect test/hr.test.ts": 5.3,
   "@grasp-os/connect test/idempotency.test.ts": 4.4,
   "@grasp-os/connect test/keep.test.ts": 4.7,
