@@ -1,4 +1,5 @@
 import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainExportsPath } from "@grasp-os/shared/brain-exports";
 import type {
   BrainSourceRef,
   BrainUploadReaders,
@@ -12,7 +13,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { brainExportsPath } from "../src/brain-next-exports.ts";
 import { uploadSource } from "../src/brain-next-origins.ts";
 import {
   addSource,

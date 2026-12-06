@@ -46,19 +46,10 @@ import { routeMember } from "./staff-audit.ts";
 // each download before its file is answered. Events name the export's
 // random id and the kind of file: no content, key or name.
 
-/** Where exports are started, followed and downloaded. */
-export const brainExportsPath = "/api/brain/exports";
-
-/** Where a person starts, follows and downloads their own export. */
-export const brainOwnExportPath = "/api/brain/own-export";
-
-/** Where an admin restores the company's export. */
-export const brainRestorePath = "/api/brain/restore";
-
 /** Requests a page of core's own site sends: never another site. */
 const sameSiteFetches = new Set(["same-origin", "none"]);
 
-/** The most bytes a start's body takes. */
+/** The most bytes a restore's body takes. */
 const bodyMaxBytes = 1024;
 
 const readSchema = z.strictObject({
@@ -127,18 +118,6 @@ const personOf = async (
     person ??
     errorResponse(401, authErrors.create("auth.unauthenticated"), requestId)
   );
-};
-
-/** A start's JSON body as `schema` reads it, or undefined. */
-const bodyOf = async <T>(
-  request: Request,
-  schema: z.ZodType<T>
-): Promise<T | undefined> => {
-  const text = await boundedText(request.body, bodyMaxBytes);
-  const parsed = schema.safeParse(
-    text === undefined ? undefined : jsonOf(text)
-  );
-  return parsed.success ? parsed.data : undefined;
 };
 
 /** The query of `request` as `schema` reads it, or undefined. */
@@ -385,10 +364,19 @@ export const brainRestoreResponse = async (
       asked === undefined ? null : await brainRestoreStatus(env, asked.id);
     return status === null ? notFound(requestId) : answer(status);
   }
-  const asked = await bodyOf(request, restoreSchema);
-  if (asked === undefined) {
+  const text = await boundedText(request.body, bodyMaxBytes);
+  if (text === undefined) {
+    return errorResponse(
+      413,
+      requestErrors.create("request.too_large"),
+      requestId
+    );
+  }
+  const parsed = restoreSchema.safeParse(jsonOf(text));
+  if (!parsed.success) {
     return notFound(requestId);
   }
+  const asked = parsed.data;
   try {
     const status = await audited(
       env,

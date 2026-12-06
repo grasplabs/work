@@ -1,14 +1,15 @@
-import { brainExportErrors } from "@grasp-os/shared/brain-exports";
+import {
+  brainExportErrors,
+  brainExportsPath,
+  brainOwnExportPath,
+  brainRestorePath,
+} from "@grasp-os/shared/brain-exports";
+import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  brainExportsPath,
-  brainOwnExportPath,
-  brainRestorePath,
-} from "../src/brain-next-exports.ts";
 import {
   chatSource,
   chatTurnSource,
@@ -153,6 +154,20 @@ const queryOf = (id: string, file?: string): string =>
     ...(file === undefined ? {} : { file }),
   }).toString()}`;
 
+/** What a download's headers say of how the browser takes it. */
+const downloadHeaders = (response: Response) => ({
+  attachment:
+    response.headers.get("content-disposition")?.startsWith("attachment;") ??
+    false,
+  resourcePolicy: response.headers.get("cross-origin-resource-policy"),
+});
+
+/**
+ * A file saved, never shown, that no page of another site reads, as every
+ * file core sends (security-headers.ts).
+ */
+const asDownloaded = { attachment: true, resourcePolicy: "same-origin" };
+
 /**
  * Ticks the shared store until export `id` is written, then reads every
  * file of it on `cookie`.
@@ -166,9 +181,7 @@ const writtenFiles = async (cookie: string, id: string): Promise<string[]> => {
   for (const file of status.files) {
     // oxlint-disable-next-line no-await-in-loop -- one file at a time
     const downloaded = await request(cookie, queryOf(id, file));
-    expect(downloaded.headers.get("content-disposition")).toMatch(
-      /^attachment;/u
-    );
+    expect(downloadHeaders(downloaded)).toStrictEqual(asDownloaded);
     // oxlint-disable-next-line no-await-in-loop -- one file at a time
     bodies.push(await downloaded.text());
   }
@@ -241,7 +254,7 @@ describe(
       ]);
     });
 
-    it("reads no more of a restore's body than a restore sends", async () => {
+    it("refuses a restore's body larger than a restore sends, reading no further", async () => {
       const admin = await signedInWithRole(idp, "admin");
       // A body far larger than a restore's, a piece at a time as core
       // reads, and how much of it core read.
@@ -270,12 +283,18 @@ describe(
         },
         body,
       });
+      const payload = errorPayloadSchema.parse(await response.json());
       // A restore's body is at most 1 KiB: core reads that and one piece
       // more, to know it is larger, and no further.
       expect({
         status: response.status,
+        code: payload.code,
         readPastLimit: read.bytes > 1024 + piece.byteLength,
-      }).toStrictEqual({ status: 404, readPastLimit: false });
+      }).toStrictEqual({
+        status: 413,
+        code: "request.too_large",
+        readPastLimit: false,
+      });
     });
 
     // A restore goes only into a store that holds nothing but Grasp's own
@@ -556,9 +575,7 @@ describe(
         for (const file of status?.files ?? []) {
           // oxlint-disable-next-line no-await-in-loop -- one file at a time
           const downloaded = await request(member.session, ownFileOf(id, file));
-          expect(downloaded.headers.get("content-disposition")).toMatch(
-            /^attachment;/u
-          );
+          expect(downloadHeaders(downloaded)).toStrictEqual(asDownloaded);
           // oxlint-disable-next-line no-await-in-loop -- one file at a time
           bodies.push(await downloaded.text());
         }

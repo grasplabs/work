@@ -1,3 +1,7 @@
+import {
+  brainExportsPath,
+  brainRestorePath,
+} from "@grasp-os/shared/brain-exports";
 import { env } from "cloudflare:workers";
 import {
   beforeAll,
@@ -9,10 +13,6 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  brainExportsPath,
-  brainRestorePath,
-} from "../src/brain-next-exports.ts";
 import {
   addInstructionFile,
   addSource,

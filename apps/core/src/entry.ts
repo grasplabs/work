@@ -6,6 +6,11 @@ import { aiStatusReportPath } from "@grasp-os/shared/ai-status-report";
 import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import {
+  brainExportsPath,
+  brainOwnExportPath,
+  brainRestorePath,
+} from "@grasp-os/shared/brain-exports";
+import {
   brainActionPath,
   brainErasurePath,
   brainReportPath,
@@ -51,11 +56,8 @@ import { authBasePath } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { handleAuthRequest } from "./auth/routes.ts";
 import {
-  brainExportsPath,
   brainExportsResponse,
-  brainOwnExportPath,
   brainOwnExportResponse,
-  brainRestorePath,
   brainRestoreResponse,
 } from "./brain-next-exports.ts";
 import {

@@ -2,6 +2,7 @@ import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
 import { provenanceMetaKey } from "@grasp-os/runtime/connector";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -12,7 +13,6 @@ import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,
 } from "../src/audit-drains.ts";
-import { brainOwnExportPath } from "../src/brain-next-exports.ts";
 import {
   addSource,
   erasePerson,
