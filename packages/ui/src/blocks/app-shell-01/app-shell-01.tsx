@@ -533,12 +533,12 @@ export const AppShellSidebar = ({
   );
   // Heard on the way up from the links inside, which are the keyboard's stops themselves (Enter on
   // a link is a click too).
+  const press = (event: globalThis.MouseEvent) => {
+    if (isMobile && followsLink(event)) {
+      setOpenMobile(false);
+    }
+  };
   const watch = (node: HTMLDivElement) => {
-    const press = (event: globalThis.MouseEvent) => {
-      if (isMobile && followsLink(event)) {
-        setOpenMobile(false);
-      }
-    };
     node.addEventListener("click", press);
     return () => {
       node.removeEventListener("click", press);

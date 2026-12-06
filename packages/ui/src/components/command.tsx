@@ -1258,6 +1258,12 @@ interface RootProps extends CommandProps {
   placeholder?: string;
 }
 
+/** A failed action: its errorText shown on the command, and heard by a screen reader, each time. */
+const failAloud = (words: string): never => {
+  announce(words);
+  throw new CommandError(words);
+};
+
 /** The command list, on a surface of its own, or bare in CommandDialog's panel. */
 const CommandRoot = ({
   children,
@@ -1291,15 +1297,10 @@ const CommandRoot = ({
     };
   };
   const { root, rows, handleFieldKeys, opened } = useRowActions(find);
-  // A failed action shows its errorText on the command, and a screen reader hears it, each time.
-  const fail = (words: string): never => {
-    announce(words);
-    throw new CommandError(words);
-  };
   const run = (value: string, details: CommandActionDetails) =>
     runAction(
       () => onAction?.(value, details),
-      () => fail(find(value)?.errorText ?? errorText)
+      () => failAloud(find(value)?.errorText ?? errorText)
     );
   const scope: Scope = {
     dialogLabel,
@@ -1310,7 +1311,7 @@ const CommandRoot = ({
     rows,
     byValue,
     register,
-    fail,
+    fail: failAloud,
   };
   return (
     <CommandPrimitive
