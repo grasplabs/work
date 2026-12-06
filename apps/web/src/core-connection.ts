@@ -26,6 +26,7 @@ import { forgetKeptWhileSigningIn } from "./interview/signing-in.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
 import { forgetChatLink } from "./settings/chat-link.ts";
+import type { Whose } from "./stored.ts";
 
 /**
  * Why the person's session ended under the page: `signed-out` before its
@@ -41,12 +42,12 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 // - What they typed and didn't send (chat drafts, chat/drafts.ts; a
 //   half-done setup with the message they wrote to their employees and
 //   the lines said on its steps, onboarding/kept.ts), kept per person:
-//   gone when they sign out, here or elsewhere, are removed, or someone
-//   else signs in. A session that merely ran out keeps it for them alone,
-//   to find once they sign in again; whoever signs in next on the browser
-//   keeps only their own (`keepOnlyTypedOf`, as every connection answers;
-//   the interview's page, which opens none, forgets everyone's as it is
-//   back from signing in: interview/api.ts `linkSecret`).
+//   one rule: a session's end forgets the typed text of the person whose
+//   session ended, never anyone else's, unless it merely ran out, when
+//   it stays for them to find once they sign in again; a sign-in keeps
+//   only the person who signed in's (`forgetTyped`, as every connection
+//   answers; the interview's page, which opens none, forgets everyone's as
+//   it is back from signing in: interview/api.ts `linkSecret`).
 // - The rest (open chats, a chat link or an interview link this tab
 //   kept for a sign-in, which Apps they made or closed a notice of): gone
 //   however the session ends, ran out too.
@@ -59,7 +60,7 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 /**
  * Forgets what a page left signed out forgets of whoever was signed in:
  * their open chats and which Apps they made or closed a notice of. Not
- * what they typed and didn't send (`keepOnlyTypedOf`), nor what the tab
+ * what they typed and didn't send (`forgetTyped`), nor what the tab
  * keeps for a sign-in under way (a chat link, an interview's link), which
  * the next sign-in needs.
  */
@@ -70,26 +71,27 @@ const forgetSignedOut = (): void => {
 };
 
 /**
- * Forgets what anyone typed and didn't send in this browser but `userId`,
- * or everyone's.
+ * Forgets what the people `whose` names typed in this browser and didn't
+ * send: everyone's when it names nobody.
  */
-export const keepOnlyTypedOf = (userId?: string): void => {
-  forgetDrafts(userId);
-  forgetKeptSetups(userId);
+export const forgetTyped = (whose?: Whose): void => {
+  forgetDrafts(whose);
+  forgetKeptSetups(whose);
 };
 
 /**
- * Forgets what this browser kept of the person whose session ended, `why`
+ * Forgets what this browser kept of `person`, whose session ended, `why`
  * (see above): all of it, but for what they typed and didn't send when it
- * merely ran out; with someone else signed in now, `signedInNow` when
- * known, what they typed is theirs and stays.
+ * merely ran out; never what anyone else typed. A session nobody was known
+ * on (signed out from a page that never connected) is the browser's own:
+ * everyone's typed text goes.
  */
-const forgetEnded = (why: SessionEnded, signedInNow?: string): void => {
+const forgetEnded = (why: SessionEnded, person: Identity | undefined): void => {
   forgetSignedOut();
   forgetChatLink();
   forgetKeptWhileSigningIn();
   if (why !== "expired") {
-    keepOnlyTypedOf(signedInNow);
+    forgetTyped(person === undefined ? undefined : { of: person.userId });
   }
 };
 
@@ -742,11 +744,6 @@ export class CoreConnection {
    * finds it gone. Once only; a connection closed already changes nothing.
    */
   end(why: SessionEnded): void {
-    this.#end(why);
-  }
-
-  /** {@link end}, and who is signed in now, when a connection found out. */
-  #end(why: SessionEnded, signedInNow?: string): void {
     if (this.#closed) {
       return;
     }
@@ -764,7 +761,7 @@ export class CoreConnection {
         failures.push(error);
       }
     }
-    forgetEnded(why, signedInNow);
+    forgetEnded(why, this.#person);
     this.#onSessionEnded(why);
     if (failures.length > 0) {
       throw new AggregateError(failures, "Stopping a frame failed.");
@@ -964,20 +961,21 @@ export class CoreConnection {
       ) {
         disposeQuietly(api);
         const why = person === undefined ? this.#gone() : "principal-changed";
-        this.#end(why, person?.userId);
+        this.end(why);
         throw endedErrors[why]();
       }
-      // Signed in: only their own typed text stays in this browser. Nobody,
-      // and nobody known before: whoever was last signed in left this page
-      // signed out, wherever the next person signs in.
+      // Signed in: only their own typed text stays in this browser, and who
+      // they are is as this connection says, its session's end with it.
+      // Nobody, and nobody known before: whoever was last signed in left
+      // this page signed out, wherever the next person signs in.
       if (person === undefined) {
         if (this.#person === undefined) {
           forgetSignedOut();
         }
       } else {
-        keepOnlyTypedOf(person.userId);
+        forgetTyped({ but: person.userId });
+        this.#person = person;
       }
-      this.#person ??= person;
       this.#live = api;
       this.#setReach("reachable");
       // Registered after the answer, it still hears of a break before it.

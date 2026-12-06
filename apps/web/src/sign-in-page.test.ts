@@ -20,7 +20,7 @@ import { coreStandIn } from "./test-core.ts";
 // signs in here gets a session for their interview alone, which the
 // connection never sees: the page reads it, and keeps nobody's typed text
 // for them, as an interview's own sign-in doesn't (core-connection.ts
-// `keepOnlyTypedOf`). Nobody signed in at all forgets none of it: it stays
+// `forgetTyped`). Nobody signed in at all forgets none of it: it stays
 // for the person whose session it was, until the next sign-in.
 
 const draft = "grasp.chat.draft.ada.chat-1";

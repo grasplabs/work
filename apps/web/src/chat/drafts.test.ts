@@ -125,7 +125,7 @@ describe("a chat's draft", () => {
     keepDraft("a", undefined, "chat", typed);
     keepDraft("ab", "chat-1", "chat", typed);
 
-    forgetDrafts("a");
+    forgetDrafts({ but: "a" });
 
     expect({
       own: draftFor("a", "chat-1", "chat").text,
@@ -136,5 +136,18 @@ describe("a chat's draft", () => {
       next: "Who owes us?",
       other: emptyDraft,
     });
+  });
+
+  it("forgets only the person's own once their session ends, never another's whose id theirs starts", () => {
+    const typed = { text: "Who owes us?", mentions: [] };
+    keepDraft("a", "chat-1", "chat", typed);
+    keepDraft("ab", "chat-1", "chat", typed);
+
+    forgetDrafts({ of: "a" });
+
+    expect({
+      own: draftFor("a", "chat-1", "chat"),
+      other: draftFor("ab", "chat-1", "chat").text,
+    }).toStrictEqual({ own: emptyDraft, other: "Who owes us?" });
   });
 });

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-import { forgetStoredUnder } from "../stored.ts";
+import { forgetStoredUnder, goes } from "../stored.ts";
+import type { Whose } from "../stored.ts";
 import type { BoxMention } from "./mentions.tsx";
 
 // What the person typed in a chat's box and hasn't sent, kept per chat in
@@ -186,18 +187,22 @@ export const moveNewDraft = (
 };
 
 /**
- * Forgets every draft kept in this browser, but for `keeping`'s when
- * named: the person signed out, or `keeping` signed in.
+ * Forgets the drafts kept in this browser `whose` names: a person's whose
+ * session ended, everyone's but the person who signed in, or everyone's.
  */
-export const forgetDrafts = (keeping?: string): void => {
-  const theirs = keeping === undefined ? undefined : `${prefix}${keeping}.`;
-  const kept = (key: string): boolean =>
-    theirs !== undefined && key.startsWith(theirs);
+export const forgetDrafts = (whose?: Whose): void => {
+  const forgets = goes(whose, (key, userId) =>
+    key.startsWith(`${prefix}${userId}.`)
+  );
   for (const key of read.keys()) {
-    if (!kept(key)) {
+    if (forgets(key)) {
       read.delete(key);
     }
   }
-  forgetStoredUnder(() => localStorage, prefix, kept);
+  forgetStoredUnder(
+    () => localStorage,
+    prefix,
+    (key) => !forgets(key)
+  );
   told();
 };

@@ -544,27 +544,27 @@ describe("the tab's one connection to core", () => {
     );
   });
 
-  it("forgets the setup an admin left half done, with the message they wrote to their employees, when they sign out", async () => {
+  it("forgets the setup an admin left half done, with the message they wrote to their employees and its steps' lines, when they sign out, and an earlier account's as they signed in", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => await Promise.resolve(new Response("{}")))
     );
+    const draft = JSON.stringify({ reached: 3, message: "Hi all, ..." });
+    localStorage.setItem(keptKey("an-earlier-account"), draft);
     const { core } = tab([one]);
     await core.session();
-    const draft = JSON.stringify({ reached: 3, message: "Hi all, ..." });
-    localStorage.setItem(keptKey("their-account"), draft);
-    localStorage.setItem(keptKey("an-earlier-account"), draft);
+    const earlier = localStorage.getItem(keptKey("an-earlier-account"));
+    typedBy("one");
     localStorage.setItem("grasp.voice.on", "off");
 
     await signOut(core);
 
     expect({
-      theirs: localStorage.getItem(keptKey("their-account")),
-      earlier: localStorage.getItem(keptKey("an-earlier-account")),
+      earlier,
+      theirs: typedOf("one"),
       // What isn't anyone's words stays.
       voice: localStorage.getItem("grasp.voice.on"),
-    }).toStrictEqual({ theirs: null, earlier: null, voice: "off" });
-    localStorage.clear();
+    }).toStrictEqual({ earlier: null, theirs: noneTyped, voice: "off" });
   });
 
   it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more, and forgets what the person typed and didn't send and everything they left open, as signing out here does", async () => {
@@ -670,6 +670,53 @@ describe("the tab's one connection to core", () => {
     expect({ open: stillOpen(), typed: typedOf("one") }).toStrictEqual({
       open: { ...noneOpen, chatLink: true, interviewLink: true },
       typed: allTyped,
+    });
+  });
+
+  it("forgets only the typed text of the person whose session ended, never someone else's who signed in on the browser meanwhile", async () => {
+    // A tab frozen in the background; its person's session is revoked,
+    // someone else signs in in another tab and types; then it wakes to
+    // core's late close.
+    const { core, opened } = tab([one]);
+    await core.session();
+    typedBy("one");
+    typedBy("two");
+
+    opened[0]?.endSession();
+
+    expect({ one: typedOf("one"), two: typedOf("two") }).toStrictEqual({
+      one: noneTyped,
+      two: allTyped,
+    });
+  });
+
+  it("reads a session found gone by the end of the session the person was last connected on, not their first", async () => {
+    vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+    const { core, page, opened, comeBack } = tab([
+      { userId: "one", expiresAt: "2026-12-01T20:00:00.000Z" },
+      // Signed in again meanwhile, on a session that ends a day later.
+      { userId: "one", expiresAt: "2026-12-02T20:00:00.000Z" },
+      { userId: "one", gone: true },
+    ]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(1000);
+    await core.session();
+    typedBy("one");
+    vi.spyOn(Math, "random").mockReturnValue(1);
+
+    // Away past the first session's end, before the second's: revoked.
+    page.visible = false;
+    opened[1]?.break();
+    await vi.advanceTimersByTimeAsync(13 * 3_600_000);
+    page.visible = true;
+    comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({ opened: opened.length, typed: typedOf("one") }).toStrictEqual({
+      opened: 3,
+      typed: noneTyped,
     });
   });
 

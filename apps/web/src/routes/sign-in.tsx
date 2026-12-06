@@ -11,7 +11,7 @@ import { useState } from "react";
 import { z } from "zod";
 
 import { GoogleLogo, MicrosoftLogo } from "../connections/brand-logos.ts";
-import { keepOnlyTypedOf, loadCoreStatus } from "../core-connection.ts";
+import { forgetTyped, loadCoreStatus } from "../core-connection.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
 import { SignIn as SignInPage } from "../frame/sign-in/sign-in.tsx";
@@ -261,9 +261,9 @@ export const Route = createFileRoute("/sign-in")({
     const other = await otherSession();
     // Signed in for an interview alone: nobody whose typed text this
     // browser keeps, so nobody else's stays (core-connection.ts
-    // `keepOnlyTypedOf`, as an interview's own sign-in does).
+    // `forgetTyped`, as an interview's own sign-in does).
     if (other.interviewOnly) {
-      keepOnlyTypedOf();
+      forgetTyped();
     }
     return { ...status, ...other };
   },

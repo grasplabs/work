@@ -6,7 +6,8 @@
 // else signs in (core-connection.ts `end`); a session that merely ran out
 // keeps them for its person, and anyone else's sign-in forgets them.
 
-import { forgetStoredUnder } from "../stored.ts";
+import { forgetStoredUnder, goes } from "../stored.ts";
+import type { Whose } from "../stored.ts";
 
 /** Where a kept setup's key starts: its account's id follows. */
 const keptPrefix = "grasp.setup.";
@@ -18,18 +19,15 @@ export const keptKey = (userId: string): string => `${keptPrefix}${userId}`;
 export const keptLinesKey = (userId: string): string =>
   keptKey(`lines.${userId}`);
 
-/**
- * Forgets every setup this browser keeps, of every account but
- * `keeping`'s when named.
- */
-export const forgetKeptSetups = (keeping?: string): void => {
-  const kept =
-    keeping === undefined
-      ? new Set<string>()
-      : new Set([keptKey(keeping), keptLinesKey(keeping)]);
+/** Forgets the setups this browser keeps of the accounts `whose` names. */
+export const forgetKeptSetups = (whose?: Whose): void => {
+  const forgets = goes(
+    whose,
+    (key, userId) => key === keptKey(userId) || key === keptLinesKey(userId)
+  );
   forgetStoredUnder(
     () => localStorage,
     keptPrefix,
-    (key) => kept.has(key)
+    (key) => !forgets(key)
   );
 };
