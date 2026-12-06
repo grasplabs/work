@@ -58,6 +58,7 @@ import { piTablePrefix } from "./chat-entries.ts";
 import type {
   ChatHarness,
   ChatHost,
+  HandedBack,
   openViewer,
   QueuedQuestion,
   TurnEnd,
@@ -318,6 +319,12 @@ export type Said = Awaited<ReturnType<ChatTranscript["answersAfter"]>>;
 export interface ConversationSurface {
   /** What its followers are shown changed: they are sent it. */
   changed: () => void;
+  /**
+   * Its turn handed questions back unasked (`ChatHost.handedBack`): a
+   * surface without a box answers each where it was asked; a page takes
+   * them from what it is shown (`ChatUpdate.handedBack`).
+   */
+  handedBack?: (handed: HandedBack) => void;
   /** Its person's list is told where it stands now, after what was told before. */
   tellList?: () => Promise<void>;
   /** The transcript shows more, committed (`ChatHost.kept`). */
@@ -568,6 +575,9 @@ export class AgentConversation {
       },
       picture: async (fileId, maxBytes) =>
         await this.#surface.picture?.(fileId, maxBytes),
+      handedBack: (handed) => {
+        this.#surface.handedBack?.(handed);
+      },
       show: (now) => {
         Object.assign(this.shown, now);
         this.#surface.changed();

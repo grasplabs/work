@@ -50,6 +50,7 @@ import type {
   ChatPictureType,
   ChatHandedBack,
   ChatQueued,
+  ChatStop,
 } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -192,6 +193,11 @@ export interface ChatHost {
    */
   show: (now: Partial<TurnShown>) => void;
   /**
+   * The questions turn `turnId` handed back unasked (`HandedBack`), for a
+   * surface without a box to answer each where it was asked.
+   */
+  handedBack?: (handed: HandedBack) => void;
+  /**
    * The chat now waits on its person's decision on the write its turn's
    * code step `step` held (held-steps.ts): told once a step, after what it
    * said before it waits is kept.
@@ -262,6 +268,17 @@ export interface ChatOwn {
     step: string,
     answered: HeldKept & { held: string }
   ) => { runId?: string; readFrom: OutsideRead[] };
+}
+
+/**
+ * The questions a turn handed back unasked (`ChatHarness.#handBack`):
+ * each with its words, the ID it was queued with (`QueuedQuestion.id`, a
+ * channel's message) and its key, when known, and why.
+ */
+export interface HandedBack {
+  turnId: string;
+  questions: { text: string; id?: string; key?: string }[];
+  stop: ChatStop;
 }
 
 /** What a chat's turn shows its followers now, besides its messages. */
@@ -1079,6 +1096,9 @@ const inboxQuestionsOf = (inbox: unknown): InboxQuestion[] => {
       : [];
   });
 };
+
+/** What a queued question's entry says of it besides its words: its key. */
+const queuedKeySchema = z.object({ key: z.string().optional() });
 
 /** A queued question as the chat shows it: its person's own words. */
 const queuedOf = ({ id, content }: InboxQuestion): ChatQueued => ({
@@ -2923,13 +2943,34 @@ export class ChatHarness {
    * meanwhile.
    */
   async #withdraw(): Promise<string[]> {
-    const dropped: string[] = [];
+    const dropped = await this.#withdrawn();
+    return dropped.map(({ text }) => text);
+  }
+
+  /**
+   * Withdraws every question pi holds queued (`#withdraw`): each it
+   * withdrew, oldest first, with its words, its request ID (`queueQuestion`
+   * names it after its turn and the question's own ID) and its key.
+   */
+  async #withdrawn(): Promise<
+    { text: string; requestId?: string; key?: string }[]
+  > {
+    const dropped: { text: string; requestId?: string; key?: string }[] = [];
     for (const question of this.#inbox) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
+      const record = await this.#storage.submission(question.id, context);
+      // oxlint-disable-next-line no-await-in-loop -- see above
       const queued = await this.#harness.submission(question.id, context);
       // oxlint-disable-next-line no-await-in-loop -- see above
       if ((await queued?.abort(context)) === "aborted") {
-        dropped.push(queuedOf(question).text);
+        const { key } = queuedKeySchema.safeParse(question.data).data ?? {};
+        dropped.push({
+          text: queuedOf(question).text,
+          ...(record?.requestId === undefined
+            ? {}
+            : { requestId: record.requestId }),
+          ...(key === undefined ? {} : { key }),
+        });
       }
     }
     return dropped;
@@ -3511,14 +3552,29 @@ export class ChatHarness {
    */
   async #handBack(turnId: string, error: unknown): Promise<void> {
     this.#close(turnId);
-    const texts = await this.#withdraw();
-    if (texts.length === 0) {
+    const dropped = await this.#withdrawn();
+    if (dropped.length === 0) {
       return;
     }
     const { code, message } = isExpectedError(error)
       ? error
       : agentErrors.create("agent.held_not_cancelled");
-    this.#host.show({ handedBack: { turnId, texts, stop: { code, message } } });
+    const stop = { code, message };
+    this.#host.show({
+      handedBack: { turnId, texts: dropped.map(({ text }) => text), stop },
+    });
+    const prefix = queuedRequestPrefix(turnId);
+    this.#host.handedBack?.({
+      turnId,
+      questions: dropped.map(({ text, requestId, key }) => ({
+        text,
+        ...(requestId?.startsWith(prefix) === true
+          ? { id: requestId.slice(prefix.length) }
+          : {}),
+        ...(key === undefined ? {} : { key }),
+      })),
+      stop,
+    });
   }
 
   /** What the chat's turn may send now (`ChatSession.turnGuard`). */

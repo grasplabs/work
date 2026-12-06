@@ -4,6 +4,7 @@ import {
   heldContextSchema,
 } from "@grasp-os/shared/permissions";
 import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -14,7 +15,13 @@ import {
 } from "../src/channels/cards.tsx";
 import { viewOf } from "../src/channels/held.ts";
 import { say } from "../src/channels/words.ts";
-import { codeStep, says, toolStep } from "./agent-chat.ts";
+import {
+  codeStep,
+  conversationIn,
+  says,
+  setObjectEnv,
+  toolStep,
+} from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -763,6 +770,102 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       sent: { calls: 0, sent: [] },
       waiting: [],
     });
+  });
+
+  it("answers a message queued into the turn, which ends on a change connect can't be reached to decline, with why, once, and asks nothing for it", async () => {
+    const admin = await signedInApi(idp, "admin");
+    // A send, and a search the mail server holds until the test lets it go.
+    const mail = await mailConnection(
+      [],
+      ["MAIL_SEND", { name: "mail.search", read: true }],
+      { audience: "everyone" }
+    );
+    const binding = `MAIL${unique()}`.toUpperCase();
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND", "mail.search"],
+      binding,
+    });
+    const call = (action: string, input: unknown) =>
+      `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
+    const person = await memberAnsweredBy(
+      idp,
+      await fakeProvider(
+        saying(
+          "It waits for you.",
+          // A search first, then the send held beside a second search.
+          `await ${call("mail.search", { query: "hold-1" })}; await Promise.all([${call("MAIL_SEND", ben)}, ${call("mail.search", { query: "hold-2" })}.catch(() => null)]); return "held";`
+        )
+      )
+    );
+    // Handed over without waiting on its turn, which the search holds.
+    await handOver(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    // Sent while the script searches: queued into its turn.
+    const object = await conversationObject(person);
+    await handOver(messageFrom(person.teams, { text: "Copy Cleo in too." }));
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            (instance) => conversationIn(instance).shown.queued.length
+          )
+        ).resolves.toBe(1);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    // Connect can't be reached to decline the send for it.
+    const restore = await setObjectEnv(object, {
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown =>
+          name === "declineAction"
+            ? async () => {
+                await Promise.resolve();
+                throw new Error("Connect is out of reach");
+              }
+            : Reflect.get(target, name),
+      }),
+    });
+    try {
+      await mail.release();
+      await vi.waitFor(
+        async () => {
+          await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
+          await expect(mail.holding()).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await mail.release();
+      // The turn ends with the round that held the send: its card comes.
+      await lastCard(person.teams.conversation);
+    } finally {
+      await restore();
+    }
+    const line = say("heldNotCancelled", "en");
+    await vi.waitFor(
+      async () => {
+        const { lines } = await reached(person.teams.conversation);
+        expect(lines).toContain(line);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const { lines } = await reached(person.teams.conversation);
+    const waiting = await heldFor(person, "chat_app");
+
+    expect({
+      said: lines.filter((each) => each === line).length,
+      asked: person.provider.requests.length,
+      waiting: waiting.length,
+    }).toStrictEqual({ said: 1, asked: 1, waiting: 1 });
   });
 
   it("posts the notice of a memory the turn saved after it waited, under what it ends in", async () => {
