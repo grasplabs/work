@@ -737,6 +737,23 @@ const DataTableRows = <Reference extends AnyQuery>({
     setFailure(failed);
     return failed === undefined;
   };
+  /** Runs `action` on the rows chosen, and chooses none once it is done. */
+  const runBulk = async (
+    action: DataTableBulkAction<PageItemOf<Reference>>
+  ): Promise<void> => {
+    const done = await run(() => action.onSelect(chosen.map(({ row }) => row)));
+    if (done) {
+      setSelected(new Set());
+    }
+  };
+  const more = async (): Promise<void> => {
+    try {
+      await list.loadMore();
+    } catch {
+      // The list's own failure, which it throws while
+      // rendering, to the data table's boundary.
+    }
+  };
   let body: ReactNode;
   if (loadingFirst) {
     body = Array.from({ length: loadingRows }, (_, index) => (
@@ -852,15 +869,7 @@ const DataTableRows = <Reference extends AnyQuery>({
               disabled={acting}
               key={action.label}
               onClick={() => {
-                const act = async (): Promise<void> => {
-                  const done = await run(() =>
-                    action.onSelect(chosen.map(({ row }) => row))
-                  );
-                  if (done) {
-                    setSelected(new Set());
-                  }
-                };
-                void act();
+                void runBulk(action);
               }}
               size="sm"
               type="button"
@@ -942,14 +951,6 @@ const DataTableRows = <Reference extends AnyQuery>({
             aria-busy={list.isLoading}
             disabled={list.isLoading}
             onClick={() => {
-              const more = async (): Promise<void> => {
-                try {
-                  await list.loadMore();
-                } catch {
-                  // The list's own failure, which it throws while
-                  // rendering, to the data table's boundary.
-                }
-              };
               void more();
             }}
             size="sm"

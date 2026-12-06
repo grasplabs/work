@@ -99,6 +99,19 @@ const amsterdam = (dateTime: string) => ({
   timeZone: "Europe/Amsterdam",
 });
 
+const invites = (attendees: unknown) =>
+  draftOf(
+    held(
+      { ...flatEvent, attendees: ["attendees", "email"] },
+      {
+        subject: "Review",
+        start: "2027-01-08T14:00",
+        end: "2027-01-08T15:00",
+        attendees,
+      }
+    )
+  );
+
 describe(draftOf, () => {
   it("shows an email as one, read where its tool says, value for value, and names what of the input it shows all of", () => {
     expect([
@@ -375,18 +388,6 @@ describe(draftOf, () => {
   });
 
   it("shows who an event invites, each address whole, and lists beside it what of them it doesn't show", () => {
-    const invites = (attendees: unknown) =>
-      draftOf(
-        held(
-          { ...flatEvent, attendees: ["attendees", "email"] },
-          {
-            subject: "Review",
-            start: "2027-01-08T14:00",
-            end: "2027-01-08T15:00",
-            attendees,
-          }
-        )
-      );
     const plain = invites([
       { email: "ben@acme.test" },
       { email: "cleo@acme.test" },

@@ -71,6 +71,9 @@ const TeamTable = ({
 }) => {
   const { t } = useLingui();
   const unknown = t({ message: "Unknown", context: "number of people" });
+  const countOf = (count: number | null): string =>
+    count === null ? unknown : formatNumber(count);
+
   return (
     <Table aria-label={t`Teams and roles`}>
       <TableHeader>
@@ -88,8 +91,6 @@ const TeamTable = ({
       </TableHeader>
       <TableBody>
         {rows.map((row) => {
-          const countOf = (count: number | null): string =>
-            count === null ? unknown : formatNumber(count);
           const people = countOf(row.people);
           const before =
             row.before === undefined ? undefined : countOf(row.before);

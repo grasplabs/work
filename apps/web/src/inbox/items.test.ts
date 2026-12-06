@@ -299,6 +299,59 @@ const waiting = (ranOut = true) =>
 const admin = { role: "admin", name: "Ada Admin" } as const;
 const member = { role: "user", name: "Max Member" } as const;
 
+const bodyOf = (reason: "failed" | "service_off") => {
+  const all = waiting();
+  const { data } = all.notifications;
+  const stopped = {
+    id: "deaf-2",
+    type: "events_stopped",
+    connection: "connection-1",
+    event: "m365.mail.received",
+    resource: null,
+    reason,
+    at: "2026-10-12T10:00:00.000Z",
+    read: false,
+  } as const;
+  const one = {
+    ...all,
+    notifications: {
+      ...all.notifications,
+      data: { ...data, page: { ...data.page, notifications: [stopped] } },
+    },
+  } satisfies Waiting;
+  return inboxItems(one, member, readAt).find(
+    ({ id }) => id === "stoppedEvents:deaf-2"
+  )?.body;
+};
+
+const triggerAsks = (
+  id: string,
+  object: Permission["object"],
+  actions: string[],
+  trigger?: Permission["trigger"]
+): Permission => ({
+  ...request,
+  id: permissionIdSchema.parse(id),
+  subject: { type: "trigger", triggerId: triggerIdSchema.parse(id) },
+  object,
+  actions,
+  ...(trigger === undefined ? {} : { trigger }),
+});
+
+const listing = (id: string, cursor: string, onBehalfOf: string) => ({
+  effectKeyHash: `hash-${id}`,
+  id,
+  onBehalfOf,
+  subject: { type: "app" as const, appId: app },
+  connectionId: connectionIdSchema.parse("connection-1"),
+  connectionName: "Slack (ops)",
+  action: "post_message",
+  title: "Post a message",
+  resource: null,
+  sentAt: "2026-10-13T08:00:00.000Z",
+  cursor,
+});
+
 describe(inboxItems, () => {
   it("makes an item of everything that waits, each kind from what core lists", () => {
     const ids = inboxItems(waiting(), admin, readAt).map(({ id }) => id);
@@ -363,30 +416,6 @@ describe(inboxItems, () => {
   });
 
   it("tells what to do of a source whose service isn't switched on for Grasp, and of one whose reads kept failing", () => {
-    const bodyOf = (reason: "failed" | "service_off") => {
-      const all = waiting();
-      const { data } = all.notifications;
-      const stopped = {
-        id: "deaf-2",
-        type: "events_stopped",
-        connection: "connection-1",
-        event: "m365.mail.received",
-        resource: null,
-        reason,
-        at: "2026-10-12T10:00:00.000Z",
-        read: false,
-      } as const;
-      const one = {
-        ...all,
-        notifications: {
-          ...all.notifications,
-          data: { ...data, page: { ...data.page, notifications: [stopped] } },
-        },
-      } satisfies Waiting;
-      return inboxItems(one, member, readAt).find(
-        ({ id }) => id === "stoppedEvents:deaf-2"
-      )?.body;
-    };
     expect({
       serviceOff: bodyOf("service_off"),
       failed: bodyOf("failed"),
@@ -454,19 +483,6 @@ describe(inboxItems, () => {
   });
 
   it("names a trigger asking for a permission by its kind and what starts it", () => {
-    const triggerAsks = (
-      id: string,
-      object: Permission["object"],
-      actions: string[],
-      trigger?: Permission["trigger"]
-    ): Permission => ({
-      ...request,
-      id: permissionIdSchema.parse(id),
-      subject: { type: "trigger", triggerId: triggerIdSchema.parse(id) },
-      object,
-      actions,
-      ...(trigger === undefined ? {} : { trigger }),
-    });
     const workflow = {
       type: "workflow",
       workflowId: workflowResourceIdSchema.parse("workflow-1"),
@@ -575,19 +591,6 @@ describe(inboxItems, () => {
   });
 
   it("lists everyone's open changes of unknown outcome for the organization's admin to follow up, by whose they are", () => {
-    const listing = (id: string, cursor: string, onBehalfOf: string) => ({
-      effectKeyHash: `hash-${id}`,
-      id,
-      onBehalfOf,
-      subject: { type: "app" as const, appId: app },
-      connectionId: connectionIdSchema.parse("connection-1"),
-      connectionName: "Slack (ops)",
-      action: "post_message",
-      title: "Post a message",
-      resource: null,
-      sentAt: "2026-10-13T08:00:00.000Z",
-      cursor,
-    });
     const read = {
       ...waiting(),
       everyonesOutcomes: {
