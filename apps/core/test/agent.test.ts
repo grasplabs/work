@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
+import { exchangeRefusals } from "../src/codemode/sandbox-host.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
@@ -22,6 +23,7 @@ import {
   codeResults,
   codeStep,
   model,
+  readResult,
   conversationIn,
   pausedReply,
   returnedText,
@@ -30,7 +32,12 @@ import {
   transcript,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
-import { chatsWith, heldCall, runRecords } from "./agent-code-runs.ts";
+import {
+  chatsWith,
+  heldCall,
+  runRecords,
+  toolCallIds,
+} from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -157,6 +164,48 @@ describe("chat agent", () => {
       },
       { timeout: 10_000, interval: 50 }
     );
+  });
+
+  it("stops a script past the input its calls may carry in all, before reading more of it, and answers on afterwards", async () => {
+    // Each about 1.2 million characters of JSON, 26 MB once parsed: 95 at
+    // once took the host down before.
+    const { stub, chat, personId, ask } = await newChat(
+      codeStep(
+        `const big = { a: Array(399_000).fill({}) };
+          return await Promise.all(Array.from({ length: 95 }, async () => { try { await tools.chatInfo(big); return "answered"; } catch (error) { return error.message; } }));`
+      ),
+      says("Refused."),
+      codeStep("return (await tools.chatInfo()).personId;"),
+      says("Still here.")
+    );
+
+    await ask("Send them all at once.");
+    await ask("Who am I?");
+
+    const [many, after] = await codeResults(stub, chat.id);
+    const [first] = await toolCallIds(stub, chat.id);
+    // pi keeps the call it let in alone: none past the bound was read.
+    const kept = await runInDurableObject(
+      chatObjectOf(stub, chat.id),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ calls: number }>(
+            "SELECT count(*) AS calls FROM pi_tasks WHERE json_extract(record, '$.input.kind') = 'nested' AND json_extract(record, '$.input.parentCallId') = ?",
+            first
+          )
+          .one().calls
+    );
+    expect({
+      failed: many?.isError,
+      said: readResult(many?.text).error?.includes(exchangeRefusals.inputs),
+      atMostOne: kept <= 1,
+      after,
+    }).toStrictEqual({
+      failed: true,
+      said: true,
+      atMostOne: true,
+      after: { isError: false, text: returnedText(personId) },
+    });
   });
 
   it("answers a question with a script against the chat's capabilities, declared up front", async () => {

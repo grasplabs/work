@@ -109,8 +109,10 @@ const isolateSettings = {
 
 /** Why a script's sandbox was stopped at the exchange (`boundedExchange`). */
 export const exchangeRefusals = {
-  calls: `This script looked tools up more than ${String(codeLimits.subRequests)} times, so it was stopped.`,
+  calls: `This script called or looked up its tools more than ${String(codeLimits.subRequests)} times, so it was stopped.`,
   input: `A call of this script was too large (more than ${String(codeLimits.inputChars)} characters, or nested more than ${String(codeLimits.inputDepth)} deep), so it was stopped.`,
+  inputs: `This script's calls together carried more than ${String(codeLimits.inputChars)} characters, so it was stopped.`,
+  output: `This script printed more than ${String(codeLimits.outputChars)} characters, so it was stopped.`,
 } as const;
 
 /** Whether JSON text `text` nests deeper than `most`, strings aside. */
@@ -139,43 +141,75 @@ const nestsPast = (text: string, most: number): boolean => {
   return false;
 };
 
+/** Characters of an output item as the sandbox sends it: its text, or an image's data. */
+const outputCharsOf = (
+  message: Extract<CodemodeRemoteMessage, { type: "output" }>
+): number =>
+  message.item.type === "text"
+    ? message.item.text.length
+    : message.item.data.length;
+
 /**
  * `exchange` as a script's sandbox reaches the chat through it, bounded
- * before pi reads, journals or keeps anything of a call: each one's input
- * within `codeLimits.inputChars` characters and `inputDepth` levels, and
- * at most `codeLimits.subRequests` calls of pi's own helpers
- * (`describeTool`, `searchTools`) an execution, as its run's lease bounds
- * its tools' (agent-scope.ts). Past them pi ends the script as its
- * sandbox failing, saying why, and the sandbox stops it.
+ * before pi reads, journals or keeps anything of it, as all of it is held
+ * in the chat's object while the script runs (pi keeps each call's
+ * arguments until its step settles, and every line of output): at most
+ * `codeLimits.subRequests` calls an execution, its tools' and pi's own
+ * helpers' (`describeTool`, `searchTools`) alike, so a script that
+ * catches each refusal of its run's lease (agent-scope.ts) makes no more;
+ * each call's input within `codeLimits.inputChars` characters and
+ * `inputDepth` levels, and all of them together within
+ * `codeLimits.inputChars` too, so calls made at once hold no more than one
+ * may (an App's files in all, platform-limits.ts); and its output within
+ * `codeLimits.outputChars`. Past any of them pi ends the script as its
+ * sandbox failing, saying why, and the sandbox stops it: nothing it sends
+ * after is read.
  */
 const boundedExchange = (
   exchange: CodemodeRemoteExchange
 ): CodemodeRemoteExchange => {
   let calls = 0;
-  /** Why a call of `messages` stops the script, if one does. */
-  const refusalIn = (messages: CodemodeRemoteMessage[]): string | undefined => {
-    for (const message of messages) {
-      if (message.type === "call") {
-        calls += message.target === "global" ? 1 : 0;
-        const input = message.args ?? "";
-        if (calls > codeLimits.subRequests) {
-          return exchangeRefusals.calls;
-        }
-        if (
-          input.length > codeLimits.inputChars ||
-          nestsPast(input, codeLimits.inputDepth)
-        ) {
-          return exchangeRefusals.input;
-        }
-      }
+  let inputChars = 0;
+  let outputChars = 0;
+  let stopped = false;
+  /** Why `message` stops the script, if it does, counted with those before it. */
+  const refusalOf = (message: CodemodeRemoteMessage): string | undefined => {
+    if (message.type === "output") {
+      outputChars += outputCharsOf(message);
+      return outputChars > codeLimits.outputChars
+        ? exchangeRefusals.output
+        : undefined;
     }
-    return undefined;
+    if (message.type !== "call") {
+      return undefined;
+    }
+    const input = message.args ?? "";
+    calls += 1;
+    inputChars += input.length;
+    if (calls > codeLimits.subRequests) {
+      return exchangeRefusals.calls;
+    }
+    if (
+      input.length > codeLimits.inputChars ||
+      nestsPast(input, codeLimits.inputDepth)
+    ) {
+      return exchangeRefusals.input;
+    }
+    return inputChars > codeLimits.inputChars
+      ? exchangeRefusals.inputs
+      : undefined;
   };
   return async (messages) => {
-    const refused = refusalIn(messages);
+    if (stopped) {
+      return { type: "stop" };
+    }
+    const refused = messages
+      .map(refusalOf)
+      .find((refusal) => refusal !== undefined);
     if (refused === undefined) {
       return await exchange(messages);
     }
+    stopped = true;
     // pi ends the script as its sandbox failing, saying why; the sandbox
     // stops it.
     await exchange([

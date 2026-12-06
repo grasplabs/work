@@ -1,7 +1,6 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
 import type { StorageWrite, TaskRecord } from "@earendil-works/pi-durable";
-import { agentErrors } from "@grasp-os/shared/agent";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -26,12 +25,7 @@ import {
   setObjectEnv,
   stepDescription,
 } from "./agent-chat.ts";
-import {
-  chatsWith,
-  heldCall,
-  refusalsIn,
-  runRecords,
-} from "./agent-code-runs.ts";
+import { chatsWith, heldCall, runRecords } from "./agent-code-runs.ts";
 import { withHostedHarness } from "./chat-harness-host.ts";
 import { mockIdp } from "./idp.ts";
 
@@ -251,10 +245,10 @@ describe("a chat's script", () => {
     expect(ended.text).toContain(`${codeLimits.sourceChars}`);
   });
 
-  it("stops a run's calls at the most one run may make, and audits that once", async () => {
+  it("is stopped past the most calls one run may make, though it catches each refusal, and no more of its calls are kept", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "let answered = 0; let refused = 0; let message; for (let i = 0; i < 150; i++) { try { await tools.chatInfo(); answered += 1; } catch (error) { refused += 1; message = String(error.message); } } return { answered, refused, message };"
+        "let answered = 0; let refused = 0; for (let i = 0; i < 150; i++) { try { await tools.chatInfo(); answered += 1; } catch { refused += 1; } } return { answered, refused };"
       ),
       says("Done.")
     );
@@ -262,21 +256,41 @@ describe("a chat's script", () => {
     await ask("Run it.");
 
     const [result] = await codeResults(stub, chat.id);
-    expect(readResult(result?.text).returned).toStrictEqual({
-      answered: codeLimits.subRequests,
-      refused: 150 - codeLimits.subRequests,
-      message: agentErrors.create("agent.run_calls_spent").message,
+    const kept = await runInDurableObject(
+      chatObjectOf(stub, chat.id),
+      (_instance, state) => ({
+        tasks: state.storage.sql
+          .exec<{ calls: number }>(
+            "SELECT count(*) AS calls FROM pi_tasks WHERE json_extract(record, '$.input.kind') = 'nested'"
+          )
+          .one().calls,
+        events: state.storage.sql
+          .exec<{ calls: number }>("SELECT count(*) AS calls FROM tool_events")
+          .one().calls,
+      })
+    );
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.calls),
+      tasks: kept.tasks,
+      events: kept.events <= codeLimits.subRequests,
+    }).toStrictEqual({
+      failed: true,
+      said: true,
+      tasks: codeLimits.subRequests,
+      events: true,
     });
-    // Fifty refusals, one audit event.
-    await expect(
-      refusalsIn(chat.id, "agent.run_calls_spent")
-    ).resolves.toStrictEqual([
-      {
-        method: "chat.info",
-        outcome: "refused",
-        reason: "agent.run_calls_spent",
-      },
-    ]);
+  });
+
+  it("is stopped past the output one run may send in all, before the chat holds more of it", async () => {
+    const result = await runStep(
+      `const line = "x".repeat(${String(codeLimits.outputChars / 4)}); for (let i = 0; i < 5; i++) { console.log(line); } return "all";`
+    );
+
+    expect({
+      failed: result?.isError,
+      said: readResult(result?.text).error?.includes(exchangeRefusals.output),
+    }).toStrictEqual({ failed: true, said: true });
   });
 
   it("keeps nothing a script stores: a later script loads nothing, and the chat keeps none of it", async () => {
@@ -575,7 +589,7 @@ describe("a chat's script", () => {
     }).toStrictEqual({ failed: true, said: true });
   });
 
-  it("is stopped past the most look-ups of its tools one run may make", async () => {
+  it("is stopped past the most look-ups of its tools one run may make, counted with its calls", async () => {
     const result = await runStep(
       `for (let i = 0; i <= ${String(codeLimits.subRequests)}; i++) { await describeTool("chatInfo"); } return "all";`
     );
