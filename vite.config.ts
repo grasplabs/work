@@ -724,7 +724,6 @@ export default defineConfig({
       "apps/admin/vite.components.config.ts",
       "apps/core/vite.pages.config.ts",
       "apps/core/vite.on-prem.config.ts",
-      "apps/core/vite.brain-meaning.config.ts",
       "apps/core/vite.stephen.config.ts",
       "packages/*",
       "packages/app-kit/vite.browser.config.ts",

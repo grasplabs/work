@@ -121,8 +121,6 @@ export const coreProject = (
     bindings = {},
     services = {},
     model = int8Model,
-    main = "./test/core-worker.ts",
-    durableObjects,
   }: {
     /**
      * For the on-prem project: the sandbox supervisor's socket, read when
@@ -145,14 +143,6 @@ export const coreProject = (
      * deployment does.
      */
     model?: ShippedModel;
-    /**
-     * The Worker a project runs: core's test Worker, its Brain's work held
-     * (test/core-worker.ts), unless a project names one with test classes
-     * beside it (test/meaning-worker.ts).
-     */
-    main?: string;
-    /** Durable Object bindings a project gives other classes of that Worker. */
-    durableObjects?: Record<string, { className: string; useSQLite: true }>;
   } = {}
 ) =>
   defineProject({
@@ -280,7 +270,8 @@ export const coreProject = (
       // Read when the pool starts, after the global setup wrote the bundle.
       cloudflareTest(() => ({
         wrangler: { configPath: "./wrangler.jsonc" },
-        main,
+        // Core's test Worker: core as deployed, its Brain's work held.
+        main: "./test/core-worker.ts",
         // Tests run fully local, including in CI without Cloudflare credentials.
         miniflare: {
           // The embed package's test model's files as bytes, for the
@@ -289,7 +280,15 @@ export const coreProject = (
             ...oxcParseTestConfig.modulesRules,
             { type: "Data", include: ["**/*.bin"] },
           ],
-          ...(durableObjects === undefined ? {} : { durableObjects }),
+          // The embed package's breakable embedder of the int8 test model
+          // (test/core-worker.ts), which recall by meaning's test puts in
+          // EMBEDDER's place (test/brain-next-meaning.test.ts).
+          durableObjects: {
+            BREAKABLE_EMBEDDER: {
+              className: "BreakableEmbedder",
+              useSQLite: true,
+            },
+          },
           bindings: {
             ROUTER_SECRET: "test-router-secret",
             BETTER_AUTH_SECRET: "test-better-auth-secret-of-32-chars-or-more",
@@ -484,9 +483,6 @@ export default {
       // The evaluation of extraction against a real model, which costs
       // money, on request only: vite.brain-eval-extraction.config.ts.
       "test/brain-eval-extraction.test.ts",
-      // Recall by meaning through core, with a test model as if it shipped:
-      // vite.brain-meaning.config.ts.
-      "test/brain-next-meaning.test.ts",
       // Stephen's eval, in a group of its own: vite.stephen.config.ts.
       "test/stephen-eval*.test.ts",
       // Stephen's eval against a real model, which costs money, on request
