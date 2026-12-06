@@ -179,11 +179,9 @@ export default {
     ) {
       return new Response("Forbidden", { status: 403 });
     }
+    // Each seed starts over: every client before it offboarded, and the
+    // fake emptied (test/e2e-seed.ts).
     if (url.pathname === "/__e2e/seed" && request.method === "POST") {
-      // The seed offboards every client before it, so their accounts go
-      // too: the fake starts again, as each test's does, and never runs
-      // out of the databases it keeps clients' data in.
-      cloudflare.reset();
       return Response.json(await seed(cloudflare, tokens));
     }
     // The deployer's cron's rollout pass, once: what a journey waits on,

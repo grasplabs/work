@@ -20,8 +20,9 @@ const adminOrigin = `http://localhost:${adminPort}`;
 export default defineConfig({
   testDir: "e2e/admin",
   testMatch: "**/*.e2e.ts",
-  // A rollout to ring 0, then a rollback: each Worker's gradual stages,
-  // held 2 s each, and the page reading itself again, on a loaded machine.
+  // The longest journeys: a client deployed again and again (a pin, an
+  // unpin, a rollback), each deploy's runs against the fake Cloudflare API
+  // and the page reading itself again, on a loaded machine.
   timeout: 180_000,
   forbidOnly: ci,
   retries: ci ? 2 : 0,

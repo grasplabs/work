@@ -51,6 +51,29 @@ const deployerEnv = (worker: string): WorkerConfig["env"] => {
   return env as WorkerConfig["env"];
 };
 
+/** The journeys' Worker's name: the test build's own, never the admin's. */
+const e2eWorker = "grasp-admin-e2e";
+
+/**
+ * `env` with each binding to Worker `name` (its own objects and
+ * entrypoints) bound to the journeys' Worker instead.
+ */
+const ownBindings = (
+  env: WorkerConfig["env"],
+  name: string
+): WorkerConfig["env"] =>
+  Object.fromEntries(
+    Object.entries(env ?? {}).map(([key, binding]) => [
+      key,
+      typeof binding === "object" &&
+      binding !== null &&
+      "worker" in binding &&
+      binding.worker === name
+        ? { ...binding, worker: e2eWorker }
+        : binding,
+    ])
+  );
+
 /** The deployer's objects, declared as exports. */
 // SAFETY: as for `deployerEnv`: cf's config as written, which the plugin parses.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -64,8 +87,9 @@ const deployerExports = deployer.exports as WorkerConfig["exports"];
  * fakes around src/server.ts, Access's among them, with the deployer
  * beside it in the same Worker, as in the admin's tests
  * (vite.test.config.ts), reached through the admin's `DEPLOYER` binding
- * to its own `Deployer` entrypoint. A test build: its entry, bindings and
- * mode are none a deploy takes (scripts/cf-deploy.ts). Its state is kept
+ * to its own `Deployer` entrypoint. A test build: its name, entry,
+ * bindings and mode are none a deploy takes (scripts/cf-deploy.ts), and
+ * it answers on no route. Its state is kept
  * where the journeys' Playwright config says (`ADMIN_E2E_STATE`), apart
  * from `vp dev`'s.
  */
@@ -78,15 +102,23 @@ export default defineConfig(({ command }) => ({
         ...loaded,
         worker: {
           ...loaded.worker,
+          // A Worker of its own, answering on no route: never the admin's
+          // name or hostname, so it could never even aim at the real one.
+          name: e2eWorker,
+          triggers: (loaded.worker.triggers ?? []).filter(
+            (trigger) => trigger.type !== "fetch"
+          ),
+          domains: [],
           entrypoint: "./test/e2e-worker.ts",
           exports: { ...loaded.worker.exports, ...deployerExports },
           env: {
-            ...loaded.worker.env,
+            // The admin's bindings, those to its own objects at this name.
+            ...ownBindings(loaded.worker.env, loaded.worker.name),
             // The deployer's bindings, its objects in this Worker.
-            ...deployerEnv(loaded.worker.name),
+            ...deployerEnv(e2eWorker),
             // The deployer, at this Worker's own `Deployer` entrypoint.
             DEPLOYER: bindings.worker({
-              worker: loaded.worker.name,
+              worker: e2eWorker,
               exportName: "Deployer",
             }),
             // The Access team and applications the admin and the deployer
