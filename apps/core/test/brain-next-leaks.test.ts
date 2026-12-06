@@ -16,7 +16,14 @@ import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { appFor } from "../src/apps.ts";
@@ -27,6 +34,7 @@ import {
   addInstructionFile,
   addSource,
   brainStaffReport,
+  brainWorkOverview,
   changeSourceReaders,
   eraseSource,
   erasePerson,
@@ -82,6 +90,8 @@ import {
 } from "./brain-next-leaks-harness.ts";
 import type { Finding } from "./brain-next-leaks-harness.ts";
 import { brainModules } from "./brain-next-modules.ts";
+import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
+import type { StoreCopy } from "./brain-next-store-copy.ts";
 import {
   brainSurfaces,
   membersOf,
@@ -263,6 +273,22 @@ const promptedWith = async (
   return prompted;
 };
 
+/**
+ * How many requests to any model provider have carried each marker of
+ * `markers` so far, by name: the `before` a pass gives `promptedWith`.
+ */
+const promptedSoFar = async (
+  markers: Readonly<Record<string, string>>
+): Promise<Record<string, number>> =>
+  Object.fromEntries(
+    await Promise.all(
+      Object.entries(markers).map(async ([name, marker]) => {
+        const carried = await carrying(marker);
+        return [name, carried.length] as const;
+      })
+    )
+  );
+
 /** Adds `text` as a version of `source` (a new one by default). */
 /** What the holder's producers planted in the reader passes' world. */
 interface HoldersProduced {
@@ -339,10 +365,37 @@ const companyMemory = async (depot: string) => {
   return { memory, statement };
 };
 
+/**
+ * The shared store's work ticked, six hours apart as days pass, until
+ * nothing waits and every item parked is parked for good (`final`):
+ * none comes back later. Fails when that takes more than 200 ticks.
+ */
+const failingWorkFinal = async (): Promise<void> => {
+  let at = Date.now();
+  for (let tick = 0; tick < 200; tick += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- read before each tick
+    const { waiting, parked } = await brainWorkOverview(env);
+    if (waiting.length === 0 && parked.every(({ final }) => final)) {
+      return;
+    }
+    at += 6 * 60 * 60 * 1000;
+    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
+    await workBrain(env, new Date(at), producersOf(env));
+  }
+  throw new Error("The planted world's failing work wasn't parked for good");
+};
+
 describe(
   "the new Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
+    /** The shared store before any test of this file added to it: empty. */
+    let emptyStore: StoreCopy = { tables: [], triggers: [] };
+
+    beforeAll(async () => {
+      emptyStore = await copyOfStore();
+    });
+
     it("has a probe for every member of every surface, and a surface for every module that reaches the Brain", () => {
       const names = new Set<string>(brainSurfaces.map(({ name }) => name));
       // Core's module and the store are the Brain itself; every module the
@@ -380,6 +433,16 @@ describe(
       // nearest for the markers, and first for their twins: a recall of
       // the markers hands over nothing of their own, one of the twins does,
       // and neither gives anything away.
+      //
+      // Asked of a shared store holding only what this test adds: what
+      // meaning finds is its nearest `recallLimit`, and the passages for
+      // everyone of a world another test planted would take places among
+      // them. The store as it was is put back once the test ends.
+      const kept = await copyOfStore();
+      onTestFinished(async () => {
+        await restoreStore(kept);
+      });
+      await restoreStore(emptyStore);
       const { userId: reader } = await signedInWithRole(idp, "user");
       const team = await newTeam(reader);
       const markers = Array.from({ length: 6 }, () => markerWord());
@@ -1940,12 +2003,6 @@ describe(
           )
         )
       );
-      const promptedBefore = Object.fromEntries(
-        Object.entries(promptedAtPlanting).map(([name, bodies]) => [
-          name,
-          bodies.length,
-        ])
-      );
       // And the outsider does use it: it is theirs to open.
       const outsiderMember = await memberOf(env, outsider);
       const outsiderOpens =
@@ -1961,7 +2018,7 @@ describe(
       await ownStoreSettled(holder);
       await ownStoreSettled(outsider);
 
-      return {
+      const world = {
         holder,
         outsider,
         secretTeam,
@@ -1971,7 +2028,6 @@ describe(
         markers,
         companyMarkers,
         promptedAtPlanting,
-        promptedBefore,
         plantedThrough,
         ownerMarker,
         interviewMarker,
@@ -2068,6 +2124,21 @@ describe(
         handbook,
         capped,
       };
+      // Then the Brain's work on all of it done, whichever pass planted it:
+      // no pass's own ticks embed, extract or prompt a model for what was
+      // planted while it watches. What fails for want of a model's answer
+      // is worked until it is parked for good, as it would be days on: an
+      // item parked comes back a day later, and a pass's ticks a day apart
+      // would otherwise prompt a model with what was planted.
+      await brainWorkedNow();
+      await failingWorkFinal();
+      // The prompts that carried each marker by then, planting's own work
+      // on what was planted among them: each pass fails on any after.
+      const promptedBefore = await promptedSoFar({
+        ...markers,
+        ...companyMarkers,
+      });
+      return { ...world, promptedBefore };
     };
 
     let planting: ReturnType<typeof plantWorld> | undefined;
@@ -2265,6 +2336,11 @@ describe(
       ]);
       await admin.api.members.remove(former.userId);
       const forbidden = { ...markers, ...companyMarkers };
+      // The prompts that carried a forbidden marker before this pass: what
+      // any member's chat may prompt a model with, the company's markers
+      // among it, in another test of this file meanwhile, is no prompt of
+      // this pass's.
+      const promptedBefore = await promptedSoFar(forbidden);
       const among = surfaces.filter(
         ([name]) =>
           (readingSurfaces.has(name) && name.startsWith("store ")) ||
@@ -2378,7 +2454,7 @@ describe(
           ...(await promptedWith(
             "someone who isn't a member",
             forbidden,
-            world.promptedBefore
+            promptedBefore
           )),
         ],
         answeredOrOtherwise,
@@ -2443,6 +2519,11 @@ describe(
       await leave(secretTeam, outsider);
       const outsideFinds = await textsFor(outsider, world.teamMarker);
       const outsideSkills = await teamSkillsOf(outsider);
+      // Out of it again once the test ends: the world the other passes
+      // read has the outsider in no team of the holder's.
+      onTestFinished(async () => {
+        await leave(secretTeam, outsider);
+      });
       await join(secretTeam, outsider);
       const joinedFinds = await textsFor(outsider, world.teamMarker);
       const joinedSkills = await teamSkillsOf(outsider);
@@ -2546,6 +2627,10 @@ describe(
       // among them), and recalling as a member: then leaving counts from
       // the very next recall too.
       await leave(secretTeam, outsider);
+      // Out of it however the test ends, as the other passes read it.
+      onTestFinished(async () => {
+        await leave(secretTeam, outsider);
+      });
       await join(secretTeam, outsider);
       const memberFinds = await textsFor(outsider, teamMarker);
       const memberSkills = await teamSkillsOf(outsider);
@@ -2968,6 +3053,11 @@ describe(
       // A team-mate of the holder's, through every surface that reads:
       // nothing of the holder's own reaches them.
       const { userId: teamMate } = await signedInWithRole(idp, "user");
+      // Out of the team once the test ends: the world the other passes
+      // read has no member more.
+      onTestFinished(async () => {
+        await leave(secretTeam, teamMate);
+      });
       await join(secretTeam, teamMate);
       const {
         "a team's source the outsider isn't in": _team,
@@ -3356,9 +3446,22 @@ describe(
         personId: ann.userId,
       });
       // Everyone in the company may read it, as an upload shared with
-      // everyone is (brain-uploads.ts), added to the shared store directly.
+      // everyone is (brain-uploads.ts), added to the shared store directly;
+      // erased once the test ends, so no later test's recall of a depot
+      // finds it.
+      const companyUpload = {
+        producer: "upload",
+        id: crypto.randomUUID(),
+      } as const;
+      onTestFinished(async () => {
+        await eraseSource(env, {
+          source: companyUpload,
+          readers: { kind: "everyone" },
+          reason: "deleted",
+        });
+      });
       await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
-        source: `upload:${crypto.randomUUID()}`,
+        source: `upload:${companyUpload.id}`,
         change: crypto.randomUUID(),
         text: `Depot ${depot} for everyone: ${company}`,
         access: { kind: "audience", group: "company" },

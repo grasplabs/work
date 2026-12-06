@@ -2,6 +2,7 @@ import { recallBudgetMax, recallLimit } from "@grasp-os/brain-next/contract";
 import { env } from "cloudflare:workers";
 import {
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -91,7 +92,7 @@ import {
   textOf,
 } from "./brain-next-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-next-surfaces.ts";
-import { brainWorkedNow } from "./brain-worked.ts";
+import { brainWorkForgotten, brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
 import { meantAs } from "./meaning-vectors.ts";
@@ -211,6 +212,16 @@ describe(
 
     beforeAll(async () => {
       emptyStore = await copyOfStore();
+    });
+
+    // Each test starts from the Brain as it was before any test of this
+    // file added to it, whichever ran before: the shared store as it was,
+    // and no earlier test's people's own stores to work (each test has
+    // people of its own). What one test planted, queued or restored, no
+    // later test reads or works, with a model of its own or none.
+    beforeEach(async () => {
+      await restoreStore(emptyStore);
+      brainWorkForgotten();
     });
 
     it("answers every question by meaning exactly as before anything the reader may not read was added and embedded, across an erasure and a change of membership", async () => {
@@ -1126,7 +1137,7 @@ describe(
       });
     });
 
-    // Last: it empties the shared store, as a loss of its storage would.
+    // It empties the shared store, as a loss of its storage would.
     it("gives away nothing of a company's export once it is restored into an empty store, memories and entities among it (GRA-1840)", async () => {
       await answeringProvider(() => {});
       const [admin, { userId: outsider }, { userId: insider }] =
