@@ -109,6 +109,12 @@ export default defineConnector({
         if (response.status === 410) {
           throw new RestartSyncError();
         }
+        if (response.status === 429) {
+          throw new ToolError("The provider is throttling reads", {
+            code: "throttled",
+            retryAfterSeconds: Number(response.headers.get("retry-after")),
+          });
+        }
         if (!response.ok) {
           throw new Error(`The provider answered ${response.status}`);
         }
