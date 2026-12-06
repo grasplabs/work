@@ -32,10 +32,15 @@ export const prebuiltRoot = path.join(
 );
 
 /**
- * Everything the builds read, relative to the repo: the compiler and the
- * kit it bundles, connect and its connectors (packages/), the extractor,
- * the assets the tests serve, the builds' own code, and the dependencies.
- * Wider than they need, never narrower: a change here only builds again.
+ * Everything the builds read, relative to the repo, as git pathspecs: the
+ * compiler and the kit it bundles, connect and its connectors (packages/),
+ * the extractor, the assets the tests serve, the builds' own code, and the
+ * dependencies. Wider than they need, never narrower: a change here only
+ * builds again. Left out is only what no build reads, so that a change to
+ * tests alone keeps the key, and a merge queue entry restores what main
+ * saved: test files, the packages' test folders, connect's tests but its
+ * fixtures (connectors the tests bundle), and Vitest's configs. A build
+ * that starts to read one of them must name it here.
  */
 export const prebuiltInputs = [
   "packages",
@@ -47,9 +52,11 @@ export const prebuiltInputs = [
   "apps/core/src/connector-schema-check.ts",
   "apps/core/test/fixtures/assets",
   "apps/core/test/build-connect.ts",
+  "apps/core/test/compiler-version.ts",
   "apps/core/test/global-setup.ts",
   "apps/core/test/prebuilt.ts",
   "apps/core/test/run-node.ts",
+  "apps/core/test/test-run.ts",
   "apps/core/package.json",
   "apps/core/tsconfig.json",
   "package.json",
@@ -58,7 +65,12 @@ export const prebuiltInputs = [
   "patches",
   "tsconfig.base.json",
   "tsconfig.json",
-  "vite.config.ts",
+  ":(exclude,glob)**/*.test.*",
+  ":(exclude,glob)packages/**/test/**",
+  ":(exclude,glob)apps/connect/test/*",
+  ":(exclude,glob)apps/connect/test/workerd/**",
+  ":(exclude,glob)**/vite.config.ts",
+  ":(exclude,glob)**/vite.*.config.ts",
 ] as const;
 
 const git = (args: readonly string[]): Buffer =>
