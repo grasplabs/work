@@ -2726,6 +2726,8 @@ export class AgentConversation {
             },
             ...options,
           });
+          // Never left unsettled, should the turn end before pi had it.
+          started.resolve(false);
           ended(turnId, over);
         } catch (error) {
           if (underWay) {

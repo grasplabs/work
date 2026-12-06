@@ -21,6 +21,7 @@ import {
   says,
   setObjectEnv,
   steeredObjects,
+  transcript,
   turnEnded,
   waitingStep,
 } from "./agent-chat.ts";
@@ -684,7 +685,7 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("holds the message its person writes while connect sends what the Inbox confirmed until it is sent, then answers it knowing what was sent, and starts no other turn", async () => {
+  it("refuses at once the message its person writes while connect sends what the Inbox confirmed, and takes their Stop then at once, and answers the message sent again knowing what was sent", async () => {
     const { person, mail, chat } = await setUpWith(
       ["slow"],
       sendStep(mails.slice(0, 1)),
@@ -708,36 +709,50 @@ describe("a step that held calls", setUpTime, () => {
       },
       { timeout: 20_000, interval: 20 }
     );
-    // Only then does the person write: what is being sent can't be
-    // declined, so their message waits for it.
-    const before = chat.provider.requests.length;
-    const writing = chat.ask("Actually, wait.");
+    // Only then does the person write, and press Stop, as the page calls
+    // core: what is being sent can't be declined, and neither waits on it,
+    // in whichever order core takes them.
+    const [refused, stopped] = await Promise.all([
+      settledOutcome(
+        person.api.chats.send(chat.chat.id, { text: "Actually, wait.", model })
+      ),
+      person.api.chats.cancel(chat.chat.id),
+    ]);
     await mail.release();
     const confirmed = await confirming;
-    const written = await writing;
+    // Sent again once it went out: its turn reads how the send went first.
+    const before = chat.provider.requests.length;
+    const written = await chat.ask("Did it go?");
     const asking = chat.provider.requests
       .slice(before)
-      .map(({ body }) => JSON.stringify(body))
-      .filter((body) => body.includes("Actually, wait."));
+      .map(({ body }) => JSON.stringify(body));
 
     expect({
       outcome: asked.outcome,
+      refused,
+      stopped,
       confirmed,
       written: written.answer,
-      // The turn's first request reads how the send went, before the
-      // message: never a turn that ran beside the send.
       readFirst: asking[0]?.includes("<decided>"),
+      // The refused message reached neither the model nor the chat.
+      dropped: [
+        ...asking,
+        JSON.stringify(await transcript(chat.stub, chat.chat.id)),
+      ].some((text) => text.includes("Actually, wait.")),
       held: decidedHeld(chat.provider),
       notes: await decidedNotesKept(chat),
       calls: await sentCalls(mail),
       step: await heldStepOf(person.api.chats, chat.chat.id),
-      // One request carried the message: no turn followed the write.
+      // One request: no turn followed the write its person stopped.
       asked: asking.length,
     }).toStrictEqual({
       outcome: "waiting",
+      refused: "agent.held_sending",
+      stopped: { dropped: [] },
       confirmed: "ok",
       written: "It went out.",
       readFirst: true,
+      dropped: false,
       held: [{ id: held.id, action: "mail.send", output: answered }],
       notes: 1,
       calls: 1,

@@ -21,6 +21,8 @@ export const agentErrors = defineErrorFamily({
     "The App ran into a problem with this change, so it may not have been made. Check the App.",
   "agent.held_not_cancelled":
     "The change that was waiting couldn't be cancelled. Try again.",
+  "agent.held_sending":
+    "A change you approved is still being sent. Send your message again in a moment.",
   // Making and changing the company's agents (agents.ts).
   "agent.record_invalid":
     "The agent's name, job or picture can't be used. Check them and try again.",

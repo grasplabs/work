@@ -1018,7 +1018,7 @@ describe(
       });
     });
 
-    it("holds its person's message while connect sends it, asking connect once until connect's word comes, then the message hears how it went", async () => {
+    it("refuses its person's message at once while connect sends it, asking connect once, and the message sent again once it was sent hears how it went", async () => {
       const { person, mail, chat } = await setUp(
         ["slow"],
         sendStep,
@@ -1040,21 +1040,28 @@ describe(
             },
             { timeout: 20_000, interval: 20 }
           );
-          const asking = hosted.harness().run(await hosted.request(words));
-          await vi.waitFor(
-            () => {
-              expect(connect.reads.count).toBeGreaterThan(0);
-            },
-            { timeout: 20_000, interval: 20 }
-          );
-          // A while, as the send goes on: past what three asks took before.
-          await scheduler.wait(1600);
-          const during = { reads: connect.reads.count, waits: waitsOn(hosted) };
+          // What is being sent can't be declined: refused, nothing asked.
+          const refused = await hosted
+            .harness()
+            .run(await hosted.request(words))
+            .then(
+              () => "asked",
+              (error: unknown) =>
+                error instanceof Error ? error.message : String(error)
+            );
+          const during = {
+            refused,
+            reads: connect.reads.count,
+            waits: waitsOn(hosted),
+            asked: firstEntry(hosted, words, false),
+          };
           await mail.release();
           await deciding;
           // Connect's word, as `tellChat` brings it once it was sent.
           await hosted.harness().heldDecided(held.id, "confirmed");
-          const asked = await asking;
+          await hosted.settled();
+          // Sent again: its turn hears how it went first.
+          const asked = await hosted.harness().run(await hosted.request(words));
           await hosted.settled();
           const note = firstEntry(hosted, "<decided>", true);
           const question = firstEntry(hosted, words, false);
@@ -1070,67 +1077,18 @@ describe(
       );
 
       expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
-        during: { reads: 1, waits: held.id },
+        during: {
+          refused: agentErrors.create("agent.held_sending").message,
+          reads: 1,
+          waits: held.id,
+          asked: null,
+        },
         answer: "It went out.",
         heardFirst: true,
         waits: null,
         notes: 1,
-        followUps: [],
-        sent: 1,
-      });
-    });
-
-    it("never sends its person's message they stop while it waits for connect to send the change, and no turn follows the change", async () => {
-      const { person, mail, chat } = await setUp(["slow"], sendStep);
-      const { held } = await heldOnHost(person, chat);
-      const connect = connectCounting();
-      const words = "Did it go?";
-      const seen = await withHostedHarness(
-        chatObjectOf(chat.stub, chat.chat.id),
-        chat.personId,
-        { env: { CONNECT: connect.CONNECT } },
-        async (hosted) => {
-          const deciding = decidedUntold(chat.personId, held, true);
-          await vi.waitFor(
-            async () => {
-              await expect(mail.holding()).resolves.toBeTruthy();
-            },
-            { timeout: 20_000, interval: 20 }
-          );
-          const request = await hosted.request(words);
-          const asking = hosted.harness().run(request);
-          await vi.waitFor(
-            () => {
-              expect(connect.reads.count).toBeGreaterThan(0);
-            },
-            { timeout: 20_000, interval: 20 }
-          );
-          await scheduler.wait(300);
-          // Its person stops: the message waits no more.
-          const dropped = await hosted.harness().abort(request.turnId);
-          const end = await asking;
-          await mail.release();
-          await deciding;
-          await hosted.harness().heldDecided(held.id, "confirmed");
-          await hosted.settled();
-          return {
-            dropped,
-            outcome: end.outcome,
-            asked: firstEntry(hosted, words, false),
-            waits: waitsOn(hosted),
-            notes: hosted.decidedNotes(),
-            followUps: hosted.followUps,
-          };
-        }
-      );
-
-      expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
-        dropped: [],
-        outcome: "cancelled",
-        asked: null,
-        waits: null,
-        notes: 1,
-        followUps: [],
+        // Once sent, the chat goes on by itself, as after any decision.
+        followUps: [{ model, turnId: `follows:${held.id}` }],
         sent: 1,
       });
     });

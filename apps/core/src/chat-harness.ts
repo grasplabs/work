@@ -500,19 +500,6 @@ const nextWakeOf = (wake: Wake, behind: boolean): Wake => {
 };
 
 /**
- * Most a message waits for a write its person approved to finish being
- * sent before it goes on (`ChatHarness.#wroteInstead`): past the longest a
- * send may take (connect gives up on a call within 30 seconds).
- */
-const sendWaitMs = 35_000;
-
-/** How often a message waiting on a send asks after it, should its word be lost. */
-const sendAskMs = 5000;
-
-/** A stop ended a message's wait on a send: the message is never sent. */
-const sendWaitStopped = new Error("Stopped as it waited on a send");
-
-/**
  * The ID of the turn that follows write `id` once its agent was told what
  * became of it: the write's own, beside its note's (`decided:<id>`), so
  * the turn is started once however often its start is asked
@@ -1622,13 +1609,6 @@ export class ChatHarness {
   readonly #joining = new Set<Promise<unknown>>();
   /** The questions pi holds queued now (`pi.inbox`), oldest first. */
   #inbox: InboxQuestion[] = [];
-  /**
-   * The message of turn `turnId` waiting on the send of write `id`
-   * (`#wroteInstead`): done by `#react`, refused by a stop (`abort`).
-   */
-  #sendWait:
-    | { id: string; turnId: string; done: PromiseWithResolvers<void> }
-    | undefined;
   /** What this object saw of the turn under way, for its record. */
   #pace: Pace | undefined;
   /** A turn done whose sync failed: recorded once a sync goes through. */
@@ -1977,16 +1957,7 @@ export class ChatHarness {
    * `taken` is called once its question is in pi, kept.
    */
   async #take(request: TurnRequest, taken?: () => void): Promise<TurnEnd> {
-    let submission: Submission;
-    try {
-      submission = await this.#question(request);
-    } catch (error) {
-      // Stopped as it waited on a send: never asked.
-      if (error === sendWaitStopped) {
-        return { outcome: "cancelled", answer: "" };
-      }
-      throw error;
-    }
+    const submission = await this.#question(request);
     taken?.();
     // After the submit: a stop that came before it was kept, and one that
     // comes after it stops the run itself. A stopped turn takes no question
@@ -2499,9 +2470,9 @@ export class ChatHarness {
    * does so first (`withhold`), before the recall reads it. A new turn
    * never starts while the chat waits on a write: its person's question
    * declines it with its holder first, and the turn hears what became of
-   * it (`#decline`); refused (`agent.held_not_cancelled`) while its holder
-   * can't be reached. The turn that follows a write (`#react`) is taken
-   * only while it is owed, and every turn claimed gives that up.
+   * it (`#wroteInstead`); refused while its holder can't be reached, or
+   * sends it now. The turn that follows a write (`#react`) is taken only
+   * while it is owed, and every turn claimed gives that up.
    */
   async #submit(request: TurnRequest): Promise<Submission> {
     if (this.#running) {
@@ -2510,7 +2481,7 @@ export class ChatHarness {
     this.#stopped = undefined;
     const held = this.#write.get();
     if (held !== undefined && request.continues?.decided !== true) {
-      await this.#wroteInstead(held, request.question.text, request.turnId);
+      await this.#wroteInstead(held, request.question.text);
     }
     const continues = request.continues !== undefined;
     // Where a continue's own entries begin: after the chat's newest now.
@@ -3191,9 +3162,6 @@ export class ChatHarness {
     // the chat opens again (`#opened`).
     this.#write.clear(id);
     this.#showParked();
-    if (this.#sendWait?.id === id) {
-      this.#sendWait.done.resolve();
-    }
     if (due) {
       this.#host.waitUntil(this.#followUpOwed());
     }
@@ -3303,37 +3271,13 @@ export class ChatHarness {
 
   /**
    * Declines the write the chat waits on (`held`) as its person wrote
-   * `text` instead, in turn `turnId` (`#decline`). One its holder is
-   * sending now can't be declined: the message waits for its holder's word
-   * that the send ended (`#sendWait`), asking after it only should that
-   * word be lost, and goes on with the note of how it went; refused
-   * (`agent.held_not_cancelled`) should it not end within `sendWaitMs`.
+   * `text` instead (`#decline`). One its holder sends now can't be: the
+   * message is refused at once (`agent.held_sending`), to be sent again.
    */
-  async #wroteInstead(
-    held: PendingWriteRow,
-    text: string,
-    turnId: string
-  ): Promise<void> {
-    const ending = { by: "words", text } as const;
-    await this.#decline(held, ending);
-    this.#sendWait = { id: held.id, turnId, done: Promise.withResolvers() };
-    const { done } = this.#sendWait;
-    try {
-      const until = Date.now() + sendWaitMs;
-      while (this.#write.get()?.id === held.id) {
-        if (Date.now() >= until) {
-          throw agentErrors.create("agent.held_not_cancelled");
-        }
-        // oxlint-disable-next-line no-await-in-loop -- until its word, or a while
-        await Promise.race([
-          done.promise,
-          scheduler.wait(Math.min(sendAskMs, until - Date.now())),
-        ]);
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await this.#react(held.id, ending);
-      }
-    } finally {
-      this.#sendWait = undefined;
+  async #wroteInstead(held: PendingWriteRow, text: string): Promise<void> {
+    await this.#decline(held, { by: "words", text });
+    if (this.#write.get()?.id === held.id) {
+      throw agentErrors.create("agent.held_sending");
     }
   }
 
@@ -3374,19 +3318,15 @@ export class ChatHarness {
    * (`agent.held_not_cancelled`) while its holder can't be reached, the
    * chat waiting on it still, for its person to try again. With `decline` false
    * (an erase, whose deletion declines what its holder still holds), it
-   * is left as it is. A message waiting on a send is never sent. No turn
-   * follows a write after a stop (`StoppedWriteDoc`): the one waited on,
-   * or one heard of whose turn hasn't started. The words of the questions
-   * queued into it that the stop dropped, oldest first.
+   * is left as it is. No turn follows a write after a stop
+   * (`StoppedWriteDoc`): the one waited on, or one heard of whose turn
+   * hasn't started. The words of the questions queued into it that the
+   * stop dropped, oldest first.
    */
   async abort(turnId?: string, decline = true): Promise<string[]> {
     const held = this.#write.get();
-    const wait = this.#sendWait;
-    const waiting =
-      wait !== undefined && (turnId === undefined || wait.turnId === turnId);
     const ours =
-      held !== undefined &&
-      (waiting || turnId === undefined || held.turnId === turnId)
+      held !== undefined && (turnId === undefined || held.turnId === turnId)
         ? held
         : undefined;
     // Declined beside the stop, whose run may wait on the script that held
@@ -3399,9 +3339,6 @@ export class ChatHarness {
         const reacted = await tx.doc(ReactedDoc);
         stopped.id = ours?.id ?? (reacted.followUp ? reacted.id : stopped.id);
       }, context);
-      if (waiting) {
-        wait.done.reject(sendWaitStopped);
-      }
       if (decline && ours !== undefined) {
         await this.#decline(ours, { by: "stop" });
       }
@@ -3477,6 +3414,8 @@ export class ChatHarness {
    * question queued into it before waits to be placed, which declines it
    * as written instead (`#wroteInstead`): the turn goes on to answer it,
    * with every tool, hearing the write's note itself, so none follows it.
+   * One that can't decline it (its holder out of reach, or sending it)
+   * ends the turn all the same, as any held write does.
    */
   async #endsHere({ turnId }: TurnRequest): Promise<boolean> {
     const [asked] = this.#inbox;
@@ -3486,10 +3425,10 @@ export class ChatHarness {
     try {
       const held = this.#write.get();
       if (held?.turnId === turnId) {
-        await this.#wroteInstead(held, queuedOf(asked).text, turnId);
+        await this.#wroteInstead(held, queuedOf(asked).text);
       }
     } catch {
-      // Logged as it failed (`#decline`), or stopped.
+      // Logged as it failed (`#decline`), or being sent.
       return true;
     }
     await this.#conversation.commit(async (tx) => {
