@@ -7,10 +7,11 @@ import { pendingWrite } from "./db/chat/schema.ts";
 // row in the chat's own SQLite (`pending_write`), whose table holds one
 // row at most, so a chat never waits on two. Only that it waits: what
 // became of the write is connect's alone (connect's pending.ts). The row
-// goes only once connect says what became of it (chat-harness.ts
-// `#react`), so nothing the Inbox lists is a write the chat forgot, and
-// the chat's card and the Inbox always agree. That a run held it, which
-// outlasts the row, is the run's own record (chat-code-runs.ts `keepHeld`).
+// goes only once the chat's agent read what became of it, or the chat
+// declined it itself (chat-harness.ts `#react`), so nothing the Inbox
+// lists is a write the chat forgot, and the chat's card and the Inbox
+// always agree. That a run held it, which outlasts the row, is the run's
+// own record (chat-code-runs.ts `keepHeld`).
 
 /** The write a chat waits on, as its record keeps it. */
 export type PendingWriteRow = Omit<typeof pendingWrite.$inferSelect, "slot">;

@@ -2,6 +2,7 @@ import type { Storage, StorageWrite, Wake } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { vi } from "vite-plus/test";
 
 import type { AgentConversation } from "../src/agent-conversation.ts";
 import { piTablePrefix } from "../src/chat-entries.ts";
@@ -9,7 +10,6 @@ import { ChatHarness } from "../src/chat-harness.ts";
 import type {
   ChatHost,
   HeldStepCalls,
-  TurnModel,
   TurnRequest,
 } from "../src/chat-harness.ts";
 import type { ChatSession } from "../src/chat-session.ts";
@@ -18,6 +18,7 @@ import { codeRuntime } from "../src/code-mode.ts";
 import type { CodeRunStatus } from "../src/code-run-statuses.ts";
 import { withOwnObject } from "../src/durable-objects.ts";
 import { forgettingSettledCalls } from "../src/settled-calls.ts";
+import type { ChatTurn } from "../src/turn-records.ts";
 import { conversationIn, model } from "./agent-chat.ts";
 import { objectIn } from "./loaded-object.ts";
 
@@ -57,17 +58,10 @@ export interface HostGates {
   sql?: (sql: SqlStorage) => SqlStorage;
   /** What the Harness reaches besides the object's own env, such as connect. */
   env?: Partial<Env>;
-  /** Before the host starts the turn that follows a write (`ChatHost.followUp`). */
-  followUp?: () => Promise<void>;
   /** As turn `turnId` settles, before its commit (`ChatHost.settling`). */
   settling?: (turnId: string) => Promise<void>;
   /** Before a turn's guard is read as it sets up (`ChatOwn.turnGuard`). */
   turnGuard?: () => Promise<void>;
-}
-
-/** A turn the Harness asked its host to start to tell the agent of a write. */
-export interface FollowUp extends TurnModel {
-  turnId: string;
 }
 
 /** Whether `batches` hold a submission under a request ID starting `prefix`. */
@@ -95,10 +89,17 @@ export interface HostedHarness {
    */
   reopen: () => Promise<ChatHarness>;
   conversation: AgentConversation;
-  /** The turns it asked the host to start to tell the agent of a write. */
-  followUps: FollowUp[];
-  /** Waits for everything it handed the host to keep up (`waitUntil`). */
+  /**
+   * Waits for everything it handed the host to keep up (`waitUntil`):
+   * never while its run waits on its person, which nothing ends but their
+   * decision (`parked`).
+   */
   settled: () => Promise<void>;
+  /**
+   * Waits until the chat waits on its person's decision, its run parked
+   * on it (`ChatHarness.waitsOnPerson`): what was asked before keeps up.
+   */
+  parkedNow: () => Promise<void>;
   /** A turn of the chat's person asking `text`, as its object starts one. */
   request: (text: string) => Promise<TurnRequest>;
   /** How many notes of a decided write (`<decided>`) pi's log keeps. */
@@ -109,6 +110,12 @@ export interface HostedHarness {
   shown: () => (HeldStepCalls | null)[];
   /** The words of the questions the chat last showed queued (`ChatHost.show`). */
   queued: () => string[];
+  /** Whether the chat last showed a turn working (`ChatHost.show`), if it did. */
+  running: () => boolean | undefined;
+  /** Each step the chat said waits on its person (`ChatHost.parked`), in order. */
+  parked: () => string[];
+  /** The records of the turns it settled (`ChatHost.keepTurnRecord`), in order. */
+  records: () => ChatTurn[];
   /** The object's SQL, to read what it keeps. */
   sql: SqlStorage;
   /** The object's keys, as pi's storage keeps its own among them. */
@@ -157,10 +164,12 @@ export const withHostedHarness = async <T>(
       objectIn(instance)
     );
     const work: Promise<unknown>[] = [];
-    const followUps: FollowUp[] = [];
     const armed: Wake[] = [];
     const shown: (HeldStepCalls | null)[] = [];
+    const parked: string[] = [];
+    const records: ChatTurn[] = [];
     let queued: string[] = [];
+    let running: boolean | undefined;
     let opened: ChatHarness | undefined;
     const host: ChatHost = {
       storage: async () =>
@@ -184,8 +193,8 @@ export const withHostedHarness = async <T>(
       waitUntil: (started) => {
         work.push(started);
       },
-      keepTurnRecord: () => {
-        // Nobody records the test's turns.
+      keepTurnRecord: (record) => {
+        records.push(record);
       },
       transcript: conversation.transcript,
       kept: () => {
@@ -202,20 +211,17 @@ export const withHostedHarness = async <T>(
         await Promise.resolve();
       },
       show: (now) => {
-        // Nobody follows the chat: only what it shows queued is kept.
+        // Nobody follows the chat: only what it shows queued, and whether
+        // it works, is kept.
         if (now.queued !== undefined) {
           queued = now.queued.map(({ text }) => text);
         }
+        if (now.running !== undefined) {
+          ({ running } = now);
+        }
       },
-      parked: () => {
-        // Nobody follows the chat.
-      },
-      followUp: async (asked, turnId) => {
-        await gates.followUp?.();
-        followUps.push({ ...asked, turnId });
-      },
-      owesFollowUp: () => {
-        // Nothing wakes the test's own object.
+      parked: (step) => {
+        parked.push(step);
       },
       captured: async () => {
         // Nothing is delivered to the Brain.
@@ -243,7 +249,6 @@ export const withHostedHarness = async <T>(
           return await conversation.turnGuard(person);
         },
         write: conversation.write,
-        heldIn: (turnId) => conversation.runs.heldIn(turnId),
         keepHeldAnswer: (held, answered) => {
           const { event: _event, ...kept } = conversation.runs.keepHeldAnswer(
             held,
@@ -254,19 +259,32 @@ export const withHostedHarness = async <T>(
       },
     };
     const name = state.id.name ?? state.id.toString();
-    let harness = await ChatHarness.open(host, name, ownEnv);
-    opened = harness;
+    // As the object opens it: the turn a restart cut short, or a run parked
+    // on its person, set up again first (agent-conversation.ts).
+    const open = async (): Promise<ChatHarness> => {
+      const now = await ChatHarness.open(host, name, ownEnv);
+      opened = now;
+      await now.setUpStored();
+      now.resume();
+      return now;
+    };
+    let harness = await open();
     const reopen = async (): Promise<ChatHarness> => {
       await harness.close();
       await harness.closed;
       opened = undefined;
-      harness = await ChatHarness.open(host, name, ownEnv);
-      opened = harness;
-      // As the object opens it: the turn a restart cut short set up again
-      // first (agent-conversation.ts).
-      await harness.setUpStored();
-      harness.resume();
+      harness = await open();
       return harness;
+    };
+    const parkedNow = async (): Promise<void> => {
+      await vi.waitFor(
+        () => {
+          if (!harness.waitsOnPerson()) {
+            throw new Error("The run doesn't wait on its person yet");
+          }
+        },
+        { timeout: 20_000, interval: 20 }
+      );
     };
     const settled = async (): Promise<void> => {
       // What settles may start more: until nothing is left.
@@ -298,17 +316,22 @@ export const withHostedHarness = async <T>(
         decidedNotes,
         reopen,
         conversation,
-        followUps,
         armed: () => armed.at(-1),
         shown: () => shown,
         queued: () => queued,
+        running: () => running,
+        parked: () => parked,
+        records: () => records,
         sql: state.storage.sql,
         kv: state.storage.kv,
         settled,
+        parkedNow,
         request,
       });
     } finally {
-      await settled();
+      // Closed first: a run parked on its person ends only with the
+      // Harness then, as when its object stops.
       await harness.close();
+      await settled();
     }
   });

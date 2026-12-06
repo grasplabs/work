@@ -321,7 +321,7 @@ describe("chat agent code run leases", () => {
     expect(["ended", "revoked"]).toContain(call);
   });
 
-  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn ends with the round that held it, stopped as revoked", async () => {
+  it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn stopped as revoked, as any whose permission went", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], mailWithSearch, {
@@ -356,8 +356,8 @@ describe("chat agent code run leases", () => {
     const stopped = await asked;
     await turnEnded(chat);
     const object = chatObjectOf(chat.stub, chat.chat.id);
-    // What the page shows after the thread: why it stopped, and no
-    // Continue, as nothing was cut off.
+    // What the page shows after the thread: why it stopped, and Continue,
+    // as for any turn a revocation stopped.
     const shown = await runInDurableObject(object, (instance) => {
       const { stopped: why, cutOff } = conversationIn(instance).shown;
       return { stopped: why?.code ?? null, cutOff };
@@ -368,9 +368,9 @@ describe("chat agent code run leases", () => {
     const next = JSON.stringify(chat.provider.requests.at(-1)?.body);
 
     expect({
-      // The turn ends with the round that held the change, as any held
-      // change ends it: the model is asked nothing after the step. With
-      // nothing left of it to say, it stops as revoked, which says why.
+      // Nothing left for its person to decide, the run that would have
+      // waited on it stops as revoked, which says why: the model is asked
+      // nothing after the step.
       stopped,
       shown,
       requests,
@@ -392,7 +392,7 @@ describe("chat agent code run leases", () => {
       notes: decidedNotes(chat.provider),
     }).toStrictEqual({
       stopped: "agent.history_revoked",
-      shown: { stopped: "agent.history_revoked", cutOff: false },
+      shown: { stopped: "agent.history_revoked", cutOff: true },
       requests: 1,
       revokedResult: true,
       statuses: ["revoked"],

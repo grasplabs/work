@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9c3b81eb-e09a-45be-a659-6619b9bd08cd",
+  "id": "e3c3c481-9c9c-4e2a-99cb-8dba05297361",
   "prevId": "80b2e57b-7c39-42e9-8504-f610795cf03b",
   "tables": {
     "answers": {
@@ -191,14 +191,6 @@
           ],
           "isUnique": false,
           "where": "status = 'running'"
-        },
-        "code_runs_held": {
-          "name": "code_runs_held",
-          "columns": [
-            "turn_id"
-          ],
-          "isUnique": false,
-          "where": "held_write = 1"
         }
       },
       "foreignKeys": {},

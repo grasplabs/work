@@ -62,8 +62,6 @@ import type {
   QueuedQuestion,
   TurnEnd,
   TurnRequest,
-  TurnModel,
-  TurnWaiting,
 } from "./chat-harness.ts";
 import {
   ChatHeldCalls,
@@ -212,17 +210,11 @@ const storageFailuresKey = "storageFailures";
 
 /**
  * Whether the chat's turn runs as pi last showed it (`ChatHost.show`),
- * kept through a restart: a turn whose step waits on its person sits idle
- * for hours, so its object wakes long before pi is opened again.
+ * kept through a restart: a run parked on its person's decision shows it
+ * doesn't, and sits idle for hours, so its object wakes long before pi is
+ * opened again, which a decision does.
  */
 const runningKey = "running";
-
-/**
- * Whether the turn that follows a decided write may be owed, as pi last
- * said (`ChatHost.owesFollowUp`), kept through a restart as `runningKey`
- * is: an object that wakes with it opens pi, which starts that turn.
- */
-const followUpKey = "followUp";
 
 /**
  * Whether its last turn ended cut off as pi last showed it
@@ -299,7 +291,7 @@ interface Viewer {
  * for it, for its asker (chat-code-runs.ts `gathered`): the calls its code
  * made, and what its answers rest on now.
  */
-export type SessionTurnEnd = (TurnEnd | TurnWaiting) & {
+export type SessionTurnEnd = TurnEnd & {
   calls: ToolCall[];
 };
 
@@ -338,12 +330,6 @@ export interface ConversationSurface {
   settled?: () => void;
   /** The turn's code step `step` waits on its person (`ChatHost.parked`). */
   parked?: (step: string) => void;
-  /**
-   * Starts the turn in which the conversation's agent hears how the
-   * changes its person decided went (`ChatHost.followUp`), with `model`
-   * at its effort, as turn `turnId`, where the conversation's turns start.
-   */
-  followUp: (model: TurnModel, turnId: string) => Promise<void>;
   /**
    * What the conversation is, as the record that holds it says now
    * (`factsOrNone`): its person, where it came through and its thread;
@@ -598,16 +584,6 @@ export class AgentConversation {
       parked: (step) => {
         this.#surface.parked?.(step);
       },
-      followUp: async (model, turnId) => {
-        await this.#followUpOwed(model, turnId);
-      },
-      owesFollowUp: (owed) => {
-        if (owed) {
-          this.#ctx.storage.kv.put(followUpKey, true);
-        } else {
-          this.#ctx.storage.kv.delete(followUpKey);
-        }
-      },
       heldChanged: () => {
         this.#bump("held");
       },
@@ -626,7 +602,6 @@ export class AgentConversation {
         isOpen: (runId) => this.runs.openedAt(runId) !== undefined,
         turnGuard: async (personId) => await this.#guardOf(personId),
         write: this.write,
-        heldIn: (turnId) => this.runs.heldIn(turnId),
         keepHeldAnswer: (held, answered) =>
           this.#keepHeldAnswer(held, answered),
       },
@@ -640,12 +615,11 @@ export class AgentConversation {
       this.runs.closeInterrupted();
     }
     // A turn a restart cut short goes on as the object wakes, whatever
-    // woke it: a page, a read, a channel's message, its alarm; and so does
-    // the turn that follows a decided write, should it not have started.
+    // woke it: a page, a read, a channel's message, its alarm.
     // Once the object that composes this one is made, so after this
     // constructor. Not while opens keep failing: the alarm tries those
     // again, later each time (`#retry`), and a call still does.
-    if (this.#underWay() && this.#failedOpens() === 0) {
+    if (this.shown.running && this.#failedOpens() === 0) {
       queueMicrotask(() => {
         try {
           this.resumeUnderWay();
@@ -1032,8 +1006,7 @@ export class AgentConversation {
   /**
    * Ends a code run of the chat's own turn (`endTurnRun`). One that ended
    * revoked has the write it held declined first, as far as connect can
-   * be reached (`#heldRevoked`): its turn still ends with the round that
-   * held it.
+   * be reached (`#heldRevoked`), and the run that waited on it stops.
    */
   async #endRun(runId: string, status: CodeRunStatus): Promise<CodeRunEnd> {
     const { ended, unchecked } = await this.#endCodeRun(runId, status);
@@ -2230,25 +2203,15 @@ export class AgentConversation {
   };
 
   /**
-   * Whether the chat's turn runs from before this object woke
-   * (`runningKey`), or the turn that follows a decided write may be owed
-   * (`followUpKey`): either goes on as the object wakes.
-   */
-  #underWay(): boolean {
-    return this.shown.running || this.#ctx.storage.kv.get(followUpKey) === true;
-  }
-
-  /**
    * Opens pi in full, never awaited, when the chat's turn runs from before
-   * this object woke, or the turn that follows a write is owed
-   * (`#underWay`), and pi isn't open: a turn a restart cut short goes on
+   * this object woke (`runningKey`), and pi isn't open: a turn a restart cut short goes on
    * as the object wakes (the constructor), and as its page opens it, not
    * at its alarm. A read only shows the transcript (`#log`),
    * so a chat with no turn under way stays closed. One that fails is the
    * alarm's to try again. Never once its erase began: its chat is gone.
    */
   resumeUnderWay(): void {
-    if (!this.#underWay() || this.#opened !== undefined || this.erased()) {
+    if (!this.shown.running || this.#opened !== undefined || this.erased()) {
       return;
     }
     this.#ctx.waitUntil(
@@ -2701,8 +2664,8 @@ export class AgentConversation {
    * way (`takeQuestion`), or a turn of its own, whose question pi has kept
    * before this resolves; refused (thrown) when it can't start, or fails
    * before then, a restart included. That turn goes on with nobody
-   * waiting: `ended` hears how it ended (or that its step waits on its
-   * person), or what stopped it after pi had its question. How a chat
+   * waiting: `ended` hears how it ended, or what stopped it after pi had
+   * its question. How a chat
    * and a chat app conversation both take a question (chat-session.ts
    * `send`, channel-conversation.ts `receive`).
    */
@@ -2761,9 +2724,8 @@ export class AgentConversation {
   /**
    * Starts a turn of `chat`'s own (`turn`), claimed at once, which goes on
    * with nobody waiting: `started` settles once pi has it, or with why it
-   * couldn't start, a restart included; `ended` hears how it ended (or
-   * that its step waits on its person), or what stopped it after pi had
-   * it.
+   * couldn't start, a restart included; `ended` hears how it ended, or
+   * what stopped it after pi had it.
    */
   #begin(
     chat: TurnChat,
@@ -2772,7 +2734,7 @@ export class AgentConversation {
     {
       turnId = crypto.randomUUID(),
       ...options
-    }: { turnId?: string; key?: string; continues?: true; followsUp?: true },
+    }: { turnId?: string; key?: string; continues?: true },
     started: PromiseWithResolvers<boolean>,
     ended: TurnEnded
   ): void {
@@ -2803,16 +2765,14 @@ export class AgentConversation {
   }
 
   /**
-   * How the conversation's turn stands, as pi has it: `running` while one
-   * is prepared here or works; `parked` while its step only waits on its
-   * person; `settled` once none is under way and the transcript shows how
+   * How the conversation's turn stands, as pi has it: `parked` while it
+   * only waits on its person (`ChatHarness.waitsOnPerson`), its run
+   * parked on their decision; `running` while one is prepared here or
+   * works; `settled` once none is under way and the transcript shows how
    * it ended (pi says it no longer runs only after the chat shows it,
    * `#sync`). Opens pi, which, opening, says again how its turn stands.
    */
   async settled(): Promise<"running" | "parked" | "settled"> {
-    if (this.live !== undefined) {
-      return "running";
-    }
     const pi = await this.work((harness) => ({
       active: harness.activeTurn(),
       waits: harness.waitsOnPerson(),
@@ -2820,7 +2780,9 @@ export class AgentConversation {
     if (pi.waits) {
       return "parked";
     }
-    return pi.active === undefined && !this.shown.running
+    return this.live === undefined &&
+      pi.active === undefined &&
+      !this.shown.running
       ? "settled"
       : "running";
   }
@@ -2860,8 +2822,9 @@ export class AgentConversation {
    * turn (`ChatHarness.queueQuestion`), as Claude Code, Codex and T3 Code
    * take a message sent while their agent works: shown queued until the
    * agent takes it as its current step ends, then answered in order, in
-   * the same turn, by the same model; one sent while its step waits on its
-   * person declines what waits. Checked as a question of a turn of its own
+   * the same turn, by the same model; one sent while its run waits on its
+   * person's decision is answered once they decided. Checked as a
+   * question of a turn of its own
    * is, for what still holds of it (its person, the chat's room, its
    * files). pi refuses one sent while a turn nobody asked for runs, which
    * only reads, so never answers in the person's own scope. False when the
@@ -2957,60 +2920,6 @@ export class AgentConversation {
       await harness.askAfterHeld();
     });
     return this.shown.held;
-  }
-
-  /**
-   * Has the conversation's surface start the turn in which its agent hears
-   * how the changes its person decided went: logged should it fail, the
-   * note of how they went kept for the next turn.
-   */
-  async #followUpOwed(model: TurnModel, turnId: string): Promise<void> {
-    // A turn this object still runs: asked again once it ends (`endLive`).
-    if (this.live !== undefined) {
-      return;
-    }
-    try {
-      await this.#surface.followUp(model, turnId);
-    } catch (error) {
-      log.warn("chat.follow_up_failed", {
-        chatId: this.ref().chatId,
-        ...errorFields(error),
-      });
-    }
-  }
-
-  /**
-   * Starts the turn in which `chat`'s agent hears what became of the write
-   * the chat waited on (`ChatHarness.#react`), with `model` at its
-   * effort: a turn of its own, as `continueTurn` starts one, that asks
-   * nothing new, the note of it before it. Never queued. As turn
-   * `turnId`, which the write names: a start asked again is that turn,
-   * never a second one.
-   */
-  async followUp(
-    chat: TurnChat,
-    listed: TurnListed,
-    model: TurnModel,
-    turnId: string,
-    ended: TurnEnded
-  ): Promise<void> {
-    const text = (await this.transcript.lastQuestion()) ?? "";
-    const started = Promise.withResolvers<boolean>();
-    const { model: asked, effort, key } = model;
-    this.#begin(
-      chat,
-      listed,
-      { model: asked, ...(effort === undefined ? {} : { effort }), text },
-      {
-        turnId,
-        ...(key === undefined ? {} : { key }),
-        continues: true,
-        followsUp: true,
-      },
-      started,
-      ended
-    );
-    await started.promise;
   }
 
   /**
@@ -3115,7 +3024,6 @@ export class AgentConversation {
       started,
       key,
       continues = false,
-      followsUp = false,
     }: {
       /** Its ID: the request ID of its question, so a retry finds it. */
       turnId?: string;
@@ -3124,11 +3032,6 @@ export class AgentConversation {
       key?: string;
       /** It continues the last turn (`TurnRequest.continues`). */
       continues?: boolean;
-      /**
-       * It continues after its person decided the changes the last turn
-       * waits on (`followUp`): taken though nothing was cut off.
-       */
-      followsUp?: boolean;
     } = {}
   ): Promise<TurnOver> {
     // What the turn's record times from (turn-records.ts).
@@ -3163,7 +3066,6 @@ export class AgentConversation {
           }
           if (
             continues &&
-            !followsUp &&
             !(await this.work(async (harness) => await harness.cutOff()))
           ) {
             throw agentErrors.create("agent.nothing_to_continue");
@@ -3239,9 +3141,7 @@ export class AgentConversation {
             listed.make,
             key
           ),
-          ...(continues
-            ? { continues: followsUp ? { decided: true } : {} }
-            : {}),
+          ...(continues ? { continues: {} } : {}),
           shared,
           audience,
           personal,
@@ -3249,7 +3149,7 @@ export class AgentConversation {
         },
         started
       );
-      if (end.outcome !== "waiting" && end.stopped !== undefined) {
+      if (end.stopped !== undefined) {
         throw turnStopError(end.stopped);
       }
       return { end };
@@ -3297,30 +3197,18 @@ export class AgentConversation {
     live.underWay.resolve(false);
     live.ended.resolve();
     this.live = undefined;
-    // The turn that follows a write its person decided meanwhile starts
-    // only now that none runs (`ChatHarness.followUpIfOwed`): asked here
-    // alone for a turn this object waited on (`ChatHarness.#settle` asks
-    // for one nothing waits on).
-    if (live.started && !this.erasing) {
-      this.#ctx.waitUntil(this.#followUpAfterTurn());
-    }
     if (live.started) {
       await this.#surface.tellList?.();
     }
   }
 
-  /** Asks the chat for the turn that follows a write, once a turn ended. */
-  async #followUpAfterTurn(): Promise<void> {
-    try {
-      await this.work(async (harness) => {
-        await harness.followUpIfOwed();
-      });
-    } catch (error) {
-      log.warn("chat.follow_up_failed", {
-        chatId: this.ref().chatId,
-        ...errorFields(error),
-      });
-    }
+  /**
+   * Whether the chat only waits on its person, as pi open now has it
+   * (`ChatHarness.waitsOnPerson`): its run parked on their decision. Not
+   * while pi isn't open, which no run is then.
+   */
+  waitsOnPerson(): boolean {
+    return this.#current?.waitsOnPerson() === true;
   }
 
   /** The chat's turn not yet settled, if there is one (`ChatHarness.run`). */
@@ -3330,10 +3218,11 @@ export class AgentConversation {
 
   /**
    * Whether a turn of the chat works now: one this object prepares or
-   * runs, or pi's. A turn that ended with its step waiting on its person
-   * is over, so it never keeps its chat from being deleted or its person
-   * from being erased, which stop and decline what still waits, and wait
-   * for a write being sent (`erase`). What its person's object asks before it
+   * runs, or pi's. A run parked on its person's decision works on nothing
+   * (`ChatHarness.waitsOnPerson`), so it never keeps its chat from being
+   * deleted or its person from being erased, which stop it and decline
+   * what still waits, and wait for a write being sent (`erase`). What its
+   * person's object asks before it
    * refuses for a chat its list shows running (workspace.ts
    * `#healRunning`), as a restart just as a turn began leaves the list
    * told so with nothing under way; its list is told again too. None for
@@ -3343,10 +3232,11 @@ export class AgentConversation {
     if ((await this.factsOrNone()) === undefined) {
       return false;
     }
-    const works = await this.work(
-      (harness) => harness.activeTurn() !== undefined
-    );
-    const underWay = this.live !== undefined || works;
+    const { works, waits } = await this.work((harness) => ({
+      works: harness.activeTurn() !== undefined,
+      waits: harness.waitsOnPerson(),
+    }));
+    const underWay = (this.live !== undefined || works) && !waits;
     if (!underWay) {
       void this.#surface.tellList?.();
     }

@@ -86,7 +86,7 @@ const making = `Making something new (an App, a workflow, or both), in any chat:
  */
 const codeSection = `<code>
 Your code calls the chat's capabilities as \`await tools.<name>(input)\`, each with one object argument. Read an API's instructions with \`describeNamespace\` before you use it, and a capability's declaration with \`describeTool\` before you call one the \`codemode\` section doesn't declare; don't guess at calls nothing declares. Start each script with one comment line that says what it does, in a few plain words of the person's language, which the chat shows them: \`// Counting this month's invoices\`.
-A change that needs the person's OK answers at once that it waits for them: nothing in that script runs after it, no other change can wait in the same turn, and your turn ends with that step, so return then, and say what waits in the response that runs the step. You hear their decision, and how the change went, in a note in a later turn, once they decided.
+A change that needs the person's OK answers at once that it waits for them: nothing in that script runs after it, and no other change can wait beside it, so return then, and say what waits in the response that runs the step. Your turn then waits for their decision: once they decided, a note tells you how the change went, and you go on from there in the same turn, a next change included.
 </code>`;
 
 /**
@@ -747,19 +747,6 @@ export interface CodeStepDetails extends JsonObject {
 
 /** How a turn ended. */
 export type TurnOutcome = "answered" | "cancelled" | "failed";
-
-export interface TurnResult {
-  /**
-   * How it ended; or `waiting` when it ended with the round in which its
-   * code held a change for its person's decision (chat-harness.ts
-   * `TurnWaiting`): the turn that follows that decision hears it.
-   */
-  outcome: TurnOutcome | "waiting";
-  /** The model's last words: its answer, or where it stopped. */
-  answer: string;
-  /** Why it failed, in the gateway's words. */
-  error?: string;
-}
 
 /** What a withheld code result reads as, in place of its output. */
 export const withheldResult =

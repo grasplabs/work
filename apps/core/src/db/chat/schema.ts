@@ -166,7 +166,7 @@ export const codeRuns = sqliteTable(
     /**
      * That the run held a write for its person (chat-code-runs.ts
      * `keepHeld`), for good: none of its calls after it runs, whatever
-     * became of the write, and its turn ends with the round that held it.
+     * became of the write.
      */
     heldWrite: integer("held_write", { mode: "boolean" })
       .notNull()
@@ -177,10 +177,6 @@ export const codeRuns = sqliteTable(
     index("code_runs_running")
       .on(table.status)
       .where(sql`status = 'running'`),
-    // The turn rule reads it on every top-level call (`ChatCodeRuns.heldIn`).
-    index("code_runs_held")
-      .on(table.turnId)
-      .where(sql`held_write = 1`),
   ]
 );
 

@@ -23,9 +23,9 @@ import type { CodeRunStatus } from "./code-run-statuses.ts";
 // it. What the model reads of a script's result is pi's text, described
 // as every result is (`describeRun`): redacted, cut, with what it read
 // from, or nothing of a run a revocation closed. A script that made a
-// change waiting for the person ends the turn with it (held-steps.ts
-// `heldEndsTurn`, pending-write.ts): the person decides, and the model
-// hears what became of it in the chat's next turn.
+// change waiting for the person ends with it, and its turn's run waits on
+// the person (held-steps.ts `heldWaits`, pending-write.ts): they decide,
+// and the model hears what became of it in the same run, which goes on.
 
 /** What a script's run needs: whom it acts for, and the chat's runs. */
 export interface CodeRunDeps {

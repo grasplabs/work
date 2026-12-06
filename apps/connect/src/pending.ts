@@ -1216,7 +1216,9 @@ const failedReasonOf = (
  * one of the two is always found. Anything else is not found: another
  * chat's, agent's or person's, and one held under its caller's own key.
  * How it stands says nothing the call read: what it answered is read
- * with a capability for the call (`heldOutcome`).
+ * with a capability for the call (`heldOutcome`). One that waits names
+ * when its day ends, if it does (`endsAt`): the chat that waits on it
+ * wakes then.
  */
 export const heldCall = async (
   env: Env,
@@ -1234,6 +1236,7 @@ export const heldCall = async (
       connectionId: pendingActions.connectionId,
       resource: pendingActions.resource,
       action: pendingActions.action,
+      endsAt: pendingActions.endsAt,
       connection: shownConnection,
     })
     .from(pendingActions)
@@ -1249,12 +1252,13 @@ export const heldCall = async (
     )
     .get();
   if (waiting !== undefined) {
-    const { connection, ...call } = waiting;
+    const { connection, endsAt, ...call } = waiting;
     return {
       ...call,
       ...(await shownCallOf(env, call.action, connection)),
       idempotencyKey,
       state: "waiting",
+      ...(endsAt === null ? {} : { endsAt: endsAt.getTime() }),
     };
   }
   const taken = await db

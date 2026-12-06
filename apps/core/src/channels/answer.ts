@@ -109,9 +109,6 @@ const agentLines: Partial<
   "agent.busy": "busy",
   "agent.chat_full": "chatFull",
   "agent.history_revoked": "accessStopped",
-  // A message that would decline a change being sent: not answered, and
-  // sent again in a moment. The AI model isn't busy.
-  "agent.held_sending": "failed",
   // One whose change couldn't be declined, connect out of reach.
   "agent.held_not_cancelled": "failed",
 };

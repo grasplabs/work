@@ -1670,8 +1670,7 @@ const withForYou = (items: Row[], forYou: ReactNode): Row[] => {
 /**
  * `rows`, the questions after the last answer marked as answered once the
  * person decides on the change that waits (`waits`), once nothing runs:
- * its turn ended with the step that holds it, and the turn after the
- * decision answers them.
+ * the run waits on that decision, and answers them after it.
  */
 const waitsOnDecision = (
   rows: Row[],

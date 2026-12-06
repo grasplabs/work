@@ -2423,6 +2423,12 @@ export interface HeldCall {
   state: HeldOutcome["state"];
   /** For one that `failed`: why, as an error's code. */
   reason?: string;
+  /**
+   * For one that waits, when its day ends, in ms since the epoch: a chat
+   * app's (`CapabilityClaims.heldUntil`), which can't be confirmed after.
+   * None for one that waits until it is decided.
+   */
+  endsAt?: number;
 }
 
 /**

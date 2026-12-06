@@ -310,22 +310,6 @@ export class ChatCodeRuns {
   }
 
   /**
-   * Whether turn `turnId` held a write for its person, as the record of
-   * the run that held it says (`keepHeld`): its turn ends with the round
-   * that held it however soon the write is decided, a restart between
-   * them or not.
-   */
-  heldIn(turnId: string): boolean {
-    return (
-      this.#db
-        .select({ id: codeRuns.id })
-        .from(codeRuns)
-        .where(and(eq(codeRuns.turnId, turnId), eq(codeRuns.heldWrite, true)))
-        .get() !== undefined
-    );
-  }
-
-  /**
    * Has the chat wait on the call `id`, which connect held for the chat's
    * person, made by run `runId`: only while that run is open, and while
    * the chat waits on no other, else why not, and the call must not hand
@@ -336,7 +320,7 @@ export class ChatCodeRuns {
    * held a write all the same (`#waits`). Only the same call again, as pi
    * takes it up after a restart, waits as it did. That the run held it is
    * kept with its record, for good, in the same transaction as the wait
-   * (`#waits`, `heldIn`).
+   * (`#waits`).
    */
   keepHeld(runId: string, id: string): CodeRunAdmission["call"] {
     const lease = this.#leases.get(runId);

@@ -324,9 +324,10 @@ const lastAnswerIn = (messages: readonly Message[]): string => {
 
 /**
  * Asks `question` in chat `chatId` of `stub`'s person, as their page sends
- * it (`Workspace.send`), and waits for its turn to end, or for its step
- * to wait on them: how it ended, from its turn's record, with the answer
- * the transcript holds. Refused as `send` refuses one that can't start; a
+ * it (`Workspace.send`), and waits for its turn to end, or for its run to
+ * wait on their decision on a change its step held (`waiting`, what it
+ * said before), its record written only once it goes on and ends: how it
+ * ended, from its turn's record, with the answer the transcript holds. Refused as `send` refuses one that can't start; a
  * turn its guard stopped throws what stopped it, as the page shows it. A
  * turn its guard refused as it was set up keeps no record: with `page`, the
  * chat's follow opened before, it throws what the page was shown instead.
@@ -347,14 +348,6 @@ export const askIn = async (
     async () => {
       const records = await turnRecordsOf(workspaceId, chatId);
       const record = records.find(({ id }) => !before.has(id));
-      // A turn that ended with a change waiting for its person waits on
-      // them: its step says so, whatever its record says of its run.
-      if (
-        record !== undefined &&
-        (await heldStepIn(chatObjectOf(stub, chatId), personId)) !== null
-      ) {
-        return "waiting" as const;
-      }
       if (record !== undefined) {
         return record;
       }
@@ -762,10 +755,11 @@ export const decidedNotes = (provider: FakeProvider): string[] => [
 ];
 
 /**
- * What the turn in which the chat's agent heard how its person's decided
- * changes went (`<decided>`) answered, once it ended: started by the
- * chat's object once the changes ran, so waited for first, past the
- * `heard` notes its provider was sent before.
+ * What the turn whose run waited on its person's decision answered once
+ * it went on, having heard how the decided changes went (`<decided>`),
+ * and ended: past the `heard` notes its provider was sent before, then
+ * once the chat's object holds no turn (`AgentConversation.activeTurn`),
+ * as the run that waited goes on in the same turn.
  */
 export const decidedTurnEnded = async (
   chat: AskedChat & { provider: FakeProvider },
@@ -774,6 +768,19 @@ export const decidedTurnEnded = async (
   await vi.waitFor(
     () => {
       expect(decidedNotes(chat.provider).length).toBeGreaterThan(heard);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  await vi.waitFor(
+    async () => {
+      // A stub of its own each time: one that saw the object restart is
+      // broken for good.
+      const object = await objectOf(chat.stub, chat.chat.id);
+      const active = await runInDurableObject(
+        object,
+        async (instance) => await conversationIn(instance).activeTurn()
+      );
+      expect(active).toBeUndefined();
     },
     { timeout: 20_000, interval: 50 }
   );

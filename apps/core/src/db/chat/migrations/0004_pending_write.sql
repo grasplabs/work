@@ -7,5 +7,4 @@ CREATE TABLE `pending_write` (
 	CONSTRAINT "pending_write_one" CHECK("pending_write"."slot" = 1)
 );
 --> statement-breakpoint
-ALTER TABLE `code_runs` ADD `held_write` integer DEFAULT false NOT NULL;--> statement-breakpoint
-CREATE INDEX `code_runs_held` ON `code_runs` (`turn_id`) WHERE held_write = 1;
+ALTER TABLE `code_runs` ADD `held_write` integer DEFAULT false NOT NULL;

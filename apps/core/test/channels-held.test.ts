@@ -721,37 +721,77 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("declines a write that waits when the person writes instead, and posts the answer to what they wrote", async () => {
+  it("queues a message its person sends while the change waits into the run that waits, through an eviction, and posts one answer to it once the card is pressed", async () => {
+    const answered = `Not sent, as you asked. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying(
         "It waits for you.",
         send({ to: "ben@acme.test", subject: "Invoice INV-7" })
       ),
-      says("Not sent, as you asked."),
+      says(answered),
     ]);
+    const { conversation } = person.teams;
     await post(
       messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
     );
-    const card = await lastCard(person.teams.conversation);
+    const card = await lastCard(conversation);
     // Its chat's object evicted as the step waits, as an idle one is.
     await restart(await conversationObject(person));
-    await post(messageFrom(person.teams, { text: "Don't send it after all." }));
-    const carried = await carriedOn(
-      person.teams.conversation,
-      card,
-      "Not sent, as you asked."
+    // Handed over without waiting on its answer, which comes only once the
+    // change is decided.
+    await handOver(
+      messageFrom(person.teams, { text: "Don't send it after all." })
     );
-    const steered = JSON.stringify(person.provider.requests.at(-1)?.body);
+    const object = await conversationObject(person);
+    // Queued into the run that waits: no turn of its own, nothing asked.
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(object, (instance) =>
+            conversationIn(instance).shown.queued.map(({ text }) => text)
+          )
+        ).resolves.toStrictEqual(["Don't send it after all."]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const listed = await heldFor(person, "chat_app");
+    const during = {
+      asked: person.provider.requests.length,
+      waiting: listed.length,
+    };
+    await post(
+      pressOn(person.teams, await pressFor(person, card), cancelAction)
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("settled");
+        const shown = await shownLast(conversation);
+        expect(count(shown, answered)).toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+
     expect({
-      carried: carried !== "",
-      declinedWith: steered.includes(
-        "the person wrote instead: Don't send it after all."
-      ),
+      during,
+      asked: person.provider.requests.length,
+      heard: {
+        message: last.includes("Don't send it after all."),
+        decided: last.includes("<decided"),
+      },
+      shown: count(await shownLast(conversation), answered),
       sent: await mail.did(),
       waiting: await heldFor(person, "chat_app"),
     }).toStrictEqual({
-      carried: true,
-      declinedWith: true,
+      during: { asked: 1, waiting: 1 },
+      asked: 2,
+      heard: { message: true, decided: true },
+      shown: 1,
       sent: { calls: 0, sent: [] },
       waiting: [],
     });
@@ -873,26 +913,26 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("takes a message queued into the turn before its change was held as asked: nothing more is posted while the change waits, nothing is asked for it, no model sorts its request, and the one answer after the decision covers it", async () => {
+  it("keeps a message queued into the run before its change was held while the change waits: nothing more is posted, nothing is asked for it, no model sorts its request, and the one answer after the decision covers it", async () => {
     const answered = `Not sent, as you decided, and Cleo isn't copied. ${unique()}`;
     const { person, mail, object } = await queuedBesideHeld(says(answered));
     const sortsBefore = stephenRequestCalls.length;
     await mail.release();
-    // The turn ends with the round that held the send: its card comes.
+    // The run parks on the send at the round that held it: its card comes.
     await lastCard(person.teams.conversation);
     await vi.waitFor(
       async () => {
         await expect(
-          runInDurableObject(object, (instance) => {
-            const { live, shown } = conversationIn(instance);
-            return live === undefined && !shown.running;
-          })
-        ).resolves.toBeTruthy();
+          runInDurableObject(
+            object,
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("parked");
       },
       { timeout: 20_000, interval: 20 }
     );
     const { lines } = await reached(person.teams.conversation);
-    // The posts made as the turn parked are done, with whatever follows
+    // The posts made as the run parked are done, with whatever follows
     // them: nothing is due to the conversation's thread any more.
     await vi.waitFor(
       async () => {
@@ -909,12 +949,13 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       // the queued message.
       lines: lines.filter((line) => line !== ""),
       asked: person.provider.requests.length,
-      // Nothing is sent to any model while the change waits: no request
-      // of the person's is sorted until the change is decided.
+      // Nothing is sent to any model while the change waits: the message
+      // waits in pi's queue, so no request of the person's is answered,
+      // and none is sorted, until the change is decided.
       sorts: stephenRequestCalls.length - sortsBefore,
       waiting: await heldFor(person, "chat_app"),
     };
-    // Declined in the Inbox: the one turn after it answers both.
+    // Declined in the Inbox: the run that waited answers both.
     for (const { id } of during.waiting) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
@@ -957,23 +998,13 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       says(answered),
       says("A second answer.")
     );
-    // Declined in the Inbox while the round still runs, the chat told.
+    // Declined in the Inbox while the round still runs, the chat told: the
+    // task the round ends on finds it decided.
     for (const { id } of await heldFor(person, "chat_app")) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
-    await vi.waitFor(
-      async () => {
-        await expect(
-          runInDurableObject(
-            object,
-            (instance) => conversationIn(instance).write.get() === undefined
-          )
-        ).resolves.toBeTruthy();
-      },
-      { timeout: 20_000, interval: 20 }
-    );
-    // The round ends with the search: the turn answers what was queued.
+    // The round ends with the search: the run answers what was queued.
     await mail.release();
     await vi.waitFor(
       async () => {
@@ -988,8 +1019,6 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       },
       { timeout: 20_000, interval: 50 }
     );
-    // Whatever the chat would start after the turn has started by now.
-    await scheduler.wait(1000);
     const { activities } = await reached(person.teams.conversation);
     const types = activities.map(({ type }) => type);
 

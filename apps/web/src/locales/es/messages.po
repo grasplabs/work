@@ -1887,10 +1887,6 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "Un cambio en los datos existentes de la aplicación no pasó su comprobación, así que no se publicó. Pide a Grasp en el chat que lo corrija."
 
 #: src/error-words.ts
-msgid "A change you approved is still being sent. Send your message again in a moment."
-msgstr "Todavía se está enviando un cambio que aprobaste. Vuelve a enviar tu mensaje en un momento."
-
-#: src/error-words.ts
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Un paquete de código que usa esta aplicación resultó ser dañino y ahora está bloqueado. Pide a Grasp en el chat que lo sustituya."
 

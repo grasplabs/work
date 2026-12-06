@@ -42,6 +42,7 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
+  activeTurnIn,
   askIn,
   chatObjectOf,
   declinedByPerson,
@@ -902,9 +903,10 @@ const recalledIn = async (
 
 /**
  * Declines, as its person, what each code step of chat `chatId` waits on,
- * once its card is seen, until the turn ends: nothing of a case is made
- * or left waiting, and its turn ends while the run's provider still
- * answers for it.
+ * once its card is seen, until the turn ends (its run waits on each in
+ * turn, and its object then holds no turn): nothing of a case is made or
+ * left waiting, and its turn ends while the run's provider still answers
+ * for it.
  */
 const settled = async (
   stub: ReturnType<typeof workspace>,
@@ -927,6 +929,7 @@ const settled = async (
         state.storage.kv.get(`running:${chatId}`)
       );
       expect(running).toBeUndefined();
+      await expect(activeTurnIn(object)).resolves.toBeUndefined();
     },
     { timeout: 60_000, interval: 50 }
   );

@@ -1,37 +1,50 @@
 import {
+  defineDoc,
   defineExtension,
+  defineSignal,
   defineTask,
   GenerationTask,
   hook,
   hookTask,
   ToolTask,
 } from "@earendil-works/pi-durable";
-import type { AfterToolsDecision, Extension } from "@earendil-works/pi-durable";
+import type {
+  Extension,
+  JsonObject,
+  RunningTask,
+  SubmissionDraft,
+  TaskId,
+  TaskRuntime,
+  Tx,
+} from "@earendil-works/pi-durable";
+import { obj, oneOf, opt } from "@earendil-works/pi-schema";
 import type { ChatHeldStep } from "@grasp-os/shared/chat";
 import { connectErrors } from "@grasp-os/shared/connect";
 import type {
   HeldOutcome as ConnectOutcome,
   HeldCall,
 } from "@grasp-os/shared/connect";
+import { z } from "zod";
 
 import { heldCallOf, heldReadOf } from "./agent-connections.ts";
 import type { HeldRead } from "./agent-connections.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
+import type { PendingWriteRow } from "./pending-write.ts";
 
-// A script that made a change needing its person's OK ends with it, and
-// so does its turn (`heldEndsTurn`): the call answered `pending` at once,
-// and nothing after it in the script ran; the chat waits on one such
-// change at a time (pending-write.ts), holding no process meanwhile,
-// through any number of restarts and any wait. What becomes of it is its
-// holder's alone: connect's, which takes a held action once, whoever
-// decides it (the chat's card, the Inbox, a Teams card, its day's end),
-// and keeps how it ended by its key. The chat hears what became of it
-// once (chat-harness.ts `#react`): from what its holder answers
-// (`connectionAnswer`), told to the agent as a note its next turn reads.
-
-/** Most characters of a person's message a call declined by it quotes. */
-const reasonMaxChars = 200;
+// A script that made a change needing its person's OK ends with it: the
+// call answered `pending` at once, and nothing after it in the script
+// runs. Its run then waits on its person, in pi itself (`heldWaits`):
+// the round that held the change ends on a task that sleeps until the
+// person decided it, holding no process meanwhile, through any number of
+// restarts and any wait; the chat waits on one such change at a time
+// (pending-write.ts). What becomes of it is its holder's alone: connect's,
+// which takes a held action once, whoever decides it (the chat's card,
+// the Inbox, a Teams card, its day's end), and keeps how it ended by its
+// key. Told of a decision, the chat wakes the task (`HeldDecided`), which
+// asks connect what became of it (`connectionAnswer`) and, in its last
+// commit, has the agent read it as a note: the same run goes on, and
+// answers what its person sent meanwhile, which pi kept queued.
 
 /**
  * One held call's answer, as the step's result hands it to the model:
@@ -43,36 +56,12 @@ export type HeldAnswer =
   | { id: string; action: string; error: string; output: unknown }
   | { id: string; action: string; notRun: string };
 
-/**
- * What became of the write the chat waits on, as the chat hears it: told
- * by its holder, with how it ended when it said (`told`; asked again, it
- * says nothing more); or declined there by the chat itself, as its person
- * stopped (`stop`), wrote instead (`words`), or lost a permission it rests
- * on (`revoked`).
- */
-export type HeldEnding =
-  | { by: "told"; outcome?: HeldOutcome }
-  | { by: "stop" }
-  | { by: "words"; text: string }
-  | { by: "revoked" };
-
 /** The answer of a call whose wait ended with its company's day. */
 const expired = (id: string, action: string): HeldAnswer => ({
   id,
   action,
   notRun:
     "it waited past the end of the company's day, so it ended: ask for it afresh, with today's values, if it is still wanted",
-});
-
-/** The answer of a call its person declined by writing `text` instead. */
-export const wroteInstead = (
-  id: string,
-  action: string,
-  text: string
-): HeldAnswer => ({
-  id,
-  action,
-  notRun: `the person wrote instead: ${text.slice(0, reasonMaxChars)}`,
 });
 
 /**
@@ -144,41 +133,47 @@ const toldState = (
   return told === undefined ? undefined : "unknown";
 };
 
-/** Whether `read` is how connect says a held call stands (`heldCallOf`). */
-const isHeldCall = (read: unknown): read is HeldCall =>
-  typeof read === "object" && read !== null && "state" in read;
-
 /** Whether connect has no record of a held call at all, as `failure` says. */
 const notFound = (failure: unknown): boolean =>
   connectErrors.codeOf(failure) === "connect.pending_not_found";
 
 /**
- * What the chat hears of the held call `id` whose answer can't be read
- * now (`error`: its permission gone, connect out of reach): how connect
- * says it stands, which needs no capability (`heldCallOf`). Still waiting,
- * or being sent, it is asked again later (`undefined`). Ended, its answer
- * unread: declined or expired as connect says, else of unknown outcome.
- * Connect out of reach too: as connect `told` the chat, if it did, else
- * asked again later. Connect without any record of it: unknown.
+ * How long the chat waits before it asks connect again after a held call
+ * that is being sent, or one it couldn't ask after: connect tells it once
+ * the call ended, so this only stands in for a word of it lost.
  */
-const unreadAnswer = async (
-  env: Env,
-  scope: Omit<AgentScope, "runId">,
+export const heldAskAgainMs = 60_000;
+
+/**
+ * What the chat hears of a held call: its answer, and, for one that ran,
+ * what to keep of it; or that it still waits, until `until` at most, when
+ * it is asked again (none: until connect tells it).
+ */
+export type HeldHeard =
+  | { answer: HeldAnswer; kept?: HeldKept }
+  | { waits: { until?: number } };
+
+/** Asked again later (`heldAskAgainMs`): being sent, or out of reach. */
+const askAgain = (now: number): HeldHeard => ({
+  waits: { until: now + heldAskAgainMs },
+});
+
+/**
+ * The answer of the held call `id` that ended as connect says (`state`,
+ * or, connect out of reach, as it `told` the chat) but whose answer
+ * can't be read now (its permission gone, connect out of reach): declined
+ * or expired as connect says, else of unknown outcome; asked again later
+ * while neither connect nor its word says it ended.
+ */
+const unreadAnswer = (
   id: string,
+  action: string,
+  state: HeldCall["state"] | undefined,
   told: HeldOutcome | undefined,
-  failure: unknown
-): Promise<{ answer: HeldAnswer } | undefined> => {
-  const held = notFound(failure)
-    ? failure
-    : await heldCallOf(env, scope, id).catch((error: unknown) => error);
-  if (notFound(held)) {
-    return { answer: unknownAnswer(id, "") };
-  }
-  const read = isHeldCall(held) ? held : undefined;
-  const state = read?.state ?? toldState(told);
-  const action = read?.action ?? "";
+  now: number
+): HeldHeard => {
   if (state === undefined || state === "waiting" || state === "sending") {
-    return undefined;
+    return askAgain(now);
   }
   if (state === "declined") {
     return { answer: declined(id, action, told === "skipped") };
@@ -225,31 +220,52 @@ export const heldStateOf = async (
 };
 
 /**
- * How connect ended the held call `id` of the chat of `scope`, read by
- * its key (`heldReadOf`) from connect's one record of it: its answer,
- * and, for one that ran, what to keep of it; `undefined` while it waits
- * for its person or is being sent. A call connect has no record of at all
- * is of unknown outcome, never "not run". One whose answer can't be read
- * now is heard as `unreadAnswer` says.
+ * What the chat hears of the held call `id` of the chat of `scope`, as
+ * connect's one record of it says at `now`, `told` what connect told the
+ * chat of it, if anything (`HeldHeard`):
+ * - still waiting for its person: it waits, until its day ends, if it
+ *   does; past that, it ended unconfirmed (`expired`), as connect then
+ *   confirms it no more, whether its clock dropped it yet or not;
+ * - being sent: asked again later;
+ * - ended: its answer, read by its key (`heldReadOf`), with what to keep
+ *   of it for one that ran; one whose answer can't be read now as
+ *   `unreadAnswer` says.
+ * A call connect has no record of at all is of unknown outcome, never
+ * "not run".
  */
 export const connectionAnswer = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   id: string,
-  told: HeldOutcome | undefined
-): Promise<{ answer: HeldAnswer; kept?: HeldKept } | undefined> => {
-  let read: HeldRead | undefined;
+  told: HeldOutcome | undefined,
+  now: number
+): Promise<HeldHeard> => {
+  let held: HeldCall;
   try {
-    read = await heldReadOf(env, scope, id);
+    held = await heldCallOf(env, scope, id);
   } catch (error) {
-    return await unreadAnswer(env, scope, id, told, error);
+    return notFound(error)
+      ? { answer: unknownAnswer(id, "") }
+      : unreadAnswer(id, "", toldState(told), told, now);
   }
-  if (read === undefined) {
-    return undefined;
+  if (held.state === "waiting") {
+    if (held.endsAt !== undefined && held.endsAt <= now) {
+      return { answer: expired(id, held.action) };
+    }
+    return { waits: held.endsAt === undefined ? {} : { until: held.endsAt } };
+  }
+  if (held.state === "sending") {
+    return askAgain(now);
+  }
+  let read: HeldRead;
+  try {
+    read = await heldReadOf(env, scope, held);
+  } catch {
+    return unreadAnswer(id, held.action, held.state, told, now);
   }
   const { outcome, connectionId, action } = read;
   if (outcome.state === "waiting" || outcome.state === "sending") {
-    return undefined;
+    return askAgain(now);
   }
   const answer =
     outcome.state === "declined"
@@ -264,61 +280,239 @@ export const connectionAnswer = async (
     : { answer };
 };
 
+/** What connect told the chat of a held call (`HeldDecided`), as it says it. */
+const toldOutcomes = [
+  "confirmed",
+  "declined",
+  "skipped",
+  "expired",
+  "unknown",
+  "failed",
+] as const satisfies readonly HeldOutcome[];
+
 /**
- * The task that ends a turn's run after the round in which its code held
- * a change for its person: pi ends a run after a round only when every
- * call of it asked to, or an `afterTools` task did, whatever else the
- * round called.
+ * That the person decided the write a task waits on (`heldWaits`), as
+ * the chat delivers it: what connect told the chat of it, if anything.
+ * The task asks connect what became of it either way.
  */
-const HeldEndsRun = defineTask<null, { phase: "end" }, AfterToolsDecision>({
-  name: "grasp.held-ends-run",
+export const HeldDecided = defineSignal({
+  name: "grasp.held-decided",
   version: 1,
-  initial: () => ({ phase: "end" }),
-  phases: {
-    end: async (_task, runtime, context) => {
-      await runtime.commit(
-        () => ({
-          status: "terminal",
-          outcome: { status: "completed", result: { terminate: true } },
-        }),
-        context
-      );
-    },
-  },
-  abort: async (_task, runtime, context) => {
-    await runtime.commit(
-      () => ({ status: "terminal", outcome: { status: "aborted" } }),
-      context
-    );
-  },
+  schema: obj({ told: opt(oneOf(toldOutcomes)) }),
 });
 
-/** What the model reads of a call refused after a change that waits. */
-const heldRefusal =
-  "Not run: a change this turn made waits for the person's OK, so the turn ends here.";
+/**
+ * The task that waits on a held write for its person now, as its last
+ * commit left it (`heldWaits`): its ID (`null` while none waits), the
+ * write's, and the key of `HeldDecided` it sleeps on, or will next.
+ */
+export interface HeldWait extends JsonObject {
+  taskId: number | null;
+  id: string;
+  key: number;
+}
+
+/** No task waits on a held write. */
+export const noHeldWait: HeldWait = { taskId: null, id: "", key: 0 };
+
+/** The chat's `HeldWait`, kept with the task's own commits. */
+export const HeldWaitDoc = defineDoc<HeldWait>({
+  kind: "grasp.held-wait",
+  version: 1,
+  scope: "session",
+  initial: () => ({ ...noHeldWait }),
+  checkpointWhen: () => true,
+});
 
 /**
- * Ends the turn's run once its code held a write for its person that
- * still stands (`holds`, read from the write's record as each call asks):
- * no call of the model's runs after it, in the same round or later, and
- * the round that held it is its last, however soon it was decided. A
- * script's own calls after it are refused by its run (chat-code-runs.ts
- * `keepHeld`).
+ * What a held write's waiting task hears of it (`HeldWaitsHost.hear`): the
+ * note its agent reads of what became of it, a write for pi to place; or
+ * that it still waits, until `until` at most.
  */
-export const heldEndsTurn = (turn: { holds: () => boolean }): Extension =>
-  defineExtension({
-    name: "grasp.held-ends-turn",
-    tasks: [HeldEndsRun],
+export type HeldNote =
+  | { note: SubmissionDraft }
+  | { waits: { until?: number } };
+
+/** What the task that waits on a held write needs of its chat. */
+export interface HeldWaitsHost {
+  /** The write the turn's code held that waits on its person, if any. */
+  waiting: () => PendingWriteRow | undefined;
+  /**
+   * What became of write `held`, as its holder says now, `told` what it
+   * told the chat (`HeldNote`). Never throws: one it couldn't ask after
+   * waits, to be asked again later.
+   */
+  hear: (
+    held: PendingWriteRow,
+    told: HeldOutcome | undefined
+  ) => Promise<HeldNote>;
+  /** In the commit that ends a wait: it lasted `ms`. */
+  waited: (tx: Tx, ms: number) => Promise<void>;
+  /** The wait now, as a commit of the task just kept it. */
+  changed: (wait: HeldWait) => void;
+  /** Write `id`'s note is in pi, just committed: the chat waits on it no more. */
+  heard: (id: string) => void;
+}
+
+/** A held write's waiting task, at its checkpoint. */
+type WaitTask = RunningTask<PendingWriteRow, WaitState, null>;
+type WaitRuntime = TaskRuntime<PendingWriteRow, WaitState, null, object>;
+
+/**
+ * Where a held write's waiting task stands: about to say it waits
+ * (`park`), or about to ask connect, the next `HeldDecided` key it sleeps
+ * on `key`, waiting since `since` (ms).
+ */
+type WaitState =
+  | { phase: "park" }
+  | { phase: "hear"; key: number; since: number };
+
+/** What connect told the chat, as the signal that woke `task` carries it. */
+const toldIn = async (
+  task: WaitTask,
+  runtime: WaitRuntime,
+  context: Parameters<WaitRuntime["commit"]>[1]
+): Promise<HeldOutcome | undefined> => {
+  const { wake } = task.state;
+  if (wake?.reason !== "signal") {
+    return undefined;
+  }
+  const state = await runtime.readSignal(HeldDecided, wake.key, context);
+  return state?.kind === "value" ? state.value.told : undefined;
+};
+
+/**
+ * The task that waits on the write `held` its turn's code held, at the
+ * end of the round that held it: the round, and the run, go on only once
+ * it ends. It says where it waits first (`HeldWaitDoc`), so a decision
+ * told from then on reaches it; then asks connect what became of the
+ * write, and sleeps on the next `HeldDecided` key until it is told, or
+ * until it must ask again (its day's end, a call being sent), asking each
+ * time it wakes. Once connect says, its last commit has the agent read
+ * it (`HeldNote`). Its abort (a stop) ends it unheard.
+ */
+const waitTask = (host: HeldWaitsHost) =>
+  defineTask<PendingWriteRow, WaitState, null>({
+    name: "grasp.held-waits",
+    version: 1,
+    initial: () => ({ phase: "park" }),
+    phases: {
+      park: async (task, runtime, context) => {
+        const wait: HeldWait = {
+          taskId: runtime.taskId,
+          id: task.input.id,
+          key: 0,
+        };
+        await runtime.commit(async (tx) => {
+          Object.assign(await tx.doc(HeldWaitDoc), wait);
+          return {
+            status: "running",
+            checkpoint: { phase: "hear", key: 0, since: runtime.now() },
+          };
+        }, context);
+        host.changed(wait);
+      },
+      hear: async (task, runtime, context) => {
+        const { key, since } = task.state.checkpoint;
+        const heard = await host.hear(
+          task.input,
+          await toldIn(task, runtime, context)
+        );
+        if ("waits" in heard) {
+          const { until } = heard.waits;
+          const wait: HeldWait = {
+            taskId: runtime.taskId,
+            id: task.input.id,
+            key,
+          };
+          await runtime.commit(async (tx) => {
+            Object.assign(await tx.doc(HeldWaitDoc), wait);
+            return {
+              status: "sleeping",
+              signals: [HeldDecided.key(String(key))],
+              ...(until === undefined ? {} : { until }),
+              checkpoint: { phase: "hear", key: key + 1, since },
+            };
+          }, context);
+          host.changed(wait);
+          return;
+        }
+        const handle = await runtime.conversation(
+          runtime.conversationId,
+          context
+        );
+        if (handle === undefined) {
+          throw new Error("The chat's conversation is gone");
+        }
+        await runtime.commit(async (tx) => {
+          // First, before the commit's own writes, as pi asks.
+          await handle.admit(tx, heard.note);
+          Object.assign(await tx.doc(HeldWaitDoc), noHeldWait);
+          await host.waited(tx, runtime.now() - since);
+          return {
+            status: "terminal",
+            outcome: { status: "completed", result: null },
+          };
+        }, context);
+        host.changed(noHeldWait);
+        host.heard(task.input.id);
+      },
+    },
+    abort: async (task, runtime, context) => {
+      const { checkpoint } = task.state;
+      await runtime.commit(async (tx) => {
+        Object.assign(await tx.doc(HeldWaitDoc), noHeldWait);
+        if (checkpoint.phase === "hear") {
+          await host.waited(tx, runtime.now() - checkpoint.since);
+        }
+        return { status: "terminal", outcome: { status: "aborted" } };
+      }, context);
+      host.changed(noHeldWait);
+    },
+  });
+
+/** What the model reads of a call refused while a change waits. */
+const heldRefusal =
+  "Not run: a change you asked for waits for the person's OK. You hear how they decided before you go on.";
+
+/**
+ * Has the turn's run wait on its person once its code held a write for
+ * them that still waits (`HeldWaitsHost.waiting`, read from the write's
+ * record as each call asks): no other call of the model's runs after it
+ * in the round that held it, and that round ends on the task that waits
+ * (`waitTask`), so the run goes on, in the same turn, only once the
+ * person decided it and the agent read how. A script's own calls after it
+ * are refused by its run (chat-code-runs.ts `keepHeld`).
+ */
+export const heldWaits = (host: HeldWaitsHost): Extension => {
+  const Wait = waitTask(host);
+  return defineExtension({
+    name: "grasp.held-waits",
+    tasks: [Wait],
     hooks: [
       hook(ToolTask, {
         beforeTool: (call) =>
-          call.parent === undefined && turn.holds()
+          call.parent === undefined && host.waiting() !== undefined
             ? { block: heldRefusal }
             : undefined,
       }),
       hook(GenerationTask, {
-        afterTools: () =>
-          turn.holds() ? { tasks: [hookTask(HeldEndsRun, null)] } : undefined,
+        afterTools: () => {
+          const held = host.waiting();
+          return held === undefined
+            ? undefined
+            : { tasks: [hookTask(Wait, held)] };
+        },
       }),
     ],
   });
+};
+
+/** A task's ID, from the number a `HeldWait` keeps of it. */
+const taskIdSchema = z.custom<TaskId>(
+  (value) => typeof value === "number" && Number.isSafeInteger(value)
+);
+
+/** A `HeldWait`'s task, as pi names it; none while none waits. */
+export const heldWaitTask = (wait: HeldWait): TaskId | undefined =>
+  wait.taskId === null ? undefined : taskIdSchema.parse(wait.taskId);

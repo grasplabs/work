@@ -245,26 +245,6 @@ export class ChannelConversation extends ConversationObject {
       this.#stopTyping();
       this.#deliver();
     },
-    // What became of the write its last turn waited on is known: the turn
-    // that hears it starts here, in the language and for the request its
-    // question was asked in.
-    followUp: async (model, turnId) => {
-      const personId = this.conversation.transcript.facts?.personId;
-      if (personId === undefined) {
-        return;
-      }
-      const chat = await this.conversation.turnChat(personId);
-      const key = model.key ?? "";
-      await this.conversation.followUp(
-        chat,
-        { title: "", make: null },
-        model,
-        turnId,
-        (_turnId, end) => {
-          this.#ended(key, end);
-        }
-      );
-    },
     factsOf: async (ref) => {
       this.#row = await channelThreadAt(this.ownEnv, ref);
       return this.#row?.facts;
@@ -521,7 +501,7 @@ export class ChannelConversation extends ConversationObject {
       // turn that started meanwhile is never taken as ended.
       const upTo = this.conversation.shownUpTo();
       let more = false;
-      if (state !== "running" && this.conversation.live === undefined) {
+      if (state !== "running") {
         await this.#postSaid(state === "settled", upTo, where, thread);
         // Short of all that was said (the rest of a long answer cut short,
         // or a failed question's line): what follows is due next.
@@ -536,12 +516,7 @@ export class ChannelConversation extends ConversationObject {
         } catch (error) {
           held = { error };
         }
-        // What follows the answers (their requests sorted by a model
-        // among it) waits while a change waits for the person: nothing is
-        // sent to a model then, and how a question ended isn't known yet.
-        if (state === "settled") {
-          await this.#afterAnswers(where, thread);
-        }
+        await this.#afterAnswers(where, thread);
         if (held !== undefined) {
           throw held.error;
         }
@@ -880,8 +855,10 @@ export class ChannelConversation extends ConversationObject {
     refusal: "agent.conversation_answering" | "agent.busy",
     also?: () => void
   ): Promise<void> {
+    // A run parked on its person's decision works on nothing: it stops,
+    // and what it waits on is declined (`#forgetOnce`, `deleteOutside`).
     const mark = (works: boolean, unseen: readonly string[]) => {
-      if (works || this.conversation.live !== undefined) {
+      if (works) {
         throw agentErrors.create(refusal);
       }
       this.ctx.storage.transactionSync(() => {
@@ -904,7 +881,9 @@ export class ChannelConversation extends ConversationObject {
           return false;
         }
         mark(
-          harness.activeTurn() !== undefined,
+          (harness.activeTurn() !== undefined ||
+            this.conversation.live !== undefined) &&
+            !harness.waitsOnPerson(),
           saved.map(({ memory }) => memory.memory)
         );
         return true;

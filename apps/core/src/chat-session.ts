@@ -37,7 +37,6 @@ import {
   readChatFile,
   storedAs,
 } from "./chat-file-store.ts";
-import type { TurnModel } from "./chat-harness.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import { withFiles } from "./chat-messages.ts";
 import { saidOf, snippetOf } from "./chat-search.ts";
@@ -224,21 +223,6 @@ export class ChatSession extends ConversationObject {
     },
     // A settled turn, a step that waits and what a turn said are shown
     // from the transcript and the step, as the page reads them.
-    // What became of the write its last turn waited on is known: its
-    // Workspace starts the turn that hears it, as it starts every turn.
-    followUp: async (model, turnId) => {
-      const { workspaceId, chatId } = this.conversation.ref();
-      const personId = this.conversation.transcript.facts?.personId;
-      if (personId === undefined) {
-        return;
-      }
-      await workspace(this.ownEnv, workspaceId).followUp(
-        chatId,
-        personId,
-        model,
-        turnId
-      );
-    },
     factsOf: async (ref) =>
       await workspace(this.ownEnv, ref.workspaceId).chatFacts(ref),
     captured: async (capture) => {
@@ -856,15 +840,17 @@ export class ChatSession extends ConversationObject {
 
   /**
    * The chat's turn as its person's list shows it: whether one runs, from
-   * under way (`#turn`) to its end in pi. None before the chat knows what
-   * it is (`#factsOrNone`).
+   * under way (`#turn`) to its end in pi, but for while its run only waits
+   * on its person's decision (`AgentConversation.waitsOnPerson`). None
+   * before the chat knows what it is (`#factsOrNone`).
    */
   #turnTold(): TurnTold | undefined {
     return this.conversation.transcript.facts === undefined
       ? undefined
       : {
           running:
-            this.conversation.live?.started === true ||
+            (this.conversation.live?.started === true &&
+              !this.conversation.waitsOnPerson()) ||
             this.conversation.shown.running,
         };
   }
@@ -1019,29 +1005,6 @@ export class ChatSession extends ConversationObject {
       chat,
       listed,
       model,
-      this.#turnEnded(chat.ref.chatId)
-    );
-  }
-
-  /**
-   * Starts the turn in which `personId`'s own chat's agent hears what
-   * became of the write it waited on (`AgentConversation.followUp`), with
-   * `model` at its effort, as turn `turnId`: resolves once pi has it, as
-   * `continueTurn` does.
-   */
-  async followUp(
-    personId: string,
-    listed: TurnListed,
-    model: TurnModel,
-    turnId: string
-  ): Promise<void> {
-    await this.conversation.ownChat(personId);
-    const chat = await this.conversation.turnChat(personId);
-    await this.conversation.followUp(
-      chat,
-      listed,
-      model,
-      turnId,
       this.#turnEnded(chat.ref.chatId)
     );
   }
