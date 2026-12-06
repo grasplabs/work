@@ -14,6 +14,7 @@ import * as schema from "./db/sync-index/schema.ts";
 
 const {
   checkpoints,
+  erasedSources,
   listingCheckpoints,
   records,
   staged,
@@ -22,16 +23,21 @@ const {
   tombstones,
 } = schema;
 
-/** Every table an erase empties: all the schema has but `state`. */
+/**
+ * Every table an erase empties: all the schema has but `state` and the
+ * sources erased.
+ */
 const erasedTables = Object.values(schema).filter(
-  (value) => is(value, SQLiteTable) && value !== state
+  (value) =>
+    is(value, SQLiteTable) && value !== state && value !== erasedSources
 );
 
 // One sync source's index: a connection, one of its connector's syncs
-// (its feed) and a place in it. A sync reads a page of records from a
-// stream's checkpoint; connect stages the page here, which diffs it
-// against what core has, tells core what changed in one event, and
-// commits the page once core took it. Connect keeps ids and hashes,
+// (its feed) and a place in it, for the event source that reads it there
+// now (connect's `event_sources`, by its ID). A sync reads a page of
+// records from a stream's checkpoint; connect stages the page here, which
+// diffs it against what core has, tells core what changed in one event,
+// and commits the page once core took it. Connect keeps ids and hashes,
 // never the records.
 //
 // What the caller must do, beyond what the object enforces:
@@ -84,12 +90,11 @@ const erasedTables = Object.values(schema).filter(
 //   reads the listing's last page again, from the same checkpoint; a
 //   listing of one page, read from none, stored no checkpoint, and the
 //   next stage replaces its page.
-// - On a disconnect, a place removed and a person's erasure: stop the
-//   source first, then `erase()` the index of each of its (connection,
-//   feed, place), keeping the sources somewhere they can be listed, with
-//   one audit event per erase (GRA-2472, which must merge before a sync
-//   is offered as a trigger), and then classify the index's tables as
-//   `erased: "connect"` in person-erasure-inventory.ts.
+// - Name the event source with every write (`IndexPage.source`,
+//   `ReadPosition.source`), and `erase(source)` once the source ends (its
+//   place no longer listened to, its connection disconnected, its owner
+//   erased), before it is removed: its row is what lists the index to
+//   erase until then (events.ts `stopSource`, person-erasure.ts).
 //
 // The ways it can fail, and how each is closed:
 //
@@ -160,6 +165,18 @@ const erasedTables = Object.values(schema).filter(
 //   deletion in the staged page, and only the object writes one.
 // - Dying half-way. Each commit is one transaction: after a restart the
 //   index is as before it, the page still staged, or as after it.
+// - A source outliving its right to exist. Its index names its records,
+//   that each exists and when it changed, and a hash that confirms a
+//   guessed content: once the source ends it is erased, and every write
+//   of that source refused from then on (`erased_sources`), each in its
+//   own transaction. A read in flight that stages after the erase stages
+//   nothing (`erased`); one that staged before has its page erased with
+//   the rest, so neither its commit nor a late ack's finds it. Nor do a
+//   discard, a restart, a give-up or a mark of an erased source change
+//   anything. A source picked again at the same place is another, with
+//   its own ID: it starts from nothing, its pages numbered on from the
+//   erased one's, and an erase of the old one arriving late, again,
+//   erases nothing of it. The tombstone holds random IDs only, and stays.
 // - Size. A listing may see some 200,000 ids: none is ever loaded at once.
 //   A page is diffed in SQL against the ids it names, a finished listing
 //   tombstones in two statements, and deletions go out in pages of
@@ -190,18 +207,20 @@ const indexedRecordSchema = z.strictObject({
 export type IndexedRecord = z.infer<typeof indexedRecordSchema>;
 
 /**
- * One page a sync read: the stream, where it was read from (`from` and
- * `after`, as `checkpoint()` answered), its records as ids and hashes, the
- * ids the vendor said were deleted, the ids it left out (`kept`: each the
- * index has stays as it is, seen by the page), the checkpoint it leads to
- * (null for none), and whether the stream has more, which it can only
- * with a checkpoint to read on from. A page of changes always leads
- * somewhere: none would start the stream over. An id both among the
- * records and deleted is deleted; one among them and kept, as the page
- * says it.
+ * One page a sync read: the event source that read it, the stream, where
+ * it was read from (`from` and `after`, as `checkpoint()` answered), its
+ * records as ids and hashes, the ids the vendor said were deleted, the ids
+ * it left out (`kept`: each the index has stays as it is, seen by the
+ * page), the checkpoint it leads to (null for none), and whether the
+ * stream has more, which it can only with a checkpoint to read on from. A
+ * page of changes always leads somewhere: none would start the stream
+ * over. An id both among the records and deleted is deleted; one among
+ * them and kept, as the page says it.
  */
 const indexPageSchema = z
   .strictObject({
+    // The event source that read it (connect's `event_sources` ID).
+    source: z.string().min(1),
     stream: z.enum(["changes", "listing"]),
     from: z.string().min(1).nullable(),
     after: z.string().min(1).nullable(),
@@ -239,8 +258,8 @@ export type Refusal = "stale" | "listing";
  * A staged page: its id, to commit it with; its sequence, higher than any
  * page's before it; and what core is to be told of it, the ids it adds or
  * changes and the ids it deletes. Or why nothing was staged: a `Refusal`,
- * or a listing's page leading back to a checkpoint the listing already
- * reached (`cycle`).
+ * a listing's page leading back to a checkpoint the listing already
+ * reached (`cycle`), or a page of a source erased here (`erased`).
  */
 export type StageOutcome =
   | {
@@ -250,7 +269,7 @@ export type StageOutcome =
       changed: string[];
       deleted: string[];
     }
-  | { outcome: Refusal | "cycle" };
+  | { outcome: Refusal | "cycle" | "erased" };
 
 /** A staged page of deletions a finished listing found. */
 export interface DeletionPage {
@@ -356,10 +375,12 @@ const refusalOf = (
 };
 
 /**
- * Where a read stood when it began: its stream, the checkpoint it read
- * from, and the page committed last (`StreamPosition.after`).
+ * Where a read stood when it began: the event source it reads for, its
+ * stream, the checkpoint it read from, and the page committed last
+ * (`StreamPosition.after`).
  */
 export interface ReadPosition {
+  source: string;
   stream: IndexStream;
   from: string | null;
   after: string | null;
@@ -373,6 +394,17 @@ export interface ReadPosition {
  */
 const standsAt = (tx: Tx, at: ReadPosition): boolean =>
   stateOf(tx).committed === at.after && checkpointOf(tx, at.stream) === at.from;
+
+/**
+ * Whether event source `source` was erased here: each write of it is
+ * refused in its own transaction.
+ */
+const erasedFor = (tx: Tx, source: string): boolean =>
+  tx
+    .select()
+    .from(erasedSources)
+    .where(eq(erasedSources.source, source))
+    .get() !== undefined;
 
 /** Has `stream` read on from `checkpoint`. */
 const setCheckpoint = (tx: Tx, stream: IndexStream, checkpoint: string) => {
@@ -561,7 +593,8 @@ export class SyncIndex extends DurableObject<Env> {
    * stages nothing. Nor does a page of a read older than the one that
    * staged the page staged now, its lease ending sooner (`stale`): a read
    * that outlived its lease never replaces a newer read's page, whose
-   * events that read may have kept already.
+   * events that read may have kept already. Nor a page of a source erased
+   * here (`erased`).
    */
   async stage(page: IndexPage): Promise<StageOutcome> {
     const parsed = indexPageSchema.safeParse(page);
@@ -573,6 +606,9 @@ export class SyncIndex extends DurableObject<Env> {
       valid.checkpoint === null ? null : await sha256Hex(valid.checkpoint);
     const db = await this.#open();
     return db.transaction((tx) => {
+      if (erasedFor(tx, valid.source)) {
+        return { outcome: "erased" };
+      }
       const refusal = refusalOf(tx, valid);
       if (refusal !== null) {
         return { outcome: refusal };
@@ -650,14 +686,15 @@ export class SyncIndex extends DurableObject<Env> {
   }
 
   /**
-   * Stages the next page of deletions a finished listing found, in place
-   * of any page staged before; null when there are none. They leave the
-   * index only when it is committed.
+   * Stages the next page of deletions a finished listing found, for event
+   * source `source`, in place of any page staged before; null when there
+   * are none, or the source was erased here. They leave the index only
+   * when it is committed.
    */
-  async nextDeletions(): Promise<DeletionPage | null> {
+  async nextDeletions(source: string): Promise<DeletionPage | null> {
     const db = await this.#open();
     return db.transaction((tx) => {
-      if (!holdsTombstones(tx)) {
+      if (erasedFor(tx, source) || !holdsTombstones(tx)) {
         return null;
       }
       const pageId = crypto.randomUUID();
@@ -694,7 +731,10 @@ export class SyncIndex extends DurableObject<Env> {
    * (`finished`). The same page again changes nothing; a page that isn't
    * staged, or no longer fits where the index is, is refused; a listing
    * that saw nothing is left unfinished (`empty`) unless
-   * `options.emptyListing` says it is real.
+   * `options.emptyListing` says it is real. A page of a source erased here
+   * is never staged: the erase removed any staged before it, and the
+   * source stages nothing after it, so the lookup in this transaction
+   * refuses it (`stale`).
    */
   async commit(
     pageId: string,
@@ -743,7 +783,8 @@ export class SyncIndex extends DurableObject<Env> {
    * Discards the staged page `pageId`, one the consumer won't take in
    * full, so it is never committed: a commit of it is refused (`stale`)
    * from then on, and the next stage reads from where the index stands.
-   * Another page staged, or none, changes nothing.
+   * Another page staged, or none, changes nothing: so, as for a commit,
+   * nothing of a source erased here, whose pages the erase removed.
    */
   async discard(pageId: string): Promise<void> {
     const db = await this.#open();
@@ -767,13 +808,17 @@ export class SyncIndex extends DurableObject<Env> {
    * generation; the next listing tombstones what it doesn't see (see the
    * threat model). `none` when no listing is under way, and `stale` when
    * the index no longer stands where the read began (`standsAt`): a
-   * newer read's progress is never given up. Neither changes anything.
+   * newer read's progress is never given up; `erased` for a read of a
+   * source erased here. None of those changes anything.
    */
   async abandonListing(
     at: ReadPosition
-  ): Promise<"abandoned" | "none" | "stale"> {
+  ): Promise<"abandoned" | "none" | "stale" | "erased"> {
     const db = await this.#open();
     return db.transaction((tx) => {
+      if (erasedFor(tx, at.source)) {
+        return "erased";
+      }
       if (!standsAt(tx, at)) {
         return "stale";
       }
@@ -792,11 +837,15 @@ export class SyncIndex extends DurableObject<Env> {
    * once it counted the failure (`markRestart`). Only for a read that is
    * current, the index still standing where it began (`at`, `standsAt`):
    * for one that isn't, `stale`, and nothing changes, so a read that
-   * outlived its lease never gives up a newer read's listing.
+   * outlived its lease never gives up a newer read's listing; for a read
+   * of a source erased here, `erased`, and nothing changes either.
    */
-  async restart(at: ReadPosition): Promise<RestartAnswer | "stale"> {
+  async restart(at: ReadPosition): Promise<RestartAnswer | "stale" | "erased"> {
     const db = await this.#open();
     return db.transaction((tx) => {
+      if (erasedFor(tx, at.source)) {
+        return "erased";
+      }
       if (!standsAt(tx, at)) {
         return "stale";
       }
@@ -808,13 +857,16 @@ export class SyncIndex extends DurableObject<Env> {
 
   /**
    * Moves the restart mark on from `from`, as `restart()` answered from
-   * it, once the caller counted that restart: only if it is still `from`.
-   * Whether it moved.
+   * it, once event source `source` counted that restart: only if it is
+   * still `from`, and the source wasn't erased here. Whether it moved.
    */
-  async markRestart(from: "none" | "restarted"): Promise<boolean> {
+  async markRestart(
+    source: string,
+    from: "none" | "restarted"
+  ): Promise<boolean> {
     const db = await this.#open();
     return db.transaction((tx) => {
-      if (stateOf(tx).restart !== from) {
+      if (erasedFor(tx, source) || stateOf(tx).restart !== from) {
         return false;
       }
       const next = from === "none" ? "restarted" : "failed";
@@ -827,25 +879,31 @@ export class SyncIndex extends DurableObject<Env> {
   }
 
   /**
-   * Deletes everything the index holds but its page sequence, which goes
+   * Erases the index of event source `source`, which ended, for good:
+   * deletes everything the index holds but its page sequence, which goes
    * on growing, so an event of a page from before the erase is older than
-   * any after it. The page committed last becomes a new random ID, which
-   * no page read before the erase names, so each is stale: one read
-   * before the first commit ever named none, which the new ID isn't. The
-   * caller stops the source first: a sync that asks `checkpoint()` after
-   * the erase starts the source over. The schema stays, and SQLite keeps
-   * the freed pages for the rows that come next. The rows are gone for
-   * the object at once, but Cloudflare's point-in-time recovery can
-   * restore an object's SQLite database to any point in the past 30 days
-   * (its SQLite storage API, `getBookmarkForTime`): a restore to before
-   * the erase brings them back until then.
+   * any of a source picked again here after it; and refuses every write
+   * of `source` from then on (`erased_sources`). The page committed last
+   * becomes a new random ID, which no page read before the erase names,
+   * so each is stale too: one read before the first commit ever named
+   * none, which the new ID isn't. A source erased already erases nothing
+   * again: an erase sent twice, or late, never empties the index of a
+   * source picked again since. The schema stays, and SQLite keeps the
+   * freed pages for the rows that come next. The rows are gone for the
+   * object at once, but Cloudflare's point-in-time recovery can restore
+   * an object's SQLite database to any point in the past 30 days (its
+   * SQLite storage API, `getBookmarkForTime`): a restore to before the
+   * erase brings them back until then.
    */
-  async erase(): Promise<void> {
+  async erase(source: string): Promise<void> {
     const db = await this.#open();
     // Rows deleted in one transaction, not `deleteAll()`: that and the
     // sequence written back after it are two commits, and an object that
     // died between them would lose the sequence and the new ID.
     db.transaction((tx) => {
+      if (erasedFor(tx, source)) {
+        return;
+      }
       const { sequence } = stateOf(tx);
       for (const table of erasedTables) {
         tx.delete(table).run();
@@ -859,6 +917,7 @@ export class SyncIndex extends DurableObject<Env> {
         .values({ id: 1, ...erased })
         .onConflictDoUpdate({ target: state.id, set: erased })
         .run();
+      tx.insert(erasedSources).values({ source }).run();
     });
   }
 }
