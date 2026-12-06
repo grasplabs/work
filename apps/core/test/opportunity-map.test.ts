@@ -867,7 +867,7 @@ describe(
       });
     });
 
-    it("puts a deck asked for together on the next alarm, set at once, when the one it was asked in ran out of time for it", async () => {
+    it("puts a deck asked for together on the next alarm, a minute on, when a step before it took the alarm's time for model work", async () => {
       await auditedTeam(uniqueWord());
       const { listed } = await opportunitiesOf();
       const store = onboardingStore(env);
@@ -891,10 +891,19 @@ describe(
       const view = await store.deckView();
       expect({
         left: after.left,
-        soon: after.armedIn !== null && after.armedIn <= 1000,
+        // Never at once, as then a slow step before it ran again and again.
+        aMinuteOn:
+          after.armedIn !== null &&
+          after.armedIn > 1000 &&
+          after.armedIn <= 60_000,
         made: view.deck !== null,
         asked: requests.some(ofTheDeck),
-      }).toStrictEqual({ left: true, soon: true, made: true, asked: true });
+      }).toStrictEqual({
+        left: true,
+        aMinuteOn: true,
+        made: true,
+        asked: true,
+      });
     });
 
     it("keeps all the map wrote and checked in the deck: its headline, its themes and every slide whole", async () => {

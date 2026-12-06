@@ -491,6 +491,41 @@ describe(
       }).toStrictEqual({ gave: due, asked: 0, later: null });
     });
 
+    it("gives a team's intake afresh when its people agree to something new, though its last try was cut off with every try used", async () => {
+      const store = onboardingStore(env);
+      const ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      await answering([fiveToldReply(ids)], async () => await store.drawNext());
+      // The twelfth try, cut off with the alarm a moment ago: its claim
+      // stands for twenty minutes, every try counted.
+      await runInDurableObject(store, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO draw_failures (item, tries, after) VALUES (?, 12, ?) ON CONFLICT (item) DO UPDATE SET tries = 12, after = excluded.after",
+          `brain:${ids.team}`,
+          new Date(Date.now() + 20 * 60_000).toISOString()
+        );
+      });
+      // Mia adds something and agrees again: the work is drawn anew.
+      await agree(
+        ids.mia,
+        [
+          fact("i1", "system", "Tickets arrive in Zendesk."),
+          fact("i3", "step", "Closes the ticket once answered."),
+        ],
+        1
+      );
+      await answering(
+        [fiveToldReply(ids, "Close the ticket.")],
+        async () => await store.drawNext()
+      );
+      const afresh = await intake(ids);
+      expect({
+        gave: afresh.gave,
+        asked: afresh.requests.length > 0,
+      }).toStrictEqual({ gave: `brain:${ids.team}`, asked: true });
+    });
+
     it("asks no model for a team that can't show its results: nobody but its lead told it, switched off, or switched on again but waiting for the admin", async () => {
       const store = onboardingStore(env);
       const ids = await sevenTeam();

@@ -531,7 +531,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
-  it("ask a routine never proposed on the next alarm, set at once, when the one that found it owed ran out of time for it", async () => {
+  it("ask a routine never proposed on the next alarm, a minute on, when a step before it took the alarm's time for model work", async () => {
     const { ids } = await drawnTeam();
     const { api } = await signedInApi(idp, "admin");
     // So the alarm owes nothing else.
@@ -550,7 +550,8 @@ describe("opportunities", { timeout: 120_000 }, () => {
         );
         return {
           left: before?.form ?? null,
-          soon: armedIn !== null && armedIn <= 1000,
+          // Never at once, as then a slow step before it ran again and again.
+          aMinuteOn: armedIn !== null && armedIn > 1000 && armedIn <= 60_000,
           next: await runHeldAlarm(),
         };
       }
@@ -562,7 +563,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       form: tickets?.form,
     }).toStrictEqual({
       left: null,
-      soon: true,
+      aMinuteOn: true,
       next: true,
       asked: 1,
       form: "workflow",

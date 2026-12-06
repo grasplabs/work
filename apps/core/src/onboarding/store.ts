@@ -7746,6 +7746,8 @@ export class Onboarding extends CoreObject {
     let failed: unknown;
     /** Whether a step was left for the next alarm (`modelStep`). */
     let deferred = false;
+    /** Whether a step that calls a model ran in this alarm. */
+    let modelRan = false;
     /**
      * Runs one step of the alarm on its own: one that throws is logged and
      * the rest still run, so a row that always fails can't hold up mail,
@@ -7779,6 +7781,7 @@ export class Onboarding extends CoreObject {
         log.info("onboarding.alarm_step_deferred", { step: name });
         return;
       }
+      modelRan = true;
       await step(name, run);
     };
     try {
@@ -7857,8 +7860,12 @@ export class Onboarding extends CoreObject {
     await modelStep("deck", async () => {
       await this.deckNext();
     });
+    // What was left goes on the next alarm: at once after model work, so
+    // the next goes on with it; a minute on when none ran, as a step
+    // before them took the time (a cache or mail that failed, with its
+    // own back-off), so the alarm doesn't run again and again meanwhile.
     if (deferred) {
-      await this.#alarmBy(Date.now() + drawNextMs);
+      await this.#alarmBy(Date.now() + (modelRan ? drawNextMs : purgeRetryMs));
     }
     if (failed !== undefined) {
       throw failed instanceof Error
@@ -9033,6 +9040,18 @@ export class Onboarding extends CoreObject {
 
   /** Notes that something new of a team waits to be given to the brain. */
   #brainDue(team: string, at: string): void {
+    // A team whose every try was used, the last cut off with its claim
+    // still standing, starts afresh with what is new: never given up for
+    // the tries of before (`#intakeDue`).
+    this.#db
+      .delete(drawFailures)
+      .where(
+        and(
+          eq(drawFailures.item, `brain:${team}`),
+          gte(drawFailures.tries, intakeTriesMax)
+        )
+      )
+      .run();
     this.#db
       .insert(brainTeams)
       .values({ team, dueAt: at })
@@ -12858,6 +12877,22 @@ export class Onboarding extends CoreObject {
   }
 
   /**
+   * Whether any of the voice's lines waits to go from its cache
+   * (`linesToForget`), whoever it was said for: a line queued to go names
+   * no one. A person's formal erasure is done only once none does
+   * (person-erasure.ts).
+   */
+  linesWaiting(): boolean {
+    return (
+      this.#db
+        .select({ key: linesToForget.key })
+        .from(linesToForget)
+        .limit(1)
+        .all().length > 0
+    );
+  }
+
+  /**
    * Most stored lines one try takes out of the cache: each is a line's
    * folder, listed before its objects go (speech-cache.ts).
    */
@@ -12879,12 +12914,12 @@ export class Onboarding extends CoreObject {
       return 0;
     }
     // No more than this call's tries take: the rest waits for the alarm.
+    const asked = only === undefined ? [] : [...new Set(only)].toSorted();
     const mine =
       only === undefined
         ? undefined
-        : [...new Set(only)]
-            .toSorted()
-            .slice(0, Onboarding.#linesPerTry * Onboarding.#triesPerCall);
+        : asked.slice(0, Onboarding.#linesPerTry * Onboarding.#triesPerCall);
+    const more = mine !== undefined && asked.length > mine.length;
     let gone = 0;
     for (let tries = 0; tries < Onboarding.#triesPerCall; tries += 1) {
       const page = this.#db
@@ -12895,6 +12930,11 @@ export class Onboarding extends CoreObject {
         .limit(Onboarding.#linesPerTry)
         .all();
       if (page.length === 0) {
+        if (more) {
+          // Those past this call's tries wait for the alarm.
+          // oxlint-disable-next-line no-await-in-loop -- once, as it stops
+          await this.#alarmBy(Date.now() + purgeRetryMs);
+        }
         return gone;
       }
       try {

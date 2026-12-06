@@ -538,6 +538,16 @@ const interview: ErasureStep = {
     // next holder keeps theirs. Until it has, this throws and the erasure
     // is tried again.
     await eraseOnboardingAccount(env, userId);
+    // What the voice said for them, as an admin and in their interview, is
+    // out of its cache before this area is done: the take-outs above stop
+    // at a failure of the cache or at their tries, and the store's alarm
+    // takes the rest. Until none waits, this throws and the erasure is
+    // tried again; a line waiting to go names no one, so any holds it.
+    if (await store.linesWaiting()) {
+      throw new Error(
+        "The voice's lines said for them are still in its cache."
+      );
+    }
     // Their address released, or hashed under an older key: they can't be
     // found on the list by it, and whatever entry has it is left.
     // Recorded as skipped, never as done.

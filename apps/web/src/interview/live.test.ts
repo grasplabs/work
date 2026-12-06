@@ -2,6 +2,7 @@
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -176,6 +177,12 @@ const wayOf = ({ options }: { options: object }) =>
 /** A summary of his, as he says it: long, well into the conversation, asking whether it is right. */
 const summaryLine = `Based on our conversation, I made a summary. ${"You lead finance and handle invoices in Exact every week. ".repeat(3)}Does that sound right?`;
 describe("the live interview with the ElevenLabs agent", () => {
+  // ElevenLabs's SDK, loaded before any test's clock starts: the page
+  // loads it as a conversation opens.
+  beforeAll(async () => {
+    await import("@elevenlabs/client");
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -580,11 +587,11 @@ describe("the live interview with the ElevenLabs agent", () => {
       posted: [...posted],
     };
     posted.length = 0;
+    // The page's clock held from here: whatever its going starts runs out
+    // before it is read, timers and promises alike.
+    vi.useFakeTimers();
     window.dispatchEvent(new Event("pagehide"));
-    await vi.waitFor(() => {
-      // As long as the page's going would take to tell core.
-      expect(posted).toStrictEqual([]);
-    });
+    await vi.runAllTimersAsync();
     expect({
       gone,
       own,

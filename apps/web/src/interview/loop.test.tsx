@@ -257,8 +257,11 @@ const refusal = (error: string, status: number, code?: string): Response =>
   Response.json({ error, status, code }, { status });
 
 describe("the interview as it runs", () => {
-  beforeAll(() => {
+  beforeAll(async () => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
+    // ElevenLabs's SDK, loaded before any test's clock starts: the page
+    // loads it as a conversation opens.
+    await import("@elevenlabs/client");
   });
 
   beforeEach(() => {

@@ -620,6 +620,43 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
     });
   });
 
+  it("leaves the alarm set for an erasure's lines past one call's tries, though the lines before them were already gone", async () => {
+    await noAlarm();
+    const run = unique();
+    const store = onboardingStore(env);
+    // One erasure queued more than one call's tries cover (100 a try, 5
+    // tries): another call took the first 500 out meanwhile, and only the
+    // last still waits.
+    const keys = Array.from(
+      { length: 100 * 5 + 1 },
+      (_, at) => `spoken-lines/${run}-${String(at).padStart(3, "0")}`
+    );
+    const last = keys.at(-1) ?? "";
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
+        last
+      );
+    });
+
+    const gone = await store.forgetLinesNow(keys);
+    const armed = (await alarmSet()) !== null;
+    await runDurableObjectAlarm(store);
+    const waiting = await runInDurableObject(
+      store,
+      (_instance, state) =>
+        state.storage.sql
+          .exec("SELECT key FROM forget_lines WHERE key = ?", last)
+          .toArray().length
+    );
+
+    expect({ gone, armed, waiting }).toStrictEqual({
+      gone: 0,
+      armed: true,
+      waiting: 0,
+    });
+  });
+
   it("leaves what one call's tries don't cover to the alarm, until nothing is left", async () => {
     // More lines waiting than one take-out's tries cover: 100 a try, 5 tries.
     const count = 100 * 5 + 1;

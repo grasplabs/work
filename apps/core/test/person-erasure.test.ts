@@ -37,7 +37,13 @@ import { finishedByTheClock } from "./brain-next-own-store.ts";
 import { consentCode } from "./connect-providers.ts";
 import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering, answeringWith } from "./interview-link.ts";
+import {
+  aloneInTheStore,
+  answering,
+  answeringWith,
+  holdAlarm,
+  runHeldAlarm,
+} from "./interview-link.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { runMinuteTasks } from "./maintenance.ts";
@@ -1738,6 +1744,55 @@ describe("erasing a person", () => {
       theirs: false,
       other: true,
       noted: 0,
+    });
+  });
+
+  it("keeps the interview area going while the voice's cache can't take what was said for them, and finishes it once the store's alarm took it out", async () => {
+    // Only the test runs the store's alarm.
+    await holdAlarm();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "admin");
+    const theirs = `Hello ${uniqueLetters()}, I'm Stephen.`;
+    const said = await sayForAdmin(person.session, theirs);
+    await admin.api.members.remove(person.userId);
+    // The cache refuses to take any line out while the erasure runs.
+    const deleting = env.FILES.delete.bind(env.FILES);
+    const down = vi
+      .spyOn(env.FILES, "delete")
+      .mockImplementation(async (keys) => {
+        const each = Array.isArray(keys) ? keys : [keys];
+        if (each.some((key) => key.startsWith("spoken-lines/"))) {
+          throw new Error("The cache can't be reached.");
+        }
+        await deleting(keys);
+      });
+    let pending: Awaited<ReturnType<typeof admin.api.members.erase>>;
+    try {
+      pending = await admin.api.members.erase(
+        person.userId,
+        String(person.person.name)
+      );
+    } finally {
+      down.mockRestore();
+    }
+    const meanwhile = await stillKept(theirs, "onboarding");
+    // The store's alarm takes the line out, then the clock finishes the erasure.
+    await runHeldAlarm();
+    await runMinuteTasks();
+    const done = await admin.api.members.erasure(person.userId);
+
+    expect({
+      said,
+      pending: pending.areas.find(({ area }) => area === "interview")?.state,
+      meanwhile,
+      done: areaOf(done, "interview"),
+      theirs: await stillKept(theirs, "onboarding"),
+    }).toStrictEqual({
+      said: 200,
+      pending: "pending",
+      meanwhile: true,
+      done: "complete",
+      theirs: false,
     });
   });
 
