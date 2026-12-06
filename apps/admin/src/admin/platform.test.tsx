@@ -1487,18 +1487,24 @@ describe("Platform's channels and Maintenance, as staff find their way", () => {
       },
       fetchChannels: [beta, stable],
     });
-    const stablePanel =
+    // Each channel's own section, or none: never the whole page, whose list
+    // of what needs a look links to the same Setups.
+    const panelOf = (channel: string) =>
       page.container.querySelector(
-        'section[aria-labelledby="channel-stable"]'
-      ) ?? page.container;
+        `section[aria-labelledby="channel-${channel}"]`
+      );
+    const stablePanel = panelOf("stable");
+    const betaSection = panelOf("beta");
 
     expect({
-      stableWaits: (stablePanel.textContent ?? "").includes(
-        "No release yet. Promote a release to Stable first: its organizations wait until then."
-      ),
-      opensSetup: links(betaPanel(page.container)).includes(
-        "/organizations/a/setup"
-      ),
+      stableWaits:
+        stablePanel?.textContent?.includes(
+          "No release yet. Promote a release to Stable first: its organizations wait until then."
+        ) ?? false,
+      opensSetup:
+        betaSection === null
+          ? false
+          : links(betaSection).includes("/organizations/a/setup"),
       releases: links(page.container).includes("/platform/releases"),
     }).toStrictEqual({ stableWaits: true, opensSetup: true, releases: true });
   });

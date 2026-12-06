@@ -103,7 +103,7 @@ describe("the client grid", () => {
 
     expect({
       acme: rowOf(grid, acme.clientId),
-      failing: rowOf(grid, failing.clientId)?.lastDeploy,
+      failing: rowOf(grid, failing.clientId),
       waiting: rowOf(grid, waiting.clientId),
       calls: cloudflare.calls.length - calls,
     }).toMatchObject({
@@ -114,7 +114,13 @@ describe("the client grid", () => {
         hostname: `${acme.clientId}.grasp.test`,
         lastDeploy: { releaseId: release, status: "done" },
       },
-      failing: { releaseId: release, status: "failed" },
+      // What makes Platform list it as needing a look: live, its last
+      // deploy of its release failed, and no pass retrying it.
+      failing: {
+        status: "active",
+        lastDeploy: { releaseId: release, status: "failed" },
+        rollout: { retried: null },
+      },
       waiting: { status: "provisioning", lastDeploy: null },
       calls: 0,
     });

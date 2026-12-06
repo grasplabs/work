@@ -12,10 +12,7 @@ import {
   clients,
 } from "../../deployer/src/db/schema.ts";
 import { importReleases } from "../../deployer/src/releases/import.ts";
-import {
-  platformData,
-  staffEvents,
-} from "../../deployer/src/rollout/platform-reads.ts";
+import { platformData } from "../../deployer/src/rollout/platform-reads.ts";
 import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
 import { mockGitHub } from "../../deployer/test/github.ts";
 import { staff } from "../../deployer/test/hosting.ts";
@@ -336,7 +333,8 @@ describe("the Platform page's data", () => {
       },
     ]);
 
-    const events = await staffEvents(db);
+    // As Platform reads it: Maintenance's "Done here" lists these.
+    const { events } = await platformData(env);
 
     expect({
       words: events
