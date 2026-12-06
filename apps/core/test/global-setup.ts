@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import type { TestProject } from "vite-plus/test/node";
+import { z } from "zod";
 
 import { writeAgentDocs } from "../build-agent-docs.ts";
 import {
@@ -13,7 +15,6 @@ import {
 import { writeSealCode } from "../build-seal-code.ts";
 import { connectBundle } from "./build-connect.ts";
 import { testVersionModule } from "./compiler-version.ts";
-import { lazyImports } from "./lazy-imports.ts";
 import { prebuiltKey, removePrebuilt, restorePrebuilt } from "./prebuilt.ts";
 import { runNode } from "./run-node.ts";
 import { removeEndedRuns, removeTestRun, testAssets } from "./test-run.ts";
@@ -99,11 +100,31 @@ const buildForTests = async (): Promise<() => void> => {
 };
 
 /**
+ * What core imports lazily (lazy-imports.ts), read in a Node process of
+ * its own. Not here: this setup runs under the test runner's module
+ * resolution, which for a Workers project resolves a package as a browser
+ * would (the Cloudflare plugin's conditions), and oxc-parser's browser
+ * build is its WebAssembly one, which isn't installed.
+ */
+const lazyImportsInNode = (): string[] =>
+  z
+    .array(z.string())
+    .parse(
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [path.join(import.meta.dirname, "lazy-imports.ts")],
+          { encoding: "utf-8" }
+        )
+      )
+    );
+
+/**
  * Before any test of a project: hands its files what core imports lazily
- * (lazy-imports.ts), and builds what they run (`buildForTests`).
+ * (`lazyImportsInNode`), and builds what they run (`buildForTests`).
  */
 const setup = async (project: TestProject): Promise<() => void> => {
-  project.provide("lazyImports", lazyImports());
+  project.provide("lazyImports", lazyImportsInNode());
   return await buildForTests();
 };
 
