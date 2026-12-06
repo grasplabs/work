@@ -34,7 +34,7 @@ import {
   syncAt,
   driveReads,
   unpause,
-  relistsParked,
+  relistsAt,
   ownSourcesOnly,
   parkWorkerSources,
 } from "./brain-sync-world.ts";
@@ -55,6 +55,7 @@ const drive = (email: string, marker: string): DriveWorld => ({
 mockIdpWith(idp);
 
 const minuteMs = 60_000;
+const dayMs = 24 * 60 * minuteMs;
 
 /**
  * Whether the sync, run at `time`, sent `subject`'s Drive a request; the
@@ -705,7 +706,7 @@ describe("native sync", () => {
       later(pollMs);
       let time = clockAt();
       const first = await readAt(time, connected);
-      await relistsParked(connected.connectionId);
+      await relistsAt(connected.connectionId, clockAt() + dayMs);
       const waits = [1, 2, 4, 8, 16, 32, 60, 60];
       const asked = [];
       for (const wait of waits) {
@@ -779,7 +780,7 @@ describe("native sync", () => {
       let time = clockAt();
       // Its first listing done: a relist starts only after it.
       const listed = await readAt(time, connected);
-      await relistsParked(connected.connectionId);
+      await relistsAt(connected.connectionId, clockAt() + dayMs);
       await driveHolds(connected.subject, {
         ...drive(connected.email, marker),
         throttle: "unnamed",
@@ -791,7 +792,7 @@ describe("native sync", () => {
       }
       // Waiting the hour now; its relist falls due 20 minutes in, and is
       // refused as well.
-      await relistsParked(connected.connectionId, time + 20 * minuteMs);
+      await relistsAt(connected.connectionId, time + 20 * minuteMs);
       const relistAsked = await readAt(time + 20 * minuteMs, connected);
       // An hour on from the relist, not from the changes before it.
       const changesWaited = !(await readAt(time + 60 * minuteMs, connected));
@@ -839,7 +840,7 @@ describe("native sync", () => {
       later(pollMs);
       let time = clockAt();
       await readAt(time, connected);
-      await relistsParked(connected.connectionId);
+      await relistsAt(connected.connectionId, clockAt() + dayMs);
       time += minuteMs;
       await readAt(time, connected);
       // Its third in a row: its own wait is 4 minutes, Drive asks for 20.
