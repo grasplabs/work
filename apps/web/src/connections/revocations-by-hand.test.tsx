@@ -92,7 +92,12 @@ describe("the access to remove by hand", () => {
     const text = await shown({
       state: "ready",
       data: [
-        toDo({ givenUpAt: null, attempts: 9, owedFor: "disconnected" }),
+        toDo({
+          state: "stuck",
+          givenUpAt: null,
+          attempts: 9,
+          owedFor: "disconnected",
+        }),
         toDo({
           id: "r2",
           scope: "shared",
@@ -113,12 +118,20 @@ describe("the access to remove by hand", () => {
         "Google Workspace, shared: mailbox@acme.test",
         "signed in as mailbox@acme.test.",
       ].every((words) => text.includes(words)),
+      // Where it goes, as the app's sign-in declares it.
+      links: [...document.querySelectorAll("a")].map((link) =>
+        link.getAttribute("href")
+      ),
     }).toStrictEqual({
       stuck: true,
       disconnected: true,
       givenUp: true,
       reauth: true,
       shared: true,
+      links: [
+        "https://myaccount.google.com/connections",
+        "https://myaccount.google.com/connections",
+      ],
     });
   });
 

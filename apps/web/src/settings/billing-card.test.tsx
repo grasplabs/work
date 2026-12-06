@@ -72,9 +72,10 @@ const shown = async (): Promise<{ kept: () => BillingSettings }> => {
   let kept = first;
   const orgSettings = {
     billing: async (): Promise<BillingSettings> => await Promise.resolve(kept),
-    updateBilling: async (next: BillingSettings): Promise<void> => {
-      await Promise.resolve();
+    // As core answers: the details as it keeps them now.
+    updateBilling: async (next: BillingSettings): Promise<BillingSettings> => {
       kept = next;
+      return await Promise.resolve(kept);
     },
   };
   const core = {

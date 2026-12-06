@@ -50,19 +50,29 @@ const answered: Gap = {
 /** The actions on question `noteId`'s note for someone of `role`: what core was asked. */
 const shown = async (noteId: string, role: Role): Promise<string[]> => {
   const asked: string[] = [];
-  const workspace: Workspace = {
-    ...testWorkspace(),
-    gaps: [open, answered],
+  let gaps: Gap[] = [open, answered];
+  /** `id`'s question changed by `change`, as core keeps it and answers it. */
+  const changed = async (id: string, change: (gap: Gap) => Gap) => {
+    gaps = gaps.map((each) => (each.id === id ? change(each) : each));
+    const gap = gaps.find((each) => each.id === id);
+    if (gap === undefined) {
+      throw new Error(`No question ${id}`);
+    }
+    return await Promise.resolve(gap);
   };
   const session = {
     brain: {
-      closeGap: async (id: string) => {
+      closeGap: async (id: string): Promise<Gap> => {
         asked.push(`close ${id}`);
-        await Promise.resolve();
+        return await changed(id, (gap) => ({ ...gap, closedAt: "2026-11-27" }));
       },
-      redactGapAnswer: async (id: string) => {
+      // The answer and who gave it go; the question stays closed.
+      redactGapAnswer: async (id: string): Promise<Gap> => {
         asked.push(`redact ${id}`);
-        await Promise.resolve();
+        return await changed(
+          id,
+          ({ answer: _answer, answeredBy: _by, ...gap }) => gap
+        );
       },
     },
   };
@@ -83,10 +93,14 @@ const shown = async (noteId: string, role: Role): Promise<string[]> => {
   const brain = createRoute({
     getParentRoute: () => shell,
     path: "brain",
-    loader: () => ({
-      state: "ready" as const,
-      data: { workspace, brain: buildBrain(workspace) },
-    }),
+    // The brain as its layout reads it: again after each change.
+    loader: () => {
+      const workspace: Workspace = { ...testWorkspace(), gaps };
+      return {
+        state: "ready" as const,
+        data: { workspace, brain: buildBrain(workspace) },
+      };
+    },
     component: Outlet,
   });
   const page = createRoute({
@@ -157,32 +171,41 @@ describe("the admin's actions on one of the brain's questions", () => {
       asked: [...closing],
     };
     await press("Close it", confirmation() ?? document);
+    const afterClose = buttons();
     unmounted();
 
     const redacting = await shown(answered.id, "admin");
     const offeredAnswered = buttons();
     await press("Redact the answer");
-    const redactAsked = confirmation()?.textContent.includes(
-      "Redact this answer?"
-    );
+    const redactAsked = {
+      title: confirmation()?.textContent.includes("Redact this answer?"),
+      asked: [...redacting],
+    };
     await press("Redact it", confirmation() ?? document);
 
     expect({
       offeredOpen,
       askedFirst,
       closing,
+      afterClose,
       offeredAnswered,
       redactAsked,
       redacting,
+      afterRedact: buttons(),
     }).toStrictEqual({
       // Nothing to redact on an open one.
       offeredOpen: ["Close without an answer"],
       askedFirst: { title: true, asked: [] },
       closing: [`close ${open.id}`],
+      // Read again: closed now, with nothing more to do.
+      afterClose: [],
       // A closed one can't be closed again.
       offeredAnswered: ["Redact the answer"],
-      redactAsked: true,
+      // Nothing redacted until the admin confirms.
+      redactAsked: { title: true, asked: [] },
       redacting: [`redact ${answered.id}`],
+      // Read again: no answer left to redact.
+      afterRedact: [],
     });
   });
 
