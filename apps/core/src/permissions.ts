@@ -815,19 +815,24 @@ const revokedWhere = (
 };
 
 /**
- * The statements revoking, for `by`, every permission of `subject` that
- * isn't revoked yet, for the batch that removes `subject` (a trigger
- * deleted), each audited (`revokedWhere`).
+ * The statements revoking, for `by`, every permission that isn't revoked
+ * yet of the triggers `triggers` finds (SQL rows of their IDs), for the
+ * batch that deletes them (triggers-deleted.ts), each audited
+ * (`revokedWhere`).
  */
 export const revokedWith = (
   db: DrizzleD1Database,
   by: Acting,
-  subject: PermissionSubject
+  triggers: SQL
 ): [BatchItem<"sqlite">, BatchItem<"sqlite">] =>
   revokedWhere(
     db,
     by,
-    and(ofSubject(subject), ne(permissions.status, "revoked"))
+    and(
+      eq(permissions.subjectType, "trigger"),
+      sql`${permissions.subjectId} IN (${triggers})`,
+      ne(permissions.status, "revoked")
+    )
   );
 
 /**

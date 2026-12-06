@@ -980,7 +980,7 @@ describe("releasing a deleted workflow's name", () => {
     });
   });
 
-  it("is refused while an App binds it or a trigger starts it, whatever their grants", async () => {
+  it("is refused while an App binds it, whatever its grants; a trigger goes with the workflow", async () => {
     const admin = await person("admin");
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
@@ -998,14 +998,13 @@ describe("releasing a deleted workflow's name", () => {
       config: await webhookConfig(),
     });
     // Neither holds a grant to start it, so neither keeps it from being
-    // deleted; both still name it.
+    // deleted; the trigger goes with it, the binding still names it.
     await deleteWorkflowResource(env, ada, workflow.id);
-    const both = await detailsOf(
-      releaseWorkflowName(env, admin, workflow.name)
-    );
-    await deleteTriggerResource(env, ada, trigger.id);
     const app_ = await detailsOf(
       releaseWorkflowName(env, admin, workflow.name)
+    );
+    const triggerLeft = await outcome(
+      deleteTriggerResource(env, ada, trigger.id)
     );
     // Ended, as a version that binds nothing there ends it.
     await env.DB.prepare(
@@ -1014,9 +1013,9 @@ describe("releasing a deleted workflow's name", () => {
       .bind(binding)
       .run();
     await releaseWorkflowName(env, admin, workflow.name);
-    expect({ both, app: app_ }).toStrictEqual({
-      both: { triggers: 1, appBindings: 1, liveRuns: 0 },
+    expect({ app: app_, triggerLeft }).toStrictEqual({
       app: { triggers: 0, appBindings: 1, liveRuns: 0 },
+      triggerLeft: "workflow.trigger_unavailable",
     });
   });
 
