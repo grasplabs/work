@@ -19,20 +19,28 @@ import type {
 // last committed page, and a commit or an erase is all or nothing,
 // however the object dies.
 
-type Index = () => DurableObjectStub<SyncIndex>;
+/** A fresh stub of a source's index for each call, and the event source that reads it. */
+type Index = (() => DurableObjectStub<SyncIndex>) & { source: string };
 type Staged = Extract<StageOutcome, { outcome: "staged" }>;
 
 let sources = 0;
 
+/** The index of `place` read by event source `source`. */
+const indexAt = (place: IndexSource, source: string): Index =>
+  Object.assign(() => syncIndex(env, place), { source });
+
+/** The index `index` is of, read by another event source: its place picked again. */
+const pickedAgain = (index: Index): Index =>
+  Object.assign(() => index(), { source: crypto.randomUUID() });
+
 /** A source of its own for each test, and a fresh stub of it for each call. */
 const freshSource = (): Index => {
   sources += 1;
-  const source: IndexSource = {
-    connectionId: `connection-${sources}`,
-    feed: "files",
-    place: "own",
-  };
-  return () => syncIndex(env, source);
+  return indexAt(
+    { connectionId: `connection-${sources}`, feed: "files", place: "own" },
+    // A random ID, as connect's: labelled in a source's contents as any.
+    crypto.randomUUID()
+  );
 };
 
 const record = async (id: string, version = 1): Promise<IndexedRecord> => ({
@@ -61,6 +69,7 @@ const listing = async (
 ): Promise<IndexPage> => {
   const at = await index().checkpoint("listing");
   return {
+    source: index.source,
     stream: "listing",
     from: restart ? null : at.checkpoint,
     after: at.after,
@@ -80,6 +89,7 @@ const changes = async (
 ): Promise<IndexPage> => {
   const at = await index().checkpoint("changes");
   return {
+    source: index.source,
     stream: "changes",
     from: at.checkpoint,
     after: at.after,
@@ -145,7 +155,7 @@ const drainDeletions = async (
   index: Index,
   drained: readonly string[] = []
 ): Promise<string[]> => {
-  const page = await index().nextDeletions();
+  const page = await index().nextDeletions(index.source);
   if (page === null) {
     return [...drained];
   }
@@ -161,6 +171,7 @@ const tables = [
   "staged",
   "staged_records",
   "listing_checkpoints",
+  "erased_sources",
 ];
 
 const uuidPattern =
@@ -259,19 +270,20 @@ const undisturbed = async <Prepared extends { index: Index }>(
   return { before, after: await contents(prepared.index(), known) };
 };
 
-/** Where a read of `stub`'s listing beginning now stands. */
-const here = async (stub: {
-  checkpoint: SyncIndex["checkpoint"];
-}): Promise<ReadPosition> => {
+/** Where a read of `stub`'s listing by event source `source` beginning now stands. */
+const here = async (
+  stub: { checkpoint: SyncIndex["checkpoint"] },
+  source: string
+): Promise<ReadPosition> => {
   const at = await stub.checkpoint("listing");
-  return { stream: "listing", from: at.checkpoint, after: at.after };
+  return { source, stream: "listing", from: at.checkpoint, after: at.after };
 };
 
 /** Abandons the listing under way, as the caller does past its retries. */
 const abandon = async ({ index }: { index: Index }): Promise<void> => {
-  await expect(index().abandonListing(await here(index()))).resolves.toBe(
-    "abandoned"
-  );
+  await expect(
+    index().abandonListing(await here(index(), index.source))
+  ).resolves.toBe("abandoned");
 };
 
 /** Restarts the object, as a deploy or a crash does: what is in flight fails. */
@@ -421,7 +433,10 @@ describe("a sync source's index", () => {
     ]);
     expect(second.pageId).not.toBe(first.pageId);
     await expect(
-      Promise.all([index().checkpoint("listing"), index().nextDeletions()])
+      Promise.all([
+        index().checkpoint("listing"),
+        index().nextDeletions(index.source),
+      ])
     ).resolves.toStrictEqual([{ checkpoint: null, after: null }, null]);
     // Only the page staged last commits.
     await expect(
@@ -492,7 +507,10 @@ describe("a sync source's index", () => {
       await records(["c", "d"]),
     ]);
     await expect(
-      Promise.all([index().checkpoint("listing"), index().nextDeletions()])
+      Promise.all([
+        index().checkpoint("listing"),
+        index().nextDeletions(index.source),
+      ])
     ).resolves.toMatchObject([{ checkpoint: null }, null]);
     await listAll(index, [await records(["a"]), await records(["c"])]);
     await expect(drainDeletions(index)).resolves.toStrictEqual(["b", "d"]);
@@ -516,7 +534,10 @@ describe("a sync source's index", () => {
       outcome: "stale",
     });
     await expect(
-      Promise.all([index().checkpoint("listing"), index().nextDeletions()])
+      Promise.all([
+        index().checkpoint("listing"),
+        index().nextDeletions(index.source),
+      ])
     ).resolves.toMatchObject([{ checkpoint: null }, null]);
   });
 
@@ -540,7 +561,7 @@ describe("a sync source's index", () => {
     await expect(index().stage(lastOfFirst)).resolves.toStrictEqual({
       outcome: "stale",
     });
-    await expect(index().nextDeletions()).resolves.toBeNull();
+    await expect(index().nextDeletions(index.source)).resolves.toBeNull();
   });
 
   it("refuses a listing read from the start before a change committed, reporting no old version", async () => {
@@ -554,7 +575,7 @@ describe("a sync source's index", () => {
     await expect(index().stage(old)).resolves.toStrictEqual({
       outcome: "stale",
     });
-    await expect(index().nextDeletions()).resolves.toBeNull();
+    await expect(index().nextDeletions(index.source)).resolves.toBeNull();
     // The index still has a at its second version.
     await expect(
       index().stage(
@@ -618,9 +639,9 @@ describe("a sync source's index", () => {
       listing(index, await records(["b"])),
       listing(index, await records(["b"]), { restart: true }),
     ]);
-    await expect(index().abandonListing(await here(index()))).resolves.toBe(
-      "abandoned"
-    );
+    await expect(
+      index().abandonListing(await here(index(), index.source))
+    ).resolves.toBe("abandoned");
     await expect(
       Promise.all(late.map(async (page) => await index().stage(page)))
     ).resolves.toStrictEqual([{ outcome: "stale" }, { outcome: "stale" }]);
@@ -634,7 +655,7 @@ describe("a sync source's index", () => {
     ).resolves.toStrictEqual({ changed: ["a", "c"], deleted: [] });
     // Abandoning deletes nothing: b, which the abandoned listing didn't
     // see, stays until a listing finishes without it.
-    await expect(index().nextDeletions()).resolves.toBeNull();
+    await expect(index().nextDeletions(index.source)).resolves.toBeNull();
   });
 
   it("deletes after an abandoned listing exactly what the next listing didn't see", async () => {
@@ -647,7 +668,7 @@ describe("a sync source's index", () => {
       index,
       await listing(index, await records(["a", "b"]), { checkpoint: "p2" })
     );
-    await index().abandonListing(await here(index()));
+    await index().abandonListing(await here(index(), index.source));
     await apply(
       index,
       await changes(index, [await record("c", 2)], { checkpoint: "d1" })
@@ -665,8 +686,8 @@ describe("a sync source's index", () => {
     const fresh = freshSource();
     await expect(
       Promise.all([
-        index().abandonListing(await here(index())),
-        fresh().abandonListing(await here(fresh())),
+        index().abandonListing(await here(index(), index.source)),
+        fresh().abandonListing(await here(fresh(), fresh.source)),
       ])
     ).resolves.toStrictEqual(["none", "none"]);
     await expect(contents(index(), known)).resolves.toBe(before);
@@ -674,7 +695,7 @@ describe("a sync source's index", () => {
 
   it("gives up nothing, and answers stale, for a read the index moved on from since it began", async () => {
     const { index } = await listingSource();
-    const began = await here(index());
+    const began = await here(index(), index.source);
     await apply(
       index,
       await listing(index, await records(["b"]), { checkpoint: "p3" })
@@ -694,7 +715,8 @@ describe("a sync source's index", () => {
     const runs = await killedFrom(
       1,
       listingSource,
-      async (instance) => await instance.abandonListing(await here(instance)),
+      async (instance, { index }) =>
+        await instance.abandonListing(await here(instance, index.source)),
       reference
     );
     expect(
@@ -766,7 +788,10 @@ describe("a sync source's index", () => {
     // committed, and the listing stays open where it was.
     await stage(index, await listing(index, []));
     await expect(
-      Promise.all([index().nextDeletions(), index().checkpoint("listing")])
+      Promise.all([
+        index().nextDeletions(index.source),
+        index().checkpoint("listing"),
+      ])
     ).resolves.toMatchObject([null, { checkpoint: "p2" }]);
 
     // The vendor dropped its cursor: the listing reads from its start.
@@ -778,7 +803,10 @@ describe("a sync source's index", () => {
       })
     );
     await expect(
-      Promise.all([index().nextDeletions(), index().checkpoint("listing")])
+      Promise.all([
+        index().nextDeletions(index.source),
+        index().checkpoint("listing"),
+      ])
     ).resolves.toMatchObject([null, { checkpoint: "r2" }]);
     // Only the restarted listing's own last page finishes it: a, seen by
     // the old listing alone, is deleted.
@@ -810,7 +838,7 @@ describe("a sync source's index", () => {
     await expect(commitEach(index, [empty.pageId])).resolves.toStrictEqual([
       "empty",
     ]);
-    await expect(index().nextDeletions()).resolves.toBeNull();
+    await expect(index().nextDeletions(index.source)).resolves.toBeNull();
     // Still staged: told it is real, it finishes.
     await expect(
       index().commit(empty.pageId, { emptyListing: "real" })
@@ -822,7 +850,10 @@ describe("a sync source's index", () => {
     const index = freshSource();
     await apply(index, await listing(index, []));
     await expect(
-      Promise.all([index().checkpoint("listing"), index().nextDeletions()])
+      Promise.all([
+        index().checkpoint("listing"),
+        index().nextDeletions(index.source),
+      ])
     ).resolves.toMatchObject([{ checkpoint: null }, null]);
   });
 
@@ -836,8 +867,8 @@ describe("a sync source's index", () => {
     const { pageId } = await stage(index, await listing(index, []));
     await index().commit(pageId, { emptyListing: "real" });
 
-    const first = await index().nextDeletions();
-    const again = await index().nextDeletions();
+    const first = await index().nextDeletions(index.source);
+    const again = await index().nextDeletions(index.source);
     // Not committed, the same ids go out again, on a page of its own.
     expect([first?.deleted, again?.deleted]).toStrictEqual([
       ids.slice(0, 100),
@@ -847,7 +878,7 @@ describe("a sync source's index", () => {
       commitEach(index, [first?.pageId ?? "", again?.pageId ?? ""])
     ).resolves.toStrictEqual(["stale", "committed"]);
     await expect(drainDeletions(index)).resolves.toStrictEqual(ids.slice(100));
-    await expect(index().nextDeletions()).resolves.toBeNull();
+    await expect(index().nextDeletions(index.source)).resolves.toBeNull();
   });
 
   it("no longer deletes a record that comes back before its deletion went out", async () => {
@@ -863,7 +894,7 @@ describe("a sync source's index", () => {
     await expect(drainDeletions(index)).resolves.toStrictEqual(["b"]);
   });
 
-  it("numbers pages in an order that only grows, across a replaced page, restarts and an erase", async () => {
+  it("numbers pages in an order that only grows, across a replaced page, restarts, and an erase and its place picked again", async () => {
     const index = freshSource();
     await apply(index, await listing(index, await records(["a", "b"])));
     await apply(index, await listing(index, await records(["a"])));
@@ -876,13 +907,14 @@ describe("a sync source's index", () => {
       await changes(index, await records(["c", "d"]), { checkpoint: "d1" })
     );
     await restart(index());
-    const deletions = await index().nextDeletions();
+    const deletions = await index().nextDeletions(index.source);
     await index().commit(deletions?.pageId ?? "");
     await restart(index());
-    await index().erase();
+    await index().erase(index.source);
+    const again = pickedAgain(index);
     const next = await stage(
-      index,
-      await changes(index, await records(["e"]), { checkpoint: "d1" })
+      again,
+      await changes(again, await records(["e"]), { checkpoint: "d1" })
     );
     const sequences = [
       replaced.sequence,
@@ -1015,7 +1047,7 @@ describe("a sync source's index", () => {
     });
   });
 
-  it("erases all but its page sequence, and refuses every page read before", async () => {
+  it("erases all but its page sequence for the source that ended, refuses every page read before, and lets its place picked again start from nothing", async () => {
     const index = await fullSource();
     const beforeErase = await Promise.all([
       listing(index, await records(["a"]), { restart: true }),
@@ -1026,12 +1058,16 @@ describe("a sync source's index", () => {
     const neverCommitted = freshSource();
     const readFirst = await listing(neverCommitted, await records(["a"]));
     const known = randomIdsIn(await rawContents(index()));
-    await Promise.all([index().erase(), neverCommitted().erase()]);
+    await Promise.all([
+      index().erase(index.source),
+      neverCommitted().erase(neverCommitted.source),
+    ]);
 
-    // Every table but the state row's and the migrations' is empty, one
-    // added later too.
+    // Every table but the state row's, the sources erased and the
+    // migrations' is empty, one added later too.
     await expect(tablesWithRows(index())).resolves.toStrictEqual([
       "__drizzle_migrations",
+      "erased_sources",
       "state",
     ]);
     // The sequence stays; the page committed last is a new ID.
@@ -1053,22 +1089,108 @@ describe("a sync source's index", () => {
         [],
         [],
         [],
+        [[["source", "<new id>"]]],
       ])
     );
+    const again = pickedAgain(index);
     await expect(
       Promise.all([
         ...beforeErase.map(async (page) => await index().stage(page)),
         neverCommitted().stage(readFirst),
+        // Read before the erase, but staged for the place picked again.
+        ...beforeErase.map(
+          async (page) => await index().stage({ ...page, source: again.source })
+        ),
       ])
     ).resolves.toStrictEqual([
-      { outcome: "stale" },
+      { outcome: "erased" },
+      { outcome: "erased" },
+      { outcome: "erased" },
       { outcome: "stale" },
       { outcome: "stale" },
     ]);
-    // Read again, it starts from nothing.
+    // Picked again, it starts from nothing.
     await expect(
-      index().stage(await listing(index, await records(["a"])))
+      index().stage(await listing(again, await records(["a"])))
     ).resolves.toMatchObject({ outcome: "staged", changed: ["a"] });
+  });
+
+  it("refuses every write of an erased source, whatever it read, and changes nothing", async () => {
+    const index = await fullSource();
+    const read = await Promise.all([
+      listing(index, await records(["f"]), { checkpoint: "p3" }),
+      changes(index, await records(["g"]), { checkpoint: "d2" }),
+    ]);
+    const began = await here(index(), index.source);
+    await index().erase(index.source);
+    const known = randomIdsIn(await rawContents(index()));
+    const erased = await contents(index(), known);
+    // Each as a read in flight of the source that ended would send it.
+    const answers = [
+      ...(await Promise.all(
+        read.map(async (page) => await index().stage(page))
+      )),
+      await index().nextDeletions(index.source),
+      await index().abandonListing(began),
+      await index().restart(began),
+      await index().markRestart(index.source, "none"),
+    ];
+    expect({
+      answers,
+      unchanged: (await contents(index(), known)) === erased,
+      held: await tablesWithRows(index()),
+    }).toStrictEqual({
+      answers: [
+        { outcome: "erased" },
+        { outcome: "erased" },
+        null,
+        "erased",
+        "erased",
+        false,
+      ],
+      unchanged: true,
+      held: ["__drizzle_migrations", "erased_sources", "state"],
+    });
+  });
+
+  it("refuses the commit of a page an erased source staged before its erase, and a late ack's commit of it after its place was picked again", async () => {
+    const index = freshSource();
+    await apply(index, await listing(index, await records(["a"])));
+    const { pageId } = await stage(
+      index,
+      await changes(index, await records(["b"]), { checkpoint: "d1" })
+    );
+    await index().erase(index.source);
+    const before = await index().commit(pageId);
+    const again = pickedAgain(index);
+    await apply(again, await listing(again, await records(["c"])));
+    const after = await index().commit(pageId);
+    expect({
+      before,
+      after,
+      records: await runInDurableObject(index(), (_instance, state) =>
+        state.storage.sql
+          .exec<{ id: string }>("SELECT id FROM records ORDER BY id")
+          .toArray()
+          .map(({ id }) => id)
+      ),
+    }).toStrictEqual({ before: "stale", after: "stale", records: ["c"] });
+  });
+
+  it("erases a source once: its erase sent again after its place was picked again erases nothing of the newer source", async () => {
+    const index = freshSource();
+    await apply(index, await listing(index, await records(["a"])));
+    await index().erase(index.source);
+    const again = pickedAgain(index);
+    await apply(again, await listing(again, await records(["b"])));
+    await stage(
+      again,
+      await changes(again, await records(["c"]), { checkpoint: "d1" })
+    );
+    const known = randomIdsIn(await rawContents(index()));
+    const before = await contents(index(), known);
+    await index().erase(index.source);
+    await expect(contents(index(), known)).resolves.toBe(before);
   });
 
   it("is as before an erase or as after it, never between, wherever the object dies in it", async () => {
@@ -1076,7 +1198,7 @@ describe("a sync source's index", () => {
       index: await fullSource(),
     });
     const reference = await undisturbed(prepare, async ({ index }) => {
-      await index().erase();
+      await index().erase(index.source);
     });
     // The page committed last moved on: a new ID where the old one was.
     expect(reference.after).toContain('"<new id>"');
@@ -1084,8 +1206,8 @@ describe("a sync source's index", () => {
     const runs = await killedFrom(
       1,
       prepare,
-      async (instance) => {
-        await instance.erase();
+      async (instance, { index }) => {
+        await instance.erase(index.source);
       },
       reference
     );

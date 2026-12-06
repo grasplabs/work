@@ -77,11 +77,15 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   sent again, under the same event IDs if nothing changed meanwhile
 //   (`pageDigest`). An index the ack can't reach drops nothing of its
 //   source: the events wait as failed ones do.
-// - A page dropped with its connection, disconnected (events.ts
-//   `dropDisconnected`): its events go without a discard. That can't
-//   commit it wrongly, since a disconnect is final; connecting again
-//   makes a new connection with its own index, which lists from the
-//   start.
+// - A source that ended (its place no longer listened to, its connection
+//   disconnected, its owner erased) while a page of it was read, staged,
+//   kept or taken by core: its index is erased for it (`eraseIndexOf`)
+//   before its row and its waiting events go (events.ts `stopSource`,
+//   person-erasure.ts), and refuses every write of it from then on, so
+//   the read stages nothing, or what it staged is gone, and no ack
+//   commits it. A source picked again at the same place is another: it
+//   lists from the start, under other event IDs. Connecting again makes
+//   a new connection with its own index.
 // - A crash in the ack between removing the page's last events and the
 //   commit, or a commit that fails: the index didn't move, and the page is
 //   read again and sent again, nothing lost. Read from the same place
@@ -210,9 +214,34 @@ export interface SyncRestart {
 
 /**
  * Why a poll staged nothing: the index refused the page (`Refusal`), or
- * the connection's owner's erasure began, or the connection is gone.
+ * the source was erased there (`erased`: it ended, and is to be stopped),
+ * or the connection's owner's erasure began, or the connection is gone
+ * (`gone`).
  */
-export type NotStaged = Refusal | "erased";
+export type NotStaged = Refusal | "erased" | "gone";
+
+/** The index of `source`, by its connection, type and part. */
+const indexOf = (
+  env: Env,
+  source: Pick<EventSource, "connectionId" | "type" | "resource">
+) =>
+  syncIndex(env, {
+    connectionId: source.connectionId,
+    feed: source.type,
+    place: source.resource,
+  });
+
+/**
+ * Erases the index of `source`, which ended, for good (sync-index.ts
+ * `erase`): before its row goes, which lists the index until then. Again
+ * changes nothing.
+ */
+export const eraseIndexOf = async (
+  env: Env,
+  source: Pick<EventSource, "id" | "connectionId" | "type" | "resource">
+): Promise<void> => {
+  await indexOf(env, source).erase(source.id);
+};
 
 /**
  * Where `source` reads on from, as its index and its `lost_at` say:
@@ -220,7 +249,7 @@ export type NotStaged = Refusal | "erased";
  * last.
  */
 const positionOf = async (
-  index: ReturnType<typeof syncIndex>,
+  index: ReturnType<typeof indexOf>,
   source: EventSource
 ): Promise<{
   stream: IndexStream;
@@ -390,16 +419,17 @@ export const readSyncPage = async (
   budget: RequestBudget,
   leaseEnds: number
 ): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
-  const index = syncIndex(env, {
-    connectionId: source.connectionId,
-    feed: source.type,
-    place: source.resource,
-  });
+  const index = indexOf(env, source);
   const at = await positionOf(index, source);
   const mode: SyncMode = at.stream;
   // Where this read began, for the index to change nothing for a read
   // another has overtaken since.
-  const began = { stream: at.stream, from: at.checkpoint, after: at.after };
+  const began = {
+    source: source.id,
+    stream: at.stream,
+    from: at.checkpoint,
+    after: at.after,
+  };
   let page: SyncPollResult;
   try {
     page = await pollDeclaredSync(
@@ -414,13 +444,13 @@ export const readSyncPage = async (
       throw error;
     }
     const answer = await index.restart(began);
-    if (answer === "stale") {
-      return { notStaged: "stale" };
+    if (answer === "stale" || answer === "erased") {
+      return { notStaged: answer };
     }
     if (answer === "first") {
       return {
         restart: error,
-        mark: async () => await index.markRestart("none"),
+        mark: async () => await index.markRestart(source.id, "none"),
       };
     }
     // Failed once, on the second; any after it is an hour's wait more.
@@ -431,12 +461,12 @@ export const readSyncPage = async (
     return answer === "again"
       ? {
           restart: again,
-          mark: async () => await index.markRestart("restarted"),
+          mark: async () => await index.markRestart(source.id, "restarted"),
         }
       : { restart: again };
   }
   if (!(await stillReadFor(env, connection))) {
-    return { notStaged: "erased" };
+    return { notStaged: "gone" };
   }
   const hashed = await Promise.all(
     page.records.map(async (record) => ({
@@ -454,8 +484,9 @@ export const readSyncPage = async (
     hasMore: page.hasMore,
   });
   if (staged.outcome === "cycle") {
-    if ((await index.abandonListing(began)) === "stale") {
-      return { notStaged: "stale" };
+    const abandoned = await index.abandonListing(began);
+    if (abandoned === "stale" || abandoned === "erased") {
+      return { notStaged: abandoned };
     }
     throw new SourceError(
       "The listing came back to a checkpoint it already reached",
@@ -513,12 +544,7 @@ export const commitTakenPage = async (
   env: Env,
   source: Pick<EventSource, "connectionId" | "type" | "resource">,
   pageId: string
-): Promise<CommitOutcome> =>
-  await syncIndex(env, {
-    connectionId: source.connectionId,
-    feed: source.type,
-    place: source.resource,
-  }).commit(pageId);
+): Promise<CommitOutcome> => await indexOf(env, source).commit(pageId);
 
 /**
  * Discards the page `pageId` of `source`, which core won't take in full
@@ -530,11 +556,7 @@ export const discardPage = async (
   source: Pick<EventSource, "connectionId" | "type" | "resource">,
   pageId: string
 ): Promise<void> => {
-  await syncIndex(env, {
-    connectionId: source.connectionId,
-    feed: source.type,
-    place: source.resource,
-  }).discard(pageId);
+  await indexOf(env, source).discard(pageId);
 };
 
 /** The page an event of a sync's page belongs to, by its outbox key's ID (`commitTakenPage`). */
