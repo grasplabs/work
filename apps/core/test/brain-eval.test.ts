@@ -6,9 +6,10 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { brainWorkOverview, recallAs, workBrain } from "../src/brain-next.ts";
-import { embedderModel, warmQuestionEmbedder } from "../src/embedder.ts";
+import { recallAs } from "../src/brain-next.ts";
+import { embedderModel } from "../src/embedder.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import {
   askerOf,
   brainEvalSet,
@@ -26,7 +27,6 @@ import {
 } from "./fixtures/brain-eval/set.ts";
 import type { Returned } from "./fixtures/brain-eval/set.ts";
 import { mockIdp } from "./idp.ts";
-import { noProducers } from "./no-producers.ts";
 
 // The Brain evaluation (GRA-1726), on request only: scripts/brain-eval.ts
 // runs it and reports (`vp run brain:eval`). It puts the evaluation's
@@ -61,36 +61,8 @@ const passageTexts = new Map(
 
 const idp = mockIdp();
 
-/** Most ticks the embedding of every passage may take. */
+/** Most ticks the embedding of every passage may take: the set is large. */
 const embeddingTicksMost = 200;
-
-/**
- * Has core embed every current passage with its model, tick after tick of
- * the Brain's work as core's clock runs it, an hour apart so a failed item
- * is due again at once, and load the question embedder: the model's name
- * and build.
- */
-const embedEverything = async (): Promise<string> => {
-  const model = await embedderModel();
-  await warmQuestionEmbedder(env);
-  let at = Date.now();
-  for (let tick = 0; tick < embeddingTicksMost; tick += 1) {
-    at += 60 * 60 * 1000;
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
-    await workBrain(env, new Date(at), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    const { embedding } = await brainWorkOverview(env);
-    if (
-      embedding.rebuilt &&
-      embedding.embedded + embedding.unembeddable === embedding.chunks
-    ) {
-      return vectorModelNameOf(model);
-    }
-  }
-  throw new Error(
-    `Not every passage was embedded in ${embeddingTicksMost} ticks`
-  );
-};
 
 describe("the Brain evaluation", () => {
   it("asks every question of the Brain and of plain text search; nothing reaches an asker who may not read it, and every chunk returned is one the set cut", async () => {
@@ -98,7 +70,8 @@ describe("the Brain evaluation", () => {
 
     const people = await setUpEvalCompany(idp, sources);
 
-    const vectors = await embedEverything();
+    await brainWorkedNow({ ticks: embeddingTicksMost });
+    const vectors = vectorModelNameOf(await embedderModel());
 
     console.log(
       `BRAIN_EVAL_RUN ${JSON.stringify({

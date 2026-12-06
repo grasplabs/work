@@ -11,9 +11,11 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clock, clockStarter, clockTasks } from "../src/clock.ts";
+import type { Clock } from "../src/clock.ts";
 import { questionEmbedderOf } from "../src/embedder.ts";
 import worker from "../src/index.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
+import { testBinding } from "./test-env.ts";
 
 // The client's clock (src/clock.ts) runs core's maintenance on its own
 // alarm: core has no cron. Tests run that alarm as Cloudflare does, and
@@ -32,7 +34,18 @@ import { deliver, invoiceMail } from "./email-triggers.ts";
 // - A deployment upgraded from a clock that ran each task once a slot
 //   (its record in `clock_tasks`) runs nothing, or keeps that record.
 
-const stub = () => clock(env);
+/**
+ * Core's clock with every task, the Brain's work included: core's test
+ * Worker binds it as REAL_CLOCK beside CLOCK, which holds the Brain's
+ * work (core-worker.ts). Its alarm is run below as Cloudflare runs it.
+ */
+const stub = (): DurableObjectStub<Clock> =>
+  // SAFETY: core's test Worker binds REAL_CLOCK to `RealClock`, core's
+  // `Clock` as it is (vite.config.ts, test/core-worker.ts).
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  (testBinding("REAL_CLOCK") as DurableObjectNamespace<Clock>).getByName(
+    "clock"
+  );
 
 /**
  * Runs the clock's alarm as Cloudflare does, then waits for the tasks it
@@ -91,16 +104,19 @@ const at = (ms: number): void => {
   vi.setSystemTime(ms);
 };
 
-/** When the clock's alarm is armed for; null when it isn't. */
-const alarmAt = async (): Promise<number | null> =>
+/**
+ * When the clock's alarm is armed for; null when it isn't. Of `of`: the
+ * clock a request and mail arm (CLOCK) for the tests of its arming.
+ */
+const alarmAt = async (of = stub()): Promise<number | null> =>
   await runInDurableObject(
-    stub(),
+    of,
     async (_, state) => await state.storage.getAlarm()
   );
 
 /** Clears the clock's alarm, as anything that lost it would. */
-const clearAlarm = async (): Promise<void> => {
-  await runInDurableObject(stub(), async (_, state) => {
+const clearAlarm = async (of = stub()): Promise<void> => {
+  await runInDurableObject(of, async (_, state) => {
     await state.storage.deleteAlarm();
   });
 };
@@ -203,7 +219,7 @@ describe("the client's clock", () => {
   it("is armed by a request when nothing has armed it, for straight away", async () => {
     const now = freshTime();
     at(now);
-    await clearAlarm();
+    await clearAlarm(clock(env));
 
     // A fresh isolate's first request arms it, in the background.
     const ctx = createExecutionContext();
@@ -211,15 +227,15 @@ describe("the client's clock", () => {
     await waitOnExecutionContext(ctx);
 
     await vi.waitFor(async () => {
-      await expect(alarmAt()).resolves.not.toBeNull();
+      await expect(alarmAt(clock(env))).resolves.not.toBeNull();
     });
     // Due now, not a period on: the tasks it missed run at once.
-    expect(((await alarmAt()) ?? 0) - now).toBeLessThanOrEqual(1000);
+    expect(((await alarmAt(clock(env))) ?? 0) - now).toBeLessThanOrEqual(1000);
   });
 
   it("is armed by mail when nothing has armed it, as a quiet deployment may get only mail", async () => {
     at(freshTime());
-    await clearAlarm();
+    await clearAlarm(clock(env));
 
     await deliver(
       "nobody@grasp.test",
@@ -227,7 +243,7 @@ describe("the client's clock", () => {
     );
 
     await vi.waitFor(async () => {
-      await expect(alarmAt()).resolves.not.toBeNull();
+      await expect(alarmAt(clock(env))).resolves.not.toBeNull();
     });
   });
 

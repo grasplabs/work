@@ -28,7 +28,6 @@ import {
   unshareWorkflowResource,
 } from "../src/workflow-members.ts";
 import {
-  allEmbedded,
   answersOf,
   embeddedThrough,
   erasureUnfinished,
@@ -54,6 +53,7 @@ import { ageOwnErasure } from "./brain-next-own-store.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { recallFixture, textOf } from "./brain-next-surfaces.ts";
 import type { Probe, Probing } from "./brain-next-surfaces.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
@@ -150,7 +150,7 @@ describe(
       await nearestReadable(teamMate, team, Object.values(markers), sharedWord);
       await recallFixture(asHolder);
       await recallFixture(asTeamMate);
-      await allEmbedded([holder, teamMate]);
+      await brainWorkedNow();
       const holderBefore = await answersOf(asHolder, ownedRecall);
       const teamMateBefore = await answersOf(asTeamMate, ownedRecall);
       await add(
@@ -175,7 +175,7 @@ describe(
       });
       // Embedded before the copy is taken: what comes back holds their
       // vectors too.
-      await allEmbedded([holder, teamMate]);
+      await brainWorkedNow();
       const backup = await copyOfStore();
 
       // A chat and an upload deleted for good, a run past its retention,
@@ -212,7 +212,7 @@ describe(
       await restoreStore(backup);
       // Once what came back is embedded again: the answers of before,
       // whether their own store changed them among them.
-      await allEmbedded([teamMate]);
+      await brainWorkedNow();
       const restored = [
         ...(await findingsOf("the holder, after a restore", asHolder, markers, {
           among: ownedRecall,

@@ -121,7 +121,7 @@ export const coreProject = (
     bindings = {},
     services = {},
     model = int8Model,
-    main,
+    main = "./test/core-worker.ts",
     durableObjects,
   }: {
     /**
@@ -146,8 +146,9 @@ export const coreProject = (
      */
     model?: ShippedModel;
     /**
-     * The Worker a project runs instead of core's own: core's, with test
-     * classes beside it (test/meaning-worker.ts).
+     * The Worker a project runs: core's test Worker, its Brain's work held
+     * (test/core-worker.ts), unless a project names one with test classes
+     * beside it (test/meaning-worker.ts).
      */
     main?: string;
     /** Durable Object bindings a project gives other classes of that Worker. */
@@ -279,7 +280,7 @@ export const coreProject = (
       // Read when the pool starts, after the global setup wrote the bundle.
       cloudflareTest(() => ({
         wrangler: { configPath: "./wrangler.jsonc" },
-        ...(main === undefined ? {} : { main }),
+        main,
         // Tests run fully local, including in CI without Cloudflare credentials.
         miniflare: {
           // The embed package's test model's files as bytes, for the
@@ -288,7 +289,13 @@ export const coreProject = (
             ...oxcParseTestConfig.modulesRules,
             { type: "Data", include: ["**/*.bin"] },
           ],
-          ...(durableObjects === undefined ? {} : { durableObjects }),
+          durableObjects: {
+            // Core's clock with every task, the Brain's work included, for
+            // the clock's own tests (test/clock.test.ts): CLOCK runs core's
+            // test Worker's, which holds the Brain's work.
+            REAL_CLOCK: { className: "RealClock", useSQLite: true },
+            ...durableObjects,
+          },
           bindings: {
             ROUTER_SECRET: "test-router-secret",
             BETTER_AUTH_SECRET: "test-better-auth-secret-of-32-chars-or-more",
