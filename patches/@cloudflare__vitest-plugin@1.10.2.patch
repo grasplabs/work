@@ -1,0 +1,22 @@
+diff --git a/dist/pool/index.mjs b/dist/pool/index.mjs
+index 7fd40421485215330d573bafe4238f1efaa57b3f..e58e6db818eba535cf3a20b86a4cb98a181d9f20 100644
+--- a/dist/pool/index.mjs
++++ b/dist/pool/index.mjs
+@@ -16111,6 +16111,17 @@ var CloudflarePoolWorker = class {
+ 		if (event === "message") {
+ 			const messageWrapper = (m) => {
+ 				const d = structuredSerializableParse(m.data);
++				// Grasp patch: no warm-module snapshot for a fresh runner. Vitest 5
++				// sends it every module the run has transformed, which
++				// `inlineCachedModules` puts in one message; core's is about
++				// 90 MB, over workerd's 32 MiB WebSocket limit, and workerd closes
++				// the socket ("Worker exited unexpectedly"), cloudflare/workers-sdk
++				// #16349 and #16331. Answered with none, the runner fetches each
++				// module as it imports it, as under Vitest 4.
++				if (d && typeof d === "object" && "t" in d && d.t === "q" && "m" in d && d.m === "fetchWarmModules" && "i" in d && typeof d.i === "string") {
++					assert(this.socket, "Message received from Worker before initialisation");
++					return this.socket.send(structuredSerializableStringify({ t: "s", i: d.i, r: null }));
++				}
+ 				if (d && typeof d === "object" && "m" in d && "a" in d && "i" in d && Array.isArray(d.a) && d.m === "fetch") {
+ 					assert(this.socket, "Message received from Worker before initialisation");
+ 					const specifier = d.a[0];
