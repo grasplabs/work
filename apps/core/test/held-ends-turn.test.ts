@@ -1,7 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatHandedBack } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -1385,7 +1385,6 @@ describe(
       ).catch(() => "aborted");
       await mail.release();
       await reply;
-      await runDurableObjectAlarm(chatObjectOf(chat.stub, chat.chat.id));
       const answer = await decidedTurnEnded(chat);
       const [result] = await codeResults(chat.stub, chat.chat.id);
       // The turn that held it and the one that follows, each recorded as

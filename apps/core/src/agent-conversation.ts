@@ -136,6 +136,10 @@ import type { ChatTurn } from "./turn-records.ts";
 //   any call that can start work, after every call, and whenever pi's wake
 //   changes. An early alarm, or one that fires twice, only resumes what pi
 //   holds, which does nothing twice; a missing one would strand the turn.
+// - A turn under way goes on as the object wakes, whatever woke it (a
+//   page, a read, a channel's message): its alarm is for an object nothing
+//   wakes, and for opens that failed. A chat with no turn under way stays
+//   closed on a read.
 // - pi opens inside `blockConcurrencyWhile`, once at a time, so no call
 //   sees a chat half open; the turn a restart cut short is set up and
 //   resumed after it, before any call reaches pi. One that fails to open
@@ -633,6 +637,23 @@ export class AgentConversation {
       this.#migrate();
       // No run is open as the object wakes: a restart ended each.
       this.runs.closeInterrupted();
+    }
+    // A turn a restart cut short goes on as the object wakes, whatever
+    // woke it: a page, a read, a channel's message, its alarm. Once the
+    // object that composes this one is made, so after this constructor.
+    // Not while opens keep failing: the alarm tries those again, later
+    // each time (`#retry`), and a call still does.
+    if (this.shown.running && this.#failedOpens() === 0) {
+      queueMicrotask(() => {
+        try {
+          this.resumeUnderWay();
+        } catch (error) {
+          log.error("chat.resume_failed", {
+            chatSession: this.#ctx.id.name,
+            ...errorFields(error),
+          });
+        }
+      });
     }
   }
 
@@ -2209,12 +2230,13 @@ export class AgentConversation {
   /**
    * Opens pi in full, never awaited, when the chat's turn runs from before
    * this object woke (`runningKey`) and pi isn't open: a turn a restart cut
-   * short goes on as its chat opens, not at its alarm. A read only shows
-   * the transcript (`#log`): this is the one place a page's follow
-   * starts the turn again. One that fails is the alarm's to try again.
+   * short goes on as the object wakes (the constructor), and as its page
+   * opens it, not at its alarm. A read only shows the transcript (`#log`),
+   * so a chat with no turn under way stays closed. One that fails is the
+   * alarm's to try again. Never once its erase began: its chat is gone.
    */
   resumeUnderWay(): void {
-    if (!this.shown.running || this.#opened !== undefined) {
+    if (!this.shown.running || this.#opened !== undefined || this.erased()) {
       return;
     }
     this.#ctx.waitUntil(

@@ -1002,9 +1002,16 @@ describe("a chat's ChatSession", () => {
         },
         { timeout: 10_000 }
       );
+      // The chat's pi can't open again: its storage is of a newer pi, as
+      // after a rollback. Made so before the restart, as the object that
+      // wakes takes its turn up at once.
+      await runInDurableObject(session(), (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE pi_durable_schema SET version = version + 100"
+        );
+      });
       // The Workspace first, so nothing asks for the turn again, then the
-      // chat's object, whose pi then can't open: its storage is of a newer
-      // pi, as after a rollback.
+      // chat's object.
       for (const stopped of [stub, session()]) {
         // oxlint-disable-next-line no-await-in-loop -- one, then the other
         await runInDurableObject(stopped, (_instance, state) => {
@@ -1013,11 +1020,6 @@ describe("a chat's ChatSession", () => {
           // Aborting fails the call that aborted: that is the restart.
         });
       }
-      await runInDurableObject(session(), (_instance, state) => {
-        state.storage.sql.exec(
-          "UPDATE pi_durable_schema SET version = version + 100"
-        );
-      });
       // How long after each alarm the next is, or none.
       const after: (number | null)[] = [];
       for (let alarm = 1; alarm <= 6; alarm += 1) {
@@ -1108,6 +1110,12 @@ describe("a chat's ChatSession", () => {
         },
         { timeout: 10_000 }
       );
+      // What six opens a reset cut short leave: each counted before it
+      // was tried, none reaching its end. Kept before the restart: the
+      // object that wakes after so many takes its turn up only by a call.
+      await runInDurableObject(session(), (_instance, state) => {
+        state.storage.kv.put("failedOpens", 6);
+      });
       for (const stopped of [stub, session()]) {
         // oxlint-disable-next-line no-await-in-loop -- one, then the other
         await runInDurableObject(stopped, (_instance, state) => {
@@ -1116,11 +1124,6 @@ describe("a chat's ChatSession", () => {
           // Aborting fails the call that aborted: that is the restart.
         });
       }
-      // What six opens a reset cut short leave: each counted before it
-      // was tried, none reaching its end.
-      await runInDurableObject(session(), (_instance, state) => {
-        state.storage.kv.put("failedOpens", 6);
-      });
       await runDurableObjectAlarm(session());
       const { running } = await workspace(env, id).chatSummary(chat.id, userId);
       const afterAlarm = {

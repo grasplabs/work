@@ -1,6 +1,6 @@
 import type { StorageWrite } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -86,15 +86,13 @@ describe("a script cut short", () => {
     ).catch(() => "aborted");
     await release();
     await expect(reply).resolves.toBe("settled");
-    // The heartbeat that takes a turn a restart cut short up again: a read
-    // of what waits no longer opens the chat's run for nothing.
-    await runDurableObjectAlarm(chatObjectOf(stub, chat.id));
 
+    // Taken up as the object wakes, well before its heartbeat a minute on.
     await vi.waitFor(
       async () => {
         await expect(codeResults(stub, chat.id)).resolves.toHaveLength(1);
       },
-      { timeout: 20_000, interval: 50 }
+      { timeout: 15_000, interval: 50 }
     );
     const [result] = await codeResults(stub, chat.id);
     const { error = "" } = readResult(result?.text);
@@ -256,8 +254,6 @@ const restartedAsRunEnds = async (chat: Chat, revoke: boolean) => {
         state.abort("restart");
       }).catch(() => "aborted");
       restarted = true;
-      // The heartbeat that takes a turn a restart cut short up again.
-      await runDurableObjectAlarm(object());
       await expect(reply).resolves.toBe("settled");
       await vi.waitFor(
         async () => {

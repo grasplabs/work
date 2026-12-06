@@ -3,7 +3,7 @@ import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatUpdate, ChatWaits } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -1186,9 +1186,6 @@ describe("a step that held calls", setUpTime, () => {
     });
     await mail.release();
     await reply;
-    // The heartbeat that takes a turn a restart cut short up again: a read
-    // of what waits no longer opens the chat's run for nothing.
-    await runDurableObjectAlarm(sessionOf(chat));
     const answer = await decidedTurnEnded(chat);
     const { calls } = await mail.did();
 
@@ -1248,7 +1245,6 @@ describe("a step that held calls", setUpTime, () => {
     });
     await mail.release();
     await reply;
-    await runDurableObjectAlarm(sessionOf(chat));
     const answer = await decidedTurnEnded(chat);
     // The turn that held it and the one that follows, each recorded as it
     // settled: the one that follows answered, so it asked the model.

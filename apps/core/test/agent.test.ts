@@ -1,5 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { WorkspaceId } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -15,7 +16,11 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { exchangeRefusals } from "../src/codemode/sandbox-host.ts";
-import { chatSession, workspace } from "../src/durable-objects.ts";
+import {
+  channelConversation,
+  chatSession,
+  workspace,
+} from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
 import {
   askIn,
@@ -42,8 +47,13 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
-import { signedInWithRole } from "./sign-in.ts";
-import { conversationTurn } from "./teams-door.ts";
+import { signedInWithRole, unique } from "./sign-in.ts";
+import {
+  conversationAnswered,
+  conversationTurn,
+  reached,
+  teamsConversationOf,
+} from "./teams-door.ts";
 
 // A chat's agent, through the Workspace object: the loop, the code it runs
 // in isolates of their own, and the model gateway, all real (agent-chat.ts).
@@ -587,8 +597,7 @@ describe("chat agent after a restart", () => {
     await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
       .bind(personId)
       .run();
-    // The turn is set up again as its heartbeat wakes the object, for a
-    // person who left.
+    // The turn is set up again as the object wakes, for a person who left.
     await runInDurableObject(
       chatSession(env, { workspaceId: id, chatId: chat.id }),
       (_, state) => {
@@ -597,15 +606,63 @@ describe("chat agent after a restart", () => {
     ).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
     });
-    // The heartbeat that takes a turn a restart cut short up again: a read
-    // of what waits doesn't open the chat's run while nothing waits.
-    await runDurableObjectAlarm(
-      chatSession(env, { workspaceId: id, chatId: chat.id })
-    );
 
-    await expect(turn).resolves.toBe("permission.person_inactive");
+    // Well before its heartbeat alarm a minute on.
+    const late = scheduler.wait(15_000).then(() => "still running");
+    await expect(Promise.race([turn, late])).resolves.toBe(
+      "permission.person_inactive"
+    );
     release();
     expect(provider.requests).toHaveLength(1);
+  });
+
+  it("goes on from a Teams turn a restart of its conversation's object cut short as a read wakes it, well before its heartbeat", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const cut = pausedReply(says("Never finished."), 1);
+    const provider = await fakeProvider(
+      cut.reply,
+      says("Answered after the restart.")
+    );
+    const at = await teamsConversationOf(userId);
+    const messageId = `1729${unique()}`;
+    const { activities } = await reached(at.conversation);
+    // Taken once pi has the question: the model's answer then pauses.
+    await at.object.receive({
+      personId: userId,
+      messageId,
+      text: "Hi.",
+      locale: "en",
+      request: true,
+    });
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(1);
+      },
+      { timeout: 10_000 }
+    );
+    await runInDurableObject(at.object, (_, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+
+    // A read that runs nothing wakes the object, by a stub of its own (one
+    // to an object that restarted stays broken): its turn goes on.
+    await channelConversation(env, at.ref).worked(userId);
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(2);
+      },
+      { timeout: 15_000 }
+    );
+    cut.release();
+    await expect(
+      conversationAnswered({
+        conversation: at.conversation,
+        messageId,
+        posted: activities.length,
+      })
+    ).resolves.toBe("Answered after the restart.");
   });
 
   it("continues the conversation with everything before it", async () => {
@@ -713,10 +770,15 @@ describe("chat agent after a restart", () => {
       // Aborting fails the call that aborted: that is the restart.
     });
     // The chat's object resets under the note's own call too, as one that
-    // opens cold under load can: the note is made again, and told.
+    // opens cold under load can: the note is made again, and told. Set on
+    // the class through another chat's object, as waking this one would
+    // take its turn up before the note reaches it.
     await runInDurableObject(
-      chatSession(env, { workspaceId: id, chatId: chat.id }),
-      (instance, state) => {
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+      }),
+      (instance) => {
         // On the class, as a call reaches its methods there, and only once:
         // the object that starts again has the method as it is.
         const methods = Reflect.getPrototypeOf(instance) ?? instance;
@@ -725,11 +787,15 @@ describe("chat agent after a restart", () => {
         onTestFinished(() => {
           Reflect.set(methods, "note", note);
         });
-        Reflect.set(methods, "note", async () => {
-          Reflect.set(methods, "note", note);
-          state.abort("Reset under the note by the test");
-          await Promise.resolve();
-        });
+        Reflect.set(
+          methods,
+          "note",
+          async function reset(this: { ctx: DurableObjectState }) {
+            Reflect.set(methods, "note", note);
+            this.ctx.abort("Reset under the note by the test");
+            await Promise.resolve();
+          }
+        );
       }
     );
     // A connection decided meanwhile: its note wakes the chat's object.
