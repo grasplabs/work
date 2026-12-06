@@ -311,14 +311,35 @@ const readUntil = async (
 
 /**
  * `readUntil` the step after this one shows (`next`): a step that goes on
- * by itself, once its line has been read. Shown is enough, as a heading
- * isn't pressed: on the page's clock it is still while the clock is.
+ * by itself, once its line has been read, or, for one that comes after
+ * several lines, once all of them have (`withinMs` on the page's clock).
+ * Shown is enough, as a heading isn't pressed: on the page's clock it is
+ * still while the clock is.
  */
-export const readInto = async (page: Page, next: Locator): Promise<void> => {
+export const readInto = async (
+  page: Page,
+  next: Locator,
+  withinMs = wayOnMs
+): Promise<void> => {
   await readUntil(
     page,
     async () => {
       await next.waitFor({ state: "visible", timeout: lookMs });
+    },
+    withinMs
+  );
+};
+
+/**
+ * `readUntil` what stands while a line is read (`gone`) is gone: a step
+ * that ends by itself once its line has been read, with nothing after it
+ * that the page's clock may run on for.
+ */
+export const readPast = async (page: Page, gone: Locator): Promise<void> => {
+  await readUntil(
+    page,
+    async () => {
+      await gone.waitFor({ state: "hidden", timeout: lookMs });
     },
     wayOnMs
   );

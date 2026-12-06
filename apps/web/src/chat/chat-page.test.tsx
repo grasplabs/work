@@ -753,10 +753,19 @@ describe("a chat's own page", () => {
     const stopBeside = buttonLabelled("Stop") !== undefined;
     await sent();
 
-    expect({ stopAtRest, stopBeside, asked }).toStrictEqual({
+    expect({
+      stopAtRest,
+      stopBeside,
+      asked,
+      // Taken while the answer is still written: the box empty for the next.
+      box: box()?.textContent,
+      stillWriting: buttonLabelled("Stop") !== undefined,
+    }).toStrictEqual({
       stopAtRest: true,
       stopBeside: true,
       asked: ["send chat-a Spain?"],
+      box: "",
+      stillWriting: true,
     });
   });
 

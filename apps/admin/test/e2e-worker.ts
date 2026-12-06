@@ -20,28 +20,22 @@
  *   one on each staff request. The admin and the deployer verify it as in
  *   production (src/access.ts): a build holds no dev bypass.
  * - `POST /__e2e/seed` seeds what a journey starts from,
- *   `POST /__e2e/seed-placed` the placed-client journey's,
- *   `POST /__e2e/seed-organizations` an organization's journeys' and
+ *   `POST /__e2e/seed-placed` the placed-client journey's and
  *   `POST /__e2e/seed-create` the create journey's (test/e2e-seed.ts).
  *   `POST /__e2e/tick` runs the cron's rollout pass once.
- *   `POST /__e2e/core` holds a seeded core's snapshot answer for a while,
- *   or lets it answer at once again, and answers how many snapshots it
- *   answered so far.
  */
 import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
 import { loopbackHosts } from "@grasp-os/shared/router";
 import { env as adminEnv } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { JWK } from "jose";
-import { z } from "zod";
 
 import { rolloutPass } from "../../deployer/src/rollout/scheduler.ts";
 import { accessTeam } from "../../deployer/test/access-config.ts";
 import { base } from "../../deployer/test/cloudflare-api-kit.ts";
-import type { CoreState } from "../../deployer/test/cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
 import server from "../src/server.ts";
-import { seed, seedCreate, seedOrganizations, seedPlaced } from "./e2e-seed.ts";
+import { seed, seedCreate, seedPlaced } from "./e2e-seed.ts";
 
 export { AdminLive, AdminRuns, Deployer } from "../../deployer/src/index.ts";
 
@@ -138,36 +132,6 @@ Reflect.set(adminEnv.DISPATCHER, "get", namespace.get);
 // And the router, as the admin's service binding reaches it, likewise.
 Reflect.set(adminEnv.ROUTER, "fetch", cloudflare.router);
 
-/** The organizations seed's cores, by client. */
-const cores = new Map<string, CoreState>();
-
-/** What steering a seeded core takes: which, and how long it holds each answer, if that changes. */
-const steerSchema = z.object({
-  clientId: z.string(),
-  holdMs: z.number().int().nonnegative().optional(),
-});
-
-/**
- * A seeded core, held for `holdMs` before each snapshot it answers (0
- * answers at once), and how many it answered so far.
- */
-const steerCore = async (request: Request): Promise<Response> => {
-  const { clientId, holdMs } = steerSchema.parse(await request.json());
-  const core = cores.get(clientId);
-  if (core === undefined) {
-    return new Response("No such core", { status: 404 });
-  }
-  if (holdMs !== undefined) {
-    core.adminHeld =
-      holdMs === 0
-        ? undefined
-        : async () => {
-            await scheduler.wait(holdMs);
-          };
-  }
-  return Response.json({ reads: core.adminReaders.length });
-};
-
 export default {
   ...server,
   fetch: async (request: Request, env: Env) => {
@@ -195,17 +159,6 @@ export default {
     }
     if (url.pathname === "/__e2e/seed-placed" && request.method === "POST") {
       return Response.json(await seedPlaced(cloudflare, tokens));
-    }
-    if (
-      url.pathname === "/__e2e/seed-organizations" &&
-      request.method === "POST"
-    ) {
-      const seeded = await seedOrganizations(cloudflare, tokens);
-      cores.set(seeded.answered.clientId, seeded.answered.core);
-      return Response.json({ answered: seeded.answered.clientId });
-    }
-    if (url.pathname === "/__e2e/core" && request.method === "POST") {
-      return await steerCore(request);
     }
     // Access, in front of the admin: a staff member's JWT on each request
     // to this machine, in place of any the request carried. Any other

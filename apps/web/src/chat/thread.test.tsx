@@ -1476,7 +1476,7 @@ describe(ChatThread, () => {
     ]);
   });
 
-  it("shows an answer as it is written, busy until it is kept, then done", async () => {
+  it("shows an answer as it is written, busy until it is kept, then done, with Ask again under it and nothing said to have failed", async () => {
     await thread([asked], {
       text: "It adds up.\n\nFour, as **two** and two.",
       code: [],
@@ -1506,10 +1506,15 @@ describe(ChatThread, () => {
 
     expect({
       writing,
-      kept: answer()?.dataset.status,
+      kept: {
+        status: answer()?.dataset.status,
+        again:
+          answer()?.querySelector('button[aria-label="Ask again"]') !== null,
+        failed: answer()?.querySelectorAll('[role="alert"]').length,
+      },
     }).toStrictEqual({
       writing: { status: "streaming", words: true },
-      kept: "done",
+      kept: { status: "done", again: true, failed: 0 },
     });
   });
 

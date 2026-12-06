@@ -13,7 +13,7 @@ import { z } from "zod";
 
 import { clientGrid } from "../../deployer/src/clients/grid.ts";
 import { act, adminDatabase } from "../../deployer/src/db/act.ts";
-import { clients } from "../../deployer/src/db/schema.ts";
+import { clientProvisions, clients } from "../../deployer/src/db/schema.ts";
 import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
 import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
@@ -89,6 +89,13 @@ describe("the client grid", () => {
   it("shows each client's release, channel and its operation's latest run from what the admin recorded, reading no account", async () => {
     const release = await importedRelease("feat(core): on the grid");
     const acme = await liveClient(release);
+    const failing = await liveClient(release);
+    // Its operation's latest run failed: a deploy that failed, as Platform
+    // lists it under what needs a look.
+    await db
+      .update(clientProvisions)
+      .set({ status: "failed", error: "cloudflare_400_10000" })
+      .where(eq(clientProvisions.clientId, failing.clientId));
     const waiting = await recordClient("provisioning");
     const calls = cloudflare.calls.length;
 
@@ -96,6 +103,7 @@ describe("the client grid", () => {
 
     expect({
       acme: rowOf(grid, acme.clientId),
+      failing: rowOf(grid, failing.clientId),
       waiting: rowOf(grid, waiting.clientId),
       calls: cloudflare.calls.length - calls,
     }).toMatchObject({
@@ -105,6 +113,13 @@ describe("the client grid", () => {
         release,
         hostname: `${acme.clientId}.grasp.test`,
         lastDeploy: { releaseId: release, status: "done" },
+      },
+      // What makes Platform list it as needing a look: live, its last
+      // deploy of its release failed, and no pass retrying it.
+      failing: {
+        status: "active",
+        lastDeploy: { releaseId: release, status: "failed" },
+        rollout: { retried: null },
       },
       waiting: { status: "provisioning", lastDeploy: null },
       calls: 0,
