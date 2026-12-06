@@ -41,6 +41,7 @@ import {
   uuidFromHash,
 } from "./audit-outbox.ts";
 import { mayAct } from "./auth/membership-sql.ts";
+import { doublingMs } from "./backoff.ts";
 import {
   addSource,
   changeSourceReaders,
@@ -147,6 +148,12 @@ const leaseMs = clockLeaseMs;
  * the clock's next run, its period.
  */
 const pollMs = clockPeriods.minute;
+
+/**
+ * The longest a rate-limited source waits by its own count
+ * (`retryOf`): an hour, as connect's own readers back off.
+ */
+const throttledMostMs = 60 * clockPeriods.minute;
 
 /**
  * How often every source is listed again in full, its readers read again,
@@ -1763,6 +1770,7 @@ const commit = async (applying: Applying, page: SyncPage): Promise<void> => {
         leaseId: null,
         leaseUntil: null,
         lastSuccessAt: new Date(now),
+        throttled: 0,
         added: 0,
         changed: 0,
         removed: 0,
@@ -1809,7 +1817,12 @@ const commit = async (applying: Applying, page: SyncPage): Promise<void> => {
 /**
  * Gives up `applying`'s source: its `stream` due again at `at`, its
  * cursors as they were or as `set` says, with when, if it names an
- * error.
+ * error. A rate limit (`set` counts it: `retryOf`) holds the row's other
+ * stream back to `at` as well, in the same write: the changes while a
+ * relist is limited, and a relist under way while the changes are, so a
+ * limited source keeps one schedule and is asked once per wait, not once
+ * per stream. A relist not under way keeps its daily time, by which an
+ * overdue one is told (`relistLate`); once it starts, it is held back too.
  */
 const release = async (
   applying: Pick<Applying, "write" | "source" | "stream">,
@@ -1824,17 +1837,26 @@ const release = async (
       | "relistCursor"
       | "relisting"
       | "relistAt"
+      | "throttled"
     >
   > = {}
 ): Promise<void> => {
-  const due =
-    applying.stream === "changes"
-      ? { dueAt: new Date(at) }
-      : { relistAt: new Date(at) };
+  const s = brainSyncSources;
+  const changes = applying.stream === "changes";
+  const due = changes ? { dueAt: new Date(at) } : { relistAt: new Date(at) };
+  let heldBack = {};
+  if (set.throttled !== undefined) {
+    heldBack = changes
+      ? {
+          relistAt: sql`CASE WHEN ${s.relisting} = 1 THEN max(${s.relistAt}, ${at}) ELSE ${s.relistAt} END`,
+        }
+      : { dueAt: sql`max(${s.dueAt}, ${at})` };
+  }
   await applying.write.update(
     brainSyncSources,
     {
       ...due,
+      ...heldBack,
       ...set,
       ...(set.lastError === undefined ? {} : { lastErrorAt: new Date() }),
       leaseId: null,
@@ -1860,8 +1882,13 @@ const readFailure = (error: unknown) => ({
   errorName: errorName(error),
 });
 
-/** How long a throttled read waits: as the provider said, else until the next run. */
-const retryAfterOf = (error: unknown): number => {
+/**
+ * The wait a throttled read's error names (`retryAfterMs`), 0 if none:
+ * the provider's own, or what the connection's pause has left, which
+ * connect sets to a minute for a rate limit that names none, so a read
+ * here never tells the two apart.
+ */
+const namedWaitOf = (error: unknown): number => {
   const details = detailsOf(error);
   const after: unknown =
     typeof details === "object" && details !== null
@@ -1869,7 +1896,40 @@ const retryAfterOf = (error: unknown): number => {
       : undefined;
   return typeof after === "number" && Number.isFinite(after) && after > 0
     ? after
-    : pollMs;
+    : 0;
+};
+
+/**
+ * When a read of `source` that failed with `code` at `now` is tried
+ * again, and what its row keeps of that. Any failure but a rate limit:
+ * at the next run, its count of rate-limited reads left as it is. A rate
+ * limit (`sync.throttled`): one more in a row, and the longer of the wait
+ * its error names and one that grows with the count (a minute, doubling,
+ * to an hour), so a limit that holds for hours (a daily cap) is asked
+ * about less and less often, and pauses the connection for the person's
+ * own calls (connect's egress, on each refused read) a minute an hour
+ * rather than all day. A read that gets through sets the count back to 0
+ * (`commit`, `listPlaces`).
+ */
+const retryOf = (
+  source: Pick<Source, "throttled">,
+  error: unknown,
+  code: string | undefined,
+  now: number
+): { at: number; set: { throttled?: number } } => {
+  if (code !== "sync.throttled") {
+    return { at: now + pollMs, set: {} };
+  }
+  const throttled = source.throttled + 1;
+  return {
+    at:
+      now +
+      Math.max(
+        namedWaitOf(error),
+        doublingMs(pollMs, throttled, throttledMostMs)
+      ),
+    set: { throttled },
+  };
 };
 
 /**
@@ -2210,11 +2270,11 @@ const syncPage = async (
       connectionId: source.connectionId,
       ...readFailure(error),
     });
-    await release(
-      applying,
-      now + (code === "sync.throttled" ? retryAfterOf(error) : pollMs),
-      { lastError: code ?? "sync.failed" }
-    );
+    const retry = retryOf(applying.source, error, code, now);
+    await release(applying, retry.at, {
+      lastError: code ?? "sync.failed",
+      ...retry.set,
+    });
     return;
   }
   if (applying.mode === "names" && !namesOnly(page)) {
@@ -2253,7 +2313,7 @@ const sourceStatement = (
 ) =>
   insert(
     brainSyncSources,
-    sql`SELECT ${of.connectionId}, ${of.feed}, ${place}, ${of.personId}, ${of.provider}, ${of.tenant}, ${of.account}, NULL, 1, 1, ${now}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${relistAt}, NULL, 0, ${of.kind}, 0, 0, ${seenIn}, NULL, NULL`,
+    sql`SELECT ${of.connectionId}, ${of.feed}, ${place}, ${of.personId}, ${of.provider}, ${of.tenant}, ${of.account}, NULL, 1, 1, ${now}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${relistAt}, NULL, 0, ${of.kind}, 0, 0, ${seenIn}, NULL, NULL, 0`,
     of.personId === null
       ? sql`NOT ${closed(of.connectionId)}`
       : sql`NOT ${closed(of.connectionId)} AND NOT ${erasureBegan(of.personId)}`
@@ -2369,9 +2429,12 @@ const listPlaces = async (
     // The connector no longer knows the cursor (an expired folder-list
     // token): the listing starts over from no cursor at the next run,
     // under a new number, as a page read does. What the abandoned listing
-    // named stays; only a listing that ends drops anything.
-    await release(applying, Date.now() + pollMs, {
+    // named stays; only a listing that ends drops anything. A rate limit
+    // waits as a page read's does (`retryOf`).
+    const retry = retryOf(listing, error, code, Date.now());
+    await release(applying, retry.at, {
       lastError: code ?? "sync.failed",
+      ...retry.set,
       ...(code === "sync.restart" ? { cursor: null } : {}),
     });
     return;
@@ -2425,6 +2488,7 @@ const listPlaces = async (
         leaseId: null,
         leaseUntil: null,
         lastSuccessAt: new Date(now),
+        throttled: 0,
       },
       sourceRowOf(listing, placesListing)
     )

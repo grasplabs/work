@@ -2294,8 +2294,15 @@
     {
       "idx": 327,
       "version": "6",
-      "when": 1796518231674,
-      "tag": "0327_app_addresses",
+      "when": 1796543303092,
+      "tag": "0327_brain_sync_throttled",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "6",
+      "when": 1796565069160,
+      "tag": "0328_app_addresses",
       "breakpoints": true
     }
   ]
