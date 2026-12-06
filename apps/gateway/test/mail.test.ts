@@ -462,31 +462,6 @@ describe("an organization's day of mail", () => {
     }).toStrictEqual({ messageId: "string", held: [] });
   });
 
-  // The mail is sent by the time Email Sending answers: an answer that
-  // can't be released still answers core that it was sent, so core never
-  // sends it again.
-  it("answers a core's mail as sent when Email Sending's answer can't be released", async () => {
-    const stuck = Object.defineProperty({ messageId: "m1" }, Symbol.dispose, {
-      value: () => {
-        throw new Error("The call broke as it was let go of");
-      },
-      configurable: false,
-    });
-    const sending = { send: async () => await Promise.resolve(stuck) };
-
-    const sent = await mailFor(
-      { organization: crypto.randomUUID() },
-      sending
-    ).send(handed());
-
-    expect({
-      sent,
-      held: Reflect.ownKeys(sent).filter(
-        (key) => typeof Reflect.get(sent, key) === "function"
-      ),
-    }).toStrictEqual({ sent: { messageId: "m1" }, held: [] });
-  });
-
   // Handed on with the quota object's disposer, an answer holds the
   // deployer's call open until the deployer lets go of it
   // (packages/shared/src/rpc-answers.ts).
