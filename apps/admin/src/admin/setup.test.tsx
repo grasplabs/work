@@ -811,6 +811,58 @@ describe("an organization's Setup", () => {
     });
   });
 
+  it("keeps what staff type in its settings while its core is still asked, as the answer comes", async () => {
+    const answer = Promise.withResolvers<null>();
+    const answered = answeredAdmin({ client: acme });
+    const page = await openAdmin(
+      "/organizations/acme/setup?tab=settings",
+      {
+        fetchClientGrid: [acme],
+        fetchClientAdmin: async () => {
+          await answer.promise;
+          return answered;
+        },
+        fetchClientSetup: setupOf(),
+        fetchClientHosting: null,
+        fetchProvisioningProgress: null,
+        fetchClientAiStatus: null,
+      },
+      { rest: false }
+    );
+    const field = () =>
+      page.container.querySelector<HTMLInputElement>(
+        'input[name="entraTenantId"]'
+      );
+    await until(() => field() !== null);
+    await act(() => {
+      const input = field();
+      if (input !== null) {
+        Reflect.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(input, "typed-before-the-answer");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    const asked = page.calls.filter(
+      ({ fn }) => fn === "fetchClientAdmin"
+    ).length;
+    // What only its core's answer says: when it was read.
+    const readBefore = page.main().includes("Read just now.");
+    answer.resolve(null);
+    await settle();
+
+    expect({
+      askedBeforeTyping: asked > 0,
+      read: [readBefore, page.main().includes("Read just now.")],
+      kept: field()?.value,
+    }).toStrictEqual({
+      askedBeforeTyping: true,
+      read: [false, true],
+      kept: "typed-before-the-answer",
+    });
+  });
+
   it("says Stephen's numbers can't be read while its core doesn't answer or refuses the read, and waits for them while it's asked", async () => {
     const answer = Promise.withResolvers<null>();
     const opened = await openAdmin(
