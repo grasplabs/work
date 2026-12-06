@@ -536,7 +536,12 @@ export class ChannelConversation extends ConversationObject {
         } catch (error) {
           held = { error };
         }
-        await this.#afterAnswers(where, thread);
+        // What follows the answers (their requests sorted by a model
+        // among it) waits while a change waits for the person: nothing is
+        // sent to a model then, and how a question ended isn't known yet.
+        if (state === "settled") {
+          await this.#afterAnswers(where, thread);
+        }
         if (held !== undefined) {
           throw held.error;
         }

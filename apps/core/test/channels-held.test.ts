@@ -21,7 +21,7 @@ import { requestGranted } from "./apps.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { fakeProvider, stephenRequestCalls } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
@@ -873,9 +873,10 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("takes a message queued into the turn before its change was held as asked: nothing more is posted while the change waits, nothing is asked for it, and the one answer after the decision covers it", async () => {
+  it("takes a message queued into the turn before its change was held as asked: nothing more is posted while the change waits, nothing is asked for it, no model sorts its request, and the one answer after the decision covers it", async () => {
     const answered = `Not sent, as you decided, and Cleo isn't copied. ${unique()}`;
     const { person, mail, object } = await queuedBesideHeld(says(answered));
+    const sortsBefore = stephenRequestCalls.length;
     await mail.release();
     // The turn ends with the round that held the send: its card comes.
     await lastCard(person.teams.conversation);
@@ -891,11 +892,26 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       { timeout: 20_000, interval: 20 }
     );
     const { lines } = await reached(person.teams.conversation);
+    // The posts made as the turn parked are done, with whatever follows
+    // them: nothing is due to the conversation's thread any more.
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(object, (instance) =>
+            conversationIn(instance).marks.of("posts")
+          )
+        ).resolves.toBeUndefined();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
     const during = {
       // Cards alone, the turn's and its change's: no line of words for
       // the queued message.
       lines: lines.filter((line) => line !== ""),
       asked: person.provider.requests.length,
+      // Nothing is sent to any model while the change waits: no request
+      // of the person's is sorted until the change is decided.
+      sorts: stephenRequestCalls.length - sortsBefore,
       waiting: await heldFor(person, "chat_app"),
     };
     // Declined in the Inbox: the one turn after it answers both.
@@ -911,6 +927,13 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       { timeout: 20_000, interval: 50 }
     );
     const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+    // Sorted once decided.
+    await vi.waitFor(
+      () => {
+        expect(stephenRequestCalls.length - sortsBefore).toBeGreaterThan(0);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
 
     expect({
       during: { ...during, waiting: during.waiting.length },
@@ -921,7 +944,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       },
       shown: count(await shownLast(person.teams.conversation), answered),
     }).toStrictEqual({
-      during: { lines: [], asked: 1, waiting: 1 },
+      during: { lines: [], asked: 1, sorts: 0, waiting: 1 },
       asked: 2,
       heard: { message: true, decided: true },
       shown: 1,
