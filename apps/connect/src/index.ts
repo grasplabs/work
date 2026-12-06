@@ -1133,6 +1133,7 @@ export default class Connect
         replayed: progress.replayed,
         recovery: progress.recovery,
         pendingActionId: held?.id,
+        mailbox: progress.mailbox,
       });
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
@@ -1156,6 +1157,7 @@ export default class Connect
       provenance: done.result.provenance,
       provider: progress.provider,
       pendingActionId: done.pending?.id ?? held?.id,
+      mailbox: progress.mailbox,
     };
     try {
       const kept = await keptChange(this.env, claims, call, done.change);
