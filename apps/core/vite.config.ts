@@ -121,7 +121,7 @@ export const coreProject = (
     bindings = {},
     services = {},
     model = int8Model,
-    main,
+    main = "./test/core-worker.ts",
     durableObjects,
   }: {
     /**
@@ -146,8 +146,9 @@ export const coreProject = (
      */
     model?: ShippedModel;
     /**
-     * The Worker a project runs instead of core's own: core's, with test
-     * classes beside it (test/meaning-worker.ts).
+     * The Worker a project runs: core's test Worker, its Brain's work held
+     * (test/core-worker.ts), unless a project names one with test classes
+     * beside it (test/meaning-worker.ts).
      */
     main?: string;
     /** Durable Object bindings a project gives other classes of that Worker. */
@@ -279,7 +280,7 @@ export const coreProject = (
       // Read when the pool starts, after the global setup wrote the bundle.
       cloudflareTest(() => ({
         wrangler: { configPath: "./wrangler.jsonc" },
-        ...(main === undefined ? {} : { main }),
+        main,
         // Tests run fully local, including in CI without Cloudflare credentials.
         miniflare: {
           // The embed package's test model's files as bytes, for the

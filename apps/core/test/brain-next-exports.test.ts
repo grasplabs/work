@@ -1,5 +1,5 @@
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -22,6 +22,7 @@ import {
 } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
@@ -423,7 +424,7 @@ const ownExported = async (cookie: string, personId: string) => {
       break;
     }
     // oxlint-disable-next-line no-await-in-loop -- an alarm at a time
-    await runDurableObjectAlarm(store);
+    await ownAlarmRun(store);
   }
   return id;
 };
@@ -601,7 +602,7 @@ describe(
           break;
         }
         // oxlint-disable-next-line no-await-in-loop -- an alarm at a time
-        await runDurableObjectAlarm(store);
+        await ownAlarmRun(store);
       }
       const shown = await ownStatusOf(member.session);
       expect({
