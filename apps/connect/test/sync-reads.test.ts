@@ -843,6 +843,89 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("reads a source's next page while events of its last that core put off are still in the outbox", async () => {
+    const { listener } = await connected();
+    for (let dealId = 1; dealId <= 100; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "x") });
+    }
+    await sync([listener]);
+    const taken = await exports.default.takeConnectorEvents();
+    const [first = "", ...rest] = taken.map((event) => event.id);
+    await exports.default.ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: rest,
+      expired: [],
+      rejected: [],
+    });
+    put(7, { status: "won" });
+    later();
+    const read = dealRequests().length;
+    await sync([listener]);
+    const next = await exports.default.takeConnectorEvents();
+    expect({
+      parts: rest.length > 0,
+      requests: dealRequests().length - read,
+      fresh: told(asCoreReads(next.filter(({ triggered }) => !triggered))),
+      putOff: next.filter(({ triggered }) => triggered).length,
+    }).toStrictEqual({
+      parts: true,
+      requests: 1,
+      fresh: [{ records: ["7"], deleted: [] }],
+      putOff: rest.length,
+    });
+  });
+
+  it("reads a page again whose events core put off before connect committed it, as the same events, and commits it once core takes them", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 100);
+    await sync([listener]);
+    const taken = await exports.default.takeConnectorEvents();
+    // Connect stops in core's ack once the events are put off, before the
+    // index's commit.
+    await stoppedBeforeCommit().ackConnectorEvents({
+      done: [],
+      failed: [],
+      triggered: taken.map((event) => event.id),
+      expired: [],
+      rejected: [],
+    });
+    const stopped = await indexOf(id).checkpoint("changes");
+    // Its put-off events hold nothing back: the page is read again, and
+    // core takes it again, its put-off events beside it, its ack
+    // committing it.
+    later();
+    await sync([listener]);
+    const retaken = await exports.default.takeConnectorEvents();
+    await exports.default.ackConnectorEvents({
+      done: retaken.map((event) => event.id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+    const committed = await indexOf(id).checkpoint("changes");
+    put(7, { status: "won" });
+    later();
+    await sync([listener]);
+    expect({
+      stopped: stopped.checkpoint,
+      // The same events, whose triggers core starts once, by their IDs.
+      again: asCoreReads(retaken.filter((event) => !event.triggered))
+        .map((event) => event.id)
+        .toSorted(),
+      committed: committed.checkpoint !== null,
+      next: told(await delivered()),
+    }).toStrictEqual({
+      stopped: null,
+      again: asCoreReads(taken)
+        .map((event) => event.id)
+        .toSorted(),
+      committed: true,
+      next: [{ records: ["7"], deleted: [] }],
+    });
+  });
+
   it("moves nothing on a failed delivery, and commits the page once core took it", async () => {
     const { id, listener } = await connected();
     putEach(1, 150);

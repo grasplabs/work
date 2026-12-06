@@ -59,7 +59,6 @@ import { revocationsOf, tellKept } from "./access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
-  outboxedEventWithDetailWhere,
   outboxedIfChanged,
   storedEvent,
 } from "./audit-outbox.ts";
@@ -86,7 +85,6 @@ import {
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   deletedPayloadsGone,
-  unusedKeptCountSql,
   unusedKeptDeleted,
 } from "./workflows/kept-events.ts";
 
@@ -1466,21 +1464,10 @@ const endPermission = async (
         )
       )
       .returning(),
-    onConnection
-      ? outboxedEventWithDetailWhere(
-          db,
-          createAuditEvent(
-            changeEntry(by, "permission.revoked", toPermission(found)),
-            "core"
-          ),
-          // The personal kept events deleted with it.
-          { keptDeleted: unusedKeptCountSql(connections) },
-          sql`changes() > 0`
-        )
-      : outboxedIfChanged(
-          db,
-          changeEntry(by, "permission.revoked", toPermission(found))
-        ),
+    outboxedIfChanged(
+      db,
+      changeEntry(by, "permission.revoked", toPermission(found))
+    ),
     ...(found.objectType === "workflow"
       ? [
           workflowGenerationMoved(

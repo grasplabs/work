@@ -197,19 +197,25 @@ const fillOutbox = async (connection: string, count: number) => {
  * and put off by core already when `triggered`: their IDs.
  */
 const outboxRows = async (
-  rows: readonly { connection: string; triggered: boolean }[]
+  rows: readonly {
+    connection: string;
+    triggered: boolean;
+    /** When connect first read it: long ago unless given. */
+    createdAt?: number;
+  }[]
 ): Promise<string[]> => {
   const ids = rows.map(() => crypto.randomUUID());
   await env.DB.batch(
-    rows.map(({ connection, triggered }, at) =>
+    rows.map(({ connection, triggered, createdAt = 0 }, at) =>
       env.DB.prepare(
-        "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at, triggered_at) VALUES (?, ?, ?, '{}', ?, 0, ?)"
+        "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at, triggered_at) VALUES (?, ?, ?, '{}', ?, ?, ?)"
       ).bind(
         ids[at],
         // Its key as connect writes it: its source, and its own ID.
         JSON.stringify([`source-${connection}`, ids[at]]),
         connection,
         at,
+        createdAt,
         triggered ? Date.now() : null
       )
     )
@@ -1599,6 +1605,42 @@ describe("connector events", () => {
       dropped: [
         { target: quiet.id, detail: { reason: "expired", count: 1 } },
         { target: busy.id, detail: { reason: "expired", count: 2 } },
+      ],
+    });
+  });
+
+  it("drop the events core put off past their day of a connection core takes none of, whatever its status, saying so once with how many", async () => {
+    const stalled = await connected();
+    const busy = await connected();
+    await env.DB.prepare(
+      "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+    )
+      .bind(stalled.id)
+      .run();
+    const at = Date.now();
+    const [old1 = "", old2 = "", recent = "", active = ""] = await outboxRows([
+      { connection: stalled.id, triggered: true },
+      { connection: stalled.id, triggered: true },
+      { connection: stalled.id, triggered: true, createdAt: at },
+      { connection: busy.id, triggered: true },
+    ]);
+    await exports.default.syncEventSources([]);
+    const events = await listening();
+
+    expect({
+      old: [await triggeredAtOf(old1), await triggeredAtOf(old2)],
+      recent: (await triggeredAtOf(recent)) !== undefined,
+      // An active connection's core takes, and drops as it does.
+      active: (await triggeredAtOf(active)) !== undefined,
+      dropped: events
+        .filter(({ action }) => action === "connection.events.dropped")
+        .map(({ target, detail }) => ({ target, detail })),
+    }).toStrictEqual({
+      old: [undefined, undefined],
+      recent: true,
+      active: true,
+      dropped: [
+        { target: stalled.id, detail: { reason: "expired", count: 2 } },
       ],
     });
   });

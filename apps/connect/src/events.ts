@@ -1,6 +1,7 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   connectErrors,
+  connectorEventDayMs,
   connectorEventsAckSchema,
   connectorEventsTakeMax,
   eventListenersSchema,
@@ -758,14 +759,16 @@ const nextPollOf = (
     : {};
 
 /**
- * That no event of `sourceId` is in the outbox but those keyed `keys`, as
- * SQL: a sync's page is kept only while core has taken every event of the
- * one before (declared-syncs.ts), its own events, written in the same
- * batch, left aside.
+ * That no event of `sourceId` core hasn't taken is in the outbox but those
+ * keyed `keys`, as SQL: a sync's page is kept only while core has taken
+ * every event of the one before (declared-syncs.ts), its own events,
+ * written in the same batch, left aside. One core put off (`triggered_at`)
+ * was taken: its page was committed as it was put off.
  */
 const noOtherPage = (sourceId: string, keys: readonly string[]): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${connectorEvents}
     WHERE ${sourceOfEventSql} = ${sourceId}
+      AND ${connectorEvents.triggeredAt} IS NULL
       AND ${connectorEvents.key} NOT IN (SELECT value FROM json_each(${JSON.stringify(keys)})))`;
 
 /**
@@ -1741,6 +1744,61 @@ const dropDisconnected = async (env: Env): Promise<void> => {
   }
 };
 
+/**
+ * Drops each event core put off and first read more than a day ago
+ * (`connectorEventDayMs`) of a connection that isn't active: core takes
+ * none of its events, so never acks one expired, and the day holds
+ * whatever the connection's status. One audit event a connection, with
+ * how many, counted as they go. Connections found one index seek after
+ * another (a skip-scan of those holding put-off events).
+ */
+const dropExpiredPutOff = async (env: Env, now: number): Promise<void> => {
+  const { results } = await env.DB.prepare(
+    `WITH RECURSIVE owed(id) AS (
+        SELECT min(connection_id) FROM connector_events
+          WHERE triggered_at IS NOT NULL
+        UNION ALL
+        SELECT (SELECT min(x.connection_id) FROM connector_events AS x
+          WHERE x.triggered_at IS NOT NULL AND x.connection_id > owed.id)
+        FROM owed WHERE owed.id IS NOT NULL)
+      SELECT owed.id AS connectionId FROM owed
+        JOIN connections AS c ON c.id = owed.id AND c.status <> 'active'`
+  ).all();
+  const stopped = z
+    .array(z.object({ connectionId: z.string() }))
+    .parse(results);
+  const db = drizzle(env.DB);
+  const changes = stopped.flatMap(({ connectionId }): GuardedChange[] => {
+    const owed = and(
+      eq(connectorEvents.connectionId, connectionId),
+      isNotNull(connectorEvents.triggeredAt),
+      lte(connectorEvents.createdAt, new Date(now - connectorEventDayMs))
+    );
+    return owed === undefined
+      ? []
+      : [
+          {
+            entry: {
+              actor: { type: "system" },
+              action: "connection.events.dropped",
+              target: { type: "connection", id: connectionId },
+              detail: { reason: "expired" },
+            },
+            from: connectorEvents,
+            where: owed,
+            counted: {
+              count: sql`SELECT count(*) FROM ${connectorEvents} WHERE ${owed}`,
+            },
+            writes: [db.delete(connectorEvents).where(owed)],
+          },
+        ];
+  });
+  const [first, ...rest] = changes;
+  if (first !== undefined) {
+    await recordEventsIf(env, [first, ...rest]);
+  }
+};
+
 /** `ConnectApi.syncEventSources`. */
 export const syncEventSources = async (
   env: Env,
@@ -1753,6 +1811,7 @@ export const syncEventSources = async (
   );
   await reconcile(env, listeners);
   await dropDisconnected(env);
+  await dropExpiredPutOff(env, Date.now());
   const budget = requestBudget(requestsPerSync);
   await pollDue(env, budget, Date.now() + syncTimeMs);
 };
@@ -1889,7 +1948,8 @@ interface OutboxedSync {
 
 /**
  * The sync sources (declared-syncs.ts) of `rows`, by ID, each with every
- * event of it in the outbox.
+ * event of it in the outbox core hasn't taken: one it put off is of a page
+ * committed already, never dropped with a page (`unsettled`).
  */
 const syncSourcesOf = async (
   db: D1Database,
@@ -1910,7 +1970,7 @@ const syncSourcesOf = async (
           .select({ id: connectorEvents.id, key: connectorEvents.key })
           .from(connectorEvents)
           .where(
-            sql`${sourceOfEventSql} IN (SELECT value FROM json_each(${JSON.stringify(sources.map(({ id }) => id))}))`
+            sql`${connectorEvents.triggeredAt} IS NULL AND ${sourceOfEventSql} IN (SELECT value FROM json_each(${JSON.stringify(sources.map(({ id }) => id))}))`
           );
   return new Map(
     sources.map((source) => [

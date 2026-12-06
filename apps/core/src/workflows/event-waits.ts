@@ -138,11 +138,18 @@ import { admitRunEvent, notStartedYet } from "./run-events.ts";
 //   reviewing it. The consent is of use, so listened for and kept, while
 //   the reviewed version is the live one or a run of it is still under
 //   way, which keeps what it was given consent for (kept-events.ts
-//   `consented`); publishing a later version ends that use in its batch
-//   when no such run is left, and the sweep once the last one ends. What
-//   the owner sees: their later version's runs fail at that wait, its run
-//   page saying to approve; nothing tells them as the version is
-//   published (GRA-2473, GRA-2474). An approval by another admin reads nothing and keeps nothing, and a wait
+//   `consented`), until the owner approves a later version: that approval
+//   replaces the earlier one, so those runs take no more (their waits are
+//   refused, `approval_revoked`, and run to their timeout). Publishing a
+//   later version ends that use in its batch when no such run is left,
+//   and the sweep once the last one ends. What the owner sees: their later
+//   version's runs fail at that wait, its run page saying to approve;
+//   nothing tells them as the version is published (GRA-2473, GRA-2474).
+//   No audit event says how many of a personal connection's events were
+//   kept or deleted, nor whether any were (A1): the acts that delete them
+//   record only themselves. The workflow's builders and admins see its
+//   runs, so the fields of the owner's mail a run received.
+//   An approval by another admin reads nothing and keeps nothing, and a wait
 //   through it is refused as its run reaches it, with a plain message
 //   (`workflow.event_unconsented`). The owner's runs alone take the
 //   events, as above. A workflow deleted leaves its kept events to the
@@ -1366,20 +1373,6 @@ const handedLive = async (
 /** What routing an event to waiting runs came to. */
 type Routed = "taken" | "kept" | "unkept" | "retry" | "stale" | "conflict";
 
-/** What one connector delivery's routing made, as it goes. */
-export interface DeliveryTally {
-  /** It got past its use check (`connectionUsedSql`) and was routed. */
-  routed: boolean;
-  /** How many waits it tried to hand it to, handed or refused. */
-  handOffs: number;
-}
-
-/** A tally of a delivery nothing was made for yet. */
-export const newTally = (): DeliveryTally => ({
-  routed: false,
-  handOffs: 0,
-});
-
 // What routing connections' events to waiting runs costs core's D1, out
 // of the queries one invocation may make (`queriesPerInvocationMax`,
 // 1,000): the minute's delivery (connector-events.ts
@@ -1494,12 +1487,10 @@ const handedToEach = async (
     also,
     keeps,
     plainOf,
-    tally,
   }: {
     also: SQL | undefined;
     keeps: boolean;
     plainOf: ReadonlyMap<string, string>;
-    tally: DeliveryTally;
   }
 ): Promise<string[] | "stale"> => {
   const outcomes: string[] = [];
@@ -1508,7 +1499,6 @@ const handedToEach = async (
       // The run's own mail: never its answer.
       continue;
     }
-    tally.handOffs += 1;
     let outcome: Awaited<ReturnType<typeof handedLive>>;
     try {
       // oxlint-disable-next-line no-await-in-loop -- one run after another
@@ -1650,7 +1640,7 @@ const routeEvent = async (
   env: Env,
   event: Outside,
   also: SQL | undefined,
-  { tally, bounded }: { tally: DeliveryTally; bounded: boolean }
+  bounded: boolean
 ): Promise<Routed> => {
   if (also !== undefined && !(await holds(env, also))) {
     return "stale";
@@ -1664,7 +1654,6 @@ const routeEvent = async (
     // is never asked for.
     return "unkept";
   }
-  tally.routed = true;
   const keys = await keysOf(env, event);
   if (keys === undefined || keys.hashes.length === 0) {
     // Its owner's erasure began, or nothing in it a match could name.
@@ -1688,7 +1677,6 @@ const routeEvent = async (
     also,
     keeps,
     plainOf,
-    tally,
   });
   if (outcomes === "stale") {
     // Its secret changed under it: it is handed to no run more.
@@ -1730,7 +1718,7 @@ export const routeSourceEvent = async (
       data: event.data,
     },
     also,
-    { tally: newTally(), bounded: false }
+    false
   );
 
 /** Part `at` of an event `connectorEventsInUse` asks of, as SQL on its row of `json_each`. */
@@ -1801,8 +1789,7 @@ export const connectorEventIdOf = async (
 export const routeConnectorEvent = async (
   env: Env,
   event: ConnectorEvent,
-  stampedBy: string | undefined,
-  tally: DeliveryTally
+  stampedBy: string | undefined
 ): Promise<Routed> =>
   await routeEvent(
     env,
@@ -1820,7 +1807,7 @@ export const routeConnectorEvent = async (
       ...(stampedBy === undefined ? {} : { stampedBy }),
     },
     undefined,
-    { tally, bounded: true }
+    true
   );
 
 /** `waitListeners`' rows, each once, in no order, as SQL text. */
@@ -2252,6 +2239,14 @@ const keptDeleted = (
 };
 
 /**
+ * The most batches of `keptPerStatement` kept events one call deletes
+ * (`deleteKeptOfConnections`, `deleteKeptOfOwner`): a few dozen of D1's
+ * queries, well within what one invocation may make with the rest of its
+ * clock run; the next minute's call goes on from where it stopped.
+ */
+const deletionBatchesPerCall = 10;
+
+/**
  * Stops the connections `ids` for good (`stopped_connections`) and
  * deletes every kept event of theirs, of any part of each, a personal
  * connection's payload first (`payloadsDeleted`), `keptPerStatement` at a
@@ -2262,16 +2257,17 @@ const keptDeleted = (
  * before the mark (read before the disconnect, delivered late) is
  * deleted too, and none is kept or taken after it (`notStoppedSql`); a
  * payload such a delivery writes after its event is deleted here is
- * deleted again by the delivery itself (`keptPayloadIn`). Fails when an
- * owner's object couldn't be asked: the drain asks again, and it goes on
- * from where it stopped.
+ * deleted again by the delivery itself (`keptPayloadIn`). At most
+ * `deletionBatchesPerCall` batches a call: whether none is left. Fails
+ * when an owner's object couldn't be asked. Either way the drain asks
+ * again, and it goes on from where it stopped.
  */
 export const deleteKeptOfConnections = async (
   env: Env,
   ids: readonly string[]
-): Promise<void> => {
+): Promise<boolean> => {
   if (ids.length === 0) {
-    return;
+    return true;
   }
   const db = drizzle(env.DB);
   const prefixes = JSON.stringify(
@@ -2289,7 +2285,7 @@ export const deleteKeptOfConnections = async (
   // a delivery read before writes after is deleted again by it
   // (`keptPayloadIn`), so none outlives what follows.
   await stopped;
-  for (;;) {
+  for (let batch = 0; batch < deletionBatchesPerCall; batch += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
     const due = await db
       .select({ id: keptEvents.id, ownerId: keptEvents.ownerId })
@@ -2297,7 +2293,7 @@ export const deleteKeptOfConnections = async (
       .where(theirs)
       .limit(keptPerStatement);
     if (due.length === 0) {
-      return;
+      return true;
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
     const undeleted = await payloadsDeleted(env, due);
@@ -2314,21 +2310,24 @@ export const deleteKeptOfConnections = async (
       )
     );
   }
+  return false;
 };
 
 /**
  * Deletes every kept event of the personal connections `userId` owns,
- * `keptPerStatement` at a time until none is left, for their erasure's
- * `connect` area (person-erasure.ts), which is complete only once none is
- * (`noneKeptOf`): none is kept after their erasure began (`kept`). Their
- * payloads go with their Workspace object, emptied in its own area.
+ * `keptPerStatement` at a time, at most `deletionBatchesPerCall` batches a
+ * call, for their erasure's `connect` area (person-erasure.ts), which is
+ * complete only once none is left (`noneKeptOf`), so the next run of the
+ * erasure goes on from where this stopped: none is kept after their
+ * erasure began (`kept`). Their payloads go with their Workspace object,
+ * emptied in its own area.
  */
 export const deleteKeptOfOwner = async (
   env: Env,
   userId: string
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  for (;;) {
+  for (let batch = 0; batch < deletionBatchesPerCall; batch += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
     const due = await db
       .select({ id: keptEvents.id })

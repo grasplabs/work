@@ -27,7 +27,8 @@ import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 
 /**
  * Deletes the kept events of every connection a disconnect among `events`
- * stopped: the disconnects held, all of them, when it fails.
+ * stopped: the disconnects held, all of them, when it fails or has more
+ * left than one call deletes (the next drain goes on).
  */
 const keptOfDisconnectsDeleted = async (
   env: Env,
@@ -38,11 +39,14 @@ const keptOfDisconnectsDeleted = async (
     return connectionId === undefined ? [] : [{ event, connectionId }];
   });
   try {
-    await deleteKeptOfConnections(
+    const done = await deleteKeptOfConnections(
       env,
       stopped.map(({ connectionId }) => connectionId)
     );
-    return { ids: [], errors: [] };
+    return {
+      ids: done ? [] : stopped.map(({ event }) => event.id),
+      errors: [],
+    };
   } catch (error) {
     return {
       ids: stopped.map(({ event }) => event.id),

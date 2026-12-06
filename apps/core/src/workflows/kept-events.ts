@@ -170,15 +170,6 @@ const unusedKeptIdsSql = (connections: SQL): SQL =>
     ORDER BY ${keptEvents.id} LIMIT ${keptPerStatement})`;
 
 /**
- * How many kept events `unusedKeptDeleted` deletes, as SQL read in the
- * statement that stores the act's audit event, after the act's own change
- * and before the deletes, in the same batch (`outboxedEventWithDetailWhere`):
- * the count the act records of the events that went with it.
- */
-export const unusedKeptCountSql = (connections: SQL): SQL =>
-  sql`(SELECT count(*) FROM ${unusedKeptIdsSql(connections)})`;
-
-/**
  * The statements that delete, in the batch of an act that may end their
  * use (an approval revoked or replaced, a grant revoked), the personal
  * connections' kept events of `connections` (SQL: a query of their IDs)

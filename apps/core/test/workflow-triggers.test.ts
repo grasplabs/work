@@ -11,11 +11,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { permissionsOpenTo } from "../src/permissions-open.ts";
 import { grantPermission } from "../src/permissions.ts";
-import {
-  deliverConnectorEvent,
-  listenersOf,
-} from "../src/workflows/connector-events.ts";
+import { listenersOf } from "../src/workflows/connector-events.ts";
 import { allEvents } from "./audit-events.ts";
+import { delivered, ownOutbox } from "./connector-outbox.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -119,6 +117,8 @@ const namedAs = (name: string): ConnectionLabel => ({ kind: "named", name });
 /** The trigger holding a permission, if a trigger does. */
 const triggerOf = ({ subject }: Pick<Permission, "subject">): string =>
   subject.type === "trigger" ? subject.triggerId : "";
+
+ownOutbox();
 
 describe("an independent workflow's triggers over /rpc", () => {
   it("are created by a builder of the workflow, acting for them, shown with their configuration, and audited", async () => {
@@ -846,7 +846,12 @@ describe("an independent workflow's triggers over /rpc", () => {
     const granted = {
       standing: await standing(),
       listening: await listening(),
-      delivered: await deliverConnectorEvent(env, event(crypto.randomUUID())),
+      delivered: await delivered(event(crypto.randomUUID())),
+      started: await env.DB.prepare(
+        "SELECT COUNT(*) AS count FROM workflow_start_receipts WHERE invoker_type = 'trigger' AND invoker_id = ?"
+      )
+        .bind(trigger.id)
+        .first<number>("count"),
     };
 
     const subject = { type: "trigger", triggerId: trigger.id };
@@ -899,7 +904,8 @@ describe("an independent workflow's triggers over /rpc", () => {
           { id: schedule.id, start: "requested", events: null },
         ],
         listening: true,
-        delivered: { runs: 1 },
+        delivered: "done",
+        started: 1,
       },
     });
   });

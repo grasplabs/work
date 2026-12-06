@@ -1,4 +1,7 @@
-import { eventListenersMax } from "@grasp-os/shared/connect";
+import {
+  connectorEventDayMs,
+  eventListenersMax,
+} from "@grasp-os/shared/connect";
 import type {
   EventListener,
   OutboxedConnectorEvent,
@@ -24,13 +27,10 @@ import {
   connectorEventsInUse,
   deliveryQueries,
   eventsPerMinute,
-  keptWindowMs,
-  newTally,
   routeConnectorEvent,
   waitListenerCount,
   waitListeners,
 } from "./event-waits.ts";
-import type { DeliveryTally } from "./event-waits.ts";
 import { stampedEventRun } from "./mail-stamps.ts";
 
 // Events connections report, to independent workflows' connector
@@ -74,48 +74,6 @@ const deliveredOf = async (input: unknown): Promise<Delivered> => {
 
 /** The run whose own mail `read` is, as core's own record says, if any. */
 type Stamped = Awaited<ReturnType<typeof stampedEventRun>>;
-
-/**
- * Starts the runs an event a connection reported starts, then hands it to
- * the runs waiting on a match it has, at once: how many workflows it
- * started (or had started, delivered before). A waiting run or a trigger
- * that may take it another time fails the delivery, after the rest are
- * tried, so it is delivered again, the same event to each. The minute's
- * delivery (`pumpConnectorEvents`) puts the routing off when its share is
- * spent.
- */
-export const deliverConnectorEvent = async (
-  env: Env,
-  input: unknown,
-  tally: DeliveryTally = newTally()
-): Promise<{ runs: number }> => {
-  const read = await deliveredOf(input);
-  const stamped = await stampedEventRun(env, read.delivered);
-  // Triggers first: they never wait on a waiting run's owner's object
-  // (event-waits.ts `keyedIn`), nor on how many runs wait.
-  const triggered = await startConnectorTriggers(
-    env,
-    read.event,
-    read.same,
-    stamped
-  ).then(
-    (started) => ({ started }),
-    (error: unknown) => ({ error })
-  );
-  const outcome = await routeConnectorEvent(
-    env,
-    read.event,
-    stamped?.runId,
-    tally
-  );
-  if ("error" in triggered) {
-    throw triggered.error;
-  }
-  if (outcome === "retry") {
-    throw new Error(`Event ${read.event.type} didn't reach every waiting run`);
-  }
-  return triggered.started;
-};
 
 /** What one listener is known by: connect listens by each once. */
 const listenerKey = (listener: EventListener): string =>
@@ -300,8 +258,7 @@ const routedOne = async (
     const outcome = await routeConnectorEvent(
       counted,
       each.read.event,
-      run?.runId,
-      newTally()
+      run?.runId
     );
     return { done: outcome !== "retry", queries: counting.queries() };
   } catch (error) {
@@ -314,7 +271,10 @@ const routedOne = async (
  * Settles `read` (put-off events first) once their triggers started
  * (`triggers`): routes those with a use (`used`) while the minute's share
  * of D1 queries lasts, puts the rest off; one past its day (`late`) is
- * put off without routing, a put-off one already dropped.
+ * put off without routing, a put-off one already dropped. One whose
+ * routing failed after its triggers started is put off as well, so only
+ * its routing is tried again, its attempts counted in the second queue;
+ * one whose triggers failed is delivered again whole (`failed`).
  */
 const routedAll = async (
   env: Env,
@@ -360,7 +320,20 @@ const routedAll = async (
         triggers.stampedOf.get(id)
       );
       spent += queries;
-      settled[done && !failedBefore ? "done" : "failed"].push(id);
+      if (failedBefore) {
+        // Delivered again whole, its triggers with it.
+        settled.failed.push(id);
+      } else if (done) {
+        settled.done.push(id);
+      } else if (triggered) {
+        // Tried again in the second queue, its attempts counted.
+        settled.failed.push(id);
+      } else {
+        // Its triggers started: its routing alone is tried again, in the
+        // second queue, where its attempts count, its triggers never
+        // started twice and its page committed as it goes.
+        settled.triggered.push(id);
+      }
     }
   }
 };
@@ -384,7 +357,7 @@ const routedAll = async (
  * routing's own statements the authority). Once the share is spent, an
  * event just triggered is put off (`triggered`: its triggers don't start
  * again), and a put-off one waits for the next minute where it is. An
- * event first read more than a day ago (`keptWindowMs`) is routed no
+ * event first read more than a day ago (`connectorEventDayMs`) is routed no
  * more: its waits have taken what they would, and its takes and
  * refusals are gone; a put-off one is dropped (`expired`, audited by
  * connect with how many a connection), and one not yet triggered (a
@@ -427,7 +400,7 @@ export const pumpConnectorEvents = async (
   }
   // Routed no more past its day: a put-off one dropped, one just
   // triggered put off, so the next minute drops it as any put-off one.
-  const since = at.getTime() - keptWindowMs;
+  const since = at.getTime() - connectorEventDayMs;
   const late = new Set(
     read.filter(({ outboxed: each }) => each.createdAt <= since)
   );

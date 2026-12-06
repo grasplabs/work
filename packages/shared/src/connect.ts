@@ -2742,6 +2742,14 @@ export const eventListenersSchema = z
  */
 export const connectorEventsTakeMax = 100;
 
+/**
+ * How long after connect first read it a connector event is routed to
+ * waiting runs: a day. Core routes one no more after that, and acks one it
+ * put off as expired; connect drops one put off that core can't take
+ * meanwhile (its connection not active) itself.
+ */
+export const connectorEventDayMs = 24 * 60 * 60 * 1000;
+
 /** A connector event waiting in connect's outbox. */
 export interface OutboxedConnectorEvent {
   id: string;
