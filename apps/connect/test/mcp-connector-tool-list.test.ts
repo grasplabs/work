@@ -6,7 +6,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connections } from "../src/db/schema.ts";
 import { currentTools } from "../src/mcp-connectors.ts";
-import { appFor, auditEvents, callAs, outcome, someone } from "./connect.ts";
+import {
+  appFor,
+  auditEvents,
+  callAs,
+  choose,
+  outcome,
+  someone,
+} from "./connect.ts";
 import { linearCopyOrigin } from "./linear-mcp-fake.ts";
 import type { LinearTool } from "./linear-mcp-fake.ts";
 import {
@@ -162,6 +169,12 @@ describe("a connector's tool list", () => {
     }));
     await listExpires(connectionId);
     await callAs(agent, { connectionId, action: "list_issues", input: {} });
+    // Unchanged, with no choice to clear: kept fresh again, as it was.
+    const unchanged = await env.DB.prepare(
+      "SELECT tool_list_fresh_until > 0 AS fresh, (SELECT group_concat(tool) FROM connection_tool_choices WHERE connection_id = connections.id) AS chosen FROM connections WHERE id = ?"
+    )
+      .bind(connectionId)
+      .first<{ fresh: number; chosen: string | null }>();
     const event = (counts: Record<string, boolean | number>) => ({
       actor: { type: "system" },
       target: { type: "connection", id: connectionId },
@@ -175,9 +188,19 @@ describe("a connector's tool list", () => {
         removed: 0,
         changed: 0,
         reclassed: 0,
+        choicesCleared: 0,
       }),
-      event({ first: false, added: 2, removed: 1, changed: 1, reclassed: 1 }),
+      // `list_issues`'s choice, made as it was called, stays: it is listed.
+      event({
+        first: false,
+        added: 2,
+        removed: 1,
+        changed: 1,
+        reclassed: 1,
+        choicesCleared: 0,
+      }),
     ]);
+    expect(unchanged).toStrictEqual({ fresh: 1, chosen: "list_issues" });
   });
 
   it("is kept, and its change recorded, by one of two reads at once, and both call by the list kept", async () => {
@@ -195,6 +218,33 @@ describe("a connector's tool list", () => {
       asked: 2,
       calledBy: [kept, kept],
       changes: [expect.objectContaining({ added: 1, removed: 0 })],
+    });
+  });
+
+  it("clears the choice of a tool two reads at once both drop by one of them, counted in its one event", async () => {
+    const { connectionId } = await connected();
+    await choose(connectionId, "save_issue", "write");
+    linear.tools = linear.tools.filter(({ name }) => name !== "save_issue");
+    await listExpires(connectionId);
+    const before = await recorded("connector.tools.changed");
+    const { asked } = await twoReadsAtOnce(connectionId);
+    const changes = await recorded("connector.tools.changed");
+    const { results: chosen } = await env.DB.prepare(
+      "SELECT tool FROM connection_tool_choices WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .all<{ tool: string }>();
+
+    expect({
+      asked,
+      changes: changes
+        .slice(before.length)
+        .map(({ detail }) => [detail.removed, detail.choicesCleared]),
+      chosen: chosen.map((row) => row.tool),
+    }).toStrictEqual({
+      asked: 2,
+      changes: [[1, 1]],
+      chosen: ["list_issues"],
     });
   });
 
