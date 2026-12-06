@@ -245,6 +245,9 @@ const eventIdsOf = (taken: { event: string }[]): string[] =>
     ({ event }) => z.object({ id: z.string() }).parse(JSON.parse(event)).id
   );
 
+const primes = () =>
+  graphPaths().filter((path) => path.includes("token=latest")).length;
+
 describe("connector events", () => {
   beforeEach(async () => {
     graph = graphEventsFake();
@@ -788,8 +791,6 @@ describe("connector events", () => {
     });
     const gate = Promise.withResolvers<null>();
     primeGate = gate.promise;
-    const primes = () =>
-      graphPaths().filter((path) => path.includes("token=latest")).length;
     const first = sync([files]);
     await vi.waitFor(() => {
       expect(primes()).toBe(1);

@@ -407,6 +407,10 @@ const killedFrom = async <Prepared extends { index: Index }>(
 /** The scale test's record ids, in order. */
 const scaleId = (n: number): string => `record-${String(n).padStart(6, "0")}`;
 
+const prepareFullSource = async (): Promise<{ index: Index }> => ({
+  index: await fullSource(),
+});
+
 describe("a sync source's index", () => {
   it("changes nothing until a page is committed, and a new stage replaces the one before", async () => {
     const index = freshSource();
@@ -614,9 +618,10 @@ describe("a sync source's index", () => {
     const { index } = await listingSource();
     // Read before the abandon: its next page, and a restart from its start,
     // which only the page committed last moving on makes stale.
+    const bRecords = await records(["b"]);
     const late = await Promise.all([
-      listing(index, await records(["b"])),
-      listing(index, await records(["b"]), { restart: true }),
+      listing(index, bRecords),
+      listing(index, bRecords, { restart: true }),
     ]);
     await expect(index().abandonListing(await here(index()))).resolves.toBe(
       "abandoned"
@@ -663,10 +668,14 @@ describe("a sync source's index", () => {
     const known = randomIdsIn(await rawContents(index()));
     const before = await contents(index(), known);
     const fresh = freshSource();
+    const [indexPosition, freshPosition] = await Promise.all([
+      here(index()),
+      here(fresh()),
+    ]);
     await expect(
       Promise.all([
-        index().abandonListing(await here(index())),
-        fresh().abandonListing(await here(fresh())),
+        index().abandonListing(indexPosition),
+        fresh().abandonListing(freshPosition),
       ])
     ).resolves.toStrictEqual(["none", "none"]);
     await expect(contents(index(), known)).resolves.toBe(before);
@@ -1017,9 +1026,13 @@ describe("a sync source's index", () => {
 
   it("erases all but its page sequence, and refuses every page read before", async () => {
     const index = await fullSource();
+    const [aRecords, eRecords] = await Promise.all([
+      records(["a"]),
+      records(["e"]),
+    ]);
     const beforeErase = await Promise.all([
-      listing(index, await records(["a"]), { restart: true }),
-      changes(index, await records(["e"]), { checkpoint: "d2" }),
+      listing(index, aRecords, { restart: true }),
+      changes(index, eRecords, { checkpoint: "d2" }),
     ]);
     // A source never committed: a page read before its erase was read
     // after none.
@@ -1072,18 +1085,18 @@ describe("a sync source's index", () => {
   });
 
   it("is as before an erase or as after it, never between, wherever the object dies in it", async () => {
-    const prepare = async (): Promise<{ index: Index }> => ({
-      index: await fullSource(),
-    });
-    const reference = await undisturbed(prepare, async ({ index }) => {
-      await index().erase();
-    });
+    const reference = await undisturbed(
+      prepareFullSource,
+      async ({ index }) => {
+        await index().erase();
+      }
+    );
     // The page committed last moved on: a new ID where the old one was.
     expect(reference.after).toContain('"<new id>"');
 
     const runs = await killedFrom(
       1,
-      prepare,
+      prepareFullSource,
       async (instance) => {
         await instance.erase();
       },

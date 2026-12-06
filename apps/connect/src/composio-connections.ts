@@ -245,6 +245,9 @@ const listedIds = async (
   });
 };
 
+const query = (params: Record<string, string>) =>
+  new URLSearchParams({ ...params, limit: String(markedMax) }).toString();
+
 /**
  * Everything at Composio that carries `marker`: auth configs by their
  * name, which Composio can filter by, and the connected accounts of those
@@ -255,8 +258,6 @@ const findMarked = async (
   key: string,
   marker: string
 ): Promise<Target[] | undefined> => {
-  const query = (params: Record<string, string>) =>
-    new URLSearchParams({ ...params, limit: String(markedMax) }).toString();
   const named = ({ name }: z.infer<typeof namedSchema>) => name === marker;
   try {
     const authConfigs = await listedIds(
@@ -287,6 +288,8 @@ const findMarked = async (
   }
 };
 
+const order = (area: Area) => areas.findIndex(([, each]) => each === area);
+
 /**
  * Deletes `targets` at Composio, sessions first, then accounts (which
  * deletes their tokens), then auth configs. What Composio no longer has
@@ -296,7 +299,6 @@ const deleteAtComposio = async (
   key: string,
   targets: readonly Target[]
 ): Promise<Target[]> => {
-  const order = (area: Area) => areas.findIndex(([, each]) => each === area);
   const unique = [
     ...new Map(targets.map((each) => [each.join(":"), each])).values(),
   ];

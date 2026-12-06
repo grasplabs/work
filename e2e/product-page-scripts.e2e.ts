@@ -100,10 +100,9 @@ const attempt = async (
     // The page's own request for it, which its policy allows: core
     // refuses it, and the copy of the module the frame's load left in the
     // cache doesn't answer it (core's answers vary on Sec-Fetch-Site).
-    const fetched = await fetch(address).then(
-      (response) => String(response.status),
-      (error: unknown) => `failed: ${String(error)}`
-    );
+    const fetched = await fetch(address)
+      .then((response) => String(response.status))
+      .catch((error: unknown) => `failed: ${String(error)}`);
 
     return { script, worker, fetch: fetched };
   }, url);
