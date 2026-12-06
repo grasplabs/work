@@ -1370,7 +1370,9 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       });
     });
 
-    const { outcome: answered } = await conversationTurn(userId, "Hi.");
+    // A question, not a greeting alone, which the turn would recall
+    // nothing for and make no analysis of.
+    const { outcome: answered } = await conversationTurn(userId, "What's new?");
 
     // Seven routings: the turn's model admitted, and again by pi, its one
     // request, the recall's analysis, and the request's sorting (its

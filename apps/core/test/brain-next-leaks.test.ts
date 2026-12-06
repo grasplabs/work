@@ -96,6 +96,7 @@ import { chatIdsOf, codeStepTrace } from "./code-step-trace.ts";
 import { mockIdp } from "./idp.ts";
 import type { Claims } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
+import { between, putVector, questionVectorIn } from "./meaning-vectors.ts";
 import { answeringProvider, testModel } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";
@@ -391,6 +392,21 @@ describe(
           async () => await add(split(markers), { kind: "team", teamId: team })
         )
       );
+      // Their own passage means exactly what the twins ask; the shared
+      // ones lie between both questions: nearer the markers' than it is,
+      // and near enough the twins' to follow it.
+      const markersAsk = await questionVectorIn(markers.join(" "));
+      const twinsAsk = await questionVectorIn(twins.join(" "));
+      await putVector(ownStoreOf(reader), own, 1, twinsAsk);
+      for (const source of shared) {
+        // oxlint-disable-next-line no-await-in-loop -- one put at a time
+        await putVector(
+          sharedStore(),
+          source,
+          1,
+          between(markersAsk, twinsAsk)
+        );
+      }
       await allEmbedded([reader]);
       const drawn = async (words: readonly string[]) => {
         const { fromOwn, hands } = await ownedRecallOf(reader, words.join(" "));

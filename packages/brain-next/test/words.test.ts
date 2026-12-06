@@ -205,11 +205,26 @@ describe("a question's terms", () => {
     });
   });
 
-  it("asks a question of stop words alone for them", () => {
-    expect(wordsAsked("to be or not to be")).toStrictEqual({
-      telling: ['"to"', '"be"', '"or"', '"not"'],
-      stops: [],
-    });
+  it("asks nothing of a question of common words alone, or of no word, in any of its languages, and asks every other as written: a name, a short word, thanks", () => {
+    const nothing = [
+      "and him?",
+      "What about that?",
+      "En hij?",
+      "Und er?",
+      "Et lui ?",
+      "¿Y él?",
+      "to be or not to be",
+      "👍",
+      "?!",
+    ];
+    const asked = ["Dale?", "Thanks!", "What is the tag?"];
+
+    expect([...nothing, ...asked].map(wordsAsked)).toStrictEqual([
+      ...nothing.map(() => ({ telling: [], stops: [] })),
+      { telling: ['"dale"'], stops: [] },
+      { telling: ['"thanks"'], stops: [] },
+      { telling: ['"tag"'], stops: ['"what"', '"is"', '"the"'] },
+    ]);
   });
 
   it("keeps the word of an English contraction a word that matters", () => {
