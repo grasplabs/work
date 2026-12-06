@@ -47,6 +47,10 @@ on:
       # release only then.
       current:
         value: ${{ jobs.deploy-platform.outputs.current }}
+      # The build's artifact, by its id: CI's builder-smoke takes the
+      # builder's code's answer from it.
+      artifact-id:
+        value: ${{ jobs.build.outputs.artifact-id }}
   workflow_dispatch:
     inputs:
       stage:
@@ -342,27 +346,3 @@ jobs:
           STORED_SECRETS=$(cf secrets-store secrets list --store-id "$SECRETS_STORE_ID" --per-page 100 | jq -r '[.[].name] | join(",")')
           export STORED_SECRETS
           env -u ALERTS_MAIL_FROM -u ALERTS_MAIL_TO node ../../scripts/cf-deploy.ts --mode "$STAGE" --message "deploy-platform $GITHUB_SHA"
-      # The package builder's smoke test (scripts/builder-smoke.ts): a
-      # small App's packages built by the deployed builder, in its
-      # container, the same bytes as its code answered in the build (the
-      # artifact's packages/builder/smoke-answer.json), or red: the
-      # builder's code ran in the build, not here. Last, and never holding
-      # the release back while no core builds through it yet (core's
-      # cutover makes it part of the deploy): a failure shows as a failed
-      # step and an error on the run's summary, not as a failed job, so
-      # CI's publish-release doesn't wait on it beyond its few seconds.
-      # Staging's alone, where the builder is. It needs the deploy's token:
-      # a Wrangler remote binding uploads a preview Worker of its own, which
-      # only Workers Scripts Edit allows, the same permission that deploys
-      # any Worker.
-      - id: smoke
-        name: Smoke-test the deployed package builder
-        if: ${{ !inputs.secrets-only && inputs.stage == 'staging' && steps.head.outputs.current == 'true' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        run: node scripts/builder-smoke.ts --stage "$STAGE" --expect packages/builder/smoke-answer.json
-      - name: Say the deployed builder failed
-        if: ${{ steps.smoke.outcome == 'failure' }}
-        run: |
-          echo "::error title=Package builder::The deployed package builder failed its smoke test on $STAGE"
-          echo "### The deployed package builder failed its smoke test on $STAGE" >> "$GITHUB_STEP_SUMMARY"

@@ -1202,6 +1202,82 @@ jobs:
     with:
       stage: staging
 
+  # The package builder's smoke test (scripts/builder-smoke.ts), on the
+  # builder deploy-platform just deployed to staging: a small App's
+  # packages built by the deployed builder, in its container, the same
+  # bytes as its code answered in the build (the build artifact's
+  # packages/builder/smoke-answer.json), or red. Red fails the run and the
+  # alert (below) opens its issue. A job of its own after the deploy, not
+  # the deploy's last step: publish-release waits for the whole of Deploy
+  # platform, and the smoke test held it back a median 18 s (up to 99 s,
+  # December 2026). Nothing published needs the builder until core's
+  # cutover: no release binds it (`PACKAGE_BUILDER`, @grasp-os/shared/
+  # gateway), so a release goes out whatever this says.
+  #
+  # The builder it tests is this push's: it runs only while the commit is
+  # still main's head, asked as it starts. A newer push's deploy reaches
+  # the gateway minutes after its merge, and its own smoke test checks
+  # that one. It holds what the smoke step in the deploy held and no more:
+  # the staging Cloudflare token alone (a Wrangler remote binding uploads
+  # a preview Worker, which only Workers Scripts Edit allows), from the
+  # staging 1Password Environment; it sets up with no install script run
+  # (.github/actions/setup, `secrets`) and takes the build's answer as
+  # untrusted input (scripts/platform-artifact.ts).
+  builder-smoke:
+    name: builder-smoke
+    needs: deploy-platform
+    if: github.event_name == 'push' && needs.deploy-platform.outputs.current == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    permissions:
+      contents: read
+    env:
+      STAGE: staging
+    steps:
+      - id: head
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Not smoke-testing $GITHUB_SHA's builder: main's head is $head now, whose deploy tests its own"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.head.outputs.current == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.head.outputs.current == 'true'
+        uses: ./.github/actions/setup
+        with:
+          secrets: true
+      - if: steps.head.outputs.current == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.deploy-platform.outputs.artifact-id }}
+          path: ${{ runner.temp }}/platform
+          skip-decompress: true
+      - if: steps.head.outputs.current == 'true'
+        run: node scripts/platform-artifact.ts "$STAGE" "$RUNNER_TEMP/platform/platform-$STAGE.tar"
+      - if: steps.head.outputs.current == 'true'
+        uses: ./.github/actions/load-1password
+        with:
+          environment: staging
+          service-account-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          secrets: CLOUDFLARE_API_TOKEN
+          required: CLOUDFLARE_API_TOKEN
+      - if: steps.head.outputs.current == 'true'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          CLOUDFLARE_ACCOUNT_ID=$(node scripts/platform-names.ts "$STAGE" accountId)
+          export CLOUDFLARE_ACCOUNT_ID
+          node scripts/builder-smoke.ts --stage "$STAGE" --expect packages/builder/smoke-answer.json
+
   # Main's build of the release must ship what the merge queue's build of
   # the same commit shipped, the one its e2e stack ran on (e2e-build):
   # core and the static files as they are; connect ran from its source.
@@ -1418,6 +1494,7 @@ jobs:
         release,
         release-as-tested,
         deploy-platform,
+        builder-smoke,
         publish-release,
         test-caches,
         environments,
