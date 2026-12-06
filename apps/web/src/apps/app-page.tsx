@@ -20,14 +20,14 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { PageLoading } from "../frame/page-states.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { pageHref, useAppAddress } from "../pages/app-address.ts";
-import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
-import type { FrameStatus } from "../pages/page-frame.tsx";
+import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
+import type { FrameGuard, FrameStatus } from "../pages/page-frame.tsx";
 import { buildsApp } from "./app-role.ts";
 import { loadAppWorkspace } from "./app-workspace-load.ts";
 import type {
@@ -146,7 +146,8 @@ const NoPage = ({ archived }: { archived: boolean }) => {
  * App's own router; where it is goes in the address
  * (pages/app-address.ts). The frame has no bar of its own: the App's
  * names it, and says what the frame is doing. Reload starts its pages
- * afresh on its current version, where they were; Open full page opens
+ * afresh on its current version, where they were, asking first as leaving
+ * does while its page holds unsaved edits (`FrameGuard`); Open full page opens
  * the route open now outside the shell (apps.$app.full.tsx).
  */
 const LiveApp = ({
@@ -165,6 +166,8 @@ const LiveApp = ({
     sub: `/apps/${id}/pages`,
   });
   const [reloads, setReloads] = useState(0);
+  // Reload asks the frame first, while its page holds edits (`FrameGuard`).
+  const frame = useRef<FrameGuard>(null);
   const [status, setStatus] = useState<FrameStatus>();
   const opens = pages && !app.archived;
   return (
@@ -182,9 +185,11 @@ const LiveApp = ({
                     address.at ?? "/"
                   )}
                   onReload={() => {
-                    setReloads((before) => before + 1);
-                    // Its current version is read again too.
-                    void router.invalidate();
+                    dropFrame(frame.current, () => {
+                      setReloads((before) => before + 1);
+                      // Its current version is read again too.
+                      void router.invalidate();
+                    });
                   }}
                 />
               ) : null}
@@ -208,6 +213,7 @@ const LiveApp = ({
             bare
             embedded
             key={reloads}
+            ref={frame}
             onMoved={address.handleMoved}
             // Loading the App again reads its current version again too.
             onReload={() => {

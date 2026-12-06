@@ -42,7 +42,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { setActiveChat } from "../chat/active-chat.ts";
 import { slotOf } from "../chat/chat-subject.ts";
@@ -66,8 +66,12 @@ import type { Loaded } from "../load-from-core.tsx";
 import { pageHref } from "../pages/app-address.ts";
 import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameCover } from "../pages/frame-cover.tsx";
-import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
-import type { FrameFix, FrameStatus } from "../pages/page-frame.tsx";
+import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
+import type {
+  FrameFix,
+  FrameGuard,
+  FrameStatus,
+} from "../pages/page-frame.tsx";
 import { useCore } from "../use-core.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
@@ -931,6 +935,7 @@ const LivePreview = ({
   width,
   onMoved,
   onStatus,
+  frame,
 }: {
   app: App;
   /** Where in the App it is; its first page until it went anywhere. */
@@ -940,6 +945,8 @@ const LivePreview = ({
   onMoved: (href: string) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
+  /** Its frame's guard, which Reload asks before it starts the frame afresh (`FrameGuard`). */
+  frame: Ref<FrameGuard>;
 }) => {
   const { t } = useLingui();
   const { name } = app;
@@ -955,6 +962,7 @@ const LivePreview = ({
       <PageFrame
         app={app.id}
         at={at}
+        ref={frame}
         bare
         embedded
         onMoved={onMoved}
@@ -1360,6 +1368,8 @@ const Building = ({
     members: membersRead,
     mine: !theirs && sharesApp(app),
   });
+  // The frame of the team's version, while it shows: Reload asks it first.
+  const frame = useRef<FrameGuard>(null);
   const { controls, width, at, onMoved, reloads } = usePreviewControls(
     app,
     theirs,
@@ -1387,7 +1397,14 @@ const Building = ({
             setShares((before) => before + 1);
           }}
           pending={changesLine}
-          preview={controls}
+          preview={{
+            ...controls,
+            // The team's version asks first while its page holds edits;
+            // the builders' preview holds none to lose.
+            onReload: () => {
+              dropFrame(frame.current, controls.onReload);
+            },
+          }}
           running={busy}
           settingUp={settingUp}
           status={status}
@@ -1426,6 +1443,7 @@ const Building = ({
             <LivePreview
               app={app}
               at={at}
+              frame={frame}
               key={`live/${reloads}`}
               onMoved={onMoved}
               onStatus={setStatus}
