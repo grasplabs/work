@@ -87,6 +87,17 @@ const sending = (id: string, action: string) => ({
   action,
 });
 
+const codeOf = (id: string): unknown => codesAt(followedBy(mailing(id, "x")));
+
+const raising = (error: Record<string, unknown>) =>
+  codesAt(
+    followedBy({
+      id: "refuse",
+      type: "raise",
+      error: { code: "invoice.rejected", message: "No.", ...error },
+    })
+  );
+
 describe("checking a workflow", () => {
   it("accepts every step kind of the format, and every call", () => {
     expect(
@@ -358,8 +369,6 @@ describe("checking a workflow", () => {
       "eval",
     ];
     const invalid = ["send-invoice", "Send", "_send", "__proto__", "a.b"];
-    const codeOf = (id: string): unknown =>
-      codesAt(followedBy(mailing(id, "x")));
     expect({
       reserved: reserved.map((id) => codeOf(id)),
       invalid: invalid.map((id) => codeOf(id)),
@@ -580,14 +589,6 @@ describe("checking a workflow", () => {
   });
 
   it("refuses a raise whose error `AppError` can't build, at the part that can't be", () => {
-    const raising = (error: Record<string, unknown>) =>
-      codesAt(
-        followedBy({
-          id: "refuse",
-          type: "raise",
-          error: { code: "invoice.rejected", message: "No.", ...error },
-        })
-      );
     expect({
       // 250 emoji: 250 characters the schema counts, 500 code units.
       longest: raising({ message: "\u{1F600}".repeat(250) }),

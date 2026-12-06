@@ -46,8 +46,8 @@ export const useChecks = (): void => {
   expectTypeOf<TextFieldName<{ body?: string; title: string }>>().toEqualTypeOf<
     "body" | "title"
   >();
-  // @ts-expect-error -- a form has no record to reload
-  void create.reload;
+  // A form has no record to reload.
+  expectTypeOf(create).not.toHaveProperty("reload");
   // @ts-expect-error -- a value of the wrong type
   void useForm(api.notes.create, { defaultValues: { title: 1 } });
   // @ts-expect-error -- a function-bound form takes no onSubmit of its own

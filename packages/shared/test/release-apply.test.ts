@@ -49,6 +49,8 @@ const release = (
   coreConfigShape: 1,
 });
 
+const on = (pi?: string) => release(["v1"], pi);
+
 describe("moving a deployment between releases", () => {
   it("lets a deployment go forward, or back to a release with every migration its scripts ran", () => {
     const older = release(["v1", "v2"], "1.6.0");
@@ -82,7 +84,6 @@ describe("moving a deployment between releases", () => {
   });
 
   it("refuses a release that can't read the chats the running one stores, a patch apart or not", () => {
-    const on = (pi?: string) => release(["v1"], pi);
     const observed = { migrated: {} };
     expect({
       olderMinor: canMove(on("1.6.0"), on("1.5.9"), observed),

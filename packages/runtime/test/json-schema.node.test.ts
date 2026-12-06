@@ -34,15 +34,16 @@ const passes = (schema: ReturnType<typeof v.string>, text: string): boolean => {
   return !("then" in result) && result.issues === undefined;
 };
 
+const both = (schema: ReturnType<typeof v.string>, text: string) => [
+  fitsString(jsonSchemaOf(schema.descriptor), text),
+  passes(schema, text),
+];
+
 describe("a descriptor as JSON Schema", () => {
   it("describes string bounds never stricter than the descriptor", () => {
     // "😀" is one character but two UTF-16 units.
     const upTo2 = v.string().max(2);
     const atLeast2 = v.string().min(2);
-    const both = (schema: ReturnType<typeof v.string>, text: string) => [
-      fitsString(jsonSchemaOf(schema.descriptor), text),
-      passes(schema, text),
-    ];
     expect({
       maxEmoji: both(upTo2, "😀"),
       maxLetters: both(upTo2, "ab"),
