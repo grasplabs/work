@@ -11,12 +11,7 @@ import type { ReactNode } from "react";
 import { loadCoreStatus, signOut } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { TopError } from "../frame/top-error.tsx";
-import {
-  isRefused,
-  keepWhileSigningIn,
-  linkSecret,
-  openSession,
-} from "../interview/api.ts";
+import { isRefused, linkSecret, openSession } from "../interview/api.ts";
 import type { OpenSession } from "../interview/api.ts";
 import { Actions, Page as Calm, Words } from "../interview/calm.tsx";
 import { jumpOnOpen } from "../interview/dev-jump.tsx";
@@ -24,6 +19,7 @@ import { Frame } from "../interview/frame.tsx";
 import { holdInterview, releaseInterview } from "../interview/kept.ts";
 import { InterviewPage } from "../interview/page.tsx";
 import { resumed } from "../interview/progress.ts";
+import { keepWhileSigningIn } from "../interview/signing-in.ts";
 import { fromTheTop, gathering } from "../onboarding/field/poses.ts";
 import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
 import { SignInOptions } from "../sign-in-options.tsx";
@@ -35,7 +31,7 @@ import { SignInOptions } from "../sign-in-options.tsx";
 // the link, and opens for that account alone. The secret after the `#`,
 // which the browser sends nowhere but in the bodies of the link's own
 // calls, names which interview; while they are away signing in, this tab
-// alone keeps it (api.ts `keepWhileSigningIn`). Anyone else is told the
+// alone keeps it (signing-in.ts `keepWhileSigningIn`). Anyone else is told the
 // link opens nothing, and nothing that was said (core's onboarding/links.ts).
 
 /** What the page shows, and the secret it was opened with. */

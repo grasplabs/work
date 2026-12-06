@@ -33,13 +33,10 @@ Object.assign(interviewRoute.options, {
 
 const routeTree = rootRoute.addChildren([interviewRoute]);
 
-// Its own connection to core, as the app's: when the session ends, the page
-// loads again and asks who signs in.
-const core = new CoreConnection({
-  onSessionEnded: () => {
-    window.location.reload();
-  },
-});
+// Its own connection to core, as the app's: when the session ends, the
+// Apps' addresses forget what they kept and the page loads again, asking
+// who signs in (core-connection.ts `reloadSignedOut`).
+const core = new CoreConnection({});
 
 /**
  * The interview failed to show: why, as anywhere in the app

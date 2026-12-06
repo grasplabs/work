@@ -7,7 +7,6 @@ import { CoreConnection } from "./core-connection.ts";
 import { NotFound } from "./frame/page-states.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
 import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
-import { forgetAppAddresses } from "./pages/app-addresses.ts";
 import { RouteError } from "./route-error.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
@@ -15,28 +14,14 @@ import { routeTree } from "./routeTree.gen.ts";
 // interview's (boot-path.ts).
 
 // The tab's one connection to core, made once and handed to every route
-// and every App frame. When the person's session ends, the frames stop and
-// the page loads again: the shell finds
-// nobody signed in, and sends them to sign in and back to where they were.
+// and every App frame. When the person's session ends, the frames stop,
+// the Apps' addresses forget what they kept, and the page loads again
+// (core-connection.ts `reloadSignedOut`): the shell finds nobody signed
+// in, and sends them to sign in and back to where they were.
 // Whether the company's onboarding is behind it is asked as it opens only
 // where the page the tab opened on asks it at once (the shell's pages and
 // the wait): every call of Grasp's staff is in the client's audit log.
 const core = new CoreConnection({
-  onSessionEnded: (why) => {
-    // Signed out, the session gone: what the person's Apps kept at their
-    // own addresses goes before the page loads again (every App frame
-    // stopped first). Another person's session is left to an App's
-    // address to forget at its next open.
-    void (async () => {
-      try {
-        if (why === "signed-out") {
-          await forgetAppAddresses();
-        }
-      } finally {
-        window.location.reload();
-      }
-    })();
-  },
   asksOnboarding: () =>
     // oxlint-disable-next-line no-use-before-define -- asked as the connection opens, once the router is made
     router

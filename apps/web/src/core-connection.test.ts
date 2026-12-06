@@ -15,6 +15,7 @@ import {
 
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { slotOf } from "./chat/chat-subject.ts";
+import { draftFor } from "./chat/drafts.ts";
 import { reconnectQuietMs } from "./chat/reconnecting.ts";
 import {
   CoreConnection,
@@ -28,7 +29,7 @@ import {
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
 import { changeFailureText } from "./core-dropped-error.ts";
 import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
-import { keptKey } from "./onboarding/kept.ts";
+import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
 import { coreStandIn } from "./test-core.ts";
@@ -58,6 +59,8 @@ type Answer =
       held?: Promise<unknown>;
       /** Their session ended: core refuses to say who they are. */
       gone?: boolean;
+      /** When their session runs out (ISO 8601), as core says. */
+      expiresAt?: string;
     }
   | "nobody"
   | "down";
@@ -70,8 +73,10 @@ interface Fake {
   sessionDisposed: boolean;
   /** Breaks it, as a dropped socket does. */
   break: () => void;
-  /** Breaks it as core does once the session ended (close code 4401). */
+  /** Breaks it as core does once the session ended before its time (close code 4401). */
   endSession: () => void;
+  /** Breaks it as core does once the session ran its length (close code 4410). */
+  expireSession: () => void;
   /** Stops it answering anything, without saying so, as a socket the network died under. */
   silence: () => void;
   /** Answers every ping it held back since, as a socket that recovers. */
@@ -98,8 +103,8 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
     hostTakesMs: 0,
   };
   const opened: Fake[] = [];
-  /** The stand-in connections core closed as their session ended. */
-  const signedOut = new WeakSet<object>();
+  /** How core closed each stand-in connection as its session ended. */
+  const closedAs = new WeakMap<object, "signed-out" | "expired">();
   const ended: string[] = [];
   /** What the tab asked core, by name, on any connection. */
   const asked: string[] = [];
@@ -128,13 +133,15 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
             return await Promise.resolve({});
           }
           // As it is when asked: a test may rename the person meanwhile.
-          const { userId, name, gone } = answer;
+          const { userId, name, gone, expiresAt } = answer;
           if (gone === true) {
             throw authErrors.create("auth.unauthenticated");
           }
-          return await Promise.resolve(
-            name === undefined ? { userId } : { userId, name }
-          );
+          return await Promise.resolve({
+            userId,
+            ...(name === undefined ? {} : { name }),
+            ...(expiresAt === undefined ? {} : { expiresAt }),
+          });
         },
       };
       const fake: Fake = {
@@ -146,7 +153,12 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
         },
         endSession: () => {
           // oxlint-disable-next-line no-use-before-define -- set below, before anyone ends it
-          signedOut.add(stub);
+          closedAs.set(stub, "signed-out");
+          broken?.(new Error(socketClosed));
+        },
+        expireSession: () => {
+          // oxlint-disable-next-line no-use-before-define -- set below, before anyone ends it
+          closedAs.set(stub, "expired");
           broken?.(new Error(socketClosed));
         },
         silence: () => {
@@ -215,7 +227,7 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
           },
           clock: { now: () => Date.now(), visible: () => page.visible },
         }),
-    signedOut: (api) => signedOut.has(api),
+    endedAs: (api) => closedAs.get(api),
     checkHost: async () => {
       const said = Promise.withResolvers<HostCheck>();
       setTimeout(() => {
@@ -261,6 +273,32 @@ const refusal = async (promise: Promise<unknown>): Promise<unknown> => {
 const one = { userId: "one" };
 const two = { userId: "two" };
 
+/**
+ * What `userId` typed and didn't send in this browser: a chat's draft, and
+ * a half-done setup with the message they wrote and its steps' lines.
+ */
+const typedBy = (userId: string): void => {
+  localStorage.setItem(
+    `grasp.chat.draft.${userId}.chat-1`,
+    JSON.stringify({ text: "Who owes us?", mentions: [] })
+  );
+  localStorage.setItem(
+    keptKey(userId),
+    JSON.stringify({ reached: 3, message: "Hi all, ..." })
+  );
+  localStorage.setItem(keptLinesKey(userId), JSON.stringify({}));
+};
+
+/** What this browser still keeps of what `userId` typed. */
+const typedOf = (userId: string) => ({
+  draft: draftFor(userId, "chat-1", "chat").text,
+  setup: localStorage.getItem(keptKey(userId)) !== null,
+  lines: localStorage.getItem(keptLinesKey(userId)) !== null,
+});
+
+const allTyped = { draft: "Who owes us?", setup: true, lines: true };
+const noneTyped = { draft: "", setup: false, lines: false };
+
 /** What the document says of whether the tab is shown, saying nothing of it. */
 const shownAs = (state: DocumentVisibilityState): void => {
   Object.defineProperty(document, "visibilityState", {
@@ -278,6 +316,8 @@ describe("the tab's one connection to core", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("serves the shell and every App frame over one connection", async () => {
@@ -495,6 +535,7 @@ describe("the tab's one connection to core", () => {
       keptKey("their-account"),
       JSON.stringify({ reached: 3, message: "Hi all, ..." })
     );
+    typedBy("one");
 
     // Signed out on another device, or removed: core closes the connection.
     opened[0]?.endSession();
@@ -506,6 +547,7 @@ describe("the tab's one connection to core", () => {
       chatLink: pendingChatLink(),
       draft: localStorage.getItem(draft),
       setup: localStorage.getItem(keptKey("their-account")),
+      typed: typedOf("one"),
     }).toStrictEqual({
       told: ["signed-out"],
       ended: ["page reloads"],
@@ -513,8 +555,92 @@ describe("the tab's one connection to core", () => {
       chatLink: undefined,
       draft: null,
       setup: null,
+      typed: noneTyped,
     });
     await expect(refusal(core.session())).resolves.toBe("auth.unauthenticated");
+  });
+
+  it("keeps what the person typed and didn't send when core closes the connection as their session ran out, for them to find once signed in again, and forgets the rest", async () => {
+    const { core, opened, ended } = tab([one]);
+    await core.session();
+    const frame = frameOn(core);
+    typedBy("one");
+    setActiveChat("their-chat");
+    keepChatLink("their-chat-link-secret");
+
+    opened[0]?.expireSession();
+    const after = {
+      told: [...frame.told],
+      ended: [...ended],
+      chat: activeChat(),
+      chatLink: pendingChatLink(),
+    };
+    // They sign in again: the page loads anew, on a connection as them.
+    const again = tab([one]);
+    await again.core.session();
+
+    expect({ after, typed: typedOf("one") }).toStrictEqual({
+      after: {
+        told: ["expired"],
+        ended: ["page reloads"],
+        chat: undefined,
+        chatLink: undefined,
+      },
+      typed: allTyped,
+    });
+  });
+
+  it.each([
+    // The laptop slept through the session's end, and well past it.
+    { away: "past its end", awayMs: 13 * 3_600_000, why: "expired" },
+    // Ended elsewhere before its time.
+    { away: "before its end", awayMs: 3_600_000, why: "signed-out" },
+    // Just past it: the browser's clock may run ahead of core's, so the
+    // page can't be sure it ran out, and takes the safe side.
+    {
+      away: "a minute past its end",
+      awayMs: 12 * 3_600_000 + 60_000,
+      why: "signed-out",
+    },
+  ] as const)(
+    "when a connection made again after the tab was away $away finds the session gone, takes it as $why",
+    async ({ awayMs, why }) => {
+      vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+      const { core, page, opened, ended, comeBack } = tab([
+        { userId: "one", expiresAt: "2026-12-01T20:00:00.000Z" },
+        { userId: "one", gone: true },
+      ]);
+      await core.session();
+      vi.spyOn(Math, "random").mockReturnValue(1);
+      const frame = frameOn(core);
+      typedBy("one");
+      page.visible = false;
+      opened[0]?.break();
+      await vi.advanceTimersByTimeAsync(awayMs);
+
+      page.visible = true;
+      comeBack();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect({ told: frame.told, ended, typed: typedOf("one") }).toStrictEqual({
+        told: [why],
+        ended: ["page reloads"],
+        typed: why === "expired" ? allTyped : noneTyped,
+      });
+    }
+  );
+
+  it("keeps only the typed text of whoever signs in, so what someone else left on the browser, its page opened anew, stays for nobody else", async () => {
+    typedBy("one");
+    typedBy("two");
+    const { core } = tab([two]);
+
+    await core.session();
+
+    expect({ one: typedOf("one"), two: typedOf("two") }).toStrictEqual({
+      one: noneTyped,
+      two: allTyped,
+    });
   });
 
   it("tells every frame, and still reloads, when stopping one of them throws", async () => {
@@ -1387,7 +1513,7 @@ const tabOverSockets = (outcomes: Outcome[], tabIs?: { visible: boolean }) => {
     },
     // In front unless `tabIs` says otherwise.
     clock: { now: () => Date.now(), visible: () => tabIs?.visible ?? true },
-    signedOut: (api) => signedOut.has(api),
+    endedAs: (api) => (signedOut.has(api) ? "signed-out" : undefined),
   });
   return {
     core,

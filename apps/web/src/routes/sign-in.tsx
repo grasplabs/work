@@ -10,9 +10,8 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 
-import { forgetActiveChats } from "../chat/active-chat.ts";
 import { GoogleLogo, MicrosoftLogo } from "../connections/brand-logos.ts";
-import { loadCoreStatus } from "../core-connection.ts";
+import { forgetSignedOut, loadCoreStatus } from "../core-connection.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
 import { SignIn as SignInPage } from "../frame/sign-in/sign-in.tsx";
@@ -251,8 +250,8 @@ export const Route = createFileRoute("/sign-in")({
     ...signInErrorSearch(search),
   }),
   loaderDeps: ({ search }) => ({ returnTo: search.returnTo }),
-  // Read only once opened, never ahead (navigation.ts): it forgets the
-  // last person's open chat.
+  // Read only once opened, never ahead (navigation.ts): it forgets what
+  // the last person left open.
   preload: false,
   loader: async ({ context: { core }, deps }) => {
     const status = await loadCoreStatus(core);
@@ -261,10 +260,12 @@ export const Route = createFileRoute("/sign-in")({
       throw redirect({ href: deps.returnTo });
     }
     // Signed out, as core says it: whoever signs in next in this tab
-    // starts without the last person's open chat, which isn't theirs to
-    // open. Not while core can't be reached, when nobody knows who is in.
+    // starts without what the last person left open, which isn't theirs
+    // (core-connection.ts `forgetSignedOut`); what they typed stays only
+    // for them, until the next sign-in. Not while core can't be reached,
+    // when nobody knows who is in.
     if (status.connected) {
-      forgetActiveChats();
+      forgetSignedOut();
     }
     return { ...status, ...(await otherSession()) };
   },

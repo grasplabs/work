@@ -10,8 +10,9 @@ import type { BoxMention } from "./mentions.tsx";
 // start and the dock share the person's own. The words and what they
 // mention, never the files: a file picked for the box is the page's until
 // the question carries it, and nothing is kept of it. Every box showing a
-// chat reads the same draft (the chat's page and its dock alike), and
-// signing out forgets them all.
+// chat reads the same draft (the chat's page and its dock alike).
+// Signing out forgets them all; a session that ran out keeps them for its
+// person alone, whose next sign-in finds them (core-connection.ts).
 
 /** A chat's unsent words, and what they mention (`@`). */
 export interface Draft {
@@ -183,16 +184,26 @@ export const moveNewDraft = (
   }
 };
 
-/** Forgets every draft kept in this browser: the person signed out. */
-export const forgetDrafts = (): void => {
-  read.clear();
+/**
+ * Forgets every draft kept in this browser, but for `keeping`'s when
+ * named: the person signed out, or `keeping` signed in.
+ */
+export const forgetDrafts = (keeping?: string): void => {
+  const theirs = keeping === undefined ? undefined : `${prefix}${keeping}.`;
+  const forgotten = (key: string): boolean =>
+    key.startsWith(prefix) && (theirs === undefined || !key.startsWith(theirs));
+  for (const key of read.keys()) {
+    if (forgotten(key)) {
+      read.delete(key);
+    }
+  }
   try {
     const keys = Array.from(
       { length: localStorage.length },
       (_, index) => localStorage.key(index) ?? ""
     );
     for (const key of keys) {
-      if (key.startsWith(prefix)) {
+      if (forgotten(key)) {
         localStorage.removeItem(key);
       }
     }
