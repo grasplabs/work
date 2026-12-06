@@ -14,7 +14,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionEnded } from "../core-connection.ts";
+import { keptKey } from "../onboarding/kept.ts";
 import { Route } from "../routes/interview.tsx";
+import { keepWhileSigningIn } from "./signing-in.ts";
 
 // The page of an interview link that opens nothing (`/interview#<secret>`),
 // through its route, against core's interview route faked as `fetch`
@@ -22,7 +24,9 @@ import { Route } from "../routes/interview.tsx";
 // one signed in, which core refuses alike (`interview.link_invalid`), so
 // the page tells nothing about whose it is. It says the interview can't be
 // opened, in core's words, and offers the way out to sign in as someone
-// else: signing out. A link with no secret at all needs no way out.
+// else: signing out. A link with no secret at all needs no way out. Back
+// from signing in for it, what anyone typed in Grasp on this browser and
+// didn't send is forgotten: the page never learns who signed in.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -156,6 +160,21 @@ describe("an interview link that opens nothing", () => {
       signedOut: "/api/auth/sign-out",
       ended: ["signed-out"],
     });
+  });
+
+  it("forgets what anyone typed in Grasp on this browser and didn't send once back from signing in for the link, whoever signed in", async () => {
+    const draft = "grasp.chat.draft.ada.chat-1";
+    localStorage.setItem(draft, JSON.stringify({ text: "Who owes us?" }));
+    localStorage.setItem(keptKey("ada"), JSON.stringify({ message: "Hi" }));
+    // Away signing in: the sign-in sends the page back without its `#`.
+    keepWhileSigningIn("s".repeat(43));
+
+    await shown("");
+
+    expect({
+      draft: localStorage.getItem(draft),
+      setup: localStorage.getItem(keptKey("ada")),
+    }).toStrictEqual({ draft: null, setup: null });
   });
 
   it("says a link with no secret doesn't work, and asks core nothing", async () => {

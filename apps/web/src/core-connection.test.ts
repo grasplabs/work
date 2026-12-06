@@ -13,8 +13,11 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { markMade, showsMadeTip } from "./apps/made-tip.ts";
+import { close as closeNotice, isClosed } from "./apps/test-data-closed.ts";
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { slotOf } from "./chat/chat-subject.ts";
+import { draftFor } from "./chat/drafts.ts";
 import { reconnectQuietMs } from "./chat/reconnecting.ts";
 import {
   CoreConnection,
@@ -28,7 +31,11 @@ import {
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
 import { changeFailureText } from "./core-dropped-error.ts";
 import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
-import { keptKey } from "./onboarding/kept.ts";
+import {
+  keepWhileSigningIn,
+  takeKeptWhileSigningIn,
+} from "./interview/signing-in.ts";
+import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
 import { coreStandIn } from "./test-core.ts";
@@ -58,6 +65,8 @@ type Answer =
       held?: Promise<unknown>;
       /** Their session ended: core refuses to say who they are. */
       gone?: boolean;
+      /** When their session runs out (ISO 8601), as core says. */
+      expiresAt?: string;
     }
   | "nobody"
   | "down";
@@ -70,8 +79,10 @@ interface Fake {
   sessionDisposed: boolean;
   /** Breaks it, as a dropped socket does. */
   break: () => void;
-  /** Breaks it as core does once the session ended (close code 4401). */
+  /** Breaks it as core does once the session ended before its time (close code 4401). */
   endSession: () => void;
+  /** Breaks it as core does once the session ran its length (close code 4410). */
+  expireSession: () => void;
   /** Stops it answering anything, without saying so, as a socket the network died under. */
   silence: () => void;
   /** Answers every ping it held back since, as a socket that recovers. */
@@ -98,8 +109,15 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
     hostTakesMs: 0,
   };
   const opened: Fake[] = [];
-  /** The stand-in connections core closed as their session ended. */
-  const signedOut = new WeakSet<object>();
+  /**
+   * The page's clock, as a browser's (`performance.now()`): milliseconds
+   * since the tab loaded, never the time of day, which the test's clock
+   * moves on as the fake timers run.
+   */
+  const loadedAt = Date.now();
+  const sinceLoad = (): number => Date.now() - loadedAt;
+  /** How core closed each stand-in connection as its session ended. */
+  const closedAs = new WeakMap<object, "signed-out" | "expired">();
   const ended: string[] = [];
   /** What the tab asked core, by name, on any connection. */
   const asked: string[] = [];
@@ -128,13 +146,15 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
             return await Promise.resolve({});
           }
           // As it is when asked: a test may rename the person meanwhile.
-          const { userId, name, gone } = answer;
+          const { userId, name, gone, expiresAt } = answer;
           if (gone === true) {
             throw authErrors.create("auth.unauthenticated");
           }
-          return await Promise.resolve(
-            name === undefined ? { userId } : { userId, name }
-          );
+          return await Promise.resolve({
+            userId,
+            ...(name === undefined ? {} : { name }),
+            ...(expiresAt === undefined ? {} : { expiresAt }),
+          });
         },
       };
       const fake: Fake = {
@@ -146,7 +166,12 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
         },
         endSession: () => {
           // oxlint-disable-next-line no-use-before-define -- set below, before anyone ends it
-          signedOut.add(stub);
+          closedAs.set(stub, "signed-out");
+          broken?.(new Error(socketClosed));
+        },
+        expireSession: () => {
+          // oxlint-disable-next-line no-use-before-define -- set below, before anyone ends it
+          closedAs.set(stub, "expired");
           broken?.(new Error(socketClosed));
         },
         silence: () => {
@@ -204,7 +229,7 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
     ...(pageEvents
       ? {
           clock: {
-            now: () => Date.now(),
+            now: sinceLoad,
             visible: () => document.visibilityState === "visible",
           },
         }
@@ -213,9 +238,9 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
             back = onBack;
             offline = onOffline;
           },
-          clock: { now: () => Date.now(), visible: () => page.visible },
+          clock: { now: sinceLoad, visible: () => page.visible },
         }),
-    signedOut: (api) => signedOut.has(api),
+    endedAs: (api) => closedAs.get(api),
     checkHost: async () => {
       const said = Promise.withResolvers<HostCheck>();
       setTimeout(() => {
@@ -261,6 +286,62 @@ const refusal = async (promise: Promise<unknown>): Promise<unknown> => {
 const one = { userId: "one" };
 const two = { userId: "two" };
 
+/**
+ * What `userId` typed and didn't send in this browser: a chat's draft, and
+ * a half-done setup with the message they wrote and its steps' lines.
+ */
+const typedBy = (userId: string): void => {
+  localStorage.setItem(
+    `grasp.chat.draft.${userId}.chat-1`,
+    JSON.stringify({ text: "Who owes us?", mentions: [] })
+  );
+  localStorage.setItem(
+    keptKey(userId),
+    JSON.stringify({ reached: 3, message: "Hi all, ..." })
+  );
+  localStorage.setItem(keptLinesKey(userId), JSON.stringify({}));
+};
+
+/** What this browser still keeps of what `userId` typed. */
+const typedOf = (userId: string) => ({
+  draft: draftFor(userId, "chat-1", "chat").text,
+  setup: localStorage.getItem(keptKey(userId)) !== null,
+  lines: localStorage.getItem(keptLinesKey(userId)) !== null,
+});
+
+const allTyped = { draft: "Who owes us?", setup: true, lines: true };
+const noneTyped = { draft: "", setup: false, lines: false };
+
+/**
+ * What a person leaves open in this tab besides what they typed: a chat,
+ * an App they just made and a notice they closed in another, and, for a
+ * sign-in under way, a chat link and an interview link.
+ */
+const leftOpen = (): void => {
+  setActiveChat("their-chat");
+  markMade("invoice-desk");
+  closeNotice("invoice-desk", "emptied-1");
+  keepChatLink("their-chat-link-secret");
+  keepWhileSigningIn("their-interview-secret");
+};
+
+/** What of `leftOpen` this tab still holds. */
+const stillOpen = () => ({
+  chat: activeChat() !== undefined,
+  madeTip: showsMadeTip("invoice-desk"),
+  noticeClosed: isClosed("invoice-desk", "emptied-1"),
+  chatLink: pendingChatLink() !== undefined,
+  interviewLink: takeKeptWhileSigningIn().secret !== null,
+});
+
+const noneOpen = {
+  chat: false,
+  madeTip: false,
+  noticeClosed: false,
+  chatLink: false,
+  interviewLink: false,
+};
+
 /** What the document says of whether the tab is shown, saying nothing of it. */
 const shownAs = (state: DocumentVisibilityState): void => {
   Object.defineProperty(document, "visibilityState", {
@@ -278,6 +359,8 @@ describe("the tab's one connection to core", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("serves the shell and every App frame over one connection", async () => {
@@ -349,7 +432,7 @@ describe("the tab's one connection to core", () => {
     { found: two, why: "principal-changed", code: "auth.principal_changed" },
     { found: "nobody", why: "signed-out", code: "auth.unauthenticated" },
   ] as const)(
-    "stops every frame before the page reloads when a reconnect finds $why, and hands the connection to nobody",
+    "stops every frame before the page reloads when a reconnect finds $why, hands the connection to nobody, and forgets what the person kept here",
     async ({ found, why, code }) => {
       const { core, opened, ended } = tab([one, found]);
       await core.session();
@@ -358,6 +441,8 @@ describe("the tab's one connection to core", () => {
       setActiveChat("their-chat");
       setActiveChat("their-app-chat", slotOf({ kind: "app", id: "invoices" }));
       keepChatLink("their-chat-link-secret");
+      const draft = "grasp.chat.draft.one.chat-1";
+      localStorage.setItem(draft, JSON.stringify({ text: "Who owes us?" }));
       // Into the same record as the page's reload, so the order is seen.
       const listening = core.onEnded(() => {
         ended.push("frame stopped");
@@ -376,6 +461,7 @@ describe("the tab's one connection to core", () => {
           activeChat(slotOf({ kind: "app", id: "invoices" })),
         ],
         chatLink: pendingChatLink(),
+        draft: localStorage.getItem(draft),
       }).toStrictEqual({
         told: [[why], [why]],
         order: ["frame stopped", "page reloads"],
@@ -383,6 +469,7 @@ describe("the tab's one connection to core", () => {
         waiting: code,
         chats: [undefined, undefined],
         chatLink: undefined,
+        draft: null,
       });
 
       // Nobody gets a stub after the end, a frame that joins late neither.
@@ -457,42 +544,210 @@ describe("the tab's one connection to core", () => {
     );
   });
 
-  it("forgets the setup an admin left half done, with the message they wrote to their employees, when they sign out", async () => {
+  it("forgets the setup an admin left half done, with the message they wrote to their employees and its steps' lines, when they sign out, and an earlier account's as they signed in", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => await Promise.resolve(new Response("{}")))
     );
+    const draft = JSON.stringify({ reached: 3, message: "Hi all, ..." });
+    localStorage.setItem(keptKey("an-earlier-account"), draft);
     const { core } = tab([one]);
     await core.session();
-    const draft = JSON.stringify({ reached: 3, message: "Hi all, ..." });
-    localStorage.setItem(keptKey("their-account"), draft);
-    localStorage.setItem(keptKey("an-earlier-account"), draft);
+    const earlier = localStorage.getItem(keptKey("an-earlier-account"));
+    typedBy("one");
     localStorage.setItem("grasp.voice.on", "off");
 
     await signOut(core);
 
     expect({
-      theirs: localStorage.getItem(keptKey("their-account")),
-      earlier: localStorage.getItem(keptKey("an-earlier-account")),
+      earlier,
+      theirs: typedOf("one"),
       // What isn't anyone's words stays.
       voice: localStorage.getItem("grasp.voice.on"),
-    }).toStrictEqual({ theirs: null, earlier: null, voice: "off" });
-    localStorage.clear();
+    }).toStrictEqual({ earlier: null, theirs: noneTyped, voice: "off" });
   });
 
-  it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more", async () => {
+  it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more, and forgets what the person typed and didn't send and everything they left open, as signing out here does", async () => {
     const { core, opened, ended } = tab([one]);
     await core.session();
     const frame = frameOn(core);
+    typedBy("one");
+    leftOpen();
 
+    // Signed out on another device, or removed: core closes the connection.
     opened[0]?.endSession();
 
-    expect({ told: frame.told, ended, opened: opened.length }).toStrictEqual({
+    expect({
+      told: frame.told,
+      ended,
+      opened: opened.length,
+      typed: typedOf("one"),
+      open: stillOpen(),
+    }).toStrictEqual({
       told: ["signed-out"],
       ended: ["page reloads"],
       opened: 1,
+      typed: noneTyped,
+      open: noneOpen,
     });
     await expect(refusal(core.session())).resolves.toBe("auth.unauthenticated");
+  });
+
+  it("keeps what the person typed and didn't send when core closes the connection as their session ran out, for them to find once signed in again, and forgets the rest", async () => {
+    const { core, opened, ended } = tab([one]);
+    await core.session();
+    const frame = frameOn(core);
+    typedBy("one");
+    leftOpen();
+
+    opened[0]?.expireSession();
+    const after = {
+      told: [...frame.told],
+      ended: [...ended],
+      open: stillOpen(),
+    };
+    // They sign in again: the page loads anew, on a connection as them.
+    const again = tab([one]);
+    await again.core.session();
+
+    expect({ after, typed: typedOf("one") }).toStrictEqual({
+      after: {
+        told: ["expired"],
+        ended: ["page reloads"],
+        open: noneOpen,
+      },
+      typed: allTyped,
+    });
+  });
+
+  it.each([
+    // The laptop slept through the session's end, and well past it.
+    { away: "past its end", awayMs: 13 * 3_600_000, why: "expired" },
+    // Ended elsewhere before its time.
+    { away: "before its end", awayMs: 3_600_000, why: "signed-out" },
+    // Just past it: the browser's clock may run ahead of core's, so the
+    // page can't be sure it ran out, and takes the safe side.
+    {
+      away: "a minute past its end",
+      awayMs: 12 * 3_600_000 + 60_000,
+      why: "signed-out",
+    },
+  ] as const)(
+    "when a connection made again after the tab was away $away finds the session gone, takes it as $why",
+    async ({ awayMs, why }) => {
+      vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+      const { core, page, opened, ended, comeBack } = tab([
+        { userId: "one", expiresAt: "2026-12-01T20:00:00.000Z" },
+        { userId: "one", gone: true },
+      ]);
+      await core.session();
+      vi.spyOn(Math, "random").mockReturnValue(1);
+      const frame = frameOn(core);
+      typedBy("one");
+      page.visible = false;
+      opened[0]?.break();
+      await vi.advanceTimersByTimeAsync(awayMs);
+
+      page.visible = true;
+      comeBack();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect({ told: frame.told, ended, typed: typedOf("one") }).toStrictEqual({
+        told: [why],
+        ended: ["page reloads"],
+        typed: why === "expired" ? allTyped : noneTyped,
+      });
+    }
+  );
+
+  it("forgets what the last person left open as a page's first connection finds nobody signed in, wherever they then sign in, but keeps the links a sign-in under way needs, and what was typed for its own person", async () => {
+    typedBy("one");
+    leftOpen();
+    const { core } = tab(["nobody"]);
+
+    await refusal(core.session());
+
+    expect({ open: stillOpen(), typed: typedOf("one") }).toStrictEqual({
+      open: { ...noneOpen, chatLink: true, interviewLink: true },
+      typed: allTyped,
+    });
+  });
+
+  it("forgets only the typed text of the person whose session ended, never someone else's who signed in on the browser meanwhile", async () => {
+    // A tab frozen in the background; its person's session is revoked,
+    // someone else signs in in another tab and types; then it wakes to
+    // core's late close.
+    const { core, opened } = tab([one]);
+    await core.session();
+    typedBy("one");
+    typedBy("two");
+
+    opened[0]?.endSession();
+
+    expect({ one: typedOf("one"), two: typedOf("two") }).toStrictEqual({
+      one: noneTyped,
+      two: allTyped,
+    });
+  });
+
+  it("reads a session found gone by the end of the session the person was last connected on, not their first", async () => {
+    vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+    const { core, page, opened, comeBack } = tab([
+      { userId: "one", expiresAt: "2026-12-01T20:00:00.000Z" },
+      // Signed in again meanwhile, on a session that ends a day later.
+      { userId: "one", expiresAt: "2026-12-02T20:00:00.000Z" },
+      { userId: "one", gone: true },
+    ]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    opened[0]?.break();
+    await vi.advanceTimersByTimeAsync(1000);
+    await core.session();
+    typedBy("one");
+    vi.spyOn(Math, "random").mockReturnValue(1);
+
+    // Away past the first session's end, before the second's: revoked.
+    page.visible = false;
+    opened[1]?.break();
+    await vi.advanceTimersByTimeAsync(13 * 3_600_000);
+    page.visible = true;
+    comeBack();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({ opened: opened.length, typed: typedOf("one") }).toStrictEqual({
+      opened: 3,
+      typed: noneTyped,
+    });
+  });
+
+  it("keeps the typed text of whoever is signed in now when a tab left in the background finds someone else signed in", async () => {
+    const { core, opened, comeBack } = tab([one, two]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    typedBy("one");
+    typedBy("two");
+
+    opened[0]?.break();
+    comeBack();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect({ one: typedOf("one"), two: typedOf("two") }).toStrictEqual({
+      one: noneTyped,
+      two: allTyped,
+    });
+  });
+
+  it("keeps only the typed text of whoever signs in, so what someone else left on the browser, its page opened anew, stays for nobody else", async () => {
+    typedBy("one");
+    typedBy("two");
+    const { core } = tab([two]);
+
+    await core.session();
+
+    expect({ one: typedOf("one"), two: typedOf("two") }).toStrictEqual({
+      one: noneTyped,
+      two: allTyped,
+    });
   });
 
   it("tells every frame, and still reloads, when stopping one of them throws", async () => {
@@ -1320,6 +1575,7 @@ class CoreOnConnection extends RpcTarget {
  * is shown, as it changes; shown when not given.
  */
 const tabOverSockets = (outcomes: Outcome[], tabIs?: { visible: boolean }) => {
+  const loadedAt = Date.now();
   const took: string[] = [];
   const signedOut = new WeakSet<object>();
   /** What the page hears of coming back, and of going offline. */
@@ -1363,9 +1619,13 @@ const tabOverSockets = (outcomes: Outcome[], tabIs?: { visible: boolean }) => {
       pageEvents.back = onBack;
       pageEvents.offline = onOffline;
     },
-    // In front unless `tabIs` says otherwise.
-    clock: { now: () => Date.now(), visible: () => tabIs?.visible ?? true },
-    signedOut: (api) => signedOut.has(api),
+    // In front unless `tabIs` says otherwise; its time counted from the
+    // tab's load, as a browser's.
+    clock: {
+      now: () => Date.now() - loadedAt,
+      visible: () => tabIs?.visible ?? true,
+    },
+    endedAs: (api) => (signedOut.has(api) ? "signed-out" : undefined),
   });
   return {
     core,

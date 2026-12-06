@@ -9,7 +9,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { DraftFollowers } from "../src/draft-followers.ts";
 import { appPreview, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { sessionEndedCloseCode } from "../src/rpc.ts";
+import { sessionEndedCloseCode, sessionExpiredCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { newTeam } from "./admin-teams.ts";
 import { heldClock } from "./held-clock.ts";
@@ -325,7 +325,8 @@ describe("an open connection, as an admin changes who its person is", () => {
 
     await vi.advanceTimersByTimeAsync(8 * hour);
 
-    await expect(staff.closed).resolves.toBe(sessionEndedCloseCode);
+    // As run out, not ended: the page keeps what they typed for them.
+    await expect(staff.closed).resolves.toBe(sessionExpiredCloseCode);
   });
 
   it("answers as a lowered role, and with a team left, once its reading is a few seconds old, the telling lost", async () => {
