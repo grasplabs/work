@@ -42,13 +42,14 @@ import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
  * Worker's: what core measured once its modules compiled as first
  * imported (0.23 to 0.26 on an M5 Pro, December 2026, against 1.83 when
  * workerd compiled every module it was given, and 3.33 when the main
- * module imported all of core), with room for about twice that, as a
- * figure this small varies more, so a change that makes core start much
- * slower fails in the merge queue (release-checks in ci.yml). The job's
- * log prints both figures every run. Change it here, saying why in the
- * pull request.
+ * module imported all of core), with wide room until CI's runners have
+ * shown their own figure, which the earlier ratio put above a laptop's and
+ * loading the release's 470 files on a virtual runner may skew more: to be
+ * tightened then. A change that makes core start much slower still fails
+ * in the merge queue (release-checks in ci.yml). The job's log prints both
+ * figures every run. Change it here, saying why in the pull request.
  */
-export const startupBudget = 0.5;
+export const startupBudget = 0.9;
 
 /**
  * The reference Worker's one module: `referenceEntries` functions, each
