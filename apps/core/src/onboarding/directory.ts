@@ -226,6 +226,8 @@ const tenantIdPattern =
  * connection then held to the one the admin signed in to (connect's
  * `openTenant`); with one, a tenant connected before, pinned to it. Nobody
  * signs in to Grasp through it (sign-in stays the company's own tenant's).
+ * An admin's alone, checked before anything is looked up: nobody else has
+ * core ask Microsoft which tenant a domain is.
  */
 export const connectOtherDirectory = async (
   env: Env,
@@ -236,6 +238,7 @@ export const connectOtherDirectory = async (
     returnTo,
   }: { suite: unknown; domain: unknown; returnTo: unknown }
 ): Promise<{ url: string }> => {
+  requireAdmin(identity);
   const parsedSuite = directorySuiteSchema.safeParse(suite);
   // None named: whichever organization the admin signs in to, as the sign-in says.
   if (domain === undefined || domain === null || domain === "") {

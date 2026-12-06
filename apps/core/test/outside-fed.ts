@@ -118,15 +118,23 @@ const sourceOf = async (admin: Identity): Promise<string> => {
   return source.id;
 };
 
+/** The approval an admin gives a binding of a workflow's first version. */
+interface Approval {
+  alias: string;
+  target: { kind: "event"; source?: string };
+  reviewed: { version: number };
+}
+
 /**
- * A workflow of `admin`'s whose runs take events through a binding
- * `admin` approved: from a webhook source (`source`), as replies to its
- * runs' mail (`reply`), or as only an App's page sends them (`app`).
+ * A workflow of `admin`'s whose runs wait for events through a binding
+ * no admin approved yet, and the approval that lets them take events: from
+ * a webhook source (`source`), as replies to its runs' mail (`reply`), or
+ * as only an App's page sends them (`app`).
  */
-export const eventsFed = async (
+export const eventsWaiting = async (
   admin: Identity,
   from: "source" | "reply" | "app"
-): Promise<{ workflow: string }> => {
+): Promise<{ workflow: string; approval: Approval }> => {
   if (from === "reply") {
     for (const contract of releaseContracts) {
       if (contract.key === emailReplyContract) {
@@ -138,12 +146,14 @@ export const eventsFed = async (
       admin,
       listening("replies", emailReplyContract, emailReplyType)
     );
-    await approveWorkflowBinding(env, admin, workflow, {
-      alias: "replies",
-      target: { kind: "event" },
-      reviewed: { version: 1 },
-    });
-    return { workflow };
+    return {
+      workflow,
+      approval: {
+        alias: "replies",
+        target: { kind: "event" },
+        reviewed: { version: 1 },
+      },
+    };
   }
   const contract = `fed-events-${unique()}`;
   const type = "grasp.test.happened";
@@ -166,14 +176,28 @@ export const eventsFed = async (
       from === "source" ? { field: "/note", equals: "fed" } : undefined
     )
   );
-  const target =
-    from === "source"
-      ? { kind: "event" as const, source: await sourceOf(admin) }
-      : { kind: "event" as const };
-  await approveWorkflowBinding(env, admin, workflow, {
-    alias: "events",
-    target,
-    reviewed: { version: 1 },
-  });
+  return {
+    workflow,
+    approval: {
+      alias: "events",
+      target:
+        from === "source"
+          ? { kind: "event", source: await sourceOf(admin) }
+          : { kind: "event" },
+      reviewed: { version: 1 },
+    },
+  };
+};
+
+/**
+ * A workflow of `admin`'s whose runs take events through a binding
+ * `admin` approved (`eventsWaiting`).
+ */
+export const eventsFed = async (
+  admin: Identity,
+  from: "source" | "reply" | "app"
+): Promise<{ workflow: string }> => {
+  const { workflow, approval } = await eventsWaiting(admin, from);
+  await approveWorkflowBinding(env, admin, workflow, approval);
   return { workflow };
 };

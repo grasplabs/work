@@ -83,7 +83,6 @@ describe("the key core's test builds are kept by", () => {
     "apps/connect/src/events.ts",
     "apps/connect/test/fixtures/sample-deals/connector.ts",
     "apps/core/src/files/extractor/text.ts",
-    "apps/core/test/global-setup.ts",
     "scripts/build-core-test-prebuilt.ts",
   ])("changes with %s, which a build reads", (file) => {
     const before = prebuiltKey(checkout);
@@ -108,6 +107,7 @@ describe("the key core's test builds are kept by", () => {
     "apps/connect/test/sample-api.ts",
     "apps/connect/test/workerd/pool.ts",
     "apps/core/test/prebuilt-key.node.test.ts",
+    "apps/core/test/global-setup.ts",
   ])("stays the same with %s, which no build reads", (file) => {
     const before = prebuiltKey(checkout);
     expect(keysAfterChanging(file)).toStrictEqual({

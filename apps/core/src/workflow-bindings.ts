@@ -20,9 +20,11 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { tellKept } from "./access-revocations.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { nameableRole } from "./auth/identity.ts";
+import { reachWidened } from "./data-policy.ts";
 import {
   eventSources,
   permissions,
@@ -652,7 +654,8 @@ export const approveWorkflowBinding = async (
       : await workflowPermission(env, workflow.id, target.permissionId);
   const consentedOn = consentedGrant?.objectId;
   const db = drizzle(env.DB);
-  const results = await auditedBatch(env, db, [
+  const landed = sql`EXISTS (SELECT 1 FROM workflow_binding_approvals WHERE id = ${row.id})`;
+  const written = await auditedBatch(env, db, [
     db
       .update(workflowBindingApprovals)
       .set({
@@ -697,16 +700,25 @@ export const approveWorkflowBinding = async (
           : { ownerConsent: consentedBy, connection: consentedOn ?? null }),
       },
     }),
-    nextGeneration(
+    nextGeneration(db, workflow.id, landed),
+    // An event binding may let outsiders send its runs events
+    // (app-provenance.ts `outsideIn`): what every App holding the
+    // workflow's data may hold widens (data-policy.ts). Another kind
+    // names a grant, which widened as it landed, or brings in no source.
+    ...reachWidened(
       db,
-      workflow.id,
-      sql`EXISTS (SELECT 1 FROM workflow_binding_approvals WHERE id = ${row.id})`
+      actorOf(by),
+      { kind: "workflow", id: workflow.id },
+      declared.kind === "event" ? landed : sql`0`,
+      { approval: row.id }
     ),
     // The earlier approval's personal kept events with no use left; last,
     // so the batch's last results are the events it deleted.
     ...unusedKeptDeleted(db, connections),
   ]);
-  await deletedPayloadsGone(env, results);
+  // The revocations `reachWidened` kept, fifth in the batch.
+  await tellKept(env, written[4]);
+  await deletedPayloadsGone(env, written);
   const stored = await drizzle(env.DB)
     .select()
     .from(workflowBindingApprovals)

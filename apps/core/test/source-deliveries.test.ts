@@ -457,6 +457,40 @@ describe("an event source", () => {
     });
   });
 
+  it("takes nothing for a trigger whose workflow was deleted, so it holds no place in the hour and a live trigger on the same type still starts", async () => {
+    const { source, secret, token } = await newSource();
+    // A workflow deleted while its trigger still waits for approval: the
+    // trigger holds nothing, so the workflow goes, and the trigger with it.
+    const gone = await triggerOn(source.id, { grant: false });
+    await gone.builder.api.workflowResources.delete(gone.workflow);
+    const answered: number[] = [];
+    for (let sent = 0; sent < triggeredRunsPerHour; sent += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one delivery after another
+      const response = await send(token, secret, eventOf(`INV-${sent}`));
+      answered.push(response.status);
+    }
+    const live = await triggerOn(source.id);
+
+    const after = await send(token, secret, eventOf("INV-live"));
+    const places = await env.DB.prepare(
+      "SELECT COUNT(*) AS taken FROM trigger_hour_slots WHERE trigger_id = ?"
+    )
+      .bind(gone.trigger.id)
+      .first<{ taken: number }>();
+
+    expect({
+      answered: [...new Set(answered)],
+      after: after.status,
+      places: places?.taken,
+      inputs: await runInputsOf(live.trigger.id),
+    }).toStrictEqual({
+      answered: [202],
+      after: 202,
+      places: 0,
+      inputs: [{ invoice: "INV-live", amount: 120 }],
+    });
+  });
+
   it("starts nothing for a trigger until an admin grants its start, shown with its source and type", async () => {
     const { source, secret, token } = await newSource();
     const { workflow, workflowName, trigger, builder } = await triggerOn(

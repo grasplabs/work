@@ -1016,6 +1016,21 @@ export const permissions = sqliteTable(
     // The permissions on one object, found from it: by object, not
     // subject.
     index("permissions_object_idx").on(table.objectType, table.objectId),
+    // The permissions in one status, in the order they were asked for: the
+    // requests waiting on a decision (the Inbox) and the active grants
+    // (`listPermissions`), without reading every permission ever asked
+    // for, or sorting them.
+    index("permissions_status_idx").on(
+      table.status,
+      table.requestedAt,
+      table.id
+    ),
+    // Grants to read the Brain that name teams: none in most deployments,
+    // so asking whether any was granted (`teamGrantRead`, on each App
+    // read) reads nothing rather than every grant of the platform.
+    index("permissions_team_grant_idx")
+      .on(table.objectType)
+      .where(sql`teams IS NOT NULL AND granted_at IS NOT NULL`),
     // A binding name is one stub in the subject's env, so it is unique
     // among the permissions that aren't revoked: those that hold anywhere,
     // and within each chat, those that hold in it alone.
@@ -2579,12 +2594,15 @@ export const dependencyRequests = sqliteTable(
       table.status,
       table.decidedAt
     ),
-    // Whether a graph is approved for a subject: a proposal, and admission.
+    // Whether a graph is in force: for anyone, as each App call's
+    // admission asks of its release's graphs (`releaseGraphsRevokedRead`),
+    // or for a subject, as a proposal asks. Led by the graph, so neither
+    // reads the requests of every App.
     index("dependency_requests_graph_idx").on(
-      table.subjectType,
-      table.subjectId,
       table.graphHash,
-      table.status
+      table.status,
+      table.subjectType,
+      table.subjectId
     ),
     // The approvals the malware re-check is due to read: by when each was
     // last found clean, never checked first. Led by that time, not the
@@ -3594,6 +3612,12 @@ export const workflowResources = sqliteTable(
       table.name,
       table.nameReleasedAt
     ),
+    // The newest live workflows, whose bindings wait on an admin's approval
+    // in the Inbox (`pendingWorkflowBindings`): read in order and no
+    // further than its page, deleted and unpublished ones never.
+    index("workflow_resources_live_idx")
+      .on(table.createdAt, table.id)
+      .where(sql`deleted_at IS NULL AND current_version IS NOT NULL`),
   ]
 );
 
@@ -3786,6 +3810,9 @@ export const triggerResources = sqliteTable(
     index("trigger_resources_connection")
       .on(table.connectionId, table.eventType)
       .where(sql`${table.connectionId} IS NOT NULL`),
+    // A workflow's triggers: its page and the workflows list read them by
+    // workflow, never every trigger.
+    index("trigger_resources_workflow_idx").on(table.workflowResourceId),
   ]
 );
 
@@ -4730,6 +4757,11 @@ export const workflowBindingApprovals = sqliteTable(
         table.fingerprint
       )
       .where(sql`${table.status} = 'active'`),
+    // A workflow's approvals, revoked ones too: its activity, and the walk
+    // of what an App holds (`outsideIn`) on each read of an App.
+    index("workflow_binding_approvals_workflow_idx").on(
+      table.workflowResourceId
+    ),
   ]
 );
 
@@ -5439,6 +5471,13 @@ export const brainUploads = sqliteTable(
     index("brain_uploads_removal_owed_idx")
       .on(table.removedAt)
       .where(sql.raw("removal_owed = 1")),
+    // The uploads shared with a team or everyone, newest first, for an
+    // admin's list (brain-uploads.ts `sharedUploadsFor`): a page reads its
+    // own rows, never everyone's own uploads. Its condition a literal, as
+    // the query writes it.
+    index("brain_uploads_shared_idx")
+      .on(table.createdAt, table.id)
+      .where(sql.raw("readers <> 'me'")),
   ]
 );
 

@@ -2308,8 +2308,15 @@
     {
       "idx": 329,
       "version": "6",
-      "when": 1796566772804,
-      "tag": "0329_outside_event_origins",
+      "when": 1796568539706,
+      "tag": "0329_click_path_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "6",
+      "when": 1796579552244,
+      "tag": "0330_outside_event_origins",
       "breakpoints": true
     }
   ]

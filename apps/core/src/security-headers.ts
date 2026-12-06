@@ -1,6 +1,10 @@
 import type { AiProviderId } from "@grasp-os/shared/ai-providers";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { appPicturesPrefix } from "@grasp-os/shared/apps";
+import {
+  brainExportsPath,
+  brainOwnExportPath,
+} from "@grasp-os/shared/brain-exports";
 import { chatFilesPrefix } from "@grasp-os/shared/chat";
 import { catalogLogoPath } from "@grasp-os/shared/connect";
 import {
@@ -213,14 +217,16 @@ export const catalogLogoPolicy = `${policy({
 })}; sandbox`;
 
 /**
- * Whether `pathname` is where an App file's, a run file's, the
- * organization's logo's, a chat's picture's or an App version's
- * picture's bytes are sent.
+ * Whether `pathname` is where an App file's, a run file's, a Brain
+ * export's, the organization's logo's, a chat's picture's or an App
+ * version's picture's bytes are sent.
  */
 const isFileContentPath = (pathname: string): boolean =>
   ((pathname.startsWith(`${appFilesPath}/`) ||
     pathname.startsWith(`${runFilesPath}/`)) &&
     pathname.endsWith("/content")) ||
+  pathname === brainExportsPath ||
+  pathname === brainOwnExportPath ||
   pathname.startsWith(organizationLogoPrefix) ||
   pathname.startsWith(chatFilesPrefix) ||
   pathname.startsWith(appPicturesPrefix);
@@ -278,8 +284,9 @@ export const setSecurityHeaders = (
   } else if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
     headers.set("content-security-policy", catalogLogoPolicy);
   } else if (isFileContentPath(url.pathname)) {
-    // An App file's or a run file's bytes (app-file-route.ts,
-    // workflows/run-file-downloads.ts), always an attachment, or the
+    // An App file's, a run file's or a Brain export's bytes
+    // (app-file-route.ts, workflows/run-file-downloads.ts,
+    // brain-next-exports.ts), always an attachment, or the
     // organization's logo (organization-logo.ts), a chat's picture
     // (chat-file-route.ts) or an App version's (app-pictures.ts), an
     // image only: should a

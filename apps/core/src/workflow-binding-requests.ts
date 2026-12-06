@@ -340,6 +340,9 @@ const unapprovedOf = async (env: Env, id?: string) => {
       createdAt: workflowResources.createdAt,
     })
     .from(workflowResources)
+    // `workflow_resources_live_idx` holds exactly these two conditions and
+    // this order: keep both and the order as they are, or the Inbox reads
+    // every workflow ever made.
     .where(
       and(
         id === undefined ? undefined : eq(workflowResources.id, id),
