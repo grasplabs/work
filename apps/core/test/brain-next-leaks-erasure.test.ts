@@ -55,6 +55,31 @@ import { signedInWithRole, unique } from "./sign-in.ts";
 
 const idp = mockIdp();
 
+/**
+ * Ticks the Brain until what `read` reads is `done`, and gives it, as
+ * core's clock would: a tick works through one piece of queued work, so
+ * what several tests queued takes several. `what` names what is still
+ * under way if 20 ticks don't do it.
+ */
+const tickedUntil = async <T>(
+  read: () => Promise<T>,
+  done: (value: T) => boolean,
+  what: string
+): Promise<T> => {
+  for (let ticks = 0; ; ticks += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- a tick at a time
+    const value = await read();
+    if (done(value)) {
+      return value;
+    }
+    if (ticks === 20) {
+      throw new Error(`${what} after 20 ticks`);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- a tick at a time
+    await workBrain(env, new Date(), noProducers);
+  }
+};
+
 describe(
   "the new Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
@@ -324,18 +349,11 @@ describe(
       const exportHoldsNone = async (): Promise<string[]> => {
         const exported = async (): Promise<string[]> => {
           const { id } = await startBrainExport(env);
-          let status = await brainExportStatus(env, { id });
-          for (let ticks = 0; status?.state === "writing"; ticks += 1) {
-            if (ticks === 20) {
-              throw new Error(
-                "An export was still being written after 20 ticks"
-              );
-            }
-            // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-            await workBrain(env, new Date(), noProducers);
-            // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-            status = await brainExportStatus(env, { id });
-          }
+          const status = await tickedUntil(
+            async () => await brainExportStatus(env, { id }),
+            (written) => written?.state !== "writing",
+            "An export was still being written"
+          );
           const files = await Promise.all(
             (status?.files ?? []).map(
               async (file) => await brainExportFile(env, { id, file })
@@ -425,7 +443,13 @@ describe(
           ))
         );
       });
-      await workBrain(env, new Date(), noProducers);
+      // The erasure ends before the next test: erasures earlier tests
+      // queued are worked through first, a tick each.
+      await tickedUntil(
+        erasureUnfinished,
+        (unfinished) => !unfinished,
+        "An erasure was still unfinished"
+      );
       const carried = await Promise.all(
         Object.values(erasing.markers).map(carrying)
       );
