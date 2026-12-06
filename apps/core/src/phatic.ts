@@ -15,6 +15,7 @@
 // revoir", "tot ziens", "you're welcome") is searched too: the Brain's
 // floor for meaning still applies. An incomplete list fails safe.
 
+import { exactsOf } from "@grasp-os/brain-next/exact";
 import { sequenceOf } from "@grasp-os/brain-next/words";
 
 /**
@@ -59,9 +60,14 @@ const languages = Object.values(phaticWords).map(
 /**
  * Whether `message` is phatic (above): in one language, it holds a
  * greeting, thanks or an acknowledgement, and every other word of it
- * goes with one.
+ * goes with one. Never a message with a part the Brain finds as written
+ * (exact.ts `exactsOf`: a quoted phrase, an ID, a date): `"thank you"`
+ * in quotes asks for the passages holding that phrase.
  */
 export const isPhatic = (message: string): boolean => {
+  if (exactsOf(message).length > 0) {
+    return false;
+  }
   const words = sequenceOf(message);
   return languages.some(
     ({ greetings, going }) =>

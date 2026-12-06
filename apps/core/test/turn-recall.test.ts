@@ -1039,6 +1039,28 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
+  it("searches thanks in quotes for the passages holding the phrase, and skips them without", async () => {
+    const chat = await recallingChat(
+      says("Found it."),
+      says("You're welcome.")
+    );
+    const note = `"Thank you" is printed on the ${word()} cards.`;
+    await added(note, owner(chat.personId));
+
+    await chat.ask('"thank you"');
+    await chat.ask("thank you");
+
+    const [quoted, plain] = chat.provider.requests.map(({ body }) => ({
+      recalls: stringsIn(body).filter((text) => recallPart.test(text)).length,
+      found: recallIn(body)?.includes(note.replaceAll('"', '\\"')),
+    }));
+    expect({ quoted, plain }).toStrictEqual({
+      quoted: { recalls: 1, found: true },
+      // No recall of its own: the quoted question's alone.
+      plain: { recalls: 1, found: true },
+    });
+  });
+
   it("searches a message that only looks like a greeting: a word of another language, an abbreviation or a name beside it", async () => {
     const asked = [
       "Hey, todos?",
