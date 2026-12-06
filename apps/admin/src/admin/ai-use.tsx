@@ -91,7 +91,7 @@ import {
   formatDay,
   formatMonth,
   formatPercent,
-  tokens,
+  shortCount,
   whole,
 } from "./words.ts";
 
@@ -443,7 +443,7 @@ const takenLine = (use: Use): string => {
   const minutes = use.spoken + use.heard;
   return [
     use.tokensIn + use.tokensOut > 0
-      ? `${tokens(use.tokensIn)} read, ${tokens(use.tokensOut)} written`
+      ? `${shortCount(use.tokensIn)} read, ${shortCount(use.tokensOut)} written`
       : "",
     minutes > 0 ? `${whole(minutes)} min by voice` : "",
   ]
@@ -648,9 +648,9 @@ const Used = () => {
           value={euro(usage.total.spend)}
         />
         <Stat
-          change={`${tokens(now.total.tokensIn)} read, ${tokens(now.total.tokensOut)} written`}
+          change={`${shortCount(now.total.tokensIn)} read, ${shortCount(now.total.tokensOut)} written`}
           label="Tokens"
-          value={tokens(now.total.tokensIn + now.total.tokensOut)}
+          value={shortCount(now.total.tokensIn + now.total.tokensOut)}
         />
         <Stat
           change={`${whole(now.total.spoken)} spoken, ${whole(now.total.heard)} heard`}

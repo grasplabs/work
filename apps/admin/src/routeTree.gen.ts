@@ -26,6 +26,7 @@ import { Route as OrganizationsClientIdDetailsRouteImport } from './routes/organ
 import { Route as OrganizationsClientIdHoursRouteImport } from './routes/organizations/$clientId/hours'
 import { Route as OrganizationsClientIdInterviewsRouteImport } from './routes/organizations/$clientId/interviews'
 import { Route as OrganizationsClientIdLogRouteImport } from './routes/organizations/$clientId/log'
+import { Route as OrganizationsClientIdMonitoringRouteImport } from './routes/organizations/$clientId/monitoring'
 import { Route as OrganizationsClientIdSetupRouteImport } from './routes/organizations/$clientId/setup'
 import { Route as OrganizationsClientIdStepsRouteImport } from './routes/organizations/$clientId/steps'
 import { Route as OrganizationsClientIdWorkflowsRouteImport } from './routes/organizations/$clientId/workflows'
@@ -125,6 +126,12 @@ const OrganizationsClientIdLogRoute =
     path: '/log',
     getParentRoute: () => OrganizationsClientIdRoute,
   } as any)
+const OrganizationsClientIdMonitoringRoute =
+  OrganizationsClientIdMonitoringRouteImport.update({
+    id: '/monitoring',
+    path: '/monitoring',
+    getParentRoute: () => OrganizationsClientIdRoute,
+  } as any)
 const OrganizationsClientIdSetupRoute =
   OrganizationsClientIdSetupRouteImport.update({
     id: '/setup',
@@ -172,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/organizations/$clientId/hours': typeof OrganizationsClientIdHoursRoute
   '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsRoute
   '/organizations/$clientId/log': typeof OrganizationsClientIdLogRoute
+  '/organizations/$clientId/monitoring': typeof OrganizationsClientIdMonitoringRoute
   '/organizations/$clientId/setup': typeof OrganizationsClientIdSetupRoute
   '/organizations/$clientId/steps': typeof OrganizationsClientIdStepsRoute
   '/organizations/$clientId/workflows': typeof OrganizationsClientIdWorkflowsRoute
@@ -195,6 +203,7 @@ export interface FileRoutesByTo {
   '/organizations/$clientId/hours': typeof OrganizationsClientIdHoursRoute
   '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsRoute
   '/organizations/$clientId/log': typeof OrganizationsClientIdLogRoute
+  '/organizations/$clientId/monitoring': typeof OrganizationsClientIdMonitoringRoute
   '/organizations/$clientId/setup': typeof OrganizationsClientIdSetupRoute
   '/organizations/$clientId/steps': typeof OrganizationsClientIdStepsRoute
   '/organizations/$clientId/workflows': typeof OrganizationsClientIdWorkflowsRoute
@@ -220,6 +229,7 @@ export interface FileRoutesById {
   '/organizations/$clientId/hours': typeof OrganizationsClientIdHoursRoute
   '/organizations/$clientId/interviews': typeof OrganizationsClientIdInterviewsRoute
   '/organizations/$clientId/log': typeof OrganizationsClientIdLogRoute
+  '/organizations/$clientId/monitoring': typeof OrganizationsClientIdMonitoringRoute
   '/organizations/$clientId/setup': typeof OrganizationsClientIdSetupRoute
   '/organizations/$clientId/steps': typeof OrganizationsClientIdStepsRoute
   '/organizations/$clientId/workflows': typeof OrganizationsClientIdWorkflowsRoute
@@ -246,6 +256,7 @@ export interface FileRouteTypes {
     | '/organizations/$clientId/hours'
     | '/organizations/$clientId/interviews'
     | '/organizations/$clientId/log'
+    | '/organizations/$clientId/monitoring'
     | '/organizations/$clientId/setup'
     | '/organizations/$clientId/steps'
     | '/organizations/$clientId/workflows'
@@ -269,6 +280,7 @@ export interface FileRouteTypes {
     | '/organizations/$clientId/hours'
     | '/organizations/$clientId/interviews'
     | '/organizations/$clientId/log'
+    | '/organizations/$clientId/monitoring'
     | '/organizations/$clientId/setup'
     | '/organizations/$clientId/steps'
     | '/organizations/$clientId/workflows'
@@ -293,6 +305,7 @@ export interface FileRouteTypes {
     | '/organizations/$clientId/hours'
     | '/organizations/$clientId/interviews'
     | '/organizations/$clientId/log'
+    | '/organizations/$clientId/monitoring'
     | '/organizations/$clientId/setup'
     | '/organizations/$clientId/steps'
     | '/organizations/$clientId/workflows'
@@ -436,6 +449,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrganizationsClientIdLogRouteImport
       parentRoute: typeof OrganizationsClientIdRoute
     }
+    '/organizations/$clientId/monitoring': {
+      id: '/organizations/$clientId/monitoring'
+      path: '/monitoring'
+      fullPath: '/organizations/$clientId/monitoring'
+      preLoaderRoute: typeof OrganizationsClientIdMonitoringRouteImport
+      parentRoute: typeof OrganizationsClientIdRoute
+    }
     '/organizations/$clientId/setup': {
       id: '/organizations/$clientId/setup'
       path: '/setup'
@@ -482,6 +502,7 @@ interface OrganizationsClientIdRouteChildren {
   OrganizationsClientIdHoursRoute: typeof OrganizationsClientIdHoursRoute
   OrganizationsClientIdInterviewsRoute: typeof OrganizationsClientIdInterviewsRoute
   OrganizationsClientIdLogRoute: typeof OrganizationsClientIdLogRoute
+  OrganizationsClientIdMonitoringRoute: typeof OrganizationsClientIdMonitoringRoute
   OrganizationsClientIdSetupRoute: typeof OrganizationsClientIdSetupRoute
   OrganizationsClientIdStepsRoute: typeof OrganizationsClientIdStepsRoute
   OrganizationsClientIdWorkflowsRoute: typeof OrganizationsClientIdWorkflowsRoute
@@ -496,6 +517,7 @@ const OrganizationsClientIdRouteChildren: OrganizationsClientIdRouteChildren = {
   OrganizationsClientIdHoursRoute: OrganizationsClientIdHoursRoute,
   OrganizationsClientIdInterviewsRoute: OrganizationsClientIdInterviewsRoute,
   OrganizationsClientIdLogRoute: OrganizationsClientIdLogRoute,
+  OrganizationsClientIdMonitoringRoute: OrganizationsClientIdMonitoringRoute,
   OrganizationsClientIdSetupRoute: OrganizationsClientIdSetupRoute,
   OrganizationsClientIdStepsRoute: OrganizationsClientIdStepsRoute,
   OrganizationsClientIdWorkflowsRoute: OrganizationsClientIdWorkflowsRoute,

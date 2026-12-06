@@ -82,6 +82,7 @@ import {
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { answerAnalytics, emptyAnalytics } from "./cloudflare-analytics.ts";
 import {
   base,
   envelope,
@@ -1180,6 +1181,7 @@ export const fakeCloudflareApi = (token: string) => {
       completions: new Set(),
       spent: new Set(),
       scriptUploads: [],
+      analytics: emptyAnalytics(),
     };
     accounts.set(account.id, account);
     return account;
@@ -1279,12 +1281,27 @@ export const fakeCloudflareApi = (token: string) => {
     );
   };
 
+  /** The GraphQL Analytics API's answer to `call`, for the account it names if `caller` is its member. */
+  const analytics = (call: ApiCall, caller: string | undefined) => {
+    const asked = z
+      .object({ variables: z.object({ account: z.string() }) })
+      .parse(call.body);
+    const account = accounts.get(asked.variables.account);
+    return answerAnalytics(
+      call.body,
+      account !== undefined && isMember(account, caller) ? account : undefined
+    );
+  };
+
   /** Answers `call` as the API would. */
   const respond = async (
     request: Request,
     call: ApiCall
   ): Promise<Response> => {
     const caller = callers.get(request.headers.get("authorization") ?? "");
+    if (call.path === "/graphql" && call.method === "POST") {
+      return analytics(call, caller);
+    }
     const unscoped = answerUnscoped(call, caller);
     if (unscoped !== undefined) {
       return unscoped;
