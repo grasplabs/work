@@ -1,12 +1,15 @@
 /**
- * On-prem smoke run: bundles core as it ships, minified, checks the bundle
- * still does what it did (workerd-minified-checks.ts), and serves it on plain workerd
+ * On-prem smoke run, of a built release (`vp run release:build --out
+ * <dir>`, then `vp run smoke:workerd <dir>`): writes core as the release
+ * ships it, minified, checks the bundle still does what it did
+ * (workerd-minified-checks.ts), and serves it on plain workerd
  * (no Wrangler, no Miniflare), checks it answers, and waits for its built-in
  * content to install: it fails on any failure core or workerd logs before
  * that. Then opens the frontend through the on-prem profile's assets
- * service, and an App's address of the install's own name, and delivers
- * signed raw mail to core's ingress, as the router
- * does in the cloud and a mail bridge on-prem. Connect, built as it ships,
+ * service, and an App's address of the install's own name, over the
+ * static files the release build left in apps/web/dist, and delivers
+ * signed raw mail to core's ingress, as the router does in the cloud and
+ * a mail bridge on-prem. Connect, as the release ships it,
  * runs beside core with an install's three networks (workerd-smoke-config
  * .ts), and the run waits for core's clock to reach it over core's
  * `CONNECT` binding: every task of core's clock run, those that call
@@ -15,7 +18,7 @@
  * Keeps the code on-prem ready: only platform APIs that also run on
  * workerd.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -42,7 +45,6 @@ import { brotliDecompressSync } from "node:zlib";
 
 import { z } from "zod";
 
-import { bundleCore } from "../apps/core/bundle.ts";
 import { brotliTwinPath } from "../packages/compiler/src/brotli.ts";
 import { compilerAssets, kitFilePath } from "../packages/compiler/src/kit.ts";
 import {
@@ -54,6 +56,7 @@ import {
 import type { RawMail } from "../packages/shared/src/mail-ingress.ts";
 import { pageKitPath } from "../packages/shared/src/page-limits.ts";
 import { routerSecretHeader } from "../packages/shared/src/router.ts";
+import { verifyRelease, writeWorkerModules } from "./release/manifest-lib.ts";
 import { writeAssetsService } from "./workerd-assets.ts";
 import { d1DatabasesOf, writeD1Service } from "./workerd-d1.ts";
 import { bundledModules, checkMinified } from "./workerd-minified-checks.ts";
@@ -92,22 +95,25 @@ const CLOCKS_TIMEOUT_MS = 60_000;
  * be complete.
  */
 const knownGaps: KnownGap[] = [];
-const core = path.dirname(coreWranglerConfig);
-const connect = path.dirname(connectWranglerConfig);
-const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
-// Connect's bundle, in a directory of its own beside core's.
-const connectOut = path.join(out, "connect");
+const [releaseDir] = process.argv.slice(2);
+if (releaseDir === undefined) {
+  throw new Error("Usage: node scripts/workerd-smoke.ts <release dir>");
+}
 
-// The same build and bundle core's release runs, so what's served below
-// is what ships. First: bundling core empties `out`.
-execFileSync("vp", ["run", "build"], { cwd: core, stdio: "inherit" });
-await bundleCore(out);
-// And connect's, which its release bundles with Wrangler's dry run.
-execFileSync("vp", ["run", "build"], { cwd: connect, stdio: "inherit" });
-execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", connectOut], {
-  cwd: connect,
-  stdio: "inherit",
-});
+// Core's and connect's modules as the release ships them, each checked
+// against its manifest, so what's served below is what ships. Checked
+// before anything is written, so a wrong directory leaves nothing behind.
+const built = await verifyRelease(releaseDir);
+const out = mkdtempSync(path.join(tmpdir(), "grasp-os-workerd-"));
+// Connect's modules, in a directory of their own beside core's.
+const connectOut = path.join(out, "connect");
+// Durable Objects keep their SQLite databases on disk, as on-prem. Removed
+// with the rest of `out`.
+const storage = path.join(out, "storage");
+// And connect's, apart from core's: both have a class named `Clock`.
+const connectStorage = path.join(out, "connect-storage");
+// And the R2 service its objects' bodies, as files.
+const files = path.join(out, "files");
 
 // A port nothing listens on now, picked by the OS and closed again for
 // workerd to take, so no other server answers the health check.
@@ -123,37 +129,6 @@ const freePort = async (): Promise<number> => {
   return address.port;
 };
 const PORT = await freePort();
-
-// Core's chunks, its Durable Object migrations, the Grasp skills and
-// oxc-parse.wasm are bundled next to index.js (`bundledModules`).
-const modules = [
-  `(name = "index.js", esModule = embed "index.js")`,
-  ...bundledModules(out),
-];
-await checkMinified(out);
-
-// The on-prem profile's D1 service, and core's and connect's D1 migrations
-// for it.
-writeD1Service(out, [
-  ...d1DatabasesOf(coreWranglerConfig),
-  ...d1DatabasesOf(connectWranglerConfig),
-]);
-// And its R2 service, and its assets service (over apps/web/dist, which
-// `vp run --filter @grasp-os/web build` fills and core's build adds the
-// compiler to).
-writeR2Service(out);
-writeAssetsService(out);
-
-// Durable Objects keep their SQLite databases on disk, as on-prem. Removed
-// with the rest of `out`.
-const storage = path.join(out, "storage");
-mkdirSync(storage);
-// And connect's, apart from core's: both have a class named `Clock`.
-const connectStorage = path.join(out, "connect-storage");
-mkdirSync(connectStorage);
-// And the R2 service its objects' bodies, as files.
-const files = path.join(out, "files");
-mkdirSync(files);
 
 /** A message to `to`, as Email Routing hands it over, sent now. */
 const rawMail = (to: string): RawMail => ({
@@ -463,6 +438,30 @@ const clocksRan = async (signal: AbortSignal): Promise<void> => {
 let sandbox: SandboxSupervisor | undefined;
 let server: ChildProcess | undefined;
 try {
+  writeWorkerModules(built, "core", out);
+  writeWorkerModules(built, "connect", connectOut);
+  // Core's chunks, its Durable Object migrations, the Grasp skills and
+  // oxc-parse.wasm are bundled next to index.js (`bundledModules`).
+  const modules = [
+    `(name = "index.js", esModule = embed "index.js")`,
+    ...bundledModules(out),
+  ];
+  await checkMinified(out);
+  // The on-prem profile's D1 service, and core's and connect's D1
+  // migrations for it.
+  writeD1Service(out, [
+    ...d1DatabasesOf(coreWranglerConfig),
+    ...d1DatabasesOf(connectWranglerConfig),
+  ]);
+  // And its R2 service, and its assets service (over apps/web/dist, which
+  // the release build fills with the frontend and core's build adds the
+  // compiler to).
+  writeR2Service(out);
+  writeAssetsService(out);
+  for (const dir of [storage, connectStorage, files]) {
+    mkdirSync(dir);
+  }
+
   // The sandbox supervisor core's SANDBOX_HOST reaches, with its pool of
   // workerd processes, as on-prem runs it beside core.
   sandbox = await startSandboxSupervisor({ workerd: nativeWorkerd });
