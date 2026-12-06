@@ -266,28 +266,6 @@ const lines = {
     fr: "Je me suis arrêté, car cela utilisait quelque chose auquel vous n’avez plus accès. Posez-moi à nouveau la question, et je le laisserai de côté.",
     es: "Me he detenido porque esto usaba algo a lo que ya no tienes acceso. Vuelve a preguntarme y lo dejaré fuera.",
   },
-  /**
-   * A message sent while the turn worked, handed back unasked: the turn
-   * ended on a change its person approved that is still being sent.
-   */
-  heldSending: {
-    en: "A change you approved is still being sent. Send your message again in a moment.",
-    nl: "Een wijziging die je hebt goedgekeurd, wordt nog verstuurd. Stuur je bericht zo opnieuw.",
-    de: "Eine Änderung, die Sie genehmigt haben, wird noch gesendet. Senden Sie Ihre Nachricht gleich noch einmal.",
-    fr: "Une modification que vous avez approuvée est encore en cours d’envoi. Renvoyez votre message dans un instant.",
-    es: "Todavía se está enviando un cambio que aprobaste. Vuelve a enviar tu mensaje en un momento.",
-  },
-  /**
-   * A message sent while the turn worked, handed back unasked: the change
-   * the turn held couldn't be cancelled for it.
-   */
-  heldNotCancelled: {
-    en: "The change that was waiting couldn't be cancelled. Try again.",
-    nl: "De wijziging die wachtte, kon niet worden geannuleerd. Probeer het opnieuw.",
-    de: "Die Änderung, die gewartet hat, konnte nicht abgebrochen werden. Versuchen Sie es noch einmal.",
-    fr: "La modification en attente n’a pas pu être annulée. Réessayez.",
-    es: "No se pudo cancelar el cambio que estaba esperando. Vuelve a intentarlo.",
-  },
   /** Any other turn that failed. */
   failed: {
     en: "I couldn't answer just now. Try again in a moment.",

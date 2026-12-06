@@ -68,8 +68,6 @@ export type RefusedLine =
   | "declined"
   | "chatFull"
   | "accessStopped"
-  | "heldSending"
-  | "heldNotCancelled"
   | "removed"
   | "failed";
 
@@ -111,8 +109,10 @@ const agentLines: Partial<
   "agent.busy": "busy",
   "agent.chat_full": "chatFull",
   "agent.history_revoked": "accessStopped",
-  "agent.held_sending": "heldSending",
-  "agent.held_not_cancelled": "heldNotCancelled",
+  // A message that would decline a change being sent: sent again later.
+  "agent.held_sending": "busy",
+  // One whose change couldn't be declined, connect out of reach.
+  "agent.held_not_cancelled": "failed",
 };
 
 /** The line for an error a turn was refused or failed with. */
@@ -156,8 +156,6 @@ export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   declined: "failed",
   chatFull: "failed",
   accessStopped: "failed",
-  heldSending: "stopped",
-  heldNotCancelled: "failed",
   removed: "stopped",
   failed: "failed",
 };
@@ -177,11 +175,7 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
     declined: "failed",
     chatFull: "failed",
     accessStopped: "failed",
-    // Connect out of reach: no answer came.
-    heldNotCancelled: "failed",
     failed: "failed",
-    // A change still being sent: nothing went wrong.
-    heldSending: null,
     // Someone removed since the door let them in: nothing about Stephen.
     removed: null,
   };
