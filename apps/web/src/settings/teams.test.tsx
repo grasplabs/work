@@ -83,7 +83,7 @@ const shown = ({
 }: {
   teams?: OrganizationTeam[];
   answered?: Promise<boolean>;
-} = {}): { loaded: Promise<void>; readAgain: () => Promise<boolean> } => {
+} = {}) => {
   const session = {
     members: {
       teams: async () => {
@@ -142,7 +142,7 @@ const shown = ({
     });
     return await done.promise;
   };
-  return { loaded, readAgain };
+  return { loaded, readAgain, router };
 };
 
 /** The Teams tab, once read. */
@@ -228,12 +228,14 @@ describe("Settings › Members › Teams", () => {
 
   it("stands as the tab's skeleton until core answers, then lists its teams", async () => {
     const { promise: answered, resolve } = Promise.withResolvers<boolean>();
-    const { loaded } = shown({ answered });
-    // The tab's skeleton, as it shows: core hasn't answered.
+    const { loaded, router } = shown({ answered });
+    // The tab's skeleton, as it shows: core hasn't answered, and the
+    // router waits for the tab's reads.
     const skeleton = await untilShown('[aria-busy="true"]');
     const waiting = {
       busy: skeleton.getAttribute("aria-label"),
       teams: document.body.textContent.includes("Sales"),
+      router: router.state.status,
     };
     resolve(true);
     await act(async () => {
@@ -245,10 +247,11 @@ describe("Settings › Members › Teams", () => {
       answered: {
         busy: document.querySelector('[aria-busy="true"]') !== null,
         teams: found("button", "Sales") !== undefined,
+        router: router.state.status,
       },
     }).toStrictEqual({
-      waiting: { busy: "Loading…", teams: false },
-      answered: { busy: false, teams: true },
+      waiting: { busy: "Loading…", teams: false, router: "pending" },
+      answered: { busy: false, teams: true, router: "idle" },
     });
   });
 

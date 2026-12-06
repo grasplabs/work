@@ -51,7 +51,6 @@ import { radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -415,21 +414,22 @@ const TeamsList = ({
 };
 
 /**
- * The Teams tab, as its route read it (`readTeams`), and read again by
- * the route after each change.
+ * The Teams tab, as its route read it (`readTeams`); `reread` has the
+ * route read it again after each change, and waits for that.
  */
-export const TeamsPanel = ({ loaded }: { loaded: Loaded<TeamsData> }) => {
+export const TeamsPanel = ({
+  loaded,
+  reread,
+}: {
+  loaded: Loaded<TeamsData>;
+  reread: () => Promise<void>;
+}) => {
   const { t } = useLingui();
-  const router = useRouter();
-  // `sync` waits for the loader, so a change shows once it is read again.
-  const reload = async (): Promise<void> => {
-    await router.invalidate({ sync: true });
-  };
   return loaded.state === "ready" ? (
-    <TeamsList data={loaded.data} onChanged={reload} />
+    <TeamsList data={loaded.data} onChanged={reread} />
   ) : (
     <SettingsGroup title={t`Teams`}>
-      <NotLoadedState heading="h3" page={loaded} reread={reload} />
+      <NotLoadedState heading="h3" page={loaded} reread={reread} />
     </SettingsGroup>
   );
 };

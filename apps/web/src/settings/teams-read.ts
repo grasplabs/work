@@ -20,15 +20,20 @@ export interface TeamsData {
   placement: DirectoryPlacement;
 }
 
-/** The tab's reads, all at once. */
+/** The tab's reads, all at once; never sent once the tab was left (`left`). */
 export const readTeams = async (
-  core: Pick<CoreConnection, "withSession">
+  core: Pick<CoreConnection, "withSession">,
+  left: AbortSignal
 ): Promise<Loaded<TeamsData>> =>
-  await loadFromCore(core, async (session) => {
-    const [teams, members, placement] = await Promise.all([
-      session.members.teams(),
-      session.members.list(),
-      session.members.directoryPlacement(),
-    ]);
-    return { teams, members, placement };
-  });
+  await loadFromCore(
+    core,
+    async (session) => {
+      const [teams, members, placement] = await Promise.all([
+        session.members.teams(),
+        session.members.list(),
+        session.members.directoryPlacement(),
+      ]);
+      return { teams, members, placement };
+    },
+    left
+  );

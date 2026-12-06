@@ -32,7 +32,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { formatDay, formatDayMonth, formatNumber } from "../format.ts";
@@ -501,24 +501,22 @@ const Interviews = ({
 };
 
 /**
- * Settings › Interviews, as its route read it (`readInterviews`), and
- * read again by the route after each change.
+ * Settings › Interviews, as its route read it (`readInterviews`);
+ * `reread` has the route read it again after each change, and waits for
+ * that.
  */
 export const InterviewsPanel = ({
   loaded,
+  reread,
 }: {
   loaded: Loaded<InterviewsData>;
+  reread: () => Promise<void>;
 }) => {
   const { t } = useLingui();
-  const router = useRouter();
-  // `sync` waits for the loader, so a change shows once it is read again.
-  const reload = async (): Promise<void> => {
-    await router.invalidate({ sync: true });
-  };
   if (loaded.state !== "ready") {
     return (
       <SettingsGroup title={t`Progress`}>
-        <NotLoadedState heading="h3" page={loaded} reread={reload} />
+        <NotLoadedState heading="h3" page={loaded} reread={reread} />
       </SettingsGroup>
     );
   }
@@ -546,7 +544,7 @@ export const InterviewsPanel = ({
     <Interviews
       campaign={campaign}
       links={links}
-      onChanged={reload}
+      onChanged={reread}
       view={view}
     />
   );

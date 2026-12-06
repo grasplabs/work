@@ -17,15 +17,20 @@ export interface InterviewsData {
   links: LinkToSend[];
 }
 
-/** The section's reads, all at once. */
+/** The section's reads, all at once; never sent once the section was left (`left`). */
 export const readInterviews = async (
-  core: Pick<CoreConnection, "withSession">
+  core: Pick<CoreConnection, "withSession">,
+  left: AbortSignal
 ): Promise<Loaded<InterviewsData>> =>
-  await loadFromCore(core, async (session) => {
-    const [view, campaign, links] = await Promise.all([
-      session.onboarding.view(),
-      session.onboarding.campaign(),
-      session.onboarding.links(),
-    ]);
-    return { view, campaign, links };
-  });
+  await loadFromCore(
+    core,
+    async (session) => {
+      const [view, campaign, links] = await Promise.all([
+        session.onboarding.view(),
+        session.onboarding.campaign(),
+        session.onboarding.links(),
+      ]);
+      return { view, campaign, links };
+    },
+    left
+  );

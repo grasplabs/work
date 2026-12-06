@@ -1,6 +1,6 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 
 import {
   LoadingLines,
@@ -14,7 +14,21 @@ import { TeamsPanel } from "../settings/teams.tsx";
 // whom the directory leaves to place (settings/teams.tsx). Core refuses the
 // teams to anyone else.
 
-const Teams = () => <TeamsPanel loaded={Route.useLoaderData()} />;
+const Teams = () => {
+  const router = useRouter();
+  return (
+    <TeamsPanel
+      loaded={Route.useLoaderData()}
+      reread={async () => {
+        // This page alone, waited for: a change shows once it is read again.
+        await router.invalidate({
+          filter: (match) => match.routeId === Route.id,
+          sync: true,
+        });
+      }}
+    />
+  );
+};
 
 /** The tab while it is read: its card, with three lines. */
 const TeamsPending = () => {
@@ -38,5 +52,6 @@ export const Route = createFileRoute("/_shell/settings/teams")({
   pendingComponent: TeamsPending,
   errorComponent: SettingsError,
   component: Teams,
-  loader: async ({ context: { core } }) => await readTeams(core),
+  loader: async ({ abortController, context: { core } }) =>
+    await readTeams(core, abortController.signal),
 });

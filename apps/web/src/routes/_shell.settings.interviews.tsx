@@ -1,5 +1,5 @@
 import { isAdmin } from "@grasp-os/shared/roles";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 
 import { InterviewsLoading } from "../settings/interviews-loading.tsx";
 import { readInterviews } from "../settings/interviews-read.ts";
@@ -11,7 +11,21 @@ import { SettingsError } from "../settings/section.tsx";
 // admin (settings/interviews.tsx). Core refuses it all to anyone who isn't
 // an admin.
 
-const Interviews = () => <InterviewsPanel loaded={Route.useLoaderData()} />;
+const Interviews = () => {
+  const router = useRouter();
+  return (
+    <InterviewsPanel
+      loaded={Route.useLoaderData()}
+      reread={async () => {
+        // This page alone, waited for: a change shows once it is read again.
+        await router.invalidate({
+          filter: (match) => match.routeId === Route.id,
+          sync: true,
+        });
+      }}
+    />
+  );
+};
 
 export const Route = createFileRoute("/_shell/settings/interviews")({
   // Anyone else who follows a link here goes to their own settings: core
@@ -25,5 +39,6 @@ export const Route = createFileRoute("/_shell/settings/interviews")({
   pendingComponent: InterviewsLoading,
   errorComponent: SettingsError,
   component: Interviews,
-  loader: async ({ context: { core } }) => await readInterviews(core),
+  loader: async ({ abortController, context: { core } }) =>
+    await readInterviews(core, abortController.signal),
 });
