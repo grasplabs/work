@@ -55,7 +55,6 @@ import {
   asc,
   desc,
   eq,
-  exists,
   inArray,
   isNotNull,
   isNull,
@@ -681,27 +680,38 @@ export const listWorkflowResources = async (
   by: Acting
 ): Promise<WorkflowResource[]> => {
   const db = drizzle(env.DB);
-  const shared = db
-    .select({ one: sql`1` })
-    .from(workflowResourceMembers)
-    .where(
-      and(
-        eq(workflowResourceMembers.workflowResourceId, workflowResources.id),
-        rowsOf(workflowResourceMembers, by)
-      )
-    );
-  const rows = await db
+  // An admin's every workflow. Anyone else's: those they own, by owner
+  // (`workflow_resources_owner_idx`), and those shared with them, found
+  // from their own member rows (`workflow_resource_members_member_idx`),
+  // not checked workflow by workflow, so the list reads theirs, never
+  // every workflow. Their role in each is still `rolesIn`'s to decide.
+  const theirs = isAdmin(by.role)
+    ? undefined
+    : or(
+        eq(workflowResources.ownerId, by.userId),
+        inArray(
+          workflowResources.id,
+          db
+            .select({ id: workflowResourceMembers.workflowResourceId })
+            .from(workflowResourceMembers)
+            .where(rowsOf(workflowResourceMembers, by))
+        )
+      );
+  // By name, sorted here rather than by SQLite: an order it could read
+  // from the name index tempts it to walk every workflow in that order
+  // and check each, once it has statistics. A name is lowercase letters,
+  // digits and dashes, unique among live workflows, so this is SQLite's
+  // own order.
+  const found = await db
     .select(liveColumns)
     .from(workflowResources)
-    .where(
-      and(
-        isNull(workflowResources.deletedAt),
-        isAdmin(by.role)
-          ? undefined
-          : or(eq(workflowResources.ownerId, by.userId), exists(shared))
-      )
-    )
-    .orderBy(asc(workflowResources.name));
+    .where(and(isNull(workflowResources.deletedAt), theirs));
+  const rows = found.toSorted((one, other) => {
+    if (one.name === other.name) {
+      return 0;
+    }
+    return one.name < other.name ? -1 : 1;
+  });
   const ids = rows.map(({ id }) => id);
   const [roles, processes, paused] = await Promise.all([
     rolesIn(env, by, rows),
