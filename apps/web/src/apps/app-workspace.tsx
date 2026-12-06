@@ -13,6 +13,12 @@ import {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
+import {
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -23,6 +29,8 @@ import {
 import {
   AppWindowIcon,
   ArchiveIcon,
+  EllipsisIcon,
+  Icon,
   SparklesIcon,
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -209,6 +217,40 @@ const styles = stylex.create({
   padded: { padding: space[4] },
 });
 
+/**
+ * "…", while the team has a version: what the team sees, in every view,
+ * as the builders' own version runs on their test data.
+ */
+const MoreMenu = ({ app }: { app: string }) => {
+  const { t } = useLingui();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label={t`More`} variant="ghost" size="icon">
+          <Icon icon={EllipsisIcon} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem asChild icon={UsersIcon}>
+          <Link
+            from="/apps/$app"
+            params={{ app }}
+            replace
+            search={(held) => ({
+              view: held.view,
+              width: held.width,
+              env: "live",
+            })}
+            to="/apps/$app"
+          >
+            {t`See what your team sees`}
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
 /** The workspace's bar: the App's one bar, with the preview's controls, Share and Publish. */
 const WorkspaceBar = ({
   app,
@@ -223,15 +265,12 @@ const WorkspaceBar = ({
   preview,
   status,
   testData = false,
-  teamView,
 }: {
   app: ViewedApp;
   back: Crumb;
   view: WorkspaceView;
-  /** Whether the preview shows the builders' version, on its test data: marked so beside its status. */
+  /** Whether the preview shows the builders' version, on its test data: marked so beside its name. */
   testData?: boolean;
-  /** Beside "Test data": the way to what the team sees, where the line of changes doesn't hold it. */
-  teamView?: ReactNode;
   /** The preview's own controls, beside the views while it shows. */
   preview?: PreviewControlsProps | undefined;
   /** What the preview's frame is doing besides showing the App. */
@@ -251,58 +290,61 @@ const WorkspaceBar = ({
 }) => {
   const { t } = useLingui();
   const shares = sharesApp(app);
+  const previewing = view === "preview" && preview !== undefined;
   if (settingUp) {
     return <SettingUpBar back={back} name={app.name} />;
   }
   return (
     <ItemBar
       actions={
-        shares ? (
-          <ShareWithTeam
-            app={app}
-            draft={draft}
-            members={members ?? []}
-            pending={pending}
-            running={running}
-            shared={{
-              subject: { kind: "app", id: app.id },
-              name: app.name,
-              owner: app.owner,
-              live: app.currentVersion,
-            }}
-            {...(onShared === undefined ? {} : { onShared })}
-          />
-        ) : undefined
+        <>
+          {app.currentVersion === null || app.archived ? null : (
+            <MoreMenu app={app.id} />
+          )}
+          {shares ? (
+            <ShareWithTeam
+              app={app}
+              draft={draft}
+              members={members ?? []}
+              pending={pending}
+              running={running}
+              shared={{
+                subject: { kind: "app", id: app.id },
+                name: app.name,
+                owner: app.owner,
+                live: app.currentVersion,
+              }}
+              {...(onShared === undefined ? {} : { onShared })}
+            />
+          ) : null}
+        </>
       }
       back={back}
       // The preview's own controls in the bar's middle, never on a row of
       // their own: they give way first where the bar narrows.
-      middle={
-        view === "preview" && preview !== undefined ? (
-          <PreviewControls {...preview} />
+      middle={previewing ? <PreviewControls {...preview} /> : undefined}
+      name={app.name}
+      // Which version the preview shows, where it stands beside the name:
+      // the builders', on its test data.
+      state={
+        previewing && testData ? (
+          <Badge
+            size="sm"
+            tooltip={
+              app.currentVersion === null
+                ? t`Your version runs on test data that only its builders see.`
+                : t`Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data.`
+            }
+            variant="secondary"
+          >
+            {t`Test data`}
+          </Badge>
         ) : undefined
       }
-      name={app.name}
       // What the preview is doing, after its controls, never over the App:
       // there while it shows, so a screen reader hears each change and
       // nothing moves as it speaks.
-      status={
-        view === "preview" && preview !== undefined ? (
-          <>
-            {testData ? (
-              <Badge
-                size="sm"
-                tooltip={t`Your version runs on test data that only its builders see.`}
-                variant="secondary"
-              >
-                {t`Test data`}
-              </Badge>
-            ) : null}
-            {testData ? teamView : null}
-            <FrameStatusLine status={status} />
-          </>
-        ) : undefined
-      }
+      status={previewing ? <FrameStatusLine status={status} /> : undefined}
     />
   );
 };
@@ -495,9 +537,8 @@ const ReadOnlyBar = ({
 };
 
 /**
- * What the team sees instead (`?env=live`), with the way back over it
- * (`TeamViewBar`): on the line of changes only its builders see, or
- * beside "Test data" while there is none.
+ * On the line of changes only its builders see: what the team sees
+ * instead (`?env=live`), with the way back over it (`TeamViewBar`).
  */
 const TeamViewLink = ({ app }: { app: string }) => {
   const { t } = useLingui();
@@ -1232,11 +1273,6 @@ const Building = ({
           testData={!theirs && shown === undefined}
           // While the team has a version and no line of changes holds the
           // way to it.
-          teamView={
-            app.currentVersion !== null && !app.archived && !changesLine ? (
-              <TeamViewLink app={app.id} />
-            ) : undefined
-          }
           view={view}
         />
       }

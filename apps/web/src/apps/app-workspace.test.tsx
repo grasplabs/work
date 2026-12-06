@@ -750,11 +750,18 @@ const placeholder = (): string | null | undefined =>
 const changesLine = (): HTMLElement | null =>
   document.querySelector('section[aria-label="Changes only you see"]');
 
-/** Where the changes line's "See what your team sees" leads, if it shows. */
-const teamViewLink = (): string | null | undefined =>
-  [...(changesLine()?.querySelectorAll("a") ?? [])]
+/** Where "See what your team sees" leads, if offered: on the line of changes, or under "…". */
+const teamViewLink = async (): Promise<string | null | undefined> => {
+  const more = [...document.querySelectorAll("button")].find(
+    (each) => nameOf(each) === "More"
+  );
+  if (more !== undefined) {
+    await press(more);
+  }
+  return [...document.querySelectorAll("a")]
     .find((each) => each.textContent?.trim() === "See what your team sees")
     ?.getAttribute("href");
+};
 
 /** The button named `name` the person can reach: none under what covers it (`inert`). */
 const reachable = (name: string): HTMLButtonElement | undefined =>
@@ -1236,7 +1243,7 @@ describe(AppWorkspace, () => {
     ]);
   });
 
-  it("shows the builders' own version, and what the team sees from the line of their changes, once the team has a version, with the way back", async () => {
+  it("shows the builders' own version, and what the team sees once the team has a version, with the way back", async () => {
     // Set up, as its draft passes its check: nothing shared yet.
     await opened(
       fakeApps({ currentVersion: null }).apps,
@@ -1249,11 +1256,11 @@ describe(AppWorkspace, () => {
       async () => await Promise.resolve(changesOf())
     );
     await settled();
-    const nothingShared = teamViewLink();
+    const nothingShared = await teamViewLink();
     takenDown();
     await opened(fakeApps({ sharedWith: [memberOf("team", "t-fin")] }).apps);
     await settled();
-    const link = teamViewLink();
+    const link = await teamViewLink();
     takenDown();
     await opened(
       fakeApps().apps,
@@ -1317,7 +1324,8 @@ describe(AppWorkspace, () => {
             '[aria-label="Invoices, as your team sees it"]'
           ) !== null,
         previews: core.asked.length,
-        offered: teamViewLink() !== undefined,
+        // oxlint-disable-next-line no-await-in-loop -- one page at a time
+        offered: (await teamViewLink()) !== undefined,
       };
       takenDown();
     }
