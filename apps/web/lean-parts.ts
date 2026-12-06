@@ -173,17 +173,22 @@ export const stylesheetPart = (
         names.some((name) => part.used?.has(name) === true))
     );
   };
-  return transform({
+  // Written for the same browsers already: nothing to lower again, and
+  // Damsko's `light-dark()` stays as it is (vite.config.ts).
+  const options = {
     filename: "part.css",
-    code,
     minify: true,
-    // Written for the same browsers already: nothing to lower again, and
-    // Damsko's `light-dark()` stays as it is (vite.config.ts).
     exclude: Features.LightDark,
+  };
+  const kept = transform({
+    ...options,
+    code,
     visitor: {
       Rule: (rule) => (keeps(rule) ? undefined : []),
     },
-  }).code.toString();
+  }).code;
+  // Once more, which drops what holds nothing any more (`@media …{}`).
+  return transform({ ...options, code: kept }).code.toString();
 };
 
 /** The build's module graph, as far as a page's modules need. */

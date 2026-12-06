@@ -85,11 +85,13 @@
 }
 
 /*
- * The shell, which index.html holds in #root until the app first renders
- * in its place: the frame the page will show, drawn as Damsko's sidebar
- * and card draw it (packages/ui sidebar.tsx's wrapper, aside and inset,
- * app-shell-01's card), with their tokens, so nothing moves when the app
- * takes over. Which frame, src/theme.js says from the address and what
+ * The shell, which index.html holds beside #root until the app has drawn
+ * something there. Not until React first renders: the router draws
+ * nothing until it knows the page, and then the frame or a page of its
+ * own, whole. The shell is the frame the page will show, drawn as Damsko's
+ * sidebar and card draw it (packages/ui sidebar.tsx's wrapper, aside and
+ * inset, app-shell-01's card), with their tokens, so nothing moves when
+ * the app takes over. Which frame, src/theme.js says from the address and what
  * this browser knows of who is signed in (`data-shell`):
  *
  * - `frame`: the product's (frame/app-frame.tsx): on a wide window the
@@ -103,7 +105,8 @@
  *
  * No words, so nothing to translate, and nothing that moves.
  */
-.shell {
+.shell,
+#root:not(:empty) + .shell {
   display: none;
 }
 

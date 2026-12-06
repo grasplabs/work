@@ -32,13 +32,12 @@ describe("the stylesheet's parts", () => {
         // The layers' order said by their first blocks, as Lightning CSS
         // writes it, and the font after them, which no order changes.
         "@layer base{html{color:red}}",
-        "@layer utilities{@media (width>=40rem){}}",
+        "@layer utilities;",
         "@font-face{font-family:Geist;src:url(geist.woff2)}",
         ".painted-field{color:#00f}",
         ".dark .painted-field{color:green}",
         "@media (prefers-reduced-motion:reduce){.calm{transition:none}}",
         "@keyframes xk1abcd{0%{opacity:0}}",
-        "@media (prefers-reduced-motion:reduce){}",
       ].join("")
     );
   });
@@ -50,13 +49,11 @@ describe("the stylesheet's parts", () => {
       })
     ).toBe(
       [
-        "@layer base{}",
-        "@media (prefers-reduced-motion:reduce){}",
+        "@layer base;",
         "@layer utilities{.flex{display:flex}",
         "@media (width>=40rem){.sm\\:grid{display:grid}}}",
         ".x2fghij:not(#\\#){padding:0}",
         ".x3klmno:hover{color:red}",
-        "@media (prefers-reduced-motion:reduce){}",
       ].join("")
     );
   });
@@ -70,8 +67,7 @@ describe("the stylesheet's parts", () => {
   it("keeps every generated rule in the whole", () => {
     expect(stylesheetPart(whole, {})).toBe(
       [
-        "@layer base{}",
-        "@media (prefers-reduced-motion:reduce){}",
+        "@layer base;",
         "@layer utilities{.flex{display:flex}.grid{display:grid}",
         "@media (width>=40rem){.sm\\:grid{display:grid}.sm\\:flex{display:flex}}}",
         ".x1abcde{margin:0}",
