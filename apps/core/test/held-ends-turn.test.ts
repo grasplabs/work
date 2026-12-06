@@ -19,6 +19,7 @@ import {
   heldStepIn,
   model,
   readResult,
+  refusingCallsOf,
   says,
   toolStep,
   transcript,
@@ -374,19 +375,18 @@ describe("a change held for its person", setUpTime, () => {
     if (held === undefined) {
       throw new Error("Expected a held change");
     }
-    // The chat's object can't answer as the card asks it after the decision.
-    await runInDurableObject(
-      chatObjectOf(chat.stub, chat.chat.id),
-      (instance) => {
-        Reflect.set(instance, "heldAt", async () => {
-          await Promise.resolve();
-          throw new Error("The chat's object is out of reach");
-        });
-      }
-    );
-    const card = await person.api.chats.decide(chat.chat.id, [
-      { id: held.id, decision: "approve", inputHash: held.inputHash },
-    ]);
+    // The chat's object can't be reached as the card asks it after the
+    // decision.
+    const { CHAT_SESSIONS: sessions } = env;
+    Reflect.set(env, "CHAT_SESSIONS", refusingCallsOf(sessions, "heldAt"));
+    let card: Awaited<ReturnType<typeof person.api.chats.decide>>;
+    try {
+      card = await person.api.chats.decide(chat.chat.id, [
+        { id: held.id, decision: "approve", inputHash: held.inputHash },
+      ]);
+    } finally {
+      Reflect.set(env, "CHAT_SESSIONS", sessions);
+    }
     const answer = await decidedTurnEnded(chat);
 
     expect({ card, answer, sent: await sentCalls(mail) }).toStrictEqual({

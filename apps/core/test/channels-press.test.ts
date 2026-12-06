@@ -343,6 +343,29 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
+  it("[GRA-700 P?] the person's own press in another of their conversations, with the card's ids and hashes, runs nothing", async () => {
+    const turn = await heldTurn(idp);
+    // Another conversation of the same person, which Stephen answered in.
+    const elsewhere = { ...turn.person.teams, conversation: `a:${unique()}` };
+    await post(messageFrom(elsewhere, { text: "Hello." }));
+    const answered = await reached(elsewhere.conversation);
+    await post(pressOn(elsewhere, turn));
+    const { sent } = await reached(elsewhere.conversation);
+    expect({
+      answered: answered.sent.length > 0,
+      mail: await mailOf(turn.mail),
+      waiting: new Set(await waitingOf(turn.person)),
+      said: sent
+        .slice(answered.sent.length)
+        .map(({ activity }) => activity.text),
+    }).toStrictEqual({
+      answered: true,
+      mail: { calls: 0, to: [] },
+      waiting: new Set(turn.press.map(({ id }) => id)),
+      said: [say("changedSince", "en")],
+    });
+  });
+
   it("[GRA-700 P?] a second press, and Teams sending the press again, run nothing more", async () => {
     const turn = await heldTurn(idp);
     const press = pressOn(turn.person.teams, turn);
