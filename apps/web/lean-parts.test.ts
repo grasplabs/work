@@ -5,9 +5,10 @@ import { leanModules, stylesheetPart } from "./lean-parts.ts";
 // The stylesheet in two parts. What every page paints first, which
 // index.html links: every rule written by hand, fonts and layers among
 // them. Then the rules Tailwind's utilities layer and StyleX generated for
-// class names, with every keyframe: a lean page's copy keeps the rules its
-// modules name, the whole every one. Each part keeps the whole's order, so loaded
-// one after the other they win as the whole alone.
+// class names, with every keyframe and registered property: a lean page's
+// copy keeps the rules its modules name, the whole every one. Each part
+// keeps the whole's order, so loaded one after the other they win as the
+// whole alone.
 
 const whole = [
   "@layer base,utilities;",
@@ -19,7 +20,9 @@ const whole = [
   "@layer utilities{.flex{display:flex}.grid{display:grid}",
   "@media (width>=40rem){.sm\\:grid{display:grid}.sm\\:flex{display:flex}}}",
   "@keyframes xk1abcd{0%{opacity:0}}",
+  '@property --x5abcde{syntax:"*";inherits:false}',
   ".x1abcde{margin:0}",
+  ".x6uvwxy:where(.x-default-marker:hover *){color:red}",
   ".x2fghij:not(#\\#){padding:0}",
   ".x3klmno:hover{color:red}",
   "@media (prefers-reduced-motion:reduce){.x4pqrst{transition:none}}",
@@ -52,6 +55,7 @@ describe("the stylesheet's parts", () => {
         "@layer utilities{.flex{display:flex}",
         "@media (width>=40rem){.sm\\:grid{display:grid}}}",
         "@keyframes xk1abcd{0%{opacity:0}}",
+        '@property --x5abcde{syntax:"*";inherits:false}',
         ".x2fghij:not(#\\#){padding:0}",
         ".x3klmno:hover{color:red}",
       ].join("")
@@ -71,7 +75,10 @@ describe("the stylesheet's parts", () => {
         "@layer utilities{.flex{display:flex}.grid{display:grid}",
         "@media (width>=40rem){.sm\\:grid{display:grid}.sm\\:flex{display:flex}}}",
         "@keyframes xk1abcd{0%{opacity:0}}",
+        '@property --x5abcde{syntax:"*";inherits:false}',
         ".x1abcde{margin:0}",
+        // StyleX's rule for a part that follows its marked ancestor.
+        ".x6uvwxy:where(.x-default-marker:hover *){color:red}",
         ".x2fghij:not(#\\#){padding:0}",
         ".x3klmno:hover{color:red}",
         "@media (prefers-reduced-motion:reduce){.x4pqrst{transition:none}}",

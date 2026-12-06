@@ -31,7 +31,7 @@ import type { LeanPage } from "./src/lean-pages.ts";
 //   what it holds.
 // - The stylesheet comes in two parts. What every page paints first: the
 //   rules written by hand (Damsko's base, tokens, themes and fonts, the
-//   app's own, the shell's: src/styles.css), which index.html links, so
+//   app's own: src/styles.css), which index.html links, so
 //   the browser paints with them before any script has come. Then the
 //   rules generated for class names (StyleX's atomic rules, Tailwind's
 //   utilities): a lean page's copy keeps those for the class names such a
@@ -468,7 +468,7 @@ export const leanParts = ({
         // What the page paints first, right after the head's own script
         // (src/theme.js), which so never waits for it: as early as the
         // browser can ask for it, before the app's modules.
-        const firstPaint = `<link rel="stylesheet" data-first-paint href="${emit("first-paint.css", stylesheetPart(whole.source, "hand"))}">`;
+        const firstPaint = `<link rel="stylesheet" href="${emit("first-paint.css", stylesheetPart(whole.source, "hand"))}">`;
         const metas = [
           `<meta name="${stylesMeta("whole")}" content="${emit("app.css", stylesheetPart(whole.source, {}))}">`,
         ];

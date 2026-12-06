@@ -49,28 +49,10 @@ const loadStyles = async (meta: string): Promise<void> => {
 let started: Part = "whole";
 
 /**
- * Whether the stylesheet a build's index.html links, what every page
- * paints with first (lean-parts.ts, `data-first-paint`), failed to come.
- * The page's code runs only once it came or failed, and a link that failed
- * holds no rules (Chromium gives it an empty sheet, others none). The dev
- * server's page links none.
- */
-const firstPaintFailed = (): boolean => {
-  const link = document.querySelector<HTMLLinkElement>(
-    "link[data-first-paint]"
-  );
-  return link !== null && (link.sheet?.cssRules.length ?? 0) === 0;
-};
-
-/**
- * Before the first page shows: the stylesheet the page painted with, there,
- * and a lean page's own part. Any other page's comes with the whole, as
- * the root route loads.
+ * Before the first page shows: a lean page's own stylesheet. Any other
+ * page's comes with the whole, as the root route loads.
  */
 export const loadStartStyles = async (part: Part): Promise<void> => {
-  if (firstPaintFailed()) {
-    throw new Error("The page's first stylesheet didn't load");
-  }
   started = part;
   if (part !== "whole") {
     await loadStyles(stylesMeta(part));
