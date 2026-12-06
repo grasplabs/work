@@ -494,13 +494,27 @@ describe("what a module loads at its first use", () => {
       other: eagerIn(
         'import { C } from "./c.ts";\nexport const a = async () => (await import("./a.ts")).A + C;\n'
       ),
+      reexported: eagerIn(
+        'export { A } from "./a.ts";\nexport * from "./b.ts";\nexport * as C from "./c.ts";\nexport const all = async () => [await import("./a.ts"), await import("./b.ts"), await import("./c.ts")];\n'
+      ),
+      reexportedTypes: eagerIn(
+        'export type { A } from "./a.ts";\nexport const a = async () => await import("./a.ts");\n'
+      ),
     }).toStrictEqual({
       types: [],
       value: ["./a.ts"],
       mixed: ["./a.ts"],
       bare: ["./b.ts"],
       other: [],
+      reexported: ["./a.ts", "./b.ts", "./c.ts"],
+      reexportedTypes: [],
     });
+  });
+
+  it("fails on a module that doesn't parse, rather than find nothing in it", () => {
+    expect(() => eagerlyImported("areas.ts", "export const = ;")).toThrow(
+      "areas.ts doesn't parse"
+    );
   });
 });
 

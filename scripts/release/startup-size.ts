@@ -198,9 +198,9 @@ const staticImportsOf = (name: string, source: string): string[] => {
 
 /**
  * The modules `source` loads both when first used (`await import()` of a
- * literal path) and as it is evaluated (an import that isn't for types
- * alone): what it imports that way loads with it, whatever its own
- * `await import()` says.
+ * literal path) and as it is evaluated (an import or a re-export that
+ * isn't for types alone): what it imports that way loads with it, whatever
+ * its own `await import()` says. Throws on a source that doesn't parse.
  */
 export const eagerlyImported = (name: string, source: string): string[] => {
   const { module, errors } = parseSync(name, source);
@@ -214,13 +214,23 @@ export const eagerlyImported = (name: string, source: string): string[] => {
       return /^["'][^"']+["']$/u.test(text) ? [text.slice(1, -1)] : [];
     })
   );
-  return module.staticImports
-    .filter(
-      ({ moduleRequest, entries }) =>
-        lazy.has(moduleRequest.value) &&
-        (entries.length === 0 || entries.some(({ isType }) => !isType))
-    )
-    .map(({ moduleRequest }) => moduleRequest.value);
+  return [
+    ...new Set([
+      ...module.staticImports
+        .filter(
+          ({ entries }) =>
+            entries.length === 0 || entries.some(({ isType }) => !isType)
+        )
+        .map(({ moduleRequest }) => moduleRequest.value),
+      // A re-export of a value (`export { X } from`, `export * from`)
+      // evaluates its module with this one, as an import does.
+      ...module.staticExports.flatMap(({ entries }) =>
+        entries.flatMap(({ moduleRequest, isType }) =>
+          moduleRequest === null || isType ? [] : [moduleRequest.value]
+        )
+      ),
+    ]),
+  ].filter((request) => lazy.has(request));
 };
 
 /**

@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { coreRpcAccounting, CoreRpcTarget } from "../src/rpc-target.ts";
 import {
+  browserApi,
   serveRpc,
   sessionEndedCloseCode,
   sessionExpiredCloseCode,
@@ -54,6 +55,30 @@ const staffViews = (events: readonly AuditEvent[]): unknown[] =>
   events
     .filter(({ action }) => action === "staff.accessed")
     .map(({ detail, provenance }) => [detail.surface, provenance]);
+
+/**
+ * Whether serveRpc ended what its connection may do as `send`, from the
+ * page, made Cap'n Web abort it, by the socket's close.
+ */
+const abortsEnded = async (
+  send: (page: WebSocket) => void
+): Promise<boolean> => {
+  const { 0: page, 1: socket } = new WebSocketPair();
+  socket.accept();
+  page.accept();
+  closeWhenTestEnds(page);
+  const ends = { count: 0 };
+  const closed = Promise.withResolvers<true>();
+  page.addEventListener("close", () => {
+    closed.resolve(true);
+  });
+  serveRpc(socket, new CoreRpcTarget(), coreRpcAccounting, "ended", () => {
+    ends.count += 1;
+  });
+  send(page);
+  await closed.promise;
+  return ends.count > 0;
+};
 
 describe("an area of a session, loaded at the first call into it", () => {
   it("is handed out by a getter of its own name, each a promise of it, and the session has no other getter", () => {
@@ -111,7 +136,8 @@ describe("an area of a session, loaded at the first call into it", () => {
     // A connection closes (its session ended, or the page went) while an
     // area a call is waiting on still loads: on a new copy of core that
     // takes its code's loading, here the turn the getter starts it in, so
-    // the session is served here as rpc.ts serves it, without a socket.
+    // the session is made here directly (`SessionRpc`, with the signal
+    // rpc.ts aborts as a connection ends) and called without a socket.
     const ending = new AbortController();
     const session = new SessionRpc(
       env,
@@ -135,6 +161,75 @@ describe("an area of a session, loaded at the first call into it", () => {
       watch: "auth.unauthenticated",
       after: "auth.unauthenticated",
     });
+  });
+
+  it("is handed out to nobody once its connection ended, whichever way it ended, the socket left closing or not", async () => {
+    // A connection built as rpc.ts builds one for a browser (`browserApi`),
+    // over a socket whose page never answers a close: once core starts to
+    // close it, it stays closing, as with a page that withholds its reply.
+    // Each way the connection can end, then a call into an area.
+    const { session: cookie, userId } = await signedInWithRole(idp, "user");
+    const connect = async () => {
+      const { 0: page, 1: socket } = new WebSocketPair();
+      socket.accept();
+      onTestFinished(() => {
+        page.accept();
+        page.close();
+      });
+      const api = await browserApi(env, new Headers({ cookie }), socket);
+      return { session: api.authenticate(), socket };
+    };
+    const refusedAfter = async (
+      end: (opened: Awaited<ReturnType<typeof connect>>) => Promise<void>
+    ): Promise<string> => {
+      const opened = await connect();
+      await end(opened);
+      return await outcome(opened.session.chats);
+    };
+
+    // Left closing, then the session's own time runs out.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    let expired: string;
+    try {
+      expired = await refusedAfter(async ({ socket }) => {
+        socket.close(1000, "left closing");
+        vi.advanceTimersByTime(12 * hour);
+        await Promise.resolve();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Left closing, then a reading of the session finds it ended (last:
+    // it ends the person's session for good).
+    const revoked = await refusedAfter(async ({ session, socket }) => {
+      socket.close(1000, "left closing");
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?")
+        .bind(userId)
+        .run();
+      using _clock = letSessionRecheckPass();
+      await outcome(session.whoami());
+    });
+    expect({ expired, revoked }).toStrictEqual({
+      expired: "auth.unauthenticated",
+      revoked: "auth.unauthenticated",
+    });
+  });
+
+  it("ends what its connection may do as Cap'n Web aborts it: an abort the page sent, or a message too large", async () => {
+    // serveRpc ends the connection's authority (rpc.ts `endAuthority`)
+    // before the transport closes the socket, for each abort: what that
+    // ends is the test above's.
+    // Each ends it before the socket closes (a refusal also aborts the
+    // session after, which ends nothing more).
+    expect({
+      aborted: await abortsEnded((page) => {
+        page.send(JSON.stringify(["abort", ["error", "Error", "gone"]]));
+      }),
+      tooLarge: await abortsEnded((page) => {
+        page.send("x".repeat(coreRpcAccounting.maxMessageBytes + 1));
+      }),
+    }).toStrictEqual({ aborted: true, tooLarge: true });
   });
 
   it("refuses a call queued on it as the session's own time runs out, and the call changes nothing and opens nothing", async () => {
