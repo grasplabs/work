@@ -213,6 +213,14 @@ export interface ChatHost {
    */
   followUp: (model: TurnModel, turnId: string) => Promise<void>;
   /**
+   * Whether the turn that follows a decided write may be owed (`owed`),
+   * kept through a restart: an object that wakes with it owed opens the
+   * chat, which starts it as it opens (`ChatHarness.#opened`), as a turn
+   * under way goes on. Told before the decision is kept (`#react`), and
+   * told no longer once the chat finds none owed (`#followUpOwed`).
+   */
+  owesFollowUp: (owed: boolean) => void;
+  /**
    * A settled turn's capture for the Brain, with when the chat said
    * its answer: delivered at least once, so a retried call or a retire
    * that failed delivers it again. Throws to be delivered again.
@@ -3214,6 +3222,11 @@ export class ChatHarness {
     if (note === undefined) {
       return;
     }
+    // Before the commit that may owe the turn that follows: a restart
+    // after it, before that turn starts, wakes the object to start it.
+    if (ending.by === "told" && note.content !== undefined) {
+      this.#host.owesFollowUp(true);
+    }
     const due = await this.#conversation.commit(async (tx) => {
       const last = await tx.doc(ReactedDoc);
       if (last.id === id) {
@@ -3301,6 +3314,9 @@ export class ChatHarness {
       request === undefined ||
       !followUpDue(reacted, turn, this.#active === undefined)
     ) {
+      // None owed now: a turn under way, the one that follows among them,
+      // wakes the object on its own (`ChatHost.show`).
+      this.#host.owesFollowUp(false);
       return;
     }
     const { model, effort, key } = request.question;

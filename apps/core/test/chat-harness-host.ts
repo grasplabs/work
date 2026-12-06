@@ -198,6 +198,9 @@ export const withHostedHarness = async <T>(
         await gates.followUp?.();
         followUps.push({ ...asked, turnId });
       },
+      owesFollowUp: () => {
+        // Nothing wakes the test's own object.
+      },
       captured: async () => {
         // Nothing is delivered to the Brain.
       },

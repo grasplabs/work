@@ -218,6 +218,13 @@ const storageFailuresKey = "storageFailures";
 const runningKey = "running";
 
 /**
+ * Whether the turn that follows a decided write may be owed, as pi last
+ * said (`ChatHost.owesFollowUp`), kept through a restart as `runningKey`
+ * is: an object that wakes with it opens pi, which starts that turn.
+ */
+const followUpKey = "followUp";
+
+/**
  * Whether its last turn ended cut off as pi last showed it
  * (`ChatHost.show`), kept through a restart as `runningKey` is: the page
  * offers Continue for it before pi is opened again.
@@ -604,6 +611,13 @@ export class AgentConversation {
       followUp: async (model, turnId) => {
         await this.#followUpOwed(model, turnId);
       },
+      owesFollowUp: (owed) => {
+        if (owed) {
+          this.#ctx.storage.kv.put(followUpKey, true);
+        } else {
+          this.#ctx.storage.kv.delete(followUpKey);
+        }
+      },
       heldChanged: () => {
         this.#bump("held");
       },
@@ -639,11 +653,12 @@ export class AgentConversation {
       this.runs.closeInterrupted();
     }
     // A turn a restart cut short goes on as the object wakes, whatever
-    // woke it: a page, a read, a channel's message, its alarm. Once the
-    // object that composes this one is made, so after this constructor.
-    // Not while opens keep failing: the alarm tries those again, later
-    // each time (`#retry`), and a call still does.
-    if (this.shown.running && this.#failedOpens() === 0) {
+    // woke it: a page, a read, a channel's message, its alarm; and so does
+    // the turn that follows a decided write, should it not have started.
+    // Once the object that composes this one is made, so after this
+    // constructor. Not while opens keep failing: the alarm tries those
+    // again, later each time (`#retry`), and a call still does.
+    if (this.#underWay() && this.#failedOpens() === 0) {
       queueMicrotask(() => {
         try {
           this.resumeUnderWay();
@@ -2227,15 +2242,25 @@ export class AgentConversation {
   };
 
   /**
+   * Whether the chat's turn runs from before this object woke
+   * (`runningKey`), or the turn that follows a decided write may be owed
+   * (`followUpKey`): either goes on as the object wakes.
+   */
+  #underWay(): boolean {
+    return this.shown.running || this.#ctx.storage.kv.get(followUpKey) === true;
+  }
+
+  /**
    * Opens pi in full, never awaited, when the chat's turn runs from before
-   * this object woke (`runningKey`) and pi isn't open: a turn a restart cut
-   * short goes on as the object wakes (the constructor), and as its page
-   * opens it, not at its alarm. A read only shows the transcript (`#log`),
+   * this object woke, or the turn that follows a write is owed
+   * (`#underWay`), and pi isn't open: a turn a restart cut short goes on
+   * as the object wakes (the constructor), and as its page opens it, not
+   * at its alarm. A read only shows the transcript (`#log`),
    * so a chat with no turn under way stays closed. One that fails is the
    * alarm's to try again. Never once its erase began: its chat is gone.
    */
   resumeUnderWay(): void {
-    if (!this.shown.running || this.#opened !== undefined || this.erased()) {
+    if (!this.#underWay() || this.#opened !== undefined || this.erased()) {
       return;
     }
     this.#ctx.waitUntil(

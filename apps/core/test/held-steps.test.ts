@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { withheldResult } from "../src/agent.ts";
+import { ChatHarness } from "../src/chat-harness.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
   chatOf,
@@ -488,7 +489,7 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("answers a decision with the change from which its pages are sent it, which a restart never takes back", async () => {
+  it("answers a decision with the change from which its pages are sent it, which a restart never takes back, and goes on after it", async () => {
     const { person, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Sent.")
@@ -501,31 +502,71 @@ describe("a step that held calls", setUpTime, () => {
         sent.push(waits);
       }
     });
-    const { at } = await person.api.chats.decide(chat.chat.id, [approve(one)]);
-    if (at === null) {
-      throw new Error("Expected the change the decision is shown from");
-    }
-    const shown = await vi.waitFor(
-      () => {
-        const first = sent.find((waits) => waits.at >= at);
-        expect(first).toBeDefined();
-        return first && callsIn(first);
-      },
-      { timeout: 20_000, interval: 50 }
-    );
-    // The chat's object restarts, as an eviction or a deploy does.
-    await restartObject(sessionOf(chat));
-    const after = await waitsOf(person.api.chats, chat.chat.id);
-    await endOf(chat, asked);
+    // The restart comes after the decision is kept and before the turn
+    // that hears it starts: each start the object asks for until then is
+    // held, and dropped with it. Told by the object it ran on, as the
+    // chat's object runs in its own context.
+    const before = new Set<ChatHarness>();
+    const gate = { restarted: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const following = ChatHarness.prototype.followUpIfOwed;
+    const followUp = vi
+      .spyOn(ChatHarness.prototype, "followUpIfOwed")
+      .mockImplementation(async function followUpIfOwed(this: ChatHarness) {
+        if (gate.restarted && !before.has(this)) {
+          await following.apply(this);
+          return;
+        }
+        before.add(this);
+        while (!gate.restarted) {
+          // oxlint-disable-next-line no-await-in-loop -- until the restart
+          await scheduler.wait(10);
+        }
+      });
+    try {
+      const { at } = await person.api.chats.decide(chat.chat.id, [
+        approve(one),
+      ]);
+      if (at === null) {
+        throw new Error("Expected the change the decision is shown from");
+      }
+      const shown = await vi.waitFor(
+        () => {
+          const first = sent.find((waits) => waits.at >= at);
+          expect(first).toBeDefined();
+          return first && callsIn(first);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await vi.waitFor(
+        () => {
+          expect(before.size).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // The chat's object restarts, as an eviction or a deploy does.
+      await restartObject(sessionOf(chat));
+      gate.restarted = true;
+      const after = await waitsOf(person.api.chats, chat.chat.id);
+      const answer = await endOf(chat, asked);
 
-    // From that change on, a page never reads the call waiting again.
-    expect({
-      shown: shown ?? null,
-      after: { later: after.at >= at, waiting: callsIn(after) },
-    }).toStrictEqual({
-      shown: null,
-      after: { later: true, waiting: null },
-    });
+      // From that change on, a page never reads the call waiting again,
+      // and the turn that hears the decision still runs once.
+      expect({
+        shown: shown ?? null,
+        after: { later: after.at >= at, waiting: callsIn(after) },
+        answer,
+        told: decidedNotes(chat.provider).length,
+      }).toStrictEqual({
+        shown: null,
+        after: { later: true, waiting: null },
+        answer: "Sent.",
+        told: 1,
+      });
+    } finally {
+      gate.restarted = true;
+      followUp.mockRestore();
+    }
   });
 
   it("declines what still waits when the person writes instead, and answers what they wrote in the same turn", async () => {
