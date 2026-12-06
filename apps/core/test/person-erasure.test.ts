@@ -3636,7 +3636,12 @@ describe("erasing a person", () => {
       erased: [
         {
           source: "connect",
-          detail: { ownerUserId: person.userId, connections: 1 },
+          // A Microsoft connection reads no sync, so no index of theirs.
+          detail: {
+            ownerUserId: person.userId,
+            connections: 1,
+            syncIndexes: 0,
+          },
         },
       ],
     });
