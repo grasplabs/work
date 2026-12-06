@@ -614,7 +614,7 @@ class Relay {
       this.#end("expired", transcriptionErrors.create("transcription.expired"));
       return;
     }
-    let why: CodedError | undefined = undefined;
+    let why: CodedError | undefined;
     try {
       why = await hearer.still();
     } catch {

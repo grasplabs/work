@@ -5346,11 +5346,10 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type AnyAttribute = {
   [K in EntityKind]: keyof (typeof entityAttributes)[K];
 }[EntityKind];
-const listsAgree: [
+const _listsAgree: [
   Same<EntityKind, BrainEntityKind>,
   Same<AnyAttribute, BrainMemoryAttribute>,
 ] = [true, true];
-void listsAgree;
 
 /** `store` as `reader` reaches it. */
 const storeNamed = (

@@ -376,10 +376,11 @@ describe("the directory's daily read", () => {
       },
     });
 
-    const outcome = await readAt(nextDay(), { DB: refusing }).then(
-      () => "applied",
-      (error: unknown) => (error instanceof Error ? error.message : "refused")
-    );
+    const outcome = await readAt(nextDay(), { DB: refusing })
+      .then(() => "applied")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "refused"
+      );
     const now = await status();
 
     expect({
@@ -424,10 +425,11 @@ describe("the directory's daily read", () => {
       },
     });
 
-    const outcome = await readAt(nextDay(), { DB: refusing }).then(
-      () => "applied",
-      (error: unknown) => (error instanceof Error ? error.message : "refused")
-    );
+    const outcome = await readAt(nextDay(), { DB: refusing })
+      .then(() => "applied")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "refused"
+      );
 
     expect(outcome).toBe("D1_ERROR: batch refused");
   });

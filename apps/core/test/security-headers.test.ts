@@ -59,6 +59,11 @@ const pages = ["/", "/apps/some-app", "/index.html"];
 const eachPage = async () =>
   await Promise.all(pages.map(async (path) => await routed(path)));
 
+const interviewWith = async (setting: string) =>
+  policyOf(
+    await routedIn({ ...env, PLATFORM_AI_USUAL_HOSTS: setting }, "/interview")
+  ).get("connect-src");
+
 describe("security headers on the frontend", () => {
   it("serves the frontend's HTML under a policy", async () => {
     for (const response of await eachPage()) {
@@ -139,13 +144,6 @@ describe("security headers on the frontend", () => {
   });
 
   it("lets the interview page alone reach ElevenLabs's usual hosts, whatever the deployment's setting", async () => {
-    const interviewWith = async (setting: string) =>
-      policyOf(
-        await routedIn(
-          { ...env, PLATFORM_AI_USUAL_HOSTS: setting },
-          "/interview"
-        )
-      ).get("connect-src");
     // Pages whose policy no setting changes, the page frame's among them.
     const others = [...pages, "/interviews", pageFramePath];
     const othersWith = async (setting: string) =>

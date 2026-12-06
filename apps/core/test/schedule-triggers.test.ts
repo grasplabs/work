@@ -397,6 +397,14 @@ const minuteMs = 60_000;
 const lastMinute = () =>
   new Date(Math.floor(Date.now() / minuteMs) * minuteMs - minuteMs);
 
+const keysOf = async (id: string) => {
+  const runs = await runsOf(id);
+  return runs.map(({ key }) => key.split(":").slice(3).join(":"));
+};
+
+const receiptInsertFailingOnce = () =>
+  failingOnce(/^insert into "workflow_start_receipts"/iu);
+
 describe("schedule triggers", { timeout: 120_000 }, () => {
   // Each test's schedules are its own: none left due in the next.
   afterEach(async () => {
@@ -970,18 +978,25 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
     const trigger = await scheduleTrigger(admin, workflow.id);
     // Three hours overdue, after an outage.
     await dueAt(trigger.id, new Date(lastMinute().getTime() - 180 * minuteMs));
-    const failing = () =>
-      failingOnce(/^insert into "workflow_start_receipts"/iu);
     const now = Date.now();
-    await startDueScheduleTriggers(failing(), new Date(now));
+    await startDueScheduleTriggers(receiptInsertFailingOnce(), new Date(now));
     const first = await scheduleOf(trigger.id);
     // Ten seconds on: still within the minute the first failure waits.
-    await startDueScheduleTriggers(failing(), new Date(now + 10_000));
+    await startDueScheduleTriggers(
+      receiptInsertFailingOnce(),
+      new Date(now + 10_000)
+    );
     const early = await scheduleOf(trigger.id);
     // A minute on: tried again, and now it waits two.
-    await startDueScheduleTriggers(failing(), new Date(now + minuteMs));
+    await startDueScheduleTriggers(
+      receiptInsertFailingOnce(),
+      new Date(now + minuteMs)
+    );
     const second = await scheduleOf(trigger.id);
-    await startDueScheduleTriggers(failing(), new Date(now + 2 * minuteMs));
+    await startDueScheduleTriggers(
+      receiptInsertFailingOnce(),
+      new Date(now + 2 * minuteMs)
+    );
     const tooSoon = await scheduleOf(trigger.id);
 
     expect({
@@ -1176,10 +1191,6 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
         new Date(start.getTime() + step * 30 * minuteMs + 1000)
       );
     }
-    const keysOf = async (id: string) => {
-      const runs = await runsOf(id);
-      return runs.map(({ key }) => key.split(":").slice(3).join(":"));
-    };
 
     expect({
       halfHourly: await keysOf(halfHourly.id),

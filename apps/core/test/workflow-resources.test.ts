@@ -953,8 +953,12 @@ describe("releasing a deleted workflow's name", () => {
   it("is for the organization's admins only", async () => {
     const ada = await person("builder");
     const old = await deletedWorkflow(ada);
+    const [user, builder] = await Promise.all([
+      person("user"),
+      person("builder"),
+    ]);
     const tries = await Promise.all(
-      [ada, await person("user"), await person("builder")].map(
+      [ada, user, builder].map(
         async (by) => await outcome(releaseWorkflowName(env, by, old.name))
       )
     );
@@ -1083,9 +1087,13 @@ describe("releasing a deleted workflow's name", () => {
   it("lands once when two admins release it at the same time", async () => {
     const ada = await person("builder");
     const old = await deletedWorkflow(ada);
+    const [oneAdmin, otherAdmin] = await Promise.all([
+      person("admin"),
+      person("admin"),
+    ]);
     const [first, second] = await Promise.all([
-      outcome(releaseWorkflowName(env, await person("admin"), old.name)),
-      outcome(releaseWorkflowName(env, await person("admin"), old.name)),
+      outcome(releaseWorkflowName(env, oneAdmin, old.name)),
+      outcome(releaseWorkflowName(env, otherAdmin, old.name)),
     ]);
     expect({
       first,

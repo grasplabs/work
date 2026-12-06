@@ -494,26 +494,26 @@ const connectWhose = (version: () => Promise<string | null>) =>
       property === "version" ? version : Reflect.get(target, property),
   });
 
+/** The admin's request, signed with this purpose's key, to core with `coreEnv`. */
+const asked = async (coreEnv = deployed): Promise<Response> => {
+  const body = bodyAt();
+  return await send({
+    path: connectVersionPath,
+    body,
+    signature: await signatureOf(
+      body,
+      env.BETTER_AUTH_SECRET,
+      connectVersionPurpose
+    ),
+    coreEnv,
+  });
+};
+
 // The admin's request for connect's version (connectVersionResponse), on
 // the probe's model: only the admin's, signed for this purpose, answers;
 // anyone else, the router's secret alone included, is answered as a path
 // core has no route for.
 describe("the admin's request for connect's version", () => {
-  /** The admin's request, signed with this purpose's key, to core with `coreEnv`. */
-  const asked = async (coreEnv = deployed): Promise<Response> => {
-    const body = bodyAt();
-    return await send({
-      path: connectVersionPath,
-      body,
-      signature: await signatureOf(
-        body,
-        env.BETTER_AUTH_SECRET,
-        connectVersionPurpose
-      ),
-      coreEnv,
-    });
-  };
-
   it("names the version connect answers as, as connect names it, never cached", async () => {
     const response = await asked();
     expect({

@@ -450,7 +450,7 @@ export const answeringProvider = async (
     }
   };
   const answer = async (taken: BridgedRequest): Promise<void> => {
-    let body: unknown = undefined;
+    let body: unknown;
     try {
       body = JSON.parse(taken.body);
     } catch {

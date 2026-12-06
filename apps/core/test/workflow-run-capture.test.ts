@@ -665,10 +665,9 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     const end = endOf(await ended(ada, workflow.id, runId));
     // A call it began as it ended marks it only now: an ended run takes
     // nothing more in, so the mark leaves it as it is, and says nothing.
-    const lateMark = await markOutsideData(env, runId).then(
-      () => "left as it ended",
-      String
-    );
+    const lateMark = await markOutsideData(env, runId)
+      .then(() => "left as it ended")
+      .catch(String);
     await handedOver();
     const handed = (await keptOf(ada.userId, runId)) ?? "";
 

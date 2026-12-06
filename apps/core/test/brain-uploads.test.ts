@@ -367,6 +367,12 @@ const removalOf = async ({
   };
 };
 
+const store = async (statement: string) => {
+  await runInDurableObject(sharedStore(), (_store, state) => {
+    state.storage.sql.exec(statement);
+  });
+};
+
 describe("uploading a file straight into the Brain", () => {
   it(
     "keeps an upload for only me to its uploader: nobody else, an admin included, reads, finds or acts on it",
@@ -1270,11 +1276,6 @@ describe("uploading a file straight into the Brain", () => {
     async () => {
       const older = await sharedToRemove();
       const newer = await sharedToRemove();
-      const store = async (statement: string) => {
-        await runInDurableObject(sharedStore(), (_store, state) => {
-          state.storage.sql.exec(statement);
-        });
-      };
       const holdAll = "removed_sources_test_holds_every_removal";
       const holdOlder = "removed_sources_test_holds_the_older";
       // Both owed: the Brain takes neither removal.

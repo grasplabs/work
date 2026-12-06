@@ -107,21 +107,27 @@ describe("the onboarding summary", () => {
   it("refuses anyone but the console: unsigned, signed otherwise, sent long ago, or no request at all", async () => {
     const fresh = bodyAt();
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
+    const [
+      otherSecretSignature,
+      otherKeySignature,
+      oldSignature,
+      emptySignature,
+      freshSignature,
+    ] = await Promise.all([
+      signatureOf(fresh, "another-secret"),
+      signatureOf(fresh, adminCallSecret(), "grasp-os platform update key"),
+      signatureOf(old),
+      signatureOf("{}"),
+      signatureOf(fresh),
+    ]);
     const statuses = await Promise.all([
       ask(fresh, null),
-      ask(fresh, await signatureOf(fresh, "another-secret")),
+      ask(fresh, otherSecretSignature),
       // A platform update's key signs nothing here.
-      ask(
-        fresh,
-        await signatureOf(
-          fresh,
-          adminCallSecret(),
-          "grasp-os platform update key"
-        )
-      ),
-      ask(old, await signatureOf(old)),
-      ask("{}", await signatureOf("{}")),
-      ask(fresh, await signatureOf(fresh), "GET"),
+      ask(fresh, otherKeySignature),
+      ask(old, oldSignature),
+      ask("{}", emptySignature),
+      ask(fresh, freshSignature, "GET"),
     ]);
     expect(statuses.map(({ status }) => status)).toStrictEqual([
       403, 403, 403, 403, 403, 404,

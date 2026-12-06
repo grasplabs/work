@@ -884,19 +884,19 @@ const salary = (
   fields: { employee, team, amount },
 });
 
+const runSalaries = async (
+  name: keyof typeof salaryHandlers,
+  batch: readonly TransformRow[]
+) => {
+  const { release } = await sealedSalaries();
+  return await transformBatch(env, release, name, batch);
+};
+
 // A builder, or the AI for them, who can't read Bob's salary ships a
 // migration of a table whose row rules read who a row is for: carrying
 // Bob's amount into their own row through module state, or handing his
 // row to themselves or their team, would let them read it.
 describe("transforming a table with row rules", { timeout: 120_000 }, () => {
-  const runSalaries = async (
-    name: keyof typeof salaryHandlers,
-    batch: readonly TransformRow[]
-  ) => {
-    const { release } = await sealedSalaries();
-    return await transformBatch(env, release, name, batch);
-  };
-
   it("refuses a batch that mixes two people's or two teams' rows, which only a caller's bug sends", async () => {
     await expect(
       runSalaries("carries-amount", [
