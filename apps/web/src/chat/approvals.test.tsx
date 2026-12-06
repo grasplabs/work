@@ -1357,7 +1357,7 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ reason: true, approve: "Approve" });
   });
 
-  it("show an Approve that was sent with no word of whether it took effect as approved, saying it may or may not have been made, never as not done", async () => {
+  it("show an Approve that was sent with no word of whether it took effect as of unknown outcome, saying it may or may not have been made, never as not done", async () => {
     const page = await shown([issue], {
       answer: async () =>
         await Promise.resolve([{ id: issue.id, outcome: "unknown" as const }]),
