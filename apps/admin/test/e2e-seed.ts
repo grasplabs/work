@@ -11,7 +11,6 @@ import { eq, ne } from "drizzle-orm";
 
 import { adminDatabase } from "../../deployer/src/db/act.ts";
 import { clients, releases } from "../../deployer/src/db/schema.ts";
-import type { CoreState } from "../../deployer/test/cloudflare-api-kit.ts";
 import type { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
 import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
 import { onChannel, staff } from "../../deployer/test/hosting.ts";
@@ -221,29 +220,6 @@ export const seedPlaced = async (
   });
   await releaseToEdge(env, [second]);
   return { clientId, releaseIds: [first, second] };
-};
-
-/** What the organizations seed made: a client whose core answers. */
-export interface SeededOrganizations {
-  /** Live, its core answering the admin's snapshot. */
-  answered: { clientId: string; core: CoreState };
-}
-
-/** Seeds the admin for an organization's journeys: one client live on a release. */
-export const seedOrganizations = async (
-  cloudflare: ReturnType<typeof fakeCloudflareApi>,
-  tokens: { deployer: string }
-): Promise<SeededOrganizations> => {
-  await startOver(cloudflare, tokens);
-  const release = await placedRelease("feat(core): the sections", {
-    core: "export default { core: 1 };",
-    connect: "export default { connect: 1 };",
-  });
-  const answered = await placedClientRecord(cloudflare, {
-    name: "Answering Acme",
-  });
-  await deployPlaced(answered.clientId, release);
-  return { answered: { clientId: answered.clientId, core: answered.core } };
 };
 
 /**

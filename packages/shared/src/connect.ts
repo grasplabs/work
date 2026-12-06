@@ -484,7 +484,7 @@ export interface ConnectionToolChoice {
 const generatedSourceMaxLength = 16 * 1024;
 
 /** Most bytes of a connector's built code, kept whole in one D1 row. */
-const connectorCodeMaxLength = 1024 * 1024;
+export const connectorCodeMaxLength = 1024 * 1024;
 
 /**
  * A connector core generated from what an admin entered (`addConnector`)

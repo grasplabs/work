@@ -42,7 +42,7 @@ import { z } from "zod";
 
 import { readConnector } from "../apps/connect/build.ts";
 import { connectorBuilder } from "../packages/compiler/build-connectors.ts";
-import { quoted } from "../packages/compiler/src/connector.ts";
+import { quoted } from "../packages/compiler/src/connector-imports.ts";
 import {
   mirrorToolsOf,
   operationNamesFile,
