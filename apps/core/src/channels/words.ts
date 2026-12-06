@@ -273,8 +273,8 @@ const lines = {
   heldSending: {
     en: "A change you approved is still being sent. Send your message again in a moment.",
     nl: "Een wijziging die je hebt goedgekeurd, wordt nog verstuurd. Stuur je bericht zo opnieuw.",
-    de: "Eine Änderung, die du genehmigt hast, wird noch gesendet. Sende deine Nachricht gleich noch einmal.",
-    fr: "Une modification que tu as approuvée est encore en cours d’envoi. Renvoie ton message dans un instant.",
+    de: "Eine Änderung, die Sie genehmigt haben, wird noch gesendet. Senden Sie Ihre Nachricht gleich noch einmal.",
+    fr: "Une modification que vous avez approuvée est encore en cours d’envoi. Renvoyez votre message dans un instant.",
     es: "Todavía se está enviando un cambio que aprobaste. Vuelve a enviar tu mensaje en un momento.",
   },
   /**
@@ -284,8 +284,8 @@ const lines = {
   heldNotCancelled: {
     en: "The change that was waiting couldn't be cancelled. Try again.",
     nl: "De wijziging die wachtte, kon niet worden geannuleerd. Probeer het opnieuw.",
-    de: "Die Änderung, die gewartet hat, konnte nicht abgebrochen werden. Versuch es noch einmal.",
-    fr: "La modification en attente n’a pas pu être annulée. Réessaie.",
+    de: "Die Änderung, die gewartet hat, konnte nicht abgebrochen werden. Versuchen Sie es noch einmal.",
+    fr: "La modification en attente n’a pas pu être annulée. Réessayez.",
     es: "No se pudo cancelar el cambio que estaba esperando. Vuelve a intentarlo.",
   },
   /** Any other turn that failed. */
