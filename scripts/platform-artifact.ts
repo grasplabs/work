@@ -1,7 +1,7 @@
 /**
  * Takes the platform's build (.github/actions/platform-build: one tar file,
  * uploaded as an artifact) into the checkout of a job that holds secrets
- * (Deploy platform's deploy and builder-smoke), as untrusted input: the
+ * (Deploy platform's deploy, and CI's builder-smoke), as untrusted input: the
  * build ran the dependencies' code, which could have written anything into
  * its archive. So, before anything of it reaches the checkout:
  *
