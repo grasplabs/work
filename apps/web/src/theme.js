@@ -26,6 +26,43 @@
 // making the bundler run modules in import order.
 globalThis.__zod_globalConfig = { jitless: true };
 
+// It also opens the tab's connection to core, here, while the page's code
+// is still on its way: the app takes this socket over as its first
+// connection (src/core.ts `connectCore`), so the round trip that opens it
+// is behind it by the time the app asks who is signed in. Never where the
+// page opens none as it starts: at an interview link (src/boot-path.ts).
+// Whatever core says before the app listens is noted, and such a socket,
+// or one closed by then, is let go of: the app opens its own, as always.
+// One the app never takes, as when its code didn't load, is closed after
+// half a minute, so no connection is held for a page that holds none.
+if (location.pathname.toLowerCase().replace(/\/+$/u, "") !== "/interview") {
+  try {
+    const url = new URL("/rpc", location.href);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(url.href);
+    // Aborted as the app takes the socket over (src/core.ts).
+    const taken = new AbortController();
+    const early = { socket, taken, heard: false };
+    socket.addEventListener(
+      "message",
+      () => {
+        early.heard = true;
+      },
+      { once: true, signal: taken.signal }
+    );
+    const unused = setTimeout(() => {
+      delete globalThis.__graspCoreSocket;
+      socket.close();
+    }, 30_000);
+    taken.signal.addEventListener("abort", () => {
+      clearTimeout(unused);
+    });
+    globalThis.__graspCoreSocket = early;
+  } catch {
+    // No socket here: the app opens its own.
+  }
+}
+
 {
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const ids = new Set(["evergreen", "pine", "paper"]);
