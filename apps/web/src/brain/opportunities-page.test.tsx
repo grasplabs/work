@@ -12,9 +12,10 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.brain.opportunities.tsx";
+import { untilShown } from "../test-dom.ts";
 
 // The admin's Opportunities page, against core's `opportunities` as the
 // page reaches it over RPC, faked: each opportunity proposed as a
@@ -60,25 +61,34 @@ const proposed = (
   dismissed: false,
 });
 
-/** Lets the router's timers run: a pending view shown at 0 ms. */
-const nextTask = async (): Promise<void> => {
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, 0);
-    await promise;
-  });
-};
-
-/** Shows the page on a faked core listing `listed`; the calls it gets. */
-const shown = async (listed: Opportunity[] | Promise<Opportunity[]>) => {
+/**
+ * Shows the page on a faked core listing `listed` (or what `listed` says
+ * at each read), and hiding or showing one again as `onChange` has core
+ * keep it; the calls it gets. Until core answers, the page stands as its
+ * route's pending view, which shows at once (`defaultPendingMs` 0).
+ */
+const shown = async (
+  listed: Opportunity[] | Promise<Opportunity[]> | (() => Opportunity[]),
+  onChange: (routine: string, hide: boolean) => void = () => {
+    // Core keeps nothing else here.
+  }
+) => {
   const calls: string[] = [];
   const opportunities = {
     list: async () => {
       await Promise.resolve();
       calls.push("list");
-      return await listed;
+      return typeof listed === "function" ? listed() : await listed;
+    },
+    dismiss: async ({ routine }: { routine: string }) => {
+      calls.push(`dismiss ${routine}`);
+      onChange(routine, true);
+      await Promise.resolve();
+    },
+    restore: async ({ routine }: { routine: string }) => {
+      calls.push(`restore ${routine}`);
+      onChange(routine, false);
+      await Promise.resolve();
     },
   };
   const core = {
@@ -121,10 +131,21 @@ const shown = async (listed: Opportunity[] | Promise<Opportunity[]>) => {
       </I18nProvider>
     );
   });
-  // Until core answers, the page stands as its route's pending view.
-  await nextTask();
+  // The page's load, which ends once core answered and the page shows;
+  // until then the page stands as its route's pending view.
+  let loaded: Promise<void> = Promise.resolve();
+  act(() => {
+    loaded = router.load();
+  });
+  // Core holding its answer back: the skeleton, as it shows. Otherwise
+  // the page once read.
+  await (listed instanceof Promise
+    ? untilShown('[aria-busy="true"]')
+    : act(async () => {
+        await loaded;
+      }));
   await settle();
-  return { calls, router };
+  return { calls, router, loaded };
 };
 
 /** Each card's title, with where its Draft it leads; none when it has none. */
@@ -149,6 +170,12 @@ const emptyState = () => ({
 });
 
 describe("Opportunities", () => {
+  // The page's own code, which its route's component brings in a file of
+  // its own: fetched before the tests, never in the time one is given.
+  beforeAll(async () => {
+    await Route.options.component?.preload?.();
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -159,14 +186,55 @@ describe("Opportunities", () => {
 
   it("stands busy until core answers, then says there is nothing to automate yet", async () => {
     const { promise, resolve } = Promise.withResolvers<Opportunity[]>();
-    await shown(promise);
+    const { loaded } = await shown(promise);
     const waiting = emptyState();
     resolve([]);
-    await settle();
+    await act(async () => {
+      await loaded;
+    });
 
     expect({ waiting, answered: emptyState() }).toStrictEqual({
       waiting: { busy: true, empty: false },
       answered: { busy: false, empty: true },
+    });
+  });
+
+  it("hides one for every admin, then shows it as core lists it read again: open again once its evidence changed", async () => {
+    let core = [proposed(1, "closing the month", "workflow", 9)];
+    const { calls, router } = await shown(
+      () => core,
+      (routine, hide) => {
+        // Core keeps it hidden, then its evidence changes: open again.
+        core = core.map((each) =>
+          each.routine === routine ? { ...each, dismissed: !hide } : each
+        );
+      }
+    );
+    // The page read again, as the route does after the change.
+    const readAgain = Promise.withResolvers<boolean>();
+    const stop = router.subscribe("onResolved", () => {
+      stop();
+      readAgain.resolve(true);
+    });
+    act(() => {
+      [...document.querySelectorAll("button")]
+        .find((button) => button.textContent === "Hide for every admin")
+        ?.click();
+    });
+    await act(async () => {
+      await readAgain.promise;
+    });
+
+    expect({
+      calls,
+      open: Object.keys(drafts()),
+      hiddenSaid: document.body.textContent.includes(
+        "is hidden for every admin until its evidence changes"
+      ),
+    }).toStrictEqual({
+      calls: ["list", "dismiss work-1", "list"],
+      open: ["Closing the month"],
+      hiddenSaid: true,
     });
   });
 

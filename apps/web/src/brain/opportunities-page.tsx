@@ -8,7 +8,6 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
-import { Container } from "@grasp-os/ui/components/container";
 import { Empty, EmptyHeader, EmptyTitle } from "@grasp-os/ui/components/empty";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
@@ -20,27 +19,24 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
-import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDecimal, formatList } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
+import { OpportunitiesFrame } from "./opportunities-frame.tsx";
 import { draftOf, titleOf } from "./opportunity-drafts.ts";
-import { PageSkeletonList } from "./page-skeletons.tsx";
 
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
 // the company's teams describe their work and how five or more of a team
@@ -71,8 +67,6 @@ const acting = async (
 };
 
 const styles = stylex.create({
-  // A page of the brain: its own pane that scrolls, round the library's page column.
-  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   card: { display: "flex", flexDirection: "column", gap: space["4"] },
   head: {
@@ -487,55 +481,32 @@ const Dismissed = ({
   );
 };
 
-/** The admin's opportunities, for the route's loader. */
-export const readOpportunities = async (
-  core: Pick<CoreConnection, "withSession">
-): Promise<Loaded<Opportunity[]>> =>
-  await loadFromCore(
-    core,
-    async (session) => await session.opportunities.list()
-  );
-
-/** The page's pane, header and column, round what it shows. */
-const OpportunitiesFrame = ({ children }: { children: ReactNode }) => (
-  // A page of the brain: the title in the serif, in the library's page column.
-  <div {...stylex.props(styles.pane)}>
-    <Container size="lg">
-      <PageHeader
-        description={<Trans>What Grasp could automate, largest first.</Trans>}
-        title={
-          <Trans context="the Brain's opportunities page">Opportunities</Trans>
-        }
-      />
-      {children}
-    </Container>
-  </div>
-);
-
-/** The page while its route reads it. */
-export const OpportunitiesPending = () => (
-  <OpportunitiesFrame>
-    <PageSkeletonList header={false} rows={6} variant="items" />
-  </OpportunitiesFrame>
-);
-
 /**
  * The admin's Opportunities page, as its route read it
- * (`readOpportunities`).
+ * (`readOpportunities`); `reread` has the route read it again, and waits
+ * for that.
  */
 export const OpportunitiesPage = ({
   read,
+  reread,
 }: {
   read: Loaded<Opportunity[]>;
+  reread: () => Promise<void>;
 }) => {
   const core = useCore();
-  const router = useRouter();
   const { i18n, t } = useLingui();
   // Whether each opportunity hidden or shown again on this page is hidden
-  // now, by its routine: core keeps the same, so a read again agrees.
+  // now, by its routine, until the route has read them again: from then
+  // on, as core says, which may differ (its evidence changed, another
+  // admin showed it again).
   const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(
     new Map()
   );
+  const [changedOn, setChangedOn] = useState(read);
+  if (read !== changedOn) {
+    setChangedOn(read);
+    setChanged(new Map());
+  }
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   // The one hidden last on this page, with Undo, until the page is left.
@@ -554,6 +525,8 @@ export const OpportunitiesPage = ({
       }
       setHidden(hide ? opportunity : undefined);
       setChanged((now) => new Map(now).set(opportunity.routine, hide));
+      // What core keeps now, for this page and for coming back to it.
+      await reread();
     })();
   };
 
@@ -571,13 +544,7 @@ export const OpportunitiesPage = ({
   return (
     <OpportunitiesFrame>
       {read.state === "ready" ? null : (
-        <NotLoadedState
-          again={() => {
-            void router.invalidate();
-          }}
-          heading="h2"
-          page={read}
-        />
+        <NotLoadedState heading="h2" page={read} reread={reread} />
       )}
       {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
       {hidden === undefined ? null : (
