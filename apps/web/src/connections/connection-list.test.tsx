@@ -178,6 +178,33 @@ describe("disconnecting a connection", () => {
   });
 });
 
+/** What the page says of the person's own expired native connection to `provider`, its entry not listed to them. */
+const saidOf = async (provider: string, suite: boolean): Promise<string> => {
+  const expired = connection({
+    source: "native",
+    provider,
+    name: provider,
+    status: "needs_reauth",
+    ...(suite && { suite: true }),
+  });
+  // As the page makes an integration of a connection the catalog doesn't
+  // list to this person: an entry an admin hid is listed to admins alone.
+  await showing(expired, {
+    ...integrationOf([expired]),
+    key: `native:${provider}`,
+    source: "native",
+    id: provider,
+    offered: false,
+    listed: false,
+  });
+  const said = document.querySelector('[role="alert"]')?.textContent ?? "";
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return said;
+};
+
 describe("a connection whose access ran out", () => {
   afterEach(() => {
     act(() => {
@@ -186,33 +213,6 @@ describe("a connection whose access ran out", () => {
     root = undefined;
     document.body.replaceChildren();
   });
-
-  /** What the page says of the person's own expired native connection to `provider`, its entry not listed to them. */
-  const saidOf = async (provider: string, suite: boolean): Promise<string> => {
-    const expired = connection({
-      source: "native",
-      provider,
-      name: provider,
-      status: "needs_reauth",
-      ...(suite && { suite: true }),
-    });
-    // As the page makes an integration of a connection the catalog doesn't
-    // list to this person: an entry an admin hid is listed to admins alone.
-    await showing(expired, {
-      ...integrationOf([expired]),
-      key: `native:${provider}`,
-      source: "native",
-      id: provider,
-      offered: false,
-      listed: false,
-    });
-    const said = document.querySelector('[role="alert"]')?.textContent ?? "";
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    return said;
-  };
 
   it("asks for an admin to offer a suite's again where the organization hid it, and says no other native one can be reconnected here", async () => {
     expect({
@@ -226,6 +226,28 @@ describe("a connection whose access ran out", () => {
   });
 });
 
+const quoted = async (
+  composioAuth?: ListedConnection["composioAuth"]
+): Promise<string[]> => {
+  await showing(connection(composioAuth === undefined ? {} : { composioAuth }));
+  // The consent is folded under who gave it: opened to read it.
+  const fold = [...document.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("consented to this before connecting it")
+  );
+  await act(async () => {
+    fold?.click();
+    await Promise.resolve();
+  });
+  const quotes = [...document.querySelectorAll("blockquote")].map(
+    (quote) => quote.textContent ?? ""
+  );
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return quotes;
+};
+
 describe("a Composio connection's consent", () => {
   afterEach(() => {
     act(() => {
@@ -236,29 +258,6 @@ describe("a Composio connection's consent", () => {
   });
 
   it("quotes the consent for how it was made, and none where that wasn't recorded", async () => {
-    const quoted = async (
-      composioAuth?: ListedConnection["composioAuth"]
-    ): Promise<string[]> => {
-      await showing(
-        connection(composioAuth === undefined ? {} : { composioAuth })
-      );
-      // The consent is folded under who gave it: opened to read it.
-      const fold = [...document.querySelectorAll("button")].find((button) =>
-        button.textContent?.includes("consented to this before connecting it")
-      );
-      await act(async () => {
-        fold?.click();
-        await Promise.resolve();
-      });
-      const quotes = [...document.querySelectorAll("blockquote")].map(
-        (quote) => quote.textContent ?? ""
-      );
-      act(() => {
-        root?.unmount();
-      });
-      document.body.replaceChildren();
-      return quotes;
-    };
     expect({
       key: await quoted("key"),
       managed: await quoted("managed"),

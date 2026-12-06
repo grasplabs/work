@@ -115,6 +115,16 @@ export const nextSlotAfter = (period: ClockPeriod, at: number): number =>
   (Math.floor(at / clockPeriods[period]) + 1) * clockPeriods[period];
 
 /**
+ * When a task of `period` recorded as due at `recorded` is due, at
+ * `now`: as recorded, unless that is later than its period's next slot,
+ * which no due time this release records ever is. Such a time is left by
+ * a release that gave the task a longer period: the task is due now, so a
+ * shortened period holds from the first activation that runs it.
+ */
+const dueBy = (period: ClockPeriod, recorded: number, now: number): number =>
+  recorded > nextSlotAfter(period, now) ? now : recorded;
+
+/**
  * How a run of a task ended: failed, or done and saying when it next
  * needs to run (a finite time) or not.
  */
@@ -326,7 +336,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
         const known = state.get(task.name);
         const running = known?.runningSince ?? null;
         if (
-          (known !== undefined && known.dueAt > now) ||
+          (known !== undefined && dueBy(task.period, known.dueAt, now) > now) ||
           (running !== null && now - running < clockLeaseMs)
         ) {
           return false;
@@ -347,9 +357,12 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * Records how a run of `task` claimed at `started` ended, and when it is
    * due next, unless a later claim took it over: the next slot of its
    * period after `started`; sooner when the run said so, or when it failed
-   * (after 1 minute, then 2, 4, … as failures follow in a row).
+   * (after 1 minute, then 2, 4, … as failures follow in a row, never later
+   * than its period's next slot after the run ended: a failed run that went
+   * on past its slot waits as one that didn't, never just a second).
    */
   #settle(task: ClockTask<E>, started: number, ending: Ending): void {
+    const now = Date.now();
     const slot = nextSlotAfter(task.period, started);
     const said = ending.failed ? undefined : ending.said;
     this.ctx.storage.sql.exec(
@@ -359,8 +372,8 @@ export abstract class ClockObject<E> extends DurableObject<E> {
        WHERE name = ? AND running_since = ?`,
       ending.failed ? "failed" : "ok",
       ending.failed ? 1 : 0,
-      slot,
-      Date.now(),
+      nextSlotAfter(task.period, Math.max(started, now)),
+      now,
       minuteMs,
       said === undefined ? slot : Math.min(slot, said),
       ending.failed ? 1 : 0,
@@ -383,11 +396,10 @@ export abstract class ClockObject<E> extends DurableObject<E> {
         return now;
       }
       const running = known.runningSince;
-      return running !== null &&
-        now - running < clockLeaseMs &&
-        known.dueAt <= now
+      const dueAt = dueBy(task.period, known.dueAt, now);
+      return running !== null && now - running < clockLeaseMs && dueAt <= now
         ? running + clockLeaseMs
-        : known.dueAt;
+        : dueAt;
     });
     return Math.max(now, Math.min(...due)) + clockSlotOffsetMs;
   }

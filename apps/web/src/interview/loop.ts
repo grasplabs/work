@@ -1478,6 +1478,18 @@ const elsewhereNow = (): void => {
 /** Stops watching whether the browser is online (`watchConnection`). */
 let unwatchConnection: (() => void) | null = null;
 
+const offline = (): void => {
+  if (on && words !== null && state.trouble === null) {
+    stuck(words.offline, null);
+  }
+};
+
+const online = (): void => {
+  if (on && words !== null && state.trouble?.message === words.offline) {
+    unstuck();
+  }
+};
+
 /**
  * Offline, the bar at the top says so at once and the clock stands still (it ran on with nothing
  * on screen, 2026-11-28); back online, the bar goes, and a conversation that dropped meanwhile
@@ -1485,16 +1497,6 @@ let unwatchConnection: (() => void) | null = null;
  */
 const watchConnection = (): void => {
   unwatchConnection?.();
-  const offline = (): void => {
-    if (on && words !== null && state.trouble === null) {
-      stuck(words.offline, null);
-    }
-  };
-  const online = (): void => {
-    if (on && words !== null && state.trouble?.message === words.offline) {
-      unstuck();
-    }
-  };
   window.addEventListener("offline", offline);
   window.addEventListener("online", online);
   if (!navigator.onLine) {

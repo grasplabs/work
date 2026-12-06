@@ -1187,9 +1187,9 @@ const runFrame = <Bundle extends FrameCode>(
   // frame or its bridge, for whoever uses the browser next.
   const joined = tabLink(source.core, (why) => {
     fail(
-      why === "signed-out"
-        ? { status: "signed-out" }
-        : { status: "failed", reason: "principal-changed" }
+      why === "principal-changed"
+        ? { status: "failed", reason: "principal-changed" }
+        : { status: "signed-out" }
     );
   });
   const { link } = joined;

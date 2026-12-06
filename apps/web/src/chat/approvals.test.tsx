@@ -687,6 +687,28 @@ const tomorrow = (): string =>
 const exactShown = (): string | undefined =>
   document.querySelector("pre")?.textContent ?? undefined;
 
+const neutral = (): boolean =>
+  pageText().includes(
+    "The App changes waiting for you can't be shown right now."
+  );
+
+/** Whether each of the email's answers can be pressed. */
+const emailAnswersUsable = () =>
+  [/^Decline: Send an email/u, /^Send: Send an email/u].map((name) => {
+    const each = button(name);
+    return each.getAttribute("aria-disabled") !== "true" && !each.disabled;
+  });
+
+const reasonsShown = (): boolean[] =>
+  ["The App couldn't make that change.", "This step has ended."].map((reason) =>
+    pageText().includes(reason)
+  );
+
+const contentShown = (): boolean[] => [
+  marks().includes("Notes"),
+  pageText().includes("Invoice sent"),
+];
+
 describe("a step's held calls", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1285,16 +1307,10 @@ describe("a step's held calls", () => {
     page.begin();
     await later(pauseMs);
     await page.changed();
-    /** Whether each of the email's answers can be pressed. */
-    const usable = () =>
-      [/^Decline: Send an email/u, /^Send: Send an email/u].map((name) => {
-        const each = button(name);
-        return each.getAttribute("aria-disabled") !== "true" && !each.disabled;
-      });
-    const arrived = usable();
+    const arrived = emailAnswersUsable();
     await later(pauseMs);
 
-    expect({ arrived, after: usable() }).toStrictEqual({
+    expect({ arrived, after: emailAnswersUsable() }).toStrictEqual({
       arrived: [false, false],
       after: [true, true],
     });
@@ -1626,13 +1642,9 @@ describe("a step's held calls", () => {
     await press("Approve: Create issue");
     await page.changed();
     await page.run(false);
-    const reasons = (): boolean[] =>
-      ["The App couldn't make that change.", "This step has ended."].map(
-        (reason) => pageText().includes(reason)
-      );
 
     const turnOver = {
-      reasons: reasons(),
+      reasons: reasonsShown(),
       answers: answersOf(),
       where: [...document.querySelectorAll("[role=img]")].map((each) =>
         each.getAttribute("aria-label")
@@ -1641,22 +1653,24 @@ describe("a step's held calls", () => {
     };
     // Nothing of the step's call can be answered: only dismissed.
     await press("Dismiss");
-    const dismissed = reasons();
+    const dismissed = reasonsShown();
     await page.run(true);
     await page.run(false);
 
-    expect({ turnOver, dismissed, nextTurnOver: reasons() }).toStrictEqual({
-      turnOver: {
-        reasons: [true, true],
-        answers: [],
-        // Neither listed any more: the App's name goes with the rest of
-        // what it held, the connection is the chat's.
-        where: ["Linear", "An App"],
-        carriedOn: [],
-      },
-      dismissed: [true, false],
-      nextTurnOver: [false, false],
-    });
+    expect({ turnOver, dismissed, nextTurnOver: reasonsShown() }).toStrictEqual(
+      {
+        turnOver: {
+          reasons: [true, true],
+          answers: [],
+          // Neither listed any more: the App's name goes with the rest of
+          // what it held, the connection is the chat's.
+          where: ["Linear", "An App"],
+          carriedOn: [],
+        },
+        dismissed: [true, false],
+        nextTurnOver: [false, false],
+      }
+    );
   });
 
   it("tell the chat to go on once an App write's confirmation went through, and not for a visit of the step, which connect answers", async () => {
@@ -1896,19 +1910,11 @@ describe("a step's held calls", () => {
     const { refuse, changed } = await shown([], {
       apps: [{ ...note, expiresAt: tomorrow() }],
     });
-    const content = (): boolean[] => [
-      marks().includes("Notes"),
-      pageText().includes("Invoice sent"),
-    ];
-    const neutral = (): boolean =>
-      pageText().includes(
-        "The App changes waiting for you can't be shown right now."
-      );
-    const before = content();
+    const before = contentShown();
     refuse("apps", "This chat can't be checked against an erasure right now.");
     await changed();
     const refused = {
-      content: content(),
+      content: contentShown(),
       neutral: neutral(),
       answers: answersOf(),
       // Core reads them again by itself: nothing to press.
@@ -1921,7 +1927,7 @@ describe("a step's held calls", () => {
     expect({
       before,
       refused,
-      after: { content: content(), neutral: neutral() },
+      after: { content: contentShown(), neutral: neutral() },
     }).toStrictEqual({
       before: [true, true],
       refused: {

@@ -16,6 +16,7 @@ import type {
   PermissionObject,
   WorkContext,
 } from "@grasp-os/shared/permissions";
+import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { workflowErrors } from "@grasp-os/shared/workflows";
 import { exports } from "cloudflare:workers";
 import { z } from "zod";
@@ -219,31 +220,6 @@ export const signedUngrantedCall = async (
 };
 
 /**
- * Calls an action on a connection for an App or agent working in
- * `context`, by its permission `permissionId`, with the capability
- * `signedCall` makes for it.
- */
-export const callConnection = async (
-  env: Env,
-  authority: Authority,
-  context: WorkContext,
-  connection: ConnectionObject,
-  {
-    action,
-    input,
-    idempotencyKey,
-  }: Pick<ConnectCall, "action" | "input" | "idempotencyKey">,
-  permissionId: PermissionId
-): Promise<ConnectResult> => {
-  const { capability, scope } = await signedCall(
-    env,
-    { authority, context, connection, permissionId },
-    { action, idempotencyKey }
-  );
-  return await env.CONNECT.call({ capability, ...scope, input });
-};
-
-/**
  * What an error looks like inside a sandbox: expected refusals as they are,
  * anything else replaced, so no internals reach App or agent code.
  */
@@ -440,8 +416,13 @@ export const runStubCall = async (
     // The bytes of the files the call attaches (GRA-887) come from core's
     // workflow host alone, as a parameter here: no stub's `call` options
     // can carry them, so App and agent code attach nothing of its own.
-    return await env.CONNECT.call(
-      files === undefined ? sent : { ...sent, attachments: files }
+    // Connect's answer is data (its output as JSON text), handed on
+    // released: App and agent code get it from a method of core's own
+    // (`ConnectionBinding.call`).
+    return releasedAnswer(
+      await env.CONNECT.call(
+        files === undefined ? sent : { ...sent, attachments: files }
+      )
     );
   } catch (error) {
     throw forSandbox(error);

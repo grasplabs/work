@@ -34,6 +34,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { connectOwnersAnswering } from "./chat-env-faults.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
 import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -1149,11 +1150,16 @@ describe("a person's own connections in their own chat", setUpTime, () => {
       actions: ["mail.send"],
       binding: "MAIL",
     });
-    await askDeclining(
-      person,
-      chat,
-      "What can you reach, then send the invoice."
-    );
+    // The recall never waits for its lookup of where else to look
+    // (turn-recall.ts `lookElsewhere`): it ends first here, so its list
+    // goes with the recall.
+    await connectOwnersAnswering(chat, "first", async () => {
+      await askDeclining(
+        person,
+        chat,
+        "What can you reach, then send the invoice."
+      );
+    });
 
     const [listed, sent] = await codeResults(chat.stub, chat.chat.id);
     const did = await mail.did();

@@ -73,6 +73,15 @@ const said = async (): Promise<string[]> => {
   return heard;
 };
 
+const opened = async (alone: boolean) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "requestAnimationFrame"] });
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await shown(alone, [asked]);
+  await said();
+};
+
 describe("the transcript in place of the stage", () => {
   afterEach(() => {
     act(() => {
@@ -83,15 +92,6 @@ describe("the transcript in place of the stage", () => {
     setSound(true);
     vi.useRealTimers();
   });
-
-  const opened = async (alone: boolean) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "requestAnimationFrame"] });
-    const host = document.createElement("div");
-    document.body.append(host);
-    root = createRoot(host);
-    await shown(alone, [asked]);
-    await said();
-  };
 
   it("says each new line of his once, in his words, and not their own", async () => {
     setSound(false);

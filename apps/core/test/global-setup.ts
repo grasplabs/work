@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import type { TestProject } from "vite-plus/test/node";
+import { z } from "zod";
 
 import { writeAgentDocs } from "../build-agent-docs.ts";
 import {
@@ -13,7 +15,6 @@ import {
 import { writeSealCode } from "../build-seal-code.ts";
 import { connectBundle } from "./build-connect.ts";
 import { testVersionModule } from "./compiler-version.ts";
-import { lazyImports } from "./lazy-imports.ts";
 import { prebuiltKey, removePrebuilt, restorePrebuilt } from "./prebuilt.ts";
 import { runNode } from "./run-node.ts";
 import { removeEndedRuns, removeTestRun, testAssets } from "./test-run.ts";
@@ -77,6 +78,8 @@ declare global {
   // Both of core's projects run this setup, in one process: the work is
   // done once per run, by whichever comes first.
   var coreTestSetup: Promise<void> | undefined;
+  // And what core imports lazily, read once for both (`lazyImportsInNode`).
+  var coreLazyImports: string[] | undefined;
 }
 
 /**
@@ -98,13 +101,54 @@ const buildForTests = async (): Promise<() => void> => {
   };
 };
 
+/** How long reading what core imports lazily may take, at most. */
+const lazyImportsMs = 30_000;
+
+/**
+ * What core imports lazily (lazy-imports.ts), read in a Node process of
+ * its own, which gets none of this one's environment: it reads none.
+ * Not here: this setup runs under the test runner's module resolution,
+ * which for a Workers project resolves a package as a browser would (the
+ * Cloudflare plugin's conditions), and oxc-parser's browser build is its
+ * WebAssembly one, which isn't installed.
+ */
+const lazyImportsInNode = (): string[] => {
+  const script = path.join(import.meta.dirname, "lazy-imports.ts");
+  let listed: string;
+  try {
+    listed = execFileSync(process.execPath, [script], {
+      encoding: "utf-8",
+      // SAFETY: no environment at all. The keys the type requires are the
+      // Worker's (worker-configuration.d.ts), which no Node script reads.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      env: {} as NodeJS.ProcessEnv,
+      timeout: lazyImportsMs,
+    });
+  } catch (error) {
+    const { signal, status } = z
+      .object({ signal: z.string().nullish(), status: z.number().nullish() })
+      .parse(error);
+    const ended =
+      typeof signal === "string"
+        ? `got ${signal} (it may take ${String(lazyImportsMs / 1000)} s at most)`
+        : `exited with ${String(status)}`;
+    throw new Error(`node ${script} ${ended}`, { cause: error });
+  }
+  return z.array(z.string()).parse(JSON.parse(listed));
+};
+
 /**
  * Before any test of a project: hands its files what core imports lazily
- * (lazy-imports.ts), and builds what they run (`buildForTests`).
+ * (`lazyImportsInNode`), and builds what they run (`buildForTests`).
  */
 const setup = async (project: TestProject): Promise<() => void> => {
-  project.provide("lazyImports", lazyImports());
-  return await buildForTests();
+  globalThis.coreLazyImports ??= lazyImportsInNode();
+  project.provide("lazyImports", globalThis.coreLazyImports);
+  const teardown = await buildForTests();
+  return () => {
+    globalThis.coreLazyImports = undefined;
+    teardown();
+  };
 };
 
 export default setup;

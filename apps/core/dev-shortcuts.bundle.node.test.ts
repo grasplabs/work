@@ -18,7 +18,7 @@ import { parseJsonc } from "../../scripts/wrangler-config-rules.ts";
 import { bundleCore } from "./bundle.ts";
 
 // A local stack's own code in core: its routes under `/api/dev/`
-// (src/onboarding/dev-reset.ts, which src/entry.ts imports), the
+// (src/onboarding/dev-reset.ts, which src/routes.ts imports), the
 // router-secret check let off for this machine (src/router-secret.ts's
 // `isLocalDevRequest`), and the onboarding store's shortcuts
 // (src/onboarding/store.ts): whoever is signed in holds every interview

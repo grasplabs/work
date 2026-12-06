@@ -236,7 +236,12 @@ describe("provisioning that heals itself", () => {
 
     const now = new Date();
     const resumed = await reconcileProvisioning(env, now);
-    await stopped(passing, runs.started.at(-1) ?? "", "cloudflare_503");
+    // Its own run: the look at every client resumes them in no set order.
+    await stopped(
+      passing,
+      runs.started.find((run) => run.startsWith(`${passing}-`)) ?? "",
+      "cloudflare_503"
+    );
     const tooSoon = await reconcileClient(
       env,
       passing,
@@ -255,7 +260,11 @@ describe("provisioning that heals itself", () => {
       passing: resumed[passing],
       tooSoon,
       due,
-      starts: runs.started.length,
+      // These two's: the look at every client resumes earlier tests'
+      // clients too, as far as their own runs got before they ended.
+      starts: runs.started.filter((run) =>
+        [gone, passing].some((id) => run.startsWith(`${id}-`))
+      ).length,
       after: passingResumes,
       // Its attempt ended before it was done: errored or terminated.
       goneAfter: goneResumes.map(({ after }) =>
@@ -591,10 +600,11 @@ describe("provisioning that heals itself", () => {
       { ...env, DB: refusing },
       clientId,
       later()
-    ).then(
-      () => null,
-      (error: unknown) => (error instanceof Error ? error.message : "other")
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "other"
+      );
     const lost = {
       told: await toldOf(clientId),
       asked: await detailsOf(clientId, needsAttentionAction),

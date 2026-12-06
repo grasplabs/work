@@ -34,6 +34,7 @@ import {
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { Workspace } from "../src/workspace.ts";
 import { askIn, codeStep, model, says, storedInChat } from "./agent-chat.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
@@ -76,6 +77,22 @@ const clock = { at: Date.now() };
 const later = (aheadMs = 0): Date => {
   clock.at = Math.max(clock.at + 1, Date.now()) + aheadMs;
   return new Date(clock.at);
+};
+
+/**
+ * Where `value` holds a function, by path, its symbol keys too: what
+ * would cross to a caller as a stub of the call that answered it.
+ */
+const functionsIn = (value: unknown, path = "read"): string[] => {
+  if (typeof value === "function") {
+    return [path];
+  }
+  if (typeof value !== "object" || value === null) {
+    return [];
+  }
+  return Reflect.ownKeys(value).flatMap((key) =>
+    functionsIn(Reflect.get(value, key), `${path}.${String(key)}`)
+  );
 };
 
 /** Past any backoff a failed hand-over waits out (the queue's, a few hours at most). */
@@ -615,6 +632,63 @@ describe("a person's chat turn", () => {
     );
 
     expect(kept).toStrictEqual({ kind: "question", question: "Second?" });
+  });
+
+  // Read for the clock's hand-over: an answer that held the chat object's
+  // call kept the Workspace's call open, and with it the clock's alarm,
+  // until the clock's object restarted (staging, December 2026).
+  it("is read for the Brain as data alone, holding nothing of the call to its chat's object", async () => {
+    const { person, stub, chatId } = await chatter();
+    const ids = await storedInChat(stub, chatId, person.userId, [
+      {
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "What is due?" }],
+          timestamp: 1,
+        },
+      },
+      {
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Nothing." }],
+          api: "x",
+          provider: "x",
+          model: "x",
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              total: 0,
+            },
+          },
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+    ]);
+
+    // What the Workspace hands its caller, as it hands it: a function
+    // anywhere in it, its symbol keys too, would cross as a stub of the
+    // Workspace's call and hold that call open until the caller let go.
+    const read = await runInDurableObject(stub, async (instance) => {
+      const object = objectIn(instance);
+      if (!(object instanceof Workspace)) {
+        throw new TypeError("Not a Workspace");
+      }
+      return await object.turnForBrain(chatId, person.userId, ids.at(-1) ?? 0);
+    });
+
+    expect({ read, held: functionsIn(read) }).toStrictEqual({
+      read: { kind: "question", question: "What is due?" },
+      held: [],
+    });
   });
 
   // The reviewer's probe (round 1): what the recall before the question
