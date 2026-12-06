@@ -2745,30 +2745,6 @@ export class ChatHarness {
     }
   }
 
-  /**
-   * Turn `turnId` to its end, as `run` took it, from the request the
-   * chat keeps of it: what its asker waits on again when its call broke,
-   * a restart of the object included (`ChatSession.ask`), or until its
-   * code step waits on its person, as `run` answers. None when the chat's
-   * turn is another, or it holds none.
-   */
-  async rejoin(turnId: string): Promise<TurnEnd | TurnWaiting | undefined> {
-    const request = await this.#requestOf(turnId);
-    return request === undefined ? undefined : await this.run(request);
-  }
-
-  /** Whether the chat keeps turn `turnId`'s request (`rejoin`). */
-  async holds(turnId: string): Promise<boolean> {
-    return (await this.#requestOf(turnId)) !== undefined;
-  }
-
-  /** Turn `turnId`'s request, as the chat keeps its turn; none for another. */
-  async #requestOf(turnId: string): Promise<TurnRequest | undefined> {
-    const turn = await this.#harness.snapshot(TurnDoc, context);
-    const request = turn === undefined ? undefined : requestOf(turn);
-    return request?.turnId === turnId ? request : undefined;
-  }
-
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
   activeTurn(): string | undefined {
     return this.#active;
