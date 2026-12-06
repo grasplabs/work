@@ -14413,7 +14413,7 @@ msgstr "Willekeurig"
 
 #: src/interview/guide.tsx
 msgid "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well."
-msgstr "Liever typen? Klik op de knop die hieronder in je scherm is aangegeven, dan schrijf je je antwoorden in plaats daarvan. Het werkt allebei even goed."
+msgstr "Liever typen? Klik op de knop die onderaan je scherm is aangegeven, dan schrijf je je antwoorden in plaats daarvan. Het werkt allebei even goed."
 
 #: src/interview/guide.tsx
 msgid "Rather type? Press here."
