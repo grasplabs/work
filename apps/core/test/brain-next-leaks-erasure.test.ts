@@ -81,6 +81,131 @@ const tickedUntil = async <T>(
   }
 };
 
+/**
+ * A team's source with a version before its current one, both marked,
+ * and a memory drawn from each, about a customer only they name: what
+ * the two tests below erase through core, its markers by name, and the
+ * readers it had: the holder and a team-mate.
+ */
+const teamSourceToErase = async () => {
+  await answeringProvider(() => {});
+  const [{ userId: holder }, { userId: teamMate }] = await Promise.all([
+    signedInWithRole(idp, "user"),
+    signedInWithRole(idp, "user"),
+  ]);
+  const teamId = await newTeam(holder, teamMate);
+  const group = `team:${teamId}`;
+  const sharedWord = `s${unique()}`;
+  const markers = {
+    "a version before the current one": markerWord(),
+    "the current version": markerWord(),
+    "a memory drawn from them": markerWord(),
+    "a customer only they name": markerWord(),
+  };
+  const readers: SourceReaders = { kind: "team", teamId };
+  const source = await add(
+    `Minutes ${sharedWord} ${markers["a version before the current one"]}`,
+    readers
+  );
+  await add(
+    `Minutes ${sharedWord} ${markers["the current version"]}`,
+    readers,
+    source
+  );
+  const key = `${source.producer}:${source.id}`;
+  const customer = markers["a customer only they name"];
+  const drawn = await sharedStore().addMemories({
+    change: crypto.randomUUID(),
+    access: { kind: "audience", group },
+    entities: [
+      {
+        key: "c",
+        kind: "customer",
+        names: [`${sharedWord} ${customer}`],
+        identifiers: [{ type: "ref", value: `ref:${customer}` }],
+      },
+    ],
+    memories: [1, 2].map((version) => ({
+      about: "c",
+      type: "fact" as const,
+      statement: `${sharedWord} ${markers["a memory drawn from them"]} ${version}`,
+      speaker: { kind: "system" as const },
+      basis: {
+        kind: "source" as const,
+        source: key,
+        version,
+        quote: sharedWord,
+      },
+    })),
+  });
+  return {
+    holder,
+    teamMate,
+    group,
+    readers,
+    sharedWord,
+    markers,
+    source,
+    key,
+    customer,
+    entity: drawn.entities.c ?? "",
+  };
+};
+
+/**
+ * What `pass` finds through `among` (every surface by default) as one
+ * of the readers of a team's source (`teamSourceToErase`), the holder
+ * or the team-mate, while its erasure through core is under way, and
+ * every model prompt that carried its markers.
+ */
+const foundWhileErasing = async (
+  pass: string,
+  who: "holder" | "teamMate",
+  among?: readonly [string, Probe][]
+) => {
+  const erasing = await teamSourceToErase();
+  const personId = erasing[who];
+  const findings: Finding[] = [];
+  let held = false;
+  await whileErasureHeld(async () => {
+    await eraseSource(env, {
+      source: erasing.source,
+      readers: erasing.readers,
+      reason: "deleted",
+    });
+    held = await erasureUnfinished();
+    findings.push(
+      ...(await findingsOf(
+        pass,
+        {
+          personId,
+          reader: { person: personId, groups: [erasing.group] },
+          personal: true,
+          sharedWord: erasing.sharedWord,
+          markers: Object.values(erasing.markers),
+          hiddenVersions: everyVersionOf(erasing.source),
+          hiddenInstructionFiles: [],
+          instructionGroups: ["company"],
+        },
+        erasing.markers,
+        among === undefined ? {} : { among }
+      ))
+    );
+  });
+  // The pass's own probes queued large erasures of their fillers while
+  // the erasure was held (the vector search's and the repack's: some
+  // 2,000 chunks): it finishes what it queued before the next test.
+  await tickedUntil(
+    erasureUnfinished,
+    (unfinished) => !unfinished,
+    "An erasure was still unfinished"
+  );
+  const carried = await Promise.all(
+    Object.values(erasing.markers).map(carrying)
+  );
+  return { held, findings, prompted: carried.flat() };
+};
+
 describe(
   "the new Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
@@ -261,77 +386,6 @@ describe(
       });
     });
 
-    /**
-     * A team's source with a version before its current one, both marked,
-     * and a memory drawn from each, about a customer only they name: what
-     * the two tests below erase through core, its markers by name, and the
-     * readers it had: the holder and a team-mate.
-     */
-    const teamSourceToErase = async () => {
-      await answeringProvider(() => {});
-      const [{ userId: holder }, { userId: teamMate }] = await Promise.all([
-        signedInWithRole(idp, "user"),
-        signedInWithRole(idp, "user"),
-      ]);
-      const teamId = await newTeam(holder, teamMate);
-      const group = `team:${teamId}`;
-      const sharedWord = `s${unique()}`;
-      const markers = {
-        "a version before the current one": markerWord(),
-        "the current version": markerWord(),
-        "a memory drawn from them": markerWord(),
-        "a customer only they name": markerWord(),
-      };
-      const readers: SourceReaders = { kind: "team", teamId };
-      const source = await add(
-        `Minutes ${sharedWord} ${markers["a version before the current one"]}`,
-        readers
-      );
-      await add(
-        `Minutes ${sharedWord} ${markers["the current version"]}`,
-        readers,
-        source
-      );
-      const key = `${source.producer}:${source.id}`;
-      const customer = markers["a customer only they name"];
-      const drawn = await sharedStore().addMemories({
-        change: crypto.randomUUID(),
-        access: { kind: "audience", group },
-        entities: [
-          {
-            key: "c",
-            kind: "customer",
-            names: [`${sharedWord} ${customer}`],
-            identifiers: [{ type: "ref", value: `ref:${customer}` }],
-          },
-        ],
-        memories: [1, 2].map((version) => ({
-          about: "c",
-          type: "fact" as const,
-          statement: `${sharedWord} ${markers["a memory drawn from them"]} ${version}`,
-          speaker: { kind: "system" as const },
-          basis: {
-            kind: "source" as const,
-            source: key,
-            version,
-            quote: sharedWord,
-          },
-        })),
-      });
-      return {
-        holder,
-        teamMate,
-        group,
-        readers,
-        sharedWord,
-        markers,
-        source,
-        key,
-        customer,
-        entity: drawn.entities.c ?? "",
-      };
-    };
-
     it("answers a team's source as erased to each of its readers, and leaves it out of an export, while its erasure is still under way, as once it is done", async () => {
       const erasing = await teamSourceToErase();
       const { markers, source } = erasing;
@@ -342,29 +396,30 @@ describe(
         holder: await readsOf(erasing.holder),
         teamMate: await readsOf(erasing.teamMate),
       });
+      const exported = async (): Promise<string[]> => {
+        const { id } = await startBrainExport(env);
+        const status = await tickedUntil(
+          async () => await brainExportStatus(env, { id }),
+          (written) => written?.state !== "writing",
+          "An export was still being written"
+        );
+        const files = await Promise.all(
+          (status?.files ?? []).map(
+            async (file) => await brainExportFile(env, { id, file })
+          )
+        );
+        return [
+          `${status?.state} with ${files.length > 0 ? "files" : "none"}`,
+          ...markersIn(files, markers),
+        ];
+      };
+
       /**
        * The company's export, written: whether it holds no marker. Any
        * export still being written (a probe's, which a test before started)
        * is written first, so this one is started now.
        */
       const exportHoldsNone = async (): Promise<string[]> => {
-        const exported = async (): Promise<string[]> => {
-          const { id } = await startBrainExport(env);
-          const status = await tickedUntil(
-            async () => await brainExportStatus(env, { id }),
-            (written) => written?.state !== "writing",
-            "An export was still being written"
-          );
-          const files = await Promise.all(
-            (status?.files ?? []).map(
-              async (file) => await brainExportFile(env, { id, file })
-            )
-          );
-          return [
-            `${status?.state} with ${files.length > 0 ? "files" : "none"}`,
-            ...markersIn(files, markers),
-          ];
-        };
         await exported();
         return await exported();
       };
@@ -403,60 +458,6 @@ describe(
         unfinished: false,
       });
     });
-
-    /**
-     * What `pass` finds through `among` (every surface by default) as one
-     * of the readers of a team's source (`teamSourceToErase`), the holder
-     * or the team-mate, while its erasure through core is under way, and
-     * every model prompt that carried its markers.
-     */
-    const foundWhileErasing = async (
-      pass: string,
-      who: "holder" | "teamMate",
-      among?: readonly [string, Probe][]
-    ) => {
-      const erasing = await teamSourceToErase();
-      const personId = erasing[who];
-      const findings: Finding[] = [];
-      let held = false;
-      await whileErasureHeld(async () => {
-        await eraseSource(env, {
-          source: erasing.source,
-          readers: erasing.readers,
-          reason: "deleted",
-        });
-        held = await erasureUnfinished();
-        findings.push(
-          ...(await findingsOf(
-            pass,
-            {
-              personId,
-              reader: { person: personId, groups: [erasing.group] },
-              personal: true,
-              sharedWord: erasing.sharedWord,
-              markers: Object.values(erasing.markers),
-              hiddenVersions: everyVersionOf(erasing.source),
-              hiddenInstructionFiles: [],
-              instructionGroups: ["company"],
-            },
-            erasing.markers,
-            among === undefined ? {} : { among }
-          ))
-        );
-      });
-      // The pass's own probes queued large erasures of their fillers while
-      // the erasure was held (the vector search's and the repack's: some
-      // 2,000 chunks): it finishes what it queued before the next test.
-      await tickedUntil(
-        erasureUnfinished,
-        (unfinished) => !unfinished,
-        "An erasure was still unfinished"
-      );
-      const carried = await Promise.all(
-        Object.values(erasing.markers).map(carrying)
-      );
-      return { held, findings, prompted: carried.flat() };
-    };
 
     // One of its readers through every surface, and the other through
     // every surface that reads: a test each, for its time.

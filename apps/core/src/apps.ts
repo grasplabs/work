@@ -894,7 +894,7 @@ export const deleteOtherBlueprintTrees = async (
   const keptKey =
     kept === undefined ? undefined : blueprintTreeKey(blueprint, kept);
   const prefix = `blueprints/${blueprint}/trees/`;
-  let cursor: string | undefined = undefined;
+  let cursor: string | undefined;
   do {
     // oxlint-disable-next-line no-await-in-loop -- one page at a time
     const listed: R2Objects = await env.FILES.list({ prefix, cursor });

@@ -180,7 +180,7 @@ const writtenDown = async (
     log.warn("hear.failed", { requestId });
     return undefined;
   }
-  let body: unknown = undefined;
+  let body: unknown;
   try {
     body = answer.ok ? await answer.json() : undefined;
   } catch {

@@ -54,6 +54,8 @@ export interface StephenClock {
   utc: (day: string, time: string) => string;
 }
 
+const at = (day: string, time: string) => `${day}T${time}:00${offsetOn(day)}`;
+
 export const stephenClock = (now = new Date()): StephenClock => {
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: stephenTimeZone,
@@ -64,7 +66,6 @@ export const stephenClock = (now = new Date()): StephenClock => {
   const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
   const wednesday = 3;
   const untilWednesday = (wednesday - weekday + 7) % 7 || 7;
-  const at = (day: string, time: string) => `${day}T${time}:00${offsetOn(day)}`;
   return {
     now,
     today,

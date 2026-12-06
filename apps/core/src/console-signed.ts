@@ -86,7 +86,7 @@ const signedWith = async <T extends { sentAt: string } | { issuedAt: string }>(
   if (!verified.includes(true)) {
     return "bad_signature";
   }
-  let parsed: unknown = undefined;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(new TextDecoder().decode(body));
   } catch {

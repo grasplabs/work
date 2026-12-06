@@ -530,6 +530,12 @@ export const lettingGoEarly = async (opened: Opened) => {
  */
 export const hostAway = async (opened: Opened, losesTellings = false) => {
   let undo = nothingToUndo;
+  /** Whether `self` is the opened App's host: others answer as ever. */
+  const isAway = (self: unknown): boolean =>
+    // SAFETY: an App's object holds its state as `ctx`.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
+
   await runInDurableObject(appHost(env, opened.app), (instance) => {
     // SAFETY: an App's object's prototype holds its methods.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -541,11 +547,6 @@ export const hostAway = async (opened: Opened, losesTellings = false) => {
     if (original === undefined || tells === undefined) {
       throw new Error("An App's object takes followers and tells them");
     }
-    /** Whether `self` is the opened App's host: others answer as ever. */
-    const isAway = (self: unknown): boolean =>
-      // SAFETY: an App's object holds its state as `ctx`.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      (self as { ctx: DurableObjectState }).ctx.id.name === opened.app;
     methods.fetch = function fetch(this: unknown, ...args) {
       if (isAway(this)) {
         throw new Error("The App's host can't be reached.");
