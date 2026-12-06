@@ -5,7 +5,7 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { appModulesOf, kitModulesOf, loadFrame } from "./page-frames.ts";
-import type { LoadedFrame } from "./page-frames.ts";
+import type { Framed, LoadedFrame } from "./page-frames.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // What a frame loads to run an App's pages, measured on the bytes it
@@ -120,9 +120,7 @@ const specialist = [
 ];
 
 /** One of the App's pages, as its frame loads it. */
-const framed = async (
-  open: Promise<{ artifact: string; frameToken: string }>
-): Promise<LoadedFrame> => {
+const framed = async (open: Promise<Framed>): Promise<LoadedFrame> => {
   const frame = await loadFrame(await open);
   if (frame === null) {
     throw new Error("An opened page has a frame");
@@ -176,10 +174,13 @@ describe("what an App's pages load", { timeout: 60_000 }, () => {
       // The kit's own for both, the same code under the same names: one
       // of each on a page whatever the page, none built into the App's.
       different: both.filter((name) => heavyKit[name] !== smallKit[name]),
-      // At one address for both, the hash of its file's bytes: one copy
-      // for every App, in a browser that keeps it (page-frame.ts).
+      // At one path for both, the hash of its file's bytes, on each
+      // App's own address: one copy for every build of an App, in a
+      // browser that keeps it (page-frame.ts).
       moved: both.filter(
-        (name) => heavy.addresses[name] !== small.addresses[name]
+        (name) =>
+          new URL(heavy.addresses[name] ?? "").pathname !==
+          new URL(small.addresses[name] ?? "").pathname
       ),
     }).toStrictEqual({
       small: {

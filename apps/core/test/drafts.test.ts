@@ -51,7 +51,8 @@ type Person = Awaited<ReturnType<typeof signedInApi>>;
 /**
  * The code a preview's frame runs: each module's content address. Not its
  * frame's artifact, which a point opened read-only has of its own
- * (page-frame.ts, `previewFrame`), whatever code it runs.
+ * (page-frame.ts, `previewFrame`), whatever code it runs. Read once per
+ * open: a frame opens with its code once.
  */
 const codeOf = async (framed: Framed): Promise<string> => {
   const frame = await loadFrame(framed);
@@ -369,6 +370,8 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     await agentWrites(builder, chat, "turn-5", "Seven");
     const firstAfter = await apps.preview.open(app, 1);
 
+    // A frame opens once with what it was handed: the first's code read once.
+    const firstCode = await codeOf(firstPreview);
     expect({
       first: {
         number: first?.number,
@@ -385,12 +388,11 @@ describe("an App's draft", { timeout: 180_000 }, () => {
         chatId: restored.chatId,
         sameContent: restored.contentHash === first?.contentHash,
       },
-      restoredIsFirst:
-        (await codeOf(restoredPreview)) === (await codeOf(firstPreview)),
+      restoredIsFirst: (await codeOf(restoredPreview)) === firstCode,
       numbers: points.map(({ number }) => number),
       kept: points.at(-1),
       after: await numbers(),
-      earlierHeld: (await codeOf(firstAfter)) === (await codeOf(firstPreview)),
+      earlierHeld: (await codeOf(firstAfter)) === firstCode,
     }).toStrictEqual({
       first: {
         number: 1,

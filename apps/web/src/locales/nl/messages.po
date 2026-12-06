@@ -2654,6 +2654,10 @@ msgstr "Wordt toegevoegd"
 msgid "Address"
 msgstr "Adres"
 
+#: src/settings/apps-address.tsx
+msgid "Address for Apps"
+msgstr "Adres voor apps"
+
 #: src/settings/interview-links.tsx
 msgid "Address saved."
 msgstr "Adres opgeslagen."
@@ -3468,9 +3472,25 @@ msgstr "Apps die {name} kan gebruiken"
 msgid "Apps and agents with a permission"
 msgstr "Apps en agents met een toestemming"
 
+#: src/pages/frame-failure.tsx
+msgid "Apps aren't set up yet"
+msgstr "Apps zijn nog niet ingesteld"
+
+#: src/pages/frame-failure.tsx
+msgid "Apps can't open in this browser"
+msgstr "Apps kunnen niet openen in deze browser"
+
+#: src/pages/frame-failure.tsx
+msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
+msgstr "Apps kunnen nog niet openen, omdat hun adres niet is ingesteld. Vraag het aan wie Grasp voor je bedrijf heeft ingericht."
+
 #: src/workflows/files-and-apps.tsx
 msgid "Apps it works in"
 msgstr "Apps waarin hij werkt"
+
+#: src/settings/apps-address.tsx
+msgid "Apps share a domain with Grasp here, which keeps them less apart from it than a domain of their own would. Whoever installed Grasp can give them one."
+msgstr "Apps delen hier een domein met Grasp, waardoor ze minder van Grasp gescheiden zijn dan op een eigen domein. Wie Grasp heeft geïnstalleerd, kan ze een eigen domein geven."
 
 #: src/routes/guest.tsx
 msgid "Apps shared with you"
@@ -7213,6 +7233,10 @@ msgstr "Groenblijvend"
 #: src/agents/setup/review-step.tsx
 msgid "Every {days} at {time}"
 msgstr "Elke {days} om {time}"
+
+#: src/settings/apps-address.tsx
+msgid "Every App opens at an address below this one"
+msgstr "Elke app opent op een adres onder dit adres"
 
 #: src/workflows/business-process.tsx
 msgid "Every client question or complaint, from the first message until it is solved."
@@ -11738,6 +11762,10 @@ msgstr "Geen {unit}"
 msgid "No action matches."
 msgstr "Geen actie gevonden."
 
+#: src/settings/apps-address.tsx
+msgid "No address is set up for Apps yet, so no App can open. Whoever installed Grasp sets it up, with a DNS record and a certificate for it."
+msgstr "Er is nog geen adres voor apps ingesteld, dus geen enkele app kan openen. Wie Grasp heeft geïnstalleerd, stelt het in, met een DNS-record en een certificaat ervoor."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "No admin has been asked to let it read these events on its connection: it hears nothing until one allows it."
 msgstr "Er is nog geen beheerder gevraagd om hem deze gebeurtenissen op zijn verbinding te laten lezen: hij hoort niets tot er een dat toestaat."
@@ -12557,6 +12585,10 @@ msgstr "Niet bediend"
 
 #: src/activity/audit-event.tsx
 msgid "Not set"
+msgstr "Niet ingesteld"
+
+#: src/settings/apps-address.tsx
+msgid "Not set up"
 msgstr "Niet ingesteld"
 
 #: src/drafts/draft-history.tsx
@@ -17070,6 +17102,7 @@ msgid "Something to fix first"
 msgstr "Eerst iets oplossen"
 
 #: src/frame/page-states.tsx
+#: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
 msgid "Something went wrong."
 msgstr "Er ging iets mis."
@@ -19384,6 +19417,10 @@ msgid "This blueprint no longer exists."
 msgstr "Deze blauwdruk bestaat niet meer."
 
 #: src/pages/frame-failure.tsx
+msgid "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
+msgstr "Deze browser blokkeert wat Apps nodig hebben om te openen. Werk hem bij of sta cookies toe voor de Apps van Grasp."
+
+#: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "Deze browser is te oud"
 
@@ -19840,10 +19877,6 @@ msgstr "Deze pagina kon niet worden gecontroleerd"
 #: src/pages/frame-failure.tsx
 msgid "This page couldn't load"
 msgstr "Deze pagina kon niet laden"
-
-#: src/pages/frame-failure.tsx
-msgid "This page couldn't open. Try again."
-msgstr "Deze pagina kon niet geopend worden. Probeer het opnieuw."
 
 #: src/frame/page-states.tsx
 #: src/interview-routes.tsx

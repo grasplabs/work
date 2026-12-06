@@ -564,7 +564,6 @@ const cast = {
   roleChange: { admin: "admin", one: "user" },
   connections: { admin: "admin", user: "user" },
   connectorsByUrl: { admin: "admin", user: "user" },
-  settings: { admin: "admin" },
   connectionDrops: { member: "user" },
   activity: { admin: "admin", builder: "builder" },
   chat: { user: "user" },

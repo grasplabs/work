@@ -93,10 +93,7 @@ describe("an organization's AI use and hours", () => {
         has("the contract isn’t known yet"),
         has("no signed contract yet"),
       ],
-      tokens: [
-        has(">4.0 million<"),
-        has("3.5 million read, 500 thousand written"),
-      ],
+      tokens: [has(">4M<"), has("3.5M read, 500K written")],
       voice: [has(">20<"), has("20 spoken, 0 heard")],
       // By use: reading and interviews cost; what took nothing, like chat, isn't listed.
       byUse: [
@@ -104,7 +101,7 @@ describe("an organization's AI use and hours", () => {
         has(">€7.44<"),
         has(">Chat<"),
         // The unpriced model's tokens are among the interviews'.
-        has("1.5 million read, 300 thousand written"),
+        has("1.5M read, 300K written"),
       ],
       toCome: has("This section isn’t in the admin yet."),
     }).toStrictEqual({
@@ -241,7 +238,7 @@ describe("an organization's AI use and hours", () => {
       nothing: html.includes("Nothing used yet"),
       figures: html.includes("In all, so far"),
       // Its tokens show with the use they went to.
-      byUse: html.includes("500 thousand read, 100 thousand written"),
+      byUse: html.includes("500K read, 100K written"),
     }).toStrictEqual({ nothing: false, figures: true, byUse: true });
   });
 

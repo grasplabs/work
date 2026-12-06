@@ -203,7 +203,7 @@ const bundle: PageBundle = {
   name: "Notes",
   version: 1,
   artifact: "artifact",
-  frameToken: "token",
+  frame: { address: "https://app.example", code: "code", key: "key" },
   lease: "lease",
 };
 
@@ -1050,9 +1050,6 @@ describe("a preview's frame as its draft changes", () => {
 // is told the latest build once more, which converges the frame without
 // handing it twice.
 
-/** The token of the preview's modules, as core hands it. */
-const moduleToken = "1800000000000.modules";
-
 /** The draft's pages at `revision`, as core pushes them. */
 const pagesAt = (revision: number): PreviewRefresh => ({
   revision,
@@ -1066,7 +1063,7 @@ const pagesAt = (revision: number): PreviewRefresh => ({
 /** The build of the draft at `revision`, as the watch tells it. */
 const builtAt = (revision: number): Required<DraftTold> => ({
   revision,
-  preview: { refresh: pagesAt(revision), moduleToken },
+  preview: { refresh: pagesAt(revision) },
 });
 
 /** The tab's connection to core as Ada, each call it is asked recorded. */
@@ -1081,11 +1078,10 @@ const answeringOpens = () => {
             app,
             name: "Notes",
             artifact: "artifact",
-            frameToken: "token",
+            frame: { address: "https://app.example", code: "code", key: "key" },
             lease: "lease",
             revision: 1,
             refresh: pagesAt(1),
-            moduleToken,
           });
         },
       },
@@ -1291,7 +1287,7 @@ describe("a preview stopped as it leaves the tab's connection", () => {
         app: appIdSchema.parse("notes"),
         name: "Notes",
         artifact: "artifact",
-        frameToken: "token",
+        frame: { address: "https://app.example", code: "code", key: "key" },
         lease: "lease",
         revision: 1,
       };

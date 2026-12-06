@@ -86,6 +86,8 @@ export interface PlacedClientOptions {
   signIn?: Record<string, unknown> | null;
   /** The release channel it follows; Stable when not given. */
   channel?: Channel;
+  /** Where its data is kept: the EU, unless given none. */
+  jurisdiction?: "eu" | "none";
 }
 
 /** A live placed client: its core on the fake, and the account its scripts run in. */
@@ -116,6 +118,7 @@ export const placedClientRecord = async (
       googleHostedDomain: "acme.test",
     },
     channel = "stable",
+    jurisdiction = "eu",
   }: PlacedClientOptions = {}
 ): Promise<PlacedClient> => {
   const account = graspAccount(cloudflare);
@@ -133,6 +136,7 @@ export const placedClientRecord = async (
         id: clientId,
         name,
         channel,
+        jurisdiction,
         signIn: signIn === null ? null : JSON.stringify(signIn),
         createdAt: now,
         updatedAt: now,

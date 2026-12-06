@@ -7,6 +7,7 @@ import {
   deploymentIdAlphabet,
   deploymentIdLength,
   adminHost,
+  appsDomain,
   authRelayHost,
   clientDomain,
   clientsNamespace,
@@ -34,6 +35,8 @@ const hostsOf = (stage: (typeof stages)[number]): string[] => [
   `ACME.${clientDomain(stage)}.`,
   adminHost(stage),
   authRelayHost(stage),
+  // An App's address, on the stage's Apps' domain.
+  `abcdefghijklmnop-acme.${appsDomain(stage)}`,
 ];
 
 describe("the platform's names", () => {
@@ -145,14 +148,20 @@ describe("the platform's names", () => {
       domains: ["joingrasp.app", "staging.joingrasp.app"],
       // What Grasp's Google and Entra apps name as their redirect URIs' host.
       relays: ["auth.joingrasp.app", "auth.staging.joingrasp.app"],
-      production: ["production", "production", "production", "production"],
-      staging: ["staging", "staging", "staging", "staging"],
+      production: [
+        "production",
+        "production",
+        "production",
+        "production",
+        "production",
+      ],
+      staging: ["staging", "staging", "staging", "staging", "staging"],
       stagingDomainItself: "staging",
       lookalike: "production",
     });
   });
 
-  it("put the admin on a route for its own host, the router on every host below the stage's domain, and the deployer and the gateway nowhere", () => {
+  it("put the admin on a route for its own host, the router on every host below the stage's domain and its Apps' domain, and the deployer and the gateway nowhere", () => {
     expect(
       Object.fromEntries(
         stages.map((stage) => [
@@ -164,7 +173,13 @@ describe("the platform's names", () => {
       production: [
         [{ pattern: "admin.joingrasp.app/*", zone_name: "joingrasp.app" }],
         [],
-        [{ pattern: "*.joingrasp.app/*", zone_name: "joingrasp.app" }],
+        [
+          { pattern: "*.joingrasp.app/*", zone_name: "joingrasp.app" },
+          {
+            pattern: "*.graspusercontent.com/*",
+            zone_name: "graspusercontent.com",
+          },
+        ],
         [],
       ],
       staging: [
@@ -175,7 +190,13 @@ describe("the platform's names", () => {
           },
         ],
         [],
-        [{ pattern: "*.staging.joingrasp.app/*", zone_name: "joingrasp.app" }],
+        [
+          { pattern: "*.staging.joingrasp.app/*", zone_name: "joingrasp.app" },
+          {
+            pattern: "*.graspusercontent.dev/*",
+            zone_name: "graspusercontent.dev",
+          },
+        ],
         [],
       ],
     });

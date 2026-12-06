@@ -46,6 +46,7 @@ import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
   accounts,
+  appFrameCodes,
   appWebhookDeliveries,
   brainUploads,
   erasedSubjects,
@@ -746,7 +747,8 @@ const workspaceArea: ErasureStep = {
  * there ever was is listed; one never set up holds nothing. So are the
  * stores of every App's preview, its test data, shared by its builders
  * (app-preview.ts): its records the App's, kept as an App's store keeps
- * them, the values of their changes theirs, gone.
+ * them, the values of their changes theirs, gone. So do the codes their
+ * Apps' frames were opening with, which no open of theirs takes now.
  */
 const apps: ErasureStep = {
   area: "apps",
@@ -775,6 +777,10 @@ const apps: ErasureStep = {
       db
         .delete(appWebhookDeliveries)
         .where(eq(appWebhookDeliveries.personId, userId)),
+      // The codes, keys and seals their Apps' frames were opening with
+      // (frame-codes.ts): each a grant of theirs for a minute at most,
+      // gone now rather than then.
+      db.delete(appFrameCodes).where(eq(appFrameCodes.userId, userId)),
       completed(db, userId, "apps"),
     ]);
   },

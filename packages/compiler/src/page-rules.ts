@@ -35,7 +35,7 @@ export const pageRules = {
         {
           element: "form",
           message:
-            "A plain <form> never submits in a page: its frame doesn't allow forms, so its onSubmit never runs. Use Form from @grasp-os/app-kit/form (with useForm, the form's fields and SubmitButton), which submits itself.",
+            "A plain <form> posts nowhere in a page, and one whose onSubmit doesn't prevent it leaves the page. Use Form from @grasp-os/app-kit/form (with useForm, the form's fields and SubmitButton), which submits itself.",
         },
         {
           element: "style",

@@ -1013,10 +1013,12 @@ describe("a guest shared an App", { timeout: 120_000 }, () => {
     // the connection's recheck, before anything tells it.
     const who = await guest.api.whoami();
     const check = async (): Promise<Identity> => await Promise.resolve(who);
-    const frame = await new PagesRpc(env, check, () => check).frame(
-      app,
-      lease.lease
-    );
+    const frame = await new PagesRpc(
+      env,
+      check,
+      () => check,
+      "no-session"
+    ).frame(app, lease.lease);
     const notes = JSON.stringify({
       reference: {
         name: "desk.notes",

@@ -85,6 +85,23 @@ export interface SignInProvider {
  * the deployment (its `SIGN_IN` config and client secrets), so changing it
  * isn't a setting here. No secret is ever in it.
  */
+/**
+ * Where an install's Apps open (core's app-addresses.ts), as the install
+ * set it up: the wildcard name every App's address is one label of
+ * (`origin`, such as `https://*.apps.example.com`), or null while none is
+ * set, when no App opens. Only an install on its own premises has it to
+ * set: a deployment Grasp hosts has it set by Grasp.
+ */
+export interface AppsAddressSettings {
+  origin: string | null;
+  /**
+   * Whether the Apps' address shares a site with Grasp's own
+   * (`appsShareSiteWith`): set up so, Apps are kept less apart from Grasp
+   * than on a domain of their own.
+   */
+  sharesSite: boolean;
+}
+
 export interface SignInSettings {
   /** Whether sign-in is set up at all; none is offered until it is. */
   configured: boolean;
@@ -176,6 +193,12 @@ export interface OrgSettingsApi {
    * Admins, Grasp staff included; not a setting anyone changes here.
    */
   signIn: () => Promise<SignInSettings>;
+  /**
+   * Where the Apps open, on an install on its own premises; null where
+   * Grasp hosts the deployment and sets it. Admins, Grasp staff included;
+   * not a setting anyone changes here.
+   */
+  appsAddress: () => Promise<AppsAddressSettings | null>;
   /**
    * Whether people may have agents of their own. Anyone of the company
    * reads it, to know whether they may make one.
