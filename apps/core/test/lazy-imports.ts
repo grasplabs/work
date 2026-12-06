@@ -59,3 +59,9 @@ export const lazyImports = (): string[] => {
   }
   return [...found].toSorted();
 };
+
+// Run by core's global setup in a Node process of its own
+// (global-setup.ts `lazyImportsInNode`): the list, as JSON.
+if (import.meta.main) {
+  process.stdout.write(JSON.stringify(lazyImports()));
+}
