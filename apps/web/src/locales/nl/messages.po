@@ -18836,6 +18836,10 @@ msgstr "De dienst is de koppeling nog aan het afronden. Probeer over een minuut 
 msgid "The service isn't responding, so nothing was connected. Try again in a minute."
 msgstr "De dienst reageert niet, dus er is niets gekoppeld. Probeer het over een minuut opnieuw."
 
+#: src/inbox/items.ts
+msgid "The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support."
+msgstr "De dienst begon steeds opnieuw aan zijn lijst met wijzigingen, dus je triggers daar starten voorlopig niets nieuws. Grasp probeert het elk uur opnieuw. Opnieuw koppelen helpt niet: als het zo blijft, neem dan contact op met Grasp-support."
+
 #: src/error-words.ts
 msgid "The service said: {said}"
 msgstr "De dienst zei: {said}"
@@ -23243,6 +23247,7 @@ msgid "Your company’s name"
 msgstr "De naam van je bedrijf"
 
 #: src/error-words.ts
+#: src/inbox/items.ts
 msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
 msgstr "De instellingen van je bedrijf voor deze dienst staan niet toe dat Grasp hem leest. Opnieuw koppelen helpt niet. Vraag wie hem in je bedrijf beheert om Grasp toe te staan."
 

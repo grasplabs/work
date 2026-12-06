@@ -18836,6 +18836,10 @@ msgstr "Le service est encore en train de finaliser la connexion. Réessayez de 
 msgid "The service isn't responding, so nothing was connected. Try again in a minute."
 msgstr "Le service ne répond pas, rien n’a donc été connecté. Réessayez dans une minute."
 
+#: src/inbox/items.ts
+msgid "The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support."
+msgstr "Le service recommençait sans cesse sa liste de modifications, vos déclencheurs n'y lancent donc plus rien de nouveau pour l'instant. Grasp réessaie toutes les heures. Le reconnecter n'y changera rien : si cela continue, contactez le support Grasp."
+
 #: src/error-words.ts
 msgid "The service said: {said}"
 msgstr "Le service a répondu : {said}"
@@ -23243,6 +23247,7 @@ msgid "Your company’s name"
 msgstr "Le nom de votre entreprise"
 
 #: src/error-words.ts
+#: src/inbox/items.ts
 msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
 msgstr "Les paramètres de votre entreprise pour ce service n’autorisent pas Grasp à le lire. Le reconnecter n’y changera rien. Demandez à la personne qui le gère dans votre entreprise d’autoriser Grasp."
 
