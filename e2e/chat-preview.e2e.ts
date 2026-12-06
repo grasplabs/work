@@ -432,7 +432,7 @@ test("an App's preview takes a write that adds its page's first chart in place, 
     const kitFiles: { url: string; status: number }[] = [];
     page.on("response", (response) => {
       const { pathname } = new URL(response.url());
-      if (pathname === "/page-frame") {
+      if (pathname === "/_grasp/open") {
         documents += 1;
       }
       if (pathname.startsWith("/_kit/")) {

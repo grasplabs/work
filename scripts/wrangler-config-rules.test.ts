@@ -218,12 +218,14 @@ describe("wrangler config rules", () => {
   });
 });
 
-/** The router's routes in each stage. */
+/** The router's routes in each stage: its clients' hosts, and its Apps' addresses. */
 const productionRoutes = [
   { pattern: "*.joingrasp.app/*", zone_name: "joingrasp.app" },
+  { pattern: "*.graspusercontent.com/*", zone_name: "graspusercontent.com" },
 ];
 const stagingRoutes = [
   { pattern: "*.staging.joingrasp.app/*", zone_name: "joingrasp.app" },
+  { pattern: "*.graspusercontent.dev/*", zone_name: "graspusercontent.dev" },
 ];
 
 /** Observability that traces `rate` of requests, as each stage sets its own. */
@@ -368,6 +370,13 @@ describe("platform names", () => {
         routerFile,
         router({ staging: { routes: productionRoutes } })
       ),
+      // Its own clients' hosts, and production's Apps' addresses.
+      productionsApps: platformNameErrors(
+        routerFile,
+        router({
+          staging: { routes: [stagingRoutes[0], productionRoutes[1]] },
+        })
+      ),
       gatewayUnrouted: platformNameErrors(gatewayFile, gateway()),
       gatewayRouted: platformNameErrors(
         gatewayFile,
@@ -375,14 +384,17 @@ describe("platform names", () => {
       ),
     }).toStrictEqual({
       unrouted: [
-        `${routerFile} (env staging): routes is none, not *.staging.joingrasp.app/* zone joingrasp.app.`,
+        `${routerFile} (env staging): routes is none, not *.staging.joingrasp.app/* zone joingrasp.app, *.graspusercontent.dev/* zone graspusercontent.dev.`,
       ],
       productionsHosts: [
-        `${routerFile} (env staging): routes is *.joingrasp.app/* zone joingrasp.app, not *.staging.joingrasp.app/* zone joingrasp.app.`,
+        `${routerFile} (env staging): routes is *.joingrasp.app/* zone joingrasp.app, *.graspusercontent.com/* zone graspusercontent.com, not *.staging.joingrasp.app/* zone joingrasp.app, *.graspusercontent.dev/* zone graspusercontent.dev.`,
+      ],
+      productionsApps: [
+        `${routerFile} (env staging): routes is *.staging.joingrasp.app/* zone joingrasp.app, *.graspusercontent.com/* zone graspusercontent.com, not *.staging.joingrasp.app/* zone joingrasp.app, *.graspusercontent.dev/* zone graspusercontent.dev.`,
       ],
       gatewayUnrouted: [],
       gatewayRouted: [
-        `${gatewayFile}: routes is *.joingrasp.app/* zone joingrasp.app, not none.`,
+        `${gatewayFile}: routes is *.joingrasp.app/* zone joingrasp.app, *.graspusercontent.com/* zone graspusercontent.com, not none.`,
       ],
     });
   });

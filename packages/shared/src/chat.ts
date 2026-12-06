@@ -442,18 +442,11 @@ interface PreviewFollowing {
    * are measured against (`PreviewBuilt`).
    */
   refresh: PreviewRefresh;
-  /**
-   * The token its frame's document names its modules with (core's
-   * page-frame.ts `previewModuleToken`): what the frame imports a build
-   * under until core hands it a fresh one with a build (`PreviewBuilt`).
-   */
-  moduleToken: string;
 }
 
 /** An open of a checkpoint or a version, read-only: it never updates (`PreviewBundle`). */
 interface PreviewFixed {
   refresh?: never;
-  moduleToken?: never;
 }
 
 /**
@@ -491,17 +484,14 @@ export interface PreviewRefresh {
 /**
  * What a draft's watch pushes of its preview (`DraftTold.preview`) once a
  * build of its revision settled: the build of its pages for an open
- * frame to swap in (`refresh`: addresses and sizes, never code), with a
- * token for its modules the frame imports it under (`moduleToken`,
- * short-lived, fresh as its window turns, so a frame open past its first
- * token's life takes it in place all the same); or why it didn't build
- * (`failed`, an error's code), the frame keeping what it shows. Whether
- * a frame takes the build, swaps in another version of the App, or keeps
- * what it shows is the page's to decide, by what it shows.
+ * frame to swap in (`refresh`: addresses and sizes, never code), which
+ * the frame imports from its App's address under the cookie it opened
+ * with; or why it didn't build (`failed`, an error's code), the frame
+ * keeping what it shows. Whether a frame takes the build, swaps in another
+ * version of the App, or keeps what it shows is the page's to decide, by
+ * what it shows.
  */
-export type PreviewBuilt =
-  | { refresh: PreviewRefresh; moduleToken: string }
-  | { failed: string };
+export type PreviewBuilt = { refresh: PreviewRefresh } | { failed: string };
 
 /**
  * A problem a preview of a draft reported (`apps.preview.report`), or

@@ -65,6 +65,8 @@ import { bundlesRevoked } from "./packages/approvals.ts";
 import { packageTypesKept, preparePackageTypes } from "./packages/build.ts";
 import {
   deletePreviewBuilds,
+  dropManifestListing,
+  frameKey,
   deletePreviewModules,
   frameStaged,
 } from "./page-frame.ts";
@@ -1339,6 +1341,20 @@ export class AppPreview extends CoreObject {
         appId: this.#app,
         ...errorFields(error),
       });
+    }
+  }
+
+  /**
+   * Lets go of the frame of the build kept when it lists the module
+   * `hash`, gone or not as core staged it (page-frame.ts
+   * `dropManifestOf`): its
+   * manifest goes, so the next open builds the draft as it is again and
+   * stages every module of it, the draft unchanged.
+   */
+  async dropKeptFrame(hash: string): Promise<void> {
+    const kept = this.#results.kept();
+    if (kept !== undefined) {
+      await dropManifestListing(this.env, frameKey(kept.artifact), hash);
     }
   }
 

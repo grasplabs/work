@@ -12,14 +12,21 @@
   // auth relay's (@grasp-os/shared/names, `platformRoutes`, which
   // check:wrangler-configs holds this to). Staging's more specific route
   // takes staging's hosts from this one, and the admin's exact route takes
-  // the admin's.
-  "routes": [{ "pattern": "*.joingrasp.app/*", "zone_name": "joingrasp.app" }],
+  // the admin's. And every App's address, below the stage's Apps' domain,
+  // a zone of its own (`appsDomain`).
+  "routes": [
+    { "pattern": "*.joingrasp.app/*", "zone_name": "joingrasp.app" },
+    {
+      "pattern": "*.graspusercontent.com/*",
+      "zone_name": "graspusercontent.com",
+    },
+  ],
   // No platform line per invocation, and query strings stay out of logs and
   // traces: the router sees every client's full URLs, OAuth callbacks'
-  // code and state included (threat model R17, RT2), and the tokens of
-  // page modules and package artifacts, which ride in the query so that
-  // this redacts them (core's page-frame.ts): these traces sit in Grasp's
-  // account.
+  // code and state included (threat model R17, RT2), an App frame's
+  // one-time code (core's app-hosts.ts) and the tokens of package
+  // artifacts, which ride in the query so that this redacts them: these
+  // traces sit in Grasp's account.
   // Which stage this Worker serves (@grasp-os/shared/names): production
   // here, staging in `env.staging`, which repeats every binding under its
   // staging name, as wrangler inherits none of them.
@@ -158,6 +165,10 @@
         {
           "pattern": "*.staging.joingrasp.app/*",
           "zone_name": "joingrasp.app",
+        },
+        {
+          "pattern": "*.graspusercontent.dev/*",
+          "zone_name": "graspusercontent.dev",
         },
       ],
       "vars": {

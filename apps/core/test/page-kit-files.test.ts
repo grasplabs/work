@@ -13,7 +13,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  frameAccess,
   frameObjectMaxBytes,
   kitFileResponse,
   stageFrame,
@@ -23,13 +22,15 @@ import { rewritePages, sealedPagesOf } from "./app-releases-harness.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
+  addressOf,
   allowsScript,
+  fromFrame,
   kitAddressesOf,
   kitFileOf,
   kitOf,
   loadFrame,
-  pathOf,
-  routed,
+  openedStaged,
+  sessionOf,
 } from "./page-frames.ts";
 import { signedInApi } from "./sign-in.ts";
 
@@ -53,7 +54,8 @@ import { signedInApi } from "./sign-in.ts";
 //   otherwise, logged once, the twin never asked for again; a file not
 //   this release's has no twin to ask for.
 // - A file of the kit's an App or a person's data could reach: none, a
-//   file is code alone, and needs no token or session.
+//   file is code alone, and needs no cookie or session: an App's address
+//   serves it to its own frame's requests, with or without its cookie.
 // - An older release's file gone with its release, under a frame of a
 //   build of it (a version sealed on it, a draft's last build): kept
 //   where its build was staged, and served from there.
@@ -74,17 +76,37 @@ export const Route = createFileRoute("/")({ component: Desk });
   }
 );
 
-/** A synthetic build whose one kit file `code` is none of this release's. */
-const staged = async (code: string): Promise<string> => {
+/** An App of a builder's, which synthetic builds are staged for and opened at. */
+const kitApp = async () => {
+  const builder = await signedInApi(idp, "builder");
+  const { id: app } = await builder.api.apps.create({ name: "Kit files" });
+  return {
+    app,
+    by: await sessionOf(builder.session),
+    origin: await addressOf(app),
+  };
+};
+
+/** A kit file's `path`, asked at the App's address `origin` as its frame asks. */
+const kitAsked = async (origin: string, path: string): Promise<Response> =>
+  await fromFrame(`${origin}${path}`, "");
+
+/** A synthetic build of App `app`'s whose one kit file `code` is none of this release's. */
+const staged = async (app: string, code: string): Promise<string> => {
   const artifact = await sha256Hex(`kit-files:${code}`);
-  await stageFrame(env, artifact, {
-    entry: "app~desk",
-    runtime: "kit~gone",
-    modules: { "app~desk": 'import "kit~gone";\nexport default 1;\n' },
-    addresses: { "app~desk": await sha256Hex(`desk:${code}`) },
-    ...(await kitOf({ "kit~gone": code })),
-    css: "",
-  });
+  await stageFrame(
+    env,
+    artifact,
+    {
+      entry: "app~desk",
+      runtime: "kit~gone",
+      modules: { "app~desk": 'import "kit~gone";\nexport default 1;\n' },
+      addresses: { "app~desk": await sha256Hex(`desk:${code}`) },
+      ...(await kitOf({ "kit~gone": code })),
+      css: "",
+    },
+    { app }
+  );
   return artifact;
 };
 
@@ -109,14 +131,14 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       throw new Error("An opened page has a frame");
     }
     const addresses = [...new Set(Object.values(kitAddressesOf(frame)))];
-    // Without a session or token: the router's request, nothing else.
+    // Without the frame's cookie: its own request, nothing else.
     const served = await Promise.all(
       addresses.map(async (address) => {
-        const response = await routed(pathOf(address));
+        const response = await fromFrame(address, "");
         const bytes = new Uint8Array(await response.arrayBuffer());
         const file = kitFileOf(address);
         // As a browser asks; `fetch` decodes what it gets, once.
-        const compressed = await routed(pathOf(address), {
+        const compressed = await fromFrame(address, "", {
           "accept-encoding": "gzip, deflate, br, zstd",
         });
         return {
@@ -133,7 +155,6 @@ describe("the kit's files", { timeout: 60_000 }, () => {
           encoding: response.headers.get("content-encoding"),
           vary: response.headers.get("vary"),
           cache: response.headers.get("cache-control"),
-          cors: response.headers.get("access-control-allow-origin"),
           type: response.headers.get("content-type"),
           named: (await sha256HexOfBytes(bytes)) === file,
           integrity:
@@ -157,7 +178,6 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         encoding: null,
         vary: "accept-encoding",
         cache: "public, max-age=31536000, immutable",
-        cors: "*",
         type: "text/javascript; charset=utf-8",
         named: true,
         integrity: true,
@@ -167,20 +187,18 @@ describe("the kit's files", { timeout: 60_000 }, () => {
   });
 
   it("serves a file no release has any more from where its build kept it, and nothing at its address but its bytes", async () => {
+    const { app, by, origin } = await kitApp();
     const code = `export const gone = "${crypto.randomUUID()}";\n`;
-    const artifact = await staged(code);
+    const artifact = await staged(app, code);
     const file = await sha256Hex(code);
-    const kept = await routed(`${pageKitPath}/${file}.js`);
+    const kept = await kitAsked(origin, `${pageKitPath}/${file}.js`);
     const keptCode = await kept.text();
 
     // Its kept bytes swapped for others: refused, and gone.
     const key = `kit-files/${file}.js`;
     await env.FILES.put(key, "export const gone = 'other';\n");
-    const swapped = await routed(`${pageKitPath}/${file}.js`);
-    const frame = await loadFrame({
-      artifact,
-      frameToken: await frameAccess(env, artifact),
-    });
+    const swapped = await kitAsked(origin, `${pageKitPath}/${file}.js`);
+    const frame = await loadFrame(await openedStaged(by, app, artifact));
 
     expect({
       kept: { status: kept.status, same: keptCode === code },
@@ -199,11 +217,12 @@ describe("the kit's files", { timeout: 60_000 }, () => {
   });
 
   it("serves no bytes put under the name of their own hash without core's secret", async () => {
+    const { origin } = await kitApp();
     const code = `export const planted = "${crypto.randomUUID()}";\n`;
     const file = await sha256Hex(code);
     const key = `kit-files/${file}.js`;
     await env.FILES.put(key, code);
-    const planted = await routed(`${pageKitPath}/${file}.js`);
+    const planted = await kitAsked(origin, `${pageKitPath}/${file}.js`);
 
     expect({
       status: planted.status,
@@ -499,24 +518,32 @@ describe("the kit's files", { timeout: 60_000 }, () => {
   });
 
   it("keeps a build's kit files alone, nothing else its code holds", async () => {
+    const { app, origin } = await kitApp();
     const loaded = `export const loaded = "${crypto.randomUUID()}";\n`;
     const besides = `export const besides = "${crypto.randomUUID()}";\n`;
     const kit = await kitOf({ "kit~loaded": loaded });
     const extra = await sha256Hex(besides);
     const artifact = await sha256Hex(`besides:${besides}`);
-    await stageFrame(env, artifact, {
-      entry: "app~desk",
-      runtime: "kit~loaded",
-      modules: { "app~desk": 'import "kit~loaded";\nexport default 1;\n' },
-      addresses: { "app~desk": await sha256Hex(`desk:${besides}`) },
-      ...kit,
-      kitCode: { ...kit.kitCode, [extra]: besides },
-      css: "",
-    });
+    await stageFrame(
+      env,
+      artifact,
+      {
+        entry: "app~desk",
+        runtime: "kit~loaded",
+        modules: {
+          "app~desk": 'import "kit~loaded";\nexport default 1;\n',
+        },
+        addresses: { "app~desk": await sha256Hex(`desk:${besides}`) },
+        ...kit,
+        kitCode: { ...kit.kitCode, [extra]: besides },
+        css: "",
+      },
+      { app }
+    );
 
     const [kept, notKept] = await Promise.all([
-      routed(`${pageKitPath}/${await sha256Hex(loaded)}.js`),
-      routed(`${pageKitPath}/${extra}.js`),
+      kitAsked(origin, `${pageKitPath}/${await sha256Hex(loaded)}.js`),
+      kitAsked(origin, `${pageKitPath}/${extra}.js`),
     ]);
 
     expect({ loaded: kept.status, besides: notKept.status }).toStrictEqual({
@@ -526,6 +553,7 @@ describe("the kit's files", { timeout: 60_000 }, () => {
   });
 
   it("answers nothing but a file under the kit's path", async () => {
+    const { origin } = await kitApp();
     const file = await sha256Hex("no such file");
     const asked = await Promise.all(
       [
@@ -537,7 +565,7 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         `${pageKitPath}/`,
         `${pageKitPath}/x/${file}.js`,
       ].map(async (path) => {
-        const response = await routed(path);
+        const response = await kitAsked(origin, path);
         return [response.status, response.headers.get("cache-control")];
       })
     );

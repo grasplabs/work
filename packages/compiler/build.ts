@@ -77,6 +77,7 @@ import {
   pageRuntime,
   pageSdk,
   sdkRoot,
+  compilerLock,
 } from "./src/kit.ts";
 import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
 import { startOxc } from "./src/oxc.ts";
@@ -2793,7 +2794,7 @@ const buildAppCompiler = async (
 const assets = posixPath(process.argv[2] ?? path.join(dist, "assets"));
 const versionModule = posixPath(process.argv[3] ?? releaseVersionModule);
 const testCatalog = process.argv.at(4);
-await withBuildLock(assets, async () => {
+await withBuildLock(compilerLock(assets), "the App compiler", async () => {
   const replaced =
     testCatalog === undefined
       ? {}

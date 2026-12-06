@@ -3,7 +3,13 @@ import { adminKickoffPath } from "@grasp-os/shared/admin-kickoff";
 import { adminSnapshotPath } from "@grasp-os/shared/admin-snapshot";
 import { adminSummaryPath } from "@grasp-os/shared/admin-summary";
 import { aiStatusReportPath } from "@grasp-os/shared/ai-status-report";
+import { appsFrameSource } from "@grasp-os/shared/app-addresses";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
+import {
+  brainExportsPath,
+  brainOwnExportPath,
+  brainRestorePath,
+} from "@grasp-os/shared/brain-exports";
 import {
   brainActionPath,
   brainErasurePath,
@@ -28,7 +34,6 @@ import type { LogFields } from "@grasp-os/shared/log";
 import { mailIngressPath } from "@grasp-os/shared/mail-ingress";
 import { onboardingSummaryPath } from "@grasp-os/shared/onboarding-summary";
 import { adminDeckPath } from "@grasp-os/shared/opportunity-deck";
-import { pageFramePath } from "@grasp-os/shared/pages";
 import {
   connectVersionPath,
   provisionProbePath,
@@ -41,7 +46,9 @@ import { adminKickoffResponse } from "./admin-kickoff.ts";
 import { adminSnapshotResponse } from "./admin-snapshot.ts";
 import { adminSummaryResponse } from "./admin-summary.ts";
 import { aiStatusReportResponse } from "./ai-status-report.ts";
+import { appsOriginOf, isAppHost } from "./app-addresses.ts";
 import { appFileResponse, fileRouteOf } from "./app-file-route.ts";
+import { appHostResponse } from "./app-hosts.ts";
 import { appLinkResponse, linkRouteOf } from "./app-link-route.ts";
 import { appPictureResponse } from "./app-pictures.ts";
 import { auditExportResponse } from "./audit-rpc.ts";
@@ -49,11 +56,8 @@ import { authBasePath } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
 import { handleAuthRequest } from "./auth/routes.ts";
 import {
-  brainExportsPath,
   brainExportsResponse,
-  brainOwnExportPath,
   brainOwnExportResponse,
-  brainRestorePath,
   brainRestoreResponse,
 } from "./brain-next-exports.ts";
 import {
@@ -82,24 +86,16 @@ import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
 import { pageCallRoute } from "./page-calls.ts";
-import {
-  kitFileResponse,
-  pageFrameResponse,
-  pageModuleResponse,
-} from "./page-frame.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import { recordPlatformUpdateOnce } from "./platform-updates.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
+import { boundedBytes } from "./request-body.ts";
 import { checkRouterSecret } from "./router-secret.ts";
 import { rpcResponse } from "./rpc.ts";
-import {
-  isDocsPath,
-  isRefusedToProductPage,
-  setSecurityHeaders,
-} from "./security-headers.ts";
+import { isDocsPath, setSecurityHeaders } from "./security-headers.ts";
 import {
   runFileResponse,
   runFileRouteOf,
@@ -112,6 +108,44 @@ import {
 
 const isUnder = (pathname: string, base: string): boolean =>
   pathname === base || pathname.startsWith(`${base}/`);
+
+/**
+ * The most a request to sign-in (`/api/auth`) may carry. The largest any
+ * sign-in sends is its start (`POST /sign-in/sso`): a provider's id and
+ * the path to come back to, twice (`callbackURL`, `errorCallbackURL`),
+ * each no longer than an address Cloudflare takes (16 KB).
+ */
+export const authBodyMaxBytes = 64 * 1024;
+
+/**
+ * Serves `/api/auth/*` once its body is read, no further than
+ * `authBodyMaxBytes`: anyone may send these, and Better Auth reads a body
+ * whole, whatever its size, before any check of its own. 413 past it.
+ */
+const authResponse = async (
+  request: Request,
+  env: Env,
+  requestId: string,
+  ctx: Pick<ExecutionContext, "waitUntil">
+): Promise<Response> => {
+  if (request.body === null) {
+    return await handleAuthRequest(request, env, requestId, ctx);
+  }
+  const body = await boundedBytes(request.body, authBodyMaxBytes);
+  if (body === undefined) {
+    return errorResponse(
+      413,
+      requestErrors.create("request.too_large"),
+      requestId
+    );
+  }
+  return await handleAuthRequest(
+    new Request(request, { method: request.method, body }),
+    env,
+    requestId,
+    ctx
+  );
+};
 
 /** An escaped `/` or `\`, which decoding turns into a path separator. */
 const escapedSeparator = /%(?:2f|5c)/iu;
@@ -190,9 +224,9 @@ const pageResponse = async (
  * The frontend's files, the docs among them (docs.ts); unknown paths get
  * index.html (single-page app). Never at a path the browser and the
  * static files would read differently: the browser matches the page's policy on the path as
- * written, so `/assets/..%2Fpage-modules/…` passes as one of the
- * frontend's files, while the static files decode it into another path,
- * from which core would answer. No file of the frontend has such a path.
+ * written, so `/assets/..%2Fdocs/…` passes as one of the frontend's
+ * files, while the static files decode it into another path, from which
+ * core would answer. No file of the frontend has such a path.
  */
 const frontendResponse = async (
   pathname: string,
@@ -246,29 +280,6 @@ const linkResponse = async (
     return await hearResponse(request, env, requestId);
   }
   return undefined;
-};
-
-/**
- * The code pages' frames load: the kit's files, public, and their App
- * modules, never to the product page itself (`isRefusedToProductPage`).
- */
-const frameCodeResponse = async (
-  request: Request,
-  env: Env,
-  url: URL,
-  requestId: string
-): Promise<Response | null> => {
-  if (isRefusedToProductPage(request)) {
-    return errorResponse(
-      403,
-      requestErrors.create("request.forbidden"),
-      requestId
-    );
-  }
-  return (
-    (await kitFileResponse(env, request)) ??
-    (await pageModuleResponse(env, url))
-  );
 };
 
 /**
@@ -433,6 +444,12 @@ const webhookResponse = async (
 };
 
 /** Routes a request that has passed the router-secret check. */
+/** Grasp's own host name, where sign-in is configured. */
+const graspHostOf = (env: Env): string | undefined => {
+  const origin = signInConfig(env)?.origin;
+  return origin === undefined ? undefined : new URL(origin).hostname;
+};
+
 const route = async (
   request: Request,
   env: Env,
@@ -441,6 +458,12 @@ const route = async (
 ): Promise<Response> => {
   const url = new URL(request.url);
   const { pathname } = url;
+  // An App's own address answers only what an App's frame asks
+  // (app-hosts.ts), and nothing of Grasp's; nor does anything else on or
+  // under the Apps' domain.
+  if (isAppHost(env, url.host, graspHostOf(env))) {
+    return await appHostResponse(env, request, url);
+  }
   if (pathname === "/health") {
     // The version answering, where there is version metadata: the admin's
     // smoke check compares it with the version it just deployed. Behind the
@@ -463,15 +486,8 @@ const route = async (
       return answer;
     }
   }
-  if (pathname === pageFramePath) {
-    return await pageFrameResponse(env, url);
-  }
-  const frameCode = await frameCodeResponse(request, env, url, requestId);
-  if (frameCode !== null) {
-    return frameCode;
-  }
   if (isUnder(pathname, authBasePath)) {
-    return await handleAuthRequest(request, env, requestId, ctx);
+    return await authResponse(request, env, requestId, ctx);
   }
   const connection = await connectionRouteResponse(
     request,
@@ -614,9 +630,9 @@ export const handleRequest = async (
     ctx,
     requestId
   );
-  // One line per request. Only the path: query strings can carry tokens
-  // (a page module's), and so can an event
-  // source's path, without it.
+  // One line per request. Only the path: query strings can carry a
+  // secret (an App frame's one-time code), and so can an event source's
+  // path, without it.
   log[level]("request", {
     requestId,
     method: request.method,
@@ -629,11 +645,12 @@ export const handleRequest = async (
   const tagged = withRequestId(response, requestId);
   // On every response, not only the frontend's: a route added later that
   // serves HTML is covered too.
-  setSecurityHeaders(
-    tagged.headers,
-    url,
-    signInConfig(env)?.origin ?? url.origin,
-    usualHostsOf(env)
-  );
+  const appsOrigin = appsOriginOf(env);
+  setSecurityHeaders(tagged.headers, url, {
+    origin: signInConfig(env)?.origin ?? url.origin,
+    apps: appsOrigin === undefined ? undefined : appsFrameSource(appsOrigin),
+    usual: usualHostsOf(env),
+    app: isAppHost(env, url.host, graspHostOf(env)),
+  });
   return tagged;
 };

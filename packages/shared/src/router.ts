@@ -91,9 +91,12 @@ export const newClientIdSchema = z
   .regex(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u)
   .refine((id) => !reservedClientIds.has(id), "a reserved name");
 
-/** A hostname as the map keys it: lowercase, without a trailing dot. */
+/**
+ * A hostname as the map keys it: lowercase, without its trailing dots,
+ * every one, as `isUnderAppsDomain` (./app-addresses.ts) takes them.
+ */
 export const routerHostKey = (hostname: string): string =>
-  hostname.toLowerCase().replace(/\.$/u, "");
+  hostname.toLowerCase().replace(/\.+$/u, "");
 
 /**
  * A client's router secret: `HMAC-SHA256(routerKey, "router:<clientId>:<generation>")`

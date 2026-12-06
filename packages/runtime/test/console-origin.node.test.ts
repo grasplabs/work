@@ -10,14 +10,14 @@ import { calledByApp } from "../src/app/console-origin.ts";
 // preview's update loaded later, or one evaluated afresh under a visit),
 // or a stack the runtime can't read taken for the kit's.
 
-const origin = "https://acme.grasp.test/page-modules";
-const kit = `${origin}/kit`;
-const appDirectory = `${origin}/${"d".repeat(64)}/`;
-// Each address with its directory's token in the query (core's
-// page-frame.ts), which stacks keep.
-const runtime = `${kit}/${"a".repeat(64)}.js?token=1.x`;
-const app = `${appDirectory}${"b".repeat(64)}.js?token=1.z`;
-const reactDom = `${kit}/${"c".repeat(64)}.js?token=1.x`;
+// The App's own address, where its frame loads the kit's files and its
+// own modules (core's page-frame.ts).
+const origin = "https://k3j9x2mq7avn4qz8-acme.graspusercontent.com";
+const kit = `${origin}/_kit`;
+const appDirectory = `${origin}/_app/${"d".repeat(64)}/`;
+const runtime = `${kit}/${"a".repeat(64)}.js`;
+const app = `${appDirectory}${"b".repeat(64)}.js`;
+const reactDom = `${kit}/${"c".repeat(64)}.js`;
 
 const chrome = (caller: string): string => `Error
     at console.error (${runtime}:1:2048)

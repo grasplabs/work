@@ -203,6 +203,15 @@ describe("the onboarding's directory", () => {
           companyStep
         )
       ),
+      // Refused before core asks Microsoft which tenant the domain is:
+      // a member can't find out through core which domains are whose.
+      memberLookUp: await outcome(
+        member.api.onboarding.connectOtherDirectory(
+          "microsoft",
+          "partner.test",
+          companyStep
+        )
+      ),
     }).toStrictEqual({
       accounts: [
         { back: true, suite: "microsoft", own: true, status: "active" },
@@ -216,6 +225,7 @@ describe("the onboarding's directory", () => {
       memberAccounts: "role.forbidden",
       memberRead: "role.forbidden",
       memberConnect: "role.forbidden",
+      memberLookUp: "role.forbidden",
     });
   });
 });
