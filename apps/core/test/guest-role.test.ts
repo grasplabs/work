@@ -213,6 +213,22 @@ describe("a guest", { timeout: 60_000 }, () => {
     ).resolves.toStrictEqual([403, 200]);
   });
 
+  it("is refused a member's area from its first call, made before the area loaded, as after, and answered from the first call where it is open to them", async () => {
+    const guest = await signedInGuest();
+    const { core } = await openRpc(guest.session);
+    using api = core.authenticate();
+
+    expect({
+      first: await outcome(api.chats.list()),
+      after: await outcome(api.chats.list()),
+      open: await outcome(api.pages.opensApps()),
+    }).toStrictEqual({
+      first: "auth.unauthenticated",
+      after: "auth.unauthenticated",
+      open: "ok",
+    });
+  });
+
   it("is offered to share an App with only as a guest, and never put in a team", async () => {
     const owner = await signedInApi(idp, "admin");
     const colleague = await signedInWithRole(idp, "user");

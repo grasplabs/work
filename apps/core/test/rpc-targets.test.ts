@@ -1,11 +1,14 @@
 import type { RpcTarget } from "capnweb";
-import { RpcStub } from "capnweb";
+import { RpcPromise, RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { connectionSession } from "../src/guest-access.ts";
 import { CoreRpcTarget } from "../src/rpc-target.ts";
 import { browserApi } from "../src/rpc.ts";
 import type { CoreRpc } from "../src/rpc.ts";
+import { sessionAreas, SessionRpc } from "../src/session-rpc.ts";
+import type { SessionArea, SessionAreas } from "../src/session-rpc.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -25,14 +28,20 @@ import { startedThrough } from "./started-chats.ts";
 //   function: each is as callable by the browser as a target is.
 // - A target only a call hands out (`chats.watch`, `pages.frame`)
 //   is never looked at, because nothing gets to it without arguments.
+// - A getter hands out a promise of a target (a session's area, which
+//   loads at its first call): what it resolves to is never looked at,
+//   or an area is added that no getter hands out.
 //
 // So the objects are built as rpc.ts builds them for a connection
 // (`browserApi`), signed out and signed in, and walked: every getter of
-// every target reached, read; every method that may answer something
-// callable, called (`calls`, which the type check makes list each one);
-// whatever comes back, looked through. Everything callable it finds must
-// be a CoreRpcTarget. A getter or method added later is walked without a
-// change here, or the type check asks for its call.
+// every target reached, read; each area of the session, built from the one
+// list of them its getters build from (`sessionAreas`), the check through
+// its class from there; every method that may answer something callable,
+// called (`calls`, which the type check makes list each one); whatever
+// comes back, looked through. Everything callable it finds must be a
+// CoreRpcTarget, and every promise one the walk resolved. A getter or
+// method added later is walked without a change here, or the type check
+// asks for its call.
 
 const idp = mockIdp();
 
@@ -95,6 +104,19 @@ type HoldsCallable<T, Depth extends unknown[] = []> =
 /** What a browser calls on a target: its members but Cap'n Web's brand. */
 type Member<T> = Exclude<keyof T, keyof RpcTarget> & string;
 
+/**
+ * What `T`'s member `K` hands out, as the check follows it: a session's
+ * area as its class, as the one list of them builds it (`sessionAreas`),
+ * whose getter hands out Cap'n Web's promise of it; anything else as it is
+ * declared. A getter of a promise no area is named after stays a promise,
+ * which the check can't look into ({@link Unfollowable}).
+ */
+type Handed<T, K extends keyof T> = T extends SessionRpc
+  ? K extends keyof SessionAreas
+    ? SessionArea<K>
+    : T[K]
+  : T[K];
+
 /** A bounded target, as its type says: what the type check looks into. */
 type Bounded = InstanceType<typeof CoreRpcTarget>;
 
@@ -153,18 +175,18 @@ type CallableAnswers<
 > = Depth["length"] extends Deep["length"]
   ? never
   : {
-      [K in Member<T>]: T[K] extends (...args: never) => infer Answer
+      [K in Member<T>]: Handed<T, K> extends (...args: never) => infer Answer
         ? true extends HoldsCallable<Awaited<Answer>>
           ? `${Prefix}${K}` | Past<Awaited<Answer>, `${Prefix}${K}`, Depth>
           : never
-        : Past<T[K], `${Prefix}${K}`, Depth>;
+        : Past<Handed<T, K>, `${Prefix}${K}`, Depth>;
     }[Member<T>];
 
 /** What `T`'s member `K` hands out that is followed: its bounded targets. */
 type Next<T, K extends string> = K extends keyof T
-  ? T[K] extends (...args: never) => infer Answer
+  ? Handed<T, K> extends (...args: never) => infer Answer
     ? BoundedIn<Awaited<Answer>>
-    : BoundedIn<T[K]>
+    : BoundedIn<Handed<T, K>>
   : never;
 
 /** The target `Path`'s last method is called on. */
@@ -180,6 +202,12 @@ interface Fixture {
   userId: string;
   /** What a call handed out that holds something, to let go of after. */
   held: Disposable[];
+  /**
+   * The session's areas, if anyone is signed in: built from the one list
+   * of them its getters build from (`sessionAreas`), as rpc.ts builds the
+   * session, for the person the connection reads.
+   */
+  areas: Readonly<Record<string, () => Promise<unknown>>> | undefined;
 }
 
 /**
@@ -299,7 +327,11 @@ interface Walked {
   called: string[];
   /** The methods of `calls` that refused, by path. */
   refused: string[];
-  /** Everything callable it found that isn't a CoreRpcTarget. */
+  /**
+   * Everything callable it found that isn't a CoreRpcTarget, and anything
+   * it can't look into: a promise it didn't resolve, an area no getter
+   * hands out.
+   */
   unbounded: string[];
 }
 
@@ -316,6 +348,8 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     unbounded: [],
   };
   const seen = new WeakSet<object>();
+  /** The areas of `fixture.areas` a getter of the session handed out. */
+  const reached = new Set<string>();
 
   const visit = async (path: string, value: unknown): Promise<void> => {
     if (
@@ -335,6 +369,10 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     }
     // A stub's properties are its remote's: only what can't reach it is
     // read from here on (`typeof`, its tag, its prototype).
+    if (value instanceof RpcPromise) {
+      walked.unbounded.push(`${path}: a promise the walk didn't resolve`);
+      return;
+    }
     if (typeof value === "function") {
       walked.unbounded.push(`${path}: a function`);
       return;
@@ -356,6 +394,40 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     );
   };
 
+  /**
+   * The area a getter of the session named `name` hands out Cap'n Web's
+   * promise of, as the one list of them builds it (`sessionAreas`); none
+   * for a promise no area is named after, or another target's.
+   */
+  const area = async (
+    at: string,
+    target: object,
+    name: string
+  ): Promise<unknown> => {
+    const { areas } = fixture;
+    const load =
+      target instanceof SessionRpc &&
+      areas !== undefined &&
+      Object.hasOwn(areas, name)
+        ? areas[name]
+        : undefined;
+    if (load === undefined) {
+      walked.unbounded.push(
+        `${at}: a promise no area of sessionAreas (session-rpc.ts) is named after`
+      );
+      return undefined;
+    }
+    reached.add(name);
+    const loaded: unknown = await load();
+    if (!(loaded instanceof CoreRpcTarget)) {
+      walked.unbounded.push(
+        `${at}: its area loads ${Object.prototype.toString.call(loaded)}, not a CoreRpcTarget`
+      );
+      return undefined;
+    }
+    return loaded;
+  };
+
   /** What one member of a target hands out: a getter's value, a call's answer. */
   const member = async (
     at: string,
@@ -363,7 +435,11 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     [name, property]: [string, PropertyDescriptor]
   ): Promise<void> => {
     if (property.get !== undefined) {
-      await visit(at, Reflect.get(target, name));
+      const value: unknown = Reflect.get(target, name);
+      await visit(
+        at,
+        value instanceof RpcPromise ? await area(at, target, name) : value
+      );
       return;
     }
     if (typeof property.value !== "function") {
@@ -420,6 +496,13 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
   };
 
   await visit("", root);
+  for (const name of Object.keys(fixture.areas ?? {})) {
+    if (!reached.has(name)) {
+      walked.unbounded.push(
+        `${name}: an area of sessionAreas (session-rpc.ts) no getter of the session hands out`
+      );
+    }
+  }
   return walked;
 };
 
@@ -435,11 +518,27 @@ const walkConnection = async (
   const { 0: client, 1: server } = new WebSocketPair();
   client.accept();
   server.accept();
-  const fixture: Fixture = { app, userId, held: [] };
+  const closed = new AbortController();
+  const headers = new Headers(cookie === undefined ? {} : { cookie });
+  const signedIn = await connectionSession(env, headers);
+  const fixture: Fixture = {
+    app,
+    userId,
+    held: [],
+    areas:
+      signedIn === undefined
+        ? undefined
+        : sessionAreas(
+            env,
+            async () => await Promise.resolve(signedIn.person),
+            signedIn.sessionId,
+            closed.signal
+          ).areas,
+  };
   try {
-    const headers = new Headers(cookie === undefined ? {} : { cookie });
     return await walk(await browserApi(env, headers, server), fixture);
   } finally {
+    closed.abort();
     for (const held of fixture.held) {
       held[Symbol.dispose]();
     }

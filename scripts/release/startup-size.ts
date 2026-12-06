@@ -16,6 +16,11 @@
  * a first load asks a new copy of core for the page and a hundred-odd
  * files, each waiting for what it imports.
  *
+ * And the JavaScript core imports for a signed-in connection's first
+ * round (who is behind it, and the onboarding the page reads first),
+ * checked against `firstSessionSizeBudget` the same way: every page
+ * signed in waits for it before it shows anything.
+ *
  * And the JavaScript the app's page loads as it starts, checked against
  * `pageStartupSizeBudget` the same way: every page waits for it, on every
  * first visit and after every release.
@@ -72,6 +77,19 @@ export const staticFileSizeBudget = 700_000;
  * saying why in the pull request.
  */
 export const connectionSizeBudget = 1_800_000;
+
+/**
+ * The most JavaScript core may import for a signed-in connection's first
+ * round, in bytes (`firstSessionModules`): who is behind it (`whoami`) and
+ * the onboarding (`onboarding.behind`), what every page signed in waits
+ * for before it shows. 1,736,000 bytes (December 2026), against 4,872,901
+ * when a session loaded every area as it opened. About 94 KB above that,
+ * as the connection's budget leaves: room for ordinary changes to the
+ * session and the onboarding's own code, while a static import of an area
+ * that reaches the platform's own work (most of them, each 800 KB and
+ * more beyond this) fails. Change it here, saying why in the pull request.
+ */
+export const firstSessionSizeBudget = 1_830_000;
 
 /**
  * The most JavaScript the app's page may load as it starts, in bytes: it
@@ -312,6 +330,18 @@ const connectionSources = [
 ];
 
 /**
+ * What a signed-in connection's first round runs past the connection's
+ * own code: its session (who is behind it) and the onboarding area its
+ * page asks first. Every other area loads at the first call into it
+ * (apps/core/src/session-rpc.ts).
+ */
+const firstSessionSources = [
+  ...connectionSources,
+  "apps/core/src/session-rpc.ts",
+  "apps/core/src/onboarding/rpc.ts",
+];
+
+/**
  * The JavaScript modules `worker` of `release` imports to open a browser's
  * connection, each with its size: what it imports to answer one of the
  * frontend's files, and the modules holding `connectionSources`, with what
@@ -326,6 +356,23 @@ export const connectionModules = (
     main,
     ...fetchImportsOf(main, source(main)),
     ...modulesHolding(release, worker, connectionSources),
+  ]);
+
+/**
+ * The JavaScript modules `worker` of `release` imports for a signed-in
+ * connection's first round, each with its size: what it imports to open
+ * the connection, and the modules holding `firstSessionSources`, with what
+ * those import statically, followed through; never an area of the session
+ * the first round doesn't call, which loads at the first call into it.
+ */
+export const firstSessionModules = (
+  release: VerifiedRelease,
+  worker: string
+): { name: string; size: number }[] =>
+  modulesReached(release, worker, (main, source) => [
+    main,
+    ...fetchImportsOf(main, source(main)),
+    ...modulesHolding(release, worker, firstSessionSources),
   ]);
 
 /**
@@ -426,6 +473,14 @@ if (import.meta.main) {
   console.info(
     `Core imports ${connectionSize.toLocaleString("en")} bytes of JavaScript to open a browser's connection, in ${connection.length} modules (budget ${connectionSizeBudget.toLocaleString("en")}).`
   );
+  const firstSession = firstSessionModules(release, "core");
+  const firstSessionSize = firstSession.reduce(
+    (sum, module) => sum + module.size,
+    0
+  );
+  console.info(
+    `Core imports ${firstSessionSize.toLocaleString("en")} bytes of JavaScript for a signed-in connection's first round, in ${firstSession.length} modules (budget ${firstSessionSizeBudget.toLocaleString("en")}).`
+  );
   const page = pageStartupFiles(release, "core");
   const pageSize = page.reduce((sum, file) => sum + file.size, 0);
   console.info(
@@ -475,6 +530,21 @@ if (import.meta.main) {
       "The largest modules it imports for one:",
       ...largest,
       "A connection's own code (apps/core/src/rpc.ts) and what each copy starts (isolate-start.ts) reach the objects they start and the session check alone: import what a signed-in session uses in session-rpc.ts, which loads only for one."
+    );
+  }
+  if (firstSessionSize > firstSessionSizeBudget) {
+    const largest = firstSession
+      .toSorted((a, b) => b.size - a.size)
+      .slice(0, 5)
+      .map(
+        ({ name, size: bytes }) =>
+          `  ${name}: ${bytes.toLocaleString("en")} bytes, mostly ${heldBy(release, "core", name)}`
+      );
+    failures.push(
+      `Core imports ${firstSessionSize.toLocaleString("en")} bytes of JavaScript for a signed-in connection's first round, over its budget of ${firstSessionSizeBudget.toLocaleString("en")} (scripts/release/startup-size.ts).`,
+      "The largest modules it imports for one:",
+      ...largest,
+      "A session (apps/core/src/session-rpc.ts) loads each area at the first call into it, and the onboarding area (onboarding/rpc.ts) imports what only some of its methods use where they use it: import an area's code in its entry of `sessionAreas`, or a heavy part of the onboarding's in the method that needs it."
     );
   }
   if (page.length > pageStartupFilesBudget) {
