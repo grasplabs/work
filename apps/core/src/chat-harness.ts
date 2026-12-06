@@ -89,6 +89,7 @@ import {
   questionContent,
   questionText,
   recallTextOf,
+  requestRefusal,
   runPart,
   withhold,
 } from "./chat-agent.ts";
@@ -3726,12 +3727,11 @@ export class ChatHarness {
         }
       );
     };
-    const asking = guardedStream(
-      guard,
-      () => ({ reader: this.#harness, conversationId: this.#conversation.id }),
-      context,
-      sending
-    );
+    const reader = () => ({
+      reader: this.#harness,
+      conversationId: this.#conversation.id,
+    });
+    const asking = guardedStream(guard, reader, context, sending);
     this.#models.setProvider(
       createProvider({
         id: gateway,
@@ -3776,7 +3776,16 @@ export class ChatHarness {
                 env,
                 scope,
                 async () => await this.#saidIn(request),
-                () => this.#answering
+                () => this.#answering,
+                // The turn's guard, read as each request's is: one that
+                // stops the turn asks no check.
+                async () => {
+                  const stop = await requestRefusal(guard, reader(), context);
+                  if (stop !== undefined) {
+                    guard.stop(stop);
+                    throw stop;
+                  }
+                }
               ),
             }
           : {}),
@@ -3838,7 +3847,7 @@ export class ChatHarness {
     }
     // A continue's question is read from its entry, as the queued ones are.
     const said = continues ? [] : [request.question.text];
-    const seen: Message[] = [];
+    let queuedLast: EntryId | undefined;
     let cursor: Cursor | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- page after page
@@ -3858,16 +3867,30 @@ export class ChatHarness {
         ) {
           said.push(questionText(message));
           if (queued) {
-            this.#answering = lastWordsOf(seen);
+            queuedLast = id;
           }
-        }
-        if (message !== undefined) {
-          seen.push(message);
         }
       }
       cursor = page.next;
     } while (cursor !== undefined);
+    if (queuedLast !== undefined) {
+      this.#answering = await this.#answeringBefore(queuedLast);
+    }
     return said;
+  }
+
+  /**
+   * The agent's last words before entry `id`, as the chat's context gives
+   * them the model: what it withholds left out (`withhold`), never pi's
+   * stored entries, which keep them as written. None once a summary took
+   * that entry in.
+   */
+  async #answeringBefore(id: EntryId): Promise<string | undefined> {
+    const view = await this.#conversation.context(context);
+    const at = view.entries.findIndex((entry) => entry.id === id);
+    return at === -1
+      ? undefined
+      : lastWordsOf(view.contributions.slice(0, at).flat());
   }
 
   /**

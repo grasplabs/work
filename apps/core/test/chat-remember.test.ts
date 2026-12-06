@@ -1,6 +1,7 @@
 import { compile } from "@earendil-works/pi-schema";
 import { personalBrainOf } from "@grasp-os/brain-next/contract";
 import type { MemoriesCursor } from "@grasp-os/brain-next/contract";
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -721,6 +722,59 @@ describe("the agent remembering in a person's own chat", () => {
   );
 
   it(
+    "asks no check once a source the agent's words rest on goes while the model asks to save",
+    slow,
+    async () => {
+      const member = await signedInApi(idp, "user");
+      const fact = `Depot ${unique()} opens at seven`;
+      // The model's call to save, held on its way until the source went.
+      const saving = pausedReply({ ...savesPreference(), text: "Noting." }, 3);
+      const chat = await chatOf(
+        member.userId,
+        says(`${fact}, the file says. Anything else?`),
+        saving.reply,
+        checked(true),
+        says("Noted.")
+      );
+      const source = { producer: "upload" as const, id: crypto.randomUUID() };
+      const readers: SourceReaders = { kind: "owner", personId: member.userId };
+      await addSource(env, {
+        source,
+        change: crypto.randomUUID(),
+        text: fact,
+        readers,
+      });
+      try {
+        await chat.ask(`When does the depot in ${fact.split(" ")[1]} open?`);
+        const asking = chat.ask("I always want answers in Dutch.");
+        await vi.waitFor(
+          () => {
+            expect(chat.provider.requests).toHaveLength(2);
+          },
+          { timeout: 10_000 }
+        );
+        await eraseSource(env, { source, readers, reason: "deleted" });
+        saving.release();
+        // The turn stops for it, as each of its requests would.
+        await expect(asking).rejects.toThrow(
+          agentErrors.create("agent.history_revoked").message
+        );
+        const checks = checksSent(chat.provider);
+
+        expect({
+          recalled: JSON.stringify(chat.provider.requests[0]?.body).includes(
+            fact
+          ),
+          checks: checks.length,
+          sawTheFact: checks.some((body) => body.includes(fact)),
+        }).toStrictEqual({ recalled: true, checks: 0, sawTheFact: false });
+      } finally {
+        saving.release();
+      }
+    }
+  );
+
+  it(
     "shows the check nothing a tool read when the turn before ended on its result",
     slow,
     async () => {
@@ -1057,7 +1111,10 @@ describe("the agent remembering in a person's own chat", () => {
         },
         async () =>
           await Promise.resolve(["Not pizza any more, it's sushi now."]),
-        () => {}
+        () => {},
+        async () => {
+          // The turn's guard lets each check through.
+        }
       );
       // The model's call as it comes in, checked by the tool's own schema.
       const input: unknown = {

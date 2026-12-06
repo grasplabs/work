@@ -838,7 +838,7 @@ const unreadable = (error: unknown): Error =>
  * what is withheld, until the host withheld it (`withhold`), or when that
  * can't be told. Never throws.
  */
-const refusal = async (
+export const requestRefusal = async (
   agent: Pick<ChatAgent, "withheld">,
   chat: ChatReader,
   context: Context
@@ -898,7 +898,7 @@ export const guardedStream =
     const out = createAssistantMessageEventStream();
     void (async () => {
       try {
-        const stop = await refusal(agent, chat(), context);
+        const stop = await requestRefusal(agent, chat(), context);
         if (stop === undefined) {
           for await (const event of stream(model, sent, options)) {
             out.push(event);

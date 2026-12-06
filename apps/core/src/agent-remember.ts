@@ -385,13 +385,16 @@ const notTheirWords =
  * `answering` gives
  * the agent's last words before it as the turn's model is given them,
  * read when a save is checked: what the chat may no longer read never
- * reaches the check (chat-harness.ts).
+ * reaches the check (chat-harness.ts). `admitted` reads the turn's guard
+ * right before the check, as each of the turn's requests does: it throws
+ * when the guard stops the turn, and no check is asked.
  */
 export const rememberTool = (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   said: () => Promise<readonly string[]>,
-  answering: () => string | undefined
+  answering: () => string | undefined,
+  admitted: () => Promise<void>
 ) =>
   defineTool<typeof parameters, ChatSavedMemory>({
     name: rememberName,
@@ -433,6 +436,7 @@ export const rememberTool = (
       if (replaced === null) {
         throw new Error(notTheirMemory);
       }
+      await admitted();
       const stated = await statedByThem(
         env,
         scope,
