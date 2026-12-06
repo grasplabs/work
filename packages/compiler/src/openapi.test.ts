@@ -204,6 +204,37 @@ const sourceStatements = [
   "ExportNamedDeclaration",
 ];
 
+const free = (schema: unknown) => ({
+  post: {
+    requestBody: {
+      content: {
+        "application/json": {
+          schema: { type: "object", properties: { meta: schema } },
+        },
+      },
+    },
+    responses: ok({ type: "object", properties: {} }),
+  },
+});
+
+const schemeSigningIn = async (scheme: unknown, scopes: string[] = []) => {
+  const spec = await readSpec(
+    specText(
+      {
+        "/deals": {
+          get: {
+            security: [{ chosen: scopes }],
+            responses: ok({ type: "array", items: Deal }),
+          },
+        },
+      },
+      { components: { securitySchemes: { chosen: scheme } } }
+    ),
+    url
+  );
+  return spec.auth;
+};
+
 describe("a spec as tools", () => {
   it("makes one tool per operation, named from its route", async () => {
     const spec = await readSpec(specText(pipedrivePaths), url);
@@ -435,18 +466,6 @@ describe("a spec as tools", () => {
   });
 
   it("makes no tool of an operation whose arguments take keys no one names", async () => {
-    const free = (schema: unknown) => ({
-      post: {
-        requestBody: {
-          content: {
-            "application/json": {
-              schema: { type: "object", properties: { meta: schema } },
-            },
-          },
-        },
-        responses: ok({ type: "object", properties: {} }),
-      },
-    });
     const spec = await readSpec(
       specText({
         "/labels": free({
@@ -564,23 +583,6 @@ describe("a spec as tools", () => {
   });
 
   it("signs in with a header as a connector sends it, asking only for the scopes its tools need", async () => {
-    const signingIn = async (scheme: unknown, scopes: string[] = []) => {
-      const spec = await readSpec(
-        specText(
-          {
-            "/deals": {
-              get: {
-                security: [{ chosen: scopes }],
-                responses: ok({ type: "array", items: Deal }),
-              },
-            },
-          },
-          { components: { securitySchemes: { chosen: scheme } } }
-        ),
-        url
-      );
-      return spec.auth;
-    };
     const oauth = {
       type: "oauth2",
       flows: {
@@ -592,10 +594,14 @@ describe("a spec as tools", () => {
       },
     };
     expect([
-      await signingIn({ type: "apiKey", in: "header", name: "X-API-Key" }),
-      await signingIn({ type: "http", scheme: "bearer" }),
-      await signingIn({ type: "apiKey", in: "header", name: "Cookie" }),
-      await signingIn(oauth, ["deals:read"]),
+      await schemeSigningIn({
+        type: "apiKey",
+        in: "header",
+        name: "X-API-Key",
+      }),
+      await schemeSigningIn({ type: "http", scheme: "bearer" }),
+      await schemeSigningIn({ type: "apiKey", in: "header", name: "Cookie" }),
+      await schemeSigningIn(oauth, ["deals:read"]),
     ]).toStrictEqual([
       { kind: "apiKey", header: "x-api-key" },
       { kind: "apiKey", header: "authorization", prefix: "Bearer " },
@@ -608,7 +614,7 @@ describe("a spec as tools", () => {
       },
     ]);
     await expect(
-      signingIn({
+      schemeSigningIn({
         ...oauth,
         flows: {
           authorizationCode: {
@@ -910,6 +916,24 @@ describe("a spec as tools", () => {
   });
 });
 
+const urlsSigningIn = async (authorizationUrl: string, tokenUrl: string) => {
+  const text = specText(pipedrivePaths, {
+    components: {
+      securitySchemes: {
+        oauth2: {
+          type: "oauth2",
+          flows: {
+            authorizationCode: { authorizationUrl, tokenUrl, scopes: {} },
+          },
+        },
+      },
+    },
+    security: [{ oauth2: [] }],
+  });
+  const spec = await readSpec(text, url);
+  return spec.auth;
+};
+
 describe("a hostile spec", () => {
   it("can't write code through an operation name", async () => {
     const hostile = [
@@ -1054,10 +1078,9 @@ describe("a hostile spec", () => {
         },
       });
       // oxlint-disable-next-line no-await-in-loop -- one spec at a time, each its own case
-      const refused = await readSpec(text, url).then(
-        (spec) => spec.operations.length === 0,
-        (error: unknown) => error instanceof SpecError
-      );
+      const refused = await readSpec(text, url)
+        .then((spec) => spec.operations.length === 0)
+        .catch((error: unknown) => error instanceof SpecError);
       expect({ path, refused }).toStrictEqual({ path, refused: true });
     }
   });
@@ -1085,30 +1108,16 @@ describe("a hostile spec", () => {
   });
 
   it("signs in only through plain HTTPS endpoints", async () => {
-    const signingIn = async (authorizationUrl: string, tokenUrl: string) => {
-      const text = specText(pipedrivePaths, {
-        components: {
-          securitySchemes: {
-            oauth2: {
-              type: "oauth2",
-              flows: {
-                authorizationCode: { authorizationUrl, tokenUrl, scopes: {} },
-              },
-            },
-          },
-        },
-        security: [{ oauth2: [] }],
-      });
-      const spec = await readSpec(text, url);
-      return spec.auth;
-    };
     expect([
-      await signingIn("data:text/html,x", "https://oauth.example.test/token"),
-      await signingIn(
+      await urlsSigningIn(
+        "data:text/html,x",
+        "https://oauth.example.test/token"
+      ),
+      await urlsSigningIn(
         "https://oauth.example.test/authorize",
         "http://oauth.example.test/token"
       ),
-      await signingIn(
+      await urlsSigningIn(
         "https://oauth.example.test/authorize?audience=crm",
         "https://oauth.example.test/token"
       ),

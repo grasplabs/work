@@ -1127,29 +1127,29 @@ const fixedNow = new Date(Date.UTC(2026, 10, 30, 12, 0));
 /** How long deploys usually take in these tests: 3 to 5 minutes, late past 6. */
 const usual = { low: 3 * 60_000, high: 5 * 60_000, lateAfter: 6 * 60_000 };
 
+/** The dialog's words for a move of Stable with `estimate`. */
+const wordsWith = async (estimate: ChangePreview["estimate"]) => {
+  const page = await openAdmin("/platform", {
+    ...platformAnswers(ready),
+    fetchPlatform: {
+      channels: [stableOn],
+      history: [],
+      events: [],
+      importFailures: [],
+    },
+    fetchChannels: [stableOn],
+    previewChangeFn: { ...stableMove, estimate },
+  });
+  const panel = () =>
+    page.container.querySelector('section[aria-labelledby="channel-stable"]') ??
+    page.container;
+  await press(panel, "Promote");
+  await until(() => (dialog()?.textContent ?? "").includes("What it does"));
+  return dialog()?.textContent ?? "";
+};
+
 describe("what a move of Stable says", () => {
   it("says how long a deploy usually takes, who waits for a window and whom it leaves out until someone retries them; no time while too few were measured", async () => {
-    /** The dialog's words for a move of Stable with `estimate`. */
-    const wordsWith = async (estimate: ChangePreview["estimate"]) => {
-      const page = await openAdmin("/platform", {
-        ...platformAnswers(ready),
-        fetchPlatform: {
-          channels: [stableOn],
-          history: [],
-          events: [],
-          importFailures: [],
-        },
-        fetchChannels: [stableOn],
-        previewChangeFn: { ...stableMove, estimate },
-      });
-      const panel = () =>
-        page.container.querySelector(
-          'section[aria-labelledby="channel-stable"]'
-        ) ?? page.container;
-      await press(panel, "Promote");
-      await until(() => (dialog()?.textContent ?? "").includes("What it does"));
-      return dialog()?.textContent ?? "";
-    };
     const measured = await wordsWith({
       windows: 2,
       setAside: 1,

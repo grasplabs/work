@@ -769,6 +769,12 @@ const readableBy = async (max: string) => ({
   listed: await claimsOf(max),
 });
 
+/** A team member's read of the claim through the real read path: what they recall and list. */
+const claimRead = async (max: string) => {
+  const { recalled: read, listed } = await readableBy(max);
+  return { recalled: read, listed };
+};
+
 describe("team claims in the new Brain", { timeout: 120_000 }, () => {
   beforeEach(aloneInTheStore);
 
@@ -960,12 +966,6 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       listed: [],
     });
   });
-
-  /** A team member's read of the claim through the real read path: what they recall and list. */
-  const claimRead = async (max: string) => {
-    const { recalled: read, listed } = await readableBy(max);
-    return { recalled: read, listed };
-  };
 
   it("are unreadable the moment an edit takes back what one rests on, while an intake holds the Brain's work", async () => {
     const { ids, max } = await drawnTeam({ eight: true });

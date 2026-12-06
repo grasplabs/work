@@ -97,6 +97,23 @@ const tables: Record<string, AppDataTable[]> = {
 /** Whether the next read of a second page fails, once. */
 let failSecondPage = false;
 
+const Page = () => {
+  const [app, setApp] = useState("first");
+  return (
+    <>
+      <button
+        onClick={() => {
+          setApp("second");
+        }}
+        type="button"
+      >
+        Open second
+      </button>
+      <AppData app={app} tables={tables[app] ?? []} version={1} />
+    </>
+  );
+};
+
 /** The page, opened on App `first`, with a button opening `second`. */
 const shown = async () => {
   const apps = {
@@ -149,22 +166,6 @@ const shown = async () => {
       action: (session: { apps: typeof apps }) => Promise<T>
     ): Promise<T> => await action({ apps }),
   };
-  const Page = () => {
-    const [app, setApp] = useState("first");
-    return (
-      <>
-        <button
-          onClick={() => {
-            setApp("second");
-          }}
-          type="button"
-        >
-          Open second
-        </button>
-        <AppData app={app} tables={tables[app] ?? []} version={1} />
-      </>
-    );
-  };
   const router = createRouter({
     routeTree: createRootRoute({ component: Page }),
     history: createMemoryHistory(),
@@ -199,7 +200,7 @@ const pick = async (name: string) => {
     (each) => each.textContent?.trim() === name
   );
   if (!(item instanceof HTMLElement)) {
-    throw new Error(`No menu item ${name}`);
+    throw new TypeError(`No menu item ${name}`);
   }
   await act(async () => {
     item.click();

@@ -227,10 +227,9 @@ describe("how an organization's Brain is doing", () => {
 
     const refused = await callServerFn(brainActionFn, requeue, {
       email: null,
-    }).then(
-      () => "answered",
-      () => "refused"
-    );
+    })
+      .then(() => "answered")
+      .catch(() => "refused");
     const asksBefore = acme.core.brainAsks.length;
     const requeued = await callServerFn(brainActionFn, requeue, {
       email: "grace@grasp.test",
@@ -299,10 +298,9 @@ describe("how an organization's Brain is doing", () => {
       fetchBrainReport,
       { clientId: acme.clientId },
       { email: null }
-    ).then(
-      () => "answered",
-      () => "refused"
-    );
+    )
+      .then(() => "answered")
+      .catch(() => "refused");
 
     expect({ outcome, asks: acme.core.brainAsks.length }).toStrictEqual({
       outcome: "refused",
@@ -472,10 +470,9 @@ describe("how an organization's Brain is doing", () => {
 
     const refused = await callServerFn(brainErasureFn, source, {
       email: null,
-    }).then(
-      () => "answered",
-      () => "refused"
-    );
+    })
+      .then(() => "answered")
+      .catch(() => "refused");
     const asksBefore = acme.core.brainAsks.length;
     acme.core.brainErasure = {
       state: "erased",

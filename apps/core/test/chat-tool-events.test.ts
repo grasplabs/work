@@ -97,6 +97,10 @@ const stepCode = `export default async (self, env) => {
   return { files: files.length, workflows: workflows.length, hits: found.skills.length, refused };
 };`;
 
+/** The lines of `follower`'s code steps. */
+const codeLines = (tools: readonly ChatToolEvent[] = []) =>
+  tools.filter(({ callId }) => ofCode(callId));
+
 describe("a chat's tool lines", () => {
   it("show each call of a code step as it ends, under that step, with identifiers and counts and never what it read", async () => {
     const ann = await person();
@@ -187,9 +191,6 @@ describe("a chat's tool lines", () => {
     await ann.chats.send(chat.id, { text: "Anything attached?", model });
     await answered(first);
     await ann.chats.send(chat.id, { text: "Any workflows?", model });
-    /** The lines of `follower`'s code steps. */
-    const codeLines = (tools: readonly ChatToolEvent[] = []) =>
-      tools.filter(({ callId }) => ofCode(callId));
     await vi.waitFor(
       () => {
         expect(codeLines(first.tools())).toHaveLength(2);

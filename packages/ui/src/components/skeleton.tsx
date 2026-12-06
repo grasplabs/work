@@ -179,21 +179,25 @@ const onView = (entries: IntersectionObserverEntry[]) => {
 
 let view: IntersectionObserver | null = null;
 
+/** Lights every placeholder again. */
+const relightAll = () => {
+  relight(lights.values());
+};
+
 /** Makes the shared watchers, for the first placeholder. */
 const watch = () => {
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   const forced = window.matchMedia("(forced-colors: active)");
-  const all = () => {
-    relight(lights.values());
-  };
   view = new IntersectionObserver(onView);
   // Content arriving above moves them down the page: measure again when the page changes size.
   const page =
-    typeof ResizeObserver === "undefined" ? null : new ResizeObserver(all);
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(relightAll);
   page?.observe(document.body);
-  window.addEventListener("resize", all);
-  still.addEventListener("change", all);
-  forced.addEventListener("change", all);
+  window.addEventListener("resize", relightAll);
+  still.addEventListener("change", relightAll);
+  forced.addEventListener("change", relightAll);
   return {
     still,
     forced,
@@ -201,9 +205,9 @@ const watch = () => {
       view?.disconnect();
       view = null;
       page?.disconnect();
-      window.removeEventListener("resize", all);
-      still.removeEventListener("change", all);
-      forced.removeEventListener("change", all);
+      window.removeEventListener("resize", relightAll);
+      still.removeEventListener("change", relightAll);
+      forced.removeEventListener("change", relightAll);
     },
   };
 };

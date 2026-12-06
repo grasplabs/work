@@ -201,24 +201,33 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
     const { requests, result } = await answering([answer], async () => {
       const statuses: number[] = [];
       const events = await auditedDuring(async () => {
+        const [
+          adminSnapshotSignature,
+          otherCompanySignature,
+          staleSignature,
+          unknownKindSignature,
+          freshSignature,
+        ] = await Promise.all([
+          signatureOf(fresh, adminCallSecret(), adminSnapshotPurpose),
+          signatureOf(fresh, "another-client-auth-secret"),
+          signatureOf(stale),
+          signatureOf(unknownKind),
+          signatureOf(fresh),
+        ]);
         const responses = await Promise.all([
           send(fresh),
           send(fresh, { signature: "0".repeat(64) }),
           // The admin's key for the snapshot opens nothing here.
           send(fresh, {
-            signature: await signatureOf(
-              fresh,
-              adminCallSecret(),
-              adminSnapshotPurpose
-            ),
+            signature: adminSnapshotSignature,
           }),
           // Signed for another company: its own auth secret.
           send(fresh, {
-            signature: await signatureOf(fresh, "another-client-auth-secret"),
+            signature: otherCompanySignature,
           }),
-          send(stale, { signature: await signatureOf(stale) }),
-          send(unknownKind, { signature: await signatureOf(unknownKind) }),
-          send(fresh, { signature: await signatureOf(fresh), method: "GET" }),
+          send(stale, { signature: staleSignature }),
+          send(unknownKind, { signature: unknownKindSignature }),
+          send(fresh, { signature: freshSignature, method: "GET" }),
         ]);
         statuses.push(...responses.map(({ status }) => status));
         await Promise.all(responses.map(async (each) => await each.text()));
@@ -260,10 +269,16 @@ describe("the kickoff from Grasp's admin", { timeout: 60_000 }, () => {
       transcript: { file: { name: "kickoff.txt", base64: "not base64!" } },
     });
     const { requests, result } = await answering([answer], async () => {
+      const [tooLargeBodySignature, tooLargeFileSignature, notBase64Signature] =
+        await Promise.all([
+          signatureOf(tooLargeBody),
+          signatureOf(tooLargeFile),
+          signatureOf(notBase64),
+        ]);
       const responses = await Promise.all([
-        send(tooLargeBody, { signature: await signatureOf(tooLargeBody) }),
-        send(tooLargeFile, { signature: await signatureOf(tooLargeFile) }),
-        send(notBase64, { signature: await signatureOf(notBase64) }),
+        send(tooLargeBody, { signature: tooLargeBodySignature }),
+        send(tooLargeFile, { signature: tooLargeFileSignature }),
+        send(notBase64, { signature: notBase64Signature }),
         asAdmin(file("kickoff.exe", new TextEncoder().encode(dutch))),
         // Not UTF-8: no transcript.
         asAdmin(file("kickoff.txt", Uint8Array.from([0xff, 0xfe, 0xfd]))),

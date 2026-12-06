@@ -102,7 +102,7 @@ const keptIn = async (
   folder: string
 ): Promise<string[]> => {
   const keys: string[] = [];
-  let cursor: string | undefined = undefined;
+  let cursor: string | undefined;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- one page of the folder at a time
     const listed: R2Objects = await env.FILES.list({

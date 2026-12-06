@@ -4966,7 +4966,7 @@ msgstr "Code van {file}"
 msgid "Code of {name}"
 msgstr "Code van {name}"
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Collega’s gesproken"
 
@@ -5832,6 +5832,7 @@ msgid "Date"
 msgstr "Datum"
 
 #: src/settings/ai-spend.tsx
+#: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
 msgid "Day"
 msgstr "Dag"
@@ -8657,7 +8658,7 @@ msgstr "Grasp bewaart deze inloggegevens verzegeld, gebruikt ze alleen om bij {a
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 msgstr "Grasp bewaart wat je Stephen in een chat-app schrijft, zodat hij het gesprek kan volgen en ervan kan leren."
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Grasp knows"
 msgstr "Grasp weet"
 
@@ -13516,7 +13517,7 @@ msgstr "Meningen en feedback:"
 
 #: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunities-frame.tsx
 #: src/routes/_shell.brain.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
@@ -17788,7 +17789,7 @@ msgstr "Team klopt niet met de directory"
 msgid "Team for {who}"
 msgstr "Team voor {who}"
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Team leads talked"
 msgstr "Teamleiders gesproken"
 
@@ -17812,6 +17813,7 @@ msgstr "Teamomvang onbekend."
 #: src/brain/brain.ts
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
+#: src/routes/_shell.settings.teams.tsx
 #: src/settings/interview-teams.tsx
 #: src/settings/sections.ts
 #: src/settings/teams.tsx
@@ -18594,6 +18596,7 @@ msgstr "De interviews zijn voorbij. We laten je weten wanneer Grasp opengaat."
 msgid "The interviews are paused for now. Try again a little later."
 msgstr "De interviews staan even stil. Probeer het later nog eens."
 
+#: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
 msgid "The interviews at a glance"
 msgstr "De interviews in één oogopslag"
@@ -21712,7 +21715,7 @@ msgstr "Wat vijf of meer mensen van het team zijn zien doen:"
 msgid "What gets in the way"
 msgstr "Wat in de weg zit"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunities-frame.tsx
 msgid "What Grasp could automate, largest first."
 msgstr "Wat Grasp kan automatiseren, het grootste eerst."
 

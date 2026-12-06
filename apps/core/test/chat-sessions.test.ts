@@ -105,10 +105,11 @@ const decidingWhile = async (
 
 /** How a turn ended, or the message of the error it was refused with. */
 const outcomeOf = async (turn: Promise<{ outcome: string }>): Promise<string> =>
-  await turn.then(
-    ({ outcome }) => outcome,
-    (error: unknown) => z.object({ message: z.string() }).parse(error).message
-  );
+  await turn
+    .then(({ outcome }) => outcome)
+    .catch(
+      (error: unknown) => z.object({ message: z.string() }).parse(error).message
+    );
 
 /**
  * `chat`'s own object, and turn `turnId`'s request as its Workspace hands
@@ -678,10 +679,9 @@ describe("a chat's ChatSession", () => {
     // pi parks a task a restart cut off this many times without progress.
     const restore = await setObjectEnv(stub, { CHAT_RESTART_LIMIT: "1" });
     try {
-      const asked = askIn(stub, chat.id, { text: "Hello?", model }).then(
-        ({ outcome }) => outcome,
-        () => "refused"
-      );
+      const asked = askIn(stub, chat.id, { text: "Hello?", model })
+        .then(({ outcome }) => outcome)
+        .catch(() => "refused");
       await vi.waitFor(
         () => {
           expect(provider.requests).toHaveLength(1);
@@ -895,7 +895,9 @@ describe("a chat's ChatSession", () => {
     const ended = await session()
       .run(request("turn-a", "Stored?"))
       .then(
-        (end) => ("stopped" in end ? end.stopped : undefined) ?? end.outcome,
+        (end) => ("stopped" in end ? end.stopped : undefined) ?? end.outcome
+      )
+      .catch(
         (error: unknown) =>
           z.object({ message: z.string() }).parse(error).message
       );
@@ -1281,10 +1283,8 @@ describe("a chat's ChatSession", () => {
       chatId: chatIdSchema.parse(chat.id),
     })
       .note("The connection you asked for was granted.", crypto.randomUUID())
-      .then(
-        () => "taken",
-        () => "refused"
-      );
+      .then(() => "taken")
+      .catch(() => "refused");
     expect({
       before: before.some((name) => name.startsWith("pi_")),
       late,
@@ -1450,7 +1450,7 @@ describe("a turn a restart cuts off", () => {
               await Promise.resolve();
             }
             conversation.resumeUnderWay();
-            return await reading.then(() => "read", String);
+            return await reading.then(() => "read").catch(String);
           }
         );
         read.push(outcome);

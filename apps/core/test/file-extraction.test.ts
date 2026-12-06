@@ -90,14 +90,15 @@ const bytesOf = (text: string): Uint8Array<ArrayBuffer> =>
 
 describe("core's extractor", { timeout: 60_000 }, () => {
   it("reads a PDF by page, a Word file by its headings and a workbook by sheet", async () => {
+    const [policyPdf, policyDocx, officesXlsx] = await Promise.all([
+      fixture("expense-policy.pdf"),
+      fixture("travel-policy.docx"),
+      fixture("offices.xlsx"),
+    ]);
     const [pdf, docx, xlsx] = await Promise.all([
-      extracted(
-        "expense-policy.pdf",
-        await fixture("expense-policy.pdf"),
-        "pdf"
-      ),
-      extracted("travel-policy.docx", await fixture("travel-policy.docx")),
-      extracted("offices.xlsx", await fixture("offices.xlsx"), "xlsx"),
+      extracted("expense-policy.pdf", policyPdf, "pdf"),
+      extracted("travel-policy.docx", policyDocx),
+      extracted("offices.xlsx", officesXlsx, "xlsx"),
     ]);
 
     expect({
@@ -202,17 +203,13 @@ describe("core's extractor", { timeout: 60_000 }, () => {
   });
 
   it("reads workbooks whose parts point at their sheets by relative and absolute paths, or prefix their namespace", async () => {
+    const [relativeXlsx, prefixedXlsx] = await Promise.all([
+      fixture("offices-relative.xlsx"),
+      fixture("offices-prefixed.xlsx"),
+    ]);
     const [relative, prefixed] = await Promise.all([
-      extracted(
-        "offices-relative.xlsx",
-        await fixture("offices-relative.xlsx"),
-        "xlsx"
-      ),
-      extracted(
-        "offices-prefixed.xlsx",
-        await fixture("offices-prefixed.xlsx"),
-        "xlsx"
-      ),
+      extracted("offices-relative.xlsx", relativeXlsx, "xlsx"),
+      extracted("offices-prefixed.xlsx", prefixedXlsx, "xlsx"),
     ]);
 
     expect({

@@ -429,7 +429,7 @@ export const lookupAccount = async (
     await response.body?.cancel();
     return null;
   }
-  let body: unknown = undefined;
+  let body: unknown;
   try {
     body = JSON.parse(await readCapped(response));
   } catch {

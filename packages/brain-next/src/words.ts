@@ -171,10 +171,10 @@ const stemmers: readonly ((word: string) => string)[] = [
 export const foldForSearch = (text: string): string =>
   text
     .normalize("NFKD")
-    .replace(marks, "$<letter>")
+    .replaceAll(marks, "$<letter>")
     .normalize("NFC")
     .toLowerCase()
-    .replace(primaryLetter, (letter) => primaryLetters[letter] ?? letter);
+    .replaceAll(primaryLetter, (letter) => primaryLetters[letter] ?? letter);
 
 /**
  * A word as search holds it (folded), and its stems: each distinct stem

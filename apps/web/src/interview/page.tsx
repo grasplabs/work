@@ -17,6 +17,7 @@ import { TopError } from "../frame/top-error.tsx";
 import { isLocale } from "../i18n.ts";
 import type { Pose } from "../onboarding/field/engine.ts";
 import { beside } from "../onboarding/field/poses.ts";
+import { useMinute } from "../use-minute.ts";
 import {
   deleteInterview,
   giveFeedback,
@@ -48,6 +49,7 @@ import {
   useProgress,
 } from "./kept.ts";
 import {
+  clocked,
   setLoopCompany,
   setLoopName,
   setLoopWords,
@@ -70,7 +72,6 @@ import {
   rated,
   reopened,
   resumed,
-  ticked,
 } from "./progress.ts";
 import { setSound } from "./speech.ts";
 import {
@@ -390,7 +391,8 @@ const BeforeTalk = ({
   };
   // The times to be reminded at, while any is left before the interviews
   // close; none where Grasp can't email them a reminder.
-  const times = session.reminds ? remindTimes(new Date(), session.closes) : [];
+  const now = useMinute();
+  const times = session.reminds ? remindTimes(now, session.closes) : [];
   /** Core keeps the time they picked and sends the reminder then; or it says why not. */
   const remind = async (picked: RemindAt): Promise<void> => {
     const link = linkNow();
@@ -473,9 +475,13 @@ const Failed = ({ message }: { message: string | null }) => (
   <TopError>{message}</TopError>
 );
 
-/** They pause: the clock stops with them, and what is away from here is not interview time. */
+/**
+ * They pause: the clock stops with them, and what is away from here is not interview time. It moves
+ * on only as far as the conversation went on (`clocked`): a time it was held is added once, as the
+ * loop stops (`stopLoop`).
+ */
 const pauseNow = (): void => {
-  update((was) => leftFor(ticked(was, Date.now())));
+  update((was) => leftFor(clocked(was)));
   keepNow();
 };
 

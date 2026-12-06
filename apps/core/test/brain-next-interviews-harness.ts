@@ -433,7 +433,9 @@ export const interviewAddedFor = async (
     change: crypto.randomUUID(),
     text: `Approved facts ${unique()}`,
     readers,
-  }).then(() => "added", String);
+  })
+    .then(() => "added")
+    .catch(String);
 
 /** The staff list of `ids` with the people `movers` in Billing, a team of their own. */
 export const movedToBilling =

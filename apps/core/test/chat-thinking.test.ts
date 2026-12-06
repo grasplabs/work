@@ -263,6 +263,36 @@ describe("a step of thinking, checked", () => {
   });
 });
 
+const steps = (said: string, teamId: string) => [
+  thinks({
+    step: "Reading the teams.",
+    shape: "same-pain",
+    move: "teams",
+    notes: ["Ops"],
+  }),
+  thinks({
+    step: "Looking at what they said.",
+    shape: "same-pain",
+    move: "said",
+    notes: [said, "st-nobody-said"],
+  }),
+  thinks({
+    step: "Looking at what they said.",
+    shape: "same-pain",
+    move: "said",
+    notes: [said],
+  }),
+  thinks({
+    step: "Ops says it on its own.",
+    shape: "same-pain",
+    move: "together",
+    notes: [teamId, said],
+  }),
+  // Only thinking, no words: asked once, it answers.
+  says(""),
+  says("Only Ops says tickets come in through Zendesk."),
+];
+
 describe("show_thinking in a chat", slow, () => {
   beforeEach(aloneInTheStore);
 
@@ -307,35 +337,6 @@ describe("show_thinking in a chat", slow, () => {
 
   it("shows only what is in the brain, keeps the steps with the answer, and asks once for words", async () => {
     const ids = await teamInTheBrain();
-    const steps = (said: string, teamId: string) => [
-      thinks({
-        step: "Reading the teams.",
-        shape: "same-pain",
-        move: "teams",
-        notes: ["Ops"],
-      }),
-      thinks({
-        step: "Looking at what they said.",
-        shape: "same-pain",
-        move: "said",
-        notes: [said, "st-nobody-said"],
-      }),
-      thinks({
-        step: "Looking at what they said.",
-        shape: "same-pain",
-        move: "said",
-        notes: [said],
-      }),
-      thinks({
-        step: "Ops says it on its own.",
-        shape: "same-pain",
-        move: "together",
-        notes: [teamId, said],
-      }),
-      // Only thinking, no words: asked once, it answers.
-      says(""),
-      says("Only Ops says tickets come in through Zendesk."),
-    ];
     // The ids are the brain's: read them before scripting the model.
     const first = await askedWithBrain(ids);
     const { member, chats, teamId, said } = await askedWithBrain(

@@ -2,8 +2,9 @@ import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Container } from "@grasp-os/ui/components/container";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { useLingui } from "@lingui/react/macro";
-import { createFileRoute, Outlet, useLocation } from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
+import { useShownPage } from "../current-page.ts";
 import { SiteHeader } from "../frame/site-header.tsx";
 import { sectionsFor } from "../settings/sections.ts";
 
@@ -22,7 +23,10 @@ import { sectionsFor } from "../settings/sections.ts";
 /** Settings: the section the address names, under its name. */
 const SettingsLayout = () => {
   const { t, i18n } = useLingui();
-  const { pathname } = useLocation();
+  // The bar and the header name the section shown (current-page.ts): the
+  // one beneath them, its skeleton included, never one still being opened
+  // or one left.
+  const { pathname } = useShownPage();
   const { identity } = Route.useRouteContext();
   const current = sectionsFor(identity).find((section) =>
     pathname.startsWith(section.href)

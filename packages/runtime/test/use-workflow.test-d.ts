@@ -55,19 +55,19 @@ export const useViewChecks = (): void => {
     }>();
     expectTypeOf(summary.finishedAt).toEqualTypeOf<number>();
     expectTypeOf(summary.runId).toEqualTypeOf<string>();
-    // @ts-expect-error -- a completed run has no execution error
-    void summary.error;
+    // A completed run has no execution error.
+    expectTypeOf(summary).not.toHaveProperty("error");
   }
   if (summary.status === "failed") {
     expectTypeOf(summary.error).toEqualTypeOf<Readonly<AppErrorPayload>>();
-    // @ts-expect-error -- a failed run has no result
-    void summary.result;
+    // A failed run has no result.
+    expectTypeOf(summary).not.toHaveProperty("result");
   }
   if (summary.status === "cancelled") {
-    // @ts-expect-error -- a cancelled run has neither result nor error
-    void summary.result;
-    // @ts-expect-error -- as above
-    void summary.error;
+    // A cancelled run has neither result nor error.
+    expectTypeOf(summary).not.toHaveProperty("result");
+    // As above.
+    expectTypeOf(summary).not.toHaveProperty("error");
   }
   if (
     summary.status === "queued" ||
@@ -77,8 +77,8 @@ export const useViewChecks = (): void => {
   ) {
     expectTypeOf(summary.finishedAt).toEqualTypeOf<null>();
     expectTypeOf(summary.startedAt).toEqualTypeOf<number | null>();
-    // @ts-expect-error -- no result before it completed
-    void summary.result;
+    // No result before it completed.
+    expectTypeOf(summary).not.toHaveProperty("result");
   }
   if (summary.status === "compensating") {
     expectTypeOf(summary.activity).toEqualTypeOf<
@@ -89,25 +89,25 @@ export const useViewChecks = (): void => {
         Readonly<AppErrorPayload>
       >();
     } else {
-      // @ts-expect-error -- a cancellation's cleanup has no original error
-      void summary.originalError;
+      // A cancellation's cleanup has no original error.
+      expectTypeOf(summary).not.toHaveProperty("originalError");
     }
-    // @ts-expect-error -- cleanup is not a terminal outcome
-    void summary.result;
+    // Cleanup is not a terminal outcome.
+    expectTypeOf(summary).not.toHaveProperty("result");
   }
   if (summary.status === "loading") {
     expectTypeOf(summary.runId).toEqualTypeOf<string>();
-    // @ts-expect-error -- nothing of the run is known while loading
-    void summary.workflowVersion;
+    // Nothing of the run is known while loading.
+    expectTypeOf(summary).not.toHaveProperty("workflowVersion");
   }
   if (summary.status === "idle") {
-    // @ts-expect-error -- no run is selected while idle
-    void summary.runId;
+    // No run is selected while idle.
+    expectTypeOf(summary).not.toHaveProperty("runId");
   }
-  // @ts-expect-error -- no result before narrowing to completed
-  void summary.result;
-  // @ts-expect-error -- no error before narrowing to failed
-  void summary.error;
+  // No result before narrowing to completed.
+  expectTypeOf(summary).not.toHaveProperty("result");
+  // No error before narrowing to failed.
+  expectTypeOf(summary).not.toHaveProperty("error");
   // @ts-expect-error -- the status is a literal union, not any string
   expectTypeOf(summary.status).toEqualTypeOf<string>();
 };
@@ -124,8 +124,8 @@ export const usePendingChecks = (): void => {
     expectTypeOf(workflow.pendingControl.kind).toEqualTypeOf<
       "pause" | "resume" | "cancel"
     >();
-    // @ts-expect-error -- progress of a request, not an engine status
-    void workflow.pendingControl.status;
+    // Progress of a request, not an engine status.
+    expectTypeOf(workflow.pendingControl).not.toHaveProperty("status");
   }
 };
 
@@ -156,8 +156,8 @@ export const useWaitChecks = (): void => {
       expectTypeOf(wait.reason).toEqualTypeOf<
         "policy" | "quota" | "uncertain"
       >();
-      // @ts-expect-error -- a hold is never answerable
-      void wait.canRespond;
+      // A hold is never answerable.
+      expectTypeOf(wait).not.toHaveProperty("canRespond");
     }
   }
 };

@@ -546,7 +546,7 @@ export const readExtractionRun = (output: string): ExtractionRunRead => {
     unread: 0,
   };
   for (const [, marker = "", text = ""] of output.matchAll(printedLine)) {
-    let value: unknown = undefined;
+    let value: unknown;
     try {
       value = JSON.parse(text.trim());
     } catch {

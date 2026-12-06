@@ -204,7 +204,7 @@ export const adminSnapshotOf = async ({
     }
     return { error };
   }
-  let answer: unknown = undefined;
+  let answer: unknown;
   try {
     answer = await response.json();
   } catch {

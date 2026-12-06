@@ -50,22 +50,22 @@ describe("schedules across summer time", () => {
   });
 });
 
-describe("schedule triggers across summer time", () => {
-  /** The next `count` times, skipping what the spring change skips. */
-  const skipping = (cron: string, after: string, count: number): string[] => {
-    const times: string[] = [];
-    let from = new Date(after);
-    for (let index = 0; index < count; index += 1) {
-      const next = nextScheduledRun(inAmsterdam(cron), from, "skip");
-      if (!next) {
-        break;
-      }
-      times.push(next.toISOString());
-      from = next;
+/** The next `count` times, skipping what the spring change skips. */
+const skipping = (cron: string, after: string, count: number): string[] => {
+  const times: string[] = [];
+  let from = new Date(after);
+  for (let index = 0; index < count; index += 1) {
+    const next = nextScheduledRun(inAmsterdam(cron), from, "skip");
+    if (!next) {
+      break;
     }
-    return times;
-  };
+    times.push(next.toISOString());
+    from = next;
+  }
+  return times;
+};
 
+describe("schedule triggers across summer time", () => {
   it("skip a time the spring change skips", () => {
     expect(skipping("30 2 * * *", "2027-03-27T12:00:00Z", 2)).toStrictEqual([
       // 28 March has no 2:30: the next is 29 March's, in CEST.

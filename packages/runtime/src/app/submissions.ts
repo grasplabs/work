@@ -236,7 +236,9 @@ export class Submissions {
       }
     };
     const running = run();
-    let submission: Submission | undefined = undefined;
+    // Set just below, before `done` can settle: it settles only after an
+    // await.
+    let submission: Submission | null = null;
     const done = (async () => {
       try {
         return await running;

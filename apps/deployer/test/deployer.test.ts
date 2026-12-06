@@ -90,6 +90,20 @@ const eventCount = async (): Promise<number> => {
   return events.length;
 };
 
+/** What the deployer's `fetch` answers `path` with `token`, as an upgrade unless `upgrade` is false. */
+const ask = async (path: string, token: string, upgrade = true) => {
+  const headers = new Headers({ "cf-access-jwt-assertion": token });
+  if (upgrade) {
+    headers.set("upgrade", "websocket");
+  }
+  const response = await deployer.fetch(
+    new Request(`https://deployer.internal${path}`, { headers })
+  );
+  response.webSocket?.accept();
+  response.webSocket?.close();
+  return response.status;
+};
+
 describe("the deployer's interface", () => {
   useStoreSecrets({ deployer: deployerToken });
   beforeEach(async () => {
@@ -318,19 +332,6 @@ describe("the deployer's interface", () => {
 
   it("opens a page's socket only for a WebSocket upgrade to /live whose token of the admin's pages verifies, and refuses anything else asked of it", async () => {
     const valid = await accessJwt(email);
-    /** What the deployer's `fetch` answers `path` with `token`, as an upgrade unless `upgrade` is false. */
-    const ask = async (path: string, token: string, upgrade = true) => {
-      const headers = new Headers({ "cf-access-jwt-assertion": token });
-      if (upgrade) {
-        headers.set("upgrade", "websocket");
-      }
-      const response = await deployer.fetch(
-        new Request(`https://deployer.internal${path}`, { headers })
-      );
-      response.webSocket?.accept();
-      response.webSocket?.close();
-      return response.status;
-    };
 
     const statuses = {
       verified: await ask("/live", valid),

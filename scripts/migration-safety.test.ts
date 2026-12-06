@@ -12,17 +12,17 @@ const base = `CREATE TABLE \`chats\` (
 --> statement-breakpoint
 CREATE TABLE \`people\` (\`id\` text PRIMARY KEY NOT NULL);`;
 
-describe(checkDatabase, () => {
-  const checked = (next: string) =>
-    checkDatabase(
-      "db",
-      [
-        { tag: "0000_base", sql: base },
-        { tag: "0001_next", sql: next },
-      ],
-      1
-    ).errors;
+const checked = (next: string) =>
+  checkDatabase(
+    "db",
+    [
+      { tag: "0000_base", sql: base },
+      { tag: "0001_next", sql: next },
+    ],
+    1
+  ).errors;
 
+describe(checkDatabase, () => {
   it("passes migrations that apply in order, drops among them", () => {
     expect(
       checked("DROP TABLE `people`;\nALTER TABLE `chats` DROP COLUMN `title`;")

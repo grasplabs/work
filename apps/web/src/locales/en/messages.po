@@ -4966,7 +4966,7 @@ msgstr "Code of {file}"
 msgid "Code of {name}"
 msgstr "Code of {name}"
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Colleagues talked"
 
@@ -5832,6 +5832,7 @@ msgid "Date"
 msgstr "Date"
 
 #: src/settings/ai-spend.tsx
+#: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
 msgid "Day"
 msgstr "Day"
@@ -8657,7 +8658,7 @@ msgstr "Grasp keeps these sign-in details sealed, uses them only to sign in to {
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 msgstr "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Grasp knows"
 msgstr "Grasp knows"
 
@@ -13516,7 +13517,7 @@ msgstr "Opinions and feedback:"
 
 #: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunities-frame.tsx
 #: src/routes/_shell.brain.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
@@ -17788,7 +17789,7 @@ msgstr "Team doesn’t match the directory"
 msgid "Team for {who}"
 msgstr "Team for {who}"
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Team leads talked"
 msgstr "Team leads talked"
 
@@ -17812,6 +17813,7 @@ msgstr "Team size unknown."
 #: src/brain/brain.ts
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
+#: src/routes/_shell.settings.teams.tsx
 #: src/settings/interview-teams.tsx
 #: src/settings/sections.ts
 #: src/settings/teams.tsx
@@ -18594,6 +18596,7 @@ msgstr "The interviews are over. We’ll tell you when Grasp opens."
 msgid "The interviews are paused for now. Try again a little later."
 msgstr "The interviews are paused for now. Try again a little later."
 
+#: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
 msgid "The interviews at a glance"
 msgstr "The interviews at a glance"
@@ -21712,7 +21715,7 @@ msgstr "What five or more of the team were seen doing:"
 msgid "What gets in the way"
 msgstr "What gets in the way"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunities-frame.tsx
 msgid "What Grasp could automate, largest first."
 msgstr "What Grasp could automate, largest first."
 

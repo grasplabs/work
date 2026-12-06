@@ -88,6 +88,13 @@ const refusedEndpoints = [
   "auth.example.test/oauth/token",
 ];
 
+// An app without its record, which connect couldn't sign in to: no
+// release holds one. A connector of the old kit may leave its record
+// to the suite whose connections it runs on, the release's connector
+// whose record pins its sign-in to the tenant.
+const parsed = (fields: Record<string, unknown>) =>
+  connectorManifestSchema.parse(manifest(fields));
+
 describe("an app's provider record", () => {
   it("takes the apps' sign-ins as they are", () => {
     expect(signInSchema.parse(oauth2)).toMatchObject({
@@ -247,12 +254,6 @@ describe("an app's provider record", () => {
           connectorManifestSchema.safeParse(manifest({ provider })).success
       )
     ).toStrictEqual([]);
-    // An app without its record, which connect couldn't sign in to: no
-    // release holds one. A connector of the old kit may leave its record
-    // to the suite whose connections it runs on, the release's connector
-    // whose record pins its sign-in to the tenant.
-    const parsed = (fields: Record<string, unknown>) =>
-      connectorManifestSchema.parse(manifest(fields));
     const recordless = parsed({ name: "recordless", signIn: undefined });
     const app = parsed({});
     const suite = parsed({ name: "suite", signIn: pinned, scopes: [] });

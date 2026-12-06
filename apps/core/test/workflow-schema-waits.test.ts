@@ -908,6 +908,34 @@ describe("a grasp-workflow/2 run's inbox on the run host", () => {
   });
 });
 
+/** `remember`, keeping `state` alone. */
+const keepingOnly = async (state: Record<string, unknown>) =>
+  await generated([{ ...remember, state }], {
+    schema: objectOf({
+      who: { kind: "string" },
+      id: { kind: "string" },
+      label: { kind: "string" },
+    }),
+    value: {
+      who: { $expr: 'state.who ?? "none"' },
+      id: { $expr: 'state.profile?.id ?? "none"' },
+      // Typed by the schema's output, `label` filled in: read as such.
+      label: { $expr: 'state.badge?.label.toUpperCase() ?? "none"' },
+    },
+  });
+
+/** A version keeping `value` as `count` of `schema`, ending with what it read. */
+const version = async (schema: Record<string, unknown>, value: unknown) =>
+  await generated(
+    [{ ...remember, state: { count: value } }],
+    {
+      schema: objectOf({ read: { kind: "string" } }),
+      value: { read: { $expr: "typeof state.count" } },
+    },
+    declared.permissions,
+    { count: schema }
+  );
+
 // What a step keeps in its workflow's state, end to end: written by the
 // host from the record of the step that kept it, once that step
 // succeeded, and read by the workflow's next run as `state.<key>`, the
@@ -1054,21 +1082,6 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
   it("holds each value to its key's declared schema as the step records it, failing the step and keeping nothing of one that doesn't fit", async () => {
     const kept = await sealedWorkflow();
     await echoingMail(kept.mail.id, "m-1");
-    /** `remember`, keeping `state` alone. */
-    const keepingOnly = async (state: Record<string, unknown>) =>
-      await generated([{ ...remember, state }], {
-        schema: objectOf({
-          who: { kind: "string" },
-          id: { kind: "string" },
-          label: { kind: "string" },
-        }),
-        value: {
-          who: { $expr: 'state.who ?? "none"' },
-          id: { $expr: 'state.profile?.id ?? "none"' },
-          // Typed by the schema's output, `label` filled in: read as such.
-          label: { $expr: 'state.badge?.label.toUpperCase() ?? "none"' },
-        },
-      });
     /** What a run of `state`'s step ended with, and what it wrote. */
     const ranKeeping = async (state: Record<string, unknown>) => {
       const { source, sealed: withTable } = await keepingOnly(state);
@@ -1112,17 +1125,6 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
 
   it("reads a value an older version kept under another schema as never kept, which the version that kept it still reads", async () => {
     const kept = await sealedWorkflow();
-    /** A version keeping `value` as `count` of `schema`, ending with what it read. */
-    const version = async (schema: Record<string, unknown>, value: unknown) =>
-      await generated(
-        [{ ...remember, state: { count: value } }],
-        {
-          schema: objectOf({ read: { kind: "string" } }),
-          value: { read: { $expr: "typeof state.count" } },
-        },
-        declared.permissions,
-        { count: schema }
-      );
     const v1 = await version({ kind: "string" }, "many");
     const v2 = await version({ kind: "number" }, 3);
     const runOf = async (built: Awaited<ReturnType<typeof generated>>) => {
