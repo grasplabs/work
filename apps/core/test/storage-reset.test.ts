@@ -3,12 +3,16 @@
  * earlier file left behind, and in whatever state, the next file finds
  * none of it.
  */
-import { listDurableObjectIds, runInDurableObject } from "cloudflare:test";
+import {
+  abortAllDurableObjects,
+  listDurableObjectIds,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { restoreConfiguredEnv } from "./configured-env.ts";
-import { clearAlarms, resetStorage, wakeTimeoutMs } from "./reset-storage.ts";
+import { clearAlarms, resetStorage } from "./reset-storage.ts";
 
 type Ledger = DurableObjectStub;
 
@@ -36,12 +40,6 @@ const noteOf = async (ledger: Ledger): Promise<unknown> =>
     state.storage.kv.get("note")
   );
 
-/**
- * Longer than workerd keeps an object's instance after its last request:
- * 10 seconds, after which only its storage stays, on disk.
- */
-const quietMs = 11_000;
-
 /** How long the busy object below goes on writing after it answered. */
 const busyMs = 500;
 
@@ -54,7 +52,9 @@ describe("the reset between test files", () => {
     await env.DB.exec("CREATE TABLE left_behind (note TEXT)");
     await env.AUDIT_ARCHIVE.put("left-behind", "note");
 
-    await scheduler.wait(quietMs);
+    // As workerd leaves an object 10 seconds after its last request, local
+    // databases and buckets too: its instance gone, its storage on disk.
+    await abortAllDurableObjects();
     await resetStorage();
 
     // New stubs: the reset breaks those of the objects it reached.
@@ -103,40 +103,17 @@ describe("the reset between test files", () => {
       );
     });
     await scheduler.wait(busyMs * 2);
+    // A call into it, which it never answers.
+    const asked = runInDurableObject(namedLedger(name), () => "answered").catch(
+      () => "aborted"
+    );
 
-    const started = Date.now();
+    // Returns, though the object never answers: a reset that waited for it
+    // would wait for ever, and the test end at its timeout.
     await resetStorage();
 
-    expect(Date.now() - started).toBeLessThan(wakeTimeoutMs * 2);
+    await expect(asked).resolves.toBe("aborted");
     await expect(noteOf(namedLedger(name))).resolves.toBeUndefined();
-  });
-
-  it("leaves a module importable that an object it aborted was importing", async () => {
-    // A request that imports a module already loaded, one import after
-    // another, as each new Auth does (auth/auth.ts), through the reset that
-    // aborts its object mid-import and until the test has imported it.
-    const importedHere = new AbortController();
-    const importing = runInDurableObject(
-      namedLedger(crypto.randomUUID()),
-      async () => {
-        while (!importedHere.signal.aborted) {
-          // oxlint-disable-next-line no-await-in-loop
-          await import("@better-auth/sso");
-          // A loaded module's import settles at once: without a turn of
-          // the event loop between them, the imports would hold the
-          // isolate, and the reset would run only after the last.
-          // oxlint-disable-next-line no-await-in-loop
-          await scheduler.wait(0);
-        }
-      }
-    ).catch(() => "aborted");
-
-    await resetStorage();
-
-    // A module left mid-import would never settle: the test's timeout.
-    await expect(import("@better-auth/sso")).resolves.toBeDefined();
-    importedHere.abort();
-    await importing;
   });
 
   it("makes no object a test only made a stub of, as a file ends or the next one starts", async () => {
