@@ -847,14 +847,18 @@ describe("an organization's Setup", () => {
     const asked = page.calls.filter(
       ({ fn }) => fn === "fetchClientAdmin"
     ).length;
+    // What only its core's answer says: when it was read.
+    const readBefore = page.main().includes("Read just now.");
     answer.resolve(null);
     await settle();
 
     expect({
       askedBeforeTyping: asked > 0,
+      read: [readBefore, page.main().includes("Read just now.")],
       kept: field()?.value,
     }).toStrictEqual({
       askedBeforeTyping: true,
+      read: [false, true],
       kept: "typed-before-the-answer",
     });
   });

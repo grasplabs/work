@@ -59,7 +59,7 @@ const openFlow = async () => {
       kept = sent.success
         ? { flow: sent.data, changed: true }
         : { flow: defaultFlow, changed: false };
-      return { refused: null, issuedAt: new Date().toISOString() };
+      return { refused: null, issuedAt: "2026-12-05T09:00:00.000Z" };
     },
   });
   return { ...page, given };
@@ -99,11 +99,10 @@ const press = async (element: HTMLElement | null | undefined) => {
   await settle();
 };
 
-/** Presses `key` on `element`, as the keyboard does. */
-const key = async (element: HTMLElement | undefined, pressed: string) => {
+/** Presses `pressed` where the focus is, as the keyboard does. */
+const key = async (pressed: string) => {
   await act(() => {
-    element?.focus();
-    element?.dispatchEvent(
+    (document.activeElement ?? document.body).dispatchEvent(
       new KeyboardEvent("keydown", { key: pressed, bubbles: true })
     );
   });
@@ -152,10 +151,15 @@ describe("a company's Flow", () => {
     // Team leads, picked up by its handle, one place up, put down.
     const before = order();
     const handle = named("button", "Move Team leads");
-    await key(handle, " ");
-    await key(handle, "ArrowUp");
-    await key(handle, " ");
+    await act(() => {
+      handle?.focus();
+    });
+    await key(" ");
+    await key("ArrowUp");
+    const focusWhileUp = document.activeElement?.getAttribute("aria-label");
+    await key(" ");
     const moved = order();
+    const focusOnceDown = document.activeElement?.getAttribute("aria-label");
 
     await press(named("button", "Save flow"));
     const saved = {
@@ -172,6 +176,7 @@ describe("a company's Flow", () => {
       setupOnly,
       cantWork,
       moved,
+      focus: [focusWhileUp, focusOnceDown],
       saved,
       given: page.given.map((command) => ({
         type: fieldOf(command, "type"),
@@ -189,6 +194,8 @@ describe("a company's Flow", () => {
       setupOnly: { held: false, howThisWorks: false, draft: true },
       cantWork: { said: true, saveOff: true },
       moved: before.toSpliced(at, 1).toSpliced(at - 1, 0, "Move Team leads"),
+      // The handle keeps the focus through the move.
+      focus: ["Move Team leads", "Move Team leads"],
       saved: { keeps: true, leads: true, order: moved },
       given: [
         {
