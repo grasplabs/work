@@ -789,6 +789,22 @@ describe("what a chat can no longer read", () => {
     ]);
   });
 
+  it("withholds the first answer written after a decided write's note, though the person's question came between", async () => {
+    const chat = await openChat();
+    // The note lands as the turn is over: the person asks before the
+    // model wrote anything after it.
+    await chat.decided("run-1", "Sent. The reply says secret.");
+    await chat.ask("Did it go?", [chat.reply(says("It went: secret"))]);
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      secret: sent.includes("secret"),
+      asked: sent.includes("Did it go?"),
+    }).toStrictEqual({ secret: false, asked: true });
+  });
+
   it("writes a decided write's answer as withheld at once when its step's run was withheld before the note came", async () => {
     const chat = await openChat();
     await chat.ask("Send it", [

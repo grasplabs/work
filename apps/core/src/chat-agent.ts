@@ -474,7 +474,10 @@ const runsOpenedIn = (message: Message): string[] => {
  * a recall, a decided write's answer), read as a note, and so is
  * everything the model wrote after it in its turn, which may repeat what
  * it read, up to the next question. A notice steered in
- * mid-turn ends no turn. Each call keeps its ID and its result; the
+ * mid-turn ends no turn. Nor does a question that comes before the model
+ * wrote anything after what was read (a stop, then "Did it go?"; a note
+ * of a decided write before the person's next message): the first answer
+ * it writes then read it too. Each call keeps its ID and its result; the
  * person's words stay as they are. The note never says what was read,
  * from where or how long it was. An entry already read so gets none.
  * `cut` are the runs read earlier in the turn the context starts in, when
@@ -504,9 +507,12 @@ const editsFor = (
   const edits: ContextEdit[] = [];
   const kept = new Set<string>();
   let after = cut.some((run) => withheld.has(run));
+  // Read as a note with no response of the model's after it yet: the
+  // next it writes read it, whatever question comes first.
+  let unanswered = after;
   for (const [index, entry] of view.entries.entries()) {
     if (startsTurn(entry)) {
-      after = false;
+      after = unanswered;
     }
     for (const run of (entry.model ?? []).flatMap(runsIn)) {
       kept.add(run);
@@ -517,23 +523,26 @@ const editsFor = (
       const run = resultRunId(message);
       if (message.role === "user") {
         const noted = withRunPartsNoted(message, withheld);
-        after ||= noted.read;
+        if (noted.read) {
+          after = true;
+          unanswered = true;
+        }
         messages.push(noted.message);
       } else if (
         message.role === "toolResult" &&
         (after || (run !== undefined && withheld.has(run)))
       ) {
         after = true;
+        unanswered = true;
         messages.push({
           ...message,
           content: [{ type: "text", text: withheldResult }],
         });
+      } else if (message.role === "assistant" && after) {
+        unanswered = false;
+        messages.push(withheldAssistant(message));
       } else {
-        messages.push(
-          message.role === "assistant" && after
-            ? withheldAssistant(message)
-            : message
-        );
+        messages.push(message);
       }
     }
     if (JSON.stringify(messages) !== JSON.stringify(given)) {
