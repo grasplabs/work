@@ -671,4 +671,30 @@ describe("the interview page in its live conversation", () => {
       });
     });
   });
+
+  it("tells him once that the time is up when it opens again on one over its minutes, also when the first try to open failed", async () => {
+    await opened(
+      {
+        ...underWay,
+        phase: "readback",
+        wants: "readback",
+        startedAt: now - 21 * minute,
+      },
+      { paused: true }
+    );
+    core.down = true;
+    await press("Continue");
+    core.down = false;
+    // They try again, from the bar at the top.
+    await act(async () => {
+      goOn();
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await says("Welcome back. Here is what I have.");
+    await after(3000);
+    expect({ opened: sockets.length, timeUp: toldTimeUp() }).toStrictEqual({
+      opened: 1,
+      timeUp: 1,
+    });
+  });
 });

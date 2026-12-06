@@ -411,7 +411,7 @@ const openingFor = (
   told: LoopWords,
   back: boolean,
   minutes: number
-): AgentOpening => {
+): AgentOpening & { summing: boolean } => {
   const ran = told.minutesNote(Math.floor(minutes));
   const switched = switching;
   switching = null;
@@ -419,6 +419,7 @@ const openingFor = (
     return {
       line: told.opening(firstName, leads),
       note: ran,
+      summing: false,
     };
   }
   if (switched === "language") {
@@ -426,17 +427,12 @@ const openingFor = (
     return {
       line: told.languageSwitched,
       note: [ran, told.languageNote].join("\n"),
+      summing: false,
     };
   }
-  // Back to one whose minutes were over: it is at its summary, and asks nothing again.
+  // Back to one whose minutes were over: it is at its summary, and asks nothing again. Told so
+  // only once it opened (`converse`): a try that fails tells it again on the next.
   const summing = switched !== "type" && sumUpOnJoin;
-  if (switched !== "type") {
-    sumUpOnJoin = false;
-  }
-  if (summing) {
-    // Told as it opens (`timeUpNote` below): not again once the countdown reaches its end.
-    toldTimeUp = true;
-  }
   const open = summing ? null : openQuestion();
   const why = switched === "type" ? told.typedNote : told.backNote;
   if (open !== null) {
@@ -446,11 +442,13 @@ const openingFor = (
       note: [ran, why, told.openQuestionNote(open), told.askedAgainNote].join(
         "\n"
       ),
+      summing,
     };
   }
   return {
     line: told.welcomeBack,
     note: [ran, why, ...(summing ? [told.timeUpNote] : [])].join("\n"),
+    summing,
   };
 };
 
@@ -1461,6 +1459,13 @@ const converse = async (): Promise<void> => {
   if (event === "language") {
     switching = "language";
   }
+  // His first line, and where it stands: back after a pause or a reload, why, and the question
+  // that was open.
+  const { summing, ...opening } = openingFor(
+    told,
+    before.length > 0,
+    standing.minutes
+  );
   const joined = await joinLive(
     {
       action: "open",
@@ -1473,9 +1478,7 @@ const converse = async (): Promise<void> => {
     },
     handlersFor(count),
     liveTextOnly,
-    // His first line, and where it stands: back after a pause or a reload, why, and the question
-    // that was open.
-    openingFor(told, before.length > 0, standing.minutes)
+    opening
   );
   if (!on || liveCount !== count) {
     if (joined !== null && !isRefused(joined)) {
@@ -1486,6 +1489,11 @@ const converse = async (): Promise<void> => {
   if (joined === null || isRefused(joined)) {
     notJoined(told, joined);
     return;
+  }
+  if (summing) {
+    // It opened telling him the time is up: not again once the countdown reaches its end.
+    sumUpOnJoin = false;
+    toldTimeUp = true;
   }
   unstuck();
   joinedLive(joined, count);
