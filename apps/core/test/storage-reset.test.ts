@@ -42,12 +42,6 @@ const noteOf = async (ledger: Ledger): Promise<unknown> =>
  */
 const quietMs = 11_000;
 
-/**
- * How long the importing object below goes on importing, past any reset:
- * longer than the reset's wakes take.
- */
-const importingMs = wakeTimeoutMs * 2;
-
 /** How long the busy object below goes on writing after it answered. */
 const busyMs = 500;
 
@@ -119,26 +113,29 @@ describe("the reset between test files", () => {
 
   it("leaves a module importable that an object it aborted was importing", async () => {
     // A request that imports a module already loaded, one import after
-    // another, as each new Auth does (auth/auth.ts), until the reset
-    // aborts its object mid-import.
+    // another, as each new Auth does (auth/auth.ts), through the reset that
+    // aborts its object mid-import and until the test has imported it.
+    const importedHere = new AbortController();
     const importing = runInDurableObject(
       namedLedger(crypto.randomUUID()),
       async () => {
-        const until = Date.now() + importingMs;
-        while (Date.now() < until) {
+        while (!importedHere.signal.aborted) {
           // oxlint-disable-next-line no-await-in-loop
           await import("@better-auth/sso");
+          // A loaded module's import settles at once: without a turn of
+          // the event loop between them, the imports would hold the
+          // isolate, and the reset would run only after the last.
+          // oxlint-disable-next-line no-await-in-loop
+          await scheduler.wait(0);
         }
       }
     ).catch(() => "aborted");
 
     await resetStorage();
 
-    const imported = await Promise.race([
-      import("@better-auth/sso").then(() => "imported"),
-      scheduler.wait(importingMs).then(() => "still importing"),
-    ]);
-    expect(imported).toBe("imported");
+    // A module left mid-import would never settle: the test's timeout.
+    await expect(import("@better-auth/sso")).resolves.toBeDefined();
+    importedHere.abort();
     await importing;
   });
 
