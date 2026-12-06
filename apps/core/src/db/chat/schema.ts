@@ -176,6 +176,10 @@ export const codeRuns = sqliteTable(
     index("code_runs_running")
       .on(table.status)
       .where(sql`status = 'running'`),
+    // The turn rule reads it on every top-level call (`ChatCodeRuns.heldIn`).
+    index("code_runs_held")
+      .on(table.turnId)
+      .where(sql`held_write = 'ends_turn'`),
   ]
 );
 
