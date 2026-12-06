@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import type { Frame, FrameLocator, Page } from "@playwright/test";
 
 import { testApp } from "../apps/core/test/app-definitions.ts";
+import { skipWhereAppFramesCantOpen } from "./app-frames.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn, release, signInTo } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -187,6 +188,7 @@ const draftOn = async (page: Page, app: string): Promise<FrameLocator> => {
 test("an App and its draft each keep what they keep apart, reach nothing of Grasp's, and open again with their cookie gone", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const { builder } = peopleIn("appPage");
   const app = await keeperOf(builder);
   const page = await pageOf(builder);
@@ -237,6 +239,7 @@ test("an App and its draft each keep what they keep apart, reach nothing of Gras
 test("what an App kept in a browser never reaches the next person who opens it there, through its short link too", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const { builder, user } = peopleIn("appPage");
   const app = await keeperOf(builder);
   const link = `keeper-${crypto.randomUUID().slice(0, 8)}`;
@@ -279,6 +282,7 @@ test("what an App kept in a browser never reaches the next person who opens it t
 test("a frame closed before it finished forgetting what the last person kept leaves its address unentered, and the next open forgets it all the same", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const { colleague, user } = peopleIn("appPage");
   const app = await keeperOf(colleague);
   const { core, api } = apiOf(colleague);
@@ -325,6 +329,7 @@ test("a frame closed before it finished forgetting what the last person kept lea
 test("a tab that used an App as one person shows the next one nothing it kept there, though their entry came from another tab", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const { colleague, user } = peopleIn("appPage");
   const app = await keeperOf(colleague);
   const { core, api } = apiOf(colleague);
@@ -383,9 +388,33 @@ test("a tab that used an App as one person shows the next one nothing it kept th
   );
 });
 
+test("an App opened in a browser that keeps no cookie of its address says the browser blocks what Apps need, rather than break", async ({
+  pageOf,
+}) => {
+  // Runs in every engine, Playwright's WebKit on Linux too, where no App
+  // opens (app-frames.ts): there the browser itself keeps no cookie.
+  // Someone no test before this one signs out.
+  const { colleague } = peopleIn("appPage");
+  const app = await keeperOf(colleague);
+  const page = await pageOf(colleague);
+  // The entry's last step answered as before, but its cookie never kept:
+  // as Safari before 26.2 does, or a browser set to block every cookie
+  // from another site.
+  await page.route("**/_grasp/entered", async (route) => {
+    await route.fulfill({ status: 200, json: {} });
+  });
+
+  await page.goto(`/apps/${app}/full`);
+
+  await expect(
+    page.getByRole("heading", { name: "Apps can't open in this browser" })
+  ).toBeVisible({ timeout: 30_000 });
+});
+
 test("signing out forgets what an App kept, its open database too, while its frame is still on the page", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   // Made by someone no other test here signs out, for someone signed
   // out by no test before this one, who uses it.
   const { colleague, user } = peopleIn("appPage");

@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { publishApp } from "../apps/core/test/app-definitions.ts";
+import { skipWhereAppFramesCantOpen } from "./app-frames.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import { tallyFiles } from "./tally-app.ts";
@@ -37,6 +38,7 @@ const cardPicture = async (
 test("a builder's workspace takes the picture of the App's published version once, unseen, of made-up records alone", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const { builder } = peopleIn("cardPictures");
   const { core, api } = apiOf(builder);
   const name = `Tally ${crypto.randomUUID().slice(0, 8)}`;
@@ -164,6 +166,7 @@ test("a builder's workspace takes the picture of the App's published version onc
 test("an App whose page breaks on made-up records keeps its card as it was", async ({
   pageOf,
 }) => {
+  skipWhereAppFramesCantOpen();
   const { builder } = peopleIn("cardPictures");
   const { core, api } = apiOf(builder);
   const name = `Tally ${crypto.randomUUID().slice(0, 8)}`;
