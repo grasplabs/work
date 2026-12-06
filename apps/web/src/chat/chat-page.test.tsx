@@ -257,6 +257,18 @@ const sent = async (): Promise<void> => {
   await settled();
 };
 
+/** The words of the person's draft for `chatId`, as this browser keeps them. */
+const draftOf = (chatId: string): string => {
+  const kept: unknown = JSON.parse(
+    localStorage.getItem(`grasp.chat.draft.user-1.${chatId}`) ?? "{}"
+  );
+  const text: unknown =
+    typeof kept === "object" && kept !== null
+      ? Reflect.get(kept, "text")
+      : undefined;
+  return typeof text === "string" ? text : "";
+};
+
 /** A button by its name. */
 const buttonNamed = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
@@ -854,7 +866,11 @@ describe("a chat's own page", () => {
         ...answering([]),
         partial: null,
         running: false,
-        handedBack: { turnId: "turn-1", texts: ["Germany?"], stop: waiting },
+        handedBack: {
+          turnId: "turn-1",
+          questions: [{ id: "7", text: "Germany?" }],
+          stop: waiting,
+        },
       };
       onUpdate(update);
       onUpdate({ ...update, messages: [] });
@@ -871,6 +887,97 @@ describe("a chat's own page", () => {
       said: seen.chat?.composer.failure,
       shown: document.body.textContent.includes(why),
     }).toStrictEqual({ box: "Germany?", said: why, shown: true });
+  });
+
+  it("puts a handed-back question in the box before what the person typed meanwhile, even where that holds its words", async () => {
+    let update: ((next: ChatUpdate) => void) | undefined;
+    await opened("chat-h", undefined, async (_chatId, _after, onUpdate) => {
+      await Promise.resolve();
+      update = onUpdate;
+      onUpdate(answering([{ id: "11", text: "Why?" }]));
+      return await Promise.withResolvers<never>().promise;
+    });
+    await settled();
+    await typed("Why? Also check Germany.");
+    await act(async () => {
+      update?.({
+        ...answering([]),
+        partial: null,
+        running: false,
+        handedBack: {
+          turnId: "turn-h",
+          questions: [{ id: "11", text: "Why?" }],
+          stop: { code: "agent.change_waiting", message: "Waiting." },
+        },
+      });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect(draftOf("chat-h")).toBe("Why?\n\nWhy? Also check Germany.");
+  });
+
+  it("puts a handed-back question in the box once, however often core sends it, and not again once sent or after a reload", async () => {
+    let update: ((next: ChatUpdate) => void) | undefined;
+    const handBack = async (): Promise<void> => {
+      await act(async () => {
+        update?.({
+          ...answering([]),
+          partial: null,
+          running: false,
+          handedBack: {
+            turnId: "turn-r",
+            questions: [{ id: "12", text: "Why?" }],
+            stop: { code: "agent.change_waiting", message: "Waiting." },
+          },
+        });
+        await Promise.resolve();
+      });
+      await settled();
+    };
+    const watch = async (
+      _chatId: string,
+      _after: number | null,
+      onUpdate: (next: ChatUpdate) => void
+    ): Promise<never> => {
+      await Promise.resolve();
+      update = onUpdate;
+      return await Promise.withResolvers<never>().promise;
+    };
+    await opened("chat-r", undefined, watch);
+    await settled();
+    await handBack();
+    const first = draftOf("chat-r");
+    await handBack();
+    const again = draftOf("chat-r");
+    // The page again, as after a reload: the draft kept, core sending the
+    // same until the next question starts.
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const { asked } = await opened("chat-r", undefined, watch);
+    await settled();
+    await handBack();
+    const reloaded = draftOf("chat-r");
+    await sent();
+    await handBack();
+
+    expect({
+      first,
+      again,
+      reloaded,
+      asked,
+      afterSend: draftOf("chat-r"),
+      box: box()?.textContent,
+    }).toStrictEqual({
+      first: "Why?",
+      again: "Why?",
+      reloaded: "Why?",
+      asked: ["send chat-r Why?"],
+      afterSend: "",
+      box: "",
+    });
   });
 
   it("says an answer cut off was, with Continue, which picks its turn up with the model chosen in the box", async () => {

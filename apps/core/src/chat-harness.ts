@@ -2978,13 +2978,14 @@ export class ChatHarness {
 
   /**
    * Withdraws every question pi holds queued (`#withdraw`): each it
-   * withdrew, oldest first, with its words, its request ID (`queueQuestion`
+   * withdrew, oldest first, as the chat showed it queued (`queuedOf`: its
+   * ID and words), with its request ID (`queueQuestion`
    * names it after its turn and the question's own ID) and its key.
    */
   async #withdrawn(): Promise<
-    { text: string; requestId?: string; key?: string }[]
+    (ChatQueued & { requestId?: string; key?: string })[]
   > {
-    const dropped: { text: string; requestId?: string; key?: string }[] = [];
+    const dropped: (ChatQueued & { requestId?: string; key?: string })[] = [];
     for (const question of this.#inbox) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       const record = await this.#storage.submission(question.id, context);
@@ -2994,7 +2995,7 @@ export class ChatHarness {
       if ((await queued?.abort(context)) === "aborted") {
         const { key } = queuedKeySchema.safeParse(question.data).data ?? {};
         dropped.push({
-          text: queuedOf(question).text,
+          ...queuedOf(question),
           ...(record?.requestId === undefined
             ? {}
             : { requestId: record.requestId }),
@@ -3563,7 +3564,7 @@ export class ChatHarness {
    * withdrawn from pi's inbox as a stop withdraws them (`#withdraw`),
    * inside the round's `afterTools`, so before the round's end, whose
    * final boundary would place them in a run of their own; the turn takes
-   * no more (`#close`, `queueQuestion`). Their words go to the chat's
+   * no more (`#close`, `queueQuestion`). Their IDs and words go to the chat's
    * followers with why (`ChatHandedBack`: a change waits for its
    * person's OK, `agent.change_waiting`), for the page to put back in its
    * box, until its person asks again; a channel answers each with its
@@ -3580,7 +3581,11 @@ export class ChatHarness {
     const { code, message } = agentErrors.create("agent.change_waiting");
     const stop = { code, message };
     this.#host.show({
-      handedBack: { turnId, texts: dropped.map(({ text }) => text), stop },
+      handedBack: {
+        turnId,
+        questions: dropped.map(({ id, text }) => ({ id, text })),
+        stop,
+      },
     });
     const prefix = queuedRequestPrefix(turnId);
     this.#host.handedBack?.({

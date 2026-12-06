@@ -280,21 +280,24 @@ export const withQuestionsBack = (
 ): string => [...back, typed].filter((each) => each.trim() !== "").join("\n\n");
 
 /**
- * The turns whose handed-back questions a box of this tab took, by chat
- * and turn: each goes into one box once.
+ * The turns whose hand-back a box of this tab said why of, by chat and
+ * turn: once a turn.
  */
-const handedBackTaken = new Set<string>();
+const handedBackSaid = new Set<string>();
 
 /**
  * Puts what chat `chatId`'s last turn handed back unasked (core's
  * `ChatHandedBack`: it ended on a change it held after they were queued) into
- * the box, as a stop's dropped questions go, once a turn, and says why
- * where a refused send says it (`said`); none the box holds already, as
- * a draft kept over a reload may.
+ * the box before what is typed, as a stop's dropped questions go, and says
+ * why where a refused send says it (`said`). Each question once, by its ID,
+ * which the draft keeps (`Draft.restored`): core sends them until the next
+ * question starts, over a reload and to every tab, and the box may hold the
+ * same words typed again.
  */
 const useHandedBack = (
   chatId: string | undefined,
   handedBack: ChatHandedBack | null,
+  draft: Draft,
   changeDraft: (change: (now: Draft) => Draft) => void,
   said: (why: string) => void
 ): void => {
@@ -307,29 +310,43 @@ const useHandedBack = (
     handedBack !== null &&
     handedTurn !== undefined &&
     handedTurn !== handedIn &&
-    !handedBackTaken.has(handedTurn)
+    !handedBackSaid.has(handedTurn)
   ) {
     setHandedIn(handedTurn);
     said(failureText(handedBack.stop, "own"));
   }
   useEffect(() => {
-    if (
-      handedBack === null ||
-      handedIn === undefined ||
-      handedIn !== handedTurn ||
-      handedBackTaken.has(handedIn)
-    ) {
+    if (handedIn !== undefined) {
+      handedBackSaid.add(handedIn);
+    }
+  }, [handedIn]);
+  const restoredNow = draft.restored ?? [];
+  const fresh =
+    chatId !== undefined &&
+    handedBack?.questions.some(({ id }) => !restoredNow.includes(id)) === true;
+  useEffect(() => {
+    if (handedBack === null || !fresh) {
       return;
     }
-    handedBackTaken.add(handedIn);
-    changeDraft((now) => ({
-      ...now,
-      text: withQuestionsBack(
-        handedBack.texts.filter((each) => !now.text.includes(each)),
-        now.text
-      ),
-    }));
-  }, [handedBack, handedIn, handedTurn, changeDraft]);
+    // As the draft is now: another box, or tab, may have taken them.
+    changeDraft((now) => {
+      const restored = now.restored ?? [];
+      const back = handedBack.questions.filter(
+        ({ id }) => !restored.includes(id)
+      );
+      return back.length === 0
+        ? now
+        : {
+            ...now,
+            text: withQuestionsBack(
+              back.map(({ text }) => text),
+              now.text
+            ),
+            // This hand-back's alone: core sends one at a time.
+            restored: handedBack.questions.map(({ id }) => id),
+          };
+    });
+  }, [handedBack, fresh, changeDraft]);
 };
 
 /**
@@ -418,7 +435,7 @@ export const useAsk = (
     }
   }
   // What the chat's last turn handed back unasked, into this box.
-  useHandedBack(chatId, handedBack, changeDraft, setReturnedWhy);
+  useHandedBack(chatId, handedBack, draft, changeDraft, setReturnedWhy);
   // Taken back, or core's copy in the thread: it is no longer on its way.
   // Taken back, its key is this box's to send it again with, so core
   // takes it once even if the first try reached it.
@@ -435,6 +452,7 @@ export const useAsk = (
       };
       // Its words and what they mention, into the draft.
       changeDraft((now) => ({
+        ...now,
         text: now.text === "" ? here.text : `${here.text}\n\n${now.text}`,
         mentions: [
           ...here.mentions,
@@ -555,7 +573,15 @@ export const useAsk = (
     if (fromBox) {
       // Clears the box only of what was sent from it: asking again sends
       // an earlier question, and a draft the person started stays.
-      changeDraft((now) => (now.text === question ? emptyDraft : now));
+      // What it took of a hand-back stays taken (`useHandedBack`).
+      changeDraft((now) =>
+        now.text === question
+          ? {
+              ...emptyDraft,
+              ...(now.restored === undefined ? {} : { restored: now.restored }),
+            }
+          : now
+      );
       setFiles((now) => now.filter((each) => !carried.includes(each)));
     }
     // A new chat is the open one, unless another was opened meanwhile, and

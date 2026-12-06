@@ -1239,11 +1239,12 @@ export interface ChatStop {
  * The questions a turn handed back to its person unasked (`ChatUpdate.handedBack`):
  * queued into turn `turnId` before it held a change, which ends the turn with
  * the round that held it (`stop`: the change waits for their OK), so no run took them;
- * their words, oldest first, for the person to send again.
+ * each with the ID it waited under (`ChatQueued.id`) and its words, oldest first,
+ * for the person to send again. The page puts each back once, by its ID.
  */
 export interface ChatHandedBack {
   turnId: string;
-  texts: string[];
+  questions: ChatQueued[];
   stop: ChatStop;
 }
 
