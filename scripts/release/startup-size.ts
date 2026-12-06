@@ -154,7 +154,8 @@ const staticImportsOf = (name: string, source: string): string[] => {
 /**
  * The modules the main module's fetch handler imports (`await import()`
  * in the value of a `fetch` property of an object it makes: its default
- * export's), by name.
+ * export's), by name. Throws when it finds none: a handler written another
+ * way would otherwise leave the budget counting the startup alone.
  */
 const fetchImportsOf = (name: string, source: string): string[] => {
   const { program, module, errors } = parseSync(name, source);
@@ -170,7 +171,7 @@ const fetchImportsOf = (name: string, source: string): string[] => {
       }
     },
   }).visit(program);
-  return module.dynamicImports
+  const imported = module.dynamicImports
     .filter(({ start }) =>
       handlers.some((handler) => start >= handler.start && start < handler.end)
     )
@@ -180,6 +181,12 @@ const fetchImportsOf = (name: string, source: string): string[] => {
         .parse(JSON.parse(source.slice(moduleRequest.start, moduleRequest.end)))
     )
     .filter((request) => request.startsWith("./"));
+  if (imported.length === 0) {
+    throw new Error(
+      `${name}'s fetch handler imports no module of its own by name, as an \`await import("./…")\` in a \`fetch\` property of the object it exports: what core imports to answer a request can't be followed (scripts/release/startup-size.ts)`
+    );
+  }
+  return imported;
 };
 
 /**

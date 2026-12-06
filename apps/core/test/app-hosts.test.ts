@@ -836,7 +836,14 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
         })
       )
     );
+    // The App's own address answers none of Grasp's built files either:
+    // a script asked for there without its frame's cookie is refused.
+    const ownFile = await routedTo(`https://${host}/assets/index-DkT3x9aQ.js`, {
+      "sec-fetch-dest": "script",
+    });
+    await ownFile.body?.cancel();
 
+    expect(ownFile.status).toBe(403);
     expect(answered).toStrictEqual({
       trailingDot: [404, 404, 404, 404, 404],
       trailingDots: [404, 404, 404, 404, 404],

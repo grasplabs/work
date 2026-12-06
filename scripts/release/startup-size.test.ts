@@ -149,6 +149,46 @@ describe("what core imports as it starts", () => {
     );
   });
 
+  it("fails when the fetch handler imports nothing it can follow, rather than count the startup alone", async () => {
+    const bundle = path.join(dir, "bundle");
+    mkdirSync(bundle);
+    writeFileSync(
+      path.join(bundle, "index.js"),
+      [
+        'import { a } from "./chunk-A.js";',
+        'const fetch = async (request) => (await import("./chunk-F.js")).answer(request, a);',
+        "export default { fetch };",
+        "",
+      ].join("\n")
+    );
+    writeFileSync(path.join(bundle, "chunk-A.js"), "export const a = 1;\n");
+    writeFileSync(
+      path.join(bundle, "chunk-F.js"),
+      "export const answer = () => new Response();\n"
+    );
+    const [connect, core] = await Promise.all([
+      fixtureBuild("connect"),
+      fixtureBuild("core"),
+    ]);
+    const split = {
+      ...core,
+      ...(await collectModules(bundle, {
+        mainModule: "index.js",
+        sourceMaps: true,
+      })),
+    };
+    const out = path.join(dir, "release");
+    writeRelease(out, generateManifest(info, [connect, split]), [
+      connect,
+      split,
+    ]);
+
+    const release = await verifyRelease(out);
+    expect(() => staticFileModules(release, "core")).toThrow(
+      "index.js's fetch handler imports no module of its own by name"
+    );
+  });
+
   it("fails on a static import of a module the release doesn't ship", async () => {
     const bundle = path.join(dir, "bundle");
     mkdirSync(bundle);
