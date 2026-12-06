@@ -91,10 +91,11 @@ describe("the docs the chat's agent builds from", () => {
         (guide) => shared?.text.includes(guide) === true
       ),
       // The instructions and the docs, cached on their own; the chat's
-      // APIs, memory and skills after them.
+      // APIs (pi's code mode section: the tools its scripts call), memory
+      // and skills after them.
       sharedEnds: shared?.text.endsWith("</docs>"),
       sharedCached: shared?.cache_control !== undefined,
-      restHasApis: rest?.text.includes("<apis>"),
+      restHasApis: rest?.text.includes("Tools scripts can call"),
       samePrefix: two.blocks[0]?.text === shared?.text,
       tools: ["searchDocs", "readDocs"].every((name) =>
         one.tools.includes(name)

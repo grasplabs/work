@@ -530,7 +530,8 @@ describe("chat agent after a restart", () => {
     await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
       .bind(personId)
       .run();
-    // The turn is set up again as the object wakes, for a person who left.
+    // The turn is set up again as its heartbeat wakes the object, for a
+    // person who left.
     await runInDurableObject(
       chatSession(env, { workspaceId: id, chatId: chat.id }),
       (_, state) => {
@@ -539,6 +540,11 @@ describe("chat agent after a restart", () => {
     ).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
     });
+    // The heartbeat that takes a turn a restart cut short up again: a read
+    // of what waits doesn't open the chat's run while nothing waits.
+    await runDurableObjectAlarm(
+      chatSession(env, { workspaceId: id, chatId: chat.id })
+    );
 
     await expect(turn).resolves.toBe("permission.person_inactive");
     release();
