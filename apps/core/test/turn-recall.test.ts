@@ -1597,9 +1597,13 @@ describe("what the recall before a question may reach", setUpTime, () => {
     await granted(ownChat.agent.agentId);
     // The lookup ends before the recall hands over: its list goes with it.
     const lookup = await lookupCalls(ownChat);
-    await connectOwnersAnswering(ownChat, "first", async () => {
-      await ownChat.ask(question);
-    });
+    await connectOwnersAnswering(
+      { stub: ownChat.stub, calls: lookup },
+      "first",
+      async () => {
+        await ownChat.ask(question);
+      }
+    );
     const web = named(ownChat.provider.requests);
     // The platform's assistant, granted already: every chat's agent.
     const through = async (platform: string, inThread?: boolean) => {

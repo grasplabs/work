@@ -9,7 +9,6 @@ import { env } from "cloudflare:workers";
 
 import { usableConnections } from "../src/agent-connections.ts";
 import { turnScopeOf } from "../src/chat-turn.ts";
-import { turnRecallDeadlineMs } from "../src/turn-recall.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 
 export type Call = (...args: unknown[]) => Promise<unknown>;
@@ -108,12 +107,16 @@ interface ChatInGrasp {
   personId: string;
 }
 
+/** A call of `connectionOwners` by the IDs it asks about, in any order. */
+const callKey = (ids: readonly string[]): string =>
+  JSON.stringify(ids.toSorted());
+
 /**
  * The calls of connect's `connectionOwners` that the recall's lookup of
  * where else to look (turn-recall.ts `lookElsewhere`) makes in a turn of
- * `chat` now, each by the IDs it asks about, in order: those of
- * `usableConnections`, which the lookup runs, for the turn's scope
- * (`turnScopeOf`). Asked here, before the turn.
+ * `chat` now, each by the IDs it asks about: those of `usableConnections`,
+ * which the lookup runs, for the turn's scope (`turnScopeOf`). Asked
+ * here, before the turn.
  */
 export const lookupCalls = async (chat: ChatInGrasp): Promise<string[][]> => {
   const calls: string[][] = [];
@@ -144,13 +147,16 @@ export const lookupCalls = async (chat: ChatInGrasp): Promise<string[][]> => {
  * `chat`, or the `calls` given for a turn that makes its own chat), so
  * the lookup has ended before the recall hands over; `fails`, refusing,
  * with `find` held until the lookup's first call is refused, which ends
- * it; `never`, not until `work` has ended. Other calls the turn makes,
- * asking about other IDs, hold nothing. Whether connect was asked, and
+ * it; `never`, not until `work` has ended. Whether connect was asked, and
  * whether it had answered by then.
  *
- * A lookup that asks other than that fails it, once the recall's deadline
- * (`turnRecallDeadlineMs`) has passed from the first `find` held: by
- * then the recall has gone on without it all the same.
+ * A call is the lookup's by the IDs it asks about, so the turn must make
+ * no other call about the same IDs before the lookup's: no skills (their
+ * `heldBy` runs `usableConnections` before the recall) and no audience on
+ * a connection the lookup asks about alone (`activeAudiences`). A lookup
+ * that asks other than expected holds the recall to its own deadline, and
+ * fails the test once `work` has ended, naming the calls never asked and
+ * those still unanswered.
  */
 export const connectOwnersAnswering = async (
   chat: ChatInGrasp | { stub: Stub; calls: string[][] },
@@ -170,19 +176,20 @@ export const connectOwnersAnswering = async (
       "The recall's lookup asks connect nothing here: nothing to hold the recall for"
     );
   }
-  // Each awaited call not yet asked, by the IDs it asks about.
-  const unasked = awaited.map((ids) => JSON.stringify(ids));
+  const unasked = awaited.map(callKey);
+  const unanswered: string[] = [];
   const connect = env.CONNECT;
   const settled = Promise.withResolvers<boolean>();
   const released = Promise.withResolvers<boolean>();
   let asked = false;
   let answered = false;
-  let done = 0;
   const owners = async (ids: string[]) => {
     asked = true;
-    const at = unasked.indexOf(JSON.stringify(ids));
+    const key = callKey(ids);
+    const at = unasked.indexOf(key);
     if (at !== -1) {
       unasked.splice(at, 1);
+      unanswered.push(key);
     }
     try {
       if (answer === "fails") {
@@ -194,14 +201,14 @@ export const connectOwnersAnswering = async (
       return await connect.connectionOwners(ids);
     } finally {
       answered = true;
-      done += at === -1 ? 0 : 1;
-      if (done === awaited.length) {
+      if (at !== -1) {
+        unanswered.splice(unanswered.indexOf(key), 1);
+      }
+      if (unasked.length === 0 && unanswered.length === 0) {
         settled.resolve(true);
       }
     }
   };
-  let wrong: Error | undefined;
-  let deadline: ReturnType<typeof setTimeout> | undefined;
   const held =
     answer === "never"
       ? {}
@@ -210,15 +217,9 @@ export const connectOwnersAnswering = async (
             env.BRAIN_STORE,
             "find",
             async (own, ...args) => {
-              deadline ??= setTimeout(() => {
-                if (done < awaited.length) {
-                  wrong = new Error(
-                    `By the recall's deadline connect had answered ${String(done)} of the ${String(awaited.length)} calls its lookup makes here; never asked: ${unasked.join(", ")}`
-                  );
-                  settled.resolve(false);
-                }
-              }, turnRecallDeadlineMs);
-              await settled.promise;
+              if (!(await settled.promise)) {
+                throw new Error("The turn ended before the lookup did");
+              }
               return await own(...args);
             }
           ),
@@ -229,12 +230,14 @@ export const connectOwnersAnswering = async (
       { CONNECT: connectWithOwners(connect, owners), ...held },
       work
     );
-    if (wrong !== undefined) {
-      throw wrong;
-    }
-    return { asked, answered };
   } finally {
-    clearTimeout(deadline);
+    settled.resolve(false);
     released.resolve(true);
   }
+  if (unasked.length > 0 || unanswered.length > 0) {
+    throw new Error(
+      `The recall's lookup ended short of what was expected: never asked ${unasked.join(", ") || "none"}; asked, not answered ${unanswered.join(", ") || "none"}`
+    );
+  }
+  return { asked, answered };
 };
