@@ -36,8 +36,6 @@ import {
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
-import { compilerLock } from "./src/kit.ts";
-
 /** How long a build waits before it looks at a held lock again. */
 const retryMs = 200;
 
@@ -163,15 +161,19 @@ const heldByLiveBuild = (lock: string): boolean => {
 };
 
 /**
- * Runs `build` while holding the lock of `assets`, waiting for any build
- * that holds it now. The lock is released when `build` ends, however it
- * ends, and when this process is told to stop.
+ * Runs `build` while holding the lock directory `lock`, waiting for any
+ * build that holds it now and saying it waits for a build of `building`.
+ * The compiler's is next to its assets (`compilerLock`); any other build
+ * that must run one at a time across processes takes a lock of its own.
+ * The lock is released when `build` ends, however it ends, and when this
+ * process is told to stop.
  */
 export const withBuildLock = async <T>(
-  assets: string,
+  lockAt: string,
+  building: string,
   build: () => Promise<T>
 ): Promise<T> => {
-  const lock = compilerLock(path.resolve(assets));
+  const lock = path.resolve(lockAt);
   const mine = `${lock}.${process.pid}`;
   const own = ownerName(process.pid, startOf(process.pid));
   mkdirSync(path.dirname(lock), { recursive: true });
@@ -200,7 +202,7 @@ export const withBuildLock = async <T>(
       if (heldByLiveBuild(lock)) {
         if (!told) {
           told = true;
-          console.error("Waiting for another build of the App compiler.");
+          console.error(`Waiting for another build of ${building}.`);
         }
         // oxlint-disable-next-line no-await-in-loop -- one look at a time
         await wait(retryMs);
