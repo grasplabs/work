@@ -255,7 +255,11 @@ describe("provisioning that heals itself", () => {
       passing: resumed[passing],
       tooSoon,
       due,
-      starts: runs.started.length,
+      // These two's: the look at every client resumes earlier tests'
+      // clients too, as far as their own runs got before they ended.
+      starts: runs.started.filter((run) =>
+        [gone, passing].some((id) => run.startsWith(`${id}-`))
+      ).length,
       after: passingResumes,
       // Its attempt ended before it was done: errored or terminated.
       goneAfter: goneResumes.map(({ after }) =>
