@@ -14,7 +14,7 @@ import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { interviewLinkOf } from "./interview-link.ts";
 import { apiOf, signInAs, signInTo } from "./people.ts";
 import type { Person } from "./people.ts";
-import { readOn, readPast } from "./speech.ts";
+import { readInto, readPast } from "./speech.ts";
 
 /** Today, as core's plan reads it (UTC). */
 export const today = (): string => new Date().toISOString().slice(0, 10);
@@ -119,7 +119,12 @@ export const throughTheGuide = async (
 ): Promise<void> => {
   // Offered only at the guide's last step, never before it was read.
   await expect(ready).toBeHidden();
-  await readOn(page, ready, guideMs);
+  // His orb is the button, there only once offered and breathing from
+  // then on: a look waits for it to show, not to be still. On CI's runner
+  // a still check took most of a look's 100 ms on its own (two animation
+  // frames, about 90 ms), so no look ever saw it clickable (December
+  // 2026). The press itself waits for it to be still, in real time.
+  await readInto(page, ready, guideMs);
   await ready.click();
   // His one line read, the guide goes, and its orb with it.
   await readPast(page, ready);

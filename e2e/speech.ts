@@ -311,16 +311,22 @@ const readUntil = async (
 
 /**
  * `readUntil` the step after this one shows (`next`): a step that goes on
- * by itself, once its line has been read. Shown is enough, as a heading
- * isn't pressed: on the page's clock it is still while the clock is.
+ * by itself, once its line has been read, or, for one that comes after
+ * several lines, once all of them have (`withinMs` on the page's clock).
+ * Shown is enough, as a heading isn't pressed: on the page's clock it is
+ * still while the clock is.
  */
-export const readInto = async (page: Page, next: Locator): Promise<void> => {
+export const readInto = async (
+  page: Page,
+  next: Locator,
+  withinMs = wayOnMs
+): Promise<void> => {
   await readUntil(
     page,
     async () => {
       await next.waitFor({ state: "visible", timeout: lookMs });
     },
-    wayOnMs
+    withinMs
   );
 };
 
@@ -341,20 +347,14 @@ export const readPast = async (page: Page, gone: Locator): Promise<void> => {
 
 /**
  * `readUntil` the step's way on (`wayOn`) can be clicked: it fades in,
- * inert until then, once the step's line has been read, or, for a way on
- * that comes after several lines, once all of them have (`withinMs` on the
- * page's clock).
+ * inert until then, once the step's line has been read.
  */
-export const readOn = async (
-  page: Page,
-  wayOn: Locator,
-  withinMs = wayOnMs
-): Promise<void> => {
+export const readOn = async (page: Page, wayOn: Locator): Promise<void> => {
   await readUntil(
     page,
     async () => {
       await wayOn.click({ trial: true, timeout: lookMs });
     },
-    withinMs
+    wayOnMs
   );
 };
