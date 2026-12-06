@@ -241,6 +241,8 @@ export const coreProject = (
         },
       },
       ...test,
+      // Pure logic runs in Node (the root config's `scripts`).
+      exclude: [...(test?.exclude ?? defaultExclude), "**/*.node.test.ts"],
       // Setup files one after another, as listed (Vitest's default runs
       // them at once): the check of the runtime reports before
       // start-each-file.ts fails on its `cloudflare:` imports.
@@ -465,8 +467,6 @@ const build = {
 
 export default {
   ...coreProject({
-    // The build step's own test, and the test that bundles core's host module
-    // with Wrangler, run in Node, in the root config's "scripts" project.
     exclude: [
       ...defaultExclude,
       ...pageTests,
@@ -488,9 +488,6 @@ export default {
       // Stephen's eval against a real model, which costs money, on request
       // only: vite.stephen-model.config.ts.
       "test/stephen-real-model.test.ts",
-      "build-blueprints.test.ts",
-      "build-seal-code.test.ts",
-      "dev-shortcuts.bundle.test.ts",
     ],
   }),
   run: { tasks: build },

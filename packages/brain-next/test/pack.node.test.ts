@@ -136,42 +136,53 @@ describe("the quote", () => {
 });
 
 describe("a pack", () => {
-  it("never passes its budget, multi-byte text and chunks larger than the budget included, and says when it was cut short", () => {
-    for (let seed = 1; seed <= 300; seed += 1) {
-      const draw = drawsOf(seed);
-      const found = Array.from(
-        { length: 1 + draw(2 * recallLimit) },
-        (_, row) =>
-          chunk(
-            row,
-            Array.from(
-              { length: 1 + draw(400) },
-              () => alphabet[draw(alphabet.length)] ?? ""
+  // Under a second on a laptop; a loaded CI runner took four to seven
+  // times as long for the store's tests, past Vitest's 5 s default.
+  it(
+    "never passes its budget, multi-byte text and chunks larger than the budget included, and says when it was cut short",
+    { timeout: 60_000 },
+    () => {
+      for (let seed = 1; seed <= 300; seed += 1) {
+        const draw = drawsOf(seed);
+        const found = Array.from(
+          { length: 1 + draw(2 * recallLimit) },
+          (_, row) =>
+            chunk(
+              row,
+              Array.from(
+                { length: 1 + draw(400) },
+                () => alphabet[draw(alphabet.length)] ?? ""
+              )
+                .join(" ")
+                .trim() || "x"
             )
-              .join(" ")
-              .trim() || "x"
-          )
-      );
-      const budget = 1 + draw(3000);
-      const pack = packOf(found, askedOf("factuur INV-2024-0042"), budget, []);
-      const spent = pack.items.reduce(
-        (sum, item) => sum + packItemTokens(item),
-        0
-      );
-
-      expect(spent, `seed ${seed}`).toBeLessThanOrEqual(budget);
-      const whole = found.every((one) =>
-        pack.items.some((item) => item.whole && item.text === textOf(one))
-      );
-      expect(pack.truncated, `seed ${seed}`).toBe(!whole);
-      for (const item of pack.items) {
-        const from = found.find(
-          (one) => `upload:${rowOf(one)}` === item.source
         );
-        expect(from && textOf(from), `seed ${seed}`).toContain(item.text);
+        const budget = 1 + draw(3000);
+        const pack = packOf(
+          found,
+          askedOf("factuur INV-2024-0042"),
+          budget,
+          []
+        );
+        const spent = pack.items.reduce(
+          (sum, item) => sum + packItemTokens(item),
+          0
+        );
+
+        expect(spent, `seed ${seed}`).toBeLessThanOrEqual(budget);
+        const whole = found.every((one) =>
+          pack.items.some((item) => item.whole && item.text === textOf(one))
+        );
+        expect(pack.truncated, `seed ${seed}`).toBe(!whole);
+        for (const item of pack.items) {
+          const from = found.find(
+            (one) => `upload:${rowOf(one)}` === item.source
+          );
+          expect(from && textOf(from), `seed ${seed}`).toContain(item.text);
+        }
       }
     }
-  });
+  );
 
   it("gives every chunk's quote before any whole chunk, best first", () => {
     const long = (row: number) =>
