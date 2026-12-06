@@ -113,12 +113,15 @@ describe("a page whose session ended", () => {
     document.body.replaceChildren();
   });
 
-  it("writes no typed text again, whatever still runs on it: a question put back, dictation saving, a setup's timer", async () => {
+  it("writes no typed text again, whatever still runs on it once it asked to load again: a question put back, dictation saving, a setup's timer", async () => {
     const at = await page();
-    const { close } = await signedIn(at);
+    const { close, ended } = await signedIn(at);
     typedBy(at, "one");
 
     close("signed-out");
+    // The page asked to load again, and goes on running.
+    await vi.advanceTimersByTimeAsync(0);
+    const reloaded = [...ended];
     // A question failing as signed out goes back into its draft; the
     // layout's reset stops dictation, which saves what it heard.
     at.drafts.keepDraft("one", "chat-1", "chat", {
@@ -135,9 +138,14 @@ describe("a page whose session ended", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect({
+      reloaded,
       typed: typedOf(at, "one"),
       next: localStorage.getItem("grasp.chat.draft.one.new.chat"),
-    }).toStrictEqual({ typed: none, next: null });
+    }).toStrictEqual({
+      reloaded: ["page loads again"],
+      typed: none,
+      next: null,
+    });
   });
 
   it("has forgotten as its end returns, before the Apps' addresses forget: the tab may close meanwhile", async () => {
@@ -198,6 +206,27 @@ describe("a page whose session ended", () => {
     await expect(signingOut).rejects.toThrow("503");
     // The Apps' addresses given up on: the page loads again.
     await vi.advanceTimersByTimeAsync(5000);
+
+    expect({
+      one: typedOf(at, "one"),
+      two: typedOf(at, "two"),
+    }).toStrictEqual({ one: none, two: none });
+  });
+
+  it("forgets everyone's typed text for Sign out pressed once the page is already leaving as its session ran out", async () => {
+    const at = await page();
+    at.addresses.rememberAppAddress("https://quiet.apps.example");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => await Promise.resolve(new Response("{}")))
+    );
+    const { core, close } = await signedIn(at);
+    typedBy(at, "one");
+    typedBy(at, "two");
+
+    // Ran out: the page keeps their text, and leaves.
+    close("expired");
+    await at.connection.signOut(core);
 
     expect({
       one: typedOf(at, "one"),

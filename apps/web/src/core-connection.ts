@@ -754,8 +754,8 @@ export class CoreConnection {
     }
     // Forgotten at once, before anything the page then waits for (the tab
     // may close meanwhile), and nothing typed is written again.
-    forgetEnded(why, this.#person, this.#signOutsPressed > 0);
     stopTypedWrites();
+    forgetEnded(why, this.#person, this.#signOutsPressed > 0);
     this.#close(endedErrors[why]());
     // A copy, emptied first: whoever stops a frame can't be told twice.
     const frames = [...this.#frames];
@@ -1436,7 +1436,7 @@ export const readWithin = async <T>(
  * signed out: as when core ends the session under the page. Marked as
  * pressed before core is asked, so however the page ends meanwhile (core
  * closing the connection as the session ran out, or ended in a tab that
- * knew someone else), it forgets everyone's typed text last; a sign-out
+ * knew someone else), it forgets everyone's typed text at once; a sign-out
  * core refuses, or that never reaches it, keeps the person's text and the
  * page.
  */
@@ -1458,5 +1458,9 @@ export const signOut = async (core: CoreConnection): Promise<void> => {
     refused();
     throw new Error(`Signing out failed (${response.status}).`);
   }
+  // Signed out: nobody's typed text stays, though the page may have ended
+  // already (as its session ran out) and kept the person's; it writes none
+  // again either way.
+  forgetTyped();
   core.end("signed-out");
 };
