@@ -480,6 +480,41 @@ export const waitingStep = async (
   };
 };
 
+/** The one call the step that waits in chat `chatId` holds (`waitingStep`). */
+export const waitingOne = async (
+  person: HeldDecider,
+  chatId: string
+): Promise<PendingAction> => {
+  const {
+    held: [one],
+  } = await waitingStep(person, chatId, 1);
+  if (one === undefined) {
+    throw new Error("Expected a held call");
+  }
+  return one;
+};
+
+/** Waits until `server` holds a call it was sent, until the test lets it go. */
+export const serverHolds = async (server: {
+  holding: () => Promise<boolean>;
+}): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      await expect(server.holding()).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+};
+
+/** Restarts the object `stub`, as an eviction or a deploy does. */
+export const restartObject = async (stub: DurableObjectStub): Promise<void> => {
+  await runInDurableObject(stub, (_instance, state) => {
+    state.abort("Restarted by the test");
+  }).catch(() => {
+    // Aborting fails the call that aborted: that is the restart.
+  });
+};
+
 /** A chat as the tests ask in it (`chatOf`). */
 interface AskedChat {
   /** Its Workspace's ID. */
