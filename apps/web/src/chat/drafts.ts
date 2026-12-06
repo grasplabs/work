@@ -11,19 +11,12 @@ import type { BoxMention } from "./mentions.tsx";
 // mention, never the files: a file picked for the box is the page's until
 // the question carries it, and nothing is kept of it. Every box showing a
 // chat reads the same draft (the chat's page and its dock alike), and
-// signing out forgets them all. With them, the IDs of the questions a turn
-// handed back that the box took (`ChatHandedBack`), so each goes in once,
-// over a reload and in every tab, whatever the person typed or sent since.
+// signing out forgets them all.
 
 /** A chat's unsent words, and what they mention (`@`). */
 export interface Draft {
   text: string;
   mentions: readonly BoxMention[];
-  /**
-   * The IDs of the handed-back questions the box took (`ChatQueued.id`),
-   * kept past a send: core hands them back until the next question starts.
-   */
-  restored?: readonly string[];
 }
 
 export const emptyDraft: Draft = { text: "", mentions: [] };
@@ -54,15 +47,10 @@ const parsed = (kept: string | null): Draft => {
   }
   const text: unknown = Reflect.get(stored, "text");
   const mentions: unknown = Reflect.get(stored, "mentions");
-  const restored: unknown = Reflect.get(stored, "restored");
-  const taken = Array.isArray(restored)
-    ? restored.filter((id): id is string => typeof id === "string")
-    : [];
   return typeof text === "string"
     ? {
         text,
         mentions: Array.isArray(mentions) ? mentions.filter(isMention) : [],
-        ...(taken.length === 0 ? {} : { restored: taken }),
       }
     : emptyDraft;
 };
@@ -104,10 +92,7 @@ const told = (): void => {
 };
 
 const keep = (key: string, draft: Draft): void => {
-  const kept =
-    draft.text.trim() === "" && (draft.restored ?? []).length === 0
-      ? null
-      : JSON.stringify(draft);
+  const kept = draft.text.trim() === "" ? null : JSON.stringify(draft);
   read.set(key, { kept, draft });
   try {
     if (kept === null) {

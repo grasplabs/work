@@ -333,7 +333,7 @@ describe("a change held for its person", setUpTime, () => {
     expect({
       outcome: answered.outcome,
       handedBack: handedBack && {
-        texts: handedBack.questions.map(({ text }) => text),
+        texts: handedBack.texts,
         stop: handedBack.stop.code,
       },
       during,
@@ -1602,16 +1602,11 @@ const sendBesideSearch = async (...replies: ProviderReply[]) => {
   });
   const shown: {
     queued: string[];
-    /** The IDs the questions last queued waited under. */
-    queuedIds: string[];
     running: boolean;
     handedBack: ChatHandedBack | undefined;
-  } = { queued: [], queuedIds: [], running: false, handedBack: undefined };
+  } = { queued: [], running: false, handedBack: undefined };
   await person.api.chats.watch(chat.chat.id, null, (update) => {
     shown.queued = (update.queued ?? []).map(({ text }) => text);
-    if (update.queued !== undefined && update.queued.length > 0) {
-      shown.queuedIds = update.queued.map(({ id }) => id);
-    }
     shown.running = update.running;
     shown.handedBack = update.handedBack;
   });
@@ -1749,8 +1744,6 @@ describe(
         handedBack: seen.handedBack,
         waits: step?.calls.map(({ id }) => id),
       };
-      // Under the ID it waited with, for the page to put it back once.
-      const [queuedId] = seen.queuedIds;
       await b.release();
       await approving;
       const answer = await decidedTurnEnded(chat);
@@ -1759,7 +1752,7 @@ describe(
       await vi.waitFor(() => {
         expect(shown.running).toBeFalsy();
       });
-      const after = shown.handedBack?.questions.map(({ text }) => text);
+      const after = shown.handedBack?.texts;
       const turns = await turnRecordsOf(chat.chat.id, 2);
       const sent = chat.provider.requests.map(({ body }) =>
         JSON.stringify(body)
@@ -1784,7 +1777,7 @@ describe(
           running: false,
           handedBack: {
             turnId: first?.id,
-            questions: [{ id: queuedId, text: question }],
+            texts: [question],
             stop: handedBackStop,
           },
           waits: [change.id],
@@ -1868,7 +1861,7 @@ describe(
         requests: chat.provider.requests.length,
         queued: seen.queued,
         handedBack: seen.handedBack && {
-          texts: seen.handedBack.questions.map(({ text }) => text),
+          texts: seen.handedBack.texts,
           stop: seen.handedBack.stop,
         },
         waiting: waitingNow.map(({ id }) => id),

@@ -82,30 +82,6 @@ describe("a chat's draft", () => {
     });
   });
 
-  it("keeps which handed-back questions the box took, emptied or not, as after a reload", () => {
-    keepDraft("ada", "chat-1", "chat", {
-      text: "",
-      mentions: [],
-      restored: ["7"],
-    });
-    localStorage.setItem(
-      "grasp.chat.draft.ada.chat-2",
-      JSON.stringify({ text: "Why?", mentions: [], restored: [7, "8"] })
-    );
-    // As a reload reads it.
-    const kept: unknown = JSON.parse(
-      localStorage.getItem("grasp.chat.draft.ada.chat-1") ?? "null"
-    );
-
-    expect({
-      kept,
-      halfBroken: draftFor("ada", "chat-2", "chat"),
-    }).toStrictEqual({
-      kept: { text: "", mentions: [], restored: ["7"] },
-      halfBroken: { text: "Why?", mentions: [], restored: ["8"] },
-    });
-  });
-
   it("lasts while the page does where storage is full, rather than undo what is typed", () => {
     keepDraft("ada", "chat-1", "chat", { text: "Who", mentions: [] });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
