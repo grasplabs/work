@@ -835,6 +835,16 @@ const versionOf = (next: unknown): string => {
   return typeof version === "string" ? version : "";
 };
 
+const fact = (name: string) => ({
+  about: entity(`f-${name}`, name),
+  attribute: "status" as const,
+  sides: [
+    memory(`m-${name}-a`, name, "Renewing", { contested: true }),
+    memory(`m-${name}-b`, name, "Churned", { contested: true }),
+  ],
+  more: false,
+});
+
 /**
  * A faked core whose lists are read anew at each version: every row and
  * every cursor carries the version it was read at, and the list `paged`
@@ -846,15 +856,6 @@ const versioned = (paged: Paged) => {
   const state = { version: 1, cursors };
   const nextOf = (list: Paged) =>
     list === paged ? { v: String(state.version) } : null;
-  const fact = (name: string) => ({
-    about: entity(`f-${name}`, name),
-    attribute: "status" as const,
-    sides: [
-      memory(`m-${name}-a`, name, "Renewing", { contested: true }),
-      memory(`m-${name}-b`, name, "Churned", { contested: true }),
-    ],
-    more: false,
-  });
   const api = {
     contested: async (next?: unknown) => {
       if (next !== undefined && next !== null) {
@@ -999,6 +1000,79 @@ const pagedLists: {
   },
 ];
 
+const ownFact = (
+  id: string,
+  more: Partial<BrainMemoryShown> = {}
+): BrainMemoryShown =>
+  memory(id, "e-initech", "Renewing", {
+    store: "own",
+    statement: "Initech renews in March",
+    source: null,
+    yours: true,
+    ...more,
+  });
+
+/** Picks `value` in the dialog's audience and shares. */
+const shareWith = async (value: string): Promise<void> => {
+  // The audience's own select: the page's kind of entity is another.
+  const form = dialogForm();
+  if (!form) {
+    throw new TypeError("No share dialog");
+  }
+  await choose(form, value);
+  await act(async () => {
+    form.requestSubmit();
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+const shareOffers = async (open: BrainEntityListed) => {
+  await shown({
+    contested: async () => await Promise.resolve({ facts: [], next: null }),
+    entities: async () =>
+      await Promise.resolve({ entities: [open], next: null }),
+    memories: async () =>
+      await Promise.resolve({
+        entity: open,
+        memories: [ownFact("m-own", { about: open.entity.id })],
+        next: null,
+      }),
+  });
+  await press(
+    [...document.querySelectorAll("section ul button")].find(
+      (each): each is HTMLButtonElement => each instanceof HTMLButtonElement
+    )
+  );
+  const offered = buttons("Share…").length;
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return offered;
+};
+
+/** The audiences the open share dialog offers, by value, and whether Share can be pressed. */
+const dialogState = async () => {
+  const share = buttons("Share").find(
+    (each) => each.textContent === "Share" && each.type === "submit"
+  );
+  const shareDisabled = share?.disabled;
+  return {
+    options: await valuesIn(share?.closest('[role="dialog"]')),
+    shareDisabled,
+  };
+};
+
+/** Takes the page down, as each test's end does. */
+const closePage = () => {
+  act(() => {
+    root?.unmount();
+  });
+  root = undefined;
+  document.body.replaceChildren();
+};
+
 describe("the Memories page's paged lists, read again", () => {
   afterEach(() => {
     act(() => {
@@ -1054,17 +1128,6 @@ describe("the Memories page's paged lists, read again", () => {
     unreadable: false,
     borrowed: false,
   };
-  const ownFact = (
-    id: string,
-    more: Partial<BrainMemoryShown> = {}
-  ): BrainMemoryShown =>
-    memory(id, "e-initech", "Renewing", {
-      store: "own",
-      statement: "Initech renews in March",
-      source: null,
-      yours: true,
-      ...more,
-    });
 
   /** Shows the page with Initech open, its memories `memories`, on `api` besides. */
   const initechOpen = async (
@@ -1084,21 +1147,6 @@ describe("the Memories page's paged lists, read again", () => {
       teams
     );
     await press(buttons("Initech")[0]);
-  };
-
-  /** Picks `value` in the dialog's audience and shares. */
-  const shareWith = async (value: string): Promise<void> => {
-    // The audience's own select: the page's kind of entity is another.
-    const form = dialogForm();
-    if (!form) {
-      throw new TypeError("No share dialog");
-    }
-    await choose(form, value);
-    await act(async () => {
-      form.requestSubmit();
-      await Promise.resolve();
-    });
-    await settle();
   };
 
   it("shares a fact of the person's own exactly as the dialog shows it, with the audience they pick, and reads the page again", async () => {
@@ -1260,30 +1308,6 @@ describe("the Memories page's paged lists, read again", () => {
   });
 
   it("offers no share of a memory about a person or about something without a name", async () => {
-    const shareOffers = async (open: BrainEntityListed) => {
-      await shown({
-        contested: async () => await Promise.resolve({ facts: [], next: null }),
-        entities: async () =>
-          await Promise.resolve({ entities: [open], next: null }),
-        memories: async () =>
-          await Promise.resolve({
-            entity: open,
-            memories: [ownFact("m-own", { about: open.entity.id })],
-            next: null,
-          }),
-      });
-      await press(
-        [...document.querySelectorAll("section ul button")].find(
-          (each): each is HTMLButtonElement => each instanceof HTMLButtonElement
-        )
-      );
-      const offered = buttons("Share…").length;
-      act(() => {
-        root?.unmount();
-      });
-      document.body.replaceChildren();
-      return offered;
-    };
     expect([
       await shareOffers({ ...initech, kind: "person", name: "Ben Jansen" }),
       await shareOffers({ ...initech, name: null }),
@@ -1364,18 +1388,6 @@ describe("the Memories page's paged lists, read again", () => {
     expect(options).toStrictEqual(["t-sales", "everyone"]);
   });
 
-  /** The audiences the open share dialog offers, by value, and whether Share can be pressed. */
-  const dialogState = async () => {
-    const share = buttons("Share").find(
-      (each) => each.textContent === "Share" && each.type === "submit"
-    );
-    const shareDisabled = share?.disabled;
-    return {
-      options: await valuesIn(share?.closest('[role="dialog"]')),
-      shareDisabled,
-    };
-  };
-
   it("offers nobody and keeps Share off, saying why, when it can't read whom the person may share with", async () => {
     let asked = 0;
     await initechOpen([ownFact("m-own")], {
@@ -1419,15 +1431,6 @@ describe("the Memories page's paged lists, read again", () => {
       ),
     }).toStrictEqual({ options: [], shareDisabled: true, hint: true });
   });
-
-  /** Takes the page down, as each test's end does. */
-  const closePage = () => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-  };
 
   it("shows in the dialog every text a share copies, in every combination the store allows, escaped as it shows them", async () => {
     // What `publishAs` copies of a memory: its entity's name, its

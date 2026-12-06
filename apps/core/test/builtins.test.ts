@@ -286,11 +286,12 @@ describe("the built-ins", () => {
     await forgetInstall(...firstNames(1));
 
     const events = await auditedDuring(async () => {
+      const fingerprint = await thisFingerprint();
       await expect(
         Promise.all([
-          builtins(env).ensureInstalled(await thisFingerprint()),
-          builtins(env).ensureInstalled(await thisFingerprint()),
-          builtins(env).ensureInstalled(await thisFingerprint()),
+          builtins(env).ensureInstalled(fingerprint),
+          builtins(env).ensureInstalled(fingerprint),
+          builtins(env).ensureInstalled(fingerprint),
         ])
       ).resolves.toStrictEqual([true, true, true]);
     });

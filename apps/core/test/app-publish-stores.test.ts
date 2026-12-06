@@ -865,6 +865,71 @@ export default defineMigration({
   });
 };
 
+/**
+ * App `app`'s store as a minute after its schema was last applied, past
+ * the settle window in which a publish over another version waits
+ * (store-host.ts, `publishSettleMs`): "Publish again in a moment".
+ */
+const aMinuteLater = async (app: AppId): Promise<void> => {
+  const [own] = await defaultStores(app);
+  const store = env.DATA_STORES.getByName(own?.storeId ?? "");
+  await runInDurableObject(store, (_, state) => {
+    state.storage.sql.exec(
+      "UPDATE sdk_store SET schema_applied_at = schema_applied_at - 61000"
+    );
+  });
+};
+
+/**
+ * App `app`, live at version 1 with a record whose `category` is text,
+ * and a publish of its migration to a number whose batch failed after
+ * the store took the schema: what that publish refused with, what the
+ * live version's calls answer then, and the version it left stranded.
+ */
+const unfinished = async () => {
+  const first = evolvingFiles({ category: "v.string()" });
+  const { owner, app } = await appWith(first);
+  await makeLive(env, owner, app, 1);
+  await valueOf(owner, app, "notes.create", {
+    title: "Launch",
+    category: "news",
+  });
+  // The migration as the draft, as a builder's change leaves it.
+  const migrated = await nextVersion(
+    owner,
+    app,
+    await migratedFiles(first, "row.category.length")
+  );
+  const { revision } = await draftOf(env, app);
+  const drafted = await restoreVersion(
+    env,
+    appKind,
+    owner,
+    app,
+    migrated,
+    revision
+  );
+  // Its migration applied, then core's batch failing: the first
+  // version's schema can't hold the numbers again.
+  const refused = await failure(
+    async () =>
+      await publish(
+        { ...env, DB: failingDb(/update "apps"/iu) },
+        appKind,
+        owner,
+        app,
+        drafted.revision
+      )
+  );
+  return {
+    owner,
+    app,
+    refused,
+    stranded: await codeOfCall(owner, app, "notes.rows"),
+    version: migrated + 1,
+  };
+};
+
 describe(
   "a version's schema applied as it is published",
   { timeout: 180_000 },
@@ -1403,71 +1468,6 @@ describe(
         ),
       }).toStrictEqual({ current: second, changed: [false], writes: "ok" });
     });
-
-    /**
-     * App `app`'s store as a minute after its schema was last applied, past
-     * the settle window in which a publish over another version waits
-     * (store-host.ts, `publishSettleMs`): "Publish again in a moment".
-     */
-    const aMinuteLater = async (app: AppId): Promise<void> => {
-      const [own] = await defaultStores(app);
-      const store = env.DATA_STORES.getByName(own?.storeId ?? "");
-      await runInDurableObject(store, (_, state) => {
-        state.storage.sql.exec(
-          "UPDATE sdk_store SET schema_applied_at = schema_applied_at - 61000"
-        );
-      });
-    };
-
-    /**
-     * App `app`, live at version 1 with a record whose `category` is text,
-     * and a publish of its migration to a number whose batch failed after
-     * the store took the schema: what that publish refused with, what the
-     * live version's calls answer then, and the version it left stranded.
-     */
-    const unfinished = async () => {
-      const first = evolvingFiles({ category: "v.string()" });
-      const { owner, app } = await appWith(first);
-      await makeLive(env, owner, app, 1);
-      await valueOf(owner, app, "notes.create", {
-        title: "Launch",
-        category: "news",
-      });
-      // The migration as the draft, as a builder's change leaves it.
-      const migrated = await nextVersion(
-        owner,
-        app,
-        await migratedFiles(first, "row.category.length")
-      );
-      const { revision } = await draftOf(env, app);
-      const drafted = await restoreVersion(
-        env,
-        appKind,
-        owner,
-        app,
-        migrated,
-        revision
-      );
-      // Its migration applied, then core's batch failing: the first
-      // version's schema can't hold the numbers again.
-      const refused = await failure(
-        async () =>
-          await publish(
-            { ...env, DB: failingDb(/update "apps"/iu) },
-            appKind,
-            owner,
-            app,
-            drafted.revision
-          )
-      );
-      return {
-        owner,
-        app,
-        refused,
-        stranded: await codeOfCall(owner, app, "notes.rows"),
-        version: migrated + 1,
-      };
-    };
 
     it("says a publish is unfinished when its migration can't be taken back, audits it, and finishes it as the draft is published again", async () => {
       const { owner, app, refused, stranded, version } = await unfinished();

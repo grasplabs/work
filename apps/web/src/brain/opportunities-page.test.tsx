@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Opportunity } from "@grasp-os/shared/opportunities";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -13,9 +14,14 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { OpportunitiesPage } from "./opportunities-page.tsx";
+import { Route } from "../routes/_shell.brain.opportunities.tsx";
+import { Route as brainRoute } from "../routes/_shell.brain.tsx";
+import { untilShown } from "../test-dom.ts";
+import { wordsOf } from "../test-words.ts";
+import { buildBrain } from "./brain.ts";
+import { testWorkspace } from "./test-workspace.ts";
 
 // The admin's Opportunities page, against core's `opportunities` as the
 // page reaches it over RPC, faked: each opportunity proposed as a
@@ -61,48 +67,158 @@ const proposed = (
   dismissed: false,
 });
 
-/** Shows the page on a faked core listing `listed`; the calls it gets. */
-const shown = async (listed: Opportunity[] | Promise<Opportunity[]>) => {
+/**
+ * Shows the page, under the Brain, on a faked core listing `listed` (or
+ * what `listed` answers at each read, which may refuse), and hiding or
+ * showing one again as `onChange` has core keep it; the calls it gets,
+ * and how many times the Brain itself was read. Until core answers, the
+ * page stands as its route's pending view, which shows at once
+ * (`defaultPendingMs` 0).
+ */
+const shown = async (
+  listed:
+    | Opportunity[]
+    | Promise<Opportunity[]>
+    | (() => Opportunity[] | Promise<Opportunity[]>),
+  onChange: (routine: string, hide: boolean) => void = () => {
+    // Core keeps nothing else here.
+  },
+  start = "/brain/opportunities"
+) => {
   const calls: string[] = [];
   const opportunities = {
     list: async () => {
       await Promise.resolve();
       calls.push("list");
-      return await listed;
+      return typeof listed === "function" ? await listed() : await listed;
+    },
+    dismiss: async ({ routine }: { routine: string }) => {
+      calls.push(`dismiss ${routine}`);
+      onChange(routine, true);
+      await Promise.resolve();
+    },
+    restore: async ({ routine }: { routine: string }) => {
+      calls.push(`restore ${routine}`);
+      onChange(routine, false);
+      await Promise.resolve();
     },
   };
   const core = {
     withSession: async <T,>(
       action: (session: { opportunities: typeof opportunities }) => Promise<T>
     ): Promise<T> => await action({ opportunities }),
+    // Out of reach until asked again by hand: no connection comes back.
+    connected: false,
+    onConnected: () => () => {
+      // Nothing to stop listening to.
+    },
   };
-  const rootRoute = createRootRoute({ component: Outlet });
-  const page = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/brain/opportunities",
-    component: OpportunitiesPage,
+  let brainReads = 0;
+  const top = createRootRoute({
+    component: () => (
+      <SidebarProvider>
+        <Outlet />
+      </SidebarProvider>
+    ),
   });
+  // The shell's part: an admin signed in, in the page's context.
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+  });
+  // The Brain the page is part of, its own reads counted.
+  const workspace = testWorkspace();
+  const brainAt = {
+    path: "brain",
+    getParentRoute: () => shell,
+    loader: () => {
+      brainReads += 1;
+      return {
+        state: "ready" as const,
+        data: { workspace, brain: buildBrain(workspace) },
+      };
+    },
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const brainPlaced = brainAt as Parameters<typeof brainRoute.update>[0];
+  const brain = brainRoute.update(brainPlaced);
+  const pageAt = { path: "opportunities", getParentRoute: () => brain };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
-    routeTree: rootRoute.addChildren([page]),
-    history: createMemoryHistory({
-      initialEntries: ["/brain/opportunities"],
-    }),
+    routeTree: top.addChildren([
+      shell.addChildren([
+        // Chat, a page outside the Brain.
+        createRoute({
+          getParentRoute: () => shell,
+          path: "/",
+          component: () => <p data-page="Chat">Chat</p>,
+        }),
+        brain.addChildren([page]),
+      ]),
+    ]),
+    history: createMemoryHistory({ initialEntries: [start] }),
     context: { core },
+    // Its skeleton at once while core hasn't answered, never in between.
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  act(() => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
       </I18nProvider>
     );
-    await router.load();
   });
-  await settle();
-  return { calls, router };
+  // The page's load, which ends once core answered and the page shows;
+  // until then the page stands as its route's pending view.
+  let loaded: Promise<void> = Promise.resolve();
+  act(() => {
+    loaded = router.load();
+  });
+  // Core holding its answer back: the skeleton, as it shows. Otherwise
+  // the page once read.
+  await (listed instanceof Promise
+    ? untilShown('[aria-busy="true"]')
+    : act(async () => {
+        await loaded;
+      }));
+  /** Resolves once the router has read the page again, as after a change. */
+  const readAgain = async (): Promise<boolean> => {
+    const resolved = Promise.withResolvers<boolean>();
+    const stop = router.subscribe("onResolved", () => {
+      stop();
+      resolved.resolve(true);
+    });
+    return await resolved.promise;
+  };
+  return { calls, router, loaded, readAgain, brainReads: () => brainReads };
 };
+
+/** The button saying `words`, as people hear it. */
+const button = (words: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (each) => wordsOf(each) === words
+  );
+
+/** Presses the button saying `words`. */
+const press = (words: string): void => {
+  act(() => {
+    button(words)?.click();
+  });
+};
+
+/** Whether the page says one was just hidden for every admin. */
+const saysHidden = (): boolean =>
+  document.body.textContent.includes(
+    "is hidden for every admin until its evidence changes"
+  );
 
 /** Each card's title, with where its Draft it leads; none when it has none. */
 const drafts = (): Record<string, string | null> =>
@@ -125,7 +241,33 @@ const emptyState = () => ({
   empty: document.body.textContent.includes("Nothing to automate yet"),
 });
 
+const both = (id: number, toldOnly: string[] | null): Opportunity => ({
+  ...proposed(id, `routine ${id}`, "workflow", id),
+  basis: "both",
+  seen: {
+    steps: [
+      {
+        system: "zendesk",
+        step: "tickets.read",
+        hoursAfter: null,
+        copied: false,
+      },
+    ],
+    variants: [],
+  },
+  differs: { seenOnly: [], toldOnly },
+});
+
 describe("Opportunities", () => {
+  // The page's own code, which its route's component brings in a file of
+  // its own: fetched before the tests, never in the time one is given.
+  beforeAll(async () => {
+    await Promise.all([
+      Route.options.component?.preload?.(),
+      brainRoute.options.component?.preload?.(),
+    ]);
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -136,14 +278,192 @@ describe("Opportunities", () => {
 
   it("stands busy until core answers, then says there is nothing to automate yet", async () => {
     const { promise, resolve } = Promise.withResolvers<Opportunity[]>();
-    await shown(promise);
-    const waiting = emptyState();
+    const { loaded, router } = await shown(promise);
+    // The route's own skeleton: the router waits for the page's read.
+    const waiting = { ...emptyState(), router: router.state.status };
     resolve([]);
-    await settle();
+    await act(async () => {
+      await loaded;
+    });
 
-    expect({ waiting, answered: emptyState() }).toStrictEqual({
-      waiting: { busy: true, empty: false },
-      answered: { busy: false, empty: true },
+    expect({
+      waiting,
+      answered: { ...emptyState(), router: router.state.status },
+    }).toStrictEqual({
+      waiting: { busy: true, empty: false, router: "pending" },
+      answered: { busy: false, empty: true, router: "idle" },
+    });
+  });
+
+  it("hides one for every admin, then shows it as core lists it read again: open again once its evidence changed, with nothing said of hiding it", async () => {
+    let core = [proposed(1, "closing the month", "workflow", 9)];
+    const { calls, readAgain, brainReads } = await shown(
+      () => core,
+      (routine, hide) => {
+        // Core keeps it hidden, then its evidence changes: open again.
+        core = core.map((each) =>
+          each.routine === routine ? { ...each, dismissed: !hide } : each
+        );
+      }
+    );
+    const read = readAgain();
+    press("Hide for every admin");
+    await act(async () => {
+      await read;
+    });
+
+    expect({
+      calls,
+      open: Object.keys(drafts()),
+      saysHidden: saysHidden(),
+      brainReads: brainReads(),
+    }).toStrictEqual({
+      calls: ["list", "dismiss work-1", "list"],
+      open: ["Closing the month"],
+      saysHidden: false,
+      // The page alone was read again, not the Brain.
+      brainReads: 1,
+    });
+  });
+
+  it("waits for the read after a change before it takes another, then shows one hidden again with Undo", async () => {
+    let core = [proposed(1, "closing the month", "workflow", 9)];
+    const held = Promise.withResolvers<boolean>();
+    const askedAgain = Promise.withResolvers<boolean>();
+    let holding = false;
+    const { calls, readAgain, brainReads } = await shown(
+      async () => {
+        // The read after the change waits until the test lets it through.
+        if (holding) {
+          askedAgain.resolve(true);
+          await held.promise;
+        }
+        return core;
+      },
+      (routine, hide) => {
+        core = core.map((each) =>
+          each.routine === routine ? { ...each, dismissed: hide } : each
+        );
+      }
+    );
+    holding = true;
+    const hiding = readAgain();
+    press("Hide for every admin");
+    await act(async () => {
+      await askedAgain.promise;
+    });
+    // Read again, not yet answered: Undo waits.
+    const whileReading = {
+      saysHidden: saysHidden(),
+      undo: button("Undo")?.disabled,
+    };
+    held.resolve(true);
+    await act(async () => {
+      await hiding;
+    });
+    const hidden = {
+      saysHidden: saysHidden(),
+      undo: button("Undo")?.disabled,
+      open: Object.keys(drafts()),
+    };
+    const showing = readAgain();
+    press("Undo");
+    await act(async () => {
+      await showing;
+    });
+
+    expect({
+      whileReading,
+      hidden,
+      shown: { saysHidden: saysHidden(), open: Object.keys(drafts()) },
+      calls,
+      brainReads: brainReads(),
+    }).toStrictEqual({
+      whileReading: { saysHidden: true, undo: true },
+      hidden: { saysHidden: true, undo: false, open: [] },
+      shown: { saysHidden: false, open: ["Closing the month"] },
+      calls: ["list", "dismiss work-1", "list", "restore work-1", "list"],
+      brainReads: 1,
+    });
+  });
+
+  it("forgets the one hidden last once core lists it open again: another admin hiding it later shows no Undo", async () => {
+    let core = [proposed(1, "closing the month", "workflow", 9)];
+    const keep = (dismissed: boolean): void => {
+      core = core.map((each) => ({ ...each, dismissed }));
+    };
+    const { router, readAgain } = await shown(
+      () => core,
+      (_routine, hide) => {
+        keep(hide);
+      }
+    );
+    const hiding = readAgain();
+    press("Hide for every admin");
+    await act(async () => {
+      await hiding;
+    });
+    const hidden = saysHidden();
+    // Another admin shows it again, then hides it again; the page reads it each time.
+    for (const dismissed of [false, true]) {
+      keep(dismissed);
+      // oxlint-disable-next-line no-await-in-loop -- one read after another
+      await act(async () => {
+        await router.invalidate({ sync: true });
+      });
+    }
+
+    expect({ hidden, later: saysHidden() }).toStrictEqual({
+      hidden: true,
+      later: false,
+    });
+  });
+
+  it("reads the Brain and its opportunities once, when a link read them ahead and is then followed", async () => {
+    const { calls, router, brainReads } = await shown(
+      [proposed(1, "closing the month", "workflow", 9)],
+      undefined,
+      "/"
+    );
+    // Pointed at: the link reads the page ahead, as the router does.
+    await act(async () => {
+      await router.preloadRoute({ to: "/brain/opportunities" });
+    });
+    const ahead = { calls: [...calls], brainReads: brainReads() };
+    await act(async () => {
+      await router.navigate({ to: "/brain/opportunities" });
+    });
+    await untilShown("li h2");
+
+    expect({
+      ahead,
+      followed: { calls, brainReads: brainReads() },
+    }).toStrictEqual({
+      ahead: { calls: ["list"], brainReads: 1 },
+      followed: { calls: ["list"], brainReads: 1 },
+    });
+  });
+
+  it("says when core couldn't be read, and lists them once Try again reads them", async () => {
+    let refuses = true;
+    const { readAgain } = await shown(() => {
+      if (refuses) {
+        throw new Error("Core is down");
+      }
+      return [proposed(1, "closing the month", "workflow", 9)];
+    });
+    const failed = button("Try again") !== undefined;
+    refuses = false;
+    const read = readAgain();
+    press("Try again");
+    await act(async () => {
+      await read;
+    });
+    await untilShown("li h2");
+
+    expect({ failed, open: Object.keys(drafts()) }).toStrictEqual({
+      failed: true,
+      open: ["Closing the month"],
     });
   });
 
@@ -219,22 +539,6 @@ describe("Opportunities", () => {
   });
 
   it("says described and seen use the same systems only once a proposal says which the description names", async () => {
-    const both = (id: number, toldOnly: string[] | null): Opportunity => ({
-      ...proposed(id, `routine ${id}`, "workflow", id),
-      basis: "both",
-      seen: {
-        steps: [
-          {
-            system: "zendesk",
-            step: "tickets.read",
-            hoursAfter: null,
-            copied: false,
-          },
-        ],
-        variants: [],
-      },
-      differs: { seenOnly: [], toldOnly },
-    });
     await shown([both(2, []), both(1, null)]);
     const same = "What was described and what was seen use the same systems.";
 

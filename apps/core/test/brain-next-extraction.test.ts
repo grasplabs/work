@@ -176,10 +176,8 @@ describe("extracting memories through core", () => {
           });
     const asSomeoneElse = await ownStore(person)
       .findEntities({ reader: { person: "someone-else", groups: [] }, name })
-      .then(
-        () => "answered",
-        () => "refused"
-      );
+      .then(() => "answered")
+      .catch(() => "refused");
     const shared = await store().findEntities({
       reader: { person, groups: [] },
       name,

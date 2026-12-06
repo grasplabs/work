@@ -595,13 +595,14 @@ describe("an organization being taken back", () => {
     }).toStrictEqual({ runsNow: true, lastDeploy: false, runsThis: false });
   });
 
+  const offboardingSays = async (state: ClientHostingView["state"]) => {
+    await openSetup(setupOf(), "settings", {
+      fetchClientHosting: { ...hosting, state },
+    });
+    return partOf("hosting") ?? "";
+  };
+
   it("promises a take-back when offboarding only one that went live", async () => {
-    const offboardingSays = async (state: ClientHostingView["state"]) => {
-      await openSetup(setupOf(), "settings", {
-        fetchClientHosting: { ...hosting, state },
-      });
-      return partOf("hosting") ?? "";
-    };
     const live = await offboardingSays({
       live: true,
       setup: null,
@@ -632,6 +633,13 @@ describe("an organization being taken back", () => {
     }).toStrictEqual({ retry: true, status: true });
   });
 });
+
+const withDays = async (days: number) => {
+  const { main } = await openSetup(
+    setupOf({ teamsBot: bot, teamsBotSecretDays: days })
+  );
+  return main();
+};
 
 describe("an organization's Setup", () => {
   it("opens on how it stands for a tab it doesn't have", async () => {
@@ -716,12 +724,6 @@ describe("an organization's Setup", () => {
   });
 
   it("says its bot's secret needs replacing once it's within a month of expiring, or has expired", async () => {
-    const withDays = async (days: number) => {
-      const { main } = await openSetup(
-        setupOf({ teamsBot: bot, teamsBotSecretDays: days })
-      );
-      return main();
-    };
     const far = await withDays(90);
     const soon = await withDays(20);
     const expired = await withDays(-1);

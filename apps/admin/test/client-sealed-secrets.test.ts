@@ -495,6 +495,14 @@ describe("a client's Teams bot secret", () => {
   });
 });
 
+const slackOn = (client: LiveClient, worker: "core" | "connect") => {
+  const secrets = liveSecretsOf(client, worker);
+  return {
+    token: secrets.get("SLACK_BOT_TOKEN") ?? null,
+    signing: secrets.get("SLACK_SIGNING_SECRET") ?? null,
+  };
+};
+
 describe("a client's Slack app", () => {
   useStoreSecrets({ deployer: token });
   beforeEach(async () => {
@@ -523,13 +531,6 @@ describe("a client's Slack app", () => {
     await redeploy(acme.clientId, acme.releaseId);
     await redeploy(other.clientId, other.releaseId);
     const events = await sealedEventsOf(acme.clientId);
-    const slackOn = (client: LiveClient, worker: "core" | "connect") => {
-      const secrets = liveSecretsOf(client, worker);
-      return {
-        token: secrets.get("SLACK_BOT_TOKEN") ?? null,
-        signing: secrets.get("SLACK_SIGNING_SECRET") ?? null,
-      };
-    };
 
     expect({
       connect: slackOn(acme, "connect"),

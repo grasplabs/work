@@ -894,11 +894,12 @@ describe("a preview's frame as its draft changes", () => {
     const leased = previewOver({ result: { ok: true, value: null } });
     const answered = await leased.target.callFunction("{}");
     const unleased = previewOver({ result: { ok: true } }, null);
-    const refused: unknown = await unleased.target.callFunction("{}").then(
-      () => "answered",
-      (error: unknown) =>
+    const refused: unknown = await unleased.target
+      .callFunction("{}")
+      .then(() => "answered")
+      .catch((error: unknown) =>
         error instanceof Error ? appErrors.codeOf(error) : undefined
-    );
+      );
     expect({
       answered,
       calls: leased.asked.calls,

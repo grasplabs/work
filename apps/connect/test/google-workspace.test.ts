@@ -2259,6 +2259,34 @@ const refusedFor = (reason: string) => ({
   error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason }] },
 });
 
+const renewedWith = async (granted: (before: string) => string) => {
+  const connection = await connected();
+  const [row] = await drizzle(env.DB)
+    .select({ granted: connectionTokens.grantedScopes })
+    .from(connectionTokens)
+    .where(eq(connectionTokens.connectionId, connection.id));
+  providers.state.refreshGranted = granted(row?.granted ?? "");
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({ accessExpiresAt: new Date(0) })
+    .where(eq(connectionTokens.connectionId, connection.id));
+  const sentBefore = paths().length;
+  const read = await outcome(
+    call(connection, "gmail.users.messages.list", {
+      userId: invoices,
+      maxResults: 2,
+    })
+  );
+  return {
+    read,
+    reachedGmail: paths()
+      .slice(sentBefore)
+      .some((path) => path.startsWith("/gmail/v1/users/")),
+    status: await statusOf(connection),
+    ...(await keptOf(connection)),
+  };
+};
+
 describe("the Google Workspace connector, refused by Google", () => {
   it("answers a refusal its grant can't explain as Google's, with Google's reason, a service not switched on for Grasp as such, and stays connected", async () => {
     // Change own off: the grant holds no right of it, and needs none.
@@ -2399,33 +2427,6 @@ describe("the Google Workspace connector, refused by Google", () => {
   });
 
   it("keeps a connection whose renewal names the rights it held otherwise, and asks for reconnecting at the renewal that holds less", async () => {
-    const renewedWith = async (granted: (before: string) => string) => {
-      const connection = await connected();
-      const [row] = await drizzle(env.DB)
-        .select({ granted: connectionTokens.grantedScopes })
-        .from(connectionTokens)
-        .where(eq(connectionTokens.connectionId, connection.id));
-      providers.state.refreshGranted = granted(row?.granted ?? "");
-      await drizzle(env.DB)
-        .update(connectionTokens)
-        .set({ accessExpiresAt: new Date(0) })
-        .where(eq(connectionTokens.connectionId, connection.id));
-      const sentBefore = paths().length;
-      const read = await outcome(
-        call(connection, "gmail.users.messages.list", {
-          userId: invoices,
-          maxResults: 2,
-        })
-      );
-      return {
-        read,
-        reachedGmail: paths()
-          .slice(sentBefore)
-          .some((path) => path.startsWith("/gmail/v1/users/")),
-        status: await statusOf(connection),
-        ...(await keptOf(connection)),
-      };
-    };
     // Google lists its rights by full URL, one space between them; the
     // sign-in's it may name otherwise (userinfo.email for email) or leave
     // out.

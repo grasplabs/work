@@ -180,12 +180,12 @@ describe(connectionNames, () => {
   });
 });
 
-describe(stateOf, () => {
-  const stateWith = (...connections: ListedConnection[]) => {
-    const [integration] = integrationsOf([entry("microsoft", [])], connections);
-    return integration === undefined ? undefined : stateOf(integration);
-  };
+const stateWith = (...connections: ListedConnection[]) => {
+  const [integration] = integrationsOf([entry("microsoft", [])], connections);
+  return integration === undefined ? undefined : stateOf(integration);
+};
 
+describe(stateOf, () => {
   it("says it needs signing in again before anything else", () => {
     expect(
       stateWith(
@@ -221,11 +221,10 @@ describe("filters, search and sections", () => {
     (integration) => integration !== undefined
   );
 
+  const kept = (filter: Parameters<typeof keeps>[0]) =>
+    all.filter((integration) => keeps(filter, integration)).map(({ id }) => id);
+
   it("keeps what each filter names: everything, what is connected, or one kind", () => {
-    const kept = (filter: Parameters<typeof keeps>[0]) =>
-      all
-        .filter((integration) => keeps(filter, integration))
-        .map(({ id }) => id);
     expect(kept({ show: "all" })).toStrictEqual([
       "microsoft",
       "google",

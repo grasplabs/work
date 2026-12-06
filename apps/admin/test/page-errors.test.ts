@@ -66,10 +66,9 @@ describe("a page's error report", () => {
             // SAFETY: each is what a page elsewhere might send in its place:
             // the Worker checks it, which is what this tests.
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-            await callServerFn(reportPageErrorFn, each as typeof report).then(
-              () => "taken",
-              () => "refused"
-            )
+            await callServerFn(reportPageErrorFn, each as typeof report)
+              .then(() => "taken")
+              .catch(() => "refused")
         )
       );
     });

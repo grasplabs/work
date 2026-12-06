@@ -37,7 +37,7 @@ export const teamsBotOf = (stored: string | null): TeamsBot | null => {
   if (stored === null) {
     return null;
   }
-  let parsed: unknown = undefined;
+  let parsed: unknown;
   try {
     parsed = JSON.parse(stored);
   } catch {

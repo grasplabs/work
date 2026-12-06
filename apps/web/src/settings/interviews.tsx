@@ -33,22 +33,21 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { formatDay, formatDayMonth, formatNumber } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { todayIndex } from "../onboarding/campaign/campaign-words.ts";
-import { useCore } from "../use-core.ts";
 import { InterviewLinks } from "./interview-links.tsx";
 import type { LinksFilter } from "./interview-links.tsx";
 import { linkRows, needsAdmin } from "./interview-rows.ts";
 import type { LinkRow } from "./interview-rows.ts";
 import { InterviewTeams } from "./interview-teams.tsx";
+import { useFigureNames } from "./interviews-loading.tsx";
+import type { InterviewsData } from "./interviews-read.ts";
 import { interviewStyles as styles } from "./interviews.styles.ts";
-import { LoadingLines, SettingsGroup } from "./section.tsx";
+import { SettingsGroup } from "./section.tsx";
 
 // Settings › Interviews, for the company's own admins: where the
 // onboarding's interviews stand, on one page. The figures and, in one
@@ -61,30 +60,6 @@ import { LoadingLines, SettingsGroup } from "./section.tsx";
 // link that is out, a mail that failed. The campaign page
 // (`/setup?step=listening`) draws the same campaign as a week; this is
 // the place to read it and act on it.
-
-/** What the section shows, as core answers it. */
-interface InterviewsData {
-  view: OnboardingView;
-  campaign: Campaign | null;
-  links: LinkToSend[];
-}
-
-const readInterviews = async (
-  core: Pick<CoreConnection, "withSession">,
-  left?: AbortSignal
-): Promise<Loaded<InterviewsData>> =>
-  await loadFromCore(
-    core,
-    async (session) => {
-      const [view, campaign, links] = await Promise.all([
-        session.onboarding.view(),
-        session.onboarding.campaign(),
-        session.onboarding.links(),
-      ]);
-      return { view, campaign, links };
-    },
-    left
-  );
 
 /** Where the line of what needs the admin jumps to: each table's place on the page. */
 const teamsPlace = "interview-teams";
@@ -171,17 +146,6 @@ const dayStat = (
     label: words.label,
     value: words.dayOf(index + 1),
     change: words.closes,
-  };
-};
-
-/** The four figures' names, which the placeholders keep while the page is read. */
-const useFigureNames = () => {
-  const { t } = useLingui();
-  return {
-    colleagues: t`Colleagues talked`,
-    leads: t`Team leads talked`,
-    day: t`Day`,
-    known: t`Grasp knows`,
   };
 };
 
@@ -536,57 +500,23 @@ const Interviews = ({
   );
 };
 
-/** The page while it is read: the figures' and a table's placeholders. */
-const InterviewsLoading = () => {
+/**
+ * Settings › Interviews, as its route read it (`readInterviews`);
+ * `reread` has the route read it again after each change, and waits for
+ * that.
+ */
+export const InterviewsPanel = ({
+  loaded,
+  reread,
+}: {
+  loaded: Loaded<InterviewsData>;
+  reread: () => Promise<void>;
+}) => {
   const { t } = useLingui();
-  const names = useFigureNames();
-  return (
-    <>
-      <StatGroup
-        aria-label={t`The interviews at a glance`}
-        columns={2}
-        items={Object.values(names).map((label) => ({
-          label,
-          value: "",
-          change: "",
-        }))}
-        loading
-      />
-      <SettingsGroup loading title="">
-        <LoadingLines lines={5} />
-      </SettingsGroup>
-    </>
-  );
-};
-
-/** Settings › Interviews: read when it is opened, and again after each change. */
-export const InterviewsPanel = () => {
-  const { t } = useLingui();
-  const core = useCore();
-  const [loaded, setLoaded] = useState<Loaded<InterviewsData>>();
-  useEffect(() => {
-    const left = new AbortController();
-    const read = async (): Promise<void> => {
-      const first = await readInterviews(core, left.signal);
-      if (!left.signal.aborted) {
-        setLoaded(first);
-      }
-    };
-    void read();
-    return () => {
-      left.abort();
-    };
-  }, [core]);
-  const reload = async (): Promise<void> => {
-    setLoaded(await readInterviews(core));
-  };
-  if (loaded === undefined) {
-    return <InterviewsLoading />;
-  }
   if (loaded.state !== "ready") {
     return (
       <SettingsGroup title={t`Progress`}>
-        <NotLoadedState heading="h3" page={loaded} reread={reload} />
+        <NotLoadedState heading="h3" page={loaded} reread={reread} />
       </SettingsGroup>
     );
   }
@@ -614,7 +544,7 @@ export const InterviewsPanel = () => {
     <Interviews
       campaign={campaign}
       links={links}
-      onChanged={reload}
+      onChanged={reread}
       view={view}
     />
   );

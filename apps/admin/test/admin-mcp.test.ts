@@ -168,6 +168,28 @@ const limiterAllowing = (allowed: number): RateLimit => {
   };
 };
 
+const listing = () =>
+  new Request(`${origin}/mcp`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify(rpc("tools/list")),
+  });
+
+const dailyDigestCall = () =>
+  new Request(`${origin}/mcp`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify(
+      rpc("tools/call", { name: "daily_digest", arguments: {} })
+    ),
+  });
+
 describe("the admin's MCP", () => {
   useStoreSecrets({ deployer: token });
   // Only each test's own clients are read, and only its own calls audited.
@@ -403,30 +425,10 @@ describe("the admin's MCP", () => {
     const acme = await liveClient();
     acme.core.admin = readySnapshot("Acme");
     const limited = { ...env, ADMIN_MCP_RATE_LIMIT: limiterAllowing(1) };
-    const call = () =>
-      new Request(`${origin}/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-        },
-        body: JSON.stringify(
-          rpc("tools/call", { name: "daily_digest", arguments: {} })
-        ),
-      });
-    const listing = () =>
-      new Request(`${origin}/mcp`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-        },
-        body: JSON.stringify(rpc("tools/list")),
-      });
 
     const jwt = await mcpJwt(staff.email);
-    const first = await adminMcp(call(), staff, jwt, limited);
-    const second = await adminMcp(call(), staff, jwt, limited);
+    const first = await adminMcp(dailyDigestCall(), staff, jwt, limited);
+    const second = await adminMcp(dailyDigestCall(), staff, jwt, limited);
     const listed = await adminMcp(listing(), staff, jwt, limited);
     const audited = await mcpCalls();
 

@@ -113,15 +113,13 @@ describe("the kickoff from an organization's Steps", () => {
     // is loading is cancelled as hung (test/pages.ts).
     const asks = [
       async () =>
-        await bringIn(clientId, fileOf(transcript), null).then(
-          () => "answered",
-          () => "refused"
-        ),
+        await bringIn(clientId, fileOf(transcript), null)
+          .then(() => "answered")
+          .catch(() => "refused"),
       async () =>
-        await bringIn(clientId, "A".repeat(transcriptBase64MaxLength + 4)).then(
-          () => "answered",
-          () => "refused"
-        ),
+        await bringIn(clientId, "A".repeat(transcriptBase64MaxLength + 4))
+          .then(() => "answered")
+          .catch(() => "refused"),
       async () => await bringIn(offboarded.clientId, fileOf(transcript)),
       async () => await bringIn("no-such-client", fileOf(transcript)),
     ];

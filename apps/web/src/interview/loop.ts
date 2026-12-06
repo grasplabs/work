@@ -290,6 +290,19 @@ const unheld = (): void => {
   );
 };
 
+/**
+ * The interview with its clock moved on (`ticked`), as a turn lands in the conversation or one
+ * opens: they are there, so only a gap of more than `awayAfterMs` between turns is time away. To
+ * now while the conversation goes on; while it is held, only to when it was held, as the time
+ * held is added once it can go on (`unheld`), never again as a gap. Moved only as a conversation
+ * opened, five minutes into one that never paused every further second was time away, so the
+ * minutes stood still and the time was never up; counted both ways, an outage rewound them.
+ */
+const clocked = (progress: InterviewProgress): InterviewProgress => {
+  const at = heldSince ?? Date.now();
+  return (progress.seenAt ?? 0) > at ? progress : ticked(progress, at);
+};
+
 /** Nothing stands in the bar any more. */
 const unstuck = (): void => {
   owed = null;
@@ -379,15 +392,6 @@ const checkIns: {
   areas: Map<string, string>;
   part: CheckInPart | null;
 } = { mark: 0, last: false, areas: new Map(), part: null };
-/**
- * The interview as a turn lands in the conversation now: they are there, so its clock counts up to
- * this moment (`ticked`), and only a gap between turns longer than `awayAfterMs` is time away.
- * Moved only as a conversation opened, five minutes into one that never paused every further second
- * counted as away: the minutes stood still, no later check-in came, and the time was never up.
- */
-const turnAt = (progress: InterviewProgress): InterviewProgress =>
-  ticked(progress, Date.now());
-
 const forgetCheckIns = (): void => {
   checkIns.mark = 0;
   checkIns.last = false;
@@ -454,8 +458,8 @@ const standingOf = (told: LoopWords) => {
   }
   // The clock moves on to this call first: the minutes core is told leave
   // out what was time away since the last one.
-  const at = Date.now();
-  update((progress) => ticked(progress, at));
+  update(clocked);
+  const at = heldSince ?? Date.now();
   const now = progressNow();
   return {
     secret: link.secret,
@@ -697,9 +701,29 @@ const showHeard = (): void => {
   });
 };
 
-/** Whether a check-in may be told now: in a conversation that is open, before its end, and not one they came back to to add something. */
-const mayCheckIn = (): boolean =>
-  live !== null && !toldTimeUp && !liveSumsUp && !progressNow().adding;
+/** The interview with its clock moved on to now, and the minutes it has taken (`clocked`). */
+const usedNow = (): { now: InterviewProgress; minutes: number } => {
+  const now = clocked(progressNow());
+  return { now, minutes: minutesAt(now, heldSince ?? Date.now()) };
+};
+
+/**
+ * Whether a check-in may be told now: in a conversation that is open and before its end, its
+ * minutes not over, he isn't summing up (as this conversation knows, or as the interview kept
+ * says, back after a drop, a pause or a reload in his summary), and it isn't one they came back
+ * to to add something.
+ */
+const mayCheckIn = (): boolean => {
+  const { now, minutes } = usedNow();
+  return (
+    live !== null &&
+    !toldTimeUp &&
+    !liveSumsUp &&
+    now.phase !== "readback" &&
+    !now.adding &&
+    minutes < budgetMinutes
+  );
+};
 
 /**
  * Tells him where the interview stands against his checklist, in the conversation, as context: the
@@ -709,8 +733,7 @@ const mayCheckIn = (): boolean =>
  * test, 2026-12-05).
  */
 const tellCheckIn = (): void => {
-  const at = Date.now();
-  const now = ticked(progressNow(), at);
+  const { now, minutes } = usedNow();
   live?.nudge(
     checkInNote({
       kind: kindNow(),
@@ -721,21 +744,20 @@ const tellCheckIn = (): void => {
           return area === undefined ? { tag } : { tag, area };
         }),
       phase: checkIns.part === "others" ? "others" : now.phase,
-      minutes: minutesAt(now, at),
+      minutes,
       budget: budgetMinutes,
     })
   );
 };
 
 /**
- * A turn landed: once the minutes used passed a mark (`checkInMinutes`) he wasn't told at yet, a
- * check-in, before he answers it. At a turn, not on a clock of its own: it is when he chooses what
- * to ask next, and a turn is what moves the interview's clock (`turnAt`). A mark passed while no
+ * A turn landed, theirs or his: once the minutes used passed a mark (`checkInMinutes`) he wasn't
+ * told at yet, a check-in. At a turn, not on a clock of its own: it is when he chooses what to ask
+ * next, and a turn is what moves the interview's clock (`clocked`). A mark passed while no
  * conversation was open, or at its end, is let go.
  */
 const checkInAfterTurn = (): void => {
-  const at = Date.now();
-  const used = minutesAt(progressNow(), at);
+  const used = usedNow().minutes;
   const mark = checkInMinutes.findLast((minutes) => used >= minutes) ?? 0;
   if (mark <= checkIns.mark || !mayCheckIn()) {
     return;
@@ -752,7 +774,7 @@ const keepResting = (): void => {
   liveResting = [];
   for (const sentence of resting) {
     update((progress) =>
-      withSpoken(turnAt(progress), { from: "person", text: sentence })
+      withSpoken(clocked(progress), { from: "person", text: sentence })
     );
   }
   if (resting.length > 0) {
@@ -881,11 +903,14 @@ const liveSegment = ({ id, from, text, final }: LiveSegment): void => {
     const apart = hisFirst;
     hisFirst = false;
     update((progress) =>
-      withSpoken(turnAt(progress), { from: "stephen", text: heardText }, apart)
+      withSpoken(clocked(progress), { from: "stephen", text: heardText }, apart)
     );
     if (apart) {
       flushEarly();
     }
+    // Spoken, their turn rests a moment before it is kept: his own line is a turn too, so a
+    // check-in isn't an exchange late.
+    checkInAfterTurn();
   }
 };
 
@@ -958,9 +983,11 @@ const left = async (): Promise<void> => {
   // Nothing more of him is heard from now: what is still noted below takes a moment.
   session?.hush(true);
   void session?.setMuted(true);
+  // No longer the one open before what rests is kept: a check-in its turn is due waits for the
+  // next conversation, never sent to this one as it closes.
+  live = null;
   keepResting();
   liveCount += 1;
-  live = null;
   liveMuting?.();
   liveMuting = null;
   paceLive(false);
@@ -1506,7 +1533,7 @@ export const sendTyped = (text: string): void => {
   const at = performance.now();
   meter.sent(at);
   update((progress) =>
-    withLine(turnAt(progress), {
+    withLine(clocked(progress), {
       from: "person",
       text: typed,
       typed: true,
@@ -1586,6 +1613,18 @@ const elsewhereNow = (): void => {
 /** Stops watching whether the browser is online (`watchConnection`). */
 let unwatchConnection: (() => void) | null = null;
 
+const offline = (): void => {
+  if (on && words !== null && state.trouble === null) {
+    stuck(words.offline, null);
+  }
+};
+
+const online = (): void => {
+  if (on && words !== null && state.trouble?.message === words.offline) {
+    unstuck();
+  }
+};
+
 /**
  * Offline, the bar at the top says so at once and the clock stands still (it ran on with nothing
  * on screen, 2026-11-28); back online, the bar goes, and a conversation that dropped meanwhile
@@ -1593,16 +1632,6 @@ let unwatchConnection: (() => void) | null = null;
  */
 const watchConnection = (): void => {
   unwatchConnection?.();
-  const offline = (): void => {
-    if (on && words !== null && state.trouble === null) {
-      stuck(words.offline, null);
-    }
-  };
-  const online = (): void => {
-    if (on && words !== null && state.trouble?.message === words.offline) {
-      unstuck();
-    }
-  };
   window.addEventListener("offline", offline);
   window.addEventListener("online", online);
   if (!navigator.onLine) {
@@ -1658,9 +1687,13 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   on = false;
   void leaveLive();
   if (!keep) {
+    // Nor was he told the time is up, or owed a summary at once: the conversation the copy kept
+    // elsewhere opens is told so again, as its minutes say (page.tsx `useClock`).
     unsent = [];
     early = [];
     forgetCheckIns();
+    toldTimeUp = false;
+    sumUpOnJoin = false;
   }
   owed = null;
   unheld();

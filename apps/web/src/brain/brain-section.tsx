@@ -19,6 +19,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
+import { UnmarkedLink } from "../frame/unmarked-link.tsx";
 import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
 import { atlasOf, TEAM_FOLDER } from "./brain-atlas.ts";
@@ -50,7 +51,7 @@ const partIcon = (id: RegionId): IconData => {
 const noteItem = (note: Note): TreeNode => ({
   value: note.id,
   label: note.title,
-  render: <Link params={{ noteId: note.id }} to="/brain/$noteId" />,
+  render: <UnmarkedLink params={{ noteId: note.id }} to="/brain/$noteId" />,
 });
 
 /**
@@ -83,6 +84,11 @@ export const useBrainSection = (
   const { t } = useLingui();
   const { pathname, search } = useLocation();
   const match = useMatch({ from: "/_shell/brain", shouldThrow: false });
+  // Only while a page of the Brain is being opened or shows: leaving it,
+  // the sidebar's own list marks the page being opened.
+  if (pathname !== "/brain" && !pathname.startsWith("/brain/")) {
+    return undefined;
+  }
   const loaded = match?.loaderData;
   const read = loaded?.state === "ready" ? loaded.data : undefined;
   if (read === undefined) {
@@ -119,7 +125,7 @@ export const useBrainSection = (
         value: region.id,
         label: region.name,
         icon: partIcon(region.id),
-        render: <Link search={{ region: region.id }} to="/brain" />,
+        render: <UnmarkedLink search={{ region: region.id }} to="/brain" />,
         ...(open > 0
           ? {
               end: (
@@ -143,7 +149,7 @@ export const useBrainSection = (
     icon: BrainIcon,
     // Its name opens the Brain's overview: no Overview row of its own.
     home: (lead, title) => (
-      <Link to="/brain">
+      <Link activeOptions={{ exact: true }} to="/brain">
         {lead}
         {title}
       </Link>

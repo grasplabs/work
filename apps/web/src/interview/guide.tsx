@@ -228,7 +228,7 @@ const styles = stylex.create({
   },
   stepOn: { backgroundColor: colors.mint },
   // Typed: what he says at this step, under the steps, to be read (nobody hears it). Over the
-  // light's dim, so it reads as clearly as it would without it.
+  // light's dim, in the default text colour: on the dimmed page it still reads well above 4.5:1.
   read: {
     position: "relative",
     zIndex: 4,
@@ -723,7 +723,7 @@ export const Guide = ({
       {/* Typed, nobody hears him: what he says at this step stands here, "press me" included. */}
       {mode === "talk" ? null : (
         <div key={`read-${spot}`} {...stylex.props(styles.read, fadeIn)}>
-          <Text>{words[spot].spoken}</Text>
+          <Text color="default">{words[spot].spoken}</Text>
         </div>
       )}
     </div>

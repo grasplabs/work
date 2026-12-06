@@ -367,6 +367,21 @@ const titles = (id: "draft-unpublished" | "draft-published"): string[] =>
 /** A published version's label, before what it is marked. */
 const labelled = /^26\.10\.(?<number>\d+)/u;
 
+// Numbered by the file each touched.
+const pointsFrom = (from: number, count: number) =>
+  Array.from({ length: count }, (_, at) =>
+    point(from - at, { touched: [`f${String(from - at)}.md`] })
+  );
+
+const versionNumbered = (number: number): AppVersion => ({
+  ...versionOf(1),
+  version: number,
+  label: `26.10.${number}`,
+  parent: number === 1 ? null : number - 1,
+  tree: `tree-${number}`,
+  createdAt: new Date(Date.UTC(2026, 9, 1) + number * 60_000).toISOString(),
+});
+
 describe("An App's History", () => {
   afterEach(() => {
     act(() => {
@@ -550,12 +565,7 @@ describe("An App's History", () => {
   });
 
   it("reads on from the newest page once more were written than a page holds, never skipping the checkpoints between", async () => {
-    // Numbered by the file each touched.
-    const numbered = (from: number, count: number) =>
-      Array.from({ length: count }, (_, at) =>
-        point(from - at, { touched: [`f${String(from - at)}.md`] })
-      );
-    const many = numbered(100, 100);
+    const many = pointsFrom(100, 100);
     const { session } = fakeApps({
       role: "builder",
       changed: ["notes.md"],
@@ -569,7 +579,7 @@ describe("An App's History", () => {
     }
     await settled();
     // Sixty written since, and the draft read again at its new revision.
-    many.unshift(...numbered(160, 60));
+    many.unshift(...pointsFrom(160, 60));
     const unpublished = section("draft-unpublished") ?? document;
     await press(button("Restore", unpublished));
     await press(
@@ -833,14 +843,6 @@ describe("An App's History", () => {
 
   it("drops an older page still on its way when the versions move, and goes on from the newest", async () => {
     const total = 250;
-    const numbered = (number: number): AppVersion => ({
-      ...versionOf(1),
-      version: number,
-      label: `26.10.${number}`,
-      parent: number === 1 ? null : number - 1,
-      tree: `tree-${number}`,
-      createdAt: new Date(Date.UTC(2026, 9, 1) + number * 60_000).toISOString(),
-    });
     // The newest fifty never live yet: one published elsewhere moves them.
     const { session } = fakeApps({ role: "builder", current: total - 50 });
     // The third page waits until the test lets it answer.
@@ -854,7 +856,7 @@ describe("An App's History", () => {
       }
       const top = before === undefined ? total : before - 1;
       return Array.from({ length: Math.min(100, top) }, (_, at) =>
-        numbered(top - at)
+        versionNumbered(top - at)
       );
     };
     const router = await shown(session, person("user-owner", "builder"));
@@ -952,6 +954,20 @@ describe("A workflow's History", () => {
   });
 });
 
+const shownFor = async (
+  viewer: Identity,
+  archived: boolean
+): Promise<boolean> => {
+  const { session } = fakeApps({ role: "builder", archived });
+  await shown(session, viewer);
+  const offered = button("Delete") !== undefined;
+  act(() => {
+    root?.unmount();
+  });
+  document.body.innerHTML = "";
+  return offered;
+};
+
 describe("Deleting an archived App", () => {
   afterEach(() => {
     act(() => {
@@ -978,20 +994,6 @@ describe("Deleting an archived App", () => {
   });
 
   it("offers it to nobody else, and not before it is archived", async () => {
-    const shownFor = async (
-      viewer: Identity,
-      archived: boolean
-    ): Promise<boolean> => {
-      const { session } = fakeApps({ role: "builder", archived });
-      await shown(session, viewer);
-      const offered = button("Delete") !== undefined;
-      act(() => {
-        root?.unmount();
-      });
-      document.body.innerHTML = "";
-      return offered;
-    };
-
     expect({
       admin: await shownFor(person("user-admin", "admin"), true),
       otherBuilder: await shownFor(person("user-bo", "builder"), true),

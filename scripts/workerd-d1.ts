@@ -58,7 +58,7 @@ export const d1Migrations = (migrationsDir: string): D1Migration[] =>
     queries: readFileSync(path.join(migrationsDir, file), "utf-8")
       .split(statementBreakpoint)
       .map((query) => query.trim())
-      .filter((query) => query.replace(commentLine, "").trim().length > 0),
+      .filter((query) => query.replaceAll(commentLine, "").trim().length > 0),
   }));
 
 /** Every D1 database a Worker binds, from its wrangler.jsonc. */

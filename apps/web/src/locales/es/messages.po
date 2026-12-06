@@ -4966,7 +4966,7 @@ msgstr "Código de {file}"
 msgid "Code of {name}"
 msgstr "Código de {name}"
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Compañeros que hablaron"
 
@@ -5832,6 +5832,7 @@ msgid "Date"
 msgstr "Fecha"
 
 #: src/settings/ai-spend.tsx
+#: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
 msgid "Day"
 msgstr "Día"
@@ -8653,7 +8654,7 @@ msgstr "Grasp guarda estos datos de inicio de sesión sellados, los usa solo par
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 msgstr "Grasp guarda lo que le dices a Stephen en una aplicación de chat, para que pueda seguir la conversación y aprender de ella."
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Grasp knows"
 msgstr "Grasp sabe"
 
@@ -13508,7 +13509,7 @@ msgstr "Opiniones y comentarios:"
 
 #: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunities-frame.tsx
 #: src/routes/_shell.brain.tsx
 msgctxt "the Brain's opportunities page"
 msgid "Opportunities"
@@ -17780,7 +17781,7 @@ msgstr "El equipo no coincide con el directorio"
 msgid "Team for {who}"
 msgstr "Equipo para {who}"
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Team leads talked"
 msgstr "Responsables que hablaron"
 
@@ -17804,6 +17805,7 @@ msgstr "Tamaño del equipo desconocido."
 #: src/brain/brain.ts
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
+#: src/routes/_shell.settings.teams.tsx
 #: src/settings/interview-teams.tsx
 #: src/settings/sections.ts
 #: src/settings/teams.tsx
@@ -18586,6 +18588,7 @@ msgstr "Las entrevistas han terminado. Te avisaremos cuando Grasp abra."
 msgid "The interviews are paused for now. Try again a little later."
 msgstr "Las entrevistas están en pausa por ahora. Vuelve a intentarlo un poco más tarde."
 
+#: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
 msgid "The interviews at a glance"
 msgstr "Las entrevistas de un vistazo"
@@ -21704,7 +21707,7 @@ msgstr "Lo que se vio hacer a cinco o más personas del equipo:"
 msgid "What gets in the way"
 msgstr "Lo que estorba"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunities-frame.tsx
 msgid "What Grasp could automate, largest first."
 msgstr "Lo que Grasp podría automatizar, lo más grande primero."
 

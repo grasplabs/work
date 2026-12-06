@@ -8,7 +8,6 @@ import type {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
-import { Container } from "@grasp-os/ui/components/container";
 import { Empty, EmptyHeader, EmptyTitle } from "@grasp-os/ui/components/empty";
 import { Heading } from "@grasp-os/ui/components/heading";
 import {
@@ -20,7 +19,6 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
-import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -28,18 +26,17 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { formatDecimal, formatList } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
+import { OpportunitiesFrame } from "./opportunities-frame.tsx";
 import { draftOf, titleOf } from "./opportunity-drafts.ts";
-import { PageSkeletonList } from "./page-skeletons.tsx";
 
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
 // the company's teams describe their work and how five or more of a team
@@ -69,9 +66,20 @@ const acting = async (
   }
 };
 
+/**
+ * Has the route read the page again: done however it went, as the page
+ * shows what the route read (a read that failed says so itself).
+ * Outside the page, as the React Compiler can't compile `try`.
+ */
+const readAgain = async (reread: () => Promise<void>): Promise<void> => {
+  try {
+    await reread();
+  } catch {
+    // The page shows the route's last read, which says why.
+  }
+};
+
 const styles = stylex.create({
-  // A page of the brain: its own pane that scrolls, round the library's page column.
-  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   card: { display: "flex", flexDirection: "column", gap: space["4"] },
   head: {
@@ -486,150 +494,147 @@ const Dismissed = ({
   );
 };
 
-/** The admin's Opportunities page. */
-export const OpportunitiesPage = () => {
+/**
+ * The admin's Opportunities page, as its route read it
+ * (`readOpportunities`); `reread` has the route read it again, and waits
+ * for that.
+ */
+export const OpportunitiesPage = ({
+  read,
+  reread,
+}: {
+  read: Loaded<Opportunity[]>;
+  reread: () => Promise<void>;
+}) => {
   const core = useCore();
   const { i18n, t } = useLingui();
-  const [read, setRead] = useState<Loaded<Opportunity[]>>();
-  // Counts the tries, so Try again reads them again.
-  const [tried, setTried] = useState(0);
+  // Whether each opportunity hidden or shown again on this page is hidden
+  // now, by its routine, until the route has read them again: from then
+  // on, as core says, which may differ (its evidence changed, another
+  // admin showed it again).
+  const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(
+    new Map()
+  );
+  // The one hidden last on this page, with Undo, while core keeps it hidden.
+  const [hidden, setHidden] = useState<Opportunity | undefined>();
+  const [changedOn, setChangedOn] = useState(read);
+  if (read !== changedOn) {
+    setChangedOn(read);
+    setChanged(new Map());
+    const listed =
+      read.state === "ready"
+        ? read.data.find(({ routine }) => routine === hidden?.routine)
+        : undefined;
+    if (hidden !== undefined && listed?.dismissed !== true) {
+      setHidden(undefined);
+    }
+  }
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
-  // The one hidden last on this page, with Undo, until the page is left.
-  const [hidden, setHidden] = useState<Opportunity | undefined>();
 
-  useEffect(() => {
-    const left = new AbortController();
-    void (async () => {
-      const answer = await loadFromCore(
-        core,
-        async (session) => await session.opportunities.list(),
-        left.signal
-      );
-      if (!left.signal.aborted) {
-        setRead(answer);
-      }
-    })();
-    return () => {
-      left.abort();
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `tried` says when to read again
-  }, [core, tried]);
-
-  /** Hides `opportunity` for every admin, or shows it again. */
+  /** Hides `opportunity` for every admin, or shows it again; one at a time. */
   const act = (opportunity: Opportunity, hide: boolean) => {
+    if (busy) {
+      return;
+    }
     setBusy(true);
     setFailed(undefined);
     void (async () => {
       const refused = await acting(core, opportunity, hide);
-      setBusy(false);
-      if (refused !== undefined) {
+      if (refused === undefined) {
+        setHidden(hide ? opportunity : undefined);
+        setChanged((now) => new Map(now).set(opportunity.routine, hide));
+        // What core keeps now, for this page and for coming back to it:
+        // nothing else is taken until it is read.
+        await readAgain(reread);
+      } else {
         setFailed(refused);
-        return;
       }
-      setHidden(hide ? opportunity : undefined);
-      setRead((now) =>
-        now?.state === "ready"
-          ? {
-              state: "ready",
-              data: now.data.map((each) =>
-                each.routine === opportunity.routine
-                  ? { ...each, dismissed: hide }
-                  : each
-              ),
-            }
-          : now
-      );
+      setBusy(false);
     })();
   };
 
-  const all = read?.state === "ready" ? read.data : [];
+  const all =
+    read.state === "ready"
+      ? read.data.map((each) => ({
+          ...each,
+          dismissed: changed.get(each.routine) ?? each.dismissed,
+        }))
+      : [];
   const open = all.filter(({ dismissed }) => !dismissed);
   const dismissed = all.filter(({ dismissed: hiddenNow }) => hiddenNow);
-  const hiddenTitle = hidden === undefined ? "" : titleOf(hidden, i18n.locale);
+  // Said only while the one hidden last is hidden, as core lists it (or
+  // as just asked): not once core says it is open again, nor while the
+  // list can't be read.
+  const stillHidden =
+    hidden === undefined
+      ? undefined
+      : dismissed.find(({ routine }) => routine === hidden.routine);
+  const hiddenTitle =
+    stillHidden === undefined ? "" : titleOf(stillHidden, i18n.locale);
 
   return (
-    // A page of the brain: the title in the serif, in the library's page column.
-    <div {...stylex.props(styles.pane)}>
-      <Container size="lg">
-        <PageHeader
-          description={<Trans>What Grasp could automate, largest first.</Trans>}
-          title={
-            <Trans context="the Brain's opportunities page">
-              Opportunities
+    <OpportunitiesFrame>
+      {read.state === "ready" ? null : (
+        <NotLoadedState heading="h2" page={read} reread={reread} />
+      )}
+      {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
+      {stillHidden === undefined ? null : (
+        <div {...stylex.props(styles.row)}>
+          <Text as="span" size="sm">
+            <Trans>
+              {hiddenTitle} is hidden for every admin until its evidence
+              changes.
             </Trans>
-          }
-        />
-        {read === undefined || read.state === "ready" ? null : (
-          <NotLoadedState
-            again={() => {
-              setTried(tried + 1);
+          </Text>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              act(stillHidden, false);
             }}
-            heading="h2"
-            page={read}
-          />
-        )}
-        {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
-        {hidden === undefined ? null : (
-          <div {...stylex.props(styles.row)}>
-            <Text as="span" size="sm">
-              <Trans>
-                {hiddenTitle} is hidden for every admin until its evidence
-                changes.
-              </Trans>
-            </Text>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                act(hidden, false);
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t({
+              message: "Undo",
+              context: "shows the opportunity just hidden again",
+            })}
+          </Button>
+        </div>
+      )}
+      {read.state === "ready" && all.length === 0 ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle level={2}>
+              <Trans>Nothing to automate yet</Trans>
+            </EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      ) : null}
+      {open.length > 0 ? (
+        <ul {...stylex.props(styles.cards)}>
+          {open.map((opportunity) => (
+            <OpportunityCard
+              busy={busy}
+              key={opportunity.routine}
+              onDismiss={() => {
+                act(opportunity, true);
               }}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t({
-                message: "Undo",
-                context: "shows the opportunity just hidden again",
-              })}
-            </Button>
-          </div>
-        )}
-        {read === undefined ? (
-          <PageSkeletonList header={false} rows={6} variant="items" />
-        ) : null}
-        {read?.state === "ready" && all.length === 0 ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle level={2}>
-                <Trans>Nothing to automate yet</Trans>
-              </EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : null}
-        {open.length > 0 ? (
-          <ul {...stylex.props(styles.cards)}>
-            {open.map((opportunity) => (
-              <OpportunityCard
-                busy={busy}
-                key={opportunity.routine}
-                onDismiss={() => {
-                  act(opportunity, true);
-                }}
-                opportunity={opportunity}
-              />
-            ))}
-          </ul>
-        ) : null}
-        {dismissed.length > 0 ? (
-          <Dismissed
-            busy={busy}
-            dismissed={dismissed}
-            onRestore={(opportunity) => {
-              act(opportunity, false);
-            }}
-          />
-        ) : null}
-      </Container>
-    </div>
+              opportunity={opportunity}
+            />
+          ))}
+        </ul>
+      ) : null}
+      {dismissed.length > 0 ? (
+        <Dismissed
+          busy={busy}
+          dismissed={dismissed}
+          onRestore={(opportunity) => {
+            act(opportunity, false);
+          }}
+        />
+      ) : null}
+    </OpportunitiesFrame>
   );
 };

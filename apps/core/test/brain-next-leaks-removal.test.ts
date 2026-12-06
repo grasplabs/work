@@ -50,95 +50,132 @@ import {
 
 const idp = mockIdp();
 
+/**
+ * A team's upload, removed by its uploader's Delete (GRA-1877) through
+ * core's route: a version before its current one, both marked, and a
+ * memory drawn from each about a customer only they name, as
+ * `teamSourceToErase` makes it; its readers the uploader, a team-mate
+ * and an admin of the team. `removed` removes it, as many times as
+ * asked: once is the state every test below reads.
+ */
+const teamUploadToRemove = async () => {
+  await answeringProvider(() => {});
+  const [uploader, { userId: teamMate }, admin] = await Promise.all([
+    signedInApi(idp, "user"),
+    signedInWithRole(idp, "user"),
+    signedInApi(idp, "admin"),
+  ]);
+  const holder = uploader.userId;
+  const teamId = await newTeam(holder, teamMate, admin.userId);
+  const group = `team:${teamId}`;
+  const sharedWord = `s${unique()}`;
+  const markers = {
+    "a version before the current one": markerWord(),
+    "the current version": markerWord(),
+    "a memory drawn from them": markerWord(),
+    "a customer only they name": markerWord(),
+  };
+  const file = (marker: string) => ({
+    name: "Minutes.vtt",
+    bytes: new TextEncoder().encode(
+      `WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nMinutes ${sharedWord} ${marker}\n`
+    ),
+  });
+  const { source } = await uploader.api.brainSources.upload(
+    file(markers["a version before the current one"]),
+    { kind: "team", teamId },
+    crypto.randomUUID()
+  );
+  await uploader.api.brainSources.uploadVersion(
+    source.id,
+    file(markers["the current version"]),
+    crypto.randomUUID()
+  );
+  const key = `${source.producer}:${source.id}`;
+  const customer = markers["a customer only they name"];
+  const drawn = await sharedStore().addMemories({
+    change: crypto.randomUUID(),
+    access: { kind: "audience", group },
+    entities: [
+      {
+        key: "c",
+        kind: "customer",
+        names: [`${sharedWord} ${customer}`],
+        identifiers: [{ type: "ref", value: `ref:${customer}` }],
+      },
+    ],
+    memories: [1, 2].map((version) => ({
+      about: "c",
+      type: "fact" as const,
+      statement: `${sharedWord} ${markers["a memory drawn from them"]} ${version}`,
+      speaker: { kind: "system" as const },
+      basis: {
+        kind: "source" as const,
+        source: key,
+        version,
+        quote: sharedWord,
+      },
+    })),
+  });
+  return {
+    holder,
+    teamMate,
+    admin: admin.userId,
+    teamId,
+    group,
+    sharedWord,
+    markers,
+    source,
+    key,
+    customer,
+    entity: drawn.entities.c ?? "",
+    removed: async () => {
+      await uploader.api.brainSources.deleteUpload(source.id);
+    },
+  };
+};
+
+/**
+ * What `pass` finds through `among` (every surface by default) as one
+ * of the readers of a removed team upload (`teamUploadToRemove`), and
+ * every model prompt that carried its markers.
+ */
+const foundOnceRemoved = async (
+  pass: string,
+  who: "holder" | "teamMate" | "admin",
+  among?: readonly [string, Probe][]
+) => {
+  const removing = await teamUploadToRemove();
+  await removing.removed();
+  const personId = removing[who];
+  const findings = await findingsOf(
+    pass,
+    {
+      personId,
+      reader: { person: personId, groups: [removing.group] },
+      personal: true,
+      sharedWord: removing.sharedWord,
+      markers: Object.values(removing.markers),
+      hiddenVersions: everyVersionOf(removing.source),
+      // Its uploader may no longer reach it at all; an admin may, to
+      // erase it (brain-uploads.test.ts).
+      hiddenUploads: who === "admin" ? [] : [removing.source.id],
+      hiddenInstructionFiles: [],
+      instructionGroups: ["company"],
+    },
+    removing.markers,
+    among === undefined ? {} : { among }
+  );
+  const carried = await Promise.all(
+    Object.values(removing.markers).map(carrying)
+  );
+  return { findings, prompted: carried.flat() };
+};
+
 describe(
   "the new Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
   () => {
-    /**
-     * A team's upload, removed by its uploader's Delete (GRA-1877) through
-     * core's route: a version before its current one, both marked, and a
-     * memory drawn from each about a customer only they name, as
-     * `teamSourceToErase` makes it; its readers the uploader, a team-mate
-     * and an admin of the team. `removed` removes it, as many times as
-     * asked: once is the state every test below reads.
-     */
-    const teamUploadToRemove = async () => {
-      await answeringProvider(() => {});
-      const [uploader, { userId: teamMate }, admin] = await Promise.all([
-        signedInApi(idp, "user"),
-        signedInWithRole(idp, "user"),
-        signedInApi(idp, "admin"),
-      ]);
-      const holder = uploader.userId;
-      const teamId = await newTeam(holder, teamMate, admin.userId);
-      const group = `team:${teamId}`;
-      const sharedWord = `s${unique()}`;
-      const markers = {
-        "a version before the current one": markerWord(),
-        "the current version": markerWord(),
-        "a memory drawn from them": markerWord(),
-        "a customer only they name": markerWord(),
-      };
-      const file = (marker: string) => ({
-        name: "Minutes.vtt",
-        bytes: new TextEncoder().encode(
-          `WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nMinutes ${sharedWord} ${marker}\n`
-        ),
-      });
-      const { source } = await uploader.api.brainSources.upload(
-        file(markers["a version before the current one"]),
-        { kind: "team", teamId },
-        crypto.randomUUID()
-      );
-      await uploader.api.brainSources.uploadVersion(
-        source.id,
-        file(markers["the current version"]),
-        crypto.randomUUID()
-      );
-      const key = `${source.producer}:${source.id}`;
-      const customer = markers["a customer only they name"];
-      const drawn = await sharedStore().addMemories({
-        change: crypto.randomUUID(),
-        access: { kind: "audience", group },
-        entities: [
-          {
-            key: "c",
-            kind: "customer",
-            names: [`${sharedWord} ${customer}`],
-            identifiers: [{ type: "ref", value: `ref:${customer}` }],
-          },
-        ],
-        memories: [1, 2].map((version) => ({
-          about: "c",
-          type: "fact" as const,
-          statement: `${sharedWord} ${markers["a memory drawn from them"]} ${version}`,
-          speaker: { kind: "system" as const },
-          basis: {
-            kind: "source" as const,
-            source: key,
-            version,
-            quote: sharedWord,
-          },
-        })),
-      });
-      return {
-        holder,
-        teamMate,
-        admin: admin.userId,
-        teamId,
-        group,
-        sharedWord,
-        markers,
-        source,
-        key,
-        customer,
-        entity: drawn.entities.c ?? "",
-        removed: async () => {
-          await uploader.api.brainSources.deleteUpload(source.id);
-        },
-      };
-    };
-
     it("answers a team's upload its uploader removed as never added to each of its readers, through core and the store", async () => {
       const removing = await teamUploadToRemove();
       const reads = async () => ({
@@ -161,43 +198,6 @@ describe(
         after: { holder: unreadable, teamMate: unreadable, admin: unreadable },
       });
     });
-
-    /**
-     * What `pass` finds through `among` (every surface by default) as one
-     * of the readers of a removed team upload (`teamUploadToRemove`), and
-     * every model prompt that carried its markers.
-     */
-    const foundOnceRemoved = async (
-      pass: string,
-      who: "holder" | "teamMate" | "admin",
-      among?: readonly [string, Probe][]
-    ) => {
-      const removing = await teamUploadToRemove();
-      await removing.removed();
-      const personId = removing[who];
-      const findings = await findingsOf(
-        pass,
-        {
-          personId,
-          reader: { person: personId, groups: [removing.group] },
-          personal: true,
-          sharedWord: removing.sharedWord,
-          markers: Object.values(removing.markers),
-          hiddenVersions: everyVersionOf(removing.source),
-          // Its uploader may no longer reach it at all; an admin may, to
-          // erase it (brain-uploads.test.ts).
-          hiddenUploads: who === "admin" ? [] : [removing.source.id],
-          hiddenInstructionFiles: [],
-          instructionGroups: ["company"],
-        },
-        removing.markers,
-        among === undefined ? {} : { among }
-      );
-      const carried = await Promise.all(
-        Object.values(removing.markers).map(carrying)
-      );
-      return { findings, prompted: carried.flat() };
-    };
 
     it("gives a removed upload's uploader nothing of it through any surface", async () => {
       await expect(

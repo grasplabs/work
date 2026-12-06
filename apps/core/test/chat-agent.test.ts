@@ -962,10 +962,10 @@ describe("withholding around pi's compaction and queue", () => {
       { timeout: 10_000, interval: 10 }
     );
     chat.revoked.add("run-1");
-    const refused = await chat.withheld().then(
-      () => "withheld",
-      () => "refused"
-    );
+    const refused = await chat
+      .withheld()
+      .then(() => "withheld")
+      .catch(() => "refused");
     const still = await chat.mustWithholdMore();
     await chat.pi().root.abort(context);
     await going;

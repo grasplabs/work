@@ -29,15 +29,48 @@ export const sessionEndOf = (
 };
 
 /**
- * Opens a Cap'n Web session with core, on the origin this page came from.
- * The browser sends the session cookie with it, which says who the
- * connection is for as long as it lasts. How it closes is kept
- * (`sessionEndOf`).
+ * The socket index.html's head opened to core (theme.js), once: while it
+ * may still open or is open, and core said nothing on it yet, so nothing
+ * it said goes unheard. Any other is closed and let go of. Taken, the
+ * head's listener and its timer, which closes a socket nobody takes, stop.
+ */
+const takeEarlySocket = (): WebSocket | undefined => {
+  const early: unknown = Reflect.get(globalThis, "__graspCoreSocket");
+  Reflect.deleteProperty(globalThis, "__graspCoreSocket");
+  if (
+    typeof early !== "object" ||
+    early === null ||
+    !("socket" in early) ||
+    !(early.socket instanceof WebSocket)
+  ) {
+    return undefined;
+  }
+  const { socket } = early;
+  if ("taken" in early && early.taken instanceof AbortController) {
+    early.taken.abort();
+  }
+  const usable =
+    !("heard" in early && early.heard === true) &&
+    (socket.readyState === WebSocket.CONNECTING ||
+      socket.readyState === WebSocket.OPEN);
+  if (!usable) {
+    socket.close();
+    return undefined;
+  }
+  return socket;
+};
+
+/**
+ * Opens a Cap'n Web session with core, on the origin this page came from:
+ * the first over the socket the page's head opened (`takeEarlySocket`),
+ * so its round trip is behind it, any other over a socket of its own. The
+ * browser sends the session cookie with it, which says who the connection
+ * is for as long as it lasts. How it closes is kept (`sessionEndOf`).
  */
 export const connectCore = (): RpcStub<CoreApi> => {
   const url = new URL("/rpc", window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(url.href);
+  const socket = takeEarlySocket() ?? new WebSocket(url.href);
   // Heard before Cap'n Web hears the close, so the code is known by the
   // time the connection says it broke.
   const closed: { code?: number } = {};

@@ -541,8 +541,9 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       { app }
     );
 
+    const loadedSha256Hex = await sha256Hex(loaded);
     const [kept, notKept] = await Promise.all([
-      kitAsked(origin, `${pageKitPath}/${await sha256Hex(loaded)}.js`),
+      kitAsked(origin, `${pageKitPath}/${loadedSha256Hex}.js`),
       kitAsked(origin, `${pageKitPath}/${extra}.js`),
     ]);
 

@@ -159,14 +159,14 @@ describe("Settings › Security", () => {
 
   afterEach(unmounted);
 
-  it("offers a member their chat apps, and shows Grasp's staff their devices alone", async () => {
-    const seen = async (staff: boolean) => {
-      const asked = await shown({ staff });
-      const view = { asked: asked.toSorted(), titles: titles() };
-      unmounted();
-      return view;
-    };
+  const seen = async (staff: boolean) => {
+    const asked = await shown({ staff });
+    const view = { asked: asked.toSorted(), titles: titles() };
+    unmounted();
+    return view;
+  };
 
+  it("offers a member their chat apps, and shows Grasp's staff their devices alone", async () => {
     expect({
       member: await seen(false),
       staff: await seen(true),
