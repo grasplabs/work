@@ -7,7 +7,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { act } from "react";
@@ -15,7 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { OpportunitiesPage } from "./opportunities-page.tsx";
+import { Route } from "../routes/_shell.brain.opportunities.tsx";
 
 // The admin's Opportunities page, against core's `opportunities` as the
 // page reaches it over RPC, faked: each opportunity proposed as a
@@ -61,6 +60,17 @@ const proposed = (
   dismissed: false,
 });
 
+/** Lets the router's timers run: a pending view shown at 0 ms. */
+const nextTask = async (): Promise<void> => {
+  await act(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    setTimeout(() => {
+      resolve(true);
+    }, 0);
+    await promise;
+  });
+};
+
 /** Shows the page on a faked core listing `listed`; the calls it gets. */
 const shown = async (listed: Opportunity[] | Promise<Opportunity[]>) => {
   const calls: string[] = [];
@@ -76,32 +86,55 @@ const shown = async (listed: Opportunity[] | Promise<Opportunity[]>) => {
       action: (session: { opportunities: typeof opportunities }) => Promise<T>
     ): Promise<T> => await action({ opportunities }),
   };
-  const rootRoute = createRootRoute({ component: Outlet });
-  const page = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/brain/opportunities",
-    component: OpportunitiesPage,
+  const top = createRootRoute();
+  // The shell's part: an admin signed in, in the page's context.
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
   });
+  const pageAt = {
+    id: "/brain/opportunities",
+    path: "/brain/opportunities",
+    getParentRoute: () => shell,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
-    routeTree: rootRoute.addChildren([page]),
+    routeTree: top.addChildren([shell.addChildren([page])]),
     history: createMemoryHistory({
       initialEntries: ["/brain/opportunities"],
     }),
     context: { core },
+    // Its skeleton at once while core hasn't answered, never in between.
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  act(() => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
       </I18nProvider>
     );
-    await router.load();
   });
+  // The page's load, which ends once core answered and the page shows;
+  // until then the page stands as its route's pending view.
+  let loaded: Promise<void> = Promise.resolve();
+  act(() => {
+    loaded = router.load();
+  });
+  await nextTask();
+  if (!(listed instanceof Promise)) {
+    await act(async () => {
+      await loaded;
+    });
+  }
   await settle();
-  return { calls, router };
+  return { calls, router, loaded };
 };
 
 /** Each card's title, with where its Draft it leads; none when it has none. */
@@ -136,10 +169,12 @@ describe("Opportunities", () => {
 
   it("stands busy until core answers, then says there is nothing to automate yet", async () => {
     const { promise, resolve } = Promise.withResolvers<Opportunity[]>();
-    await shown(promise);
+    const { loaded } = await shown(promise);
     const waiting = emptyState();
     resolve([]);
-    await settle();
+    await act(async () => {
+      await loaded;
+    });
 
     expect({ waiting, answered: emptyState() }).toStrictEqual({
       waiting: { busy: true, empty: false },

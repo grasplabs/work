@@ -4,7 +4,7 @@ import {
   createFileRoute,
   Outlet,
   useMatchRoute,
-  useParams,
+  useRouterState,
 } from "@tanstack/react-router";
 
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
@@ -107,12 +107,23 @@ const BrainLayout = () => {
   const { t, i18n } = useLingui();
   const chatBar = useChatBarShown();
   const loaded = Route.useLoaderData();
-  const { noteId, sectionId } = useParams({ strict: false });
+  // The page the address names: while another is being opened, that one
+  // (`pending`), so a page that reads before it shows is named while its
+  // skeleton stands, never the page left.
   const matchRoute = useMatchRoute();
+  const pending = useRouterState({
+    select: (state) => state.status === "pending",
+  });
+  const opened = matchRoute({ to: "/brain/$noteId", pending });
+  const noteId = opened === false ? undefined : opened.noteId;
+  const inSection = matchRoute({ to: "/brain/sections/$sectionId", pending });
+  const sectionId = inSection === false ? undefined : inSection.sectionId;
   // The brain's log and its sources, each a page of its own beside the brain.
-  const activity = Boolean(matchRoute({ to: "/brain/activity" }));
-  const sources = Boolean(matchRoute({ to: "/brain/sources" }));
-  const opportunities = Boolean(matchRoute({ to: "/brain/opportunities" }));
+  const activity = Boolean(matchRoute({ to: "/brain/activity", pending }));
+  const sources = Boolean(matchRoute({ to: "/brain/sources", pending }));
+  const opportunities = Boolean(
+    matchRoute({ to: "/brain/opportunities", pending })
+  );
   const brainLabel = t`Brain`;
   if (loaded.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: brainLabel }]} page={loaded} />;
