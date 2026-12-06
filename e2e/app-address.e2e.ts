@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import type { Frame, FrameLocator, Page } from "@playwright/test";
 
 import { testApp } from "../apps/core/test/app-definitions.ts";
-import { skipWhereAppFramesCantOpen } from "./app-frames.ts";
+import { keepsNoAppCookie, skipWhereAppFramesCantOpen } from "./app-frames.ts";
 import { test } from "./csp.ts";
 import { apiOf, peopleIn, release, signInTo } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -10,9 +10,11 @@ import { origin } from "./stack.ts";
 
 // Every App, and its draft's preview, at an address of its own (core's
 // app-hosts.ts), each its own origin apart from Grasp's, shown in Grasp's
-// frame: as a browser keeps them apart. Run in every engine: WebKit keeps
-// no cookie of another site by default, so there the frame's own works
-// with third-party cookies blocked. The ways it could fail:
+// frame: as a browser keeps them apart. Run in every engine. The frame's
+// own cookie is partitioned, which Chromium, Firefox, Playwright's WebKit
+// on macOS and Safari 26.2 or later keep for a frame on another site;
+// Playwright's WebKit on Linux doesn't, so the journeys that open an App
+// are skipped there (app-frames.ts). The ways it could fail:
 //
 // - What a published App keeps reaches its draft, or the reverse, or
 //   Grasp's own page.
@@ -391,24 +393,29 @@ test("a tab that used an App as one person shows the next one nothing it kept th
 test("an App opened in a browser that keeps no cookie of its address says the browser blocks what Apps need, rather than break", async ({
   pageOf,
 }) => {
-  // Runs in every engine, Playwright's WebKit on Linux too, where no App
-  // opens (app-frames.ts): there the browser itself keeps no cookie.
+  // Runs in every engine. Playwright's WebKit on Linux keeps no cookie of
+  // the App's address itself (app-frames.ts), as Safari before 26.2 does;
+  // in every other, the entry's last step is answered as before but its
+  // cookie never kept, as in a browser set to block every cookie from
+  // another site.
   // Someone no test before this one signs out.
   const { colleague } = peopleIn("appPage");
   const app = await keeperOf(colleague);
   const page = await pageOf(colleague);
-  // The entry's last step answered as before, but its cookie never kept:
-  // as Safari before 26.2 does, or a browser set to block every cookie
-  // from another site.
-  await page.route("**/_grasp/entered", async (route) => {
-    await route.fulfill({ status: 200, json: {} });
-  });
+  if (!keepsNoAppCookie()) {
+    await page.route("**/_grasp/entered", async (route) => {
+      await route.fulfill({ status: 200, json: {} });
+    });
+  }
 
   await page.goto(`/apps/${app}/full`);
 
   await expect(
     page.getByRole("heading", { name: "Apps can't open in this browser" })
   ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  // Stopped: no document of the App's runs on behind the words.
+  await expect(page.locator('iframe[title="App"][src]')).toHaveCount(0);
 });
 
 test("signing out forgets what an App kept, its open database too, while its frame is still on the page", async ({

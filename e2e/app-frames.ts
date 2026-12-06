@@ -16,13 +16,16 @@ const noPartitionedCookies =
   "Playwright's WebKit on Linux keeps no partitioned cookie, so no App's frame opens there; Safari 26.2+ does, checked by hand on a Mac";
 
 /**
- * Skips the journey calling it where no App's frame can open: in
- * Playwright's WebKit on Linux alone (above). Called first in each
- * journey that opens one.
+ * Whether the running journey's browser keeps no cookie a frame on another
+ * site sets: Playwright's WebKit on Linux alone (above).
+ */
+export const keepsNoAppCookie = (): boolean =>
+  test.info().project.name === "webkit" && process.platform === "linux";
+
+/**
+ * Skips the journey calling it where no App's frame can open
+ * (`keepsNoAppCookie`). Called first in each journey that opens one.
  */
 export const skipWhereAppFramesCantOpen = (): void => {
-  test.skip(
-    test.info().project.name === "webkit" && process.platform === "linux",
-    noPartitionedCookies
-  );
+  test.skip(keepsNoAppCookie(), noPartitionedCookies);
 };
