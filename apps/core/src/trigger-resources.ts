@@ -1190,6 +1190,20 @@ export const triggerSummaries = async (
 };
 
 /**
+ * That a trigger is live, as SQL on `trigger_resources`: it isn't deleted,
+ * and neither is the workflow it starts. A trigger that can't start its
+ * workflow (disabled, or not yet granted) doesn't keep the workflow from
+ * being deleted, and stays (workflow-resources.ts): it then takes nothing
+ * a source, an address or a connection sends, holds no place in the hour,
+ * and names the deleted workflow nowhere. The one definition every taker
+ * of an event and every listing of a source's triggers reads.
+ */
+export const liveTriggerSql: SQL = sql`${triggerResources.deletedAt} IS NULL
+  AND EXISTS (SELECT 1 FROM ${workflowResources} AS started
+    WHERE started.id = ${triggerResources.workflowResourceId}
+      AND started.deleted_at IS NULL)`;
+
+/**
  * The live webhook triggers of live workflows on event source `sourceId`,
  * oldest first, each with the workflow it starts: every one, as only an
  * admin sees them, so whoever calls decides who asks
@@ -1209,9 +1223,7 @@ export const triggersOnSource = async (
       workflowName: workflowResources.name,
     })
     .from(triggerResources)
-    // A trigger that can't start its workflow (disabled, or not yet
-    // granted) doesn't keep it from being deleted, and stays: it names a
-    // deleted workflow nowhere.
+    // For its workflow's name.
     .innerJoin(
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
@@ -1220,8 +1232,7 @@ export const triggersOnSource = async (
       and(
         eq(triggerResources.kind, "webhook"),
         eq(triggerResources.eventSourceId, sourceId),
-        isNull(triggerResources.deletedAt),
-        isNull(workflowResources.deletedAt)
+        liveTriggerSql
       )
     )
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))

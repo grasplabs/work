@@ -27,7 +27,7 @@ import {
   inboundEmailMaxListed as maxListed,
 } from "@grasp-os/shared/workflows";
 import type { InboundEmail } from "@grasp-os/shared/workflows";
-import { and, eq, isNull, not } from "drizzle-orm";
+import { and, eq, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Attachment, Email } from "postal-mime";
 import { z } from "zod";
@@ -41,6 +41,7 @@ import {
 } from "../audit-outbox.ts";
 import { triggerResources } from "../db/core/schema.ts";
 import { mailInbox } from "../mail.ts";
+import { liveTriggerSql } from "../trigger-resources.ts";
 import {
   authenticationOf,
   domainOf,
@@ -649,7 +650,7 @@ const stampOf = (parsed: Email): string | undefined => {
     .find((value) => stampPattern.test(value));
 };
 
-/** The live, enabled email trigger at `address`, if there is one. */
+/** The live, enabled email trigger at `address` (`liveTriggerSql`), if there is one. */
 const emailTakerAt = async (
   env: Env,
   address: string
@@ -666,7 +667,7 @@ const emailTakerAt = async (
         eq(triggerResources.emailAddress, address),
         eq(triggerResources.kind, "email"),
         eq(triggerResources.enabled, true),
-        isNull(triggerResources.deletedAt)
+        liveTriggerSql
       )
     )
     .get();
