@@ -1,8 +1,4 @@
-import {
-  recallBudgetMax,
-  recallLimit,
-  vectorModelNameOf,
-} from "@grasp-os/brain-next/contract";
+import { recallBudgetMax, recallLimit } from "@grasp-os/brain-next/contract";
 import type { WorkOverview } from "@grasp-os/brain-next/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -21,7 +17,6 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { embedderModel, questionVectorOf } from "../src/embedder.ts";
 import { brainSurfaces, textOf } from "./brain-next-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-next-surfaces.ts";
 import { noProducers } from "./no-producers.ts";
@@ -191,10 +186,9 @@ const cutShort = (got: Answer["got"]): boolean =>
  * to its markers and, apart from what meaning found (`apartFromMeaning`),
  * to its twins' answer: what was found by words, an exact part or an
  * entity, the memories, what was not found and whether the budget cut it
- * short must be the twins'. A pack cut short, or a twin's, is held to its
+ * short must be the twins'. Two packs both cut short are held to their
  * markers alone: which passages a short budget keeps follows their order,
- * and that follows the question's meaning, as does whether meaning found
- * any passage at least `meaningFloor` near for the budget to leave out. The test that answers "by
+ * and that follows the question's meaning. The test that answers "by
  * meaning exactly as before anything the reader may not read was added"
  * holds them to non-interference, for each shape of reader core builds
  * (`readerOf`): a person in a team with their own note, a team-mate to
@@ -229,8 +223,7 @@ export const findingsIn = (
             about !== "hidden" ||
             byMeaning === undefined ||
             nothing === undefined ||
-            cutShort(got) ||
-            cutShort(nothing.got)
+            (cutShort(got) && cutShort(nothing.got))
           ) {
             return [];
           }
@@ -679,46 +672,6 @@ export const add = async (
     readers,
   });
   return source;
-};
-
-/** Most times `meantAs` asks the question embedder for a vector in time. */
-const vectorAsksMost = 5;
-
-/**
- * Gives the first passage of `source`'s `version` in `store` the vector
- * core's question embedder gives `question`, before the Brain's queue
- * embeds it: what the passage means is then exactly what the question
- * means, so recall finds it by meaning, past `meaningFloor`, whatever the
- * test model makes of its words.
- */
-export const meantAs = async (
-  store: Pick<ReturnType<typeof sharedStore>, "putVectors">,
-  { producer, id }: SourceRef,
-  version: number,
-  question: string
-): Promise<void> => {
-  const name = vectorModelNameOf(await embedderModel());
-  for (let ask = 0; ask < vectorAsksMost; ask += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one ask after another
-    const embedded = await questionVectorOf(env, question);
-    if (embedded.kind === "vector") {
-      // oxlint-disable-next-line no-await-in-loop -- put once it answered
-      await store.putVectors({
-        model: {
-          name,
-          centre: embedded.vector.map(() => 0),
-        },
-        vectors: [
-          {
-            chunk: { source: `${producer}:${id}`, version, position: 0 },
-            vector: embedded.vector,
-          },
-        ],
-      });
-      return;
-    }
-  }
-  throw new Error("The question embedder never answered in time");
 };
 
 /** A source's key, as the Brain names it. */

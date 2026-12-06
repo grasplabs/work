@@ -1,5 +1,4 @@
 import { indexDays } from "./dates.ts";
-import { smallTalkWordLists } from "./small-talk.ts";
 import DutchStemmer from "./snowball/dutch-stemmer.js";
 import EnglishStemmer from "./snowball/english-stemmer.js";
 import FrenchStemmer from "./snowball/french-stemmer.js";
@@ -307,26 +306,19 @@ export interface Term extends Word {
   forms: string;
 }
 
-/** Every language's words of small talk, folded and cut as a question's words are. */
-const smallTalkWords: ReadonlySet<string> = new Set(
-  Object.values(smallTalkWordLists).flatMap(
-    (list) => foldForSearch(list).match(wordPattern) ?? []
-  )
-);
-
 /**
  * A question's words, as recall asks for them: `telling`, the words that
  * say what it is about; `stops`, its stop words, each a quoted word, which
  * only order what the telling words found. At most `maxTerms` of each.
  *
- * A question of stop words and small talk alone (small-talk.ts: "Thanks!",
- * "ok, go ahead", "and him?") asks about nothing: no telling words and no
- * stop words, so recall searches it by no word and, with no exact part,
- * not by meaning either (recall.ts `findOf`). Whatever it found would be
- * unrelated, yet would take the budget and mark the chat for what it
- * read. A follow-up such as "and him?" is searched in the words the
- * chat's analysis gives it (core's turn-recall.ts), and a phrase of
- * common words is found when quoted, as an exact part (exact.ts).
+ * A question of stop words alone, or of no word at all ("and him?",
+ * "what about that?", "👍"), asks about nothing: no telling words and no
+ * stop words, so recall searches it by no way at all (recall.ts
+ * `findOf`). Whatever it found would be unrelated, yet would take the
+ * budget and mark the chat for what it read. A follow-up such as "and
+ * him?" is searched in the words the chat's analysis gives it (core's
+ * turn-recall.ts), and a phrase of common words is found when quoted, as
+ * an exact part (exact.ts).
  */
 export interface Terms {
   telling: Term[];
@@ -337,7 +329,7 @@ export interface Terms {
 export const termsOf = (question: string): Terms => {
   const words = wordsOf(question);
   const telling = words.filter(({ word }) => !stopWords.has(word));
-  if (telling.every(({ word }) => smallTalkWords.has(word))) {
+  if (telling.length === 0) {
     return { telling: [], stops: [] };
   }
   return {

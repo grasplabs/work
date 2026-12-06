@@ -102,27 +102,6 @@ export const principalMaxLength = 256;
 export const recallLimit = 10;
 
 /**
- * The least cosine (of the 8-bit codes, -1 to 1) a passage needs to be
- * found by meaning: nearer than every other is no answer by itself, and
- * without a floor every question got `recallLimit` passages by meaning
- * however unrelated, which took the budget and marked chats for what
- * they never needed.
- *
- * Measured with the model core ships over the Brain evaluation and
- * written off-topic questions: off-topic questions' nearest passage
- * scores 0.33 at the median and 0.46 at most, at 1,000 to 50,000
- * passages; the passage that answers a question asked in other words
- * scores 0.29 at least and 0.38 at the median in the same language,
- * 0.42 at least across languages. The two overlap, so a floor trades
- * one for the other. At 0.35 the evaluation's recall@10 goes from 221
- * to 219 of 228 answers (in other words in the same language, 34 to 32
- * of 39; across languages, none lost) and about a third of off-topic
- * questions still find a passage by meaning; at 0.40 those fall to a
- * tenth and eight answers are lost.
- */
-export const meaningFloor = 0.35;
-
-/**
  * Most chunks the exact way checks in code for each exact part: of those
  * the reader may read that hold all its words, the likeliest to hold it in
  * a row first (exact.ts `near`), then the shortest, then the newest. A
@@ -481,9 +460,13 @@ export type MemoryId = z.infer<typeof memoryIdSchema>;
  * sources are read as of: what each was then, to the millisecond and
  * including it (for "on a day", the day's last millisecond); and, to
  * search by meaning too, the question's vector (`meaning`) by the host's
- * model and the build that made it. The store makes no outside call, so
- * the host embeds the question first; without a vector, and always as of
- * a moment, recall is by words and exact parts alone. A host whose model
+ * model and the build that made it, with that model's floor: the least
+ * cosine (of the 8-bit codes, -1 to 1) a passage needs to be found by
+ * meaning, which the host keeps with the model, as measured for it (the
+ * embed package's model files, `meaningFloor`). The store makes no
+ * outside call, so the host embeds the question first; without a
+ * vector, and always as of a moment, recall is by words and exact parts
+ * alone. A host whose model
  * gave no vector it could use says why (`withoutMeaning`), for staff to
  * count (`RecallOverview`); never with a vector, nor as of a moment,
  * when there was no vector to miss.
@@ -513,7 +496,11 @@ export const recallRequestSchema = z
       )
       .optional(),
     meaning: z
-      .strictObject({ model: embedModelSchema, vector: vectorSchema })
+      .strictObject({
+        model: embedModelSchema,
+        vector: vectorSchema,
+        floor: z.number().min(-1).max(1),
+      })
       .optional(),
     withoutMeaning: z.enum(withoutMeaningReasons).optional(),
   })
@@ -3286,8 +3273,9 @@ export interface Brain {
    * the words way's order, then shorter, then newer). Given the question's
    * vector (`meaning`), a third: the passages whose vectors of that model
    * and build are nearest it (as `searchVectors`, at most `recallLimit`),
-   * of those at least `meaningFloor` near; none when the store holds no vectors of that build or the vector has
-   * other dimensions than theirs, so a vector never fails a recall. The
+   * of those at least its `floor` near; none when the store holds no
+   * vectors of that build or the vector has other dimensions than
+   * theirs, so a vector never fails a recall. The
    * lists are fused by rank and packed to the budget: each passage's best
    * part first, then whole passages. Meaning never makes a word found:
    * what was not found is the words way's and the exact way's alone.

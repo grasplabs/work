@@ -1,3 +1,4 @@
+import { brainOf } from "@grasp-os/brain-next/contract";
 import type { BrainUploadReaders } from "@grasp-os/shared/brain-sources";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -19,7 +20,7 @@ import {
   teams,
   users,
 } from "../src/db/core/schema.ts";
-import { workspace } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   chatOf,
   codeResults,
@@ -29,6 +30,7 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
@@ -581,6 +583,14 @@ describe("a chat's code asking who knows about a topic", setUpTime, () => {
       { kind: "everyone" }
     );
     const question = "Wanneer moeten wij de leverancier betalen?";
+    // What it means is the question's meaning: the test model's scores
+    // mean nothing.
+    await meantAs(
+      brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+      { producer: "upload", id: upload },
+      1,
+      question
+    );
     await embedEverything();
     // The question's embedder loaded once, so no answer waits for it.
     await askedInOwnChat(admin, asker, "Warm-up.");

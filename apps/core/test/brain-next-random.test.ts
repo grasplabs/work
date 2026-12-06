@@ -3,10 +3,10 @@ import {
   brainOf,
   personalBrainOf,
   recallBudgetMax,
-  meaningFloor,
   recallLimit,
 } from "@grasp-os/brain-next/contract";
 import type { ChunkRef, FoundChunk } from "@grasp-os/brain-next/contract";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { env } from "cloudflare:workers";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -85,7 +85,7 @@ import { withoutEmbedder } from "./without-embedder.ts";
 // - By meaning (GRA-1769): half the questions are asked of the store with
 //   a vector of their own too, for the scenario's model. Its list, given
 //   after the words list: the chunks a vector search returns (below), at
-//   most `recallLimit`, those at least `meaningFloor` near; a chunk it
+//   most `recallLimit`, those at least the model's floor near; a chunk it
 //   alone holds is found "meaning". It changes nothing of what is not
 //   found.
 // - History: a version, whole, to a person among its readers and among
@@ -1146,6 +1146,7 @@ const scenario = (people: readonly string[], seed: number) => {
           build: vectorModel.name.slice(at + 1),
         },
         vector,
+        floor: shippedModel.meaningFloor,
       },
     };
     // Both stores asked, and packed, as core's recall does.
@@ -1188,12 +1189,12 @@ const scenario = (people: readonly string[], seed: number) => {
     const vector = draws.chance(0.5) ? signs() : undefined;
     const answer = await recallOf(person, question, vector);
     // By meaning only for a question that asks something, and only what
-    // is at least `meaningFloor` near.
+    // is at least the model's floor near.
     const meant =
       vector === undefined || asked.every(isStop)
         ? []
         : nearest(person, vector, recallLimit)
-            .filter(({ score }) => score >= meaningFloor)
+            .filter(({ score }) => score >= shippedModel.meaningFloor)
             .map(({ planned: source, version, chunk }) => ({
               name: `s${source.index} v${version.version} c${chunk.position}`,
               planned: source,

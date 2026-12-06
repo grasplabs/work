@@ -457,7 +457,7 @@ const byExact = (
 /**
  * The meaning way: the chunks the reader may read whose vectors of the
  * question's model and build are nearest its vector, best first, at most
- * `recallLimit`, none below `meaningFloor` (vectors.ts `nearChunks`).
+ * `recallLimit`, none below the model's floor (vectors.ts `nearChunks`).
  */
 const byMeaning = (
   sql: SqlStorage,
@@ -469,7 +469,8 @@ const byMeaning = (
     vectorModelNameOf(meaning.model),
     meaning.vector,
     reader,
-    recallLimit
+    recallLimit,
+    meaning.floor
   );
 
 /**
@@ -477,10 +478,11 @@ const byMeaning = (
  * is packed (contract.ts `Brain.find`): one synchronous read of one
  * snapshot.
  *
- * A way runs, through `way` (which counts it), only when the question has
- * something for it: telling words, exact parts, or a vector for a
- * question of some word (an empty question finds nothing by any way), and
- * by meaning never as of a moment: vectors are kept for current versions
+ * A question with no telling word and no exact part (common words alone,
+ * or none: words.ts `termsOf`) asks about nothing, so no way runs, not
+ * meaning, not the entities. Otherwise a way runs, through `way` (which
+ * counts it), only when the question has something for it: telling
+ * words, exact parts, or a vector, and by meaning never as of a moment: vectors are kept for current versions
  * only, so the scan can't tell which were current then, and nearer chunks
  * added since would take every place. A way that throws fails the recall.
  * Of `passages` alone (`findPassages`), no memory is read at all: none
@@ -496,6 +498,7 @@ const findOf = (
   const exacts = exactsOf(question);
   const terms = termsOf(question);
   const at: AsOf = asOf === undefined ? [] : [asOf.getTime()];
+  const asks = terms.telling.length + exacts.length > 0;
   // Memories are read as of the moment asked, or the store's read moment
   // (memories.ts `readMoment`), never the caller's clock: a memory written
   // in the same millisecond is seen. Their two clocks say what was
@@ -527,18 +530,23 @@ const findOf = (
       ? { exact: [], capped: [] }
       : way("exact", () => byExact(sql, exacts, reader, at));
   const meant =
-    meaning === undefined ||
-    terms.telling.length + exacts.length === 0 ||
-    asOf !== undefined
+    meaning === undefined || !asks || asOf !== undefined
       ? []
       : way("meaning", () => byMeaning(sql, meaning, reader));
-  const memories = withMemories
-    ? findMemories(
-        sql,
-        { question, reader, at: memoriesAt, used: usedAt, words: memoryWords },
-        way
-      )
-    : { words: [], entities: [], rivals: [] };
+  const memories =
+    withMemories && asks
+      ? findMemories(
+          sql,
+          {
+            question,
+            reader,
+            at: memoriesAt,
+            used: usedAt,
+            words: memoryWords,
+          },
+          way
+        )
+      : { words: [], entities: [], rivals: [] };
   return { ...words, ...exact, meaning: meant, memories };
 };
 

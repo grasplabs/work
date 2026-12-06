@@ -337,6 +337,37 @@ const searchEventOf = async (
 };
 
 describe("the model's search of the brain", setUpTime, () => {
+  it("searches what the model asks for as written, a single name or a word of thanks alike", async () => {
+    const person = await signedInWithRole(idp, "user");
+    const depot = word();
+    const lease = `Dale signs the lease of depot ${depot}.`;
+    const cards = `Thanks from depot ${depot}: the cards arrived.`;
+    for (const text of [lease, cards]) {
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text,
+        readers: { kind: "owner", personId: person.userId },
+      });
+    }
+    const { stub, chat, ask } = await chatOf(
+      person.userId,
+      toolStep("searchBrain", { question: "Dale?" }),
+      toolStep("searchBrain", { question: "Thanks!" }),
+      says("Found them.")
+    );
+
+    await ask(`Who signs for depot ${depot}?`);
+
+    const results = await toolResults(stub, chat.id);
+    const [name, thanks] = results.filter(({ tool }) => tool === "searchBrain");
+    expect({
+      name: name?.text.includes(lease),
+      thanks: thanks?.text.includes(cards),
+    }).toStrictEqual({ name: true, thanks: true });
+  });
+
   it("hands over only data, the recall before the question and the search alike, and says how to read it once, in the instructions of every request", async () => {
     const person = await signedInWithRole(idp, "user");
     const depot = word();

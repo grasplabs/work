@@ -34,6 +34,7 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionVectorMs } from "../src/embedder.ts";
 import { soleReadersOf } from "./brain-next-sole-readers.ts";
 import { mockIdp } from "./idp.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { noProducers } from "./no-producers.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
@@ -262,6 +263,17 @@ describe("recall by meaning, through core", () => {
         text,
         readers,
       });
+      if (text === english) {
+        // What it means is the question's meaning: the test model's
+        // scores mean nothing.
+        // oxlint-disable-next-line no-await-in-loop -- one source at a time
+        await meantAs(
+          brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+          source,
+          1,
+          question
+        );
+      }
     }
     // What the person may not read, holding the words they recall by, so a
     // recall that goes without meaning shows whether it keeps to them.

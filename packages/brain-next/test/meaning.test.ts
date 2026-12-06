@@ -12,17 +12,20 @@ import type {
   Reader,
   RecallRequest,
 } from "@grasp-os/brain-next/contract";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
-  meaningFloor,
   packItemTokens,
   personalBrainOf,
   recallBudgetMax,
   vectorModelNameOf,
 } from "../src/contract.ts";
+
+/** The floor of the model core ships, which its recalls by meaning carry. */
+const floor = shippedModel.meaningFloor;
 
 /** The host's model calls: none are made here. */
 const quietAsk: AskModel = async () => {
@@ -105,7 +108,7 @@ const recall = async (
     question,
     reader,
     budget: whole,
-    ...(vector === undefined ? {} : { meaning: { model, vector } }),
+    ...(vector === undefined ? {} : { meaning: { model, vector, floor } }),
     ...more,
   });
 
@@ -154,7 +157,7 @@ describe("recall by meaning", () => {
     expect(byWords.notFound).not.toStrictEqual([]);
   });
 
-  it("finds by meaning a passage at least `meaningFloor` near, asked in other words or in another language, and none below it, however few the store holds", async () => {
+  it("finds by meaning a passage at least its model's floor near, asked in other words or in another language, and none below it, however few the store holds", async () => {
     // The question along the first axis; a passage `cosine` near it, the
     // rest of its length along the second.
     const question = Array.from({ length: dimensions }, (_, at) =>
@@ -172,8 +175,8 @@ describe("recall by meaning", () => {
       "Hotel stays: reimbursed up to EUR 220 nightly."
     );
     const canteen = await added("Canteen: soup every Friday.");
-    await putFor(travel, near(meaningFloor + 0.05));
-    await putFor(canteen, near(meaningFloor - 0.05));
+    await putFor(travel, near(floor + 0.05));
+    await putFor(canteen, near(floor - 0.05));
 
     const asked = {
       otherWords: await recall(
@@ -202,24 +205,38 @@ describe("recall by meaning", () => {
     });
   });
 
-  it("searches nothing for small talk or a follow-up that only points back, in any of its languages, by words or by meaning, though passages hold its words at its very vector; a quoted phrase of common words is still found", async () => {
-    const thanks = await added("Thanks a lot, ok, go ahead with the delivery.");
-    const danke = await added(
-      "Danke schön, dank je wel, merci beaucoup, muchas gracias."
-    );
+  it("searches a question of common words alone, or of no word, by no way at all, though passages hold its words at its very vector and a memory is about whom it names; a name, thanks and a quoted phrase are searched", async () => {
+    const pointing = await added("And him, and her? What about that?");
     const hamlet = await added("To be or not to be, that is the question.");
-    await putFor(thanks, along(5));
-    await putFor(danke, along(5));
-    await putFor(hamlet, along(5));
+    const dale = await added("Dale signs the lease. Thanks, the depot team.");
+    for (const source of [pointing, hamlet, dale]) {
+      // oxlint-disable-next-line no-await-in-loop -- one put at a time
+      await putFor(source, along(5));
+    }
+    // A person named by a common word: "ben" is a Dutch one.
+    await store().addMemories({
+      change: crypto.randomUUID(),
+      access: own,
+      entities: [{ key: "p", kind: "person", names: ["Ben"] }],
+      memories: [
+        {
+          about: "p",
+          type: "fact",
+          statement: "Ben runs the depot",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: reader.person },
+        },
+      ],
+    });
     const said = [
-      "Thanks!",
-      "ok, go ahead",
-      "Danke schön!",
-      "Dank je wel!",
-      "Merci beaucoup !",
-      "¡Muchas gracias!",
       "And him?",
-      "What about that one?",
+      "What about that?",
+      "En Ben?",
+      "Und er?",
+      "Et lui ?",
+      "¿Y él?",
+      "👍",
+      "to be or not to be",
     ];
     const packs = [];
     for (const question of said) {
@@ -227,7 +244,11 @@ describe("recall by meaning", () => {
       packs.push(await recall(question, along(5)));
     }
 
-    const quoted = await recall('"to be or not to be"', along(5));
+    const searched = {
+      name: cited(await recall("Dale?")),
+      thanks: cited(await recall("Thanks!")),
+      quoted: cited(await recall('"to be or not to be"'))[0],
+    };
 
     expect(packs).toStrictEqual(
       said.map(() => ({
@@ -238,7 +259,62 @@ describe("recall by meaning", () => {
         truncated: false,
       }))
     );
-    expect(cited(quoted)[0]).toStrictEqual({ ...hamlet, found: "exact" });
+    expect(searched).toStrictEqual({
+      name: [{ ...dale, found: "words" }],
+      thanks: [{ ...dale, found: "words" }],
+      quoted: { ...hamlet, found: "exact" },
+    });
+  });
+
+  it("recalls a memory by its words though the passage it rests on is below the floor by meaning, citing that passage, which is what marks the chat it is handed to", async () => {
+    const roster = await added(
+      "Kerstrooster: de winkel gaat om zeven uur open."
+    );
+    // As far from the question as a vector can be.
+    await putFor(
+      roster,
+      along(2).map((value) => -value)
+    );
+    const statement = "Depot Zuid starts at seven";
+    await store().addMemories({
+      change: crypto.randomUUID(),
+      access: own,
+      entities: [{ key: "d", kind: "customer", names: ["Depot Zuid"] }],
+      memories: [
+        {
+          about: "d",
+          type: "fact",
+          statement,
+          speaker: { kind: "system" },
+          basis: {
+            kind: "source",
+            source: roster.source,
+            version: roster.version,
+            quote: "om zeven uur",
+          },
+        },
+      ],
+    });
+
+    const pack = await recall("What time does Depot Zuid start?", along(2));
+
+    expect({
+      memories: pack.memories.map(({ statement: said, found, source }) => ({
+        said,
+        found,
+        source,
+      })),
+      passages: cited(pack),
+    }).toStrictEqual({
+      memories: [
+        {
+          said: statement,
+          found: "words",
+          source: { source: roster.source, version: roster.version },
+        },
+      ],
+      passages: [],
+    });
   });
 
   it("ranks a passage found by words and by meaning above those either found alone, and says it was found by words", async () => {
@@ -275,7 +351,7 @@ describe("recall by meaning", () => {
 
     const answers = {
       otherBuild: await recall(question, undefined, {
-        meaning: { model: { ...model, build: "2" }, vector: along(3) },
+        meaning: { model: { ...model, build: "2" }, vector: along(3), floor },
       }),
       otherDimensions: await recall(question, [...along(3), 1]),
       noWord: await recall(" ?! ", along(3)),
@@ -381,7 +457,7 @@ describe("recall by meaning", () => {
       question: "Wat is er nog?",
       reader: { person, groups: [] },
       budget: whole,
-      meaning: { model, vector: along(1) },
+      meaning: { model, vector: along(1), floor },
     });
     expect({
       asReader: asReader.items,
@@ -429,7 +505,7 @@ describe("recall by meaning", () => {
         question: "Unheardof",
         reader: asking,
         budget: whole,
-        meaning: { model, vector: question },
+        meaning: { model, vector: question, floor },
       });
       return [...new Set(items.map(({ source }) => source))];
     };

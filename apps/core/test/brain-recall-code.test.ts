@@ -691,6 +691,38 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     expect(JSON.stringify(events)).not.toContain(word);
   });
 
+  it("searches what an App asks as written, a single name or a word of thanks alike", async () => {
+    const { admin, ada } = await company();
+    const tag = `depot${unique().replaceAll(/\W/gu, "")}`;
+    const lease = `Dale signs the lease of the ${tag}.`;
+    const cards = `Thanks from the ${tag}: the cards arrived.`;
+    await forEveryone(lease);
+    await forEveryone(cards);
+    const app = await askOf(ada, []);
+    const grant = await granted(
+      ada,
+      admin,
+      brainGrant({ type: "app", appId: app.app }),
+      app.release.manifest.resourceVersion
+    );
+    await approveResourceBinding(env, admin, {
+      app: app.app,
+      alias: "brain",
+      target: { kind: "brain", permissionId: grant },
+      reviewed: { version: 1 },
+    });
+
+    const asked = async (question: string) =>
+      textsOf(await askedOf(app, ada, { question, tokens: 4000 }));
+    const name = await asked("Dale?");
+    const thanks = await asked("Thanks!");
+
+    expect({
+      name: name.includes(lease),
+      thanks: thanks.includes(cards),
+    }).toStrictEqual({ name: true, thanks: true });
+  });
+
   it("finds an upload for everyone at an App's recall, and never one for a team or for its uploader alone", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),

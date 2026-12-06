@@ -55,7 +55,6 @@ import {
   sharedStore,
   newSource,
   add,
-  meantAs,
   textsFor,
 } from "./brain-next-leaks-harness.ts";
 import type { Finding } from "./brain-next-leaks-harness.ts";
@@ -95,6 +94,7 @@ import {
 import type { Answer, Probe, Probing } from "./brain-next-surfaces.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";

@@ -14,7 +14,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { foldName } from "../src/entities.ts";
+import { exactsOf } from "../src/exact.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
+import { termsOf } from "../src/words.ts";
 import {
   audience,
   fact,
@@ -1206,7 +1208,8 @@ describe("recall through memories, the names a question holds", () => {
 
   // The entities way finds the entities a question names by a seek on
   // their names' first words; it must find exactly those the plain test
-  // above finds, over generated names and questions: accents, marks that
+  // above finds, for a question that asks about something (words.ts
+  // `termsOf`), over generated names and questions: accents, marks that
   // fold into a space ("x´y" is "x y"), punctuation, scripts, case.
   const tokens = [
     "Anna",
@@ -1291,9 +1294,15 @@ describe("recall through memories, the names a question holds", () => {
         const found = finding.memories.entities
           .map(({ statement }) => statement)
           .toSorted();
+        // A question of common words alone, or of none, asks about
+        // nothing: it names no one either.
+        const asks =
+          termsOf(question).telling.length + exactsOf(question).length > 0;
         const expected = names
           .flatMap((name, index) =>
-            namesPlainly(question, foldName(name)) ? [`name ${index}`] : []
+            asks && namesPlainly(question, foldName(name))
+              ? [`name ${index}`]
+              : []
           )
           .toSorted();
         if (JSON.stringify(found) !== JSON.stringify(expected)) {

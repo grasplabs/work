@@ -68,6 +68,7 @@ import {
   enqueueWork,
   workAttemptsMax,
 } from "@grasp-os/brain-next/work";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import {
   chatIdSchema,
   permissionIdSchema,
@@ -5799,7 +5800,11 @@ const meaningProbes = async ({
     question: words,
     reader,
     budget: { tokens: recallBudgetMax },
-    meaning: { model: embedModelOf(model), vector: question },
+    meaning: {
+      model: embedModelOf(model),
+      vector: question,
+      floor: shippedModel.meaningFloor,
+    },
     ...more,
   });
   const recallBy = async (request: Record<string, unknown>) =>
@@ -9646,6 +9651,7 @@ export const storeProbes = {
             meaning: {
               model: { name: "probe-model", build: "0" },
               vector: [1, 0, 0, 0],
+              floor: shippedModel.meaningFloor,
             },
             withoutMeaning: "failed",
           })

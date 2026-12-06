@@ -444,6 +444,50 @@ const answering = (
     },
   });
 
+/**
+ * `namespace` (a Durable Object binding) with every call on any of its
+ * objects named in `calls`, as it is made.
+ */
+const counting = (namespace: object, calls: string[]): object =>
+  new Proxy(namespace, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (name === "jurisdiction") {
+        return (...args: unknown[]): object =>
+          counting(
+            // SAFETY: a namespace's `jurisdiction` answers a namespace.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            Reflect.apply(value, target, args) as object,
+            calls
+          );
+      }
+      if (name !== "getByName" && name !== "get") {
+        return (...args: unknown[]): unknown =>
+          Reflect.apply(value, target, args);
+      }
+      return (...args: unknown[]): object => {
+        // SAFETY: a namespace's `getByName` and `get` answer an object's stub.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        const stub = Reflect.apply(value, target, args) as object;
+        return new Proxy(stub, {
+          get: (object, property): unknown => {
+            const own: unknown = Reflect.get(object, property);
+            if (typeof own !== "function") {
+              return own;
+            }
+            return (...called: unknown[]): unknown => {
+              calls.push(String(property));
+              return Reflect.apply(own, object, called);
+            };
+          },
+        });
+      };
+    },
+  });
+
 /** Runs `work` with the shared env's `vars` set, then puts them back. */
 const withEnv = async <T>(
   chat: { stub: Parameters<typeof setObjectEnv>[0] },
@@ -802,7 +846,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
-  it("finds what a follow-up of common words alone points back to through the second pass, its own words asking nothing", async () => {
+  it("finds what a follow-up of common words alone points back to through the second pass", async () => {
     const client = word();
     const lead = word();
     const reference = word();
@@ -814,9 +858,10 @@ describe("the recall before a chat's question", setUpTime, () => {
       `${lead} offered ${client} twelve percent off, offer ${reference}`,
       owner(chat.personId)
     );
-    // Passages holding every word of the follow-up: asked by its own
-    // words, it would find these, and never wait for the analysis.
+    // A passage holding every word of the follow-up: asked by its own
+    // words, it would find this, and never wait for the analysis.
     await added("And him, and her, and them again.", owner(chat.personId));
+    await embeddedAll([chat.personId]);
     await chat.ask(`Who leads the ${client} renewal?`);
     const before = chat.provider.requests.length;
     chat.provider.analysisReplies.push(analysed(`${lead} ${client} offer`));
@@ -827,15 +872,10 @@ describe("the recall before a chat's question", setUpTime, () => {
     expect({
       answer: reply.answer,
       offer: recall.includes(reference),
-      ownWords: recall.includes("And him, and her"),
-    }).toStrictEqual({
-      answer: "Twelve percent.",
-      offer: true,
-      ownWords: false,
-    });
+    }).toStrictEqual({ answer: "Twelve percent.", offer: true });
   });
 
-  it("recalls nothing for small talk in any of its languages, so a write to an App runs at once, every passage holding its words embedded first: a record read through the person's mailbox and an upload of theirs", async () => {
+  it("recalls nothing for a greeting, thanks or an acknowledgement in any of its languages, so a write to an App runs at once, every passage holding its words embedded first: a record read through the person's mailbox and an upload of theirs", async () => {
     const builder = await signedInApi(idp, "builder");
     const { app, release } = await liveNotes(builder);
     const title = `after-thanks-${unique()}`;
@@ -843,8 +883,10 @@ describe("the recall before a chat's question", setUpTime, () => {
       "Hi!",
       "Thanks!",
       "Danke schön!",
-      "Dank je wel, top!",
+      "Dank je wel!",
+      "Merci beaucoup !",
       "¡Muchas gracias!",
+      "You're welcome",
     ];
     const chats = await personalChatsOf(
       builder.userId,
@@ -864,7 +906,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const mailbox = await mailConnection([], searches, {
       owner: builder.userId,
     });
-    const record = `Thanks a lot, danke schön, dank je wel, muchas gracias, ok, go ahead ${word()}`;
+    const record = `Thanks, danke schön, dank je wel, merci beaucoup, muchas gracias, you're welcome ${word()}`;
     await addSource(env, {
       source: {
         producer: "capture",
@@ -875,12 +917,12 @@ describe("the recall before a chat's question", setUpTime, () => {
       readers: owner(builder.userId),
       group: captureGroupOf(mailbox.id),
     });
-    const own = `Thanks, ok, go ahead, top, merci ${word()}`;
+    const own = `Hi, thanks, okay, thank you ${word()}`;
     await added(own, owner(builder.userId));
     await embeddedAll([builder.userId]);
     const { chat, ask } = await chats.newChat();
 
-    for (const question of [...said, "ok, go ahead"]) {
+    for (const question of [...said, "Okay, thank you!"]) {
       // oxlint-disable-next-line no-await-in-loop -- one turn after another
       await ask(question);
     }
@@ -906,18 +948,95 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
+  it("skips the recall whole for a message that only greets, thanks or acknowledges: embeds nothing, asks no store of the Brain and waits for no analysis", async () => {
+    const chat = await recallingChat(
+      says("Nobody I know of."),
+      says("You're welcome."),
+      says("De rien."),
+      says("Okay.")
+    );
+    await chat.ask(`Who keeps the ${word()} keys?`);
+    const before = {
+      requests: chat.provider.requests.length,
+      analyses: chat.provider.analyses.length,
+    };
+    const calls: string[] = [];
+
+    await withEnv(
+      chat,
+      {
+        BRAIN_STORE: counting(env.BRAIN_STORE, calls),
+        EMBEDDER: counting(env.EMBEDDER, calls),
+      },
+      async () => {
+        for (const question of ["Thanks!", "Merci beaucoup !", "ok"]) {
+          // oxlint-disable-next-line no-await-in-loop -- one turn after another
+          await chat.ask(question);
+        }
+      }
+    );
+
+    expect({
+      // Every turn reads the skills it offers (`listSources`,
+      // `readCurrent`), recall or none: nothing else of the Brain, and
+      // nothing of the embedder.
+      calls: calls.filter(
+        (method) => method !== "listSources" && method !== "readCurrent"
+      ),
+      analyses: chat.provider.analyses.length - before.analyses,
+      // The first question's recall alone, in every later request.
+      recalls: chat.provider.requests
+        .slice(before.requests)
+        .map(
+          ({ body }) =>
+            stringsIn(body).filter((text) => recallPart.test(text)).length
+        ),
+    }).toStrictEqual({
+      calls: [],
+      analyses: 0,
+      recalls: [1, 1, 1],
+    });
+  });
+
+  it("hands over nothing and marks nothing for a follow-up of common words alone whose analysis fails, though the person's own passage holds its words", async () => {
+    const chat = await recallingChat(says("Hello."), says("I don't know."));
+    const own = `And him, and her, and them again, ${word()}`;
+    await added(own, owner(chat.personId));
+    await embeddedAll([chat.personId]);
+    // Nothing before it is searched, but the chat has a message for the
+    // analysis to read.
+    await chat.ask("Hi!");
+    const before = chat.provider.analyses.length;
+    chat.provider.analysisReplies.push({ status: 500, errorType: "api_error" });
+
+    await chat.ask("And him?");
+
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    expect({
+      analysed: chat.provider.analyses.length > before,
+      handed: recallIn(chat.provider.requests.at(-1)?.body)?.includes(own),
+      privateRead: await object.isPrivateRead(),
+      mustConfirm: await object.mustConfirmForOthers(),
+    }).toStrictEqual({
+      analysed: true,
+      handed: false,
+      privateRead: false,
+      mustConfirm: false,
+    });
+  });
+
   it("makes one model call besides the answer for a follow-up that needs no recall, recorded under the analysis's purpose", async () => {
-    const chat = await recallingChat(says("Hello."), says("You're welcome."));
+    const chat = await recallingChat(says("Hello."), says("Going ahead."));
     await chat.ask("Hi!");
 
-    const reply = await chat.ask("Thanks!");
+    const reply = await chat.ask("Sounds good, go ahead.");
 
     expect({
       answer: reply.answer,
       answers: chat.provider.requests.length,
       // The first message asked none: nothing before it.
       analyses: chat.provider.analyses.length,
-    }).toStrictEqual({ answer: "You're welcome.", answers: 2, analyses: 1 });
+    }).toStrictEqual({ answer: "Going ahead.", answers: 2, analyses: 1 });
     /** The model calls made for the chat's person. */
     const callsOf = (all: AuditEvent[]) =>
       all.filter(

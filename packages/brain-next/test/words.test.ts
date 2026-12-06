@@ -205,37 +205,25 @@ describe("a question's terms", () => {
     });
   });
 
-  it("asks nothing of small talk or a follow-up that only points back, in any of its languages, and asks a question with one word that matters as before", () => {
-    const asked = [
-      "Thanks!",
-      "ok, go ahead",
-      "Danke schön!",
-      "Dank je wel, top!",
-      "Merci beaucoup !",
-      "¡Muchas gracias!",
+  it("asks nothing of a question of common words alone, or of no word, in any of its languages, and asks every other as written: a name, a short word, thanks", () => {
+    const nothing = [
       "and him?",
-      "What about that one?",
+      "What about that?",
+      "En hij?",
+      "Und er?",
+      "Et lui ?",
+      "¿Y él?",
       "to be or not to be",
-      "Good morning, when does the depot open?",
-    ].map((question) => ({ question, ...wordsAsked(question) }));
+      "👍",
+      "?!",
+    ];
+    const asked = ["Dale?", "Thanks!", "What is the tag?"];
 
-    expect(asked).toStrictEqual([
-      ...[
-        "Thanks!",
-        "ok, go ahead",
-        "Danke schön!",
-        "Dank je wel, top!",
-        "Merci beaucoup !",
-        "¡Muchas gracias!",
-        "and him?",
-        "What about that one?",
-        "to be or not to be",
-      ].map((question) => ({ question, telling: [], stops: [] })),
-      {
-        question: "Good morning, when does the depot open?",
-        telling: ['"good"', '"morning"', '"depot"', '"open"'],
-        stops: ['"when"', '"does"', '"the"'],
-      },
+    expect([...nothing, ...asked].map(wordsAsked)).toStrictEqual([
+      ...nothing.map(() => ({ telling: [], stops: [] })),
+      { telling: ['"dale"'], stops: [] },
+      { telling: ['"thanks"'], stops: [] },
+      { telling: ['"tag"'], stops: ['"what"', '"is"', '"the"'] },
     ]);
   });
 

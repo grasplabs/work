@@ -15,6 +15,7 @@ import {
   tickLookMs,
   WorkError,
 } from "@grasp-os/brain-next/work";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
@@ -1896,7 +1897,15 @@ const erasedBesideLive = async () => {
     1,
     "Live"
   );
-  await putCodes(model, livePassages);
+  // At the vector `foundByMeaning` asks with, past any floor: found by
+  // meaning whatever the erased chunks' codes are.
+  await brain().putVectors({
+    model,
+    vectors: livePassages.map((chunk) => ({
+      chunk,
+      vector: Array.from({ length: model.centre.length }, () => 1),
+    })),
+  });
   await putCodes(
     model,
     await chunkedSource(
@@ -1925,6 +1934,7 @@ const erasedBesideLive = async () => {
           build: model.name.slice(at + 1),
         },
         vector: Array.from({ length: 8 }, () => 1),
+        floor: shippedModel.meaningFloor,
       },
     });
     return [...new Set(items.map(({ source }) => source))];
