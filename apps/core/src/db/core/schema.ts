@@ -3798,7 +3798,9 @@ export const eventSourceCounts = sqliteTable(
  * connection's keyed by its owner's own key, workflows/event-waits.ts
  * `keyedIn`, so nobody who reads D1 can guess it). Written as
  * the wait is reached, deleted as it ends, and past `expires_at` (its
- * deadline) taken by nothing.
+ * deadline) taken by nothing. `tried_at` is when a hand-off to it last
+ * came to nothing it could keep (its run unreadable or not admitting the
+ * event), by which a delivery tries those never tried first.
  */
 export const eventWaits = sqliteTable(
   "event_waits",
@@ -3811,6 +3813,7 @@ export const eventWaits = sqliteTable(
     origin: text().notNull(),
     matchHash: text("match_hash").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
+    triedAt: timestamp("tried_at"),
   },
   (table) => [
     primaryKey({ columns: [table.runId, table.step, table.eventType] }),

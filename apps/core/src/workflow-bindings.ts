@@ -1,5 +1,5 @@
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
-import { actorOf } from "@grasp-os/shared/audit";
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
@@ -20,7 +20,7 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedEventWithDetailWhere } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { nameableRole } from "./auth/identity.ts";
 import {
@@ -42,7 +42,9 @@ import { envelopedSchemaText } from "./workflows/connector-schemas.ts";
 import { eventListenSchema, outsideTypesOf } from "./workflows/event-waits.ts";
 import type { EventListen } from "./workflows/event-waits.ts";
 import {
+  bindingConnectionsSql,
   deletedPayloadsGone,
+  unusedKeptCountSql,
   unusedKeptDeleted,
 } from "./workflows/kept-events.ts";
 
@@ -123,15 +125,6 @@ const workflowPermission = async (env: Env, id: string, permissionId: string) =>
       )
     )
     .get();
-
-/**
- * The connections the grants of the approvals `which` picks (SQL on
- * `approval`) are on, as a query of their IDs.
- */
-const bindingConnectionsSql = (which: SQL): SQL =>
-  sql`(SELECT held.object_id FROM workflow_binding_approvals AS approval
-    JOIN permissions AS held ON held.id = json_extract(approval.target, '$.permissionId')
-    WHERE held.object_type = 'connection' AND ${which})`;
 
 /** The actions a permission row allows. */
 const actionsOf = (row: { actions: string }): string[] => {
@@ -686,25 +679,34 @@ export const approveWorkflowBinding = async (
         ${row.eventListen}, ${row.ownerConsentedBy}, ${row.ownerConsentedAt?.getTime() ?? null}
         WHERE ${holds}`
     ),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "workflow.binding.approved",
-      target: { type: "workflow_resource", id: workflow.id },
-      detail: {
-        approval: row.id,
-        alias,
-        kind: row.kind,
-        contract: row.contractId,
-        fingerprint: row.fingerprint,
-        reviewedVersion: reviewed.version,
-        ...targetDetail(target),
-        // Its connection's owner approved it: their consent to its
-        // events being heard for this approval.
-        ...(consentedBy === null
-          ? {}
-          : { ownerConsent: consentedBy, connection: consentedOn ?? null }),
-      },
-    }),
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        {
+          actor: actorOf(by),
+          action: "workflow.binding.approved",
+          target: { type: "workflow_resource", id: workflow.id },
+          detail: {
+            approval: row.id,
+            alias,
+            kind: row.kind,
+            contract: row.contractId,
+            fingerprint: row.fingerprint,
+            reviewedVersion: reviewed.version,
+            ...targetDetail(target),
+            // Its connection's owner approved it: their consent to its
+            // events being heard for this approval.
+            ...(consentedBy === null
+              ? {}
+              : { ownerConsent: consentedBy, connection: consentedOn ?? null }),
+          },
+        },
+        "core"
+      ),
+      // The earlier approval's personal kept events deleted with it.
+      { keptDeleted: unusedKeptCountSql(connections) },
+      sql`changes() > 0`
+    ),
     nextGeneration(
       db,
       workflow.id,
@@ -766,12 +768,21 @@ export const revokeWorkflowBinding = async (
           stillAdminSql(env, by)
         )
       ),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "workflow.binding.revoked",
-      target: { type: "workflow_resource", id: workflow.id },
-      detail: { approval: parsed.data },
-    }),
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        {
+          actor: actorOf(by),
+          action: "workflow.binding.revoked",
+          target: { type: "workflow_resource", id: workflow.id },
+          detail: { approval: parsed.data },
+        },
+        "core"
+      ),
+      // Its personal kept events deleted with it.
+      { keptDeleted: unusedKeptCountSql(connections) },
+      sql`changes() > 0`
+    ),
     nextGeneration(db, workflow.id, revoked),
     // Its personal kept events with no use left; last, so the batch's
     // last results are the events it deleted.

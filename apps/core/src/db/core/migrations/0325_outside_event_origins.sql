@@ -18,6 +18,7 @@ CREATE TABLE `stopped_connections` (
 );
 --> statement-breakpoint
 DROP INDEX `event_waits_match`;--> statement-breakpoint
+ALTER TABLE `event_waits` ADD `tried_at` integer;--> statement-breakpoint
 CREATE INDEX `event_waits_match` ON `event_waits` (`origin`,`event_type`,`match_hash`);--> statement-breakpoint
 PRAGMA foreign_keys=OFF;--> statement-breakpoint
 CREATE TABLE `__new_kept_events` (

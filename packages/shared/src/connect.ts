@@ -2681,18 +2681,34 @@ export const eventListenersSchema = z
   .array(eventListenerSchema)
   .max(eventListenersMax);
 
-/** Most connector events connect hands core at once. */
+/**
+ * Most connector events of each queue connect hands core at once: those
+ * whose triggers haven't started, and those whose triggers started and
+ * whose routing to waiting runs core put off (`triggered`).
+ */
 export const connectorEventsTakeMax = 100;
 
-/** A connector event waiting in connect's outbox: the event as JSON. */
+/** A connector event waiting in connect's outbox. */
 export interface OutboxedConnectorEvent {
   id: string;
+  /** The event as JSON. */
   event: string;
+  /** When connect first read it, in milliseconds since the epoch. */
+  createdAt: number;
+  /**
+   * Its triggers started, and core put off its routing to waiting runs
+   * (`ConnectorEventsAck.triggered`): core routes it, and starts nothing.
+   */
+  triggered: boolean;
 }
 
 /**
  * What core settles of the events it took: those it delivered (`done`,
- * removed), those whose delivery failed (`failed`, tried again later), and
+ * removed), those whose delivery failed (`failed`, tried again later,
+ * each an attempt), those whose triggers started and whose routing core
+ * put off (`triggered`: kept, no attempt counted, taken again from the
+ * second queue), those whose routing it put off too long to route now
+ * (`expired`: removed, recorded in the audit log with how many), and
  * those that will never be taken (`rejected`: not an event core takes,
  * removed and recorded in the audit log).
  */
@@ -2700,12 +2716,19 @@ export const connectorEventsAckSchema = z
   .strictObject({
     done: z.array(z.uuid()),
     failed: z.array(z.uuid()),
-    rejected: z.array(z.uuid()).default([]),
+    triggered: z.array(z.uuid()),
+    expired: z.array(z.uuid()),
+    rejected: z.array(z.uuid()),
   })
   .refine(
-    ({ done, failed, rejected }) =>
-      done.length + failed.length + rejected.length <= connectorEventsTakeMax,
-    { message: `At most ${connectorEventsTakeMax} events` }
+    ({ done, failed, triggered, expired, rejected }) =>
+      done.length +
+        failed.length +
+        triggered.length +
+        expired.length +
+        rejected.length <=
+      2 * connectorEventsTakeMax,
+    { message: `At most ${2 * connectorEventsTakeMax} events` }
   );
 export type ConnectorEventsAck = z.input<typeof connectorEventsAckSchema>;
 
@@ -3231,9 +3254,11 @@ export interface ConnectApi
    */
   connectionEvents: (connectionId: string) => Promise<ConnectionEvent[]>;
   /**
-   * The oldest connector events due for delivery, at most
-   * `connectorEventsTakeMax`. Taking removes nothing: core settles them
-   * with `ackConnectorEvents`.
+   * The connector events due for delivery: the oldest whose triggers
+   * haven't started, at most `connectorEventsTakeMax`, then as many at
+   * most whose routing core put off (`triggered`), each connection's
+   * oldest first. Taking removes nothing: core settles them with
+   * `ackConnectorEvents`.
    */
   takeConnectorEvents: () => Promise<OutboxedConnectorEvent[]>;
   /** Settles taken events; IDs already settled are ignored. */

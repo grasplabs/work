@@ -558,6 +558,8 @@ describe("connector triggers on a connector's declared events", () => {
       done: ours,
       failed: [],
       rejected: [],
+      triggered: [],
+      expired: [],
     });
 
     expect({

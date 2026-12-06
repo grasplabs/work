@@ -533,6 +533,10 @@ msgstr "{count, plural, one {# gebeurtenis laten vallen van een verbinding die w
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {Uit je laatste run van {workflow}, versie {version}, die slaagde op {ended}.} other {Uit je laatste # runs van {workflow}, versie {version}, die allemaal slaagden, de laatste op {ended}.}}"
 
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
+msgstr "{count, plural, one {Gestopt met het doorgeven van # gebeurtenis aan wachtende runs, een dag nadat die binnenkwam} other {Gestopt met het doorgeven van # gebeurtenissen aan wachtende runs, een dag nadat ze binnenkwamen}}"
+
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {De app kan nog niet worden gepubliceerd: # probleem} other {De app kan nog niet worden gepubliceerd: # problemen}}"

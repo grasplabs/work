@@ -261,6 +261,9 @@ const delivered = async () => {
     await exports.default.ackConnectorEvents({
       done: taken.map(({ id }) => id),
       failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
   }
   return taken.map(({ event }) => {

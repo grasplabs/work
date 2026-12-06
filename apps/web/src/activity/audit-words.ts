@@ -677,6 +677,12 @@ export const detailWords = ({
         "Dropped # events of a connection disconnected before a workflow took them",
     });
   }
+  if (detail.reason === "expired" && count !== undefined) {
+    return plural(count, {
+      one: "Gave up handing # event to waiting runs a day after it came",
+      other: "Gave up handing # events to waiting runs a day after they came",
+    });
+  }
   if (countIn(detail, "attempts") !== undefined) {
     return t`Dropped an event after delivering it kept failing`;
   }

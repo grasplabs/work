@@ -36,22 +36,60 @@ export const keptPerStatement = 100;
 /**
  * That approval `approval` (an alias of `workflow_binding_approvals`) is
  * on a shared connection, or on a personal one whose owner consented to
- * it (`owner_consented_by`), as SQL text: when connect listens for a
- * wait's events (event-waits.ts `waitListeners`), core keeps them
- * (`connectionInUseSql`), a wait is registered and a run takes one
- * (event-waits.ts `originOfBinding`, `takingSql`). An admin's grant and
- * approval alone hear and keep nothing of a person's mailbox. The
- * owner's consent is to this approval, which serves every version of the
- * workflow that declares its binding exactly so (workflow-bindings.ts
- * `servesBinding`), whatever else that version's code does; a new
- * approval (another connection, another declaration, one replacing it)
- * has none. Today consent is given only by the owner approving the
- * binding themself (workflow-bindings.ts); an owner who isn't an admin
- * consenting in the web app, and revoking it there, comes with GRA-2473.
+ * it (`owner_consented_by`) and whose consent is still of use, as SQL
+ * text: when connect listens for a wait's events (event-waits.ts
+ * `waitListeners`) and core keeps them (`connectionInUseSql`). An admin's
+ * grant and approval alone hear and keep nothing of a person's mailbox.
+ *
+ * The owner's consent is to the version they reviewed as they approved
+ * (`reviewed_version`), not to later ones: a later version may do
+ * something else with the mail, so it is asked again, by the owner
+ * approving again (`consentedFor` is what a run's take and its wait
+ * require). It is of use while that version is the workflow's live one,
+ * or while a run of it is still under way (starting, running, paused),
+ * which keeps what it was given consent for: once neither holds, connect
+ * stops listening, and what was kept goes as when any use ends
+ * (`unusedKeptDeleted`, in the batch that publishes a later version, and
+ * the sweep). A new approval (another connection, another declaration,
+ * one replacing it) has none. Today consent is given only by the owner
+ * approving the binding themself (workflow-bindings.ts); an owner who
+ * isn't an admin consenting in the web app, and revoking it there, comes
+ * with GRA-2473.
  */
 export const consented = (approval: string): string =>
   `(json_extract(${approval}.event_listen, '$.owner') IS NULL
-    OR ${approval}.owner_consented_by = json_extract(${approval}.event_listen, '$.owner'))`;
+    OR (${approval}.owner_consented_by = json_extract(${approval}.event_listen, '$.owner')
+      AND (EXISTS (SELECT 1 FROM workflow_resources AS consented_live
+          WHERE consented_live.id = ${approval}.workflow_resource_id
+            AND consented_live.current_version = ${approval}.reviewed_version)
+        OR EXISTS (SELECT 1 FROM workflow_resource_runs AS consented_run
+          WHERE consented_run.workflow_resource_id = ${approval}.workflow_resource_id
+            AND consented_run.status IN ('starting', 'running', 'paused')
+            AND consented_run.version = ${approval}.reviewed_version))))`;
+
+/**
+ * That approval `approval` (an alias of `workflow_binding_approvals`)
+ * lets a run of version `version` (SQL) take a connection's event, as SQL
+ * text: on a shared connection always; on a personal one only where its
+ * owner consented to it and the run is of the version they reviewed
+ * (`consented`). Read in the statement that takes the event, live or
+ * kept (event-waits.ts `takingSql`).
+ */
+export const consentedFor = (approval: string, version: number): string =>
+  `(json_extract(${approval}.event_listen, '$.owner') IS NULL
+    OR (${approval}.owner_consented_by = json_extract(${approval}.event_listen, '$.owner')
+      AND ${approval}.reviewed_version = ${Math.trunc(version)}))`;
+
+/**
+ * The connections the approvals `which` names (SQL on an alias
+ * `approval` of `workflow_binding_approvals`) are on, as a query of their
+ * IDs: what an act on those approvals may end the use of
+ * (`unusedKeptDeleted`).
+ */
+export const bindingConnectionsSql = (which: SQL): SQL =>
+  sql`(SELECT held.object_id FROM workflow_binding_approvals AS approval
+    JOIN permissions AS held ON held.id = json_extract(approval.target, '$.permissionId')
+    WHERE held.object_type = 'connection' AND ${which})`;
 
 /**
  * That no disconnect stopped connection `id` (`stopped_connections`), as
@@ -125,6 +163,21 @@ export const unusedSql = sql`(${keptEvents.ownerId} IS NOT NULL AND NOT ${connec
 const personalOfSql = (connections: SQL): SQL =>
   sql`(${keptEvents.ownerId} IS NOT NULL AND ${originPart("$[0]")} IN ${connections})`;
 
+/** The personal kept events `unusedKeptDeleted` deletes, as SQL: a query of their IDs. */
+const unusedKeptIdsSql = (connections: SQL): SQL =>
+  sql`(SELECT ${keptEvents.id} FROM ${keptEvents}
+    WHERE ${personalOfSql(connections)} AND ${unusedSql}
+    ORDER BY ${keptEvents.id} LIMIT ${keptPerStatement})`;
+
+/**
+ * How many kept events `unusedKeptDeleted` deletes, as SQL read in the
+ * statement that stores the act's audit event, after the act's own change
+ * and before the deletes, in the same batch (`outboxedEventWithDetailWhere`):
+ * the count the act records of the events that went with it.
+ */
+export const unusedKeptCountSql = (connections: SQL): SQL =>
+  sql`(SELECT count(*) FROM ${unusedKeptIdsSql(connections)})`;
+
 /**
  * The statements that delete, in the batch of an act that may end their
  * use (an approval revoked or replaced, a grant revoked), the personal
@@ -138,9 +191,7 @@ const personalOfSql = (connections: SQL): SQL =>
  * events it deleted: pass the batch's results to `deletedPayloadsGone`.
  */
 export const unusedKeptDeleted = (db: DrizzleD1Database, connections: SQL) => {
-  const ids = sql`(SELECT ${keptEvents.id} FROM ${keptEvents}
-    WHERE ${personalOfSql(connections)} AND ${unusedSql}
-    ORDER BY ${keptEvents.id} LIMIT ${keptPerStatement})`;
+  const ids = unusedKeptIdsSql(connections);
   return [
     db.delete(keptEventTakes).where(sql`${keptEventTakes.eventId} IN ${ids}`),
     db.delete(keptEventKeys).where(sql`${keptEventKeys.eventId} IN ${ids}`),

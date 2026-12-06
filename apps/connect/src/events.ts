@@ -17,6 +17,7 @@ import {
   and,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lte,
   not,
@@ -130,8 +131,13 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // refused, and waits an hour at least between tries, also while it is
 // being primed. A source is read only while the
 // outbox has room for all a read can find, so it never holds more than
-// `outboxMax` events: the sources' cursors keep their place meanwhile,
-// and nothing is lost. Events of a connection disconnected before core
+// `outboxMax` events whose triggers haven't started: the sources' cursors
+// keep their place meanwhile, and nothing is lost. Events core put off
+// after starting their triggers (`triggered_at`, their routing to waiting
+// runs waiting for its share) don't count: core drops each a day after
+// it was read at most, so they are bounded by what core takes a minute,
+// `connectorEventsTakeMax`, over that day (144,000), and one connection
+// whose events many runs wait for never stops reading for every source. Events of a connection disconnected before core
 // took them are never delivered, and are dropped. One sync sends at most
 // `requestsPerSync` requests to providers, of every source together, and
 // starts polls only for `syncTimeMs`, in the order they fell due, with
@@ -227,7 +233,7 @@ export const requestsPerSync = 400;
  * sync, from where they are.
  */
 const requestsPerRead = 20;
-/** Events the outbox holds before sources stop being read. */
+/** Events the outbox holds, whose triggers haven't started, before sources stop being read. */
 export const outboxMax = 10_000;
 /**
  * Failures in a row after which the audit log says a source is failing:
@@ -841,7 +847,7 @@ const keepRead = async (
             payload: event.payload,
             ...(event.stamp === undefined ? {} : { stamp: event.stamp }),
           })},
-          0, ${done.getTime()}, ${done.getTime()}
+          0, ${done.getTime()}, ${done.getTime()}, NULL
           WHERE NOT ${ownerErased(connection.id)}
             AND EXISTS (SELECT 1 FROM ${eventSources} WHERE ${sameCursor(source) ?? sql`0`})`
       )
@@ -1365,11 +1371,16 @@ const primeSource = async (
  */
 const eventsPerRead = Math.max(readMaxItems + 50, pagePartsMax);
 
-/** What the outbox holds, up to `outboxMax`. */
+/**
+ * What the outbox holds of events whose triggers haven't started, up to
+ * `outboxMax`: the room a read needs. Those core put off (`triggered_at`)
+ * don't count: they leave within a day, dropped by core, and one busy
+ * connection's waits never stop reading for every source.
+ */
 const outboxHeld = async (db: D1Database): Promise<number> => {
   const row = await db
     .prepare(
-      "SELECT count(*) AS held FROM (SELECT 1 FROM connector_events LIMIT ?)"
+      "SELECT count(*) AS held FROM (SELECT 1 FROM connector_events WHERE triggered_at IS NULL LIMIT ?)"
     )
     .bind(outboxMax)
     .first<{ held: number }>();
@@ -1419,7 +1430,8 @@ type Places = Record<"prime" | "read", number>;
  * those keep their place for the next sync, and give the places of this
  * one to the sources due after them. Nor a sync's source with a page core
  * hasn't taken yet: its pages reach core one at a time, in order
- * (declared-syncs.ts).
+ * (declared-syncs.ts); one whose triggers core started (`triggered_at`)
+ * is taken, its routing to waiting runs put off.
  */
 const dueSources = async (
   db: D1Database,
@@ -1436,6 +1448,7 @@ const dueSources = async (
     AND ${eventSources.id} NOT IN (SELECT value FROM json_each(${JSON.stringify(polled)}))
     AND NOT (${isSyncSql()} AND ${eventSources.id} IN (
       SELECT json_extract(${connectorEvents.key}, '$[0]') FROM ${connectorEvents}
+        WHERE ${connectorEvents.triggeredAt} IS NULL
     ))`;
   const dueOf = async (
     where: SQL | undefined,
@@ -1578,17 +1591,25 @@ const pollDue = async (
  */
 const dropDisconnected = async (env: Env): Promise<void> => {
   const db = drizzle(env.DB);
-  const gone = await db
-    .select({
-      connectionId: connectorEvents.connectionId,
-      count: sql<number>`count(*)`,
-    })
-    .from(connectorEvents)
-    .leftJoin(connections, eq(connections.id, connectorEvents.connectionId))
-    .where(
-      sql`${connections.id} IS NULL OR ${connections.status} = 'disconnected'`
-    )
-    .groupBy(connectorEvents.connectionId);
+  // Each connection the outbox holds events of, one index seek after
+  // another (a skip-scan), so a day of put-off events isn't read whole
+  // every minute; counted only for one gone.
+  const { results } = await env.DB.prepare(
+    `WITH RECURSIVE held(id) AS (
+        SELECT min(connection_id) FROM connector_events
+        UNION ALL
+        SELECT (SELECT min(x.connection_id) FROM connector_events AS x
+          WHERE x.connection_id > held.id)
+        FROM held WHERE held.id IS NOT NULL)
+      SELECT held.id AS connectionId,
+        (SELECT count(*) FROM connector_events AS y
+          WHERE y.connection_id = held.id) AS count
+      FROM held LEFT JOIN connections AS c ON c.id = held.id
+      WHERE held.id IS NOT NULL AND (c.id IS NULL OR c.status = 'disconnected')`
+  ).all();
+  const gone = z
+    .array(z.object({ connectionId: z.string(), count: z.number() }))
+    .parse(results);
   for (const { connectionId, count } of gone) {
     // oxlint-disable-next-line no-await-in-loop -- one connection at a time, each audited
     await recordEvents(
@@ -1626,25 +1647,70 @@ export const syncEventSources = async (
   await pollDue(env, budget, Date.now() + syncTimeMs);
 };
 
+/** An outboxed event as connect hands it to core. */
+const outboxedSchema = z.object({
+  id: z.string(),
+  event: z.string(),
+  createdAt: z.number(),
+  triggered: z.number(),
+});
+
 /**
- * `ConnectApi.takeConnectorEvents`: the oldest due, in order, of active
- * connections only: a disconnected connection's events never start a run.
+ * `ConnectApi.takeConnectorEvents`, of active connections only (a
+ * disconnected connection's events never start a run or wake one), in two
+ * queues read in one batch: the oldest due whose triggers haven't started,
+ * in order, at most `connectorEventsTakeMax`, so a trigger start never
+ * waits behind an event's routing to waiting runs; then, as many at most,
+ * those whose routing core put off (`triggered_at`), each connection's
+ * oldest due first, then each one's second, and so on, so one connection's
+ * backlog holds back another's put-off events by one place each, not by
+ * all of its own.
  */
 export const takeConnectorEvents = async (
   env: Env
-): Promise<OutboxedConnectorEvent[]> =>
-  await drizzle(env.DB)
-    .select({ id: connectorEvents.id, event: connectorEvents.event })
-    .from(connectorEvents)
-    .innerJoin(connections, eq(connections.id, connectorEvents.connectionId))
-    .where(
-      and(
-        lte(connectorEvents.retryAt, new Date()),
-        eq(connections.status, "active")
-      )
-    )
-    .orderBy(connectorEvents.retryAt)
-    .limit(connectorEventsTakeMax);
+): Promise<OutboxedConnectorEvent[]> => {
+  const now = Date.now();
+  const [fresh, putOff] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT e.id, e.event, e.created_at AS createdAt, 0 AS triggered
+        FROM connector_events AS e
+        JOIN connections AS c ON c.id = e.connection_id
+        WHERE e.retry_at <= ? AND c.status = 'active' AND e.triggered_at IS NULL
+        ORDER BY e.retry_at
+        LIMIT ?`
+    ).bind(now, connectorEventsTakeMax),
+    // Each connection with put-off events, one index seek after another
+    // (a skip-scan), and its oldest due, as many as one take hands at
+    // most: never a day of them read whole.
+    env.DB.prepare(
+      `WITH RECURSIVE owed(id) AS (
+          SELECT min(connection_id) FROM connector_events
+            WHERE triggered_at IS NOT NULL
+          UNION ALL
+          SELECT (SELECT min(x.connection_id) FROM connector_events AS x
+            WHERE x.triggered_at IS NOT NULL AND x.connection_id > owed.id)
+          FROM owed WHERE owed.id IS NOT NULL)
+        SELECT id, event, createdAt, 1 AS triggered FROM (
+          SELECT e.id, e.event, e.created_at AS createdAt, e.retry_at,
+            ROW_NUMBER() OVER (PARTITION BY e.connection_id
+              ORDER BY e.retry_at, e.id) AS place
+          FROM owed
+          JOIN connections AS c ON c.id = owed.id AND c.status = 'active'
+          JOIN connector_events AS e ON e.id IN (
+            SELECT y.id FROM connector_events AS y
+            WHERE y.connection_id = owed.id AND y.triggered_at IS NOT NULL
+              AND y.retry_at <= ?
+            ORDER BY y.retry_at, y.id
+            LIMIT ?))
+        ORDER BY place, retry_at
+        LIMIT ?`
+    ).bind(now, connectorEventsTakeMax, connectorEventsTakeMax),
+  ]);
+  return [...(fresh?.results ?? []), ...(putOff?.results ?? [])].map((row) => {
+    const { id, event, createdAt, triggered } = outboxedSchema.parse(row);
+    return { id, event, createdAt, triggered: triggered === 1 };
+  });
+};
 
 /** Deliveries an event gets before it is dropped: about two days of tries. */
 export const maxDeliveryAttempts = 48;
@@ -1687,6 +1753,8 @@ const outboxedRows = async (db: D1Database, ids: readonly string[]) =>
           id: connectorEvents.id,
           event: connectorEvents.event,
           attempts: connectorEvents.attempts,
+          connectionId: connectorEvents.connectionId,
+          triggeredAt: connectorEvents.triggeredAt,
         })
         .from(connectorEvents)
         .where(among(connectorEvents.id, ids));
@@ -1697,13 +1765,17 @@ const outboxedRows = async (db: D1Database, ids: readonly string[]) =>
  * up to an hour: a workflow at its hourly limit, say, gets it later. One
  * that failed `maxDeliveryAttempts` times, or that core will never take
  * (`rejected`), is dropped, and the audit log says so, so it doesn't hold
- * its place in the outbox for ever.
+ * its place in the outbox for ever. One whose triggers core started and
+ * whose routing it put off (`triggered`) moves to the second queue, in
+ * the statement that reads it still there and not moved, counting no
+ * attempt; one core put off past the day it routes in (`expired`) is
+ * dropped, the audit log saying how many of each connection's.
  */
 export const ackConnectorEvents = async (
   env: Env,
   request: unknown
 ): Promise<void> => {
-  const { done, failed, rejected } = connectErrors.parse(
+  const { done, failed, triggered, expired, rejected } = connectErrors.parse(
     "connect.invalid",
     connectorEventsAckSchema,
     request
@@ -1725,6 +1797,49 @@ export const ackConnectorEvents = async (
     dropped.push(droppedEntry(event, { reason: "invalid" }));
   }
   remove(refusedRows.map(({ id }) => id));
+  if (triggered.length > 0) {
+    statements.push(
+      db
+        .update(connectorEvents)
+        .set({ triggeredAt: new Date(now) })
+        .where(
+          and(
+            among(connectorEvents.id, triggered),
+            isNull(connectorEvents.triggeredAt)
+          )
+        )
+    );
+  }
+  const expiring = await outboxedRows(env.DB, expired);
+  const expiredRows = expiring.filter(
+    ({ triggeredAt }) => triggeredAt !== null
+  );
+  // One record a connection, with how many.
+  const expiredOf = new Map<string, number>();
+  for (const { connectionId } of expiredRows) {
+    expiredOf.set(connectionId, (expiredOf.get(connectionId) ?? 0) + 1);
+  }
+  for (const [connectionId, count] of expiredOf) {
+    dropped.push({
+      actor: { type: "system" },
+      action: "connection.events.dropped",
+      target: { type: "connection", id: connectionId },
+      detail: { reason: "expired", count },
+    });
+  }
+  if (expiredRows.length > 0) {
+    statements.push(
+      db.delete(connectorEvents).where(
+        and(
+          among(
+            connectorEvents.id,
+            expiredRows.map(({ id }) => id)
+          ),
+          isNotNull(connectorEvents.triggeredAt)
+        )
+      )
+    );
+  }
   const failedRows = await outboxedRows(env.DB, failed);
   const last = failedRows.filter(
     ({ attempts }) => attempts + 1 >= maxDeliveryAttempts
