@@ -1,11 +1,5 @@
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-} from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
@@ -13,8 +7,9 @@ import { hasNotLoaded } from "../load-from-core.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
 import { coreStandIn } from "../test-core.ts";
 
-// A workflow's page, read through the tab's real connection: every read
-// leaves at once, those of its builders and admins too. Core refuses a
+// A workflow's page, its route's loader read through the tab's real
+// connection: every read leaves at once, those of its builders and admins
+// too. Core refuses a
 // draft and kept state to someone who only uses the workflow; the page
 // reads that as none, never as the person's role changed under it, so the
 // connection doesn't ask core who they are again, and the page shows no
@@ -37,16 +32,24 @@ const refused = async (): Promise<never> => {
   throw roleErrors.create("role.forbidden");
 };
 
+/** How many reads the page sends, besides who is signed in. */
+const pageReads = 12;
+
 /**
  * Core answering the page's reads for someone who uses `workflow`, each
- * once `open` resolves, and what it was asked, in order.
+ * once `open` resolves; what it was asked, in order; and `allAsked`, which
+ * resolves once the page's reads have all come in.
  */
 const coreFor = (open: Promise<boolean>) => {
   const asked: string[] = [];
+  const allAsked = Promise.withResolvers<boolean>();
   const answer =
     <T>(name: string, value: () => Promise<T>) =>
     async (): Promise<T> => {
       asked.push(name);
+      if (asked.filter((each) => each !== "whoami").length === pageReads) {
+        allAsked.resolve(true);
+      }
       await open;
       return await value();
     };
@@ -100,22 +103,34 @@ const coreFor = (open: Promise<boolean>) => {
       // The page never comes back to the tab here.
     },
   });
-  return { core, asked };
+  return { core, asked, allAsked: allAsked.promise };
 };
 
-/** Lets everything sent so far go out: one task, no answer yet given. */
-const nextTask = async (): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  setTimeout(() => {
-    resolve(true);
-  }, 0);
-  await promise;
+/**
+ * The page's loader, as the router runs it for `identity` on `core`: its
+ * reads, never the page's code, which a test of what it reads has no need
+ * to load.
+ */
+const pageRead = async (
+  core: CoreConnection,
+  identity: Identity
+): Promise<unknown> => {
+  const { loader } = Route.options;
+  if (typeof loader !== "function") {
+    throw new TypeError("The workflow page has no loader");
+  }
+  const given = { context: { core, identity }, params: { workflow } };
+  // SAFETY: the page's loader reads only its context's `core` and
+  // `identity` and its `workflow` param, all given here.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const read: unknown = await loader(given as Parameters<typeof loader>[0]);
+  return read;
 };
 
 describe("a workflow's page", () => {
   it("reads everything in one round for someone who only uses it, refused its draft and kept state without a failure or a second ask of who they are", async () => {
     const { promise: open, resolve } = Promise.withResolvers<boolean>();
-    const { core, asked } = coreFor(open);
+    const { core, asked, allAsked } = coreFor(open);
     let roleRefusals = 0;
     core.onRoleRefused(() => {
       roleRefusals += 1;
@@ -123,34 +138,12 @@ describe("a workflow's page", () => {
     // The tab's connection, open and signed in before the page reads.
     await core.person();
     const signedIn = asked.length;
-    const top = createRootRoute();
-    const shell = createRoute({
-      getParentRoute: () => top,
-      id: "_shell",
-      beforeLoad: () => ({ identity: member }),
-    });
-    const pageAt = {
-      id: "/workflows/$workflow",
-      path: "/workflows/$workflow",
-      getParentRoute: () => shell,
-    };
-    // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    const placed = pageAt as Parameters<typeof Route.update>[0];
-    const router = createRouter({
-      routeTree: top.addChildren([shell.addChildren([Route.update(placed)])]),
-      history: createMemoryHistory({
-        initialEntries: [`/workflows/${workflow}`],
-      }),
-      context: { core },
-    });
-    const loading = router.load();
-    await nextTask();
-    // Everything the page reads has gone out before core answered any of it.
+    const reading = pageRead(core, member);
+    // Every read the page makes has come in, and core has answered none.
+    await allAsked;
     const beforeAnswers = asked.slice(signedIn).toSorted();
     resolve(true);
-    await loading;
-    const page: unknown = router.state.matches.at(-1)?.loaderData;
+    const page: unknown = await reading;
     const field = (key: string): unknown =>
       typeof page === "object" && page !== null && key in page
         ? Reflect.get(page, key)
