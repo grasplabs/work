@@ -701,12 +701,17 @@ export const listWorkflowResources = async (
   // from the name index tempts it to walk every workflow in that order
   // and check each, once it has statistics. A name is lowercase letters,
   // digits and dashes, unique among live workflows, so this is SQLite's
-  // own order (and no two are equal).
+  // own order.
   const found = await db
     .select(liveColumns)
     .from(workflowResources)
     .where(and(isNull(workflowResources.deletedAt), theirs));
-  const rows = found.toSorted((one, other) => (one.name < other.name ? -1 : 1));
+  const rows = found.toSorted((one, other) => {
+    if (one.name === other.name) {
+      return 0;
+    }
+    return one.name < other.name ? -1 : 1;
+  });
   const ids = rows.map(({ id }) => id);
   const [roles, processes, paused] = await Promise.all([
     rolesIn(env, by, rows),

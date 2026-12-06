@@ -176,11 +176,18 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
     const teammate = await personApi("user");
     const team = await newTeam(admin, [teammate]);
     // Others' workflows and their shares, which their list must not read
-    // through.
-    const { workflows: others } = await seededWorkflows(
-      admin.userId,
-      Array.from({ length: 300 }, () => ({}))
+    // through: 300, of 12 owners, as a company's builders own them.
+    const seeded = await Promise.all(
+      Array.from(
+        { length: 12 },
+        async (_, builder) =>
+          await seededWorkflows(
+            `builder-${builder}-${unique()}`,
+            Array.from({ length: 25 }, () => ({}))
+          )
+      )
     );
+    const others = seeded.flatMap(({ workflows }) => workflows);
     await env.DB.batch(
       others.flatMap(({ id }) =>
         [1, 2].map((share) =>
@@ -196,7 +203,10 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
       id: team,
       role: "user",
     });
-    /** Each step of the list's reads of workflows and their shares that reads one of those tables whole. */
+    /**
+     * How many of the list's statements read workflows or their shares,
+     * and each step of theirs that reads one of those tables whole.
+     */
     const wholeReads = async () => {
       const queries = await recordedQueries(
         async () => await teammate.api.workflowResources.list()
@@ -206,20 +216,24 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
           .filter(({ query }) => query.includes('"workflow_resource'))
           .map(async (recorded) => await planOf(recorded))
       );
-      return plans
-        .flat()
-        .filter((step) =>
-          /^SCAN workflow_resource(?:s|_members)\b/u.test(step)
-        );
+      return {
+        read: plans.length > 0,
+        whole: plans
+          .flat()
+          .filter((step) =>
+            /^SCAN workflow_resource(?:s|_members)\b/u.test(step)
+          ),
+      };
     };
     const listed = await teammate.api.workflowResources.list();
     const without = await wholeReads();
     // Statistics, as a database that ran ANALYZE has them: SQLite then
     // weighs an index against the table's real size.
     await env.DB.prepare("ANALYZE").run();
-    const analyzed = await statistics();
-    let withStatistics: string[];
+    let analyzed: string[];
+    let withStatistics: Awaited<ReturnType<typeof wholeReads>>;
     try {
+      analyzed = await statistics();
       withStatistics = await wholeReads();
     } finally {
       await env.DB.batch([
@@ -236,10 +250,44 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
       left: await statistics(),
     }).toStrictEqual({
       listed: [workflow],
-      without: [],
+      without: { read: true, whole: [] },
       analyzed: true,
-      withStatistics: [],
+      withStatistics: { read: true, whole: [] },
       left: [],
     });
+  });
+
+  it("lists a workflow shared with one of someone's many teams, and none shared with a team they aren't in", async () => {
+    const admin = await personApi("admin");
+    const owner = await personApi("builder");
+    const person = await personApi("user");
+    // More teams than are named one by one in a query of their shares.
+    const theirs: string[] = [];
+    for (let made = 0; made < 11; made += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one team at a time
+      theirs.push(await newTeam(admin, [person]));
+    }
+    const notTheirs = await newTeam(admin, [owner]);
+    const [shared, unshared] = await Promise.all([
+      workflowOf(owner),
+      workflowOf(owner),
+    ]);
+    await owner.api.workflowResources.members.add(shared, {
+      type: "team",
+      id: theirs.at(-1) ?? "",
+      role: "user",
+    });
+    await owner.api.workflowResources.members.add(unshared, {
+      type: "team",
+      id: notTheirs,
+      role: "user",
+    });
+    const listed = await person.api.workflowResources.list();
+
+    expect(
+      listed
+        .filter(({ id }) => id === shared || id === unshared)
+        .map(({ id, role }) => ({ id, role }))
+    ).toStrictEqual([{ id: shared, role: "user" }]);
   });
 });
