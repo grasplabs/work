@@ -65,7 +65,6 @@
   "[chromium] › pages.e2e.ts › two people see each other's notes live, and a failing page lands in the App's error log": 4.2,
   "[chromium] › product-page-scripts.e2e.ts › the product page runs no page module through an escaped path under its own files": 1.4,
   "[chromium] › product-page-scripts.e2e.ts › the product page runs no page module, however its HTML is injected, and its pages still run theirs": 2,
-  "[chromium] › settings.e2e.ts › someone chooses a scene in Appearance, and Chat draws it behind its start": 3.5,
   "[chromium] › settings.e2e.ts › what a page reads when the tab's connection to core drops is read again on the next, and a change on its way says it may have gone through, made once": 5.3,
   "[chromium] › setup-documents.e2e.ts › the admin drops three documents and goes on to who is interviewed": 7.2,
   "[chromium] › setup-documents.e2e.ts › the admin removes a document that was read": 12.9,
