@@ -2103,6 +2103,50 @@ describe("the Google Workspace connector's answers", () => {
     }).toStrictEqual({ first: waiting, dailyCap: waiting, sent: 2 });
   });
 
+  it("say a write Calendar refused with a rate limit's reason did nothing, so the same call, under its key, writes once the connection's pause ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const connection = await connected();
+    // A 403 to the write itself, after it left connect's egress: the
+    // connector's `isThrottled` says it did nothing, and connect believes
+    // it only because Google refused the write.
+    google.failNextWrite(403, {
+      error: {
+        code: 403,
+        status: "PERMISSION_DENIED",
+        errors: [{ reason: "userRateLimitExceeded" }],
+      },
+    });
+    const create = async () =>
+      await retryable(createFocusTime(connection, "run-7:focus"));
+    const throttled = await create();
+    const writtenThrottled = google.writesDone();
+    const paused = await create();
+    vi.setSystemTime(Date.now() + 60_000);
+    const repeat = await create();
+    // Answered from its stored result: nothing goes out.
+    const stored = await create();
+    expect({
+      throttled,
+      writtenThrottled,
+      paused,
+      repeat,
+      stored,
+      written: google.writesDone(),
+      writesSent: requests().filter(({ method }) => method === "POST").length,
+    }).toStrictEqual({
+      throttled: { code: "connect.server_unavailable", retryAfterSeconds: 60 },
+      writtenThrottled: 0,
+      paused: { code: "connect.rate_limited", retryAfterSeconds: 60 },
+      repeat: { code: "ok" },
+      stored: { code: "ok" },
+      written: 1,
+      writesSent: 2,
+    });
+  });
+
   it("say an email Gmail sent is of unknown outcome when its answer was lost, and never send it again", async () => {
     const connection = await connected();
     const send = async () =>
