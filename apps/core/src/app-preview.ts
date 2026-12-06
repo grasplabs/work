@@ -306,6 +306,13 @@ export class AppPreview extends CoreObject {
   #building:
     | { revision: number; generation: number; answer: Promise<GateAnswer> }
     | undefined;
+  /**
+   * The pass under way, from its read of the draft at `revision` until it
+   * begins that revision's gate (`#building`) or finds nothing to build:
+   * `decided` settles then. A check of that revision waits for it, rather
+   * than ask another pass of the same draft (`#buildOf`).
+   */
+  #reading: { revision: number; decided: Promise<null> } | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
 
@@ -1386,6 +1393,31 @@ export class AppPreview extends CoreObject {
     const approval = await currentApproval(this.env, this.#app);
     const draft = this.#stored();
     const { revision } = draft;
+    const decided = Promise.withResolvers<null>();
+    this.#reading = {
+      revision,
+      decided: decided.promise,
+    };
+    const settle = () => {
+      if (this.#reading?.decided === decided.promise) {
+        this.#reading = undefined;
+      }
+      decided.resolve(null);
+    };
+    try {
+      return await this.#readThenBuild(draft, approval, settle);
+    } finally {
+      settle();
+    }
+  }
+
+  /** `#prepareNow` past its read of `draft`: `settle` once it begins the gate or finds none to run. */
+  async #readThenBuild(
+    draft: DraftState,
+    approval: Awaited<ReturnType<typeof currentApproval>>,
+    settle: () => void
+  ): Promise<Prepared | undefined> {
+    const { revision } = draft;
     const base = await this.#base(draft);
     // Read as the pass begins: a change of what decides the build while
     // it looks at its frame below makes the pass answer nobody (`drop`).
@@ -1432,6 +1464,7 @@ export class AppPreview extends CoreObject {
     const line: StageFields = { appId: this.#app, revision };
     const building = Promise.withResolvers<GateAnswer>();
     this.#building = { revision, generation, answer: building.promise };
+    settle();
     let answer: GateAnswer;
     try {
       answer = await withStages(
@@ -1669,6 +1702,16 @@ export class AppPreview extends CoreObject {
    * while its pass pauses to build it again.
    */
   async #buildOf(revision: number): Promise<GateAnswer | undefined> {
+    // The pass under way read this revision and hasn't begun its gate yet:
+    // it decides for this check too. Found nothing to run, the gate's
+    // verdict answers (`#checked`).
+    const reading = this.#reading;
+    if (reading?.revision === revision && this.#building === undefined) {
+      await reading.decided;
+      if (this.#building === undefined) {
+        return undefined;
+      }
+    }
     const building = this.#building;
     if (building?.revision === revision) {
       const answer = await building.answer;
