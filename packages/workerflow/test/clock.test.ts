@@ -339,15 +339,20 @@ describe("a clock with daily tasks only", () => {
     await alarm(sameClock(), ["first"]);
     const leased = await stateOf(sameClock(), "first");
 
-    // Once it is over, the run is taken over, and the task goes on.
+    // Once it is over, the run is taken over, and the task goes on: its
+    // alarm armed once its run settled, so waited for.
     at(now + clockLeaseMs);
     await alarm(sameClock());
+    await vi.waitFor(async () => {
+      await expect(alarmAt(sameClock())).resolves.toBe(
+        midnightAfter(now) + 1000
+      );
+    });
 
     expect({
       restarted,
       leased: { runs: leased?.runs, runningSince: leased?.runningSince },
       after: await stateOf(sameClock(), "first"),
-      next: await alarmAt(sameClock()),
     }).toStrictEqual({
       restarted: now + clockLeaseMs + 1000,
       leased: { runs: 0, runningSince: now },
@@ -358,7 +363,6 @@ describe("a clock with daily tasks only", () => {
         dueAt: midnightAfter(now),
         runningSince: null,
       },
-      next: midnightAfter(now) + 1000,
     });
     gate.resolve(true);
   });
@@ -464,18 +468,21 @@ describe("a clock with daily tasks only", () => {
     const failedAt = now + 3 * minuteMs + 5000;
     at(failedAt);
     gate.resolve(true);
+
+    // Its outcome is recorded first, its alarm armed after: both waited for.
+    const nextMinute = Math.floor(failedAt / minuteMs) * minuteMs + minuteMs;
     await vi.waitFor(async () => {
-      await expect(stateOf(clock, "first")).resolves.toMatchObject({
+      const first = await stateOf(clock, "first");
+      expect({
+        outcome: first?.outcome,
+        first: first?.dueAt,
+        armed: await alarmAt(clock),
+      }).toStrictEqual({
         outcome: "failed",
+        first: nextMinute,
+        armed: nextMinute + 1000,
       });
     });
-
-    const nextMinute = Math.floor(failedAt / minuteMs) * minuteMs + minuteMs;
-    const first = await stateOf(clock, "first");
-    expect({
-      first: first?.dueAt,
-      armed: await alarmAt(clock),
-    }).toStrictEqual({ first: nextMinute, armed: nextMinute + 1000 });
   });
 
   it("forgets a task a release removed", async () => {
