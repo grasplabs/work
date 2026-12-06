@@ -6,7 +6,7 @@ import type {
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
 
-import { quoted } from "./connector.ts";
+import { quoted } from "./connector-imports.ts";
 
 // What a connector's recorded vendor answers hold it to (GRA-2328): each
 // case of its fixtures (@grasp-os/runtime/connector's fixtures.ts) is

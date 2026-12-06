@@ -59,6 +59,7 @@ import { serverSdkImports } from "./src/app-code.ts";
 import { withBrotliTwins } from "./src/brotli.ts";
 import { extractCandidates } from "./src/candidates.ts";
 import { compileReact } from "./src/compile.ts";
+import { sdkEntries as connectorSdkEntries } from "./src/connector-imports.ts";
 import { generatedWorkflowSdkImports, sdkImports } from "./src/imports.ts";
 import {
   compilerAssets,
@@ -2224,6 +2225,14 @@ const buildCompiler = async (): Promise<string> =>
   );
 
 /**
+ * The spec reader's module (src/spec-reader.ts), which core runs in a
+ * fresh isolate of its own for each read of a vendor's OpenAPI spec. It
+ * runs without Node.js compatibility.
+ */
+const buildSpecReader = async (): Promise<string> =>
+  await oneModule(isolateBuild("src/spec-reader.ts", []), "The spec reader");
+
+/**
  * Ultracite's lint and format (src/ultracite-worker.ts), a module of its
  * own that core runs in an isolate of its own, with oxc.wasm: it isn't
  * loaded by an isolate that only builds, nor read by core but to start
@@ -2643,6 +2652,9 @@ const buildAppCompiler = async (
     // `expect`, which they import as `vitest` (app-code.ts).
     "@grasp-os/sdk/testing",
     "@grasp-os/runtime/vitest",
+    // A connector's source, against the SDK's connector entries alone
+    // (type-check.ts `connectorTarget`).
+    ...connectorSdkEntries,
   ];
   const typeSources = collectTypes(typed);
   const kit: Kit = {
@@ -2686,6 +2698,7 @@ const buildAppCompiler = async (
   const compiler = await buildCompiler();
   const ultracite = await buildUltracite();
   const packageBuilder = await buildPackageBuilder();
+  const specReader = await buildSpecReader();
   const checker = await buildChecker();
   // The WebAssembly the builder's esbuild runs, as the package ships it.
   const esbuild = esbuildWasm();
@@ -2719,6 +2732,7 @@ const buildAppCompiler = async (
     .update(ultracite)
     .update(oxc)
     .update(packageBuilder)
+    .update(specReader)
     .update(esbuild)
     .update(checker)
     .update(typesBlob)
@@ -2740,6 +2754,7 @@ const buildAppCompiler = async (
     [compilerAssets.callRuntime]: callRuntime,
     [compilerAssets.hardening]: hardening,
     [compilerAssets.packageBuilder]: packageBuilder,
+    [compilerAssets.specReader]: specReader,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,
     [compilerAssets.types]: typesBlob,
