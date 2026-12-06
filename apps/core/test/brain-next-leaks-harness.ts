@@ -17,7 +17,6 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import type { OutWorld } from "./brain-next-out-reads.ts";
 import { brainSurfaces, textOf } from "./brain-next-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-next-surfaces.ts";
 import { ownStoreSettled } from "./brain-worked.ts";
@@ -709,7 +708,7 @@ export const textsFor = async (
  * added (`false`): "as if never added" when they answer alike, else what
  * the first answered.
  */
-export const asIfNeverAdded = async (
+const asIfNeverAdded = async (
   read: (erased: boolean) => Promise<unknown>
 ): Promise<string> => {
   const erased = await answerOf(async () => await read(true));
@@ -850,12 +849,3 @@ export const asUnreadable = (
   Object.entries(unreadable)
     .filter(([name, got]) => textOf(read[name]) === textOf(got))
     .map(([name]) => name);
-
-/** Adds `text` as `world`'s next version. */
-export const version = async (
-  world: OutWorld,
-  text: string,
-  readers: SourceReaders
-) => {
-  await add(text, readers, world.source);
-};

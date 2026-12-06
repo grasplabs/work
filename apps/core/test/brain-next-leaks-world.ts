@@ -279,7 +279,7 @@ export const promptedOnlyInOwnChat = (
  * (`plantedWorldOf`), so each pass is a test of its own, with its own
  * time, and a failure names the reader whose pass found something.
  */
-export const plantWorld = async () => {
+const plantWorld = async () => {
   // A provider is connected, so anything that prompts a model reaches
   // the providers stub, which keeps every request it gets.
   // oxlint-disable-next-line no-empty-function -- a provider that answers nothing

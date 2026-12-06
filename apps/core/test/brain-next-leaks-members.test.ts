@@ -39,7 +39,6 @@ import { watched as teamsWatched } from "./teams-door.ts";
 mockIdpWith(idp);
 teamsWatched();
 
-/** Adds `text` as a version of `source` (a new one by default). */
 /** What the holder's producers planted in the reader passes' world. */
 interface HoldersProduced {
   ownUploadMarker: string;

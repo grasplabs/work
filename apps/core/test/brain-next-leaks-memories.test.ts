@@ -44,7 +44,6 @@ import {
   sharedStore,
   newSource,
   add,
-  version,
 } from "./brain-next-leaks-harness.ts";
 import type { Finding } from "./brain-next-leaks-harness.ts";
 import {
@@ -150,6 +149,15 @@ const saidNow = (by: Said["by"]): Said => ({
   at: new Date(),
   priority: "asked",
 });
+
+/** Adds `text` as `world`'s next version. */
+const version = async (
+  world: OutWorld,
+  text: string,
+  readers: SourceReaders
+) => {
+  await add(text, readers, world.source);
+};
 
 describe(
   "the new Brain leaks nothing to a reader without access",
@@ -762,7 +770,6 @@ describe(
      * relation. Step by step, each step for every world before the next, so
      * the worlds' events come in the same order.
      */
-    // oxlint-disable-next-line unicorn/consistent-function-scoping -- read beside the tests that plant with it
     const plantFirst = async (
       readers: OutReaders,
       worlds: readonly { world: OutWorld; hidden: boolean }[],
@@ -837,7 +844,6 @@ describe(
     };
 
     /** Each world's second version, at step 10: the out quote dropped. */
-    // oxlint-disable-next-line unicorn/consistent-function-scoping -- read beside the tests that plant with it
     const dropOut = async (readers: OutReaders, ...worlds: OutWorld[]) => {
       for (const world of worlds) {
         // oxlint-disable-next-line no-await-in-loop -- one world at a time
