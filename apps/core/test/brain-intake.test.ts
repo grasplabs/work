@@ -4,7 +4,14 @@ import { rosterSchema } from "@grasp-os/shared/onboarding";
 import type { SessionApi } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
@@ -17,6 +24,7 @@ import {
   noRegionsOwed,
   onLink,
   runAlarmNow,
+  noAlarmLeft,
 } from "./interview-link.ts";
 import {
   agree,
@@ -143,6 +151,7 @@ describe(
     // The test draws and gives the brain each team itself, with a model
     // faked: the store's own alarm, which has none, would try first.
     beforeEach(aloneInTheStore);
+    afterEach(noAlarmLeft);
 
     it("is the team, one source, its statements and the drawn workflow, read by every member, and no record names a person", async () => {
       const store = onboardingStore(env);
@@ -593,6 +602,12 @@ describe(
         waiting,
         armedIn: after === null ? null : after - now,
       }).toStrictEqual({ waiting: true, armedIn: 60_000 });
+    });
+
+    it("has a successor set before it does any work, past the longest it may run, so one cut off is followed", async () => {
+      const { meanwhileIn } = await runAlarmNow({ slow: "forget_lines" });
+      // Sixteen minutes: past the fifteen Cloudflare lets an alarm run.
+      expect(meanwhileIn).toBe(16 * 60_000);
     });
 
     it("goes on at once with the model work it left for time, once a draw did some", async () => {

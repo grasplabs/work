@@ -2,6 +2,7 @@ import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -25,6 +26,7 @@ import {
   onLink,
   runAlarmNow,
   runHeldAlarm,
+  noAlarmLeft,
 } from "./interview-link.ts";
 import {
   agree,
@@ -304,6 +306,7 @@ const pastFirstRetryMs = 61_000;
 
 describe("opportunities", { timeout: 120_000 }, () => {
   beforeEach(aloneInTheStore);
+  afterEach(noAlarmLeft);
 
   it("give an admin each routine with its figures and the form proposed, asked once when the routine is noted and held to what the model was given, and never asked by the list", async () => {
     const { ids } = await drawnTeam();

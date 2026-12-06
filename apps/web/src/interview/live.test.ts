@@ -616,7 +616,7 @@ describe("the live interview with the ElevenLabs agent", () => {
     });
   });
 
-  it("tells the loop the conversation ended when the page comes back from the back/forward cache, so it opens it again", async () => {
+  it("tells the loop the conversation ended as the page goes, so its clock holds and a page brought back by Back opens it again", async () => {
     vi.useRealTimers();
     vi.stubGlobal(
       "fetch",
@@ -657,12 +657,9 @@ describe("the live interview with the ElevenLabs agent", () => {
     if (live === null || "refused" in live) {
       throw new Error("not joined");
     }
-    // Back, then forward: the page was kept, and is shown again.
-    window.dispatchEvent(new Event("pagehide"));
     const before = [...ends];
-    window.dispatchEvent(
-      Object.assign(new Event("pageshow"), { persisted: true })
-    );
+    // Back: the page goes, kept in the back/forward cache.
+    window.dispatchEvent(new Event("pagehide"));
     expect({ before, after: ends }).toStrictEqual({
       before: [],
       after: ["ended"],

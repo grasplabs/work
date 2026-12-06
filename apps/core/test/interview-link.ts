@@ -350,8 +350,8 @@ export const countedFor = async (model: string) => {
  * amid the next test and took that test's team. So the hold ends with the
  * held alarm run once: workerd runs one alarm of an object at a time, so
  * that run starts only once any alarm going before it has ended. That
- * alarm sets the next as it ends, over the hold's: the hold's is set
- * again until it ran. The alarm is then set as it was.
+ * alarm sets the next as it ends, or deletes it, over the hold's: the
+ * hold's is set again until it ran. The alarm is then set as it was.
  */
 export const holdAlarmOf = async (
   store: ReturnType<typeof onboardingStore>
@@ -373,10 +373,11 @@ export const holdAlarmOf = async (
         if (held.mock.calls.length > runs) {
           return held.mock.calls.length;
         }
-        // An alarm going as the hold began set the next as it ended.
+        // An alarm going as the hold began set the next as it ended, or
+        // none.
         await runInDurableObject(store, async (_instance, state) => {
           const now = await state.storage.getAlarm();
-          if (now !== null && now > 1 && held.mock.calls.length <= runs) {
+          if ((now === null || now > 1) && held.mock.calls.length <= runs) {
             await state.storage.setAlarm(1);
           }
         });
@@ -402,14 +403,16 @@ const pastAlarmBudgetMs = 11 * 60_000;
  * next is set reads exactly. With `slow`, as one whose step of that name
  * took past its time for model work: the clock is eleven minutes on from
  * when the step begins, which then does nothing. When the alarm it left
- * is set for (null for none), in how long from its clock, and whether it
- * threw, as an alarm whose step failed does.
+ * is set for (null for none), in how long from its clock, in how long the
+ * one set while it ran was as the slow step began (its successor, should
+ * it be cut off), and whether it threw, as an alarm whose step failed does.
  */
 export const runAlarmNow = async ({
   slow,
 }: { slow?: "forget_lines" | "mail" } = {}): Promise<{
   armedAt: number | null;
   armedIn: number | null;
+  meanwhileIn: number | null;
   threw: boolean;
 }> =>
   await runInDurableObject(onboardingStore(env), async (instance, state) => {
@@ -424,10 +427,12 @@ export const runAlarmNow = async ({
       slow === undefined
         ? undefined
         : { forget_lines: "forgetLinesNow", mail: "deliverMail" }[slow];
+    let meanwhile: number | null = null;
     if (method !== undefined) {
       Reflect.set(object, method, async () => {
+        meanwhile = await state.storage.getAlarm();
         ahead = pastAlarmBudgetMs;
-        return await Promise.resolve(null);
+        return null;
       });
     }
     let threw = false;
@@ -455,6 +460,7 @@ export const runAlarmNow = async ({
     return {
       armedAt: set,
       armedIn: set === null ? null : set - (base + ahead),
+      meanwhileIn: meanwhile === null ? null : meanwhile - base,
       threw,
     };
   });
@@ -527,5 +533,23 @@ export const aloneInTheStore = async (): Promise<void> => {
   }
   await runInDurableObject(store, (_instance, state) => {
     state.storage.sql.exec("DELETE FROM draw_failures WHERE item = 'opinions'");
+    // A proposal's back-off an alarm between two tests left, asked with
+    // no model answering: it would set this test's alarm.
+    state.storage.sql.exec(
+      "DELETE FROM draw_failures WHERE item LIKE 'propose:%'"
+    );
+  });
+};
+
+/**
+ * Deletes the alarm a test left set, while the store's own alarm is still
+ * held (`aloneInTheStore`): in an `afterEach` of the test's own suite,
+ * which runs before the file's (`mockIdp`) lifts the hold with the test's
+ * spies. Left set, it went off between two tests, with no model
+ * answering, and left a proposal's back-off for the next.
+ */
+export const noAlarmLeft = async (): Promise<void> => {
+  await runInDurableObject(onboardingStore(env), async (_instance, state) => {
+    await state.storage.deleteAlarm();
   });
 };

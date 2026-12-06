@@ -215,7 +215,6 @@ import {
   mailsByAbout,
   mailState,
   mailWaitsForLimit,
-  nextMailAt,
   releaseHeld,
   queueAgain,
   queueMail,
@@ -344,12 +343,6 @@ const storeName = onboardingStoreName;
  * it still finds, or keeps nothing.
  */
 const purgesKey = "purges";
-
-/**
- * The KV key prefix of whom an erasure found on the list by an address's
- * keyed hash (`matchedBefore`): its account, under the hash.
- */
-const matchedPrefix = "erasure_matched:";
 
 /**
  * The KV key of the number the last key queued to go from the voice's
@@ -752,6 +745,12 @@ const purgeRetryMs = 60 * 1000;
  * to about 14, so none starts past 10.
  */
 const alarmBudgetMs = 10 * 60 * 1000;
+/**
+ * When a run's successor goes, should the run be cut off before it sets
+ * the next itself (`alarm`): past the 15 minutes Cloudflare lets an alarm
+ * handler run.
+ */
+const alarmSuccessorMs = 16 * 60 * 1000;
 
 /**
  * Someone's latest mail, when it failed for good, for staff: which, why
@@ -1686,13 +1685,11 @@ export class Onboarding extends CoreObject {
       .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })
       .onConflictDoNothing()
       .run();
-    // Woken with work owed and no alarm set (one cut off at its limit
-    // and past Cloudflare's retries, or a migration that made a team due
-    // on an onboarding long finished): the alarm is set for all of it,
-    // as each alarm sets it as it ends (`#armOwed`).
+    // Woken with work due and no alarm set (a migration made a team due,
+    // say, on an onboarding long finished): the alarm is set for it.
     void ctx.blockConcurrencyWhile(async () => {
       if ((await ctx.storage.getAlarm()) === null) {
-        await this.#armOwed();
+        await this.#armDrawing();
       }
     });
   }
@@ -6754,12 +6751,11 @@ export class Onboarding extends CoreObject {
    * (`started`), so one cut off on its way (an alarm out of time, a
    * restart) is held back as `cut_off` when the next alarm finds it, never
    * put together again on Grasp's key; a failure is held back too. The
-   * alarm is asked for when it can't still run: an alarm cut off as it
-   * makes it sets none, so the object that wakes next sets it from the
-   * deck owed (`#armOwed`), and one cut off is found though nothing else
-   * is due. Kept only while nothing was purged or
-   * erased since it was asked. Staff ask again. Whether it asked a model
-   * for one.
+   * alarm is asked for when it can't still run, and an alarm cut off as
+   * it makes it leaves the successor it set as it began (`alarm`), so one
+   * cut off is found though nothing else is due. Kept only while nothing
+   * was purged or erased since it was asked. Staff ask again. Whether it
+   * asked a model for one.
    */
   async deckNext(): Promise<boolean> {
     const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
@@ -7284,7 +7280,16 @@ export class Onboarding extends CoreObject {
       }
       this.#forgetAddresses(theirs);
       if (found > 0 && hash !== null) {
-        this.ctx.storage.kv.put(`${matchedPrefix}${hash}`, account);
+        this.#db
+          .update(erasedAddresses)
+          .set({ matched: true })
+          .where(
+            and(
+              eq(erasedAddresses.hash, hash),
+              eq(erasedAddresses.userId, account)
+            )
+          )
+          .run();
       }
       return { found, closed, forgetting };
     });
@@ -7467,7 +7472,19 @@ export class Onboarding extends CoreObject {
    * attempt finds none, as that one closed it.
    */
   matchedBefore(hash: string, userId: string): boolean {
-    return this.ctx.storage.kv.get(`${matchedPrefix}${hash}`) === userId;
+    return (
+      this.#db
+        .select({ hash: erasedAddresses.hash })
+        .from(erasedAddresses)
+        .where(
+          and(
+            eq(erasedAddresses.hash, hash),
+            eq(erasedAddresses.userId, userId),
+            eq(erasedAddresses.matched, true)
+          )
+        )
+        .all().length > 0
+    );
   }
 
   /**
@@ -7783,6 +7800,10 @@ export class Onboarding extends CoreObject {
     // ends (`#nextAlarm`), Cloudflare's pattern for many events on one
     // alarm: so one rule decides how soon, never whichever asked first.
     this.#alarmAsked = Number.POSITIVE_INFINITY;
+    // A successor, should this run be cut off before it sets the next
+    // (its time limit, a restart): what it noted dies with it, so one is
+    // set before any work, past the longest it may run.
+    await this.ctx.storage.setAlarm(began + alarmSuccessorMs);
     /** What failed first: thrown once every step ran, so the alarm is retried as Cloudflare retries one. */
     let failed: unknown;
     /** Whether a step was left for the next alarm (`modelStep`). */
@@ -7898,10 +7919,12 @@ export class Onboarding extends CoreObject {
         await modelStep("deck", async () => await this.deckNext());
       }
     } finally {
-      // Whatever is owed now, failed above or still to come, is asked of
-      // the next alarm, which is set once, here.
+      // Set again whatever failed above, so what is left is tried again:
+      // asked of the next alarm, which is set once, here.
       try {
-        await this.#armOwed();
+        await this.#armLinks();
+        await this.#armDrawing();
+        await this.#armOpinions();
       } finally {
         await this.#nextAlarm({ deferred, worked });
       }
@@ -7935,9 +7958,11 @@ export class Onboarding extends CoreObject {
     if (deferred && !worked) {
       next = Math.max(next, now + purgeRetryMs);
     }
-    if (Number.isFinite(next)) {
-      await this.ctx.storage.setAlarm(next);
-    }
+    // It takes the place of the successor set as the alarm began; with
+    // nothing owed, none is set, as on an onboarding that is over.
+    await (Number.isFinite(next)
+      ? this.ctx.storage.setAlarm(next)
+      : this.ctx.storage.deleteAlarm());
   }
 
   /**
@@ -8560,59 +8585,6 @@ export class Onboarding extends CoreObject {
     });
     this.#deliverAudit();
     return await this.releaseDue(now);
-  }
-
-  /**
-   * Asks the alarm for everything that can be owed, from what is stored:
-   * links, reminders, the update and the erasure at the close
-   * (`#armLinks`); drawings, intakes, regions, proposals asked or failed
-   * and the voice's lines (`#armDrawing`); the company's opinions
-   * (`#armOpinions`); mail queued; audit events not delivered yet; a deck
-   * asked for, or found cut off; and a routine never proposed yet. Each
-   * alarm asks it as it ends, and the object as it wakes with none set,
-   * so nothing owed waits for something else to wake it.
-   */
-  async #armOwed(): Promise<void> {
-    await this.#armLinks();
-    await this.#armDrawing();
-    await this.#armOpinions();
-    const now = Date.now();
-    const mail = nextMailAt(this.ctx.storage.sql);
-    if (mail !== null) {
-      await this.#alarmBy(Math.max(mail, now));
-    }
-    if (
-      this.#db.select({ id: auditOutbox.id }).from(auditOutbox).limit(1).all()
-        .length > 0
-    ) {
-      await this.#alarmBy(now + auditRetryMs.first);
-    }
-    const deck = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
-    if (deck.success) {
-      await this.#alarmBy(
-        deck.data.started === null
-          ? now
-          : Date.parse(deck.data.started) + deckAttemptMs
-      );
-    }
-    // Never asked: one asked, failed or given up has its row (`#armDrawing`).
-    const proposer = this.#proposer;
-    if (proposer !== undefined) {
-      const asked = new Set(
-        this.#db
-          .select({ item: drawFailures.item })
-          .from(drawFailures)
-          .where(like(drawFailures.item, "propose:%"))
-          .all()
-          .map(({ item }) => item)
-      );
-      const owed = await proposer.owed(
-        this.standingDrawings().map(({ source }) => source)
-      );
-      if (owed.some((source) => !asked.has(`propose:${source}`))) {
-        await this.#alarmBy(now + drawNextMs);
-      }
-    }
   }
 
   /**

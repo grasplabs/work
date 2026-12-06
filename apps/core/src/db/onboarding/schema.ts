@@ -618,6 +618,12 @@ export const erasedAddresses = sqliteTable("erased_addresses", {
   hash: text().primaryKey(),
   userId: text("user_id").notNull(),
   released: integer({ mode: "boolean" }).notNull().default(false),
+  /**
+   * Whether their erasure found an entry on the list by this address
+   * (`matchedBefore`): a later attempt of it finds none, as that one
+   * closed it.
+   */
+  matched: integer({ mode: "boolean" }).notNull().default(false),
 });
 
 /**

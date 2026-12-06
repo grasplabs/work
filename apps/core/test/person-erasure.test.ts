@@ -1896,18 +1896,31 @@ describe("erasing a person", () => {
       down.mockRestore();
       logged.mockRestore();
     }
+    // The cache back: the store's alarm takes the line out, and the clock
+    // finishes the area.
+    await runHeldAlarm();
+    await runMinuteTasks();
+    const done = await admin.api.members.erasure(person.userId);
     expect({
       said,
       within,
       past,
       after,
+      done: areaOf(done, "interview"),
       logged: failed.filter(
         (line) =>
           line.includes("member.erasure_failed") &&
           line.includes('"interview"') &&
           line.includes("past the time they may take")
       ).length,
-    }).toStrictEqual({ said: 200, within: 0, past: 1, after: 1, logged: 1 });
+    }).toStrictEqual({
+      said: 200,
+      within: 0,
+      past: 1,
+      after: 1,
+      done: "complete",
+      logged: 1,
+    });
   });
 
   it("warns that a person wasn't on the list, though the erasure that found nobody waited on the voice's lines first", async () => {

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d94478c3-9da1-4b2a-a86f-125964695f8f",
+  "id": "d5d93514-f564-415b-a70a-00aac8a9b717",
   "prevId": "761b2899-facb-44d0-b912-ceb80e31ca6d",
   "tables": {
     "approvals": {
@@ -718,6 +718,14 @@
         },
         "released": {
           "name": "released",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "matched": {
+          "name": "matched",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

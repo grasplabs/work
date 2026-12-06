@@ -4,6 +4,7 @@ import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
 import { useSyncExternalStore } from "react";
 
 import { approveFacts, isRefused, saveProgress } from "./api.ts";
+import type { SaveAnswer } from "./api.ts";
 import { freshProgress } from "./progress.ts";
 
 // Someone's interview as this page holds it, kept in core after every
@@ -49,6 +50,17 @@ interface Kept {
    * page never heard of (its answer lost, or on its way as it closed).
    */
   page: { id: string; saves: number };
+  /**
+   * The latest of the page's saves whose answer was taken: an answer to
+   * an earlier one, arriving after it, moves nothing kept here back.
+   */
+  answered: number;
+  /**
+   * The interview as last sent kept alive (`sendLatest`): sent so again
+   * it would only spend the browser's budget for kept-alive requests
+   * (64 KiB for all of them together), which the voice's close needs too.
+   */
+  keptAlive: InterviewProgress | null;
   again: boolean;
   /** Something changed that isn't kept yet. */
   dirty: boolean;
@@ -146,15 +158,65 @@ const nextSave = (mine: Kept): { id: string; save: number } => {
   return { id: mine.page.id, save: mine.page.saves };
 };
 
+/**
+ * Takes core's answer to the page's save `save`, of `sent`, whether it
+ * came first or after a later one's: its version only ever moves on, and
+ * what core is known to hold only from the latest answered.
+ */
+const settleSave = (
+  mine: Kept,
+  save: number,
+  sent: InterviewProgress,
+  answer: SaveAnswer
+): void => {
+  mine.failed = 0;
+  const latest = save > mine.answered;
+  if (latest) {
+    mine.answered = save;
+  }
+  mine.version = Math.max(mine.version, answer.version);
+  if (answer.saved) {
+    if (latest && !mine.approving) {
+      mine.held = sent;
+    }
+    if (mine.dirty) {
+      notify();
+    } else {
+      setSaveState({ state: "saved" });
+    }
+    return;
+  }
+  if (answer.progress === null) {
+    // Nothing kept to go on from: this copy is kept on top.
+    mine.dirty = true;
+    return;
+  }
+  if (save < mine.page.saves) {
+    // A later save of this page's own went on from it, no copy from
+    // elsewhere: that one's answer says how it stands, and what changed
+    // since goes with the next.
+    return;
+  }
+  // Another copy went on meanwhile: that one is the interview now.
+  mine.progress = answer.progress;
+  mine.held = answer.progress;
+  mine.dirty = false;
+  setSaveState({ state: "elsewhere" });
+  for (const taker of takers) {
+    taker();
+  }
+};
+
 const saveOnce = async (mine: Kept): Promise<void> => {
   mine.dirty = false;
   const sent = mine.progress;
+  const page = nextSave(mine);
   const answer = await saveProgress({
     action: "save",
     secret: mine.secret,
     version: mine.version,
     progress: sent,
-    page: nextSave(mine),
+    page,
   });
   if (kept !== mine || mine.gone) {
     return;
@@ -180,32 +242,7 @@ const saveOnce = async (mine: Kept): Promise<void> => {
     }
     return;
   }
-  mine.failed = 0;
-  mine.version = answer.version;
-  if (answer.saved) {
-    if (!mine.approving) {
-      mine.held = sent;
-    }
-    if (mine.dirty) {
-      notify();
-    } else {
-      setSaveState({ state: "saved" });
-    }
-    return;
-  }
-  if (answer.progress === null) {
-    // Nothing kept to go on from: this copy is kept on top.
-    mine.dirty = true;
-    return;
-  }
-  // Another copy went on meanwhile: that one is the interview now.
-  mine.progress = answer.progress;
-  mine.held = answer.progress;
-  mine.dirty = false;
-  setSaveState({ state: "elsewhere" });
-  for (const taker of takers) {
-    taker();
-  }
+  settleSave(mine, page.save, sent, answer);
 };
 
 /** Tells core they approve the facts read back, as kept now: each at its revision. */
@@ -357,17 +394,34 @@ export const kindNow = (): InterviewKind => kept?.kind ?? "own";
  * from the back/forward cache goes on from it.
  */
 const sendLatest = (mine: Kept): void => {
+  const sent = mine.progress;
+  if (mine.keptAlive === sent) {
+    return;
+  }
+  mine.keptAlive = sent;
   mine.dirty = false;
-  void saveProgress(
-    {
-      action: "save",
-      secret: mine.secret,
-      version: mine.version,
-      progress: mine.progress,
-      page: nextSave(mine),
-    },
-    { keepalive: true }
-  );
+  const page = nextSave(mine);
+  void (async () => {
+    const answer = await saveProgress(
+      {
+        action: "save",
+        secret: mine.secret,
+        version: mine.version,
+        progress: sent,
+        page,
+      },
+      { keepalive: true }
+    );
+    if (kept !== mine || mine.gone) {
+      return;
+    }
+    if (isRefused(answer)) {
+      // The page stayed: it goes with the next save.
+      mine.dirty = true;
+      return;
+    }
+    settleSave(mine, page.save, sent, answer);
+  })();
 };
 
 /** The page goes: what is not kept yet goes with it, however it closes. */
@@ -422,6 +476,8 @@ export const holdInterview = ({
     held: progress ?? freshProgress,
     saving: false,
     page: { id: crypto.randomUUID(), saves: 0 },
+    answered: 0,
+    keptAlive: null,
     again: false,
     dirty: false,
     waiting: undefined,

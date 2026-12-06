@@ -9,7 +9,14 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { holdInterview, keepNow, releaseInterview, update } from "./kept.ts";
+import {
+  holdInterview,
+  keepNow,
+  onTaken,
+  progressNow,
+  releaseInterview,
+  update,
+} from "./kept.ts";
 import { freshProgress, withoutLine } from "./progress.ts";
 
 // What the interview page keeps in core (kept.ts), against core's route
@@ -169,6 +176,86 @@ describe("what the interview page keeps", () => {
       sent: 2,
       last: { page: { id: pageOf(first), save: 2 }, removed: true },
     });
+  });
+
+  it("keeps the change sent as the page is hidden, though the save before it answers after, refused as gone on from", async () => {
+    vi.useFakeTimers();
+    const sent: Sent[] = [];
+    const answers: ((response: Response) => void)[] = [];
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
+      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      answers.push(resolve);
+      return await promise;
+    });
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    let taken = 0;
+    const stop = onTaken(() => {
+      taken += 1;
+    });
+    onTestFinished(stop);
+    update((now) => ({ ...now, phase: "readback" }));
+    await vi.advanceTimersByTimeAsync(1000);
+    // Their line removed while that save is on its way, then the tab is hidden.
+    update((now) => withoutLine(now, 1));
+    const hidden = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    onTestFinished(() => {
+      hidden.mockRestore();
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    // Core kept the later save first; the earlier one, answered after,
+    // went on from a version that had moved on.
+    answers[1]?.(Response.json({ saved: true, version: 5 }));
+    await vi.advanceTimersByTimeAsync(0);
+    answers[0]?.(
+      Response.json(
+        { saved: false, version: 5, progress: said },
+        { status: 409 }
+      )
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect({
+      sends: sent.length,
+      taken,
+      removed: progressNow().lines.some(({ removed }) => removed === true),
+    }).toStrictEqual({ sends: 2, taken: 0, removed: true });
+  });
+
+  it("sends what is kept alive once, though the page is hidden and then goes at once", async () => {
+    vi.useFakeTimers();
+    const sent: Sent[] = [];
+    const { promise: never } = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit) => {
+      sent.push({ body: bodyOf(init), keepalive: init.keepalive === true });
+      return await never;
+    });
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => ({ ...now, phase: "readback" }));
+    await vi.advanceTimersByTimeAsync(1000);
+    update((now) => withoutLine(now, 1));
+    const hidden = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    onTestFinished(() => {
+      hidden.mockRestore();
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false, true]);
   });
 
   it("sends a save too big to keep alive as a plain request as the page goes, as browsers refuse one past 64 KiB without a word", () => {
