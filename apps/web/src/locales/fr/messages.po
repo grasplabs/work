@@ -4966,7 +4966,7 @@ msgstr "Code de {file}"
 msgid "Code of {name}"
 msgstr "Code de {name}"
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Colleagues talked"
 msgstr "Collègues ayant parlé"
 
@@ -5832,6 +5832,7 @@ msgid "Date"
 msgstr "Date"
 
 #: src/settings/ai-spend.tsx
+#: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
 msgid "Day"
 msgstr "Jour"
@@ -8653,7 +8654,7 @@ msgstr "Grasp conserve ces identifiants scellés, ne les utilise que pour se con
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 msgstr "Grasp garde ce que vous dites à Stephen dans une application de chat, pour qu’il puisse suivre la conversation et en apprendre."
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Grasp knows"
 msgstr "Grasp connaît"
 
@@ -17780,7 +17781,7 @@ msgstr "L’équipe ne correspond pas à l’annuaire"
 msgid "Team for {who}"
 msgstr "Équipe pour {who}"
 
-#: src/settings/interviews.tsx
+#: src/settings/interviews-loading.tsx
 msgid "Team leads talked"
 msgstr "Responsables ayant parlé"
 
@@ -17804,6 +17805,7 @@ msgstr "Taille de l’équipe inconnue."
 #: src/brain/brain.ts
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
+#: src/routes/_shell.settings.teams.tsx
 #: src/settings/interview-teams.tsx
 #: src/settings/sections.ts
 #: src/settings/teams.tsx
@@ -18586,6 +18588,7 @@ msgstr "Les entretiens sont terminés. Nous vous dirons quand Grasp ouvre."
 msgid "The interviews are paused for now. Try again a little later."
 msgstr "Les entretiens sont en pause pour le moment. Réessayez un peu plus tard."
 
+#: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
 msgid "The interviews at a glance"
 msgstr "Les entretiens en un coup d’œil"
