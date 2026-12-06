@@ -7,6 +7,7 @@ import { bindings } from "cf/config";
 import { defineConfig } from "vite-plus";
 
 import { cfWorker } from "../../scripts/cf-worker.ts";
+import { accessTeam } from "../deployer/test/access-config.ts";
 import { adminPlugins, damskoStyles, localEnv } from "./vite.config.ts";
 
 /** How many client databases the fake Cloudflare API holds at once. */
@@ -56,26 +57,19 @@ const deployerEnv = (worker: string): WorkerConfig["env"] => {
 const deployerExports = deployer.exports as WorkerConfig["exports"];
 
 /**
- * The admin the browser journeys run (e2e/admin/): the
- * dev server's, with test/e2e-worker.ts as its Worker's entry, which puts
- * the admin's tests' fakes around src/server.ts, with the deployer beside
- * it in the same Worker, as in the admin's tests (vite.test.config.ts),
- * reached through the admin's `DEPLOYER` binding to its own `Deployer`
- * entrypoint. Its state is kept where the journeys' Playwright config
- * says (`ADMIN_E2E_STATE`), apart from `vp dev`'s.
+ * The admin the browser journeys run (e2e/admin/), built (`vp build
+ * --mode e2e`) and previewed, so no journey waits on a dev server
+ * compiling on its first request: the admin's build, with
+ * test/e2e-worker.ts as its Worker's entry, which puts the admin's tests'
+ * fakes around src/server.ts, Access's among them, with the deployer
+ * beside it in the same Worker, as in the admin's tests
+ * (vite.test.config.ts), reached through the admin's `DEPLOYER` binding
+ * to its own `Deployer` entrypoint. A test build: its entry, bindings and
+ * mode are none a deploy takes (scripts/cf-deploy.ts). Its state is kept
+ * where the journeys' Playwright config says (`ADMIN_E2E_STATE`), apart
+ * from `vp dev`'s.
  */
 export default defineConfig(({ command }) => ({
-  // The state's databases are written as the journeys run, and StyleX
-  // answers every file change by having the page fetch its whole CSS
-  // again, which it rebuilds each time. Watched, on CI's runner the page
-  // fetched it without a pause (0.4 s each, one after another), and the
-  // server's answers came too late for the journeys (November 2026). The
-  // Cloudflare plugin leaves out only its own state (`.cloudflare`).
-  server: {
-    watch: {
-      ignored: [path.join(path.resolve(import.meta.dirname, state), "**")],
-    },
-  },
   plugins: [
     stylex(damskoStyles(command)),
     ...adminPlugins({
@@ -95,8 +89,12 @@ export default defineConfig(({ command }) => ({
               worker: loaded.worker.name,
               exportName: "Deployer",
             }),
-            // Who every request comes from: the dev bypass (src/access.ts).
-            DEV_ACCESS_EMAIL: bindings.text("staff@grasp.test"),
+            // The Access team and applications the admin and the deployer
+            // trust: the test team, whose keys and JWTs the Worker's
+            // stand-in for Access serves (test/e2e-worker.ts).
+            CF_ACCESS_ISS: bindings.text(accessTeam.issuer),
+            CF_ACCESS_AUD: bindings.text(accessTeam.audience),
+            CF_ACCESS_MCP_AUD: bindings.text(accessTeam.mcpAudience),
             // Where provisioned clients are served (the deployer's
             // apps/deployer/src/deploy/context.ts).
             CLIENT_DOMAIN: bindings.text("grasp.test"),

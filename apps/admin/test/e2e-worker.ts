@@ -1,21 +1,24 @@
 /**
- * The admin as the browser journeys run it (vite.e2e.config.ts): its own
- * entry (src/server.ts) unchanged, with what the admin's tests stand in
- * for around it, and the deployer beside it in this Worker, which the
- * admin reaches through its `DEPLOYER` binding to this Worker's own
- * `Deployer` entrypoint, as in the admin's tests (test/workers.ts). Never
- * built or deployed: production runs the two Workers' own entries.
+ * The admin as the browser journeys run it (vite.e2e.config.ts, built
+ * and previewed): its own entry (src/server.ts) unchanged, with what the
+ * admin's tests stand in for around it, and the deployer beside it in
+ * this Worker, which the admin reaches through its `DEPLOYER` binding to
+ * this Worker's own `Deployer` entrypoint, as in the admin's tests
+ * (test/workers.ts). Never deployed: production runs the two Workers' own
+ * entries, and a deploy refuses this build (scripts/cf-deploy.ts).
  *
  * - Cloudflare's API answers from the fake the tests use
  *   (test/cloudflare-api.ts), in place of `fetch` in this isolate, where
  *   the runs' steps run too, and clients' cores from its dispatch
  *   namespace, through the admin's `DISPATCHER` and at their hostnames
- *   as the router routes them. Requests to this machine (Vite's dev
- *   server) go out as usual; anything else is refused.
- * - Each Worker upload takes seconds, as a real one may: a journey sees
- *   a deploy run before it's done.
- * - Access: the dev bypass (`DEV_ACCESS_EMAIL`, src/access.ts), which holds
- *   only for requests to this machine.
+ *   as the router routes them. Requests to this machine go out as usual;
+ *   anything else is refused.
+ * - Access: a stand-in for Cloudflare Access in front of the admin, as in
+ *   the admin's tests (apps/deployer/test/access.ts): it serves the test
+ *   team's keys at their URL, and puts a JWT it signs for
+ *   `staff@grasp.test` on every request to this machine, as Access puts
+ *   one on each staff request. The admin and the deployer verify it as in
+ *   production (src/access.ts): a build holds no dev bypass.
  * - `POST /__e2e/seed` seeds what a journey starts from,
  *   `POST /__e2e/seed-placed` the placed-client journey's,
  *   `POST /__e2e/seed-organizations` an organization's journeys' and
@@ -28,9 +31,12 @@
 import { clientsNamespace, platformAccountId } from "@grasp-os/shared/names";
 import { loopbackHosts } from "@grasp-os/shared/router";
 import { env as adminEnv } from "cloudflare:workers";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import type { JWK } from "jose";
 import { z } from "zod";
 
 import { rolloutPass } from "../../deployer/src/rollout/scheduler.ts";
+import { accessTeam } from "../../deployer/test/access-config.ts";
 import { base } from "../../deployer/test/cloudflare-api-kit.ts";
 import type { CoreState } from "../../deployer/test/cloudflare-api-kit.ts";
 import { fakeCloudflareApi } from "../../deployer/test/cloudflare-api.ts";
@@ -44,53 +50,78 @@ const tokens = {
   deployer: "e2e-deployer-token",
 };
 
-type Fake = ReturnType<typeof fakeCloudflareApi>;
+/** The fake, one for the isolate. */
+const cloudflare = fakeCloudflareApi(tokens.deployer);
 
-/** How long the fake takes to answer a Worker's upload in the journeys. */
-const uploadMs = 2000;
+/** Who every journey's request comes from. */
+const staffEmail = "staff@grasp.test";
 
-/** A Worker script's upload to the fake: a PUT of the script itself. */
-const isUpload = (url: URL, init: RequestInit | undefined): boolean =>
-  init?.method === "PUT" && /\/scripts\/[^/]+$/u.test(url.pathname);
+const accessAlgorithm = "RS256";
+const accessKeyId = "access-e2e-key";
 
-/**
- * The fake, one for the isolate: kept on `globalThis`, so a module Vite
- * evaluates again (its dependencies optimized on the first page) finds
- * the accounts the seed made.
- */
-const fakeKey = Symbol.for("grasp-os.admin-e2e.cloudflare");
-const held: unknown = Reflect.get(globalThis, fakeKey);
-// SAFETY: only this module sets the key, to a fake it made.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-const cloudflare = (held ?? fakeCloudflareApi(tokens.deployer)) as Fake;
-if (held === undefined) {
-  Reflect.set(globalThis, fakeKey, cloudflare);
-  const outbound = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    if (url.href.startsWith(`${base}/`)) {
-      if (isUpload(url, init)) {
-        await scheduler.wait(uploadMs);
-      }
-      return await cloudflare.fetch(input, init);
-    }
-    if (loopbackHosts.has(url.hostname)) {
-      return await outbound(input, init);
-    }
-    // DNS-over-HTTPS, as a create page looks up how a company signs in:
-    // every domain the journeys use is on Google Workspace.
-    if (url.hostname === "cloudflare-dns.com") {
-      return Response.json({
-        Status: 0,
-        Answer: [{ type: 15, data: "1 aspmx.l.google.com." }],
-      });
-    }
-    // A client's hostname answers as the router routes it to the core
-    // the fake's namespace holds for it (a drift check reads core's
-    // version there); the fake refuses any other host, as this did.
+/** The test team's keys, made on first use: a Worker makes no random values at startup. */
+let accessKeys: { privateKey: CryptoKey; publicJwk: JWK } | undefined;
+
+const teamKeys = async (): Promise<{
+  privateKey: CryptoKey;
+  publicJwk: JWK;
+}> => {
+  if (accessKeys === undefined) {
+    const made = await generateKeyPair(accessAlgorithm, { extractable: true });
+    const publicJwk = await exportJWK(made.publicKey);
+    // Two first requests at once each made a pair: the first one kept is
+    // the team's, for both.
+    accessKeys ??= { privateKey: made.privateKey, publicJwk };
+  }
+  return accessKeys;
+};
+
+/** A JWT as Access issues it to staff on the admin's pages' application. */
+const accessJwt = async (): Promise<string> => {
+  const { privateKey } = await teamKeys();
+  const now = Math.floor(Date.now() / 1000);
+  return await new SignJWT({
+    email: staffEmail,
+    sub: `sub-${staffEmail}`,
+    iss: accessTeam.issuer,
+    aud: [accessTeam.audience],
+  })
+    .setProtectedHeader({ alg: accessAlgorithm, kid: accessKeyId })
+    .setIssuedAt(now)
+    .setExpirationTime(now + 3600)
+    .sign(privateKey);
+};
+
+const outbound = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.href.startsWith(`${base}/`)) {
     return await cloudflare.fetch(input, init);
-  };
-}
+  }
+  if (url.href === `${accessTeam.issuer}/cdn-cgi/access/certs`) {
+    const { publicJwk } = await teamKeys();
+    return Response.json({
+      keys: [
+        { ...publicJwk, kid: accessKeyId, alg: accessAlgorithm, use: "sig" },
+      ],
+    });
+  }
+  if (loopbackHosts.has(url.hostname)) {
+    return await outbound(input, init);
+  }
+  // DNS-over-HTTPS, as a create page looks up how a company signs in:
+  // every domain the journeys use is on Google Workspace.
+  if (url.hostname === "cloudflare-dns.com") {
+    return Response.json({
+      Status: 0,
+      Answer: [{ type: 15, data: "1 aspmx.l.google.com." }],
+    });
+  }
+  // A client's hostname answers as the router routes it to the core
+  // the fake's namespace holds for it (a drift check reads core's
+  // version there); the fake refuses any other host, as this did.
+  return await cloudflare.fetch(input, init);
+};
 
 // Clients' cores answer from the fake's namespace in Grasp's account, as
 // the deployer reaches them through its own binding of the namespace. The
@@ -107,13 +138,8 @@ Reflect.set(adminEnv.DISPATCHER, "get", namespace.get);
 // And the router, as the admin's service binding reaches it, likewise.
 Reflect.set(adminEnv.ROUTER, "fetch", cloudflare.router);
 
-/** The organizations seed's cores, by client, kept as the fake is. */
-const coresKey = Symbol.for("grasp-os.admin-e2e.cores");
-const heldCores: unknown = Reflect.get(globalThis, coresKey);
-// SAFETY: only this module sets the key, to a map it made.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-const cores = (heldCores ?? new Map()) as Map<string, CoreState>;
-Reflect.set(globalThis, coresKey, cores);
+/** The organizations seed's cores, by client. */
+const cores = new Map<string, CoreState>();
 
 /** What steering a seeded core takes: which, and how long it holds each answer, if that changes. */
 const steerSchema = z.object({
@@ -183,6 +209,14 @@ export default {
     if (url.pathname === "/__e2e/core" && request.method === "POST") {
       return await steerCore(request);
     }
-    return await server.fetch(request, env);
+    // Access, in front of the admin: a staff member's JWT on each request
+    // to this machine, in place of any the request carried. Any other
+    // request goes in as it came, and the admin refuses it.
+    if (!loopbackHosts.has(url.hostname)) {
+      return await server.fetch(request, env);
+    }
+    const signedIn = new Request(request);
+    signedIn.headers.set("cf-access-jwt-assertion", await accessJwt());
+    return await server.fetch(signedIn, env);
   },
 } satisfies ExportedHandler<Env>;

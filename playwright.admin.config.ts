@@ -10,9 +10,12 @@ const adminOrigin = `http://localhost:${adminPort}`;
 
 /**
  * The admin's journeys (e2e/admin): a stack of their own, as the
- * admin runs apart from client deployments. Its dev server runs
- * apps/admin/vite.e2e.config.ts, which puts the admin's tests' fake
- * Cloudflare API and Access's dev bypass around its unchanged entry.
+ * admin runs apart from client deployments. The admin is built and
+ * previewed from apps/admin/vite.e2e.config.ts, which puts the admin's
+ * tests' fake Cloudflare API and a stand-in for Access around its
+ * unchanged entry: a build, never the dev server, so no journey waits on
+ * the dev server compiling on first request, and none signs in through
+ * the dev bypass, which a build doesn't hold.
  */
 export default defineConfig({
   testDir: "e2e/admin",
@@ -25,10 +28,6 @@ export default defineConfig({
   // One at a time: a rollout reaches every active client in ring 0, and
   // each journey seeds its own as the only one.
   workers: 1,
-  // Each test on its own, so CI's parts (`--shard`), a stack each, split
-  // the journeys test by test: the organization's sections alone took
-  // half of the 4 minutes they took one after another (November 2026).
-  fullyParallel: true,
   reporter: ci ? "github" : "list",
   use: {
     ...devices["Desktop Chrome"],
@@ -38,7 +37,8 @@ export default defineConfig({
   // Never a server already running: its state wouldn't be the journeys'.
   webServer: {
     // The dir comes from `env` below, so no path is ever shell syntax.
-    command: `rm -rf "$ADMIN_E2E_STATE" && vp -C apps/admin dev --config vite.e2e.config.ts --port ${adminPort} --strictPort`,
+    // Built in its own mode, `e2e`, which no deploy takes.
+    command: `rm -rf "$ADMIN_E2E_STATE" && vp -C apps/admin build --config vite.e2e.config.ts --mode e2e && vp -C apps/admin preview --config vite.e2e.config.ts --mode e2e --port ${adminPort} --strictPort`,
     env: {
       ADMIN_E2E_STATE: path.join(
         import.meta.dirname,
