@@ -7,10 +7,11 @@
  * bundle, and everything its modules do at import, the work Cloudflare
  * counts as startup and checks against its 1 s limit on every upload
  * (https://developers.cloudflare.com/workers/platform/limits/#worker-startup-time).
- * An empty Worker's time, workerd's own launch, is taken off. Plain workerd
- * compiles every module as it loads, also the chunks core imports only
- * when a request needs them (apps/core/bundle.ts), which Cloudflare leaves
- * until then: startup-size.ts holds what core imports as it starts.
+ * An empty Worker's time, workerd's own launch, is taken off. Core's
+ * modules compile as they are first imported (`new_module_registry`,
+ * apps/core/wrangler.jsonc), in workerd as on Cloudflare, so the chunks
+ * core imports only when a request needs them (apps/core/bundle.ts) are
+ * not in it: startup-size.ts holds what core imports as it starts.
  *
  * CI's runners aren't all one machine: one release's startup took 527 ms
  * on one and 733 ms on another (November 2026). So the budget is a
@@ -38,16 +39,16 @@ import { verifyRelease, writeWorkerModules } from "./manifest-lib.ts";
 
 /**
  * The most core's startup may take, as a multiple of the reference
- * Worker's: what core measured once its main module imported only the
- * shells of its classes and handlers (2.11 on CI, 1.88 on an M5 Pro,
- * December 2026, against 3.33 on the M5 Pro when it imported all of core)
- * with about a third headroom, so a change that makes core start much
- * slower fails in the merge queue (release-checks in ci.yml). Plain
- * workerd compiles every module it is given, so what is left is mostly
- * that compile. The job's log prints both
- * figures every run. Change it here, saying why in the pull request.
+ * Worker's: what core measured once its modules compiled as first
+ * imported (0.23 to 0.26 on an M5 Pro, December 2026, against 1.83 when
+ * workerd compiled every module it was given, and 3.33 when the main
+ * module imported all of core), with room for about twice that, as a
+ * figure this small varies more, so a change that makes core start much
+ * slower fails in the merge queue (release-checks in ci.yml). The job's
+ * log prints both figures every run. Change it here, saying why in the
+ * pull request.
  */
-export const startupBudget = 2.8;
+export const startupBudget = 0.5;
 
 /**
  * The reference Worker's one module: `referenceEntries` functions, each
