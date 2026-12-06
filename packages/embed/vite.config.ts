@@ -1,11 +1,15 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineProject } from "vite-plus";
+import { defaultExclude, defineProject } from "vite-plus";
 
 // The embedder is a Durable Object, so its tests run in workerd, through
 // the object's real boundary, on the tiny model in test/fixtures.
 export default defineProject({
-  // Fails the suite when it isn't running in workerd.
-  test: { setupFiles: ["../../scripts/assert-workerd.ts"] },
+  test: {
+    // Fails the suite when it isn't running in workerd.
+    setupFiles: ["../../scripts/assert-workerd.ts"],
+    // Pure logic runs in Node (the root config's `scripts`).
+    exclude: [...defaultExclude, "**/*.node.test.ts"],
+  },
   plugins: [
     cloudflareTest({
       main: "./test/worker.ts",
