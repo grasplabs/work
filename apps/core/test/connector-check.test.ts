@@ -1,6 +1,7 @@
 import { startSpecReader } from "@grasp-os/compiler";
 import { specPart } from "@grasp-os/compiler/connector-check";
 import { toolContractOf } from "@grasp-os/runtime/connector";
+import { connectorCodeMaxLength } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -262,6 +263,37 @@ describe("a connector's source, checked in the sandbox", () => {
     }).toStrictEqual({
       placed: ["TS2591@1", "TS2322@4", "build"],
       saysTheImport: true,
+      code: undefined,
+    });
+  });
+
+  it("refuses code larger than a connector may have, as connect would refuse it to add, and gives no code", async () => {
+    // Pipedrive with a table its code carries: its title, so the build
+    // keeps it.
+    const connector = files["connector.ts"] ?? "";
+    const checked = await checkConnector(env, whose, {
+      files: {
+        ...files,
+        "table.ts": `export const table: string = "${"x".repeat(connectorCodeMaxLength)}";\n`,
+        "connector.ts": `import { table } from "./table.ts";\n${connector.replace('title: "Pipedrive",', "title: table,")}`,
+      },
+      entry: "connector.ts",
+    });
+
+    expect({
+      carriesTable: connector.includes('title: "Pipedrive",'),
+      diagnostics: checked.diagnostics,
+      code: checked.code,
+    }).toStrictEqual({
+      carriesTable: true,
+      diagnostics: [
+        {
+          rule: "limits",
+          severity: "error",
+          message:
+            "The connector's built code comes to more than 1 MiB, more than a connector may have. Keep large tables and other data out of its code, and keep only the tools it needs.",
+        },
+      ],
       code: undefined,
     });
   });
@@ -828,6 +860,57 @@ describe("a connector's spec, read in the sandbox", () => {
         ? { tools: answer.tools, skipped: answer.skipped }
         : answer.diagnostics
     ).toStrictEqual({ tools: 2, skipped: [] });
+  });
+
+  it("reads a path item that refers to a shared one and adds its own operation, and refuses one that has an operation both ways or refers back to itself", async () => {
+    const operations = dealSpec().paths["/deals/{id}"];
+    if (operations === undefined) {
+      throw new Error("No /deals/{id} in the spec.");
+    }
+    const { get, patch } = operations;
+    // A Path Item's `$ref` is its own field, not a Reference Object's: the
+    // item takes the shared item's operations besides its own.
+    const withItem = (
+      shared: Record<string, unknown>,
+      item: Record<string, unknown>
+    ): string => {
+      const document = dealSpec();
+      Object.assign(document.components, { pathItems: { Deal: shared } });
+      Object.assign(document.paths, { "/deals/{id}": item });
+      return JSON.stringify(document);
+    };
+    const [read, both, itself] = await Promise.all([
+      generateConnectorTools(
+        env,
+        whose,
+        new TextEncoder().encode(
+          withItem({ patch }, { $ref: "#/components/pathItems/Deal", get })
+        ),
+        "https://api.example.test/openapi.json"
+      ),
+      refusalOf(
+        withItem({ get, patch }, { $ref: "#/components/pathItems/Deal", get })
+      ),
+      refusalOf(withItem({}, { $ref: "#/paths/~1deals~1{id}", get })),
+    ]);
+
+    expect({
+      read: read.ok
+        ? {
+            tools: read.tools,
+            named: ["deals.get", "deals.update"].map((name) =>
+              read.source.includes(`get "${name}"()`)
+            ),
+          }
+        : read.diagnostics,
+      both,
+      itself,
+    }).toStrictEqual({
+      read: { tools: 2, named: [true, true] },
+      both: `openapi The spec's path item at /paths/~1deals~1{id} has "get" of its own and from the item it refers to (#/components/pathItems/Deal): OpenAPI leaves which one counts undefined, so keep it in one of them.`,
+      itself:
+        "openapi The spec's reference at /paths/~1deals~1{id} refers back to itself (#/paths/~1deals~1{id}).",
+    });
   });
 
   it("refuses a spec over its cap before an isolate starts for it, and one that isn't UTF-8", async () => {

@@ -186,9 +186,27 @@ const built = async (
         entry,
       ])
     );
-    return answer.ok
-      ? { diagnostics: [], code: answer.code }
-      : { diagnostics: buildDiagnostics(answer.refusals) };
+    if (!answer.ok) {
+      return { diagnostics: buildDiagnostics(answer.refusals) };
+    }
+    // What connect takes to add a connector holds its code to this
+    // (`addBuiltConnectorSchema`): a check that passed it would leave the
+    // refusal to the last step. In bytes, never fewer than the characters
+    // that schema counts.
+    if (
+      new TextEncoder().encode(answer.code).byteLength > connectorCodeMaxLength
+    ) {
+      return {
+        diagnostics: [
+          {
+            rule: "limits",
+            severity: "error",
+            message: `The connector's built code comes to more than ${connectorCodeMaxLength / 1024 / 1024} MiB, more than a connector may have. Keep large tables and other data out of its code, and keep only the tools it needs.`,
+          },
+        ],
+      };
+    }
+    return { diagnostics: [], code: answer.code };
   } catch (error) {
     return { diagnostics: limitsOf(error, sourceStop) };
   }

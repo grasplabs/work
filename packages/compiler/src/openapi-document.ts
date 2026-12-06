@@ -144,9 +144,9 @@ const inChain = (chain: Chain, node: object): boolean => {
  * object that refers lacks them: what stands beside a reference wins over
  * what it refers to. So a reference is taken only where OpenAPI has one,
  * with only what OpenAPI allows beside it (a schema's keywords beside a
- * schema's, which are checked as the schema's own), and a `$ref` in any
- * other object the generator reads is refused; a map's `$ref` key is a
- * name like any other.
+ * schema's, which are checked as the schema's own, and a Path Item's
+ * fields beside its own `$ref`), and a `$ref` in any other object the
+ * generator reads is refused; a map's `$ref` key is a name like any other.
  */
 const checker = (document: Node, upgraded: boolean) => {
   const checked = new Map<Role, WeakSet<object>>();
@@ -428,19 +428,50 @@ const checker = (document: Node, upgraded: boolean) => {
     optional(node, "security", path, security);
   };
 
+  /**
+   * A Path Item, and the fields of it the generator reads (its parameters,
+   * servers and operations) that it has, its own or by its `$ref`. That
+   * `$ref` is a field of the Path Item's, not a Reference Object: it names
+   * an item whose fields it takes where it has none of its own, as
+   * Scalar's dereference does, so it may have fields beside it. Which one
+   * counts where both have a field OpenAPI leaves undefined, so a field
+   * the generator reads that both have is refused. `chain` holds the items
+   * whose references led here.
+   */
   const item = (
     value: unknown,
     path: Path,
-    methods: readonly string[]
-  ): void => {
-    const { node, at } = resolved(value, path);
-    if (!first("item", node)) {
-      return;
+    methods: readonly string[],
+    chain: ReadonlySet<object> = new Set()
+  ): ReadonlySet<string> => {
+    const node = isRecord(value) ? value : wrong(path, "an object");
+    if (first("item", node)) {
+      optional(node, "parameters", path, parameters);
+      for (const method of methods) {
+        optional(node, method, path, operation);
+      }
     }
-    optional(node, "parameters", at, parameters);
-    for (const method of methods) {
-      optional(node, method, at, operation);
+    const own = new Set(
+      ["parameters", "servers", ...methods].filter((key) =>
+        Object.hasOwn(node, key)
+      )
+    );
+    if (!Object.hasOwn(node, "$ref")) {
+      return own;
     }
+    const found = step(node.$ref, path);
+    const led = new Set([...chain, node]);
+    if (isRecord(found.value) && led.has(found.value)) {
+      loop(path, node.$ref);
+    }
+    const theirs = item(found.value, found.path, methods, led);
+    const both = [...own].find((key) => theirs.has(key));
+    if (both !== undefined) {
+      throw new SpecError(
+        `The spec's path item at ${where(path)} has ${JSON.stringify(both)} of its own and from the item it refers to (${shortened(String(node.$ref))}): OpenAPI leaves which one counts undefined, so keep it in one of them.`
+      );
+    }
+    return new Set([...own, ...theirs]);
   };
 
   const scheme = (value: unknown, path: Path): void => {
