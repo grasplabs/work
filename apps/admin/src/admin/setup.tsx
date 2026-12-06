@@ -131,6 +131,23 @@ const shouldRunFact = ({ target, targetWaitsForAdmin }: ClientSetup): Fact => ({
   attention: target === null || targetWaitsForAdmin,
 });
 
+/**
+ * What it runs now: nothing while it's taken back; while a deploy is
+ * checked, the release before, which it still serves.
+ */
+const runsNowWords = (
+  setup: ClientSetup,
+  runs: string | null,
+  returning: boolean
+): string => {
+  if (returning) {
+    return "Nothing yet: it's being taken back";
+  }
+  return setup.deploy?.status === "deploying"
+    ? (setup.movingFrom ?? runs ?? "–")
+    : (runs ?? "–");
+};
+
 /** Where it gets its releases: its channel and pin, what it runs and should, and changing either. */
 const WhereReleases = ({
   clientId,
@@ -144,9 +161,12 @@ const WhereReleases = ({
   refresh: Refresh;
 }) => {
   const { provisioning, deploy } = setup;
-  const { client } = provisioning;
+  const { client, state } = provisioning;
   const runs = releaseOf(setup);
   const pinned = client?.pinnedReleaseId ?? null;
+  // Taken back, it runs nothing until its release is up again, and its
+  // last deploy is from before.
+  const returning = state.setup === "returning";
   return (
     <Group
       description="A pinned organization stays on its release: promotions skip it."
@@ -167,13 +187,9 @@ const WhereReleases = ({
                 : `Pinned to ${pinned}: promotions skip it`,
             attention: pinned !== null,
           },
-          // While a deploy is checked, it still serves the release before.
           {
             label: "Runs now",
-            value:
-              deploy?.status === "deploying"
-                ? (setup.movingFrom ?? runs ?? "–")
-                : (runs ?? "–"),
+            value: runsNowWords(setup, runs, returning),
           },
           shouldRunFact(setup),
           // Only while it says more than the facts around it: a failure is
@@ -187,11 +203,15 @@ const WhereReleases = ({
                   attention: setup.standing.state === "set_aside",
                 },
               ]),
-          {
-            label: "Last deploy",
-            value: deploy === null ? "None yet" : deployFact(deploy),
-            attention: deploy?.status === "failed",
-          },
+          ...(returning
+            ? []
+            : [
+                {
+                  label: "Last deploy",
+                  value: deploy === null ? "None yet" : deployFact(deploy),
+                  attention: deploy?.status === "failed",
+                },
+              ]),
         ]}
       />
       {client === null ? null : (
@@ -203,7 +223,7 @@ const WhereReleases = ({
         />
       )}
       {/* Only a live company is pinned: one being set up gets the release it was added with. */}
-      {client?.status === "active" ? (
+      {state.live ? (
         <PinRelease
           channel={client.channel}
           clientId={clientId}
@@ -558,7 +578,7 @@ const Settings = ({
       {client === null ? null : (
         <Group id="apply" title="Applying its settings">
           <ApplySettings
-            active={client.status === "active"}
+            active={setup.provisioning.state.live}
             clientId={clientId}
             configPending={setup.configPending}
             pinned={client.pinnedReleaseId}
@@ -612,7 +632,7 @@ const Settings = ({
       )}
       <HostingPart
         hosting={hosting}
-        settingUp={client?.status === "provisioning"}
+        settingUp={setup.provisioning.state.setup !== null}
       />
     </div>
   );
@@ -715,7 +735,7 @@ export const OrgSetup = ({
             refresh={refresh}
             setup={setup}
           />
-          {setup.provisioning.client?.status === "active" ? (
+          {setup.provisioning.state.live ? (
             <WhenItTakesReleases
               clientId={clientId}
               refresh={refresh}

@@ -4,6 +4,7 @@ import { eventSourceHeaders } from "@grasp-os/shared/event-sources";
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
 import { inboxList, toItem } from "./inbox.ts";
 import { approvalDrawn, modelScripts } from "./model-scripts.ts";
@@ -86,6 +87,7 @@ const decisionIn = async (page: Page, name: string): Promise<void> => {
 const drawnAndPublished = async (
   page: Page
 ): Promise<{ workflow: string; name: string }> => {
+  const core = coreAnswers(page);
   await page.goto("/workflows");
   await page.getByRole("link", { name: "Make something" }).click();
   // Nothing is made until Build it: then it lands on the workflow, where
@@ -119,10 +121,13 @@ const drawnAndPublished = async (
     .getByRole("button", { name: "Publish", exact: true })
     .filter({ visible: true })
     .click(pageRead);
-  await page
-    .getByRole("dialog", { name: /^Publish /u })
-    .getByRole("button", { name: "Publish", exact: true })
-    .click(pageRead);
+  await core.answerTo(["drafts", "publish"], async () => {
+    await page
+      .getByRole("dialog", { name: /^Publish /u })
+      .getByRole("button", { name: "Publish", exact: true })
+      .click(pageRead);
+  });
+  // Then the page reads its data again, and says it is live.
   await expect(toastSaying(page, / is live/u)).toBeVisible(pageRead);
   return { workflow, name: newName };
 };

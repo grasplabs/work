@@ -16,7 +16,10 @@ import type {
   WorkflowDiagram,
   WorkflowRunTrace,
 } from "./workflow-diagrams.ts";
-import type { WorkflowTriggersApi } from "./workflow-triggers.ts";
+import type {
+  ListedTrigger,
+  WorkflowTriggersApi,
+} from "./workflow-triggers.ts";
 import type { RunAiProviderWait } from "./workflows.ts";
 
 // Independent workflows (platform specification 3, 13.2 and 24): a
@@ -781,6 +784,16 @@ export interface WorkflowResource {
 }
 
 /**
+ * A workflow as `WorkflowResourcesApi.list` lists it: with its enabled
+ * triggers, oldest first, where the caller manages them (an admin, its
+ * builders), as its row says what starts it and whether anything can;
+ * null for anyone else, who manages only their own.
+ */
+export interface ListedWorkflowResource extends WorkflowResource {
+  triggers: ListedTrigger[] | null;
+}
+
+/**
  * A binding a version resolved, by the host: exact IDs and fingerprints.
  * Which workflow resource it binds (its ID and internal version) only for
  * a builder of that workflow, and its contract key for them and for the
@@ -1167,18 +1180,15 @@ export type WorkflowActivity =
 
 export interface WorkflowResourcesApi {
   /**
-   * Creates a workflow the caller owns, named `name`; for builders. With
-   * `project`, it is made in that project, shared with everyone in it:
-   * only for a builder of the project, checked before anything is made.
+   * Creates a workflow the caller owns, named `name`; for builders.
    * `title` (`workflowTitleSchema`) is the name people see, if given.
    */
-  create: (
-    name: string,
-    project?: string,
-    title?: string
-  ) => Promise<WorkflowResource>;
-  /** The workflows the caller has a role in, by name. */
-  list: () => Promise<WorkflowResource[]>;
+  create: (name: string, title?: string) => Promise<WorkflowResource>;
+  /**
+   * The workflows the caller has a role in, by name, each with its enabled
+   * triggers where the caller manages them (`ListedWorkflowResource`).
+   */
+  list: () => Promise<ListedWorkflowResource[]>;
   get: (id: string) => Promise<WorkflowResource>;
   /**
    * Sets the business process it serves (`businessProcessSchema`), or

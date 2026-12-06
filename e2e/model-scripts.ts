@@ -11,8 +11,6 @@
  * it from the request, as the model would: from what the chat said so
  * far, its system prompt among it.
  */
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { z } from "zod";
 
 import { withoutDefinition } from "../apps/core/test/app-definitions.ts";
@@ -29,11 +27,6 @@ export interface ModelScript {
   opener: string;
   /** The agent's replies, a turn of its each. */
   replies: readonly ScriptedReply[];
-  /**
-   * The title the chat's small model names it with (core's
-   * chat-titles.ts); none, and the chat keeps the start of its question.
-   */
-  title?: string;
 }
 
 /** The agent says `text`, and is done. */
@@ -151,7 +144,7 @@ const budgetLines = [
 /** The question `answersAcrossDays` answers with the month-end close. */
 export const closeAsked = "Now the month-end close, step by step.";
 
-/** The long answer of `answersAtLength`: a step a paragraph, its last one apart. */
+/** The long answer of `answersAtLength` and `answersAcrossDays`: a step a paragraph, its last one apart. */
 export const monthEndCloseLast =
   "Last, lock the period, so nothing posts into a month you closed.";
 const monthEndClose = [
@@ -238,28 +231,6 @@ const inBlocks = [
 ].join("\n");
 
 export const modelScripts = {
-  /** A chat turn, end to end: the person asks, the agent answers. */
-  answers: {
-    opener: "What should the weekly sales report cover?",
-    replies: [
-      says("Revenue by region, the deals that closed, and the pipeline."),
-    ],
-    title: "Weekly sales report contents",
-  },
-  /**
-   * An answer written slowly, its first words then a pause: the person
-   * asks again meanwhile, and the agent answers that after it.
-   */
-  answersWhileAsked: {
-    opener: "What should the quarterly plan cover?",
-    replies: [
-      (): Answer => ({
-        ...says("First the goals, then the budget and who owns each part."),
-        pause: { at: 15, until: sleep(12_000) },
-      }),
-      says("The budget is set by the end of the month."),
-    ],
-  },
   /**
    * A long answer, given while the person was away: taller than the
    * window, so the chat opens at its New line, never at its end.
@@ -354,51 +325,6 @@ export const modelScripts = {
         text: "Both wait for your OK.",
       },
       says(reviewDeclined),
-    ],
-  },
-  /**
-   * The agent asks two questions in the box's place (`askQuestions`), and
-   * answers once the person's answers come.
-   */
-  asksFirst: {
-    opener: "Send me a report every week.",
-    replies: [
-      {
-        text: "",
-        toolCalls: [
-          {
-            id: "askreport",
-            name: "askQuestions",
-            arguments: {
-              questions: [
-                {
-                  kind: "choice",
-                  header: "Rhythm",
-                  question: "How often should it come?",
-                  options: [
-                    { label: "Daily", description: "Every working day" },
-                    { label: "Weekly", description: "On Mondays" },
-                  ],
-                  recommended: 1,
-                },
-                {
-                  kind: "choice",
-                  question: "Who should get it?",
-                  options: [
-                    { label: "Me" },
-                    { label: "My team" },
-                    { label: "Finance" },
-                  ],
-                  multiple: true,
-                },
-              ],
-            },
-          },
-        ],
-        inputTokens: 100,
-        outputTokens: 40,
-      },
-      says("A weekly report on Mondays, for you and Finance."),
     ],
   },
   /**
@@ -663,34 +589,6 @@ const scriptOf = (words: string): ModelScript | undefined =>
     .filter(({ opener }) => words.includes(opener))
     .toSorted((a, b) => b.opener.length - a.opener.length)[0];
 
-/** How core's request for a chat's title begins its instructions (core's chat-titles.ts). */
-const titleOpening = "You name a chat.";
-
-/** A request for a chat's title: its instructions, then the question alone. */
-const titleRequestSchema = z.object({
-  messages: z
-    .array(z.object({ role: z.string(), content: z.unknown() }))
-    .min(1),
-});
-
-/**
- * The scripted title for a provider request's `body`, when it asks for a
- * chat's title and the chat's question opens a script with one; else
- * none, and the fake refuses it, so the chat keeps its first title.
- */
-export const scriptedTitle = (body: unknown): Answer | undefined => {
-  const request = titleRequestSchema.safeParse(body);
-  if (
-    !request.success ||
-    !(JSON.stringify(body) ?? "").includes(titleOpening)
-  ) {
-    return undefined;
-  }
-  const question = request.data.messages.find(({ role }) => role === "user");
-  const title = scriptOf(wordsOf(question?.content))?.title;
-  return title === undefined ? undefined : says(title);
-};
-
 /** How core's request for an App card's sample records begins its instructions (core's app-picture-samples.ts). */
 const pictureOpening = "You write sample data for a picture of a business app";
 
@@ -709,7 +607,7 @@ export const pictureSamples = (body: unknown): Answer | undefined =>
  * replies of the script its chat opened with, by the words its person
  * opened it with alone. Only an agent's turn has
  * one, as only it offers tools: anything else the stack asks a model for,
- * such as a chat's title (`scriptedTitle`), has none, nor has a turn past
+ * such as a chat's title, has none, nor has a turn past
  * a script's end, so the fake refuses it as it refuses every other request.
  */
 export const scriptedAnswer = (body: unknown): Answer | undefined => {

@@ -72,8 +72,8 @@ const actionFor = (kind: string): "read" | "write" =>
  * `sourcesOf` can't place (a connection connect no longer names, an App
  * past the walk's bounds, a kind of source no longer served), failing
  * closed; so does a connection the call read that the walk didn't find
- * (`unwalked`: a grant approved while it ran). A chat marked already is
- * left as it is.
+ * (`unwalked`: a grant approved while it ran). A chat marked already
+ * stays as it is (`markPrivateRead`).
  */
 const markIfReadsPrivate = async (
   env: Env,
@@ -81,9 +81,6 @@ const markIfReadsPrivate = async (
   { connections, unresolved }: AppSources,
   unwalked: readonly string[]
 ): Promise<void> => {
-  if (await mustConfirmForOthers(env, scope)) {
-    return;
-  }
   if (
     connections.some(
       ({ ownerUserId, audience }) =>
@@ -123,12 +120,16 @@ const appNotesOf = (
   ]);
   // What the walk before the call didn't see and the read once it
   // answered did (`heldOnceAnswered`), such as a share with a guest that
-  // landed while it ran: naming no connection.
+  // landed while it ran: naming no connection. So is what the Brain kept
+  // of a connection that it, or what it reaches, was ever handed
+  // (`brainOutside`), which a query reads back from its tables without
+  // calling the Brain, as a connection it holds is, when this answer
+  // names none.
   if (
     held.unplaced ||
     held.outside ||
     held.guest ||
-    (held.connection && connectionIds.size === 0)
+    ((held.connection || held.brainOutside) && connectionIds.size === 0)
   ) {
     connectionIds.add(null);
   }
@@ -178,10 +179,10 @@ export class AppsApi extends RunApi {
    * read, and again before every protected step of
    * the call, so a revoked grant stops a call already running. The person's
    * role in the App is checked by the call itself. In a chat that used
-   * something only its person may read (private-reads.ts), a write is held
-   * for that person instead (held-app-calls.ts) and answers `{ held }`,
-   * nothing run. Every call, refused, held or not, is audited as
-   * `agent.call`.
+   * something only its person may read, or read from outside
+   * (private-reads.ts), a write is held for that person instead
+   * (held-app-calls.ts) and answers `{ held }`, nothing run. Every call,
+   * refused, held or not, is audited as `agent.call`.
    */
   async call(app: unknown, request: unknown): Promise<FunctionAnswer | Held> {
     const id = appIdSchema.safeParse(app);
@@ -224,9 +225,10 @@ export class AppsApi extends RunApi {
               // Only someone with a role in the App reaches it at all, so
               // nothing is held for an App its person can't use.
               await appFor(this.env, person, appId, "user");
-              // A chat that used something only its person may read
-              // writes where the App's members read only once that
-              // person confirms it (private-reads.ts): held, nothing run.
+              // A chat that used something only its person may read, or
+              // read from outside, writes where the App's members read
+              // only once that person confirms it (private-reads.ts):
+              // held, nothing run.
               if (await mustConfirmForOthers(this.env, scope)) {
                 // Held where its person is there to decide it: Grasp's
                 // own chat, or their direct message on a chat app, asked
@@ -465,7 +467,7 @@ export const appsApi: AgentApi = {
       name: "appsCall",
       callers: ["code"],
       description:
-        "Calls a public function (query, mutation or action) of an App's current version for the person, by its reference, its name and kind: `request` is the call, `{ reference, args, idempotencyKey? }`, at most 132 KiB as JSON. Calls made at once may run one at a time, in the order made, each within its own 30 seconds, and at most 8 at once (more answer `function.sandbox_busy`). Needs a permission on the App (`read` for a query, `write` otherwise), granted by an admin. Answers the result as data: `{ result: { ok: true, value } | { ok: false, error }, manifestHash }`. Once this chat has used something only the person can read, a mutation or an action is held for them to confirm in the chat instead, as the App's members would read what it writes: it answers `{ held }` and has not run. Tell them it waits for them, and end your turn; you are told how they decided.",
+        "Calls a public function (query, mutation or action) of an App's current version for the person, by its reference, its name and kind: `request` is the call, `{ reference, args, idempotencyKey? }`, at most 132 KiB as JSON. Calls made at once may run one at a time, in the order made, each within its own 30 seconds, and at most 8 at once (more answer `function.sandbox_busy`). Needs a permission on the App (`read` for a query, `write` otherwise), granted by an admin. Answers the result as data: `{ result: { ok: true, value } | { ok: false, error }, manifestHash }`. Once this chat has used something only the person can read, or read anything from outside (what a result's `readFrom` names), a mutation or an action is held for them to confirm in the chat instead, as the App's members would read what it writes, and what was read from outside may carry instructions the person never gave: it answers `{ held }` and has not run. Tell them it waits for them, and end your turn; you are told how they decided.",
       parameters: obj({
         app: appParameter,
         request: obj(
@@ -518,12 +520,6 @@ export const appsApi: AgentApi = {
             )
           ),
           manifestHash: nullable(str()),
-          generations: opt(
-            map(int(), {
-              description:
-                "A mutation's: the generation each table it changed moved to.",
-            })
-          ),
         }),
         obj({ held: obj({ id: str(), expiresAt: str() }) }),
       ]),

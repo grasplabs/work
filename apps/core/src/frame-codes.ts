@@ -1,0 +1,200 @@
+import { sha256Hex, toBase64Url } from "@grasp-os/shared/encoding";
+import type { AppId } from "@grasp-os/shared/ids";
+import { and, eq, gt, inArray, lte } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
+
+import type { FrameGrant } from "./app-hosts.ts";
+import { appFrameCodes } from "./db/core/schema.ts";
+
+// The one-time codes, keys and seals a frame opens and enters an App's
+// address with (app-hosts.ts), kept in core's database by their hash:
+// one row each, taken at most once (`DELETE … RETURNING`, one statement,
+// so two takers can't both have it), useless a minute after it was made,
+// and swept as new ones are kept. Nothing of them lives in an object
+// that a deploy updates late, so every release reads and takes them
+// alike.
+//
+// A key enters only for the document its own open served: that open
+// binds it to a value the document's start-up script alone holds
+// (`binding`), and the entry's two steps must show it. Another person's
+// key, replayed by App code elsewhere, has no such value to show.
+
+/** Fresh random bits for a code, key, seal or binding: 96 of them. */
+export const frameSecret = (): string =>
+  toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
+
+/** A row's grant, as it is kept. */
+const grantSchema = z.strictObject({
+  userId: z.string(),
+  sessionId: z.string(),
+  host: z.string(),
+  frame: z.string(),
+  artifact: z.string(),
+  updates: z.boolean(),
+  until: z.number(),
+});
+
+const db = (env: Pick<Env, "DB">) => drizzle(env.DB);
+
+/**
+ * How many codes past their minute one open sweeps at most: a burst of
+ * old ones is swept over the opens that follow, never all by one.
+ */
+export const frameCodesSweptPerOpen = 100;
+
+/**
+ * Keeps an open's code and its key (each by its hash) for `grant`, and
+ * sweeps up to `frameCodesSweptPerOpen` codes past their minute, found by
+ * the index on `expires_at`.
+ */
+export const keepFrameCodes = async (
+  env: Pick<Env, "DB">,
+  app: AppId,
+  { code, key }: { code: string; key: string },
+  grant: FrameGrant
+): Promise<void> => {
+  const kept = db(env);
+  const shared = {
+    appId: app,
+    userId: grant.userId,
+    grant: JSON.stringify(grant),
+    expiresAt: grant.until,
+  };
+  await kept.batch([
+    kept
+      .delete(appFrameCodes)
+      .where(
+        inArray(
+          appFrameCodes.hash,
+          kept
+            .select({ hash: appFrameCodes.hash })
+            .from(appFrameCodes)
+            .where(lte(appFrameCodes.expiresAt, Date.now()))
+            .limit(frameCodesSweptPerOpen)
+        )
+      ),
+    kept.insert(appFrameCodes).values([
+      { hash: code, use: "open", key, ...shared },
+      { hash: key, use: "enter", ...shared },
+    ]),
+  ]);
+};
+
+/** Takes away the key whose hash is `key`: nothing enters with it any more. */
+export const dropFrameKey = async (
+  env: Pick<Env, "DB">,
+  key: string
+): Promise<void> => {
+  await db(env)
+    .delete(appFrameCodes)
+    .where(and(eq(appFrameCodes.hash, key), eq(appFrameCodes.use, "enter")));
+};
+
+/**
+ * What the code whose hash is `hash` opens, once, on `host`, with the hash
+ * of its key, and whether `by` (the session the open's cookie names)
+ * entered already: then, or when it isn't this host's, the key goes too,
+ * as nothing may enter with it. Undefined for a code never kept, taken
+ * already, past its time or of another host.
+ */
+export const takeFrameOpen = async (
+  env: Pick<Env, "DB">,
+  hash: string,
+  host: string,
+  by: Pick<FrameGrant, "userId" | "sessionId"> | undefined
+): Promise<
+  { grant: FrameGrant; key: string; entered: boolean } | undefined
+> => {
+  const [row] = await db(env)
+    .delete(appFrameCodes)
+    .where(
+      and(
+        eq(appFrameCodes.hash, hash),
+        eq(appFrameCodes.use, "open"),
+        gt(appFrameCodes.expiresAt, Date.now())
+      )
+    )
+    .returning({ grant: appFrameCodes.grant, key: appFrameCodes.key });
+  if (row === undefined) {
+    return undefined;
+  }
+  const grant = grantSchema.parse(JSON.parse(row.grant));
+  const key = row.key ?? "";
+  const entered =
+    by?.userId === grant.userId && by.sessionId === grant.sessionId;
+  if (entered || grant.host !== host) {
+    await dropFrameKey(env, key);
+  }
+  return grant.host === host ? { grant, key, entered } : undefined;
+};
+
+/**
+ * Binds the key whose hash is `key` to the document its open serves now:
+ * a fresh value that document's start-up script alone is handed, whose
+ * hash the entry must show (`takeFrameKey`).
+ */
+export const bindFrameKey = async (
+  env: Pick<Env, "DB">,
+  key: string
+): Promise<string> => {
+  const binding = frameSecret();
+  await db(env)
+    .update(appFrameCodes)
+    .set({ binding: await sha256Hex(binding) })
+    .where(and(eq(appFrameCodes.hash, key), eq(appFrameCodes.use, "enter")));
+  return binding;
+};
+
+/**
+ * What the key (`enter`) or the seal (`seal`) whose hash is `hash` enters,
+ * once, shown with `binding`, the value its document's start-up script
+ * holds: gone as it is taken, and undefined for one never kept, never
+ * bound, bound to another document, taken already or past its time.
+ */
+export const takeFrameKey = async (
+  env: Pick<Env, "DB">,
+  use: "enter" | "seal",
+  hash: string,
+  binding: string
+): Promise<FrameGrant | undefined> => {
+  const [row] = await db(env)
+    .delete(appFrameCodes)
+    .where(
+      and(
+        eq(appFrameCodes.hash, hash),
+        eq(appFrameCodes.use, use),
+        eq(appFrameCodes.binding, await sha256Hex(binding)),
+        gt(appFrameCodes.expiresAt, Date.now())
+      )
+    )
+    .returning({ grant: appFrameCodes.grant });
+  return row === undefined
+    ? undefined
+    : grantSchema.parse(JSON.parse(row.grant));
+};
+
+/**
+ * Keeps the seal whose hash is `hash`, which finishes the entry `grant`
+ * began once its frame forgot what its address kept, bound to the same
+ * document as its key (`binding`).
+ */
+export const keepFrameSeal = async (
+  env: Pick<Env, "DB">,
+  app: AppId,
+  hash: string,
+  grant: FrameGrant,
+  binding: string
+): Promise<void> => {
+  await db(env)
+    .insert(appFrameCodes)
+    .values({
+      hash,
+      use: "seal",
+      appId: app,
+      userId: grant.userId,
+      grant: JSON.stringify(grant),
+      binding: await sha256Hex(binding),
+      expiresAt: grant.until,
+    });
+};

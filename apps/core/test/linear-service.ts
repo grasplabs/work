@@ -25,8 +25,19 @@ import {
  */
 export const linearConsentUrl = "https://linear-control.test/consent";
 
+/**
+ * Linear's server at another address of its own, which only the press's
+ * tests add (channels-press.test.ts): what they make it refuse
+ * (`linearVersionsUrl`) no request of another file's takes.
+ */
+export const linearPressOrigin = "https://mcp.linear-press.example";
+
 /** The origins the `LINEAR` service answers. */
-export const linearOrigins = [linearOrigin, linearCopyOrigin];
+export const linearOrigins = [
+  linearOrigin,
+  linearCopyOrigin,
+  linearPressOrigin,
+];
 
 /**
  * Where tests make Linear's next tool call fail with a structured error:
@@ -35,7 +46,20 @@ export const linearOrigins = [linearOrigin, linearCopyOrigin];
  */
 export const linearToolErrorUrl = "https://linear-control.test/tool-error";
 
+/**
+ * Where tests make Linear's server refuse its next request as speaking no
+ * protocol version but `supported`: POST `{ url, supported }`, the server
+ * at `url` then answering its next request to `/mcp` with MCP's
+ * unsupported-version error, as a server that moved on does.
+ */
+export const linearVersionsUrl = "https://linear-control.test/versions";
+
 const consentRequestSchema = z.object({ url: z.string() });
+
+const versionsRequestSchema = z.object({
+  url: z.string(),
+  supported: z.array(z.string()),
+});
 
 const toolErrorRequestSchema = z.object({
   url: z.string(),
@@ -62,6 +86,32 @@ export const linearService = async (request: Request): Promise<Response> => {
   if (request.url === linearConsentUrl) {
     const { url } = consentRequestSchema.parse(await request.json());
     return Response.json(fakeAt(url).consent(url));
+  }
+  if (request.url === linearVersionsUrl) {
+    const { url, supported } = versionsRequestSchema.parse(
+      await request.json()
+    );
+    fakeAt(url).next = async (sent) => {
+      const { id } = z
+        .object({ id: z.union([z.string(), z.number()]) })
+        .parse(await sent.json());
+      return Response.json(
+        {
+          jsonrpc: "2.0",
+          id,
+          error: {
+            code: -32_022,
+            message: "Unsupported protocol version",
+            data: {
+              supported,
+              requested: sent.headers.get("mcp-protocol-version"),
+            },
+          },
+        },
+        { status: 400 }
+      );
+    };
+    return new Response(null, { status: 204 });
   }
   if (request.url === linearToolErrorUrl) {
     const { url, error } = toolErrorRequestSchema.parse(await request.json());

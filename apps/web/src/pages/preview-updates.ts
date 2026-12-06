@@ -32,17 +32,12 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 //   swapped back after one failed to render), a new visit, under which
 //   the frame evaluates every module afresh: a browser evaluates one
 //   address once, and Refresh takes only code evaluated anew;
-// - each version under the token for the preview's modules core pushed
-//   with its last build (`PreviewBuilt`), fresh as its window turns, so
-//   a frame open past its first token's life still takes builds in
-//   place; a new token, as it changes every module's address, is a new
-//   visit;
 // - nothing the frame couldn't load as it is: a build on another
 //   release's kit (the frame's import map names every file of the kit it
 //   opened on, and is fixed), or past the versions and bytes one frame
 //   takes (`previewResetRevisions`, `previewResetBytes`, spec 18.1),
-//   starts the frame afresh instead; so does a new token's visit whose
-//   modules don't evaluate (`#hand`).
+//   starts the frame afresh instead; so does a new visit whose modules
+//   don't evaluate (`#hand`).
 //
 // A page that follows the draft again (a reconnect, or a push it missed)
 // is told the latest at once (core's draft-followers.ts), so it converges
@@ -101,13 +96,11 @@ const fixing = (code: string): boolean =>
 type FrameReceiver = (load: PreviewLoad) => Promise<PreviewApplied>;
 
 /**
- * What the frame holds of its modules: the visit it imports in, under
- * which token, the modules it evaluated in it, and those of the version
- * it runs.
+ * What the frame holds of its modules: the visit it imports in, the
+ * modules it evaluated in it, and those of the version it runs.
  */
 interface Evaluated {
   visit: number;
-  token: string;
   seen: Set<string>;
   running: ReadonlySet<string>;
 }
@@ -162,8 +155,6 @@ export class PreviewUpdates {
   /** The build the frame shows: the last that rendered. */
   #applied: PreviewRefresh;
   #evaluated: Evaluated;
-  /** The token core pushed last for the preview's modules: what the frame imports under. */
-  #token: string;
   /**
    * What the frame took since it started, which bounds it (spec 18.1):
    * the versions it evaluated code of (`previewResetRevisions`), and the
@@ -176,10 +167,9 @@ export class PreviewUpdates {
     opened: PreviewRefresh,
     host: PreviewUpdatesHost,
     {
-      token,
       fallback = false,
       behind = false,
-    }: { token: string; fallback?: boolean; behind?: boolean }
+    }: { fallback?: boolean; behind?: boolean } = {}
   ) {
     if (behind) {
       this.#health = "behind";
@@ -192,10 +182,8 @@ export class PreviewUpdates {
     this.#kit = new Set(opened.kit);
     this.#wanted = opened.revision;
     const modules = Object.keys(opened.modules);
-    this.#token = token;
     this.#evaluated = {
       visit: 0,
-      token,
       seen: new Set(modules),
       running: new Set(modules),
     };
@@ -264,7 +252,6 @@ export class PreviewUpdates {
     if (this.#older(refresh)) {
       return;
     }
-    this.#token = built.moduleToken;
     // A newer version of the App is the one to show: the frame starts
     // afresh on it, as a published App's page does on a new version. One
     // showing the draft's own changes takes a version swapped in.
@@ -415,7 +402,7 @@ export class PreviewUpdates {
       this.#reset(cannot);
       return false;
     }
-    // A new visit (a new token, or code the frame left), which evaluates
+    // A new visit (code the frame left), which evaluates
     // every module again, those no write changed too, at addresses the
     // frame never evaluated.
     const anew = this.#visitFor(update) !== this.#evaluated;
@@ -496,14 +483,12 @@ export class PreviewUpdates {
 
   /**
    * The evaluation the frame imports `version` in: a new one when it
-   * would run code it left, or under another token.
+   * would run code it left.
    */
   #visitFor(version: PreviewRefresh): Evaluated {
-    const { visit, token } = this.#evaluated;
-    return this.#leaves(version) || token !== this.#token
+    return this.#leaves(version)
       ? {
-          visit: visit + 1,
-          token: this.#token,
+          visit: this.#evaluated.visit + 1,
           seen: new Set(),
           running: new Set(),
         }
@@ -534,7 +519,6 @@ export class PreviewUpdates {
       answer = await toFrame({
         entry: version.entry,
         visit: into.visit,
-        token: into.token,
         css: version.css,
       });
     } catch {
@@ -547,7 +531,6 @@ export class PreviewUpdates {
     const registered = answer === "applied" || answer === "broken";
     this.#evaluated = {
       visit: into.visit,
-      token: into.token,
       seen,
       running: registered ? new Set(modules) : into.running,
     };

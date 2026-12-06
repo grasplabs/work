@@ -3421,7 +3421,7 @@ describe("erasing a person", () => {
         "INSERT INTO channel_accounts (id, platform, platform_user_id, user_id, name, linked_at, linked_how) VALUES (?, 'teams', ?, ?, 'Them on Teams', ?, 'sign_in_link')"
       ).bind(crypto.randomUUID(), `teams-${userId}`, userId, now),
       env.DB.prepare(
-        "INSERT INTO channel_links (secret_hash, platform, platform_user_id, name, created_at, expires_at, used_at, used_by) VALUES (?, 'teams', ?, 'Them on Teams', ?, ?, ?, ?)"
+        "INSERT INTO channel_links (secret_hash, platform, platform_user_id, name, email_hash, created_at, expires_at, used_at, used_by) VALUES (?, 'teams', ?, 'Them on Teams', 'a-hash', ?, ?, ?, ?)"
       ).bind(
         `hash-${userId}`,
         `teams-${userId}`,
@@ -3928,5 +3928,33 @@ describe("erasing a person", () => {
         sent: JSON.stringify({ reason: `waiting of ${other.userId}` }),
       },
     ]);
+  });
+
+  it("takes out the codes their Apps' frames were opening with, and leaves everyone else's", async () => {
+    const { admin, person } = await removedPerson();
+    const other = await signedInApi(idp, "user");
+    const app = crypto.randomUUID();
+    const until = Date.now() + 60_000;
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Desk', '', ?, ?)"
+      ).bind(app, admin.userId, Date.now()),
+      ...[person.userId, other.userId].flatMap((who) =>
+        ["open", "enter", "seal"].map((use) =>
+          env.DB.prepare(
+            "INSERT INTO app_frame_codes (hash, use, app_id, user_id, grant, expires_at) VALUES (?, ?, ?, ?, '{}', ?)"
+          ).bind(`${use}-${who}`, use, app, who, until)
+        )
+      ),
+    ]);
+
+    await admin.api.members.erase(person.userId, String(person.person.name));
+
+    const { results } = await env.DB.prepare(
+      "SELECT user_id AS whose, count(*) AS codes FROM app_frame_codes WHERE app_id = ? GROUP BY user_id"
+    )
+      .bind(app)
+      .all<{ whose: string; codes: number }>();
+    expect(results).toStrictEqual([{ whose: other.userId, codes: 3 }]);
   });
 });

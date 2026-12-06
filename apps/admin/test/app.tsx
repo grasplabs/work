@@ -27,7 +27,7 @@ import {
   emptyAdminSummary,
 } from "../../deployer/test/snapshots.ts";
 import type { AnsweredAdmin } from "../src/admin/org-reads.ts";
-import type { Billing } from "../src/billing/billing.ts";
+import type { ListBilling } from "../src/billing/billing.ts";
 import type { ClientAdmin } from "../src/clients/admin.ts";
 import type { ClientSummary } from "../src/clients/summary.ts";
 import { getRouter } from "../src/router.tsx";
@@ -61,8 +61,18 @@ export class FailedError extends Error {
   }
 }
 
+/** What a grid row's status means with no operation of it, as the deployer works it out. */
+const stateOfStatus = (
+  status: GridRow["status"] = "active"
+): GridRow["state"] => ({
+  live: status === "active",
+  setup: status === "provisioning" ? "first" : null,
+  last: null,
+});
+
 /** A client as the grid has it: active, live, on Stable, nothing waiting. */
 export const gridRow = (overrides: Partial<GridRow> = {}): GridRow => ({
+  state: stateOfStatus(overrides.status),
   id: "acme",
   name: "Acme",
   status: "active",
@@ -108,7 +118,7 @@ export const answeredSummary = ({
   client?: GridRow;
   needs?: AdminSummary["needs"];
   asked?: number;
-  billing?: Billing;
+  billing?: ListBilling;
 } = {}): ClientSummary => ({
   client,
   state: "answered",
@@ -474,6 +484,7 @@ export const sectionReads: Answers = {
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,
+  fetchMonitoring: null,
   fetchOrganizationTrail: [],
   fetchBrainReport: null,
 };

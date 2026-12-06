@@ -8,7 +8,13 @@
   "name": "grasp-os-core",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-15",
-  "compatibility_flags": ["nodejs_compat"],
+  // `new_module_registry`: each module compiles when it is first imported
+  // (https://blog.cloudflare.com/workers-module-registry-nodejs/), the
+  // default from the 2026-11-17 date, taken alone rather than that date's
+  // other changes. Without it a new isolate compiled all of core's 11 MB
+  // before its first answer, whatever the request needed (bundle.ts splits
+  // it at each `await import()` so a request loads only what it needs).
+  "compatibility_flags": ["nodejs_compat", "new_module_registry"],
   // No address of its own: the router reaches core through the clients'
   // dispatch namespace alone. Preview URLs stay off: each would serve an
   // uploaded version of core, older ones included, at an address of its own.
@@ -96,8 +102,8 @@
   // `model.no_provider`.
   //
   // So is `PLATFORM_CHANGE` (src/platform-updates.ts): who made this
-  // version, and what they changed, which the clock records in the audit log
-  // once per version.
+  // version, and what they changed, which core records in the audit log
+  // once per version, the first time an isolate sees it.
   //
   // And who the mail core sends is from, `MAIL_FROM` (src/mail.ts): a
   // name and an address on a sending domain, hosted the stage's one sender
@@ -251,7 +257,7 @@
   // (src/mail-ingress.ts); on-prem, from whatever the install's mail
   // server posts there the same way.
   "send_email": [{ "name": "EMAIL" }],
-  // The running version's ID, which the clock records once per version to
+  // The running version's ID, which core records once per version to
   // audit platform updates (src/platform-updates.ts).
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "services": [{ "binding": "CONNECT", "service": "grasp-os-connect" }],

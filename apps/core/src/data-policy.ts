@@ -1,15 +1,18 @@
-import { actorOf } from "@grasp-os/shared/audit";
-import type { AuditDetailValue } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditDetailValue } from "@grasp-os/shared/audit";
 import type { DataPolicy, OutputClass } from "@grasp-os/shared/data-policy";
 import type { AppId } from "@grasp-os/shared/ids";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { auditOutbox, pagePolicies } from "./db/core/schema.ts";
+import { revocationsOf } from "./access-revocations.ts";
+import { holdersSql } from "./app-provenance.ts";
+import {
+  apps as appsTable,
+  auditOutbox,
+  pagePolicies,
+} from "./db/core/schema.ts";
 import { uuidSql } from "./db/d1.ts";
 
 // What an App's data is to code Grasp didn't serve (@grasp-os/shared/
@@ -19,103 +22,87 @@ import { uuidSql } from "./db/d1.ts";
 // own pages, which core serves into a sandboxed frame, get it whatever
 // this says.
 //
-// An admin classifies the App as it is: a permission granted to it later,
-// or to a workflow it reaches, makes its data `sensitive` again in the
-// grant's batch (`widenedByGrant`), and every classification and grant
-// moves the App's policy generation on, so a classification read before
-// either lands after neither.
+// An admin classifies the App as it is: anything that widens what it may
+// hold since (`reachWidened`), itself or through a workflow, App or
+// trigger whose data it may hold, makes its data `sensitive` again in the
+// batch that widened it, and every classification and widening moves the
+// App's policy generation on, so a classification read before either
+// lands after neither.
 
 /** The App's policy generation now, as SQL: 0 until anything changed it. */
 export const generationSql = (app: AppId): SQL =>
   sql`coalesce((SELECT ${pagePolicies.generation} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app}), 0)`;
 
-/** Who a grant widening Apps' reach was given to: an App or a workflow. */
-type Grantee =
-  | { type: "app"; appId: AppId }
-  | { type: "workflow"; workflowId: string };
-
 /**
- * The Apps whose reach a grant to `grantee` widens, as recursive SQL
- * tables ending in `reaching(app_id)`: everything that reaches the
- * grantee, however many steps away, through what lets it use another's
- * reach (`reached(kind, id)`, Apps and workflows alike):
- *
- * - an App or a workflow holding an active `start` grant on a workflow
- *   reaches that workflow: what it reads comes back to what started it;
- * - a workflow holding an active grant to `call` one of an App's
- *   functions (workflows/app-calls.ts) and that App reach each other:
- *   what the App reads comes back to the workflow, and on to what starts
- *   it, and what the workflow sends it the App keeps.
- *
- * So more for a workflow reaches the Apps starting it, or starting one
- * that runs it, and the Apps it calls; more for an App, the workflows
- * calling it too.
+ * What gained reach: a permission's subject, which is a node of the
+ * provenance graph (app-provenance.ts) unless it is an agent's, which no
+ * App holds the data of.
  */
-const reachingSql = (grantee: Grantee): SQL => {
-  const seed =
-    grantee.type === "app"
-      ? sql`SELECT 'app', ${grantee.appId}`
-      : sql`SELECT 'workflow', ${grantee.workflowId}`;
-  return sql`reached(kind, id) AS (
-  ${seed}
-  UNION
-  SELECT held.subject_type, held.subject_id FROM permissions AS held
-    JOIN reached ON reached.kind = 'workflow' AND held.object_type = 'workflow'
-      AND held.object_id = reached.id
-  WHERE held.status = 'active' AND held.subject_type IN ('app', 'workflow')
-    AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'start')
-  UNION
-  SELECT 'workflow', held.subject_id FROM permissions AS held
-    JOIN reached ON reached.kind = 'app' AND held.object_type = 'app'
-      AND held.object_id = reached.id
-  WHERE held.status = 'active' AND held.subject_type = 'workflow'
-    AND held.resource IS NOT NULL
-    AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'call')
-  UNION
-  SELECT 'app', held.object_id FROM permissions AS held
-    JOIN reached ON reached.kind = 'workflow' AND held.subject_type = 'workflow'
-      AND held.subject_id = reached.id
-  WHERE held.status = 'active' AND held.object_type = 'app'
-    AND held.resource IS NOT NULL
-    AND EXISTS (SELECT 1 FROM json_each(held.actions) WHERE value = 'call')
-),
-reaching(app_id) AS (SELECT id FROM reached WHERE kind = 'app')`;
-};
+interface Widened {
+  kind: "app" | "workflow" | "trigger" | "agent";
+  id: string;
+}
 
 /**
- * What a grant to `grantee` changes for the data policy of every App whose
- * reach it widens (`reachingSql`), when `condition` (that the grant
- * landed) holds as the statements run, for the grant's batch:
+ * The one way what an App may hold grows: `widened` gained a source,
+ * once `condition` (that the change landed) holds as the statements run,
+ * written in the change's batch after the change itself. It reaches every
+ * App that may hold what `widened` holds (`holdersSql` in
+ * app-provenance.ts, the graph as the change lands), and for each:
  *
+ * - A revocation for everyone (access-revocations.ts), returned first for
+ *   `tellKept`: its open pages look again, so whoever it is shared with
+ *   who can't read the new source, and its guests once it takes none
+ *   (`guestRefusalOf`), see nothing more of it, idle or not.
  * - Data an admin had classified `ordinary` is `sensitive` again: they
- *   judged the data of an App with the access it had then. Recorded per
- *   App as a classification by whoever granted, with why (`because`).
- * - The policy generation of each of those Apps moves on, `sensitive` or
- *   not, so no classification an admin read before the grant lands after
- *   it.
+ *   judged the data of an App with the reach it had then. Recorded per
+ *   App as a classification by `actor`, with what widened it (`because`).
+ * - The policy generation moves on, `sensitive` or not, so no
+ *   classification an admin read before the change lands after it.
+ *
+ * What widens, each calling this: an admin's grant to an App, a workflow
+ * or a trigger (permissions.ts), which adds the graph's edges and its
+ * connections and Brain teams; an App's or a workflow's first read of the
+ * Brain by default (resource-brain.ts); and an admin's approval of a
+ * workflow's event binding, which may let outsiders send its runs events
+ * (workflow-bindings.ts). Each grows an App's reach without an admin
+ * judging that App. Not counted: what the Brain kept of a connection,
+ * read through a Brain read already counted (`markBrainOutsideRead`);
+ * and a share with a guest (`guestsIn`), a builder's own visible act on
+ * that one App, which brings in only what the guest writes.
  */
-export const widenedByGrant = (
+export const reachWidened = (
   db: DrizzleD1Database,
-  by: Pick<Identity, "userId" | "staff">,
-  grantee: Grantee,
+  actor: AuditActor,
+  widened: Widened,
   condition: SQL,
   because: Record<string, AuditDetailValue>
-): BatchItem<"sqlite">[] => {
+) => {
   const now = new Date();
-  const reaching = sql`WITH RECURSIVE ${reachingSql(grantee)}`;
-  const reached = sql`(${reaching} SELECT app_id FROM reaching)`;
+  const holding = sql`WITH RECURSIVE ${holdersSql(widened)}`;
+  // Those not removed: a removed App still carries reach through its
+  // links, but takes nothing new (migration 0170's triggers) and has no
+  // data to classify.
+  const live = sql`SELECT ${appsTable.id} FROM holding
+    JOIN ${appsTable} ON ${appsTable.id} = holding.id
+    WHERE holding.kind = 'app' AND ${appsTable.removedAt} IS NULL`;
   const ordinary = sql`${pagePolicies.output} = 'ordinary'
-    AND ${pagePolicies.appId} IN ${reached}
+    AND ${pagePolicies.appId} IN (${holding} ${live})
     AND ${condition}`;
   const detail = JSON.stringify({
     output: "sensitive",
     previous: "ordinary",
-    grantedTo: grantee.type === "app" ? grantee.appId : grantee.workflowId,
     ...because,
   });
   return [
+    revocationsOf(
+      db,
+      sql`${appsTable.id} IN (${holding} ${live})`,
+      null,
+      condition
+    ),
     // Each event's ID is made once, then read twice.
-    db.insert(auditOutbox).select(sql`${reaching},
+    db.insert(auditOutbox).select(sql`WITH
       flipped AS MATERIALIZED (
         SELECT ${uuidSql} AS id, ${pagePolicies.appId} AS app_id
         FROM ${pagePolicies} WHERE ${ordinary}
@@ -124,7 +111,7 @@ export const widenedByGrant = (
         'id', id,
         'at', ${now.toISOString()},
         'source', 'core',
-        'actor', json(${JSON.stringify(actorOf(by))}),
+        'actor', json(${JSON.stringify(actor)}),
         'action', 'app.output.classified',
         'target', json_object('type', 'app', 'id', app_id),
         'provenance', json('[]'),
@@ -136,13 +123,13 @@ export const widenedByGrant = (
       .insert(pagePolicies)
       // The table's columns, in its order.
       .select(
-        sql`${reaching} SELECT app_id, 'sensitive', 1 FROM reaching WHERE ${condition}`
+        sql`${holding} SELECT id, 'sensitive', 1 FROM (${live}) WHERE ${condition}`
       )
       .onConflictDoUpdate({
         target: pagePolicies.appId,
         set: { generation: sql`${pagePolicies.generation} + 1` },
       }),
-  ];
+  ] as const;
 };
 
 /** What the App's data is now, and the policy generation it was read under. */

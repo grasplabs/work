@@ -17,9 +17,10 @@ import { workbookOf } from "./staff-workbook.ts";
 // closes the deployment, changes its flow or replaces its roster, which
 // signs out, turns away or changes what everyone else on the stack sees,
 // so they run in a project of their own, one test at a time
-// (playwright.config.ts). They need nothing of the onboarding's other
-// tests (e2e/onboarding.e2e.ts), so in CI they run on a stack of their own
-// beside them; locally, before them, while nobody on the team is told yet.
+// (playwright.config.ts): before the onboarding's other tests
+// (e2e/onboarding.e2e.ts), while nobody on the team is told yet, on the
+// same stack, after the App built with packages; in CI, the e2e (serial)
+// part's stack.
 
 test.describe.configure({ mode: "serial" });
 

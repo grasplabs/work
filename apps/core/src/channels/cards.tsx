@@ -235,7 +235,7 @@ const partsPair = (text: string, at: number): boolean => {
 /**
  * An emoji placeholder, as the Chat SDK writes and converts one: a copy of
  * its `EMOJI_PLACEHOLDER_REGEX`, which it doesn't export, flags and all
- * (channels-cards.test.ts holds it to the SDK's own conversion). Never cut
+ * (channels-cards.node.test.ts holds it to the SDK's own conversion). Never cut
  * inside, or both halves show as text.
  */
 // oxlint-disable-next-line require-unicode-regexp -- the SDK's own flags, exactly
@@ -501,6 +501,7 @@ export type PressLine = Extract<
   | "stoppedUnavailable"
   | "stoppedConnection"
   | "stoppedNotAllowed"
+  | "stoppedUnsupported"
   | "stoppedApp"
   | "unknownOutcome"
   | "expired"
@@ -766,7 +767,7 @@ export const heldWritesCard = ({
         <Section key={write.id}>
           <CardText style="bold">{`${number}. ${title}`}</CardText>
           {write.chatId === undefined ? null : (
-            <CardText>{say("heldPrivate", locale)}</CardText>
+            <CardText>{say("heldAfterRead", locale)}</CardText>
           )}
           {values.length === 0 ? null : (
             <Fields>

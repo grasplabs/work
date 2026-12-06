@@ -12,6 +12,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionStatusSchema } from "@grasp-os/shared/permissions";
 import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import {
   connectorTriggerConfigSchema,
   emailTriggerConfigSchema,
@@ -20,6 +21,7 @@ import {
   workflowTriggerCreateSchema,
 } from "@grasp-os/shared/workflow-triggers";
 import type {
+  ListedTrigger,
   TriggerKind,
   TriggerSource,
   TriggerSummary,
@@ -49,7 +51,8 @@ import {
 } from "./db/core/schema.ts";
 import { inList, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
-import { revokedWith, triggerRequests } from "./permissions.ts";
+import { triggerRequests } from "./permissions.ts";
+import { triggersDeleted } from "./triggers-deleted.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { acceptedInput, pinned } from "./workflow-starts.ts";
 import { randomEmailAddress } from "./workflows/email-addresses.ts";
@@ -772,23 +775,36 @@ export const setTriggerEnabled = async (
       ? await scheduleOf(env, trigger.id)
       : undefined;
   const db = drizzle(env.DB);
+  // Each statement only while the trigger is live as it runs: one deleted
+  // since the check above (alone, or with its workflow) is left as it is.
+  const live = and(
+    eq(triggerResources.id, trigger.id),
+    isNull(triggerResources.deletedAt)
+  );
   const toggled = [
     db
       .update(triggerResources)
       .set({ enabled })
-      .where(
-        and(
-          eq(triggerResources.id, trigger.id),
-          eq(triggerResources.enabled, !enabled)
-        )
-      ),
+      .where(and(live, eq(triggerResources.enabled, !enabled))),
     outboxedIfChanged(
       db,
       entry(by, enabled ? "trigger.enabled" : "trigger.disabled", trigger.id)
     ),
   ] as const;
+  /** Refuses as for a trigger that isn't there, once it is gone. */
+  const requireStillLive = async (): Promise<void> => {
+    const now = await db
+      .select({ id: triggerResources.id })
+      .from(triggerResources)
+      .where(live)
+      .get();
+    if (now === undefined) {
+      throw unavailable();
+    }
+  };
   if (schedule === undefined) {
     await auditedBatch(env, db, toggled);
+    await requireStillLive();
     return;
   }
   await auditedBatch(env, db, [
@@ -807,9 +823,9 @@ export const setTriggerEnabled = async (
       .where(
         and(
           eq(triggerSchedules.triggerId, trigger.id),
-          sql`(${triggerSchedules.nextAt} IS NULL OR EXISTS (
-            SELECT 1 FROM trigger_resources
-            WHERE id = ${trigger.id} AND enabled = 0 AND deleted_at IS NULL))`
+          sql`EXISTS (SELECT 1 FROM trigger_resources
+            WHERE id = ${trigger.id} AND deleted_at IS NULL
+              AND (enabled = 0 OR ${triggerSchedules.nextAt} IS NULL))`
         )
       ),
     // Only for one already enabled: enabling a disabled one is audited
@@ -822,14 +838,12 @@ export const setTriggerEnabled = async (
     ),
     ...toggled,
   ]);
+  await requireStillLive();
 };
 
 /**
- * Deletes trigger `id` for `by`, who manages it: it starts nothing more,
- * and its permissions, asked for or granted, are revoked by `by` in the
- * same batch, each audited (`revokedWith`), so no request of a trigger
- * that is gone waits for an admin. None lands after: a request names only
- * a live trigger (`requestPermission`).
+ * Deletes trigger `id` for `by`, who manages it, as every trigger goes
+ * (triggers-deleted.ts), audited once it landed.
  */
 export const deleteTriggerResource = async (
   env: Env,
@@ -838,20 +852,15 @@ export const deleteTriggerResource = async (
 ): Promise<void> => {
   const trigger = await requireTriggerManager(env, by, id);
   const db = drizzle(env.DB);
+  const { deleted, revoked } = triggersDeleted(
+    db,
+    by,
+    eq(triggerResources.id, trigger.id)
+  );
   await auditedBatch(env, db, [
-    // Its address goes with it, for another workflow to take
-    // (email-addresses.ts): mail to it bounces from now on.
-    db
-      .update(triggerResources)
-      .set({ deletedAt: new Date(), emailAddress: null })
-      .where(
-        and(
-          eq(triggerResources.id, trigger.id),
-          isNull(triggerResources.deletedAt)
-        )
-      ),
+    deleted,
     outboxedIfChanged(db, entry(by, "trigger.deleted", trigger.id)),
-    ...revokedWith(db, by, { type: "trigger", triggerId: trigger.id }),
+    ...revoked,
   ]);
 };
 
@@ -960,17 +969,11 @@ const configOf = (row: TriggerRow): Json | null => {
     : { source: row.eventSourceId, type: row.eventType };
 };
 
-const viewOf = (row: TriggerRow, eventChanged: boolean): WorkflowTrigger => ({
-  id: row.id,
+/** What a workflow's listing carries of a trigger (`ListedTrigger`). */
+const listedOf = (row: TriggerRow): ListedTrigger => ({
   kind: row.kind,
-  owner: row.owner,
-  workflowId: row.workflowId,
-  principal: row.principal,
-  enabled: row.enabled,
-  createdAt: row.createdAt.toISOString(),
   config: configOf(row),
   nextAt: row.kind === "schedule" ? (row.nextAt?.toISOString() ?? null) : null,
-  address: row.emailAddress,
   source: sourceOf(row),
   // Stopped by its own failing starts (workflows/schedule-triggers.ts):
   // no next time, after `maxFailedStarts` in a row.
@@ -980,6 +983,17 @@ const viewOf = (row: TriggerRow, eventChanged: boolean): WorkflowTrigger => ({
     (row.failedStarts ?? 0) >= maxFailedStarts,
   start: permissionStatusSchema.nullable().parse(row.start),
   events: permissionStatusSchema.nullable().parse(row.events),
+});
+
+const viewOf = (row: TriggerRow, eventChanged: boolean): WorkflowTrigger => ({
+  ...listedOf(row),
+  id: row.id,
+  owner: row.owner,
+  workflowId: row.workflowId,
+  principal: row.principal,
+  enabled: row.enabled,
+  createdAt: row.createdAt.toISOString(),
+  address: row.emailAddress,
   eventAction: row.eventAction,
   eventDescription: row.eventDescription,
   eventChanged,
@@ -1053,12 +1067,12 @@ const reportedEvents = async (
   return new Map(read.flat());
 };
 
-/** The live triggers `where` finds, oldest first. */
-const triggersWhere = async (
+/** The rows of the live triggers `where` finds, oldest first. */
+const triggerRowsWhere = async (
   env: Env,
   where: SQL | undefined
-): Promise<WorkflowTrigger[]> => {
-  const rows = await drizzle(env.DB)
+): Promise<TriggerRow[]> =>
+  await drizzle(env.DB)
     .select({
       id: triggerResources.id,
       kind: triggerResources.kind,
@@ -1095,6 +1109,13 @@ const triggersWhere = async (
     .where(and(isNull(triggerResources.deletedAt), where))
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
     .all();
+
+/** The live triggers `where` finds, oldest first. */
+const triggersWhere = async (
+  env: Env,
+  where: SQL | undefined
+): Promise<WorkflowTrigger[]> => {
+  const rows = await triggerRowsWhere(env, where);
   const reported = await reportedEvents(
     env,
     rows.flatMap(({ kind, connectionId }) =>
@@ -1176,7 +1197,7 @@ export const triggerSummaries = async (
 };
 
 /**
- * The live webhook triggers of live workflows on event source `sourceId`,
+ * The live webhook triggers on event source `sourceId`,
  * oldest first, each with the workflow it starts: every one, as only an
  * admin sees them, so whoever calls decides who asks
  * (`sendTestEvent`, workflows/source-events.ts).
@@ -1195,9 +1216,8 @@ export const triggersOnSource = async (
       workflowName: workflowResources.name,
     })
     .from(triggerResources)
-    // A trigger that can't start its workflow (disabled, or not yet
-    // granted) doesn't keep it from being deleted, and stays: it names a
-    // deleted workflow nowhere.
+    // For its workflow's name: a live trigger's workflow is live, as a
+    // workflow's triggers go with it (triggers-deleted.ts).
     .innerJoin(
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
@@ -1206,8 +1226,7 @@ export const triggersOnSource = async (
       and(
         eq(triggerResources.kind, "webhook"),
         eq(triggerResources.eventSourceId, sourceId),
-        isNull(triggerResources.deletedAt),
-        isNull(workflowResources.deletedAt)
+        isNull(triggerResources.deletedAt)
       )
     )
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
@@ -1233,6 +1252,41 @@ export const workflowTrigger = async (
     throw unavailable();
   }
   return view;
+};
+
+/**
+ * The enabled triggers of each of `workflows` (as listed to a reader, with
+ * the reader's `role`) whose triggers the reader manages, oldest first, by
+ * workflow, as their listing carries them
+ * (`ListedWorkflowResource.triggers`), in one read. A reader manages them
+ * where they build the workflow, as an admin builds every one: whom
+ * `listWorkflowTriggers` lists all of them to. A workflow they don't
+ * manage has no entry; one they do with no enabled trigger, an empty list.
+ */
+export const enabledTriggersOf = async (
+  env: Env,
+  workflows: readonly Pick<WorkflowResource, "id" | "role">[]
+): Promise<Map<string, ListedTrigger[]>> => {
+  const managed = workflows.flatMap(({ id, role }) =>
+    role === "builder" ? [id] : []
+  );
+  if (managed.length === 0) {
+    return new Map();
+  }
+  const rows = await triggerRowsWhere(
+    env,
+    and(
+      inList(triggerResources.workflowResourceId, managed),
+      eq(triggerResources.enabled, true)
+    )
+  );
+  const listed = new Map(
+    managed.map((id): [string, ListedTrigger[]] => [id, []])
+  );
+  for (const row of rows) {
+    listed.get(row.workflowId)?.push(listedOf(row));
+  }
+  return listed;
 };
 
 /**

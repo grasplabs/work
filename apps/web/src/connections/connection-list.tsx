@@ -1,6 +1,7 @@
 import {
   composioConsentText,
   composioKeyConsentText,
+  signsInAgainHere,
 } from "@grasp-os/shared/connect";
 import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { Permission } from "@grasp-os/shared/permissions";
@@ -475,7 +476,7 @@ export const stoppedBesideWorking = (
   identity: Pick<Identity, "role">
 ): boolean =>
   mayDisconnect(connection, identity) &&
-  !canReconnect(connection, integration.offered, identity) &&
+  !canReconnect(connection, integration, identity) &&
   integration.connections.some((other) => takesPlaceOf(other, connection));
 
 /**
@@ -533,7 +534,7 @@ export const AccountActions = ({
   return (
     <>
       {connection.status === "needs_reauth" &&
-      canReconnect(connection, integration.offered, identity) ? (
+      canReconnect(connection, integration, identity) ? (
         <SignInAgain
           connection={connection}
           identity={identity}
@@ -581,7 +582,7 @@ export const ConnectionsAccess = ({
     const label = connectionLabel(connection, integration);
     const stuck =
       connection.status === "needs_reauth" &&
-      !canReconnect(connection, integration.offered, identity);
+      !canReconnect(connection, integration, identity);
     const consented = connection.source === "composio";
     const chooses = choosesAudience(connection, identity);
     const holding =
@@ -600,9 +601,7 @@ export const ConnectionsAccess = ({
             {stuck ? (
               <RowAlert variant="warning">
                 {ranOutText(
-                  connection.source === "connector" ||
-                    (connection.source === "native" &&
-                      connection.suite === true),
+                  signsInAgainHere(connection, integration),
                   integration.offered
                 )}
               </RowAlert>

@@ -1,5 +1,6 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 // @vitest-environment happy-dom
+import type { OffboardedClient } from "@grasp-os/shared/deployer/hosting";
 import type { GridRow } from "@grasp-os/shared/deployer/organizations";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -44,6 +45,7 @@ const sectionAnswers: Answers = {
   fetchClientHosting: null,
   fetchProvisioningProgress: null,
   fetchClientAiStatus: null,
+  fetchMonitoring: null,
   fetchOrganizationTrail: [],
   fetchBrainReport: null,
 };
@@ -125,8 +127,13 @@ const unread = (
   error,
 });
 
-/** Every section but the Setup, the admin's own record, read whatever its core does. */
-const coreSections = orgSections.filter((each) => each !== "setup");
+/**
+ * Every section but the Setup, the admin's own record, and Monitoring,
+ * Cloudflare's: both read whatever its core does.
+ */
+const coreSections = orgSections.filter(
+  (each) => each !== "setup" && each !== "monitoring"
+);
 
 const downRow = gridRow({ id: "down", name: "Down" });
 const downAdmin = unread(downRow, "timeout");
@@ -139,6 +146,12 @@ const waitingRow = gridRow({
 const waitingAdmin = unread(waitingRow, "not_deployed");
 const offRow = gridRow({ id: "off", name: "Off" });
 const offAdmin = unread(offRow, "staff_access_off");
+
+/** The organization header's standing, while it's taken back, and facts, as one line. */
+const headerLine = (): string | null =>
+  [...document.querySelectorAll("main [data-slot=badge]")]
+    .find((badge) => badge.textContent === "Being taken back")
+    ?.closest("span:not([data-slot=badge])")?.textContent ?? null;
 
 /** What `section` of `client` says, its core not read as `admin` has it. */
 const sectionOf = async (
@@ -440,6 +453,62 @@ describe("an organization's sections without its core", () => {
     }
   );
 
+  it("opens the Monitoring of an organization whose core didn't answer: Cloudflare's figures, read whatever its core does", async () => {
+    const { main } = await openAt(downRow, downAdmin, "/monitoring");
+
+    expect(main()).toContain("Cloudflare’s own figures");
+  });
+
+  /** Back, being taken back, as the deployer's grid has it: no release, no rollout. */
+  const returning = gridRow({
+    id: "back",
+    name: "Back",
+    status: "provisioning",
+    release: null,
+    state: {
+      live: false,
+      setup: "returning",
+      last: { state: "running", step: null },
+    },
+  });
+
+  it("says on its page that one being taken back is, in its header and in each section, not that it isn't set up", async () => {
+    const overview = await openAt(
+      returning,
+      unread(returning, "not_deployed"),
+      ""
+    );
+    const overviewSays = overview.main();
+    const header = headerLine();
+    const details = await openAt(
+      returning,
+      unread(returning, "not_deployed"),
+      "/details"
+    );
+    const detailsSays = details.main();
+
+    expect({
+      header,
+      title: overviewSays.includes("Back is being taken back"),
+      why: detailsSays.includes(
+        "Its Grasp is being taken back, so there is nothing of it to read yet."
+      ),
+      button: detailsSays.includes("See how taking it back goes"),
+      setUp: [overviewSays, detailsSays].some(
+        (says) =>
+          says.includes("isn’t set up yet") ||
+          says.includes("isn’t deployed yet") ||
+          says.includes("Its first release")
+      ),
+    }).toStrictEqual({
+      header: "Being taken backIts release isn’t live yet",
+      title: true,
+      why: true,
+      button: true,
+      setUp: false,
+    });
+  });
+
   it("opens the Setup of an organization whose core didn't answer: the admin's own record, read whatever its core does", async () => {
     const { main } = await openAt(downRow, downAdmin, "/setup");
 
@@ -447,23 +516,103 @@ describe("an organization's sections without its core", () => {
   });
 
   const gone = gridRow({ id: "gone", name: "Gone", status: "offboarded" });
+  const goneKept: OffboardedClient = {
+    clientId: gone.id,
+    name: gone.name,
+    destinationId: "eu",
+    offboardedAt: new Date("2026-12-01T09:30:00Z"),
+    deletableFrom: new Date("2027-03-01T09:30:00Z"),
+    deletable: false,
+    remaining: 9,
+    deleted: 0,
+    wasLive: true,
+    emptying: [],
+  };
+
+  /** Gone's page at `path`, Platform listing it as `kept`. */
+  const openGone = async (path: string, kept: OffboardedClient) =>
+    await openAdmin(`/organizations/${gone.id}${path}`, {
+      fetchClientGrid: [gone],
+      fetchClientAdmin: null,
+      fetchOffboardedClients: [kept],
+      ...sectionAnswers,
+    });
 
   it.each(["", "/details", "/setup"])(
-    "says an offboarded organization was offboarded on its page at '%s', and leaves it out of the sidebar",
+    "says an offboarded organization was offboarded and is stopped on its page at '%s', with until when its data is kept, and leaves it out of the sidebar",
     async (path) => {
-      const { container, main } = await openAt(gone, null, path);
+      const { container, main } = await openGone(path, goneKept);
       const sidebar =
         container.querySelector('[data-slot="sidebar"]')?.textContent ?? "";
 
       expect({
         said: main().includes(`${gone.name} was offboarded`),
+        stopped: main().includes(
+          "Its Grasp is stopped: its people can't reach it, and nothing of it runs. Its data is kept until 1 Mar 2027, 09:30 UTC, and until then it can be taken back from Platform's Offboarded page. After that, someone at Grasp deletes it there."
+        ),
         toOffboarded:
           container.querySelector('main a[href="/platform/offboarded"]') !==
           null,
         inSidebar: sidebar.includes(gone.name),
-      }).toStrictEqual({ said: true, toOffboarded: true, inSidebar: false });
+      }).toStrictEqual({
+        said: true,
+        stopped: true,
+        toOffboarded: true,
+        inSidebar: false,
+      });
     }
   );
+
+  it("says what is true of an offboarded organization once its retention is over, and once its data is being deleted or deleted", async () => {
+    const over = await openGone("", { ...goneKept, deletable: true });
+    const overSays = over.main();
+    const deleting = await openGone("", { ...goneKept, deleted: 3 });
+    const deletingSays = deleting.main();
+    const deleted = await openGone("", {
+      ...goneKept,
+      deleted: 9,
+      remaining: 0,
+    });
+    const deletedSays = deleted.main();
+
+    expect({
+      over: overSays.includes(
+        "its data is kept until someone at Grasp deletes it from Platform's Offboarded page. It can't be taken back any more."
+      ),
+      deleting: deletingSays.includes(
+        "Deleting its Grasp and its data has begun."
+      ),
+      deleted: deletedSays.includes("Its Grasp and its data are deleted."),
+      stoppedOnceDeleted: deletedSays.includes("Its Grasp is stopped"),
+    }).toStrictEqual({
+      over: true,
+      deleting: true,
+      deleted: true,
+      stoppedOnceDeleted: false,
+    });
+  });
+
+  it("never offers to take back an offboarded organization that never went live", async () => {
+    const kept = await openGone("", { ...goneKept, wasLive: false });
+    const keptSays = kept.main();
+    const over = await openGone("", {
+      ...goneKept,
+      wasLive: false,
+      deletable: true,
+    });
+    const overSays = over.main();
+
+    expect({
+      nothing: keptSays.includes(
+        "It never went live, so there's nothing to take back."
+      ),
+      offered: [keptSays, overSays].some(
+        (says) =>
+          says.includes("can be taken back") ||
+          says.includes("can't be taken back")
+      ),
+    }).toStrictEqual({ nothing: true, offered: false });
+  });
 
   it("has no page for a section an organization doesn't have", async () => {
     const missing = await openAt(

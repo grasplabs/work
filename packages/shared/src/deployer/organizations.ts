@@ -12,6 +12,7 @@ import { organizationSchema } from "./client-id.ts";
 import type {
   AttentionReason,
   NotStarted,
+  OperationState,
   ProvisioningView,
 } from "./hosting.ts";
 import { hostingKinds, jurisdictions } from "./hosting.ts";
@@ -44,9 +45,12 @@ export interface GridRow {
   /** The release the admin made live on every Worker; null when none, or they differ. */
   release: string | null;
   pinnedReleaseId: string | null;
+  /** What its status and its operation mean together (`OperationState`). */
+  state: OperationState;
   /**
-   * Its operation's latest run (apps/deployer/src/hosting/operation.ts): the
-   * release, how it ended, and when it last changed; null before it has one.
+   * Its operation's latest change (apps/deployer/src/hosting/operation.ts):
+   * the release, how it stands (`OperationState["last"]`), and when it last
+   * changed; null before it has one.
    */
   lastDeploy: {
     releaseId: string;

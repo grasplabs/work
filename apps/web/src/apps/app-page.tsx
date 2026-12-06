@@ -153,7 +153,7 @@ const AppPage = ({
   children,
 }: {
   app: ViewedApp;
-  /** The way back: the Apps, or the project it was opened from. */
+  /** The way back: the Apps. */
   back: Crumb;
   /** Whether its pages open: it has some, and isn't archived. */
   opens: boolean;
@@ -226,6 +226,7 @@ const LiveApp = ({
       {opens ? (
         <PageFrame
           app={id}
+          name={app.name}
           at={address.at}
           // The App's bar holds the page's heading, its name.
           embedded

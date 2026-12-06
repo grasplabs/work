@@ -1,0 +1,1 @@
+ALTER TABLE `brain_sync_sources` ADD `throttled` integer DEFAULT 0 NOT NULL;

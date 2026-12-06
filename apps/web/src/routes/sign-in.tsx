@@ -10,9 +10,8 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 
-import { forgetActiveChats } from "../chat/active-chat.ts";
 import { GoogleLogo, MicrosoftLogo } from "../connections/brand-logos.ts";
-import { loadCoreStatus } from "../core-connection.ts";
+import { forgetTyped, loadCoreStatus } from "../core-connection.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
 import { SignIn as SignInPage } from "../frame/sign-in/sign-in.tsx";
@@ -251,8 +250,7 @@ export const Route = createFileRoute("/sign-in")({
     ...signInErrorSearch(search),
   }),
   loaderDeps: ({ search }) => ({ returnTo: search.returnTo }),
-  // Read only once opened, never ahead (navigation.ts): it forgets the
-  // last person's open chat.
+  // Read only once opened, never ahead (navigation.ts).
   preload: false,
   loader: async ({ context: { core }, deps }) => {
     const status = await loadCoreStatus(core);
@@ -260,13 +258,15 @@ export const Route = createFileRoute("/sign-in")({
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ href: deps.returnTo });
     }
-    // Signed out, as core says it: whoever signs in next in this tab
-    // starts without the last person's open chat, which isn't theirs to
-    // open. Not while core can't be reached, when nobody knows who is in.
-    if (status.connected) {
-      forgetActiveChats();
+    const other = await otherSession();
+    // Signed in for an interview alone, or as a guest: someone the
+    // connection answers as nobody, whose typed text this browser never
+    // keeps, so nobody else's stays (core-connection.ts `forgetTyped`, as
+    // an interview's own sign-in does).
+    if (other.interviewOnly || other.guest !== null) {
+      forgetTyped();
     }
-    return { ...status, ...(await otherSession()) };
+    return { ...status, ...other };
   },
   component: SignIn,
 });

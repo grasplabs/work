@@ -1,6 +1,6 @@
 import { defineWork, enqueueWork } from "@grasp-os/brain-next/work";
 import type { WorkContext } from "@grasp-os/brain-next/work";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -14,6 +14,7 @@ import {
 import { keepOwnStoreHealth } from "../src/brain-own-stores.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import { answeringProvider } from "./model-provider.ts";
 
 // A person's own store at work on its own alarm (GRA-1762, part 3): core's
@@ -67,7 +68,7 @@ const personWithSource = async (): Promise<string> => {
 const workedOut = async (person: string, most = 10): Promise<void> => {
   for (let run = 0; run < most; run += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one tick after the other
-    if (!(await runDurableObjectAlarm(ownStore(person)))) {
+    if (!(await ownAlarmRun(ownStore(person)))) {
       return;
     }
   }
@@ -144,7 +145,7 @@ describe("a person's own store at work on its own alarm", () => {
     await enqueueOwn(person, key);
     const armed = (await alarmOf(person)) !== null;
 
-    const ran = await runDurableObjectAlarm(ownStore(person));
+    const ran = await ownAlarmRun(ownStore(person));
     const after = await totals();
 
     expect({
@@ -184,7 +185,7 @@ describe("a person's own store at work on its own alarm", () => {
     await enqueueOwn(person, key);
 
     // Settled as it is made: the kill rejects it.
-    const first = Promise.allSettled([runDurableObjectAlarm(ownStore(person))]);
+    const first = Promise.allSettled([ownAlarmRun(ownStore(person))]);
     await until(() => started.includes(key));
     try {
       await runInDurableObject(ownStore(person), (_store, state) => {
@@ -198,8 +199,8 @@ describe("a person's own store at work on its own alarm", () => {
     // The store starts again: the item cut off is put back, and the store
     // wakes itself for it.
     const armedAgain = (await alarmOf(person)) !== null;
-    await runDurableObjectAlarm(ownStore(person));
-    const twice = await runDurableObjectAlarm(ownStore(person));
+    await ownAlarmRun(ownStore(person));
+    const twice = await ownAlarmRun(ownStore(person));
 
     expect({
       armedAgain,
@@ -213,7 +214,7 @@ describe("a person's own store at work on its own alarm", () => {
     const person = await personWithSource();
     const key = `before-erasure-${crypto.randomUUID()}`;
     await enqueueOwn(person, key);
-    await runDurableObjectAlarm(ownStore(person));
+    await ownAlarmRun(ownStore(person));
     const kept = await totals();
 
     const erasing = { personId: person, reason: "person_erased" } as const;
@@ -235,7 +236,7 @@ describe("a person's own store at work on its own alarm", () => {
       keptWhileDeleting: whileDeleting.stores - kept.stores,
       removed: kept.stores - after.stores,
       alarm: await alarmOf(person),
-      woken: await runDurableObjectAlarm(ownStore(person)),
+      woken: await ownAlarmRun(ownStore(person)),
     }).toStrictEqual({
       first: "still_deleting",
       done: "erased",
@@ -250,7 +251,7 @@ describe("a person's own store at work on its own alarm", () => {
     const person = await personWithSource();
     // A tick first, so the store has its row.
     await enqueueOwn(person, `first-${crypto.randomUUID()}`);
-    await runDurableObjectAlarm(ownStore(person));
+    await ownAlarmRun(ownStore(person));
     const key = `held-open-${crypto.randomUUID()}`;
     const gate = { open: false };
     behaviours.set(key, async () => {
@@ -263,7 +264,7 @@ describe("a person's own store at work on its own alarm", () => {
     const withRow = await totals();
 
     // Settled as it is made: the erasure may end it.
-    const tick = Promise.allSettled([runDurableObjectAlarm(ownStore(person))]);
+    const tick = Promise.allSettled([ownAlarmRun(ownStore(person))]);
     await until(() => started.includes(key));
     const erasing = { personId: person, reason: "person_erased" } as const;
     const first = await erasePerson(env, erasing);
@@ -305,7 +306,7 @@ describe("a person's own store at work on its own alarm", () => {
     });
     // One tick deletes what the erasure hid; its files wait out their
     // grace for a later sweep, which holds nothing of the store's.
-    await runDurableObjectAlarm(ownStore(person));
+    await ownAlarmRun(ownStore(person));
     const emptied = await totals();
 
     expect({

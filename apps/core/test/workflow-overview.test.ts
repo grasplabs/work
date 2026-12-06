@@ -116,7 +116,6 @@ describe("the Workflows page", buildTime, () => {
     // Called what its owner named it, beside the name that is its key.
     const workflow = await owner.api.workflowResources.create(
       `intake-${unique()}`,
-      undefined,
       "Invoice intake"
     );
     await owner.api.workflowResources.members.add(workflow.id, {
@@ -192,6 +191,51 @@ describe("the Workflows page", buildTime, () => {
         }),
       ],
       stranger: [],
+    });
+  });
+
+  it("lists only the runs of the status asked for, and none while none has it", async () => {
+    const owner = await personApi("builder");
+    const workflow = await owner.api.workflowResources.create(
+      `intake-${unique()}`
+    );
+    const now = Date.now();
+    const [running, completed] = await Promise.all([
+      seedResourceRun({
+        workflow: workflow.id,
+        principal: owner.userId,
+        status: "running",
+        createdAt: now - minute,
+      }),
+      seedResourceRun({
+        workflow: workflow.id,
+        principal: owner.userId,
+        status: "completed",
+        createdAt: now - minute * 2,
+      }),
+    ]);
+    const ids = async (status: "failed" | "running" | "done") => {
+      const { runs } = await owner.api.workflows.runs({ status });
+      return runs.map(({ id }) => id);
+    };
+    const beforeAFailure = await ids("failed");
+    const failed = await seedResourceRun({
+      workflow: workflow.id,
+      principal: owner.userId,
+      status: "failed",
+      createdAt: now - minute * 3,
+    });
+
+    expect({
+      beforeAFailure,
+      failed: await ids("failed"),
+      running: await ids("running"),
+      done: await ids("done"),
+    }).toStrictEqual({
+      beforeAFailure: [],
+      failed: [failed],
+      running: [running],
+      done: [completed],
     });
   });
 

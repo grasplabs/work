@@ -17,7 +17,7 @@ import { allEvents } from "./audit-events.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { keptReadsErasedAtEnd, mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -29,6 +29,7 @@ import {
   liveNotes,
   noteTitles,
   ownSource,
+  supplierMemory,
   word,
   writesNote,
 } from "./notes-app.ts";
@@ -863,6 +864,49 @@ describe("a write to an App in a new Teams direct message", () => {
       });
     }
   );
+
+  it(
+    "is held on the card, saying why, once the recall before the question handed over what the Brain kept of a connection, and the conversation isn't marked private",
+    slow,
+    async () => {
+      const title = `outside-${unique()}`;
+      const { person, app, release } = await notesInTeams(
+        [(notes, live) => writesNote(notes, live, title)],
+        "It waits for you to confirm it."
+      );
+      const company = await mailConnection([], undefined, {
+        audience: "everyone",
+      });
+      const { supplier } = await supplierMemory(
+        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
+        { kind: "connection", connectionId: company.id }
+      );
+      const { conversation } = person.teams;
+      await post(
+        messageFrom(person.teams, {
+          text: `What does ${supplier} want? Note it.`,
+        })
+      );
+      const { object } = await teamsConversationOf(
+        person.userId,
+        { kind: "direct" },
+        conversation
+      );
+      const [card] = await cardsIn(conversation);
+
+      expect({
+        privateRead: await object.isPrivateRead(),
+        why: card?.shown.texts.includes(say("heldAfterRead", "en")),
+        confirmable: card?.value !== undefined,
+        titles: await noteTitles(person.userId, app, release),
+      }).toStrictEqual({
+        privateRead: false,
+        why: true,
+        confirmable: true,
+        titles: [],
+      });
+    }
+  );
 });
 
 describe("a held write to an App in Teams", () => {
@@ -899,7 +943,7 @@ describe("a held write to an App in Teams", () => {
             })
           )
         ),
-        why: held.shown.texts.includes(say("heldPrivate", "en")),
+        why: held.shown.texts.includes(say("heldAfterRead", "en")),
         facts: held.shown.facts,
         presses: held.shown.presses.map(({ actionId }) => actionId),
       };
@@ -1067,6 +1111,9 @@ const mailGranted = async (): Promise<void> => {
     ["MAIL_REPLY", { name: "MAIL_READ", read: true }],
     { audience: "everyone" }
   );
+  // What the Brain keeps of reads through it is the whole company's:
+  // erased once the test ends, so no later test reads it.
+  keptReadsErasedAtEnd(mail.id, await admin.api.whoami());
   const providers = testBinding("CONNECT_PROVIDERS");
   if (!isFetcher(providers)) {
     throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");

@@ -4,6 +4,7 @@ import {
   isWhole,
 } from "@grasp-os/runtime/connector";
 import type { SyncMode, SyncPollResult } from "@grasp-os/runtime/connector";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import {
   maxEventDataBytes,
@@ -55,23 +56,54 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //    changed records and deleted IDs as `records.changed`, in as many
 //    parts as keep each within what core takes of an event
 //    (`maxEventPayloadLength`), and where the source stands.
-// 5. Committed (`commit`), only if that batch wrote. The source stays
-//    leased until then (events.ts), and reads its next page only once
-//    core took every event of the one before, so its pages reach core in
+// 5. Committed only once core took the whole page: by connect's ack that
+//    removes the page's last event from the outbox (events.ts
+//    `ackConnectorEvents`, `commitTakenPage`). A page with no events never
+//    reaches the outbox and is committed at once (`commit`), only if that
+//    batch wrote. The source reads its next page only once no event of
+//    the one before is left in the outbox, so its pages reach core in
 //    order, one at a time.
 //
 // The ways it can go wrong, and how each is closed:
 //
 // - A crash between staging and the outbox: the staged page is replaced
 //   by the next stage, read from the same place. Nothing was sent.
-// - A crash between the outbox and the commit: the page reached the
-//   outbox and the index didn't move. Once core took it, the same page is
-//   read again from the same place, staged again with a higher sequence,
-//   and its changes sent again: records twice, nothing lost.
+// - A page core never takes in full because one of its events was
+//   rejected or failed too often. The index doesn't move: the ack
+//   discards the page (`discardPage`) before the rest of the page's
+//   events go with the one dropped, and no other event of the source, so
+//   no ack that overlaps it commits it. The same page is read again from
+//   the same place, staged again with a higher sequence, and its changes
+//   sent again, under the same event IDs if nothing changed meanwhile
+//   (`pageDigest`). An index the ack can't reach drops nothing of its
+//   source: the events wait as failed ones do.
+// - A page dropped with its connection, disconnected (events.ts
+//   `dropDisconnected`): its events go without a discard. That can't
+//   commit it wrongly, since a disconnect is final; connecting again
+//   makes a new connection with its own index, which lists from the
+//   start.
+// - A crash in the ack between removing the page's last events and the
+//   commit, or a commit that fails: the index didn't move, and the page is
+//   read again and sent again, nothing lost. Read from the same place
+//   with the same content, its events have the same IDs (`pageDigest`),
+//   so core's start key knows them and no trigger runs twice for them;
+//   one changed since the read before is another page, with other IDs.
+//   Not one changed back to an earlier read's content: two commits lost
+//   in a row at one place, with the whole page reverted between them,
+//   give the third read the first's IDs, core skips it as started, and
+//   the commit lands; core's last view of a record is the second read's
+//   until the record changes again. Like the reverted record the index
+//   names (sync-index.ts), it needs commits lost, and loses no record.
 // - Two syncs reading one source at once: the first holds the source's
-//   lease until its commit. Should it outlive the lease, the second stages
-//   from the same place, replacing the first's page, whose commit is then
-//   `stale`: core gets the page twice, nothing lost.
+//   lease until it kept its page, or, for a page with no events, until
+//   its commit. Should it outlive the lease before it kept its page, it
+//   keeps nothing (events.ts keeps a sync's page only under its lease, and
+//   only while no other page of the source is in the outbox) and stages
+//   nothing over the second's page (the index keeps the page of the read
+//   whose lease ends later). Should it outlive the lease between keeping
+//   a page with no events and committing it, the second stages from the
+//   same place, replacing the first's, whose commit is then `stale`:
+//   nothing was sent, nothing lost.
 // - The source dropped, or its owner's erasure begun, while its page was
 //   read: the batch writes nothing, so the index commits nothing, and a
 //   page read after the erasure began is never staged.
@@ -82,10 +114,12 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   one batch, and the index commits the page once.
 // - A listing that goes round, its checkpoints coming back: the index
 //   refuses the page (`cycle`), and the source fails at once.
-// - A listing that saw nothing while the index holds records: its commit
-//   answers `empty` and changes nothing; this poll counts it a failed
-//   read, and the next reads the listing's last page again, from the same
-//   checkpoint, never deleting everything (GRA-2471 decides more).
+// - A listing that saw nothing while the index holds records: its last
+//   page has no events (a listing names no deletions), so the poll
+//   commits it, which answers `empty` and changes nothing; this poll
+//   counts it a failed read, and the next reads the listing's last page
+//   again, from the same checkpoint, never deleting everything (GRA-2471
+//   decides more).
 
 /**
  * The most characters of a part's JSON around its records and IDs: the
@@ -152,9 +186,10 @@ export interface SyncRead {
   dropped: number;
   /** Whether its changes left out a record, so the source lists again. */
   relist: boolean;
-  /** Whether it ends a listing, so the source has its place again. */
-  ends: boolean;
-  /** Commits the page, once its events are kept. */
+  /**
+   * Commits the page, once it is kept: only for one with no events, which
+   * no ack ever commits (`commitTakenPage`).
+   */
   commit: () => Promise<CommitOutcome>;
 }
 
@@ -250,6 +285,72 @@ const partsOf = (
 };
 
 /**
+ * What names a page's events to core (`pageDigest`): where it was read
+ * from and what it read.
+ */
+interface ReadPage {
+  source: Pick<EventSource, "connectionId" | "type" | "resource">;
+  position: { stream: IndexStream; from: string | null; after: string | null };
+  records: readonly { id: string; hash: string }[];
+  deleted: readonly string[];
+  kept: readonly string[];
+  checkpoint: string | null;
+  hasMore: boolean;
+}
+
+/**
+ * The ID a page's events share before their part (`${digest}.${part}`),
+ * the same exactly when the page is read again from the same place with
+ * the same content, so core's start key (connection and event ID) knows a
+ * page sent again: after connect stopped between core's ack and the
+ * commit, or a sync read the source in between, or a commit that failed.
+ * What core is told makes it another: a record's hash (any change of a
+ * record), an ID deleted or left out, and the place it was read from, the
+ * index's page committed last (`after`) included, which an erase or a
+ * listing given up moves on. One limit: a page read again with exactly
+ * the content of an earlier read at the same place has that read's IDs,
+ * though another read came between (see the threat model above).
+ *
+ * The checkpoint it leads to and whether more follow are no part of what
+ * core is told, and core needs neither: they are a trade. On a stream of
+ * changes they narrow that limit, a page whose records reverted but whose
+ * vendor's checkpoint moved on getting other IDs. But a vendor that
+ * answers a fresh checkpoint on every call (a time watermark, a delta
+ * link) gives a page read again other IDs too, and a trigger runs twice
+ * for it, as before these IDs. Kept so: a second run is the safer
+ * failure than a change skipped. Its outbox key stays the index's page's
+ * own (`key`), which the ack commits by.
+ *
+ * The SHA-256 (`crypto.subtle`) of the UTF-8 of this JSON array, in this
+ * order: the text `grasp.sync-page.v1`; the source's connection, type and
+ * part (the empty text for the account's own); the stream; the checkpoint
+ * read from and the page committed last, each null for none; an array of
+ * `[id, hash]` for each record in the page's order; the deleted IDs in
+ * the page's order; the IDs left out, sorted by UTF-16 code units; the
+ * checkpoint it leads to, or null; and whether more follow. Strings,
+ * nulls, booleans and arrays only: JSON quotes and escapes every string
+ * and brackets every array, so two different inputs never make the same
+ * text. Lowercase hexadecimal.
+ */
+const pageDigest = async (page: ReadPage): Promise<string> =>
+  await sha256Hex(
+    JSON.stringify([
+      "grasp.sync-page.v1",
+      page.source.connectionId,
+      page.source.type,
+      page.source.resource,
+      page.position.stream,
+      page.position.from,
+      page.position.after,
+      page.records.map(({ id, hash }) => [id, hash]),
+      page.deleted,
+      page.kept.toSorted(),
+      page.checkpoint,
+      page.hasMore,
+    ])
+  );
+
+/**
  * Whether `connection` is still there to read for: not removed, nor its
  * owner's erasure begun.
  */
@@ -277,14 +378,17 @@ const stillReadFor = async (
  * committed since fails the source, and each after it waits an hour,
  * failing nothing more. Neither is taken for a read another overtook
  * since it began: the index gives up nothing of the newer read's listing,
- * and the read is `stale`, counting nothing.
+ * and the read is `stale`, counting nothing. Nor is a page of a read whose
+ * lease, ending at `leaseEnds`, another read took since: the index keeps
+ * the newer read's page (`stale`).
  */
 export const readSyncPage = async (
   env: Env,
   sync: DeclaredEvent,
   source: EventSource,
   connection: Connection,
-  budget: RequestBudget
+  budget: RequestBudget,
+  leaseEnds: number
 ): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
   const index = syncIndex(env, {
     connectionId: source.connectionId,
@@ -342,6 +446,7 @@ export const readSyncPage = async (
   );
   const staged = await index.stage({
     ...began,
+    leaseEnds,
     records: hashed,
     deleted: page.deleted,
     kept: page._meta[droppedIdsMetaKey],
@@ -366,9 +471,21 @@ export const readSyncPage = async (
   const gone = new Set(staged.deleted);
   const deleted = page.deleted.filter((id) => gone.has(id));
   const told = records.length + deleted.length > 0;
+  const read = told
+    ? await pageDigest({
+        source,
+        position: began,
+        records: hashed,
+        deleted: page.deleted,
+        kept: page._meta[droppedIdsMetaKey],
+        checkpoint: page.cursor,
+        hasMore: page.hasMore,
+      })
+    : "";
   const events = told
     ? partsOf(staged.sequence, { records, deleted }).map((payload) => ({
-        id: `${staged.pageId}.${payload.part}`,
+        id: `${read}.${payload.part}`,
+        key: `${staged.pageId}.${payload.part}`,
         payload,
       }))
     : [];
@@ -383,12 +500,43 @@ export const readSyncPage = async (
     // at its end: GRA-2471, with the deletions a listing's end reports.
     // Until then nothing sends them.
     relist: mode === "changes" && !isWhole(page, mode),
-    ends: mode === "listing" && !page.hasMore,
-    // Committed as soon as its events are in the outbox, durably: a page
-    // core never takes (48 failed deliveries, rejected, its connection
-    // disconnected) is lost to core while the index moved on, so a changed
-    // record waits until it changes again and a deletion is lost.
-    // GRA-2471 commits only once core took every event of the page.
     commit: async () => await index.commit(staged.pageId),
   };
 };
+
+/**
+ * Commits the page `pageId` of `source` once core took every one of its
+ * events (events.ts `ackConnectorEvents`): its events' outbox keys name
+ * the page and the part (`${pageId}.${part}`).
+ */
+export const commitTakenPage = async (
+  env: Env,
+  source: Pick<EventSource, "connectionId" | "type" | "resource">,
+  pageId: string
+): Promise<CommitOutcome> =>
+  await syncIndex(env, {
+    connectionId: source.connectionId,
+    feed: source.type,
+    place: source.resource,
+  }).commit(pageId);
+
+/**
+ * Discards the page `pageId` of `source`, which core won't take in full
+ * (events.ts `ackConnectorEvents`), before any more of its events go: a
+ * commit of it is refused from then on.
+ */
+export const discardPage = async (
+  env: Env,
+  source: Pick<EventSource, "connectionId" | "type" | "resource">,
+  pageId: string
+): Promise<void> => {
+  await syncIndex(env, {
+    connectionId: source.connectionId,
+    feed: source.type,
+    place: source.resource,
+  }).discard(pageId);
+};
+
+/** The page an event of a sync's page belongs to, by its outbox key's ID (`commitTakenPage`). */
+export const pageOfEvent = (eventId: string): string =>
+  eventId.slice(0, eventId.lastIndexOf("."));

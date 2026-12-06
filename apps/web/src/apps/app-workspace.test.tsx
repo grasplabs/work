@@ -16,10 +16,12 @@ import type {
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { portTransport } from "@grasp-os/shared/page-port";
 import {
   pageErrors,
   pageFrameMounted,
   pageFrameReady,
+  pageSandbox,
 } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { Subject } from "@grasp-os/shared/subject";
@@ -42,7 +44,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { RpcTarget } from "capnweb";
+import { RpcSession, RpcTarget } from "capnweb";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -68,6 +70,7 @@ import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreConnection } from "../core-connection.ts";
 import type { SessionEnded, Waiting } from "../core-connection.ts";
+import type { FrameTarget } from "../pages/page-bridge.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
@@ -146,7 +149,6 @@ const fakeApps = ({
   points = [],
   restoreConflicts = 0,
   emptied = null,
-  testRecords,
 }: {
   role?: ViewedApp["role"];
   archived?: boolean;
@@ -159,8 +161,6 @@ const fakeApps = ({
   restoreConflicts?: number;
   /** That the test data was emptied as the data model changed, as core says. */
   emptied?: { id: string; tables: string[] } | null;
-  /** How many records the preview's one test table holds; no table without. */
-  testRecords?: number;
 } = {}) => {
   const calls: string[] = [];
   let conflicts = restoreConflicts;
@@ -201,21 +201,6 @@ const fakeApps = ({
       get: async (): Promise<ViewedApp> => await Promise.resolve(app),
       preview: {
         testDataEmptied: async () => await Promise.resolve(emptiedNow),
-        tables: async () =>
-          await Promise.resolve(
-            testRecords === undefined
-              ? []
-              : [
-                  {
-                    name: "invoices",
-                    read: "appMembers",
-                    write: "appMembers",
-                    sensitive: false,
-                    fields: [],
-                    records: testRecords,
-                  },
-                ]
-          ),
       },
       versions: {
         // A version as core answers it: labelled once it was live.
@@ -245,7 +230,6 @@ const fakeApps = ({
               { id: "user-1", name: "Ann" },
               { id: "p-bo", name: "Bo" },
             ],
-            projects: [],
           }),
         add: async (
           _app: string,
@@ -506,6 +490,7 @@ const opened = async (
       await tab.session(signal, waiting),
     person: async (signal?: AbortSignal, waiting?: Waiting) =>
       await tab.person(signal, waiting),
+    keepAlive: () => tab.keepAlive(),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   // The shell, whose context names who is signed in, with Grasp's chat
@@ -675,7 +660,7 @@ const sheet = (): HTMLElement | null => dialogTitled("Share");
 /** Picks `name` in Share's dialog and adds them, as its list does. */
 const shareWith = async (name: string): Promise<void> => {
   const box = sheet()?.querySelector<HTMLInputElement>(
-    "input[aria-label='Add people, teams or projects']"
+    "input[aria-label='Add people or teams']"
   );
   if (box === undefined || box === null) {
     throw new TypeError("No picker in Share's dialog");
@@ -914,6 +899,26 @@ class PreviewingCore extends RpcTarget {
   async update(): Promise<never> {
     return await this.#neverBuilt;
   }
+
+  /** The calls of the preview's page, as its frame sent them (`pages.frame`, with `pages`). */
+  readonly calls: string[] = [];
+
+  /** A frame's own way to its App: core itself here. */
+  frame(): this {
+    return this;
+  }
+
+  /** A call of the preview's page: answered with nothing. */
+  async call(request: string): Promise<unknown> {
+    this.calls.push(request);
+    return await Promise.resolve({ result: { ok: true, value: null } });
+  }
+
+  /** The frame let go of its way to its App. */
+  async close(): Promise<void> {
+    this.calls.push("closed");
+    await Promise.resolve();
+  }
 }
 
 /**
@@ -953,15 +958,6 @@ const appRegion = (name: string) => {
       frame === null || frame.closest("[inert]") !== null ? "covered" : "shown",
   };
 };
-
-/** The band over the preview that says it has no test data yet, if it shows. */
-const noTestDataBand = (): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>('[data-slot="alert"]')].find(
-    (each) =>
-      each.textContent.includes(
-        "Your version runs on test data, and there is none yet."
-      )
-  );
 
 /** The builders' preview's region, by its name. */
 const yours = (): Element | null =>
@@ -1007,17 +1003,17 @@ const startFrame = async (): Promise<MessagePort | undefined> => {
       >();
     const window_ = { postMessage: handed };
     Object.defineProperty(frame, "contentWindow", { value: window_ });
-    const load =
-      new URL(frame.src, document.baseURI).searchParams.get("load") ?? "";
+    const { origin, searchParams } = new URL(frame.src, document.baseURI);
+    const load = searchParams.get("load") ?? "";
     const tell = async (data: Record<string, unknown>): Promise<void> => {
       await act(async () => {
-        // As the browser sends it: from the frame's window, its origin
-        // opaque.
+        // As the browser sends it: from the frame's window, at its App's
+        // own address.
         window.dispatchEvent(
           Object.assign(new Event("message"), {
             data,
             source: window_,
-            origin: "null",
+            origin,
           })
         );
         await Promise.resolve();
@@ -1048,8 +1044,7 @@ const deskOfVersion1: PreviewBundle = {
   name: "Invoices",
   revision: 0,
   artifact: "a".repeat(64),
-  frameToken: "token",
-  moduleToken: "1800000000000.modules",
+  frame: { address: "https://app.example", code: "code", key: "key" },
   refresh: {
     revision: 0,
     entry: "b".repeat(64),
@@ -1854,7 +1849,7 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({
       frame: {
         title: "Your version of the App",
-        sandbox: "allow-scripts",
+        sandbox: pageSandbox,
       },
       asked: [["invoice-desk"]],
     });
@@ -1961,18 +1956,13 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("marks the builders' version as test data in the bar, and says above the App, with Add test data, while it has none, never over the team's version", async () => {
-    const seen: Record<string, unknown> = {};
-    for (const [state, records, env] of [
-      ["empty", 0, undefined],
-      ["filled", 3, undefined],
-      ["teams", 0, "live"],
-    ] as const) {
-      const core = new PreviewingCore(undefined, deskOfVersion1);
-      socketsTo(core);
+  it("marks the builders' version as test data in the bar, never the team's version", async () => {
+    const seen: Record<string, boolean> = {};
+    for (const env of ["draft", "live"] as const) {
+      socketsTo(new PreviewingCore(undefined, deskOfVersion1));
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
-        fakeApps({ testRecords: records }).apps,
+        fakeApps().apps,
         builder,
         undefined,
         undefined,
@@ -1984,144 +1974,11 @@ describe(AppWorkspace, () => {
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
-      // Where the band is to come, until it has.
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      await vi.waitFor(() => {
-        if (state === "empty" && noTestDataBand() === undefined) {
-          throw new Error("The band has not come yet");
-        }
-      });
-      const band = [
-        ...document.querySelectorAll<HTMLElement>('[data-slot="alert"]'),
-      ].find((each) =>
-        each.textContent.includes(
-          "Your version runs on test data, and there is none yet."
-        )
-      );
-      seen[state] = {
-        marked: says("Test data"),
-        band: band?.dataset.appearance ?? null,
-        add:
-          band !== undefined &&
-          [...band.querySelectorAll("button")].some(
-            (each) => wordsOf(each) === "Add test data"
-          ),
-      };
+      seen[env] = says("Test data");
       takenDown();
     }
 
-    expect(seen).toStrictEqual({
-      empty: { marked: true, band: "banner", add: true },
-      filled: { marked: true, band: null, add: false },
-      teams: { marked: false, band: null, add: false },
-    });
-  });
-
-  it("keeps the band that says there is no test data across the draft's writes, the same element, never blinking away", async () => {
-    const core = new PreviewingCore(undefined, deskOfVersion1);
-    socketsTo(core);
-    let send: ((update: ChatUpdate) => void) | undefined;
-    let draft = draftOf("invoice-desk");
-    await opened(
-      fakeApps({ testRecords: 0 }).apps,
-      builder,
-      "chat-no-test-data",
-      async (_chat, _after, received) => {
-        send = received;
-        return await Promise.resolve(watching());
-      },
-      undefined,
-      async () => await Promise.resolve(draft)
-    );
-    const before = await vi.waitFor(() => {
-      const found = noTestDataBand();
-      expect(found).toBeDefined();
-      return found;
-    });
-    // Each write moves the draft's revision: its test data is read again.
-    const shown: boolean[] = [];
-    const write = async (revision: number): Promise<void> => {
-      draft = { ...draftOf("invoice-desk"), revision };
-      await act(async () => {
-        send?.({
-          messages: [],
-          partial: null,
-          running: true,
-          stopped: null,
-          cutOff: false,
-          worked: wrote(revision),
-        });
-        await Promise.resolve();
-      });
-      shown.push(noTestDataBand() === before);
-      await settled();
-      shown.push(noTestDataBand() === before);
-    };
-    await write(2);
-    await write(3);
-
-    expect({ band: before !== undefined, shown }).toStrictEqual({
-      band: true,
-      shown: [true, true, true, true],
-    });
-  });
-
-  it("says a new App built in its chat has no test data yet, once Grasp's setting up gives way to its first version", async () => {
-    const core = new PreviewingCore(undefined, deskOfVersion1);
-    socketsTo(core);
-    let send: ((update: ChatUpdate) => void) | undefined;
-    const turn = { messages: [], partial: null, stopped: null, cutOff: false };
-    await opened(
-      fakeApps({ currentVersion: null, testRecords: 0 }).apps,
-      builder,
-      "chat-new-app",
-      async (_chat, _after, received) => {
-        send = received;
-        received({ ...turn, running: true, worked: wrote(1) });
-        return await Promise.resolve(watching());
-      }
-    );
-    await act(async () => {
-      await core.reached;
-    });
-    await settled();
-    // Its first version runs, under Grasp's setting up, which gives way.
-    await startFrame();
-    await settled();
-    await act(async () => {
-      send?.({ ...turn, running: false, worked: wrote(2) });
-      await Promise.resolve();
-    });
-
-    await vi.waitFor(() => {
-      expect(noTestDataBand()?.dataset.appearance).toBe("banner");
-    });
-  });
-
-  it("says there is no test data once the notice that a change emptied it is closed, never both at once", async () => {
-    socketsTo(new PreviewingCore(undefined, deskOfVersion1));
-    await opened(
-      fakeApps({
-        emptied: { id: "emptied-2", tables: ["invoices"] },
-        testRecords: 0,
-      }).apps
-    );
-    await vi.waitFor(() => {
-      expect(says("Test data emptied")).toBeTruthy();
-    });
-    const whileEmptied = noTestDataBand() !== undefined;
-    await press(
-      document.querySelector<HTMLElement>("[data-slot=alert-close] button") ??
-        document.body
-    );
-    await vi.waitFor(() => {
-      expect(noTestDataBand()).toBeDefined();
-    });
-
-    expect({
-      whileEmptied,
-      closed: says("Test data emptied"),
-    }).toStrictEqual({ whileEmptied: false, closed: false });
+    expect(seen).toStrictEqual({ draft: true, live: false });
   });
 
   it("logs a start the person asked for with Reload as started again", async () => {
@@ -2184,6 +2041,49 @@ describe(AppWorkspace, () => {
       before: true,
       after: false,
     });
+  });
+
+  it("takes the notice that the test data was emptied away once a call of the preview's page that refilled it is answered", async () => {
+    const core = new PreviewingCore(
+      undefined,
+      { ...deskOfVersion1, lease: "lease-1" },
+      undefined,
+      true
+    );
+    socketsTo(core);
+    const fake = fakeApps({
+      emptied: { id: "emptied-1", tables: ["invoices"] },
+    });
+    await opened(fake.apps);
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const bridge = await startFrame();
+    await settled();
+    if (bridge === undefined) {
+      throw new Error("The page handed the frame its bridge");
+    }
+    const before = says("Test data emptied");
+    // The person adds a record in the preview: core forgets the notice.
+    fake.refilled();
+    const page = new RpcSession<FrameTarget>(
+      portTransport(bridge)
+    ).getRemoteMain();
+    await act(async () => {
+      await page.callFunction(
+        JSON.stringify({
+          reference: { name: "invoices.add", kind: "mutation" },
+        })
+      );
+    });
+    await settled();
+
+    expect({
+      before,
+      called: core.calls.length,
+      after: says("Test data emptied"),
+    }).toStrictEqual({ before: true, called: 1, after: false });
   });
 
   it("draws the App at each width the preview offers, the whole of it, nothing over it", async () => {

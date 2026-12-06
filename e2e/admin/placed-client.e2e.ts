@@ -1,3 +1,4 @@
+import { retentionDays } from "@grasp-os/shared/deployer/hosting";
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { z } from "zod";
@@ -100,14 +101,22 @@ test("staff pin a placed client, unpin it and offboard it", async ({
   await hostingDone(stable);
   const section = hosting(page);
 
-  // Offboarded: unrouted at once, and listed for deletion once its
-  // retention is over, which it isn't yet.
+  // Offboarded: stopped and unrouted at once, its page saying so in place
+  // of its sections once it is (src/routes/organizations/$clientId.tsx),
+  // and listed to take back, or for deletion once its retention is over,
+  // which it isn't yet.
   await section
     .getByRole("checkbox", { name: "It stops serving its people now" })
     .click();
   await section.getByRole("button", { name: "Offboard it" }).click();
+  await expect(
+    page.getByRole("main").getByRole("heading", { name: / was offboarded$/u })
+  ).toBeVisible({ timeout: operationMs });
   await visit(page, "/platform/offboarded");
-  const listed = page.getByRole("listitem").filter({ hasText: clientId });
+  const listed = page
+    .getByRole("main")
+    .getByRole("listitem")
+    .filter({ hasText: clientId });
   await expect(listed).toBeVisible();
   // Not yet: deleting is off, saying from when (core refuses it too:
   // apps/admin/test/client-hosting.test.ts).
@@ -119,5 +128,8 @@ test("staff pin a placed client, unpin it and offboard it", async ({
   await expect(
     listed.getByRole("button", { name: "Delete its resources" })
   ).toBeDisabled();
-  await expect(listed).toContainText("once its 30 days are over");
+  await expect(listed).toContainText(`once its ${retentionDays} days are over`);
+  await expect(
+    listed.getByRole("button", { name: "Take it back" })
+  ).toBeEnabled();
 });

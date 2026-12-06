@@ -2,7 +2,7 @@
  * The demo Apps' pages: each App keeps one table of the work its process
  * moves through four stages, and its page (`src/routes/index.tsx`) counts
  * the records in each stage and lists them, a record's stage changed in
- * place and shown at once, before Grasp answers (an optimistic update). Written as an App's builder would, with the public SDK and
+ * place. Written as an App's builder would, with the public SDK and
  * `@grasp-os/app-kit` only. The seed adds each table's records through the
  * App's data import.
  */
@@ -191,49 +191,7 @@ export const boardFiles = ({
             field: "stage",
             cell: (row) => stages[row.stage],
             edit: async (row, stage) =>
-              await setStage(
-                { id: row._id, stage },
-                {
-                  // Shown at once: the record in its new stage and the
-                  // counts with it, until Grasp's own results come.
-                  optimisticUpdate: (localStore) => {
-                    // The record's stage as the page shows it now, read
-                    // each time this runs: it runs again over newer results.
-                    const pages = localStore.getAllQueries(api.board.list);
-                    const from = pages
-                      .flatMap(({ value }) => value?.items ?? [])
-                      .find((item) => item._id === row._id)?.stage;
-                    if (from === undefined || from === stage) {
-                      return;
-                    }
-                    const groups = localStore.getQuery(api.board.byStage);
-                    if (groups !== undefined) {
-                      const countOf = (key: string) =>
-                        groups.find((group) => group.stage === key)?.count ?? 0;
-                      localStore.setQuery(api.board.byStage, {}, [
-                        ...groups.filter(
-                          (group) =>
-                            group.stage !== from && group.stage !== stage
-                        ),
-                        ...(countOf(from) > 1
-                          ? [{ stage: from, count: countOf(from) - 1 }]
-                          : []),
-                        { stage, count: countOf(stage) + 1 },
-                      ]);
-                    }
-                    for (const { args, value } of pages) {
-                      if (value !== undefined) {
-                        localStore.setQuery(api.board.list, args, {
-                          ...value,
-                          items: value.items.map((item) =>
-                            item._id === row._id ? { ...item, stage } : item
-                          ),
-                        });
-                      }
-                    }
-                  },
-                }
-              ),
+              await setStage({ id: row._id, stage }),
           }`,
   ];
   return {

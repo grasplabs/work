@@ -17,7 +17,7 @@
 //
 // A person hides in columns of every name (a JSON event, a scope's key),
 // so every table is listed, not only those whose columns name a person: a
-// new table fails the test (erasure-classification.test.ts) until someone
+// new table fails the test (erasure-classification.node.test.ts) until someone
 // decides what erasing a person does to it. @grasp-os/shared/person-columns
 // is a hint on top: a table whose columns name a person can't be `noPerson`
 // without saying why.
@@ -83,6 +83,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     kept: "keeps someone erased out, as keyed hashes of their sign-in subjects",
   },
   "core.channel_accounts": { erased: "channels" },
+  // The links they used go. One sent to their account they didn't use
+  // (replaced, expired) keeps the platform's name for them and a keyed
+  // hash of their address, never the address, until the sweep deletes it
+  // a day after it stopped working (channels/accounts.ts).
   "core.channel_links": { erased: "channels" },
   "core.channel_conversations": { erased: "channels" },
   // Which object holds each of their chat app conversations
@@ -141,9 +145,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.app_integrations": { company: "integrations they added" },
   "core.access_revocations": { kept: "revocations still to tell a host" },
   "core.app_members": { company: "who has a role in an App" },
-  "core.projects": { company: "projects they made" },
-  "core.project_members": { company: "who is in a project" },
-  "core.project_items": { company: "what they filed in a project" },
   "core.blueprints": { company: "blueprints they marked" },
   // A version's picture (app-pictures.ts) is the company's, as its code is:
   // a screenshot of what the preview showed, which can hold people's names.
@@ -280,6 +281,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.brain_default_reads": {
     none: "which App or workflow read the Brain by default: its subject is one of those, by id, never a person",
   },
+  "core.brain_outside_reads": {
+    none: "which App or workflow the Brain handed what it kept of a connection: its subject is one of those, by id, never a person",
+  },
   "core.run_state_writers": {
     none: "which runs a run started from the kept state of: its writer is a run, by id, never a person",
   },
@@ -380,6 +384,14 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },
   "core.app_default_stores": noPerson,
+  // Which App each App's address is (app-addresses.ts): a host, an App
+  // and what the address runs. Nobody's.
+  "core.app_addresses": noPerson,
+  // The one-time codes, keys and seals a frame opens an App's address
+  // with (frame-codes.ts): each a person's grant, by their ID and session,
+  // for a minute at most, swept after. Erasing them deletes theirs at once
+  // rather than wait out the minute.
+  "core.app_frame_codes": { erased: "apps" },
   "core.app_origins": noPerson,
   "core.app_test_fixtures": noPerson,
   "core.business_store_versions": noPerson,
@@ -767,6 +779,7 @@ export const reviewedPersonColumns: Readonly<
   "core.agent_wakes": ["changed_by", "made_by", "person_id"],
   "core.agent_tool_classes": ["changed_by"],
   "core.app_integrations": ["added_by"],
+  "core.app_frame_codes": ["user_id"],
   "core.app_members": ["added_by", "member_id", "member_type"],
   "core.app_pointers": ["changed_by"],
   "core.app_request_askers": ["user_id"],
@@ -788,6 +801,8 @@ export const reviewedPersonColumns: Readonly<
   "core.blueprints": ["marked_by"],
   // An App or a workflow, never a person (`brain_default_reads` above).
   "core.brain_default_reads": ["subject_id", "subject_type"],
+  // An App or a workflow, never a person (`brain_outside_reads` above).
+  "core.brain_outside_reads": ["subject_id", "subject_type"],
   "core.brain_gap_states": ["answered_by"],
   "core.brain_run_sources": ["person_id"],
   "core.brain_uploads": ["uploaded_by"],
@@ -795,7 +810,7 @@ export const reviewedPersonColumns: Readonly<
   "core.channel_accounts": ["platform_user_id", "user_id"],
   "core.channel_conversations": ["user_id"],
   "core.channel_threads": ["user_id"],
-  "core.channel_links": ["platform_user_id", "used_by"],
+  "core.channel_links": ["email_hash", "platform_user_id", "used_by"],
   "core.chat_audiences": ["members"],
   "core.chat_workflow_offers": ["user_id"],
   "core.connection_brain_audiences": ["changed_by"],
@@ -830,9 +845,6 @@ export const reviewedPersonColumns: Readonly<
     "requested_by",
     "user_id",
   ],
-  "core.project_items": ["added_by"],
-  "core.project_members": ["added_by", "member_id", "member_type"],
-  "core.projects": ["owner_id"],
   "core.resource_run_mail_calls": ["recipients", "senders"],
   "core.run_chat_sources": ["person_id"],
   // `impersonated_by`: Better Auth's admin plugin's, never set here.

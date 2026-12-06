@@ -508,11 +508,24 @@ const uploadAssetFiles = (account: AccountState, call: ApiCall): Response => {
 };
 
 /**
+ * The id the fake gives script `scriptName`'s Durable Object namespace of
+ * class `className`, as Cloudflare gives each class a script binds of its
+ * own one.
+ */
+export const objectNamespaceId = (scriptName: string, className: string) =>
+  `do-${scriptName}-${className}`;
+
+/**
  * `script`'s settings as the API reads them back: its latest version's
  * bindings, its secrets by name and type alone, its compatibility, limits
- * and observability.
+ * and observability. A Durable Object binding of its own class carries
+ * its namespace's id (`objectNamespaceId`), as Cloudflare's does, when
+ * the script is named: one that names no script, or names itself.
  */
-const settingsOf = (script: ScriptState | Response): Response => {
+const settingsOf = (
+  script: ScriptState | Response,
+  scriptName?: string
+): Response => {
   if (script instanceof Response) {
     return script;
   }
@@ -526,7 +539,19 @@ const settingsOf = (script: ScriptState | Response): Response => {
     bindings: [
       ...bindingsSchema
         .parse(metadata.bindings)
-        .filter(({ type }) => type !== "secret_text"),
+        .filter(({ type }) => type !== "secret_text")
+        .map((binding) =>
+          scriptName !== undefined &&
+          binding.type === "durable_object_namespace" &&
+          (binding.script_name === undefined ||
+            binding.script_name === scriptName) &&
+          typeof binding.class_name === "string"
+            ? {
+                ...binding,
+                namespace_id: objectNamespaceId(scriptName, binding.class_name),
+              }
+            : binding
+        ),
       ...[...(latest?.secrets.keys() ?? [])].map((name) => ({
         name,
         type: "secret_text",
@@ -849,7 +874,8 @@ export const dispatchRoutes: Route[] = [
   {
     method: "GET",
     path: dispatchPath("/settings"),
-    answer: ({ account, params }) => settingsOf(userWorkerOf(account, params)),
+    answer: ({ account, params }) =>
+      settingsOf(userWorkerOf(account, params), params.script),
   },
   // A merge patch, as Wrangler sends it (`putBulkSecrets`).
   {

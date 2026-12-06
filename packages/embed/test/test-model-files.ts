@@ -4,7 +4,7 @@
  * a test config in Node can name them too (core's, which ships the int8
  * one in its tests: apps/core/vite.config.ts).
  */
-import type { EmbedModel } from "../src/model-files.ts";
+import type { EmbedModel, ShippedModel } from "../src/model-files.ts";
 import files from "./fixtures/files.json" with { type: "json" };
 
 export const floatModel: EmbedModel = {
@@ -14,9 +14,17 @@ export const floatModel: EmbedModel = {
   tokens: files["tokens-float.bin"],
 };
 
-export const int8Model: EmbedModel = {
+/**
+ * Shipped by core's tests. Untrained, its scores mean nothing, so no floor
+ * was measured for it and it has none (-1, the least a cosine can be):
+ * core's tests find by meaning as without a floor. A floor is tested
+ * where a test chooses the vectors (the Brain package's own tests) and
+ * measured with the model core ships (`vp run brain:eval`).
+ */
+export const int8Model: ShippedModel = {
   name: "fixture-int8",
   tokenizer: files["tokenizer.bin"],
   encoder: files["encoder-int8.bin"],
   tokens: files["tokens-int8.bin"],
+  meaningFloor: -1,
 };

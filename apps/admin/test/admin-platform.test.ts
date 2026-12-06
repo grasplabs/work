@@ -12,10 +12,7 @@ import {
   clients,
 } from "../../deployer/src/db/schema.ts";
 import { importReleases } from "../../deployer/src/releases/import.ts";
-import {
-  platformData,
-  staffEvents,
-} from "../../deployer/src/rollout/platform-reads.ts";
+import { platformData } from "../../deployer/src/rollout/platform-reads.ts";
 import { promote, releaseToEdge } from "../../deployer/test/edge.ts";
 import { mockGitHub } from "../../deployer/test/github.ts";
 import { staff } from "../../deployer/test/hosting.ts";
@@ -32,6 +29,11 @@ const day = (n: number) => new Date(Date.UTC(2026, 9, n));
 const later = (ms: number) => new Date(Date.UTC(2099, 0, 1) + ms);
 
 const row = (id: string, input: Partial<GridRow> = {}): GridRow => ({
+  state: {
+    live: (input.status ?? "active") === "active",
+    setup: input.status === "provisioning" ? "first" : null,
+    last: null,
+  },
   id,
   name: id,
   status: "active",
@@ -322,18 +324,27 @@ describe("the Platform page's data", () => {
         action: "client.retry",
         clientId: `acme-${tag}`,
       },
+      {
+        id: `create-${tag}`,
+        at: later(7),
+        actor: "ops@grasp.test",
+        action: "client.create",
+        clientId: `acme-${tag}`,
+      },
     ]);
 
-    const events = await staffEvents(db);
+    // As Platform reads it: Maintenance's "Done here" lists these.
+    const { events } = await platformData(env);
 
     expect({
       words: events
-        .slice(0, 3)
+        .slice(0, 4)
         .map((event) => eventWords(event, (id) => id.split("-")[0] ?? id)),
       // The admin's own job, even with an action staff take, isn't listed.
       system: events.some(({ id }) => id === `system-${tag}`),
     }).toStrictEqual({
       words: [
+        "ops@grasp.test added acme",
         "ops@grasp.test retried acme's failed deploy",
         "ops@grasp.test set a channel to r2",
         "ops@grasp.test pinned acme to r1",

@@ -20,11 +20,7 @@ import {
 } from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
 
-/** The app's API, which its connector calls and its key is checked at. */
-export const sampleDealsHost = "api.sample-deals.test";
-
-/** The header the app takes its key in. */
-export const sampleDealsHeader = "x-api-token";
+import { sampleDealsHeader, sampleDealsHost } from "./app.ts";
 
 const status = v.enum(["open", "won", "lost"]);
 
@@ -275,14 +271,21 @@ export default defineConnector({
         return { items: data, next: more.next_cursor };
       },
     }),
+    // Reads the deal before it writes it: a read before the write, through
+    // the SDK's `api` as a release's connector sends
+    // (test/one-write.test.ts).
     "deals.update": tool({
       description: "Updates a deal",
       readOnly: false,
       reach: "company",
-      routes: ["PATCH /deals/{id}"],
+      routes: ["GET /deals/{id}", "PATCH /deals/{id}"],
       args: { id: v.string().segment(), title: v.string() },
       returns: Deal,
       handler: async ({ id, title }, api) => {
+        await api.get("/deals/{id}", {
+          path: { id },
+          returns: v.object({ data: Deal }),
+        });
         const { data } = await api.patch("/deals/{id}", {
           path: { id },
           body: { title },

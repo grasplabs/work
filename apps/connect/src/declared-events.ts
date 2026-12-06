@@ -20,6 +20,7 @@ import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { eventServer } from "./connectors.ts";
+import { declaredTypeSeparator, typesDeclaredBy } from "./declared-types.ts";
 import { SourceError } from "./event-kinds.ts";
 import type {
   PollAnswer,
@@ -105,12 +106,6 @@ export interface DeclaredEvent {
 }
 
 /**
- * What separates a declared event's connector from its name in its type:
- * no type of connect's own has it.
- */
-export const declaredTypeSeparator = "/";
-
-/**
  * The event or sync `type` names, as `sync` says, if this release's
  * connector declares it. A lookup by name is `Object.hasOwn`, so
  * `constructor` names nothing.
@@ -181,11 +176,10 @@ export const reportsDeclared = (
  * The types of the events the release's connector `name` declares, if it
  * has one: none of its syncs (`declaredEventOf`).
  */
-export const declaredTypesOf = (name: string): string[] =>
-  Object.entries(nativeConnector(name)?.manifest.events ?? {}).flatMap(
-    ([event, { sync }]) =>
-      sync === true ? [] : [`${name}${declaredTypeSeparator}${event}`]
-  );
+export const declaredTypesOf = (name: string): string[] => {
+  const connector = nativeConnector(name);
+  return connector === undefined ? [] : typesDeclaredBy(connector.manifest);
+};
 
 /**
  * How long a poll's call of its isolate may take, the isolate's requests
@@ -276,9 +270,11 @@ const pollFailure = (error: unknown): unknown => {
       status: 503,
     });
   }
-  // A service not switched on for Grasp: the connector's `service_off`.
+  // A service not switched on for Grasp: the connector's `service_off`;
+  // one the company's own settings switched off: its `org_blocked`.
   return new SourceError(`The poll failed (${code})`, {
     serviceOff: named === "service_off",
+    orgBlocked: named === "org_blocked",
   });
 };
 

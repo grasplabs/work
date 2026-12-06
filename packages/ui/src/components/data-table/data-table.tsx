@@ -81,7 +81,7 @@ import {
 } from "../../lib/tokens.stylex";
 import { ownValue } from "../../lib/utils";
 import type { LayoutStyle } from "../../lib/utils";
-import { ringInsetMarker, skeletonVars } from "../../lib/vars.stylex";
+import { ringInsetMarker } from "../../lib/vars.stylex";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -95,6 +95,7 @@ import { Badge } from "../badge";
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import type { CheckedState } from "../checkbox";
+import { DataTablePlaceholders, dataTableBox } from "../data-table-skeleton";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -130,7 +131,6 @@ import {
   PaginationPrevious,
   PaginationRange,
 } from "../pagination";
-import { Skeleton } from "../skeleton";
 import {
   Table,
   TableBody,
@@ -439,9 +439,6 @@ const endLine = (color: string, side: "left" | "right") =>
   `linear-gradient(to ${side}, ${color} ${size.lineStrong}, transparent ${size.lineStrong})`;
 
 const styles = stylex.create({
-  root: { display: "grid", gap: space[3], width: "100%", minWidth: 0 },
-  // The table's own box, which keeps its last height while rows are on their way.
-  hold: { minWidth: 0 },
   keeps: (height: string) => ({ minHeight: height }),
   // A control's height whether or not rows are selected, so the table under it never moves.
   bar: {
@@ -586,33 +583,6 @@ const styles = stylex.create({
     gap: space[3],
     paddingBlockEnd: space[6],
   },
-  // A placeholder's line, a line tall, the lead longer than the rest, on its column's side.
-  waiting: {
-    display: "block",
-    height: size.tableTextLine,
-    width: "60%",
-    overflow: "hidden",
-  },
-  waitingLead: { width: "80%" },
-  waitingEnd: { marginInlineStart: "auto" },
-  // A person's cell while loading: a picture's circle and two lines, a line of the text tall each.
-  person: { display: "flex", alignItems: "center", gap: space[2], minWidth: 0 },
-  personLines: { display: "grid", minWidth: 0 },
-  personLine: {
-    display: "flex",
-    alignItems: "center",
-    height: size.tableTextLine,
-  },
-  // The picture's circle, an sm avatar's, which its Skeleton fills.
-  personPicture: {
-    [skeletonVars.size]: "100%",
-    display: "flex",
-    flexShrink: 0,
-    width: size.avatarSm,
-    height: size.avatarSm,
-  },
-  personName: { width: "8rem" },
-  personDetail: { width: "11rem", maxWidth: "100%" },
   // After a column's name: its info and its menu. On a touch screen further off and above the
   // name, so each keeps a finger's 44px.
   after: {
@@ -2534,56 +2504,30 @@ const Placeholders = <Row extends RowData>({
 }: {
   ctx: Ctx<Row>;
   count: number;
-}) =>
-  Array.from({ length: count }, (_, index) => (
-    <TableRow key={`waiting-${String(index)}`}>
-      {props.selectable === true && (
+}) => (
+  <DataTablePlaceholders
+    columns={model.shown.map((column) => {
+      const meta = model.columnOf(column.id);
+      return {
+        id: column.id,
+        header: meta?.header ?? column.id,
+        align: meta?.align,
+        hideBelow: meta?.hideBelow,
+        skeleton: meta?.skeleton,
+        pin: model.pinOf(column.id),
+      };
+    })}
+    count={count}
+    before={
+      props.selectable === true && (
         <TableCell pin={model.selectPin}>
           <span {...stylex.props(styles.pick)} />
         </TableCell>
-      )}
-      {model.shown.map((column, at) => {
-        const meta = model.columnOf(column.id);
-        return (
-          <TableCell
-            key={column.id}
-            pin={model.pinOf(column.id)}
-            align={meta?.align}
-            hideBelow={meta?.hideBelow}
-          >
-            {meta?.skeleton === "person" ? (
-              <span aria-hidden="true" {...stylex.props(styles.person)}>
-                <span {...stylex.props(styles.personPicture)}>
-                  <Skeleton variant="circular" />
-                </span>
-                <span {...stylex.props(styles.personLines)}>
-                  <span {...stylex.props(styles.personLine, styles.personName)}>
-                    <Skeleton />
-                  </span>
-                  <span
-                    {...stylex.props(styles.personLine, styles.personDetail)}
-                  >
-                    <Skeleton />
-                  </span>
-                </span>
-              </span>
-            ) : (
-              <span
-                {...stylex.props(
-                  styles.waiting,
-                  at === 0 && styles.waitingLead,
-                  meta?.align === "end" && styles.waitingEnd
-                )}
-              >
-                <Skeleton />
-              </span>
-            )}
-          </TableCell>
-        );
-      })}
-      {props.rowActions !== undefined && <TableCell />}
-    </TableRow>
-  ));
+      )
+    }
+    after={props.rowActions !== undefined && <TableCell />}
+  />
+);
 
 // A row that speaks for the whole table, its words in what the box shows while the table scrolls.
 const Across = <Row extends RowData>({
@@ -2940,7 +2884,7 @@ export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
       ref: holder,
       "aria-label": label,
       "aria-busy": props.loading === true ? true : undefined,
-      ...stylex.props(styles.root, props.style),
+      ...stylex.props(dataTableBox.root, props.style),
       children: (
         <>
           <output {...stylex.props(visuallyHidden)}>{status}</output>
@@ -2958,7 +2902,7 @@ export const DataTable = <Row extends RowData>(props: DataTableProps<Row>) => {
           )}
           <div
             {...stylex.props(
-              styles.hold,
+              dataTableBox.hold,
               kept !== null && styles.keeps(`${String(kept)}px`)
             )}
           >

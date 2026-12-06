@@ -32,6 +32,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { z } from "zod";
 
+import { openFrame } from "./app-hosts.ts";
 import { sealedPages } from "./app-releases.ts";
 import { appFor, findVersion, getApp, listApps, usableApp } from "./apps.ts";
 import { readCall } from "./call-admission.ts";
@@ -49,7 +50,7 @@ import {
   standingOf,
 } from "./page-delivery.ts";
 import type { LeasedBuild, PageLease } from "./page-delivery.ts";
-import { frameAccess, stageSealedFrame } from "./page-frame.ts";
+import { stageSealedFrame } from "./page-frame.ts";
 import {
   QuerySubscriptions,
   hasRoleNow,
@@ -170,14 +171,16 @@ export const withinAnswer = <Answer>(answer: Answer): Answer => {
  * counted (`admitted`). One that doesn't is refused before its code is
  * where a frame can load it; one that does is put there, from what its
  * release sealed, which its manifest names and is read only when its
- * frame isn't staged already (`stageSealedFrame`). Which route the frame shows is its router's, from
+ * frame isn't staged already (`stageSealedFrame`), and handed to the
+ * frame at the App's own address with a code for this person's session
+ * (`openFrame`). Which route the frame shows is its router's, from
  * the page's address: the routes are the App's code, which reads what it
  * is given as anyone's link (spec 10.7.7), so core never reads the
  * address.
  */
 const openPage = async (
   env: Env,
-  by: Identity,
+  by: Identity & { sessionId: string },
   app: unknown
 ): Promise<PageBundle> => {
   const {
@@ -199,13 +202,19 @@ const openPage = async (
     operation: "open",
     stage: "admission",
   });
-  await stageSealedFrame(env, artifact, sealed);
+  const frame = await stageSealedFrame(env, id, artifact, sealed);
   return {
     app: id,
     name: appName,
     version,
     artifact,
-    frameToken: await frameAccess(env, artifact),
+    frame: await openFrame(env, by, {
+      app: id,
+      kind: "published",
+      frame,
+      artifact,
+      updates: false,
+    }),
     lease: await leaseFor(env, by.userId, id, { kind: "release", build }),
   };
 };
@@ -628,11 +637,14 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
    * (call-admission.ts) and its count against the person's requests of
    * the App's pages (`countedRequest`) are read together, and nothing of
    * the call runs until all three pass. A staff member's call is in the
-   * client's audit log by its App, as each is made (staff-audit.ts).
+   * client's audit log by its App, as each is made (staff-audit.ts). A
+   * mutation's commit is answered once the frame shows it in every query
+   * it follows that the commit changed (`QuerySubscriptions.settled`): a
+   * page that awaits it never shows what was there before.
    */
   async call(request: string): Promise<unknown> {
     this.#open();
-    const { env, app, lease, check, userId } = this.#connection;
+    const { env, app, lease, check, userId, queries } = this.#connection;
     const [by, rows] = await Promise.all([
       this.#person(),
       readCall(env, userId, app, buildOf(lease)),
@@ -657,12 +669,15 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
         check.forget?.();
         return await check();
       },
+      settled: async (commit) => {
+        await queries.settled(app, commit, this);
+      },
     });
   }
 
   async watchQuery(
     request: string,
-    onSnapshot: (snapshot: QuerySnapshotPush) => void
+    onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ): Promise<Subscription> {
     const by = await this.#person();
     const { env, app, lease, queries } = this.#connection;
@@ -684,7 +699,7 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
       });
     }
     return await this.#hold((ended) =>
-      queries.subscribe(by, id, lease, request, onSnapshot, ended)
+      queries.subscribe(by, id, lease, request, onSnapshot, ended, this)
     );
   }
 
@@ -714,6 +729,8 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
   readonly #check: SessionCheck;
   /** The connection's check for a method a guest may call too (guest-access.ts). */
   readonly #open: (method: GuestRpc) => SessionCheck;
+  /** The session the connection is signed in with, which a frame's code is bound to. */
+  readonly #sessionId: string;
 
   /** This connection's version subscriptions that haven't been released. */
   readonly #versionSubscriptions = new Set<Disposable>();
@@ -728,12 +745,14 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
      * The check for `method`, which lets a guest through for what
      * guest-access.ts opens to them; `check` refuses them.
      */
-    open: (method: GuestRpc) => SessionCheck
+    open: (method: GuestRpc) => SessionCheck,
+    sessionId: string
   ) {
     super();
     this.#env = env;
     this.#check = check;
     this.#open = open;
+    this.#sessionId = sessionId;
     // A frame's live queries, pushed as the frame's person.
     this.#queries = new QuerySubscriptions(
       env,
@@ -744,7 +763,8 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
   async open(app: string): Promise<PageBundle> {
     return await withPerson(
       this.#open("pages.open"),
-      async (by) => await openPage(this.#env, by, app)
+      async (by) =>
+        await openPage(this.#env, { ...by, sessionId: this.#sessionId }, app)
     );
   }
 

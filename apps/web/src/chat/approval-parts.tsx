@@ -1,6 +1,7 @@
 import type { InputWithheld } from "@grasp-os/shared/connect";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { Card } from "@grasp-os/ui/components/card";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -11,11 +12,11 @@ import {
   ShieldAlertIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
-import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { formatDate, formatList, formatTime } from "../format.ts";
 import type { HeldDraft } from "./held-drafts.ts";
@@ -28,6 +29,54 @@ import { ExactText } from "./held-writes.tsx";
 // it stands, the warning, Details and its values.
 
 const styles = stylex.create({
+  // A waiting call's shell (`HeldFrame`): alone, a card as wide as a
+  // confirmation; in a card of several, one of its rows, as wide as it.
+  card: { maxWidth: size.confirmationWidth, width: "100%" },
+  row: { listStyleType: "none", minWidth: 0 },
+  // Its parts one under another, each across its whole width.
+  frame: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gap: space["3"],
+    minWidth: 0,
+    padding: space["4"],
+  },
+  // Its head: a mark, and the words that say what it is beside it.
+  head: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    margin: 0,
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+    overflowWrap: "anywhere",
+  },
+  headMark: { display: "flex", flexShrink: 0, color: colors.mutedForeground },
+  headWords: { minWidth: 0 },
+  // Its answers, on a row of their own under everything it shows: Decline
+  // and Details at the start, the action at the end, on every line the
+  // foot wraps to.
+  foot: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space["2"],
+    paddingBlockStart: space["3"],
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  footStart: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+    marginInlineEnd: "auto",
+  },
   // The one warning: a mark on the line's first row, and its words.
   warn: {
     display: "flex",
@@ -51,12 +100,13 @@ const styles = stylex.create({
   value: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", hyphens: "none" },
   items: { margin: 0, padding: 0, listStyleType: "none" },
   // The values in Details: each name in a column as wide as the widest,
-  // its value beside it; on a narrow card each name over its value.
+  // its value beside it, down to a phone's card; only narrower than that
+  // each name over its value.
   facts: {
     display: "grid",
     gridTemplateColumns: {
       default: "fit-content(40%) minmax(0, 1fr)",
-      "@container (width < 24rem)": "minmax(0, 1fr)",
+      "@container (width < 16rem)": "minmax(0, 1fr)",
     },
     columnGap: space["4"],
     rowGap: space["2"],
@@ -66,17 +116,16 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
   },
   fact: {
-    display: { default: "contents", "@container (width < 24rem)": "grid" },
+    display: { default: "contents", "@container (width < 16rem)": "grid" },
   },
   label: { margin: 0, color: colors.mutedForeground, overflowWrap: "anywhere" },
   factValue: { margin: 0, minWidth: 0, color: colors.foreground },
   quiet: { color: colors.mutedForeground },
   more: { marginInlineStart: space["1"] },
-  // Details: under the row, as wide as it, laid out by its own width.
+  // Details: across its call, laid out by its own width.
   details: {
     display: "grid",
     gap: space["3"],
-    flexBasis: "100%",
     minWidth: 0,
     containerType: "inline-size",
   },
@@ -131,10 +180,12 @@ export interface CardCall {
   addresses?: readonly string[];
   /**
    * What to warn of while it waits: the chat read what only its person may
-   * read, and this could pass it on (`privateRead`), or where it came from
+   * read, and this could pass it on (`privateRead`); a write to an App,
+   * held as the chat read that or what others wrote (`privateOrOutside`:
+   * core's private-reads.ts `mustConfirmForOthers`); or where it came from
    * couldn't be checked (`unknown`).
    */
-  warning?: "privateRead" | "unknown";
+  warning?: "privateRead" | "privateOrOutside" | "unknown";
   /** When it ends unanswered (ISO 8601), if it does. */
   endsAt?: string;
   /** Its values, those a draft shows left out; none while its input is withheld. */
@@ -156,6 +207,64 @@ export interface CardCall {
 
 /** How a call's controls name it, for a screen reader and a voice command. */
 export const nameOf = (call: CardCall): string => call.name ?? call.what;
+
+/**
+ * A waiting call's shell, the one both a call's row (approval-card.tsx)
+ * and the thing a call makes (draft-card.tsx) stand in: its head, what it
+ * shows under it, each part across its whole width, and its answers on a
+ * row of their own at its foot (`foot`, as `Answers` lays it out).
+ * Alone, a card of its own; else one row of a card of several.
+ */
+export const HeldFrame = ({
+  alone,
+  head,
+  children,
+  foot,
+}: {
+  alone: boolean;
+  head: ReactNode;
+  children: ReactNode;
+  foot: ReactNode;
+}) => {
+  const frame = (
+    <div {...stylex.props(styles.frame)}>
+      {head}
+      {children}
+      <div {...stylex.props(styles.foot)}>{foot}</div>
+    </div>
+  );
+  return alone ? (
+    <Card padding="none" style={styles.card}>
+      {frame}
+    </Card>
+  ) : (
+    <li {...stylex.props(styles.row)}>{frame}</li>
+  );
+};
+
+/**
+ * A `HeldFrame`'s head: its mark, and the words beside it. A
+ * `decorative` mark says nothing the words don't, and is not read out.
+ */
+export const HeldHead = ({
+  mark,
+  children,
+  decorative = false,
+}: {
+  mark: ReactNode;
+  children: ReactNode;
+  decorative?: boolean;
+}) => (
+  <p {...stylex.props(styles.head)}>
+    <span
+      aria-hidden={decorative ? true : undefined}
+      {...stylex.props(styles.headMark)}
+    >
+      {mark}
+    </span>
+    <span {...stylex.props(styles.headWords)}>{children}</span>
+  </p>
+);
 
 /** The person's answer to one call. */
 export interface CallDecision {
@@ -200,7 +309,7 @@ export const EndsAt = ({ at }: { at: string }) => {
 export const WarningLine = ({
   warning,
 }: {
-  warning: "privateRead" | "unknown";
+  warning: "privateRead" | "privateOrOutside" | "unknown";
 }) => (
   <p {...stylex.props(styles.warn)}>
     <span aria-hidden="true" {...stylex.props(styles.warnIcon)}>
@@ -212,12 +321,19 @@ export const WarningLine = ({
           This chat has read private information, and this could share it with
           others.
         </Trans>
-      ) : (
+      ) : null}
+      {warning === "privateOrOutside" ? (
+        <Trans>
+          This chat has read private information or something other people
+          wrote. Check every value before you approve it.
+        </Trans>
+      ) : null}
+      {warning === "unknown" ? (
         <Trans>
           Where this came from couldn&apos;t be checked. Look at it closely
           before you approve it.
         </Trans>
-      )}
+      ) : null}
     </span>
   </p>
 );
@@ -371,10 +487,10 @@ export const Status = ({
 };
 
 /**
- * What opens a call's Details, named for the call: a quiet chevron at the
- * end of a row's sentence (`inline`), or "Details" and its chevron in a
- * draft's foot. `more`: how many of the input's values its words leave to
- * the exact input (`Summary.more`), said on it, so none goes unsaid.
+ * What opens a call's Details, named for the call: "Details" and its
+ * chevron in its foot. `more`: how many of the input's values its words
+ * leave to the exact input (`Summary.more`), said on it, so none goes
+ * unsaid.
  */
 export const DetailsToggle = ({
   open,
@@ -382,43 +498,14 @@ export const DetailsToggle = ({
   controls,
   name,
   more,
-  inline = false,
-  style,
 }: {
   open: boolean;
   onToggle: () => void;
   controls: string;
   name: string;
   more: number;
-  inline?: boolean;
-  style?: LayoutStyle;
 }) => {
   const { t } = useLingui();
-  const chevron = (
-    <span {...stylex.props(styles.chevron, open && styles.open)}>
-      <Icon icon={ChevronDownIcon} />
-    </span>
-  );
-  if (inline && more === 0) {
-    return (
-      <Button
-        aria-controls={controls}
-        aria-expanded={open}
-        aria-label={t`Details: ${name}`}
-        onClick={onToggle}
-        size="icon-xs"
-        variant="ghost"
-      >
-        {chevron}
-      </Button>
-    );
-  }
-  let words = t`Details`;
-  if (more > 0) {
-    words = inline
-      ? t({ message: `${more} more`, context: "values only in Details" })
-      : t`Details · ${more} more`;
-  }
   return (
     <Button
       aria-controls={controls}
@@ -427,12 +514,13 @@ export const DetailsToggle = ({
         more > 0 ? t`Details: ${name}, ${more} more` : t`Details: ${name}`
       }
       onClick={onToggle}
-      size={inline ? "xs" : "sm"}
-      style={style}
+      size="sm"
       variant="ghost"
     >
-      {words}
-      {chevron}
+      {more > 0 ? t`Details · ${more} more` : t`Details`}
+      <span {...stylex.props(styles.chevron, open && styles.open)}>
+        <Icon icon={ChevronDownIcon} />
+      </span>
     </Button>
   );
 };
@@ -473,24 +561,31 @@ export const DetailsPanel = ({
 };
 
 /**
- * Decline and Approve for one call; Approve by its own words, as a draft
- * names it. Both always stand, in the same places: while its input is
- * withheld Approve is out of use, described by why (`heldId`), so neither
- * moves under the pointer once the input shows; while the chat's answers
- * pause (`pausedBy`, the line that says so), neither can be pressed.
+ * Decline and Approve for one call, as a `HeldFrame`'s foot: Decline and
+ * what opens its details (`details`) at the start; at the end, when it
+ * ends unanswered (`ends`, ISO 8601) if given, and Approve, by the words
+ * of what it makes (`make`: Send, Create event) when given. Both always
+ * stand, in the same places: while its input is withheld Approve is out
+ * of use, described by why (`heldId`), so neither moves under the pointer
+ * once the input shows; while the chat's answers pause (`pausedBy`, the
+ * line that says so), neither can be pressed.
  */
 export const Answers = ({
   call,
   onDecide,
   heldId,
   pausedBy,
-  approve,
+  make,
+  ends,
+  details,
 }: {
   call: CardCall;
   onDecide: (decisions: CallDecision[]) => void;
-  heldId: string;
+  heldId?: string;
   pausedBy: string | undefined;
-  approve?: string;
+  make?: string;
+  ends?: string;
+  details: ReactNode;
 }) => {
   const { t } = useLingui();
   const what = nameOf(call);
@@ -501,24 +596,34 @@ export const Answers = ({
   );
   return (
     <>
-      <Button
-        aria-describedby={pausedBy}
-        aria-label={t`Decline: ${what}`}
-        disabled={paused}
-        focusableWhenDisabled={paused}
-        onClick={() => {
-          if (!paused) {
-            onDecide([{ id: call.id, approve: false }]);
-          }
-        }}
-        size="sm"
-        variant="outline"
-      >
-        {t`Decline`}
-      </Button>
+      <div {...stylex.props(styles.footStart)}>
+        <Button
+          aria-describedby={pausedBy}
+          aria-label={t`Decline: ${what}`}
+          disabled={paused}
+          focusableWhenDisabled={paused}
+          onClick={() => {
+            if (!paused) {
+              onDecide([{ id: call.id, approve: false }]);
+            }
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          {t`Decline`}
+        </Button>
+        {details}
+      </div>
+      {ends === undefined ? null : (
+        <Text as="span" color="muted" size="sm">
+          <EndsAt at={ends} />
+        </Text>
+      )}
       <Button
         aria-describedby={why.length === 0 ? undefined : why.join(" ")}
-        aria-label={t`Approve: ${what}`}
+        aria-label={
+          make === undefined ? t`Approve: ${what}` : t`${make}: ${what}`
+        }
         disabled={held || paused}
         focusableWhenDisabled={held || paused}
         onClick={() => {
@@ -529,7 +634,7 @@ export const Answers = ({
         size="sm"
         variant="success"
       >
-        {approve ?? t`Approve`}
+        {make ?? t`Approve`}
       </Button>
     </>
   );

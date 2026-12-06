@@ -10,13 +10,18 @@ type RouterSecretCheck =
 /**
  * Local development runs without the router. Core's `dev` script passes this
  * flag with `wrangler dev --var`; it is never set in wrangler.jsonc. Even when
- * set, it only applies to requests addressed to this machine. Read only
+ * set, it only applies to requests addressed to this machine, its Apps'
+ * addresses below `localhost` among them (scripts/dev.ts). Read only
  * behind the build-time `import.meta.env.DEV` (src/env.d.ts), so a release
- * holds neither this nor its callers (dev-shortcuts.bundle.test.ts).
+ * holds neither this nor its callers (dev-shortcuts.bundle.node.test.ts).
  */
-export const isLocalDevRequest = (request: Request, env: Env): boolean =>
-  env.DEV_SKIP_ROUTER_SECRET === "true" &&
-  loopbackHosts.has(new URL(request.url).hostname);
+export const isLocalDevRequest = (request: Request, env: Env): boolean => {
+  const { hostname } = new URL(request.url);
+  return (
+    env.DEV_SKIP_ROUTER_SECRET === "true" &&
+    (loopbackHosts.has(hostname) || hostname.endsWith(".localhost"))
+  );
+};
 
 const encoder = new TextEncoder();
 
