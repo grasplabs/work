@@ -734,10 +734,9 @@ describe("the tab's one connection to core", () => {
     await core.session();
     typedBy("one");
 
-    const refused = await signOut(core).then(
-      () => "signed out",
-      (error: unknown) => (error instanceof Error ? error.message : "")
-    );
+    const refused = await signOut(core)
+      .then(() => "signed out")
+      .catch((error: unknown) => (error instanceof Error ? error.message : ""));
     await vi.advanceTimersByTimeAsync(0);
 
     expect({ refused, ended, one: typedOf("one") }).toStrictEqual({
