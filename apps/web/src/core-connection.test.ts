@@ -673,6 +673,32 @@ describe("the tab's one connection to core", () => {
     });
   });
 
+  it("forgets everyone's typed text on the browser when Sign out is pressed, in a tab that knew someone else, or after their session ran out", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => await Promise.resolve(new Response("{}")))
+    );
+    // A tab still knowing one, while two signed in elsewhere on the
+    // browser and typed: signing out ends two's session too.
+    const stale = tab([one]);
+    await stale.core.session();
+    typedBy("one");
+    typedBy("two");
+    await signOut(stale.core);
+    const afterStale = { one: typedOf("one"), two: typedOf("two") };
+    // Sign out pressed just as core closed the connection as run out.
+    const racing = tab([one]);
+    await racing.core.session();
+    typedBy("one");
+    racing.opened[0]?.expireSession();
+    await signOut(racing.core);
+
+    expect({ afterStale, afterRacing: typedOf("one") }).toStrictEqual({
+      afterStale: { one: noneTyped, two: noneTyped },
+      afterRacing: noneTyped,
+    });
+  });
+
   it("forgets only the typed text of the person whose session ended, never someone else's who signed in on the browser meanwhile", async () => {
     // A tab frozen in the background; its person's session is revoked,
     // someone else signs in in another tab and types; then it wakes to

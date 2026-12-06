@@ -129,6 +129,8 @@ const unmounted = (): void => {
   document.body.replaceChildren();
   window.history.replaceState(null, "", "/");
   vi.unstubAllGlobals();
+  localStorage.clear();
+  sessionStorage.clear();
 };
 
 describe("an interview link that opens nothing", () => {

@@ -259,10 +259,11 @@ export const Route = createFileRoute("/sign-in")({
       throw redirect({ href: deps.returnTo });
     }
     const other = await otherSession();
-    // Signed in for an interview alone: nobody whose typed text this
-    // browser keeps, so nobody else's stays (core-connection.ts
-    // `forgetTyped`, as an interview's own sign-in does).
-    if (other.interviewOnly) {
+    // Signed in for an interview alone, or as a guest: someone the
+    // connection answers as nobody, whose typed text this browser never
+    // keeps, so nobody else's stays (core-connection.ts `forgetTyped`, as
+    // an interview's own sign-in does).
+    if (other.interviewOnly || other.guest !== null) {
       forgetTyped();
     }
     return { ...status, ...other };

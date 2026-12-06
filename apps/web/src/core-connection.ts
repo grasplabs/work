@@ -41,13 +41,16 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 //
 // - What they typed and didn't send (chat drafts, chat/drafts.ts; a
 //   half-done setup with the message they wrote to their employees and
-//   the lines said on its steps, onboarding/kept.ts), kept per person:
-//   one rule: a session's end forgets the typed text of the person whose
-//   session ended, never anyone else's, unless it merely ran out, when
-//   it stays for them to find once they sign in again; a sign-in keeps
-//   only the person who signed in's (`forgetTyped`, as every connection
-//   answers; the interview's page, which opens none, forgets everyone's as
-//   it is back from signing in: interview/api.ts `linkSecret`).
+//   the lines said on its steps, onboarding/kept.ts), kept per person,
+//   by one rule (`forgetTyped`): signing out of the browser forgets
+//   everyone's typed text there (`signOut`), as nobody is signed in on it
+//   after; a session found ended forgets the typed text of the person
+//   whose session it was, never anyone else's, unless it merely ran out,
+//   when it stays for them to find once they sign in again; a sign-in
+//   keeps only the signed-in person's (as every connection answers; the
+//   interview's page, which opens none, forgets everyone's as it is back
+//   from signing in: interview/api.ts `linkSecret`, and so does the
+//   sign-in page for a session that is no member's: routes/sign-in.tsx).
 // - The rest (open chats, a chat link or an interview link this tab
 //   kept for a sign-in, which Apps they made or closed a notice of): gone
 //   however the session ends, ran out too.
@@ -446,7 +449,7 @@ export class CoreConnection {
   #closed = false;
   /** Refuses whoever waits for a connection once the connection closed. */
   readonly #closing = new AbortController();
-  /** Who the first connection that answered was signed in as. */
+  /** Who the last connection that answered someone was signed in as. */
   #person: Identity | undefined;
   /** The open connection; none while connecting. */
   #live: RpcStub<CoreApi> | undefined;
@@ -966,12 +969,11 @@ export class CoreConnection {
       }
       // Signed in: only their own typed text stays in this browser, and who
       // they are is as this connection says, its session's end with it.
-      // Nobody, and nobody known before: whoever was last signed in left
-      // this page signed out, wherever the next person signs in.
+      // Nobody (and nobody known before, or the session ended above):
+      // whoever was last signed in left this page signed out, wherever the
+      // next person signs in.
       if (person === undefined) {
-        if (this.#person === undefined) {
-          forgetSignedOut();
-        }
+        forgetSignedOut();
       } else {
         forgetTyped({ but: person.userId });
         this.#person = person;
@@ -1393,7 +1395,9 @@ export const readWithin = async <T>(
  * (`forgetEnded`) and loads the page again, signed out
  * (`onSessionEnded`, which first has every App's address this browser
  * opened forget what it kept): as when core ends the session under the
- * page.
+ * page. Signed out, nobody is signed in on this browser: everyone's typed
+ * text goes, whoever this tab last knew, and however its connection
+ * ended before (a session that ran out just then keeps nothing).
  */
 export const signOut = async (core: CoreConnection): Promise<void> => {
   const response = await fetch("/api/auth/sign-out", {
@@ -1405,5 +1409,6 @@ export const signOut = async (core: CoreConnection): Promise<void> => {
   if (!response.ok) {
     throw new Error(`Signing out failed (${response.status}).`);
   }
+  forgetTyped();
   core.end("signed-out");
 };

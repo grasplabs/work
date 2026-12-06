@@ -18,8 +18,9 @@ import { coreStandIn } from "./test-core.ts";
 // own session read faked as `fetch` answers it. While the company's
 // onboarding keeps Grasp closed, someone an interview link went to who
 // signs in here gets a session for their interview alone, which the
-// connection never sees: the page reads it, and keeps nobody's typed text
-// for them, as an interview's own sign-in doesn't (core-connection.ts
+// connection never sees, as a guest nothing is shared with yet does: the
+// page reads it, and keeps nobody's typed text for them, as an
+// interview's own sign-in doesn't (core-connection.ts
 // `forgetTyped`). Nobody signed in at all forgets none of it: it stays
 // for the person whose session it was, until the next sign-in.
 
@@ -90,6 +91,17 @@ describe("the sign-in page", () => {
     await loaded({
       session: { interview: true },
       user: { email: "noor@acme.test" },
+    });
+
+    expect(stillTyped()).toStrictEqual({ draft: false, setup: false });
+  });
+
+  it("keeps nobody's typed text once a guest is signed in that nothing is shared with yet", async () => {
+    typed();
+
+    await loaded({
+      session: { guest: true },
+      user: { email: "guest@partner.test" },
     });
 
     expect(stillTyped()).toStrictEqual({ draft: false, setup: false });

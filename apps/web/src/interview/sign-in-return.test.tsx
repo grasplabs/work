@@ -12,7 +12,15 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { keptKey } from "../onboarding/kept.ts";
@@ -147,6 +155,11 @@ describe("an interview link opened signed out", () => {
     localStorage.clear();
     sessionStorage.clear();
     left.length = 0;
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("forgets nothing when its sign-in is only shown, and the page opened again", async () => {
