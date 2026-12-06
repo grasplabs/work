@@ -11,7 +11,7 @@ import { providerIds, signInConfig } from "./config.ts";
 
 // Who is a member of the organization now, as SQL: apart from auth.ts,
 // which reaches the access revocations, so the access checks those read
-// (project-sql.ts) can use it without a cycle.
+// can use it without a cycle.
 
 /** The deployment's one organization, seeded by migration 0318. */
 export const organizationId = "organization";

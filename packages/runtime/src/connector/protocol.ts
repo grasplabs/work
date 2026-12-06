@@ -152,8 +152,10 @@ export const stampHeader = "X-Grasp-Stamp";
 
 /**
  * Response header on the answers connect's egress gives itself: `refused`
- * (the request never left) or `failed` (it left, but its answer is
- * withheld: a redirect, or unreachable). A response past the size limit
+ * (the request never left, and never will), `held` (it never left, held
+ * back for now: the call did nothing by it, and may be tried again) or
+ * `failed` (it left, but its answer is withheld: a redirect, or
+ * unreachable). A response past the size limit
  * isn't one of these: its body fails once the limit is passed. Never on a
  * provider's: the egress drops it from theirs.
  */
@@ -169,6 +171,7 @@ export const egressTooLargeMessage = "The provider's response is too large";
 /** The kinds of answer connect's egress gives itself, as `egressHeader` says. */
 export const egressKind = {
   refused: "refused",
+  held: "held",
   failed: "failed",
 } as const;
 export type EgressKind = (typeof egressKind)[keyof typeof egressKind];
@@ -259,6 +262,14 @@ export const accountAddressesMethod = "grasp-os/account-addresses";
  * by nothing else of what the code says of itself.
  */
 export const manifestMethod = "grasp-os/manifest";
+
+/**
+ * The JSON-RPC method connect's build asks a connector's server by for
+ * what the mirror rule reads of it besides its manifest (define.ts
+ * `DeclaredShapes`), unchecked as the manifest is. Only a connector
+ * written on `defineConnector` answers it.
+ */
+export const declarationMethod = "grasp-os/declaration";
 
 /**
  * MCP's Events extension (SEP-3415), as a connector serves it: the

@@ -27,8 +27,9 @@ import { callServerFn } from "./pages.ts";
 // What the admin's frame and overview read: the grid, and every client's
 // core as the staff member. What they show of it is in the component
 // tests (src/admin/overview.test.tsx); an organization's page in
-// admin-pages-organization.test.ts and its sections in
-// admin-pages-sections.test.ts.
+// admin-pages-organization.test.ts, what its sections show in
+// src/admin/sections.test.tsx, and a request Access doesn't vouch for in
+// access.test.ts.
 
 mockCloudflare(token, cloudflare);
 // After the fake API: Access's keys are served, the rest goes to the fake.

@@ -103,12 +103,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Saves what its setup missed (a changed lockfile, a new Vite+), for
-      # this branch's next run: static runs on every event but a push, where
-      # release saves. One part saves, so two don't pack the same files.
+      # Saves what its setup missed (a changed lockfile, a new Vite+, a new
+      # oxc.wasm or tsrs.wasm pin), for this branch's next run: static runs
+      # on every event but a push, where release saves. One part saves, so
+      # two don't pack the same files. No part runs the compiler: only the
+      # part that saves restores its WebAssembly, to save a pin it missed.
       - uses: ./.github/actions/setup
         with:
           save: ${{ matrix.part == 'main' }}
+          wasm: ${{ matrix.part == 'main' }}
       - if: matrix.part == 'main'
         run: vp fmt --check
       - if: matrix.part == 'main'
@@ -151,8 +154,10 @@ jobs:
           # most of a 9 s checkout.
           fetch-depth: 0
           filter: blob:none
+      # No compiler runs here: no oxc.wasm or tsrs.wasm.
       - uses: ./.github/actions/setup
-      - run: vp run check:migrations
+        with:
+          wasm: false
       # The squash commit on main is the title, the description and a
       # Co-authored-by trailer for each co-author of the PR's commits, its
       # authors among them: none may credit an AI tool
@@ -166,23 +171,42 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-      - run: vp run check:secrets
-      - run: vp run check:docs
-      - run: vp run check:product-name
-      - run: vp run check:wrangler-configs
-      - run: vp run check:vite-plus-oxc
-      - run: vp run check:runtime-boundary
-      - run: vp run check:snowball
-      # packages/ui against Damsko at its pinned commit, fetched from
-      # GitHub (scripts/ui-sync.ts).
-      - run: vp run check:ui
-      # packages/app-kit against the registry's files it pins by hash, but
-      # for its listed changes; no network (scripts/app-kit-sync.ts).
-      - run: vp run check:app-kit
-      # The kit's changelog names the surface report committed beside it
-      # (scripts/check-kit-changelog.ts); release, below, checks that the
-      # report is the one the build writes.
-      - run: vp run check:kit-changelog
+      # The repo's checks, at once: each only reads, and each is the root
+      # package.json's script, run by `node --run` (Vite+ would add about a
+      # second to each). One after another they took about 20 s (December
+      # 2026). Each one's output is printed whole once all have ended, and
+      # any that failed fails the step.
+      #   check:ui: packages/ui against Damsko at its pinned commit, fetched
+      #     from GitHub (scripts/ui-sync.ts).
+      #   check:app-kit: packages/app-kit against the registry's files it
+      #     pins by hash, but for its listed changes; no network
+      #     (scripts/app-kit-sync.ts).
+      #   check:kit-changelog: the kit's changelog names the surface report
+      #     committed beside it (scripts/check-kit-changelog.ts); release,
+      #     below, checks that the report is the one the build writes.
+      - run: |
+          checks=(check:migrations check:secrets check:docs check:product-name
+            check:wrangler-configs check:vite-plus-oxc check:runtime-boundary
+            check:snowball check:ui check:app-kit check:kit-changelog)
+          pids=()
+          for check in "${checks[@]}"; do
+            node --run "$check" > "$RUNNER_TEMP/$check.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for i in "${!checks[@]}"; do
+            check=${checks[$i]}
+            if wait "${pids[$i]}"; then
+              echo "::group::$check passed"
+            else
+              failed=1
+              echo "::error::$check failed (its output follows)."
+              echo "::group::$check failed"
+            fi
+            cat "$RUNNER_TEMP/$check.log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
       # drizzle-kit exits 0 when it can't load a schema, saying why on
       # stderr alone; it writes nothing there when it works. So a
       # generator that says anything there fails the job, or the snapshot
@@ -923,35 +947,32 @@ jobs:
           retention-days: 14
 
   # The admin's journeys (playwright.admin.config.ts): a stack of their
-  # own, the admin on the fake Cloudflare API, so apart from e2e's, in
-  # parts (`--shard`), a stack each: one after another they took 4
-  # minutes (November 2026). Three parts: in four, each ended 90 to 126 s
-  # in, minutes before the test shards and the journeys, so the fourth
-  # runner went to keep a full run within the account's 60 (November
-  # 2026). Chromium only, on the runner, as e2e's parts.
+  # own, the admin on the fake Cloudflare API, so apart from e2e's. One
+  # job: the admin is built and previewed (apps/admin/vite.e2e.config.ts),
+  # where in three parts on `vp dev` each paid about 58 s of the dev
+  # server compiling on first request (December 2026). A test build, which
+  # never leaves this job: its entry holds the fakes, and no deploy takes
+  # it (scripts/cf-deploy.ts). Chromium only, on the runner, as e2e's
+  # parts. The admin's build runs no compiler: no oxc.wasm or tsrs.wasm.
   admin-e2e:
-    name: admin-e2e (${{ matrix.shard }})
+    name: admin-e2e
     if: contains(fromJSON('["merge_group", "workflow_dispatch", "schedule"]'), github.event_name)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/3, 2/3, 3/3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          wasm: false
       - uses: ./.github/actions/playwright-browser
-      - run: node_modules/.bin/playwright test -c playwright.admin.config.ts --shard "$SHARD"
-        env:
-          SHARD: ${{ matrix.shard }}
+      - run: node_modules/.bin/playwright test -c playwright.admin.config.ts
       # A failing journey keeps its trace (playwright.admin.config.ts).
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: admin-playwright-traces-${{ strategy.job-index }}
+          name: admin-playwright-traces
           path: test-results/
           retention-days: 14
 
@@ -988,7 +1009,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The image's build runs no compiler: no oxc.wasm or tsrs.wasm.
       - uses: ./.github/actions/setup
+        with:
+          wasm: false
       - run: vp exec node packages/builder/image.ts
       - run: docker build --file packages/builder/Dockerfile --tag grasp-package-builder packages/builder/image
       - name: Run the container

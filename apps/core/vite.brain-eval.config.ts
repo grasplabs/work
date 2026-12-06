@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { shippedModel } from "@grasp-os/embed/model-files";
+
 import { coreProject } from "./vite.config.ts";
 
 // The Brain evaluation (GRA-1726), on request only: it is in no project the
@@ -82,6 +84,9 @@ export default coreProject(
       tokenizer: hashed(files.tokenizer),
       encoder: hashed(files.encoder),
       tokens: hashed(files.tokens),
+      // The floor recall runs now: what a run of another model measures is
+      // how that model fares with it, and so what its own floor should be.
+      meaningFloor: shippedModel.meaningFloor,
     },
   }
 );

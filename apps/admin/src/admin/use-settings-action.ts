@@ -5,7 +5,7 @@ import { useAction } from "../use-action.ts";
 
 /** What staff read when the admin refuses a settings change, by its code. */
 const refusals: Readonly<Record<SettingsErrorCode, string>> = {
-  unknown_client: "There's no such client.",
+  unknown_client: "There's no such organization.",
   sign_in_invalid:
     "That sign-in isn't complete: give an Entra tenant or a Google Workspace, its email domains, and its first admins.",
   admin_unreachable:
@@ -13,11 +13,11 @@ const refusals: Readonly<Record<SettingsErrorCode, string>> = {
   sign_in_app_missing:
     "The admin has no OAuth app for that IdP yet: set ENTRA_CLIENT_ID or GOOGLE_CLIENT_ID on it first.",
   not_active:
-    "The client isn't live yet, so there's nothing to apply its settings to.",
+    "The organization isn't live yet, so there's nothing to apply its settings to.",
   nothing_deployed:
     "Its Workers don't run one release the admin made live: roll a release out to it instead.",
   client_busy:
-    "Something else is deploying to this client right now: try again once it's done.",
+    "Something else is deploying to this organization right now: try again once it's done.",
   // As its operation would stop with them (@grasp-os/shared/deployer/stop-words).
   release_older_than_config: operationWords.release_older_than_config,
   admin_older_than_release: operationWords.admin_older_than_release,

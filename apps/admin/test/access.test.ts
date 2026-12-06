@@ -1,12 +1,18 @@
 import { env, exports } from "cloudflare:workers";
+import { inArray } from "drizzle-orm";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { clients } from "../../deployer/src/db/schema.ts";
 import { accessTeam } from "../../deployer/test/access-config.ts";
 import { accessJwt, mockAccess } from "../../deployer/test/access.ts";
+import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
+import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { setChannelFn } from "../src/admin/deployer-acts.ts";
 import { fetchClientGrid } from "../src/admin/deployer-reads.ts";
 import worker from "../src/server.ts";
+import { cloudflare, db, liveClient, token } from "./admin-frame.ts";
+import { mockCloudflare } from "./cloudflare.ts";
 import { callServerFn } from "./pages.ts";
 
 mockAccess();
@@ -39,15 +45,53 @@ describe("the Access JWT", () => {
     await expect(callServerFn(fetchClientGrid)).resolves.toBeInstanceOf(Array);
   });
 
-  it("refuses every path without one, server functions and unknown pages included", async () => {
-    const paths = ["/", "/_serverFn/anything", "/clients/unknown"];
-    const statuses = await Promise.all(
-      paths.map(async (path) => {
-        const response = await exports.default.fetch(`${origin}${path}`);
-        return response.status;
-      })
-    );
-    expect(statuses).toStrictEqual(paths.map(() => 403));
+  describe("without one", () => {
+    // A live organization, its core on the fake: a request Access doesn't
+    // vouch for must not reach it. Registered after the file's mockAccess,
+    // so here the fake answers every outbound fetch: these requests carry
+    // no JWT, so Access's keys are never asked for.
+    mockCloudflare(token, cloudflare);
+    useStoreSecrets({ deployer: token });
+    // Each test's organization offboarded after it: its core is gone from
+    // the fake once the test ends, and an active client left behind would
+    // be read by the file's other tests.
+    const made: string[] = [];
+    afterEach(async () => {
+      const ids = made.splice(0);
+      if (ids.length > 0) {
+        await db
+          .update(clients)
+          .set({ status: "offboarded" })
+          .where(inArray(clients.id, ids));
+      }
+    });
+
+    it("refuses every path, server functions, unknown pages and an organization's pages included, asking no core", async () => {
+      const acme = await liveClient();
+      made.push(acme.clientId);
+      acme.core.admin = emptyAdminSnapshot("Acme");
+      const paths = [
+        "/",
+        "/_serverFn/anything",
+        "/clients/unknown",
+        "/platform",
+        "/new-organization",
+        `/organizations/${acme.clientId}`,
+        `/organizations/${acme.clientId}/details?tab=contract`,
+      ];
+
+      const answers = await Promise.all(
+        paths.map(async (path) => {
+          const response = await exports.default.fetch(`${origin}${path}`);
+          return { status: response.status, body: await response.text() };
+        })
+      );
+
+      expect({ answers, readers: acme.core.adminReaders }).toStrictEqual({
+        answers: paths.map(() => ({ status: 403, body: "Forbidden" })),
+        readers: [],
+      });
+    });
   });
 
   it("refuses a JWT Access didn't issue for the admin", async () => {

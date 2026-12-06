@@ -8,9 +8,11 @@ import {
   invited,
   personIn,
   signedInFor,
+  throughTheGuide,
   voiceless,
 } from "./interview-turns.ts";
 import { signInStaff } from "./people.ts";
+import { installReadingClock } from "./speech.ts";
 
 // An employee's interview, end to end on a phone (GRA-339): they open
 // their link at a phone's width, go through the screens before it, have
@@ -63,19 +65,20 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
     });
   });
 
-  // The screens before it: their language, what this is, the guide.
+  // The screens before it: their language, what this is, the guide, read
+  // through.
   await signedInFor(page, addressOf(person));
+  await installReadingClock(page);
   await page.goto(link);
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Let’s start" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();
-  await page.getByRole("button", { name: "I’m ready" }).click();
-
   // The interview, typed.
   // Typed, his question stands on the stage to be read.
-  await expect(
-    page.getByRole("heading", { name: "What do you do most?" })
-  ).toBeVisible();
+  await throughTheGuide(page, {
+    ready: page.getByRole("button", { name: "I’m ready" }),
+    first: page.getByRole("heading", { name: "What do you do most?" }),
+  });
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
   await answer.press("Enter");
@@ -111,7 +114,11 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   // Nothing of it is kept in core, nor on the page opened again.
   await expect.poll(async () => await personIn(person)).toBeUndefined();
   await page.reload();
-  await expect(page.getByRole("heading").first()).toBeVisible();
+  // Opened again, it starts over, at the language: what it shows is read,
+  // then counted.
+  await expect(
+    page.getByRole("heading", { name: "Pick your language" })
+  ).toBeVisible();
   await expect(page.getByText(said)).toHaveCount(0);
   expect({
     failed: played.failed,

@@ -14,7 +14,7 @@ import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -58,7 +58,6 @@ import { askIn, codeStep, says, toolStep } from "./agent-chat.ts";
 import { published } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
-  allEmbedded,
   answersOf,
   markerWord,
   surfaces,
@@ -67,7 +66,6 @@ import {
   recallSurfaces,
   findingsOf,
   ownStoreOf,
-  settledOwnStores,
   nearestReadable,
   ownedRecall,
   ownedRecallOf,
@@ -92,10 +90,16 @@ import {
   twinOf,
 } from "./brain-next-surfaces.ts";
 import type { Probing } from "./brain-next-surfaces.ts";
+import {
+  brainWorkedNow,
+  ownStoreSettled,
+  ownAlarmRun,
+} from "./brain-worked.ts";
 import { chatIdsOf, codeStepTrace } from "./code-step-trace.ts";
 import { mockIdp } from "./idp.ts";
 import type { Claims } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
+import { between, putVector, questionVectorIn } from "./meaning-vectors.ts";
 import { answeringProvider, testModel } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";
@@ -391,7 +395,22 @@ describe(
           async () => await add(split(markers), { kind: "team", teamId: team })
         )
       );
-      await allEmbedded([reader]);
+      // Their own passage means exactly what the twins ask; the shared
+      // ones lie between both questions: nearer the markers' than it is,
+      // and near enough the twins' to follow it.
+      const markersAsk = await questionVectorIn(markers.join(" "));
+      const twinsAsk = await questionVectorIn(twins.join(" "));
+      await putVector(ownStoreOf(reader), own, 1, twinsAsk);
+      for (const source of shared) {
+        // oxlint-disable-next-line no-await-in-loop -- one put at a time
+        await putVector(
+          sharedStore(),
+          source,
+          1,
+          between(markersAsk, twinsAsk)
+        );
+      }
+      await brainWorkedNow();
       const drawn = async (words: readonly string[]) => {
         const { fromOwn, hands } = await ownedRecallOf(reader, words.join(" "));
         return {
@@ -455,7 +474,7 @@ describe(
         instructionGroups: [],
       };
       await recallFixture(probing);
-      await allEmbedded([reader.userId]);
+      await brainWorkedNow();
       const before = await answersOf(probing, ownedRecall);
 
       const othersReaders = await add(question, {
@@ -537,7 +556,7 @@ describe(
           microsoftGroup(otherTenant, otherTenantGroup),
         ],
       });
-      await allEmbedded([reader.userId, holder.userId]);
+      await brainWorkedNow();
       // While the list and the synced file still name them, they read
       // both, nearest of all: what the passes below hold would show them.
       const whileTheirs = await ownedRecallOf(reader.userId, question);
@@ -552,7 +571,7 @@ describe(
         readers: { kind: "none" },
         reason: "deleted",
       });
-      await allEmbedded([reader.userId, holder.userId]);
+      await brainWorkedNow();
       const findings = await findingsOf(
         "a reader of none of them",
         {
@@ -1937,9 +1956,10 @@ describe(
               String
             );
 
-      // Their own stores embedded and asleep before any pass, so no tick
-      // of theirs, on its own alarm, runs while one asks (`settledOwnStores`).
-      await settledOwnStores([holder, outsider]);
+      // Their own stores embedded before any pass, so every pass asks of
+      // what they hold embedded (`ownStoreSettled`).
+      await ownStoreSettled(holder);
+      await ownStoreSettled(outsider);
 
       return {
         holder,
@@ -3112,7 +3132,7 @@ describe(
           readers: { kind: "owner", personId: other },
           reason: "deleted",
         });
-        await runDurableObjectAlarm(ownStoreOf(other));
+        await ownAlarmRun(ownStoreOf(other));
         await workBrain(env, new Date(), noProducers);
         await brainStaffReport(env);
         await Promise.allSettled([

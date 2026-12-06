@@ -1,6 +1,5 @@
 import { recallBudgetMax, recallLimit } from "@grasp-os/brain-next/contract";
-import type { WorkOverview } from "@grasp-os/brain-next/contract";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -9,7 +8,6 @@ import { vi } from "vite-plus/test";
 import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
-  brainWorkOverview,
   recallAs,
   recallOwnedAs,
   workBrain,
@@ -19,6 +17,7 @@ import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { brainSurfaces, textOf } from "./brain-next-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-next-surfaces.ts";
+import { ownStoreSettled } from "./brain-worked.ts";
 import { noProducers } from "./no-producers.ts";
 import { stopIfEnded } from "./test-attempts.ts";
 
@@ -362,77 +361,11 @@ export const recalledByMeaning = async <T>(
 export const ownStoreOf = (person: string) =>
   inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${person}`);
 
-/** Most alarms a person's own store may take to embed what it holds. */
-const settleAlarmsMost = 50;
-
-/**
- * Runs each of `people`'s own stores' alarms until it sleeps, everything
- * it holds embedded: a store left to itself wakes on its own alarm, a
- * minute after a change, and embeds in the background, which a pass must
- * never straddle: its tick moves what a recall finds of the reader's own
- * between one question and the next (by meaning, their own passages come
- * in only once they have vectors), and a pass compares those answers.
- * Fails, naming the store, when it still wakes after `settleAlarmsMost`
- * alarms, or sleeps with a passage of its own not embedded.
- */
-export const settledOwnStores = async (
-  people: readonly string[]
-): Promise<void> => {
-  for (const person of people) {
-    let awake = true;
-    for (let run = 0; awake && run < settleAlarmsMost; run += 1) {
-      stopIfEnded();
-      // oxlint-disable-next-line no-await-in-loop -- one alarm after another
-      awake = await runDurableObjectAlarm(ownStoreOf(person));
-    }
-    stopIfEnded();
-    // oxlint-disable-next-line no-await-in-loop -- one store at a time
-    const { embedding } = await ownStoreOf(person).workOverview();
-    const done =
-      embedding.chunks === 0 ||
-      (embedding.rebuilt &&
-        embedding.embedded + embedding.unembeddable === embedding.chunks);
-    if (awake || !done) {
-      throw new Error(
-        `person:${person}'s own store wasn't embedded in ${settleAlarmsMost} alarms: ${JSON.stringify(embedding)}`
-      );
-    }
-  }
-};
-
-/** The queue's clock for the ticks `allEmbedded` runs: only forward. */
+/** The queue's clock for the ticks `embeddedThrough` runs: only forward. */
 const clock = { at: Date.now() };
 
 /** Most ticks the shared store may take to embed. */
 const embedTicksMost = 50;
-
-/**
- * Each of `people`'s own stores settled (`settledOwnStores`), then the
- * shared store ticked, as core's clock does, until everything it holds is
- * embedded, nothing waits and no erasure is under way: the shared store's
- * embedding then.
- */
-export const allEmbedded = async (
-  people: readonly string[]
-): Promise<WorkOverview["embedding"]> => {
-  await settledOwnStores(people);
-  for (let ticks = 0; ticks < embedTicksMost; ticks += 1) {
-    clock.at = Math.max(clock.at, Date.now()) + 60_000;
-    // oxlint-disable-next-line no-await-in-loop -- one tick at a time, as core's clock
-    await workBrain(env, new Date(clock.at), noProducers);
-    // oxlint-disable-next-line no-await-in-loop -- read after each tick
-    const { embedding, waiting, erasing } = await brainWorkOverview(env);
-    if (
-      embedding.rebuilt &&
-      embedding.embedded + embedding.unembeddable === embedding.chunks &&
-      waiting.length === 0 &&
-      erasing === 0
-    ) {
-      return embedding;
-    }
-  }
-  throw new Error(`Not everything was embedded in ${embedTicksMost} ticks`);
-};
 
 /**
  * How many passages the current versions of `sources` hold in the shared
@@ -461,16 +394,20 @@ export const embeddedOf = async (
   );
 
 /**
- * Each of `people`'s own stores settled (`settledOwnStores`), then the
- * shared store ticked, as core's clock does, until every passage of the
- * current versions of `sources` has a vector: as `allEmbedded`, for a test
+ * Each of `people`'s own stores settled (brain-worked.ts
+ * `ownStoreSettled`), then the shared store ticked, as core's clock does,
+ * until every passage of the current versions of `sources` has a vector:
+ * as `brainWorkedNow`, for a test
  * whose store still holds work earlier tests of its file left waiting.
  */
 export const embeddedThrough = async (
   people: readonly string[],
   sources: readonly SourceRef[]
 ): Promise<void> => {
-  await settledOwnStores(people);
+  for (const person of people) {
+    // oxlint-disable-next-line no-await-in-loop -- one store at a time
+    await ownStoreSettled(person);
+  }
   for (let ticks = 0; ticks < embedTicksMost; ticks += 1) {
     // oxlint-disable-next-line no-await-in-loop -- read before each tick
     const { chunks, embedded } = await embeddedOf(sources);
@@ -493,16 +430,14 @@ const askedEachByMeaning = async (
   const lines: unknown[] = [];
   for (const [name, probe] of among) {
     stopIfEnded();
-    // In a pass that reads as the person, their own store embedded and
-    // asleep before each surface asks: a probe before this one may have
-    // changed it (an own source added or removed, a skill, a memory), and
-    // its tick, on its own alarm, would then run between a marker's
-    // question and its twin's, moving what a recall finds of their own for
-    // one of them alone (GRA-2140). A pass as the company never reads
-    // it, and holds that it is never even addressed.
+    // In a pass that reads as the person, their own store embedded before
+    // each surface asks: a probe before this one may have changed it (an
+    // own source added or removed, a skill, a memory), and a marker and
+    // its twin must each be asked of it embedded (GRA-2140). A pass as the
+    // company never reads it, and holds that it is never even addressed.
     if (probing.personal) {
       // oxlint-disable-next-line no-await-in-loop -- one surface at a time
-      await settledOwnStores([probing.personId]);
+      await ownStoreSettled(probing.personId);
     }
     // oxlint-disable-next-line no-await-in-loop -- one surface at a time
     const asked = await recalledByMeaning(

@@ -1,12 +1,13 @@
 import { brainOf } from "@grasp-os/brain-next/contract";
 import { readDefinition } from "@grasp-os/runtime/definition";
 import { env } from "cloudflare:workers";
+import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
-import { addSource } from "../src/brain-next.ts";
+import { addSource, eraseSource } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { codeStep } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
@@ -76,12 +77,18 @@ export const holdThenCreate = action({
   }
 );
 
-/** A word no other test's sources hold: letters only. */
+/**
+ * A word no other test's sources hold: a fresh UUID's 32 hex digits, each
+ * as a letter (0 as "a" to f as "p"), so two are as unlikely to match, or
+ * to share a long run, as two UUIDs, and every one is as long.
+ */
 export const word = () =>
   `zq${crypto
     .randomUUID()
-    .replaceAll(/[^a-f]/gu, "")
-    .slice(0, 12)}`;
+    .replaceAll("-", "")
+    .replaceAll(/./gu, (digit) =>
+      String.fromCodePoint(97 + Number.parseInt(digit, 16))
+    )}`;
 
 /** The call of `path` with `input`, as the chat's code writes it. */
 export const callOf = (
@@ -141,7 +148,8 @@ export const ownSource = async (
 /**
  * A memory the company's Brain holds of a supplier, drawn from `source`,
  * a version the store holds of it, which `readers` may read: the
- * supplier's name and what it says.
+ * supplier's name and what it says. The source is erased once the test
+ * ends, and the memory with it: no later test, nor a retry, reads either.
  */
 export const supplierMemory = async (
   source: Parameters<typeof addSource>[1]["source"],
@@ -154,6 +162,9 @@ export const supplierMemory = async (
     change: crypto.randomUUID(),
     text: statement,
     readers,
+  });
+  onTestFinished(async () => {
+    await eraseSource(env, { source, readers, reason: "deleted" });
   });
   await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addMemories({
     change: crypto.randomUUID(),

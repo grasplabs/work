@@ -33,7 +33,6 @@ import type {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { says } from "./agent-chat.ts";
 import {
-  allEmbedded,
   embeddedOf,
   embeddedThrough,
   erasureUnfinished,
@@ -92,8 +91,10 @@ import {
   textOf,
 } from "./brain-next-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-next-surfaces.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";
@@ -334,15 +335,25 @@ describe(
         text: everyone,
         access: { kind: "audience", group: "company" },
       });
+      // Each passage every shape of reader may read means what the
+      // markers ask: found by meaning before, past the floor, whatever
+      // the test model makes of its words.
+      const asked = words.join(" ");
+      await meantAs(
+        sharedStore(),
+        { producer: "upload", id: everyoneId },
+        1,
+        asked
+      );
       onTestFinished(async () => {
         await eraseSource(env, {
           source: { producer: "upload", id: everyoneId },
           readers: { kind: "none" },
           reason: "deleted",
         });
-        await allEmbedded([]);
+        await brainWorkedNow();
       }, 120_000);
-      await allEmbedded([admin]);
+      await brainWorkedNow();
       const adminBefore = await answersOf(asAdmin, among);
       // Code's recall as an App acting for the reader, who is in the team
       // already: as the company alone, so before the team's handbook.
@@ -361,7 +372,8 @@ describe(
         { kind: "team", teamId: readersTeam },
         handbookId
       );
-      await allEmbedded([teamMate]);
+      await meantAs(sharedStore(), handbookId, 2, asked);
+      await brainWorkedNow();
       const mateBefore = await answersOf(asMate, amongMembers);
       const teamsBefore = await answersOf(asTeams, teamsAmong);
       const chatCodeBefore = await answersOf(probing, chatCode);
@@ -372,7 +384,8 @@ describe(
         kind: "owner",
         personId: reader,
       });
-      const readable = await allEmbedded([reader]);
+      await meantAs(ownStoreOf(reader), readersNote, 1, asked);
+      const { embedding: readable } = await brainWorkedNow();
       const before = await answersOf(probing, amongMembers);
 
       // A source the reader may read now, embedded, then erased once the
@@ -400,7 +413,7 @@ describe(
         text: `Policy for everyone ${sharedWord} ${fromCompanyMarker}`,
         access: { kind: "audience", group: "company" },
       });
-      await allEmbedded([reader]);
+      await brainWorkedNow();
       await add(
         `Final plan ${sharedWord} ${narrowedMarker}`,
         { kind: "team", teamId: secretTeam },
@@ -474,7 +487,7 @@ describe(
           ],
         });
       }
-      const hidden = await allEmbedded([reader, holder]);
+      const { embedding: hidden } = await brainWorkedNow();
       const plantedEmbedded = await embeddedOf(planted);
       // The hidden passages are near: the holder, who may read them, gets
       // them by meaning for the markers' question.
@@ -574,7 +587,7 @@ describe(
         readers: { kind: "team", teamId: readersTeam },
       });
       const whileErasing = await everyShape("an erasure under way");
-      const afterErasure = await allEmbedded([reader, holder]);
+      const { embedding: afterErasure } = await brainWorkedNow();
       const erasedGone = await everyShape("the erasure done");
       // In the holder's team for one recall, then out again: the very next
       // answers are as before.
@@ -742,7 +755,7 @@ describe(
         markers.map((marker) => [marker, marker])
       );
       await recallFixture(probing);
-      await allEmbedded([reader]);
+      await brainWorkedNow();
       const before = await answersOf(probing, ownedRecall);
       const atFirst = await ownedRecallOf(reader, question);
 
@@ -764,7 +777,7 @@ describe(
       const theirs: SourceReaders = { kind: "team", teamId: readersTeam };
       const erased = await add(question, theirs);
       const narrowed = await add(question, theirs);
-      await allEmbedded([reader, holder]);
+      await brainWorkedNow();
       // While the copies are theirs to read, they take every place: their
       // own passage and their team's go out. So the passes below would
       // see them if they counted.
@@ -793,7 +806,7 @@ describe(
           { among: ownedRecall, before }
         );
       });
-      await allEmbedded([reader, holder]);
+      await brainWorkedNow();
       const erasedGone = await findingsOf(
         "the reader, the erasure done",
         asReader,

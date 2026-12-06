@@ -1,10 +1,21 @@
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { accessTokenFor } from "../src/tokens.ts";
-import { appFor, callAs, classesNow, outcome } from "./connect.ts";
+import { connectionTokens } from "../src/db/schema.ts";
+import { accessTokenFor, grantedScopesOf } from "../src/tokens.ts";
+import {
+  appFor,
+  callAs,
+  classesNow,
+  connectAccount,
+  outcome,
+  ownAccount,
+  someone,
+} from "./connect.ts";
 import { planIds } from "./fixtures/graph-apps.ts";
 import {
   archiveFolderId,
@@ -35,10 +46,12 @@ import {
   workbookIds,
 } from "./fixtures/graph.ts";
 import {
+  audit,
   connected,
   connectedOwn,
   draftReply,
   driveInputs,
+  expire,
   graph,
   graphPaths,
   headersOf,
@@ -47,6 +60,7 @@ import {
   mailboxPath,
   manifest,
   planInputs,
+  providers,
   recipientsOf,
   requests,
   shownEmail,
@@ -1064,7 +1078,7 @@ describe("the Microsoft 365 connector's mail tools", () => {
       error: {
         code: "invalid",
         message:
-          "Categories can be set only in the person's own mailbox: Microsoft doesn't let Grasp read a shared mailbox's categories. A flag, or clearing its categories, works",
+          "Categories can be set only in the connection's own mailbox: Microsoft doesn't let Grasp read a shared mailbox's categories. A flag, or clearing its categories, works",
       },
     });
     // Neither its categories read nor the email changed.
@@ -1413,5 +1427,326 @@ describe("the Microsoft 365 connector's reply drafts", () => {
       writesDone: graph.writesDone(),
       writes: writes().length,
     }).toStrictEqual({ repeat: found, writesDone: 1, writes: 1 });
+  });
+});
+
+/** A token answer's `scope` without `rights`, as a renewal may list it. */
+const without = (scope: string, ...rights: string[]): string =>
+  scope
+    .split(" ")
+    .filter((right) => !rights.includes(right))
+    .join(" ");
+
+/** A token answer's `scope` with each right `from` named `to` instead. */
+const renamed = (scope: string, from: string, to: string): string =>
+  scope
+    .split(" ")
+    .map((right) => (right === from ? to : right))
+    .join(" ");
+
+/** The sign-in's rights, which a token answer may leave out. */
+const signInRights = ["openid", "profile", "email", "offline_access"];
+
+/** `scope` with each right but the OpenID ones named by Graph's URI. */
+const prefixed = (scope: string): string =>
+  scope
+    .split(" ")
+    .map((right) =>
+      signInRights.includes(right)
+        ? right
+        : `https://graph.microsoft.com/${right}`
+    )
+    .join(" ");
+
+/** The details of the events that marked `connectionId` for connecting again. */
+const marksOf = async (connectionId: string) => {
+  const events = await audit.events();
+  return events
+    .filter(
+      ({ action, target }) =>
+        action === "connection.needs_reauth" && target?.id === connectionId
+    )
+    .map(({ detail }) => detail);
+};
+
+/**
+ * Someone's connection with the company having `classes` on, with
+ * shared mailboxes' rights where `sharedMailbox`, and their own mailbox.
+ */
+const connectedWith = async (
+  classes: CompanyToolClass[],
+  sharedMailbox = false
+) => {
+  const person = someone();
+  const id = await connectAccount(providers, person, ownAccount(person), {
+    classes,
+    sharedMailbox,
+  });
+  return { connection: { id, person }, own: person.email };
+};
+
+/**
+ * How a renewal whose answer lists `granted` (its `scope`; null for none)
+ * leaves `connection`: how a read of `mailbox` ends after it, its
+ * standing, the grant connect keeps, and the events that marked it.
+ */
+const renewedWith = async (
+  { connection, own }: { connection: Connection; own: string },
+  granted: (before: string) => string | null
+) => {
+  const before = (await grantedScopesOf(env, connection.id)) ?? "";
+  const answered = granted(before);
+  providers.state.refreshGranted = answered;
+  await expire(connection);
+  const read = await outcome(
+    call(connection, "users.messages.list", { mailbox: own })
+  );
+  return {
+    read,
+    ...(await standingOf(connection)),
+    kept: await grantedScopesOf(env, connection.id),
+    before,
+    answered,
+    marks: await marksOf(connection.id),
+  };
+};
+
+/** Each of `renewals`, on its own new connection from `connect`, one after another. */
+const eachRenewed = async <Shape>(
+  renewals: Record<string, (before: string) => string | null>,
+  pick: (renewed: Awaited<ReturnType<typeof renewedWith>>) => Shape,
+  connect: () => Promise<{ connection: Connection; own: string }> = connectedOwn
+): Promise<Record<string, Shape>> => {
+  const outcomes: Record<string, Shape> = {};
+  for (const [name, renewal] of Object.entries(renewals)) {
+    // oxlint-disable-next-line no-await-in-loop -- one at a time: each sets the fake provider's one answer
+    outcomes[name] = pick(await renewedWith(await connect(), renewal));
+  }
+  return outcomes;
+};
+
+/** A renewal as kept: how it ends, and whether connect keeps what it answered. */
+const asAnswered = ({
+  read,
+  status,
+  tokens,
+  kept,
+  answered,
+  marks,
+}: Awaited<ReturnType<typeof renewedWith>>) => ({
+  read,
+  status,
+  tokens,
+  keptAsAnswered: kept === answered,
+  marks,
+});
+
+/** `shape` for each of `names`. */
+const each = <Shape>(names: string[], shape: Shape): Record<string, Shape> =>
+  Object.fromEntries(names.map((name) => [name, shape]));
+
+describe("a Microsoft 365 connection's renewal", () => {
+  it("keeps the connection whatever way its answer names the rights it held: order, case, repeats, Graph's URI, the sign-in's left out, a wider right, more besides, or a right the connector no longer asks for", async () => {
+    const renewals = {
+      asHeld: (before: string) => before,
+      reordered: (before: string) => before.split(" ").toReversed().join(" "),
+      upperCase: (before: string) => before.toUpperCase(),
+      repeated: (before: string) => `${before} ${before}`,
+      uri: prefixed,
+      signInLeftOut: (before: string) =>
+        without(before, ...signInRights, "User.Read"),
+      narrowerToo: (before: string) => `${before} Mail.Read Calendars.Read`,
+      gained: (before: string) => `${before} Chat.Read`,
+    };
+    const outcomes = await eachRenewed(renewals, asAnswered);
+    // Read own alone holds Mail.Read; a renewal that names the wider
+    // Mail.ReadWrite instead still holds it.
+    const wider = await eachRenewed(
+      { wider: (before) => renamed(before, "Mail.Read", "Mail.ReadWrite") },
+      asAnswered,
+      async () => await connectedWith(["read-own"])
+    );
+    // A right the grant held that the connector no longer asks for, as
+    // connect kept it for a connection made when it did: its renewal
+    // without it loses nothing a consent would give.
+    const undeclared = await eachRenewed(
+      { undeclared: (before) => without(before, "Contacts.Read") },
+      asAnswered,
+      async () => {
+        const made = await connectedOwn();
+        const granted = (await grantedScopesOf(env, made.connection.id)) ?? "";
+        await drizzle(env.DB)
+          .update(connectionTokens)
+          .set({ grantedScopes: `${granted} Contacts.Read` })
+          .where(eq(connectionTokens.connectionId, made.connection.id));
+        return made;
+      }
+    );
+    expect({ ...outcomes, ...wider, ...undeclared }).toStrictEqual(
+      each([...Object.keys(renewals), "wider", "undeclared"], {
+        read: "ok",
+        status: "active",
+        tokens: true,
+        keptAsAnswered: true,
+        marks: [],
+      })
+    );
+  });
+
+  it("keeps the connection and the grant it held when its answer names none: no scope, a blank or malformed one, or .default", async () => {
+    const renewals = {
+      unsaid: () => null,
+      blank: () => "",
+      spaces: () => "   ",
+      // RFC 6749 §3.3 puts one space between rights: connect reads any
+      // other answer as none.
+      doubleSpaced: (before: string) => before.split(" ").join("  "),
+      dotDefault: () => "https://graph.microsoft.com/.default",
+      dotDefaultAmongSignIn: () =>
+        "openid offline_access https://graph.microsoft.com/.default",
+    };
+    const outcomes = await eachRenewed(
+      renewals,
+      ({ read, status, tokens, kept, before, marks }) => ({
+        read,
+        status,
+        tokens,
+        keptAsBefore: kept === before,
+        marks,
+      })
+    );
+    expect(outcomes).toStrictEqual(
+      each(Object.keys(renewals), {
+        read: "ok",
+        status: "active",
+        tokens: true,
+        keptAsBefore: true,
+        marks: [],
+      })
+    );
+  });
+
+  it("marks the connection, once, when its answer holds less than it held, however it names the rest", async () => {
+    const renewals = {
+      mailLost: (before: string) => without(before, "Mail.ReadWrite"),
+      mailWriteNarrowed: (before: string) =>
+        renamed(before, "Mail.ReadWrite", "Mail.Read"),
+      calendarLostUnderUri: (before: string) =>
+        without(
+          prefixed(before),
+          "https://graph.microsoft.com/Calendars.ReadWrite"
+        ),
+      filesLostUpperCase: (before: string) =>
+        without(before.toUpperCase(), "FILES.READWRITE.ALL"),
+    };
+    const outcomes = await eachRenewed(
+      renewals,
+      ({ read, status, tokens, kept, marks }) => ({
+        read,
+        status,
+        tokens,
+        kept,
+        marks,
+      })
+    );
+    expect(outcomes).toStrictEqual(
+      each(Object.keys(renewals), {
+        read: "connect.connection_inactive",
+        status: "needs_reauth",
+        tokens: false,
+        kept: null,
+        marks: [{ provider: "microsoft", reason: "scopes_changed" }],
+      })
+    );
+  });
+
+  it("asks a person to connect again, once, when it comes back without their own mail's rights, and connecting again fixes it", async () => {
+    const { connection, own } = await connectedOwn();
+    const before = (await grantedScopesOf(env, connection.id)) ?? "";
+    providers.state.refreshGranted = without(
+      before,
+      "Mail.Read",
+      "Mail.ReadWrite"
+    );
+    await expire(connection);
+    const read = async () =>
+      await outcome(call(connection, "users.messages.list", { mailbox: own }));
+    const refused = { first: await read(), again: await read() };
+    const sentToMail = graphPaths().filter((path) =>
+      path.endsWith("/messages")
+    );
+    const marked = await marksOf(connection.id);
+    providers.state.refreshGranted = undefined;
+    const reconnected = await connectAccount(
+      providers,
+      connection.person,
+      ownAccount(connection.person)
+    );
+    const afterwards = await read();
+    // A later renewal that holds the same keeps it.
+    await expire(connection);
+    expect({
+      refused,
+      sentToMail,
+      marked,
+      reconnected,
+      afterwards,
+      renewedAfterwards: await read(),
+      standing: await standingOf(connection),
+      marks: await marksOf(connection.id),
+    }).toStrictEqual({
+      refused: {
+        first: "connect.connection_inactive",
+        again: "connect.connection_inactive",
+      },
+      sentToMail: [],
+      marked: [{ provider: "microsoft", reason: "scopes_changed" }],
+      reconnected: connection.id,
+      afterwards: "ok",
+      renewedAfterwards: "ok",
+      standing: { status: "active", tokens: true },
+      marks: [{ provider: "microsoft", reason: "scopes_changed" }],
+    });
+  });
+
+  it("asks a person to connect again, once, when it comes back without a shared mailbox's rights, and connecting again fixes it", async () => {
+    const { connection } = await connectedWith(classesNow.classes, true);
+    const before = (await grantedScopesOf(env, connection.id)) ?? "";
+    providers.state.refreshGranted = without(before, "Mail.ReadWrite.Shared");
+    await expire(connection);
+    const read = async () =>
+      await outcome(
+        callAs(appFor(connection.person.userId), {
+          connectionId: connection.id,
+          action: "users.messages.list",
+          input: { mailbox: invoices },
+          resource: invoices,
+        })
+      );
+    const refused = { first: await read(), again: await read() };
+    const marked = await marksOf(connection.id);
+    providers.state.refreshGranted = undefined;
+    await connectAccount(
+      providers,
+      connection.person,
+      ownAccount(connection.person),
+      { classes: classesNow.classes, sharedMailbox: true }
+    );
+    expect({
+      heldBefore: before.split(" ").includes("Mail.ReadWrite.Shared"),
+      refused,
+      marked,
+      afterwards: await read(),
+      standing: await standingOf(connection),
+    }).toStrictEqual({
+      heldBefore: true,
+      refused: {
+        first: "connect.connection_inactive",
+        again: "connect.connection_inactive",
+      },
+      marked: [{ provider: "microsoft", reason: "scopes_changed" }],
+      afterwards: "ok",
+      standing: { status: "active", tokens: true },
+    });
   });
 });

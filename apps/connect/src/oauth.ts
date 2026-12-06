@@ -1380,7 +1380,10 @@ const finishFlow = async (
 ): Promise<{ connectionId: string; returnTo: string }> => {
   const refuse: Refuse = async (
     reason,
-    { outcome = "refused", connectionId } = {}
+    {
+      outcome = "refused",
+      connectionId,
+    }: NonNullable<Parameters<Refuse>[1]> = {}
   ) => {
     await auditRefusal(
       env,
@@ -1789,7 +1792,10 @@ export const connectWithKey = async (
   }
   const refuse: Refuse = async (
     reason,
-    { outcome = "refused", connectionId } = {}
+    {
+      outcome = "refused",
+      connectionId,
+    }: NonNullable<Parameters<Refuse>[1]> = {}
   ) => {
     await auditRefusal(
       env,

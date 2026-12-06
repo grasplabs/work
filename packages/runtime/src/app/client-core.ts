@@ -58,6 +58,11 @@ import { Submissions } from "./submissions.ts";
 //   or joins it while it still runs, and never runs it a second time. An
 //   outcome the host itself can't tell (`function.sandbox_lost`) is that
 //   receipt: it rejects at once, with its key.
+// - A page shows what was there before a save it awaited: core answers a
+//   mutation's commit only once every query the page follows that the
+//   commit changed was pushed its new result and the page took it
+//   (core's query-subscriptions.ts `settled`), so the client neither
+//   waits nor counts on its own.
 // - Retries spend the person's request budget: reads run at most
 //   `maxReadsInFlight` at once, a refusal for the budget waits as long as it
 //   says, a save is sent again for `submissionBudgetMs` rather than a few
@@ -124,9 +129,10 @@ export interface MutationOptions<
 > extends SubmitOptions {
   /**
    * Shows the mutation's expected result at once: changes the results of
-   * queries the page shows (`OptimisticLocalStore`), until Grasp's own
-   * results include the commit, or the mutation fails, which shows them
-   * as they are again. It may run more than once, over newer results.
+   * queries the page shows (`OptimisticLocalStore`) until the mutation
+   * settles: Grasp's own results then, which include the commit, or, when
+   * it fails, show them as they are again. It may run more than once, over
+   * newer results.
    */
   readonly optimisticUpdate?: OptimisticUpdate<Args>;
 }
@@ -378,8 +384,9 @@ export class GraspClient {
   /**
    * Runs the mutation `reference` names with `args` as one logical
    * submission: resolves with its declared result once the host confirms
-   * the commit, or rejects with a structured error. See
-   * `MutationOptions`.
+   * the commit, which it does once every query the page follows that the
+   * commit changed shows it (Grasp's value, if its server changed what
+   * was sent), or rejects with a structured error. See `MutationOptions`.
    */
   async mutation<Reference extends MutationReference>(
     reference: Reference,

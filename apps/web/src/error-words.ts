@@ -386,6 +386,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "sync.not_found": msg`This connection no longer exists, or can no longer be read this way.`,
   "sync.inactive": msg`This connection stopped working and needs to be connected again.`,
   "sync.service_off": msg`This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.`,
+  "sync.org_blocked": msg`Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.`,
   "sync.place_refused": msg`This isn't one of the places chosen for this connection.`,
   "sync.picks_changed": msg`Someone else changed the chosen places. Look at them again.`,
   "sync.unacknowledged": msg`Confirm who will be able to read everything in these places before you save.`,
@@ -539,9 +540,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "hear.busy": msg`Listening is busy right now. Type your answer, or try again in a moment.`,
   "hear.unavailable": msg`Voice input isn't set up for your company yet. Type your answer.`,
   "hear.failed": msg`That couldn't be written down. Say it once more, or type it.`,
-  "project.not_found": msg`This project no longer exists, or it isn't shared with you.`,
-  "project.member_invalid": msg`This person or team can't be added to the project.`,
-  "project.item_not_found": msg`This App or workflow no longer exists, or you can't open it.`,
   "request.timeout": msg`This took too long to reach Grasp. Check your internet connection and try again.`,
   "internal.unexpected": msg`Something went wrong. Try again, and contact Grasp support if it keeps happening.`,
 };

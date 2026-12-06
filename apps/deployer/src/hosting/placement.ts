@@ -31,7 +31,11 @@ import { ProvisionError } from "../provision/errors.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
 import { currentRun, hasEnded } from "../runners.ts";
 import { InventoryError, placeClient, placementOf } from "./inventory.ts";
-import { ProvisionOperationError, provisionOf } from "./operation.ts";
+import {
+  ProvisionOperationError,
+  operationStateOf,
+  provisionOf,
+} from "./operation.ts";
 import { clientHostingOf } from "./organization.ts";
 import { provisionPlacedClient } from "./workflow.ts";
 
@@ -147,12 +151,13 @@ export const getClientHosting = async (
   const placement = await placementOf(db, clientId);
   const hosting = await clientHostingOf(db, clientId);
   const operation = await provisionOf(db, clientId);
+  const state = operationStateOf(client.status, operation);
   const current = await currentRun(env, clientId);
-  const attempt = attemptOf(current, operation?.status);
+  const attempt = attemptOf(current, state.last?.state);
   const destinationId = placement?.destinationId ?? stageDestinationOf(env);
   const target = await targetReleaseOf(db, clientId);
   const suggestedReleaseId =
-    client.status === "provisioning" && hosting.hosting === "grasp_cloud"
+    state.setup !== null && hosting.hosting === "grasp_cloud"
       ? (target?.releaseId ?? null)
       : null;
   return {
@@ -167,7 +172,7 @@ export const getClientHosting = async (
             placedAt: placement.placedAt,
           },
     destinationId,
-    active: client.status === "active",
+    state,
     offboardedAt: client.offboardedAt,
     operation:
       operation === undefined
@@ -175,15 +180,13 @@ export const getClientHosting = async (
         : {
             releaseId: operation.releaseId,
             previousReleaseId: operation.previousReleaseId,
-            status: operation.status,
-            step: operation.step,
             error: operation.error,
             startedBy: operation.startedBy,
             updatedAt: operation.updatedAt,
           },
     suggestedReleaseId,
     notStarted:
-      operation === undefined && client.status === "provisioning"
+      state.setup !== null && state.last === null
         ? notStartedOf(hosting, destinationId, suggestedReleaseId)
         : null,
     run: attempt,
