@@ -325,6 +325,21 @@ export const readInto = async (page: Page, next: Locator): Promise<void> => {
 };
 
 /**
+ * `readUntil` what stands while a line is read (`gone`) is gone: a step
+ * that ends by itself once its line has been read, with nothing after it
+ * that the page's clock may run on for.
+ */
+export const readPast = async (page: Page, gone: Locator): Promise<void> => {
+  await readUntil(
+    page,
+    async () => {
+      await gone.waitFor({ state: "hidden", timeout: lookMs });
+    },
+    wayOnMs
+  );
+};
+
+/**
  * `readUntil` the step's way on (`wayOn`) can be clicked: it fades in,
  * inert until then, once the step's line has been read, or, for a way on
  * that comes after several lines, once all of them have (`withinMs` on the
