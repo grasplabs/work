@@ -4,6 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { appPackageModules } from "../src/packages/build.ts";
 import {
@@ -47,6 +48,55 @@ import { signedInApi } from "./sign-in.ts";
 // it, and a build a limit stopped or a restart lost.
 
 mockIdpWith(idp);
+
+/**
+ * Holds the preview's next pass once it read the draft: where it looks
+ * whether its kept frame still stands (R2's `head` of a frame), before it
+ * builds, until `release`. And counts the reads of the gate's verdict of
+ * a revision, a check's last step before it asks for the build. In every
+ * isolate of the test's runtime, the preview object's included.
+ */
+const holdAfterRead = () => {
+  const { FILES: files } = env;
+  const state = { armed: true, reached: false, released: false };
+  env.FILES = new Proxy(files, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (property !== "head" || typeof value !== "function") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return async (key: string): Promise<unknown> => {
+        if (state.armed && key.startsWith("page-frames/")) {
+          state.armed = false;
+          state.reached = true;
+          while (!state.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(5);
+          }
+        }
+        const head: unknown = await Reflect.apply(value, target, [key]);
+        return head;
+      };
+    },
+  });
+  // A check reads the gate's verdict of its revision, then asks for the
+  // build (`#buildOf`) in the same moment when it finds none.
+  const verdicts = vi.spyOn(GateStore.prototype, "verdict");
+  onTestFinished(() => {
+    state.released = true;
+    env.FILES = files;
+    verdicts.mockRestore();
+  });
+  return {
+    reached: () => state.reached,
+    /** How often the gate's verdict of `revision` was read. */
+    verdictsOf: (revision: number) =>
+      verdicts.mock.calls.filter(([read]) => read === revision).length,
+    release: () => {
+      state.released = true;
+    },
+  };
+};
 
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("pushes an open frame, and hands a new open, nothing of a build that bundles a package revoked by a rescan whose build of the preview was lost: the draft is built again", async () => {
@@ -430,6 +480,82 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     const pushed = refreshed(await following.at(stopped));
     await following.release();
     expect(pushed.revision).toBe(stopped);
+  });
+
+  it("answers a write's check that comes after its pass read the draft, before it builds, from that pass: a build stopped at a limit is built again its few times, once", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const following = await followBuilds(builder, app);
+    const logged = vi.spyOn(console, "info");
+    onTestFinished(() => {
+      logged.mockRestore();
+    });
+    // Whatever opening the App started is done: the next pass is the write's.
+    await previewOf(app).prepare();
+    const held = holdAfterRead();
+    const { pushed, builds, checked } = await withPageCompilesStopped(
+      async () => {
+        const stopped = await writeDraftNow(builder, app, {
+          "src/routes/index.tsx": deskSaying("Stopped"),
+        });
+        // The pass read the draft, and stands before its build.
+        await vi.waitFor(() => {
+          expect(held.reached()).toBeTruthy();
+        });
+        const read = held.verdictsOf(stopped);
+        const checking = previewOf(app).checked(stopped);
+        // A check read the gate's verdict of that revision, found none,
+        // and asked for its build while the pass stood before it.
+        await vi.waitFor(() => {
+          expect(held.verdictsOf(stopped)).toBeGreaterThan(read);
+        });
+        held.release();
+        const told = await following.at(stopped);
+        const answered = await checking;
+        return {
+          pushed: told,
+          checked: answered.revision === stopped,
+          builds: linesOf(logged, {
+            event: "preview.prepare",
+            outcome: "unchecked",
+            appId: app,
+          }),
+        };
+      }
+    );
+    await following.release();
+
+    expect({ pushed: failedWith(pushed), checked, builds }).toStrictEqual({
+      pushed: "page.build_slow",
+      // Answered by the build of the pass that read its revision.
+      checked: true,
+      // That pass's build, and three more: no second round.
+      builds: 4,
+    });
+  });
+
+  it("builds a write that lands while a pass stands between its read of the draft and its build, once that pass ended", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    await previewOf(app).prepare();
+    const held = holdAfterRead();
+    await writeDraftNow(builder, app, {
+      "src/routes/index.tsx": deskSaying("First"),
+    });
+    await vi.waitFor(() => {
+      expect(held.reached()).toBeTruthy();
+    });
+    // Written while that pass, of the first, waits before its build.
+    const second = await writeDraftNow(builder, app, {
+      "src/routes/index.tsx": deskSaying("Second"),
+    });
+    held.release();
+    const answered = await previewOf(app).checked(second);
+
+    expect({
+      revision: answered.revision,
+      outcome: answered.outcome,
+    }).toStrictEqual({ revision: second, outcome: "passed" });
   });
 
   it("tells the page a build keeps stopping at a limit only once it was built again a few times, each after a longer pause", async () => {
