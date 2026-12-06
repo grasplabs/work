@@ -1,4 +1,5 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
+import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import type {
   FactTag,
   InterviewPhase,
@@ -287,6 +288,19 @@ const unheld = (): void => {
   );
 };
 
+/**
+ * The interview with its clock moved on (`ticked`), as a turn lands in the conversation or one
+ * opens: they are there, so only a gap of more than `awayAfterMs` between turns is time away. To
+ * now while the conversation goes on; while it is held, only to when it was held, as the time
+ * held is added once it can go on (`unheld`), never again as a gap. Moved only as a conversation
+ * opened, five minutes into one that never paused every further second was time away, so the
+ * minutes stood still and the time was never up; counted both ways, an outage rewound them.
+ */
+const clocked = (progress: InterviewProgress): InterviewProgress => {
+  const at = heldSince ?? Date.now();
+  return (progress.seenAt ?? 0) > at ? progress : ticked(progress, at);
+};
+
 /** Nothing stands in the bar any more. */
 const unstuck = (): void => {
   owed = null;
@@ -417,8 +431,8 @@ const standingOf = (told: LoopWords) => {
   }
   // The clock moves on to this call first: the minutes core is told leave
   // out what was time away since the last one.
-  const at = Date.now();
-  update((progress) => ticked(progress, at));
+  update(clocked);
+  const at = heldSince ?? Date.now();
   const now = progressNow();
   return {
     secret: link.secret,
@@ -662,7 +676,7 @@ const keepResting = (): void => {
   liveResting = [];
   for (const sentence of resting) {
     update((progress) =>
-      withSpoken(progress, { from: "person", text: sentence })
+      withSpoken(clocked(progress), { from: "person", text: sentence })
     );
   }
 };
@@ -788,7 +802,7 @@ const liveSegment = ({ id, from, text, final }: LiveSegment): void => {
     const apart = hisFirst;
     hisFirst = false;
     update((progress) =>
-      withSpoken(progress, { from: "stephen", text: heardText }, apart)
+      withSpoken(clocked(progress), { from: "stephen", text: heardText }, apart)
     );
     if (apart) {
       flushEarly();
@@ -1400,7 +1414,7 @@ export const sendTyped = (text: string): void => {
   const at = performance.now();
   meter.sent(at);
   update((progress) =>
-    withLine(progress, {
+    withLine(clocked(progress), {
       from: "person",
       text: typed,
       typed: true,
@@ -1552,8 +1566,12 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   on = false;
   void leaveLive();
   if (!keep) {
+    // Nor was he told the time is up, or owed a summary at once: the conversation the copy kept
+    // elsewhere opens is told so again, as its minutes say (page.tsx `useClock`).
     unsent = [];
     early = [];
+    toldTimeUp = false;
+    sumUpOnJoin = false;
   }
   owed = null;
   unheld();
