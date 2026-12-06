@@ -13,6 +13,8 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { markMade, showsMadeTip } from "./apps/made-tip.ts";
+import { close as closeNotice, isClosed } from "./apps/test-data-closed.ts";
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { slotOf } from "./chat/chat-subject.ts";
 import { draftFor } from "./chat/drafts.ts";
@@ -29,6 +31,10 @@ import {
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
 import { changeFailureText } from "./core-dropped-error.ts";
 import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
+import {
+  keepWhileSigningIn,
+  takeKeptWhileSigningIn,
+} from "./interview/signing-in.ts";
 import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
@@ -103,6 +109,13 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
     hostTakesMs: 0,
   };
   const opened: Fake[] = [];
+  /**
+   * The page's clock, as a browser's (`performance.now()`): milliseconds
+   * since the tab loaded, never the time of day, which the test's clock
+   * moves on as the fake timers run.
+   */
+  const loadedAt = Date.now();
+  const sinceLoad = (): number => Date.now() - loadedAt;
   /** How core closed each stand-in connection as its session ended. */
   const closedAs = new WeakMap<object, "signed-out" | "expired">();
   const ended: string[] = [];
@@ -216,7 +229,7 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
     ...(pageEvents
       ? {
           clock: {
-            now: () => Date.now(),
+            now: sinceLoad,
             visible: () => document.visibilityState === "visible",
           },
         }
@@ -225,7 +238,7 @@ const tab = (answers: Answer[], { pageEvents = false } = {}) => {
             back = onBack;
             offline = onOffline;
           },
-          clock: { now: () => Date.now(), visible: () => page.visible },
+          clock: { now: sinceLoad, visible: () => page.visible },
         }),
     endedAs: (api) => closedAs.get(api),
     checkHost: async () => {
@@ -298,6 +311,36 @@ const typedOf = (userId: string) => ({
 
 const allTyped = { draft: "Who owes us?", setup: true, lines: true };
 const noneTyped = { draft: "", setup: false, lines: false };
+
+/**
+ * What a person leaves open in this tab besides what they typed: a chat,
+ * an App they just made and a notice they closed in another, and, for a
+ * sign-in under way, a chat link and an interview link.
+ */
+const leftOpen = (): void => {
+  setActiveChat("their-chat");
+  markMade("invoice-desk");
+  closeNotice("invoice-desk", "emptied-1");
+  keepChatLink("their-chat-link-secret");
+  keepWhileSigningIn("their-interview-secret");
+};
+
+/** What of `leftOpen` this tab still holds. */
+const stillOpen = () => ({
+  chat: activeChat() !== undefined,
+  madeTip: showsMadeTip("invoice-desk"),
+  noticeClosed: isClosed("invoice-desk", "emptied-1"),
+  chatLink: pendingChatLink() !== undefined,
+  interviewLink: takeKeptWhileSigningIn().secret !== null,
+});
+
+const noneOpen = {
+  chat: false,
+  madeTip: false,
+  noticeClosed: false,
+  chatLink: false,
+  interviewLink: false,
+};
 
 /** What the document says of whether the tab is shown, saying nothing of it. */
 const shownAs = (state: DocumentVisibilityState): void => {
@@ -524,18 +567,12 @@ describe("the tab's one connection to core", () => {
     localStorage.clear();
   });
 
-  it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more, and forgets what the person typed and didn't send, their chat link and their half-done setup, as signing out here does", async () => {
+  it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more, and forgets what the person typed and didn't send and everything they left open, as signing out here does", async () => {
     const { core, opened, ended } = tab([one]);
     await core.session();
     const frame = frameOn(core);
-    keepChatLink("their-chat-link-secret");
-    const draft = "grasp.chat.draft.one.chat-1";
-    localStorage.setItem(draft, JSON.stringify({ text: "Who owes us?" }));
-    localStorage.setItem(
-      keptKey("their-account"),
-      JSON.stringify({ reached: 3, message: "Hi all, ..." })
-    );
     typedBy("one");
+    leftOpen();
 
     // Signed out on another device, or removed: core closes the connection.
     opened[0]?.endSession();
@@ -544,18 +581,14 @@ describe("the tab's one connection to core", () => {
       told: frame.told,
       ended,
       opened: opened.length,
-      chatLink: pendingChatLink(),
-      draft: localStorage.getItem(draft),
-      setup: localStorage.getItem(keptKey("their-account")),
       typed: typedOf("one"),
+      open: stillOpen(),
     }).toStrictEqual({
       told: ["signed-out"],
       ended: ["page reloads"],
       opened: 1,
-      chatLink: undefined,
-      draft: null,
-      setup: null,
       typed: noneTyped,
+      open: noneOpen,
     });
     await expect(refusal(core.session())).resolves.toBe("auth.unauthenticated");
   });
@@ -565,15 +598,13 @@ describe("the tab's one connection to core", () => {
     await core.session();
     const frame = frameOn(core);
     typedBy("one");
-    setActiveChat("their-chat");
-    keepChatLink("their-chat-link-secret");
+    leftOpen();
 
     opened[0]?.expireSession();
     const after = {
       told: [...frame.told],
       ended: [...ended],
-      chat: activeChat(),
-      chatLink: pendingChatLink(),
+      open: stillOpen(),
     };
     // They sign in again: the page loads anew, on a connection as them.
     const again = tab([one]);
@@ -583,8 +614,7 @@ describe("the tab's one connection to core", () => {
       after: {
         told: ["expired"],
         ended: ["page reloads"],
-        chat: undefined,
-        chatLink: undefined,
+        open: noneOpen,
       },
       typed: allTyped,
     });
@@ -629,6 +659,36 @@ describe("the tab's one connection to core", () => {
       });
     }
   );
+
+  it("forgets what the last person left open as a page's first connection finds nobody signed in, wherever they then sign in, but keeps the links a sign-in under way needs, and what was typed for its own person", async () => {
+    typedBy("one");
+    leftOpen();
+    const { core } = tab(["nobody"]);
+
+    await refusal(core.session());
+
+    expect({ open: stillOpen(), typed: typedOf("one") }).toStrictEqual({
+      open: { ...noneOpen, chatLink: true, interviewLink: true },
+      typed: allTyped,
+    });
+  });
+
+  it("keeps the typed text of whoever is signed in now when a tab left in the background finds someone else signed in", async () => {
+    const { core, opened, comeBack } = tab([one, two]);
+    await core.session();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    typedBy("one");
+    typedBy("two");
+
+    opened[0]?.break();
+    comeBack();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect({ one: typedOf("one"), two: typedOf("two") }).toStrictEqual({
+      one: noneTyped,
+      two: allTyped,
+    });
+  });
 
   it("keeps only the typed text of whoever signs in, so what someone else left on the browser, its page opened anew, stays for nobody else", async () => {
     typedBy("one");
@@ -1468,6 +1528,7 @@ class CoreOnConnection extends RpcTarget {
  * is shown, as it changes; shown when not given.
  */
 const tabOverSockets = (outcomes: Outcome[], tabIs?: { visible: boolean }) => {
+  const loadedAt = Date.now();
   const took: string[] = [];
   const signedOut = new WeakSet<object>();
   /** What the page hears of coming back, and of going offline. */
@@ -1511,8 +1572,12 @@ const tabOverSockets = (outcomes: Outcome[], tabIs?: { visible: boolean }) => {
       pageEvents.back = onBack;
       pageEvents.offline = onOffline;
     },
-    // In front unless `tabIs` says otherwise.
-    clock: { now: () => Date.now(), visible: () => tabIs?.visible ?? true },
+    // In front unless `tabIs` says otherwise; its time counted from the
+    // tab's load, as a browser's.
+    clock: {
+      now: () => Date.now() - loadedAt,
+      visible: () => tabIs?.visible ?? true,
+    },
     endedAs: (api) => (signedOut.has(api) ? "signed-out" : undefined),
   });
   return {

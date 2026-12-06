@@ -44,13 +44,16 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 //   gone when they sign out, here or elsewhere, are removed, or someone
 //   else signs in. A session that merely ran out keeps it for them alone,
 //   to find once they sign in again; whoever signs in next on the browser
-//   keeps only their own (`keepOnlyTypedOf`, as every connection answers).
+//   keeps only their own (`keepOnlyTypedOf`, as every connection answers;
+//   the interview's page, which opens none, forgets everyone's as it is
+//   back from signing in: interview/api.ts `linkSecret`).
 // - The rest (open chats, a chat link or an interview link this tab
 //   kept for a sign-in, which Apps they made or closed a notice of): gone
 //   however the session ends, ran out too.
 //
-// A page that opens signed out can't know why the last session ended: it
-// forgets what a page left signed out may (`forgetSignedOut`), and what
+// A page whose connection finds nobody signed in, and knew nobody, can't
+// know why the last session ended: it forgets what a page left signed out
+// may (`forgetSignedOut`), wherever the person then signs in, and what
 // was typed stays until the next sign-in keeps only that person's.
 
 /**
@@ -60,14 +63,17 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
  * keeps for a sign-in under way (a chat link, an interview's link), which
  * the next sign-in needs.
  */
-export const forgetSignedOut = (): void => {
+const forgetSignedOut = (): void => {
   forgetActiveChats();
   forgetMadeTips();
   forgetClosedNotices();
 };
 
-/** Forgets what anyone typed and didn't send in this browser but `userId`. */
-const keepOnlyTypedOf = (userId: string): void => {
+/**
+ * Forgets what anyone typed and didn't send in this browser but `userId`,
+ * or everyone's.
+ */
+export const keepOnlyTypedOf = (userId?: string): void => {
   forgetDrafts(userId);
   forgetKeptSetups(userId);
 };
@@ -75,15 +81,15 @@ const keepOnlyTypedOf = (userId: string): void => {
 /**
  * Forgets what this browser kept of the person whose session ended, `why`
  * (see above): all of it, but for what they typed and didn't send when it
- * merely ran out.
+ * merely ran out; with someone else signed in now, `signedInNow` when
+ * known, what they typed is theirs and stays.
  */
-const forgetEnded = (why: SessionEnded): void => {
+const forgetEnded = (why: SessionEnded, signedInNow?: string): void => {
   forgetSignedOut();
   forgetChatLink();
   forgetKeptWhileSigningIn();
   if (why !== "expired") {
-    forgetDrafts();
-    forgetKeptSetups();
+    keepOnlyTypedOf(signedInNow);
   }
 };
 
@@ -736,6 +742,11 @@ export class CoreConnection {
    * finds it gone. Once only; a connection closed already changes nothing.
    */
   end(why: SessionEnded): void {
+    this.#end(why);
+  }
+
+  /** {@link end}, and who is signed in now, when a connection found out. */
+  #end(why: SessionEnded, signedInNow?: string): void {
     if (this.#closed) {
       return;
     }
@@ -753,7 +764,7 @@ export class CoreConnection {
         failures.push(error);
       }
     }
-    forgetEnded(why);
+    forgetEnded(why, signedInNow);
     this.#onSessionEnded(why);
     if (failures.length > 0) {
       throw new AggregateError(failures, "Stopping a frame failed.");
@@ -763,12 +774,13 @@ export class CoreConnection {
   /**
    * How the person's session ended, found gone by a connection made again
    * (core closed none, or the page didn't hear it: a laptop asleep): run
-   * out once its end has passed on the page's clock, by more than the
-   * clock's leeway; before then, or unknown, signed out.
+   * out once its end has passed by the time of day, by more than the
+   * clock's leeway; before then, or unknown, signed out. The time of day,
+   * never the page's clock, which counts from the page's load.
    */
   #gone(): "signed-out" | "expired" {
     const end = Date.parse(this.#person?.expiresAt ?? "");
-    return this.#clock.now() >= end + expiryLeewayMs ? "expired" : "signed-out";
+    return Date.now() >= end + expiryLeewayMs ? "expired" : "signed-out";
   }
 
   /**
@@ -952,14 +964,20 @@ export class CoreConnection {
       ) {
         disposeQuietly(api);
         const why = person === undefined ? this.#gone() : "principal-changed";
-        this.end(why);
+        this.#end(why, person?.userId);
         throw endedErrors[why]();
       }
-      this.#person ??= person;
-      // Signed in: only their own typed text stays in this browser.
-      if (person !== undefined) {
+      // Signed in: only their own typed text stays in this browser. Nobody,
+      // and nobody known before: whoever was last signed in left this page
+      // signed out, wherever the next person signs in.
+      if (person === undefined) {
+        if (this.#person === undefined) {
+          forgetSignedOut();
+        }
+      } else {
         keepOnlyTypedOf(person.userId);
       }
+      this.#person ??= person;
       this.#live = api;
       this.#setReach("reachable");
       // Registered after the answer, it still hears of a break before it.

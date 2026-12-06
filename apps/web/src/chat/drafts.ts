@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { forgetStoredUnder } from "../stored.ts";
 import type { BoxMention } from "./mentions.tsx";
 
 // What the person typed in a chat's box and hasn't sent, kept per chat in
@@ -190,25 +191,13 @@ export const moveNewDraft = (
  */
 export const forgetDrafts = (keeping?: string): void => {
   const theirs = keeping === undefined ? undefined : `${prefix}${keeping}.`;
-  const forgotten = (key: string): boolean =>
-    key.startsWith(prefix) && (theirs === undefined || !key.startsWith(theirs));
+  const kept = (key: string): boolean =>
+    theirs !== undefined && key.startsWith(theirs);
   for (const key of read.keys()) {
-    if (forgotten(key)) {
+    if (!kept(key)) {
       read.delete(key);
     }
   }
-  try {
-    const keys = Array.from(
-      { length: localStorage.length },
-      (_, index) => localStorage.key(index) ?? ""
-    );
-    for (const key of keys) {
-      if (forgotten(key)) {
-        localStorage.removeItem(key);
-      }
-    }
-  } catch {
-    // Storage refused: nothing was kept.
-  }
+  forgetStoredUnder(() => localStorage, prefix, kept);
   told();
 };

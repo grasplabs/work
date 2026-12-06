@@ -118,4 +118,23 @@ describe("a chat's draft", () => {
       kept: Object.keys(localStorage),
     }).toStrictEqual({ draft: emptyDraft, kept: ["grasp.chat.choice.ada"] });
   });
+
+  it("keeps only the person's own once they sign in, never another's whose id theirs starts", () => {
+    const typed = { text: "Who owes us?", mentions: [] };
+    keepDraft("a", "chat-1", "chat", typed);
+    keepDraft("a", undefined, "chat", typed);
+    keepDraft("ab", "chat-1", "chat", typed);
+
+    forgetDrafts("a");
+
+    expect({
+      own: draftFor("a", "chat-1", "chat").text,
+      next: draftFor("a", undefined, "chat").text,
+      other: draftFor("ab", "chat-1", "chat"),
+    }).toStrictEqual({
+      own: "Who owes us?",
+      next: "Who owes us?",
+      other: emptyDraft,
+    });
+  });
 });

@@ -28,6 +28,7 @@ import { interviewKindSchema } from "@grasp-os/shared/onboarding";
 import { t } from "@lingui/core/macro";
 import { z } from "zod";
 
+import { keepOnlyTypedOf } from "../core-connection.ts";
 import { codeText } from "../error-words.ts";
 import { takeKeptWhileSigningIn } from "./signing-in.ts";
 
@@ -296,10 +297,18 @@ export const withdrawInterview = async (
  * The secret in the page's link: what follows its `#`; or, back from
  * signing in, the one this tab kept while it was away (`keepWhileSigningIn`),
  * put back in the address and forgotten here.
+ *
+ * Back from signing in, what anyone typed in Grasp on this browser and
+ * didn't send is forgotten: this page opens no connection, so it never
+ * learns who signed in, to keep only theirs (core-connection.ts
+ * `keepOnlyTypedOf`), and an interview's session alone can't use it.
  */
 export const linkSecret = (): string => {
   const inLink = window.location.hash.slice(1);
   const { secret: kept, search: keptSearch } = takeKeptWhileSigningIn();
+  if (kept !== null) {
+    keepOnlyTypedOf();
+  }
   if (inLink !== "" || kept === null) {
     return inLink;
   }
