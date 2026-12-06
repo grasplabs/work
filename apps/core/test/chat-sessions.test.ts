@@ -1676,6 +1676,54 @@ describe("a chat Pi 1.4 wrote", () => {
     }).toStrictEqual({ opened: 1, unchanged: before, answered: 3 });
   });
 
+  // Its code step called the code tool by its earlier name (`executeCode`),
+  // which this code doesn't read as code: the reply shows no step, its
+  // result stays under that call, which a page shows only under its step
+  // (web thread.tsx `resultsOf`), and every word is as it was.
+  it("opens with every question and answer as written, the script it ran under the code tool's earlier name shown as no step", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const asking = await chatOf(userId);
+    await restoreFixture(settledOnPi14, asking);
+    const session = chatSession(env, {
+      workspaceId: asking.id,
+      chatId: chatIdSchema.parse(asking.chat.id),
+    });
+    await activeTurnIn(session);
+    const follow = await followedChat(session, userId);
+    const messages = await vi.waitFor(
+      () => {
+        const shown = follow.messages();
+        expect(shown.length).toBeGreaterThan(4);
+        return shown;
+      },
+      { timeout: 15_000, interval: 50 }
+    );
+    expect(
+      messages.map((message) => {
+        if (message.role === "assistant") {
+          const { role, text, code, end } = message;
+          return { role, text, code, end };
+        }
+        if (message.role === "result") {
+          const { role, callId, failed } = message;
+          return { role, callId, failed };
+        }
+        return { role: message.role, text: message.text };
+      })
+    ).toStrictEqual([
+      { role: "user", text: "Hello?" },
+      { role: "assistant", text: "Hello from Pi 1.4.", code: [], end: "done" },
+      { role: "user", text: "What is six times seven?" },
+      { role: "assistant", text: "", code: [], end: "done" },
+      {
+        role: "result",
+        callId: "call_a07a9fbf-82b0-49ca-b0dd-4d345de011f8",
+        failed: false,
+      },
+      { role: "assistant", text: "It is 42.", code: [], end: "done" },
+    ]);
+  });
+
   it("answers the turn whose request an eviction cut off on Pi 1.4", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const asking = await chatOf(userId, says("Answered on this Pi."));
