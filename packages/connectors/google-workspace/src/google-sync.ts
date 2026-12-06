@@ -35,6 +35,7 @@ const google = providerFetch({
   errorCodeOf: googleErrors.code,
   isThrottled: googleErrors.isThrottled,
   isServiceOff: googleErrors.isServiceOff,
+  isOrgBlocked: googleErrors.isOrgBlocked,
   invalidStatuses: googleErrors.invalid,
 });
 
