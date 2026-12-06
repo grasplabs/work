@@ -83,6 +83,12 @@ const handleOf = (runId: string) => ({
 
 const path = (name: string): string => `workflows.summarizeNote.${name}`;
 
+/** The host's answer until a test scripts another: a start's handle, else admitted. */
+const admittedReply = (call: Call): Reply =>
+  call.name === path("mutations.start")
+    ? { value: handleOf("run-1") }
+    : { value: { kind: call.name.split(".").at(-1), state: "admitted" } };
+
 /**
  * The page and host a client reaches, scripted by each test; the page
  * built with `build`, the Notes fixture's `.grasp/functions.ts` unless given.
@@ -91,10 +97,7 @@ const host = (build: unknown = builtFunctions) => {
   const calls: Call[] = [];
   const followed: Followed[] = [];
   const responses: { run: string; decision: string; answer: unknown }[] = [];
-  let reply: (call: Call) => Reply | Promise<Reply> = (call) =>
-    call.name === path("mutations.start")
-      ? { value: handleOf("run-1") }
-      : { value: { kind: call.name.split(".").at(-1), state: "admitted" } };
+  let reply: (call: Call) => Reply | Promise<Reply> = admittedReply;
   const transport: ClientTransport = {
     call: async (text) => {
       const call = requestOf(text);

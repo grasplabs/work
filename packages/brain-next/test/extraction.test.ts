@@ -2946,6 +2946,7 @@ describe("extracting memories", () => {
       left: 0,
     });
   });
+
   describe("a newer version, an erasure or a group erasure landing as a piece is written", () => {
     const cases = [
       ["a newer version that asks for memories", "newer, asking"],

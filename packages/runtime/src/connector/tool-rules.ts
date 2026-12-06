@@ -821,6 +821,10 @@ const holdsFlag = (
   );
 };
 
+const flagSaid = (value: Json | undefined) =>
+  typeof value === "boolean" ||
+  (typeof value === "string" && isFlagValue(value));
+
 /**
  * Whether a schema says outright that its value may be a flag: its `type`
  * holds `boolean`, or its `enum` or `const` holds `true`, `false` or a flag
@@ -832,14 +836,11 @@ const saysFlag = (
 ): boolean => {
   const { type, const: only } = schema;
   const values = schema.enum;
-  const said = (value: Json | undefined) =>
-    typeof value === "boolean" ||
-    (typeof value === "string" && isFlagValue(value));
   return (
     type === "boolean" ||
     (isJsonArray(type) && type.includes("boolean")) ||
-    said(only) ||
-    (isJsonArray(values) && values.some(said))
+    flagSaid(only) ||
+    (isJsonArray(values) && values.some(flagSaid))
   );
 };
 
@@ -1124,6 +1125,9 @@ const writesConversation = (
   words.some((word) => conversationWords.has(word)) &&
   words.some((word) => writingWords.has(word));
 
+const sends = ([property]: Property) =>
+  sendingStems.some((stem) => property.toLowerCase().includes(stem));
+
 /**
  * What the rules find in the tool `name` taking `inputSchema`, sending
  * to `paths`: a server's tool has none. A declared mail tool's mailbox
@@ -1167,8 +1171,6 @@ const findingsOf = (
     to: "none" | "first" | "either",
     among: readonly Property[] = properties
   ) => among.some((property) => namesPeople(property, starts, to));
-  const sends = ([property]: Property) =>
-    sendingStems.some((stem) => property.toLowerCase().includes(stem));
   const known = new Map<Json, boolean>();
   const clean = new Set<Json>();
   return {

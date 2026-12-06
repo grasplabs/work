@@ -262,6 +262,18 @@ const errorIn = (fileName: string) => ({
   text: "Type 'string' is not assignable to type 'number'.",
 });
 
+const ceilingWords = (
+  paths: readonly string[],
+  unreported: string[] = [],
+  part?: string[]
+) =>
+  diagnosticsOfRun(atTheCeiling, {
+    files: Object.fromEntries(paths.map((path) => [path, new Uint8Array()])),
+    root: "/.kit/node_modules/",
+    unreported,
+    ...(part === undefined ? {} : { part }),
+  }).map(({ message }) => message);
+
 describe("a run of tsc", () => {
   const kitError = {
     fileName: "/.kit/node_modules/hidden/index.d.ts",
@@ -373,23 +385,10 @@ describe("a run of tsc", () => {
   });
 
   it("names what ran into the ceiling, and what to do, by what was checked", () => {
-    const said = (
-      paths: readonly string[],
-      unreported: string[] = [],
-      part?: string[]
-    ) =>
-      diagnosticsOfRun(atTheCeiling, {
-        files: Object.fromEntries(
-          paths.map((path) => [path, new Uint8Array()])
-        ),
-        root: "/.kit/node_modules/",
-        unreported,
-        ...(part === undefined ? {} : { part }),
-      }).map(({ message }) => message);
     const cause =
       "needs more memory than one check may use. A type that keeps expanding, one very large type these files share or code nested very deeply is the usual cause.";
     expect({
-      pages: said(
+      pages: ceilingWords(
         [
           "src/routes/orders/index.tsx",
           "src/routes/orders/$id.tsx",
@@ -398,18 +397,18 @@ describe("a run of tsc", () => {
         ],
         ["server/orders.ts"]
       ),
-      onePage: said(["src/routes/index.tsx"]),
-      serverCode: said(["server/orders.ts", "tests/orders.test.ts"]),
+      onePage: ceilingWords(["src/routes/index.tsx"]),
+      serverCode: ceilingWords(["server/orders.ts", "tests/orders.test.ts"]),
       // The App's whole check, its declaration files checked on their own:
       // by its folder, as any whole check.
-      wholeWithDeclarations: said(
+      wholeWithDeclarations: ceilingWords(
         ["src/routes/a.tsx", "src/routes/b.tsx", "src/types.d.ts"],
         [],
         ["src/routes/a.tsx", "src/routes/b.tsx"]
       ),
       // One part of the App's check (check-parts.ts): its own pages, by
       // name, as the other parts' pages share their folder.
-      part: said(
+      part: ceilingWords(
         [
           "src/routes/orders.index.tsx",
           "src/routes/orders.$id.tsx",
