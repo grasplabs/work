@@ -55,9 +55,9 @@ import {
   killStore,
   restoreStore,
 } from "./brain-next-store-copy.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { followedChat, heldCallsOf, heldStartsIn } from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
-import { embeddedNow } from "./embedded-now.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { keptReadsErasedAtEnd, mailConnection } from "./mail-connection.ts";
@@ -297,7 +297,7 @@ const teamsDirect = async () => {
   const text = `${depot} ${marker}`;
   const readers = await theirsAlone(person.userId);
   const source = await added(text, readers);
-  await embeddedNow(person.userId);
+  await brainWorkedNow();
   const asked = { question: depot, budget: { tokens: 800 } };
   await fakeProvider(
     codeStep(
@@ -702,7 +702,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       );
       const readers = await theirsAlone(chats.person.userId);
       const source = await added(`${depot} ${marker}`, readers);
-      await embeddedNow(chats.person.userId);
+      await brainWorkedNow();
       // A question of no word runs no recall before it: only the code reads.
       await chats.ask("?");
       const before = resultsOf(await opened(chats.person, chats.chat.id)).some(
@@ -1334,7 +1334,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const { chat, ask } = await chats.newChat();
       const readers = await theirsAlone(person.userId);
       const source = await added(`${quoted} ${marker}`, readers);
-      await embeddedNow(person.userId);
+      await brainWorkedNow();
       await ask(`Greet whoever ${quoted} names.`);
       const [held] = await person.api.heldStarts.list();
       const ref = {
@@ -1473,7 +1473,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       await ownSource(builder.userId, `Depot ${depot} opens at seven.`);
       const readers = await theirsAlone(builder.userId);
       const source = await added(`${quoted} ${marker}`, readers);
-      await embeddedNow(builder.userId);
+      await brainWorkedNow();
       await ask(`When does depot ${depot} open? Note it.`);
       const [held] = await heldCallsOf(builder.api.chats, chat.id);
       const ref = {
@@ -1820,7 +1820,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       });
       const readers = await theirsAlone(person.userId);
       const source = await added(`${depot} ${marker}`, readers);
-      await embeddedNow(person.userId);
+      await brainWorkedNow();
       const asked = { question: depot, budget: { tokens: 800 } };
       await fakeProvider(
         codeStep(
@@ -2728,7 +2728,7 @@ describe("what a chat shows while it reads its transcript", () => {
       );
       const readers = await theirsAlone(chats.person.userId);
       const source = await added(`${depot} ${marker}`, readers);
-      await embeddedNow(chats.person.userId);
+      await brainWorkedNow();
       const tab = await openTab(chats.person.api.chats, chats.chat.id);
       const frames = holdingFramesWith(marker);
       // A question of no word runs no recall before it: only the code reads.
@@ -2766,7 +2766,7 @@ describe("what a chat shows while it reads its transcript", () => {
       );
       const readers = await theirsAlone(chats.person.userId);
       const source = await added(`${depot} ${marker}`, readers);
-      await embeddedNow(chats.person.userId);
+      await brainWorkedNow();
       const tab = await openTab(chats.person.api.chats, chats.chat.id);
       const frames = holdingFramesWith(marker);
       // A question of no word runs no recall before it: only the code reads.
@@ -2837,7 +2837,7 @@ describe("what a chat shows while it reads its transcript", () => {
       );
       const readers = await theirsAlone(chats.person.userId);
       const source = await added(`${depot} ${marker}`, readers);
-      await embeddedNow(chats.person.userId);
+      await brainWorkedNow();
       // A question of no word runs no recall before it: only the code reads.
       await chats.ask("?");
       const frames = holdingFramesWith(marker);
@@ -2876,7 +2876,7 @@ describe("what a chat shows while it reads its transcript", () => {
       });
       const readers = await theirsAlone(chats.person.userId);
       const source = await added(`${depot} ${marker}`, readers);
-      await embeddedNow(chats.person.userId);
+      await brainWorkedNow();
       const object = () => chatObjectOf(chats.stub, chats.chat.id);
       // A question of no word runs no recall before it: only the code reads.
       const asking = chats.ask("?").catch(() => "cut");
@@ -2929,7 +2929,7 @@ describe("what a chat shows while it reads its transcript", () => {
       });
       const readers = await theirsAlone(chats.person.userId);
       const source = await added(`${depot} ${marker}`, readers);
-      await embeddedNow(chats.person.userId);
+      await brainWorkedNow();
       const object = () => chatObjectOf(chats.stub, chats.chat.id);
       // Sent as a page sends it: nothing waits on the turn, so nothing
       // reaches the object after the restart before the page's read.

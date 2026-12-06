@@ -430,13 +430,11 @@ const askedEachByMeaning = async (
   const lines: unknown[] = [];
   for (const [name, probe] of among) {
     stopIfEnded();
-    // In a pass that reads as the person, their own store embedded and
-    // asleep before each surface asks: a probe before this one may have
-    // changed it (an own source added or removed, a skill, a memory), and
-    // its tick, on its own alarm, would then run between a marker's
-    // question and its twin's, moving what a recall finds of their own for
-    // one of them alone (GRA-2140). A pass as the company never reads
-    // it, and holds that it is never even addressed.
+    // In a pass that reads as the person, their own store embedded before
+    // each surface asks: a probe before this one may have changed it (an
+    // own source added or removed, a skill, a memory), and a marker and
+    // its twin must each be asked of it embedded (GRA-2140). A pass as the
+    // company never reads it, and holds that it is never even addressed.
     if (probing.personal) {
       // oxlint-disable-next-line no-await-in-loop -- one surface at a time
       await ownStoreSettled(probing.personId);

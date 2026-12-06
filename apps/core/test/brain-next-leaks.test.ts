@@ -1952,8 +1952,8 @@ describe(
               String
             );
 
-      // Their own stores embedded and asleep before any pass, so no tick
-      // of theirs, on its own alarm, runs while one asks (`ownStoreSettled`).
+      // Their own stores embedded before any pass, so every pass asks of
+      // what they hold embedded (`ownStoreSettled`).
       await ownStoreSettled(holder);
       await ownStoreSettled(outsider);
 

@@ -49,27 +49,34 @@ const settled = (overview: WorkOverview): boolean =>
   overview.erasing === 0;
 
 /**
- * Person `name`'s own store's alarm run while it is set: whether it is
- * settled then, and its overview.
+ * Person `name`'s own store's alarm run while it is set and the store has
+ * work left: whether it is settled then, and its overview. A store may
+ * keep its alarm set with nothing left to embed, wait for or erase (a tick
+ * that fails sets it again a minute on): settled is what its overview
+ * says.
  */
 const ownWorked = async (
   name: string
 ): Promise<{ done: boolean; overview: WorkOverview }> => {
   const store = inJurisdiction(env, env.BRAIN_STORE).getByName(name);
-  let awake = true;
-  for (let run = 0; awake && run < ticksMost; run += 1) {
+  let overview = await store.workOverview();
+  for (let run = 0; !settled(overview) && run < ticksMost; run += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one alarm after the other
-    awake = await runDurableObjectAlarm(store);
+    const awake = await runDurableObjectAlarm(store);
+    // oxlint-disable-next-line no-await-in-loop -- read after each alarm
+    overview = await store.workOverview();
+    if (!awake) {
+      break;
+    }
   }
-  const overview = await store.workOverview();
-  return { done: !awake && settled(overview), overview };
+  return { done: settled(overview), overview };
 };
 
 /**
- * Person `personId`'s own store's alarm run while it is set, and nothing
- * left for it to do: every passage of its own embedded, nothing waiting
- * and no erasure under way. Fails, naming the store, when it still wakes
- * after `ticksMost` alarms or sleeps with work left. For a test that must
+ * Person `personId`'s own store's alarm run until nothing is left for it
+ * to do: every passage of its own embedded, nothing waiting and no
+ * erasure under way. Fails, naming the store, when that takes more than
+ * `ticksMost` alarms or it sleeps with work left. For a test that must
  * have one person's store settled between two questions, the shared store
  * left as it is.
  */
@@ -78,7 +85,7 @@ export const ownStoreSettled = async (personId: string): Promise<void> => {
   const { done, overview } = await ownWorked(name);
   if (!done) {
     throw new Error(
-      `${name}'s own store wasn't settled in ${ticksMost} alarms: ${JSON.stringify({ ...overview.embedding, waiting: overview.waiting.length, erasing: overview.erasing })}`
+      `${name}'s own store wasn't settled in ${ticksMost} alarms: ${JSON.stringify({ ...overview.embedding, waiting: overview.waiting.map(({ kind, count }) => `${kind}: ${count}`), erasing: overview.erasing })}`
     );
   }
 };
@@ -115,13 +122,13 @@ export const brainWorkedNow = async ({
     left = {
       shared: {
         ...shared.embedding,
-        waiting: shared.waiting.length,
+        waiting: shared.waiting.map(({ kind, count }) => `${kind}: ${count}`),
         erasing: shared.erasing,
       },
       own: unsettled.map(({ name, overview }) => ({
         name,
         ...overview.embedding,
-        waiting: overview.waiting.length,
+        waiting: overview.waiting.map(({ kind, count }) => `${kind}: ${count}`),
         erasing: overview.erasing,
       })),
     };
