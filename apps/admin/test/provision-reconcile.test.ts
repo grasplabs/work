@@ -236,7 +236,12 @@ describe("provisioning that heals itself", () => {
 
     const now = new Date();
     const resumed = await reconcileProvisioning(env, now);
-    await stopped(passing, runs.started.at(-1) ?? "", "cloudflare_503");
+    // Its own run: the look at every client resumes them in no set order.
+    await stopped(
+      passing,
+      runs.started.find((run) => run.startsWith(`${passing}-`)) ?? "",
+      "cloudflare_503"
+    );
     const tooSoon = await reconcileClient(
       env,
       passing,
