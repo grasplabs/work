@@ -161,27 +161,27 @@ const styles = stylex.create({
  * the select does: the system's list where the browser can open it from code, focus elsewhere,
  * which on a phone brings the same wheel. A pointer's extension of a control the keys reach already.
  */
-const opener =
-  (select: () => HTMLSelectElement | null) =>
-  (target: HTMLSpanElement | null) => {
-    const open = () => {
-      const control = select();
-      if (control === null || control.disabled) {
-        return;
-      }
-      control.focus();
-      try {
-        control.showPicker();
-      } catch {
-        // Refused (no list from code here, or no press behind it): focused, as a tap leaves it.
-      }
-    };
+const opener = (select: () => HTMLSelectElement | null) => {
+  const open = () => {
+    const control = select();
+    if (control === null || control.disabled) {
+      return;
+    }
+    control.focus();
+    try {
+      control.showPicker();
+    } catch {
+      // Refused (no list from code here, or no press behind it): focused, as a tap leaves it.
+    }
+  };
+  return (target: HTMLSpanElement | null) => {
     const listening = new AbortController();
     target?.addEventListener("click", open, { signal: listening.signal });
     return () => {
       listening.abort();
     };
   };
+};
 
 const sizeStyles = {
   sm: inputStyles.sm,
