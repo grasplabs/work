@@ -880,15 +880,55 @@ export const take = async (
   }
 };
 
+/** Whether the held action `row` has ended unconfirmed by `now`. */
+export const hasEnded = (row: HeldAction, now = Date.now()): boolean =>
+  row.endsAt !== null && row.endsAt.getTime() <= now;
+
+/**
+ * Refuses (`connect.pending_expired`) confirming the held action `row`,
+ * whose day ended: it is declined as expired there and then, by its
+ * person's press, with its event, and its refused confirmation recorded.
+ * It runs nothing, whatever else the press carries.
+ */
+export const refuseEnded = async (
+  env: Env,
+  person: ConnectionPerson,
+  row: HeldAction
+): Promise<void> => {
+  if (!hasEnded(row)) {
+    return;
+  }
+  // Gone already if the clock or another press ended it meanwhile.
+  await deleteWith(
+    env,
+    row,
+    decisionEvent(person, "connection.action.expired", row.connectionId, {
+      ...detailOf(row),
+      reason: "expired",
+    }),
+    "expired"
+  );
+  await auditRefusedDecision(
+    env,
+    person,
+    "confirm",
+    row.id,
+    "connect.pending_expired",
+    row
+  );
+  throw connectErrors.create("connect.pending_expired");
+};
+
 /**
  * Takes the held action `row` its person confirmed and claims its key as
- * being sent, with its event, in one batch, only while it is there (and
- * its connection's owner isn't being erased): its row goes and its key's
- * claim comes in the same transaction (idempotency.ts `claim`, as `kept`
- * keeps it), so no read ever finds it nowhere. The claim's time, which
- * its call then holds (`adopt`); undefined when its key had a call before
- * that this one answers as a repeat. Refused as not found, and recorded,
- * when a concurrent decision took it first.
+ * being sent, with its event, in one batch, only while it is there, its
+ * day not over (and its connection's owner isn't being erased): its row
+ * goes and its key's claim comes in the same transaction (idempotency.ts
+ * `claim`, as `kept` keeps it), so no read ever finds it nowhere. The
+ * claim's time, which its call then holds (`adopt`); undefined when its
+ * key had a call before that this one answers as a repeat. Refused as not
+ * found, and recorded, when a concurrent decision took it first; as
+ * expired (`refuseEnded`) when its day ended meanwhile.
  */
 export const takeToSend = async (
   env: Env,
@@ -901,6 +941,7 @@ export const takeToSend = async (
   const now = Date.now();
   const still = sql`${and(
     eq(pendingActions.id, row.id),
+    or(isNull(pendingActions.endsAt), gt(pendingActions.endsAt, new Date(now))),
     sql`NOT ${ownerErased(row.connectionId)}`
   )}`;
   const claim = db
@@ -968,6 +1009,7 @@ export const takeToSend = async (
     writes: [claim, db.delete(pendingActions).where(still)],
   });
   if (!recorded) {
+    await refuseEnded(env, person, row);
     await auditRefusedDecision(
       env,
       person,
@@ -983,45 +1025,6 @@ export const takeToSend = async (
     .array(z.object({ claimedAt: z.coerce.date() }))
     .parse(claimed);
   return mine?.claimedAt;
-};
-
-/** Whether the held action `row` has ended unconfirmed by `now`. */
-export const hasEnded = (row: HeldAction, now = Date.now()): boolean =>
-  row.endsAt !== null && row.endsAt.getTime() <= now;
-
-/**
- * Refuses (`connect.pending_expired`) confirming the held action `row`,
- * whose day ended: it is declined as expired there and then, by its
- * person's press, with its event, and its refused confirmation recorded.
- * It runs nothing, whatever else the press carries.
- */
-export const refuseEnded = async (
-  env: Env,
-  person: ConnectionPerson,
-  row: HeldAction
-): Promise<void> => {
-  if (!hasEnded(row)) {
-    return;
-  }
-  // Gone already if the clock or another press ended it meanwhile.
-  await deleteWith(
-    env,
-    row,
-    decisionEvent(person, "connection.action.expired", row.connectionId, {
-      ...detailOf(row),
-      reason: "expired",
-    }),
-    "expired"
-  );
-  await auditRefusedDecision(
-    env,
-    person,
-    "confirm",
-    row.id,
-    "connect.pending_expired",
-    row
-  );
-  throw connectErrors.create("connect.pending_expired");
 };
 
 /**

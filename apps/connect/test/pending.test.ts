@@ -22,6 +22,7 @@ import {
   expireHeldActions,
   heldFor as heldRowFor,
   take,
+  takeToSend,
 } from "../src/pending.ts";
 import {
   addConnection,
@@ -1706,6 +1707,30 @@ describe("a write held from a chat platform", () => {
       endsAt: new Date(midnight).toISOString(),
       output: '{"sent":"ben@acme.test"}',
       ran: 1,
+    });
+  });
+
+  it("is never taken to be sent once its day ended, though the press was checked before it did: declined as expired, nothing claimed", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const held = await holdFromTeams(anna, connectionId, Date.now() + hourMs);
+    // Read as the press is checked, still in its day; taken after it.
+    const row = await heldRowFor(env, anna, held.id, "confirm");
+    later(hourMs + 1);
+    const taken = await outcome(
+      takeToSend(env, anna, row, { input: null, origin: "{}" })
+    );
+    const left = await leftFor(connectionId);
+    expect({
+      taken,
+      ran: server.ran,
+      held: left.held,
+      answers: left.answers.map(({ state, output }) => ({ state, output })),
+    }).toStrictEqual({
+      taken: "connect.pending_expired",
+      ran: [],
+      held: [],
+      answers: [{ state: "declined", output: "expired" }],
     });
   });
 

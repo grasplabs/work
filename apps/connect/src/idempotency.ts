@@ -773,9 +773,17 @@ export const idempotencyStore = (
         .where(held());
     },
 
-    /** Spends the key: the call may or may not have had its effect. */
-    spend: async (): Promise<void> => {
-      await db.update(idempotentCalls).set({ state: "unknown" }).where(held());
+    /**
+     * Spends the key: the call may or may not have had its effect. Whether
+     * this call still held it, as being sent, to spend.
+     */
+    spend: async (): Promise<boolean> => {
+      const spent = await db
+        .update(idempotentCalls)
+        .set({ state: "unknown" })
+        .where(held())
+        .returning({ state: idempotentCalls.state });
+      return spent.length > 0;
     },
   };
 };

@@ -219,7 +219,7 @@ export interface CallDone extends StoredAnswer {
   /** Stores a side effect's answer, in one batch with its audit events. */
   commit?: BatchItem<"sqlite">;
   /** Spends the key if that batch fails: the effect happened, unrecorded. */
-  spend?: () => Promise<void>;
+  spend?: () => Promise<unknown>;
   /** Held for the person to confirm, not carried out. */
   pending?: PendingReference;
   /** How a call of unknown outcome was recovered, if it was. */
@@ -1259,6 +1259,28 @@ const carryOutCall = async (
   // but for connect's own refusal before sending (`sendClaimed`).
   progress.claimed = true;
   return { ...(await sendClaimed(sent, server)), sideEffect };
+};
+
+/**
+ * Ends as of unknown outcome the claim the confirmation that took `held`
+ * made at `taken` (`takeToSend`), should the call it sent still hold it as
+ * being sent: something unexpected failed after the take. Whether it did:
+ * a call that ended any other way left its own end.
+ */
+export const endTakenUnknown = async (
+  env: Env,
+  claims: CapabilityClaims,
+  call: Omit<ConnectCall, "capability">,
+  held: HeldAction,
+  taken: Date
+): Promise<boolean> => {
+  const scope = scopeOf(claims, call);
+  if (scope === undefined) {
+    return false;
+  }
+  const store = idempotencyStore(env.DB, scope, held.inputHash);
+  store.adopt(taken, keyMadeFor(held));
+  return await store.spend();
 };
 
 /**

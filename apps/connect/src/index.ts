@@ -108,6 +108,7 @@ import type { CallOutcome, CallRecord } from "./audit.ts";
 import {
   carryOut,
   connectionFor,
+  endTakenUnknown,
   heldOutcome,
   requireHeldFiles,
 } from "./call.ts";
@@ -1075,11 +1076,20 @@ export default class Connect
       );
     } catch (error) {
       // Taken, and failed: said so, so core tells the action's chat. What
-      // went unexpectedly wrong is logged here, and goes as a failure.
+      // went unexpectedly wrong is logged here; should it have left the
+      // call being sent, its outcome is unknown from now, and said so.
       if (!isExpectedError(error)) {
         log.error("connect.confirmed_action_failed", errorFields(error));
       }
-      throw markTaken(error);
+      const unknown =
+        taken !== undefined &&
+        (await endTakenUnknown(this.env, claims, call, held, taken).catch(
+          (spendError: unknown) => {
+            log.error("idempotency.spend_failed", errorFields(spendError));
+            return false;
+          }
+        ));
+      throw markTaken(unknown ? unknownOutcome() : error);
     }
   }
 
