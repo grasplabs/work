@@ -16,6 +16,7 @@ import { runFileLimits, runFileTypes } from "@grasp-os/shared/run-file-limits";
 import { builtOnce } from "#connector-manifest";
 
 import { jsonSchemaOf } from "../common/json-schema.ts";
+import { descriptorVersion } from "../common/value-descriptor.ts";
 import type { JsonValue, ValueDescriptor } from "../common/value-descriptor.ts";
 import type { AnySchema } from "../common/value-schema.ts";
 import type {
@@ -29,6 +30,7 @@ import { apiFor, routeOf } from "./api.ts";
 import type { Api, ApiConnector, RouteText, VendorErrors } from "./api.ts";
 import { isClosed } from "./closed-schema.ts";
 import { fromBase64 } from "./content.ts";
+import type { DeclaredShapes } from "./declared.ts";
 import type { ConnectorEvent } from "./event.ts";
 import type {
   ActionManifest,
@@ -237,9 +239,9 @@ interface ReadTool<
   /**
    * It reads email, which the platform's mail rules hold: through a mail
    * tool, whose resource is its mailbox whatever it is named, a chat's
-   * agent reaches only its person's own mailbox or one pointed at for them; and what a read of
-   * mail answers was written by others, which a card confirming a write
-   * after it says.
+   * agent reaches only its connection's own mailbox or one pointed at for
+   * them; and what a read of mail answers was written by others, which a
+   * card confirming a write after it says.
    */
   mail?: true;
 }
@@ -939,6 +941,56 @@ const describeOf = (
   };
 };
 
+/** The descriptor of each argument in `shape`. */
+const descriptorsOf = (
+  shape: ValueShape
+): Readonly<Record<string, ValueDescriptor>> =>
+  Object.fromEntries(
+    Object.entries(shape).map(([name, schema]) => [name, schema.descriptor])
+  );
+
+/**
+ * A tool's contract in its manifest (`ActionManifest["contract"]`), from
+ * the descriptors of its arguments and its answer: the JSON Schemas they
+ * make. Whoever reads a connector's declared shapes holds them to its
+ * manifest by it (the compiler's `mirrorToolsOf`). What JSON Schema
+ * doesn't say of a descriptor (a string's trim, a default, the table an
+ * ID names) stays the descriptor's alone.
+ */
+export const toolContractOf = (
+  args: Readonly<Record<string, ValueDescriptor>>,
+  returns: ValueDescriptor,
+  takesFiles: boolean
+): ActionManifest["contract"] => {
+  const input = asJsonObject(
+    jsonSchemaOf({
+      descriptorVersion,
+      nullable: false,
+      presence: "required",
+      kind: "object",
+      fields: args,
+    })
+  );
+  return {
+    // A workflow's action names the files by run file ID, which core
+    // turns into the digests and bytes the tool itself takes.
+    input: contractSchemaOf(
+      takesFiles
+        ? {
+            ...input,
+            properties: {
+              ...(isRecord(input.properties) ? input.properties : {}),
+              [attachmentsProperty]: attachmentRefsJsonSchema,
+            },
+          }
+        : input
+    ),
+    output: contractSchemaOf(
+      asJsonObject(jsonSchemaOf(returns, { exact: true }))
+    ),
+  };
+};
+
 /** A declared tool as the runtime's server serves it, built whole. */
 const builtTool = <
   Args extends ValueShape,
@@ -1004,22 +1056,11 @@ const builtTool = <
     ...(takesFiles ? { takesFiles: true as const } : {}),
     ...mail,
     ...describeOf(name, declaration.describe, properties),
-    contract: {
-      // A workflow's action names the files by run file ID, which core
-      // turns into the digests and bytes the tool itself takes.
-      input: contractSchemaOf(
-        takesFiles
-          ? {
-              ...inputSchema,
-              properties: {
-                ...properties,
-                [attachmentsProperty]: attachmentRefsJsonSchema,
-              },
-            }
-          : inputSchema
-      ),
-      output: contractSchemaOf(outputSchema),
-    },
+    contract: toolContractOf(
+      descriptorsOf(declaration.args),
+      returns.descriptor,
+      takesFiles
+    ),
   };
   const reads = routes.filter(({ method }) => !isWriteMethod(method));
   const find =
@@ -1140,12 +1181,7 @@ export const tool = <
     resource: declaration.resource,
     scopes: declaration.scopes ?? [],
     routes: declaration.routes,
-    args: Object.fromEntries(
-      Object.entries(declaration.args).map(([name, schema]) => [
-        name,
-        schema.descriptor,
-      ])
-    ),
+    args: descriptorsOf(declaration.args),
     returns: declaration.returns.descriptor,
     serve: (name, connector) => builtTool(connector, name, declaration),
   };
@@ -1153,7 +1189,7 @@ export const tool = <
 
 /** A connector written on the SDK: its server, and what it declares. */
 export interface DefinedConnector extends Connector {
-  /** Read by connect's build, which holds its tools to the mirror rule. */
+  /** What it declares, which `withNativeSyncs` serves again. */
   readonly declaration: ConnectorDeclaration;
 }
 
@@ -1257,6 +1293,20 @@ const serveDeclared = (
   }
   const reader =
     declaration.mcp === undefined ? declaration.auth.addresses : undefined;
+  // Read only when asked: a generated connector's tools are getters, and
+  // a call's isolate reads only the tool it calls (above).
+  const shapes = (): DeclaredShapes => ({
+    ...(base === undefined ? {} : { base }),
+    ...(declaration.openapi === undefined
+      ? {}
+      : { openapi: declaration.openapi }),
+    tools: Object.fromEntries(
+      Object.entries(tools).map(([toolName, { routes, args, returns }]) => [
+        toolName,
+        { routes, args, returns },
+      ])
+    ),
+  });
   // Assigned, not spread: spreading would read the manifest, which an
   // isolate builds only when it is read.
   return Object.assign(
@@ -1283,7 +1333,8 @@ const serveDeclared = (
       served,
       nativeSyncs,
       servedEvents,
-      reader === undefined ? undefined : addressesReaderOf(reader, connector)
+      reader === undefined ? undefined : addressesReaderOf(reader, connector),
+      shapes
     ),
     { declaration }
   );

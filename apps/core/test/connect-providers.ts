@@ -32,6 +32,7 @@ import {
 } from "./linear-service.ts";
 import { mailServerScript } from "./mail-server.ts";
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
+import { sampleLoginControlUrl, sampleLoginFake } from "./sample-login-fake.ts";
 import { sampleSyncControlUrl, sampleSyncFake } from "./sample-sync-fake.ts";
 import { stephenGoogleFake } from "./stephen-google-fake.ts";
 import { stephenGraphFake } from "./stephen-graph-fake.ts";
@@ -637,6 +638,7 @@ const stephenGoogle = (${stephenGoogleFake.toString()})();
 const driveSync = (${driveSyncFake.toString()})();
 const sampleSync = (${sampleSyncFake.toString()})();
 const sampleDeals = (${sampleDealsFake.toString()})();
+const sampleLogin = (${sampleLoginFake.toString()})();
 const recorded = (${fixtureVendor.toString()})(${JSON.stringify(recordedExchanges)});
 const graphSent = [];
 const graphLosing = new Map();
@@ -1191,6 +1193,13 @@ const handler = {
     const fromSampleDeals = sampleDeals.answer(request, url);
     if (fromSampleDeals !== undefined) {
       return fromSampleDeals;
+    }
+    if (url.origin + url.pathname === ${JSON.stringify(sampleLoginControlUrl)}) {
+      return await sampleLogin.control(request);
+    }
+    const fromSampleLogin = await sampleLogin.answer(request, url);
+    if (fromSampleLogin !== undefined) {
+      return fromSampleLogin;
     }
     if (url.href === ${JSON.stringify(recordedControlUrl)}) {
       return Response.json(recorded.received);

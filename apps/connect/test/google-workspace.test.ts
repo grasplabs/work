@@ -14,6 +14,7 @@ import {
   auditEvents,
   callAs,
   connectAccount,
+  mailboxAccount,
   outcome,
   ownAccount,
   someone,
@@ -100,6 +101,25 @@ const utf8 = (encoded: string): string =>
     Uint8Array.from(
       atob(encoded.replaceAll("\r\n", "")),
       (character) => character.codePointAt(0) ?? 0
+    )
+  );
+
+/** What a chat's agent acting for `personId` gets of `userId`'s labels. */
+const labelsAs = async (
+  personId: string,
+  connectionId: string,
+  userId: string,
+  mailboxes: string[]
+) =>
+  await outcome(
+    callAs(
+      agentFor(personId),
+      {
+        connectionId,
+        action: "gmail.users.labels.list",
+        input: { userId },
+      },
+      { mailboxes }
     )
   );
 
@@ -241,29 +261,59 @@ describe("the Google Workspace connector's scoping", () => {
 
   it("lets a chat's agent reach its person's own mailbox, and another only once pointed at for them", async () => {
     const connection = await connected();
-    const labelsAs = async (userId: string, mailboxes: string[]) =>
-      await outcome(
-        callAs(
-          agentFor(connection.person.userId),
-          {
-            connectionId: connection.id,
-            action: "gmail.users.labels.list",
-            input: { userId },
-          },
-          { mailboxes }
-        )
+    const own = async (userId: string, mailboxes: string[]) =>
+      await labelsAs(
+        connection.person.userId,
+        connection.id,
+        userId,
+        mailboxes
       );
     expect({
-      own: await labelsAs(connection.person.email.toUpperCase(), []),
-      other: await labelsAs(invoices, []),
-      anotherPointed: await labelsAs(invoices, [ceo]),
+      own: await own(connection.person.email.toUpperCase(), []),
+      other: await own(invoices, []),
+      anotherPointed: await own(invoices, [ceo]),
+      // Someone else's personal connection, at its own address.
+      notTheirs: await labelsAs(
+        someone().userId,
+        connection.id,
+        connection.person.email,
+        []
+      ),
     }).toStrictEqual({
       own: "ok",
       other: "connect.mailbox_not_pointed",
       anotherPointed: "connect.mailbox_not_pointed",
+      notTheirs: "connect.not_owner",
     });
     expect(paths().some((path) => path.startsWith(mailboxPath))).toBeFalsy();
-    await expect(labelsAs(invoices, [invoices])).resolves.toBe("ok");
+    await expect(own(invoices, [invoices])).resolves.toBe("ok");
+  });
+
+  it("lets a chat's agent reach a company connection's own mailbox at its address, never one it only sends as", async () => {
+    const admin = someone("admin");
+    const sendsAs = `info-${crypto.randomUUID()}@acme.test`;
+    const account = { ...mailboxAccount("google"), aliases: [sendsAs] };
+    const id = await connectAccount(providers, admin, account, {
+      scope: "shared",
+    });
+    // A member, whom core signs for only while the connection's audience
+    // holds them: connect goes by the capability.
+    const member = someone().userId;
+    const company = async (userId: string, mailboxes: string[] = []) =>
+      await labelsAs(member, id, userId, mailboxes);
+    expect({
+      own: await company(account.email.toUpperCase()),
+      sendsAs: await company(sendsAs),
+      alias: await company("me"),
+      further: await company(invoices),
+    }).toStrictEqual({
+      own: "ok",
+      sendsAs: "connect.mailbox_not_pointed",
+      alias: "connect.mailbox_not_address",
+      further: "connect.mailbox_not_pointed",
+    });
+    expect(paths().some((path) => path.startsWith(mailboxPath))).toBeFalsy();
+    await expect(company(invoices, [invoices])).resolves.toBe("ok");
   });
 
   it("keeps a call for one calendar out of every other", async () => {
@@ -2348,39 +2398,80 @@ describe("the Google Workspace connector, refused by Google", () => {
     });
   });
 
-  it("asks for reconnecting at a read its grant no longer holds the rights of, once a renewal granted less", async () => {
-    const connection = await connected();
-    // Google renews the grant without Gmail's rights: an admin took them
-    // away, say. Connect keeps what the renewal lists.
-    providers.state.refreshGranted = [
+  it("keeps a connection whose renewal names the rights it held otherwise, and asks for reconnecting at the renewal that holds less", async () => {
+    const renewedWith = async (granted: (before: string) => string) => {
+      const connection = await connected();
+      const [row] = await drizzle(env.DB)
+        .select({ granted: connectionTokens.grantedScopes })
+        .from(connectionTokens)
+        .where(eq(connectionTokens.connectionId, connection.id));
+      providers.state.refreshGranted = granted(row?.granted ?? "");
+      await drizzle(env.DB)
+        .update(connectionTokens)
+        .set({ accessExpiresAt: new Date(0) })
+        .where(eq(connectionTokens.connectionId, connection.id));
+      const sentBefore = paths().length;
+      const read = await outcome(
+        call(connection, "gmail.users.messages.list", {
+          userId: invoices,
+          maxResults: 2,
+        })
+      );
+      return {
+        read,
+        reachedGmail: paths()
+          .slice(sentBefore)
+          .some((path) => path.startsWith("/gmail/v1/users/")),
+        status: await statusOf(connection),
+        ...(await keptOf(connection)),
+      };
+    };
+    // Google lists its rights by full URL, one space between them; the
+    // sign-in's it may name otherwise (userinfo.email for email) or leave
+    // out.
+    const signIn = new Set([
       "openid",
+      "email",
+      "profile",
       googleScope("userinfo.email"),
       googleScope("userinfo.profile"),
-      googleScope("calendar.events"),
-      googleScope("calendar.calendarlist.readonly"),
-      googleScope("drive.file"),
-    ].join(" ");
-    await drizzle(env.DB)
-      .update(connectionTokens)
-      .set({ accessExpiresAt: new Date(0) })
-      .where(eq(connectionTokens.connectionId, connection.id));
-    await accessTokenFor(env, connection.id);
-    google.failNext(403, refusedFor("insufficientPermissions"));
-    const refused = await outcome(
-      call(connection, "gmail.users.messages.list", {
-        userId: invoices,
-        maxResults: 2,
-      })
-    );
-    expect({
-      refused,
-      status: await statusOf(connection),
-      ...(await keptOf(connection)),
-    }).toStrictEqual({
-      refused: "connect.connection_inactive",
-      status: "needs_reauth",
-      tokens: 0,
-      owed: ["needs_reauth"],
+      googleScope("cloud-identity.groups.readonly"),
+    ]);
+    const outcomes = {
+      reordered: await renewedWith((before) =>
+        before.split(" ").toReversed().join(" ")
+      ),
+      signInLeftOut: await renewedWith((before) =>
+        before
+          .split(" ")
+          .filter((right) => !signIn.has(right))
+          .join(" ")
+      ),
+      // An admin took Gmail's rights back, say.
+      gmailLost: await renewedWith((before) =>
+        before
+          .split(" ")
+          .filter((right) => !right.startsWith(googleScope("gmail.")))
+          .join(" ")
+      ),
+    };
+    const keptOn = {
+      read: "ok",
+      reachedGmail: true,
+      status: "active",
+      tokens: 1,
+      owed: [],
+    };
+    expect(outcomes).toStrictEqual({
+      reordered: keptOn,
+      signInLeftOut: keptOn,
+      gmailLost: {
+        read: "connect.connection_inactive",
+        reachedGmail: false,
+        status: "needs_reauth",
+        tokens: 0,
+        owed: ["needs_reauth"],
+      },
     });
   });
 });

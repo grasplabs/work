@@ -12,7 +12,6 @@ import {
   watchEnds,
   watchersOf,
 } from "./socket-watchers.ts";
-import type { TableWriters } from "./store-host.ts";
 
 // The live queries a business store's object tells of its writes
 // (data-store.ts): each one core is keeping fresh for a page
@@ -37,9 +36,9 @@ import type { TableWriters } from "./store-host.ts";
 //   above, so the write is told then. Nothing durable is needed.
 // - A telling twice, or late: a socket is told only of a table it read at
 //   an older generation than the one now, and takes that generation as
-//   told, so each write is told once. A telling a read already saw only
-//   reads the query again, whose answer is the same and pushes nothing
-//   (query-subscriptions.ts `#publish`).
+//   told, so each write is told once. A telling the query's latest read
+//   already saw reads nothing again (query-subscriptions.ts `#storeTold`),
+//   and one a read under way saw is read once (`#missedWhatWasTold`).
 // - A table a query read is dropped or renamed while its socket is down:
 //   as core opens it again, a table it read that the store no longer
 //   holds is told, and the query read again.
@@ -57,12 +56,7 @@ import type { TableWriters } from "./store-host.ts";
 //   sockets.
 // - Telling leaks data: a telling carries table names only, to core,
 //   which reads the query again as its person before anything reaches a
-//   page. Whether the write was the watch's own person's (`mine`) is told
-//   to that person's watches alone, never whose it was: core tells their
-//   page its query was read again even when it reads the same
-//   (query-subscriptions.ts `#publish`), so their page knows its
-//   optimistic update is in, while anyone else's page still never hears
-//   of a write it can't see.
+//   page.
 
 /** Most watches one store keeps at once, across everyone. */
 export const storeMaxWatches = 10_000;
@@ -97,13 +91,11 @@ const storeWatcherSchema = personWatcherSchema.extend({
 /**
  * What a watch is told: the tables a write moved past its read, and the
  * generation each moved to (none for a table the store no longer holds),
- * so a read that began before the write and saw it needn't read again;
- * and whether the write was the watch's own person's (`mine`).
+ * so a read that began before the write and saw it needn't read again.
  */
 export const storeToldSchema = z.object({
   tables: z.array(z.string()),
   generations: z.record(z.string(), z.number()),
-  mine: z.boolean(),
 });
 
 /** The address core opens a watch of `storeId` at, for `principal`'s query that read `readSet`. */
@@ -134,14 +126,13 @@ const movedPast = (
  * Tells `socket`, which carries `state`, of `tables`, if any: those a
  * write moved past its read (`movedPast`), or, as it is accepted, those
  * the store no longer holds. Takes the generations of `generations` as
- * told. `mine`: the write was the socket's person's.
+ * told.
  */
 const tell = (
   socket: WebSocket,
   state: z.infer<typeof storeWatcherSchema>,
   tables: readonly string[],
-  generations: Readonly<Record<string, number>>,
-  mine = false
+  generations: Readonly<Record<string, number>>
 ): void => {
   if (tables.length === 0) {
     return;
@@ -158,7 +149,7 @@ const tell = (
     readSet[table] = generation ?? readSet[table] ?? 0;
   }
   setWatcherState(socket, { ...state, readSet });
-  sendFrame(socket, { tables, generations: moved, mine });
+  sendFrame(socket, { tables, generations: moved });
 };
 
 /**
@@ -244,29 +235,18 @@ export const acceptStoreWatch = (
 /**
  * Tells every watch whose query read one of the tables `moved` names at
  * an older generation (store-host.ts, `onTablesMoved`): only those tagged
- * by one of them, or as reading any; as `mine` when its person wrote one
- * of the tables it is told of (`writers`, by table).
+ * by one of them, or as reading any.
  */
 export const tellStoreWatches = (
   ctx: DurableObjectState,
-  moved: Readonly<Record<string, number>>,
-  writers: TableWriters
+  moved: Readonly<Record<string, number>>
 ): void => {
   const seen = new Set<WebSocket>();
   for (const tag of [...Object.keys(moved).map(tableTag), anyTable]) {
     for (const { socket, state } of watchersOf(ctx, storeWatcherSchema, tag)) {
       if (!seen.has(socket)) {
         seen.add(socket);
-        const tables = movedPast(state.readSet, moved);
-        tell(
-          socket,
-          state,
-          tables,
-          moved,
-          tables.some(
-            (table) => writers.get(table)?.has(state.personId) === true
-          )
-        );
+        tell(socket, state, movedPast(state.readSet, moved), moved);
       }
     }
   }

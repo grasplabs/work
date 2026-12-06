@@ -37,7 +37,7 @@ import { invoiceMail } from "./fixtures/graph-events.ts";
 import {
   sampleDealsHeader,
   sampleDealsHost,
-} from "./fixtures/sample-deals/connector.ts";
+} from "./fixtures/sample-deals/app.ts";
 import { graphEventsFake } from "./graph-events-fake.ts";
 import type { GraphEventsFake } from "./graph-events-fake.ts";
 import { fakeInternet } from "./internet.ts";

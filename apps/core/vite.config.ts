@@ -411,11 +411,13 @@ export const coreProject = (
                 ELEVENLABS_API_KEY: platformElevenLabsKey,
               },
               d1Databases: { DB: "grasp-os-connect" },
-              // Its clock (connect's src/clock.ts), and each sync source's
-              // index (connect's src/sync-index.ts).
+              // Its clock (connect's src/clock.ts), each sync source's index
+              // (connect's src/sync-index.ts), and the writes of each run of
+              // a connector that can write (connect's src/call-writes.ts).
               durableObjects: {
                 CLOCK: { className: "Clock", useSQLite: true },
                 SYNC_INDEX: { className: "SyncIndex", useSQLite: true },
+                CALL_WRITES: { className: "CallWrites", useSQLite: true },
               },
               // Its native connectors, each loaded into an isolate of its
               // own per call (connect's src/connectors.ts), as deployed.

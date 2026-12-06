@@ -17,8 +17,10 @@ import { isWriteMethod, ToolError } from "./server.ts";
 //
 // It sends at most one write per call, as the call's last request: a write
 // waits for no answer still out, and once it went out any further request
-// is refused. Connect's "nothing was done" (a 429 to the one write) and
-// "outcome unknown" rest on that.
+// is refused. Connect's egress holds the isolate's `fetch` to the same rule,
+// so code that goes around this client can't break it either. Connect's
+// "nothing was done" (a 429 to the one write) and "outcome unknown" rest
+// on that.
 
 /** The HTTP methods a route may have. */
 export type RouteMethod = (typeof httpMethods)[number];

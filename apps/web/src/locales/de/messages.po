@@ -163,6 +163,10 @@ msgstr "{allTaking} von {all} nehmen teil"
 msgid "{answered} of {questions} questions"
 msgstr "{answered} von {questions} Fragen"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} didn't accept these sign-in details. Check them and try again."
+msgstr "{app} hat diese Anmeldedaten nicht angenommen. Prüfen Sie sie und versuchen Sie es erneut."
+
 #: src/connections/connected-toast.tsx
 msgid "{app} is connected"
 msgstr "{app} ist verbunden"
@@ -884,7 +888,7 @@ msgstr "{lines, plural, one {# Zeile, nur lesbar} other {# Zeilen, nur lesbar}}"
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Ihre Erinnerung ging an # Person} other {Ihre Erinnerung ging an # Personen}} {teams, plural, one {in # Team.} other {in # Teams.}}"
 
-#: src/chat/draft-card.tsx
+#: src/chat/approval-parts.tsx
 msgid "{make}: {what}"
 msgstr "{make}: {what}"
 
@@ -972,11 +976,6 @@ msgstr "{more, plural, one {und # weiteres} other {und # weitere}}"
 #: src/workflows/workflow-page.tsx
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {# weiteren Lauf zeigen} other {# weitere Läufe zeigen}}"
-
-#: src/chat/approval-parts.tsx
-msgctxt "values only in Details"
-msgid "{more} more"
-msgstr "{more} weitere"
 
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
@@ -2006,6 +2005,14 @@ msgstr "Ein Modellaufruf wurde abgelehnt"
 #: src/inbox/items.ts
 msgid "A new advisory affects the packages of {name}"
 msgstr "Ein neuer Sicherheitshinweis betrifft die Pakete von {name}"
+
+#: src/connections/event-names.ts
+msgid "A new file is created in a drive"
+msgstr "Eine neue Datei wird in einem Laufwerk erstellt"
+
+#: src/connections/event-names.ts
+msgid "A new file is created in a shared drive"
+msgstr "Eine neue Datei wird in einem geteilten Laufwerk erstellt"
 
 #: src/apps/field-editor.tsx
 msgid "A new record starts as"
@@ -5310,6 +5317,10 @@ msgstr "Konnektoren, die sie braucht"
 msgid "Connects with a key"
 msgstr "Verbindet mit einem Schlüssel"
 
+#: src/connections/integration-item.tsx
+msgid "Connects with sign-in details"
+msgstr "Verbindet mit Anmeldedaten"
+
 #: src/connections/connection-list.tsx
 msgid "Consent"
 msgstr "Zustimmung"
@@ -5878,7 +5889,6 @@ msgstr "Entscheidungen und offene Fragen in E-Mails und Chats."
 #: src/agents/agent-share.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
-#: src/chat/draft-card.tsx
 #: src/inbox/approval-request.tsx
 msgid "Decline"
 msgstr "Ablehnen"
@@ -5890,7 +5900,6 @@ msgid "Decline"
 msgstr "Ablehnen"
 
 #: src/chat/approval-parts.tsx
-#: src/chat/draft-card.tsx
 msgid "Decline: {what}"
 msgstr "Ablehnen: {what}"
 
@@ -8611,6 +8620,10 @@ msgstr "Grasp bewahrt es versiegelt auf und zeigt es nie wieder an."
 #: src/settings/erasures.tsx
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp bewahrt keine Kopie davon auf, geben Sie sie also vollständig ein."
+
+#: src/connections/connect-dialog.tsx
+msgid "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."
+msgstr "Grasp bewahrt diese Anmeldedaten versiegelt auf, nutzt sie nur, um sich bei {app} anzumelden, und zeigt sie nie wieder an."
 
 #: src/settings/chat-accounts.tsx
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
@@ -11396,6 +11409,14 @@ msgstr "Name"
 msgid "Name a model it serves, under Models, to test it."
 msgstr "Nennen Sie unter Modelle ein Modell, das er anbietet, um ihn zu testen."
 
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Geben Sie als JSON jedes Eingabefeld des Workflows an und die Stelle im Ereignis, aus der sein Wert stammt, etwa {example}. Jede Stelle ist ein Pfad (ein JSON Pointer)."
+
+#: src/workflows/workflow-triggers.tsx
+msgid "Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as {example}. Each place is a path (a JSON Pointer)."
+msgstr "Geben Sie als JSON jedes Eingabefeld des Workflows an und die Stelle in der Nachricht, aus der sein Wert stammt, etwa {example}. Jede Stelle ist ein Pfad (ein JSON Pointer)."
+
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
 msgid "Name in the App's code"
@@ -11560,6 +11581,10 @@ msgstr "Neues Feld"
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Neuer Schlüssel"
+
+#: src/connections/event-names.ts
+msgid "New mail arrives in a mailbox"
+msgstr "Neue E-Mail geht in einem Postfach ein"
 
 #: src/agents/agent-templates.ts
 msgid "New mail since the last run."
@@ -16676,6 +16701,10 @@ msgstr "Mit {label} anmelden"
 msgid "Sign in with a code"
 msgstr "Mit einem Code anmelden"
 
+#: src/connections/connect-dialog.tsx
+msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
+msgstr "Melden Sie sich mit dem {app}-Konto an, das Grasp nutzen soll. Es wird einmal verbunden, für alle: Ihre Organisation nutzt es über die Berechtigungen, die Sie erteilen."
+
 #: src/sign-in-errors.ts
 msgid "Sign in with your company's account."
 msgstr "Melden Sie sich mit dem Konto Ihres Unternehmens an."
@@ -18701,14 +18730,6 @@ msgstr "Der Lauf ist nicht gestartet, weil Grasp nicht prüfen konnte, was der W
 #: src/workflows/start-run.tsx
 msgid "The run started. It is listed with the workflow's runs."
 msgstr "Der Lauf wurde gestartet. Er steht bei den Läufen des Workflows."
-
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the event as a JSON Pointer, as JSON"
-msgstr "Die Eingabefelder des Laufs, jedes aus dem Ereignis als JSON Pointer, als JSON"
-
-#: src/workflows/workflow-triggers.tsx
-msgid "The run's input fields, each from the message as a JSON Pointer, as JSON"
-msgstr "Die Eingabefelder des Laufs, jedes aus der Nachricht als JSON Pointer, als JSON"
 
 #: src/workflows/binding-approvals.tsx
 msgid "The run's own files"
@@ -21629,6 +21650,14 @@ msgstr "Was möchten Sie erledigen?"
 #: src/brain/goals-editor.tsx
 msgid "What does the board want to reach?"
 msgstr "Was will die Geschäftsführung erreichen?"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the event"
+msgstr "Was jeder Lauf aus dem Ereignis erhält"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "What each run gets from the message"
+msgstr "Was jeder Lauf aus der Nachricht erhält"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."

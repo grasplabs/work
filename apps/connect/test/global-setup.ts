@@ -1,6 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
 import {
@@ -8,7 +7,6 @@ import {
   mcpConnectorSource,
 } from "@grasp-os/compiler/connector-source";
 import {
-  connectorManifestSchema,
   droppedEventsMetaKey,
   fixturesSchema,
   mcpProtocolVersion,
@@ -17,8 +15,13 @@ import type { Fixtures } from "@grasp-os/runtime/connector";
 import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
-import { buildConnectors, connectorEntries, fixturesFileOf } from "../build.ts";
-import { sampleDealsHost } from "./fixtures/sample-deals/connector.ts";
+import {
+  buildConnectors,
+  connectorEntries,
+  connectorManifests,
+  fixturesFileOf,
+} from "../build.ts";
+import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
 /**
@@ -206,11 +209,14 @@ const recordingOf = async (entry: string): Promise<Recording> => {
   if (!existsSync(file)) {
     throw new Error(`Write the cases to record in ${file} first`);
   }
-  const loaded = z
-    .object({ default: z.object({ manifest: z.unknown() }) })
-    .parse(await import(pathToFileURL(entry).href));
+  // Read as the build reads it, in an isolate that reaches nothing: this
+  // run's environment holds the vendor account's credentials.
+  const [manifest] = await connectorManifests([entry]);
+  if (manifest === undefined) {
+    throw new Error(`${entry} has no manifest`);
+  }
   return {
-    name: connectorManifestSchema.parse(loaded.default.manifest).name,
+    name: manifest.name,
     file,
     plan: fixturesSchema.parse(JSON.parse(readFileSync(file, "utf-8"))),
   };
@@ -273,6 +279,7 @@ const setup = async (project: TestProject): Promise<void> => {
     path.join(import.meta.dirname, "fixtures/sample-host-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-company-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-login-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-login-host-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-cookie-connector.ts"),
     path.join(
       import.meta.dirname,
@@ -288,7 +295,7 @@ const setup = async (project: TestProject): Promise<void> => {
       : [...entries, recording],
     testConnectorsFile,
     // Its cases are being recorded: they can't replay yet.
-    recording
+    { recording }
   );
   withUnreachedTool(testConnectorsFile);
   withRelayConnector(testConnectorsFile);

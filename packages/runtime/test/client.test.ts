@@ -321,7 +321,7 @@ const listHost = (titles: readonly string[]) => {
   };
   interface Followed {
     readonly asked: Asked;
-    readonly onSnapshot: (push: unknown) => void;
+    readonly onSnapshot: (push: unknown) => unknown;
     revision: number;
   }
   const followed = new Set<Followed>();
