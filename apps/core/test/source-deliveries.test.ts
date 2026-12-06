@@ -1160,7 +1160,7 @@ describe("what an event source received", () => {
       ),
     };
     const kept = await env.DB.prepare(
-      "SELECT COUNT(*) AS count FROM kept_events WHERE source_id = ?"
+      "SELECT COUNT(*) AS count FROM kept_events WHERE origin = 'source:' || ?"
     )
       .bind(source.id)
       .first<{ count: number }>();

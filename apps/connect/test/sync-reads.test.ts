@@ -256,6 +256,9 @@ interface Connect {
   ackConnectorEvents: (ack: {
     done: string[];
     failed: string[];
+    triggered: string[];
+    expired: string[];
+    rejected: string[];
   }) => Promise<void>;
 }
 
@@ -278,6 +281,9 @@ const delivered = async (connect: Connect = exports.default) => {
     await connect.ackConnectorEvents({
       done: taken.map(({ id }) => id),
       failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
   }
   return asCoreReads(taken);
@@ -748,13 +754,25 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     const taken = await exports.default.takeConnectorEvents();
     const [first = "", ...rest] = taken.map((event) => event.id);
-    await exports.default.ackConnectorEvents({ done: [first], failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const partly = await indexOf(id).checkpoint("changes");
     const read = dealRequests().length;
     later();
     await sync([listener]);
     const meanwhile = dealRequests().length - read;
-    await exports.default.ackConnectorEvents({ done: rest, failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: rest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const whole = await indexOf(id).checkpoint("changes");
     put(7, { status: "won" });
     later();
@@ -775,6 +793,56 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("commits a page once core started its triggers and put off its routing, then drops a put-off event alone, never reading its page again", async () => {
+    const { id, listener } = await connected();
+    for (let dealId = 1; dealId <= 100; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "x") });
+    }
+    await sync([listener]);
+    const taken = await exports.default.takeConnectorEvents();
+    const [first = "", ...rest] = taken.map((event) => event.id);
+    await exports.default.ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: rest,
+      expired: [],
+      rejected: [],
+    });
+    const committed = await indexOf(id).checkpoint("changes");
+    const putOff = await exports.default.takeConnectorEvents();
+    // A day on, core drops them: they go, and their page stays committed.
+    await exports.default.ackConnectorEvents({
+      done: [],
+      failed: [],
+      triggered: [],
+      expired: rest,
+      rejected: [],
+    });
+    put(7, { status: "won" });
+    later();
+    await sync([listener]);
+    const events = await audit.events();
+    expect({
+      parts: rest.length > 0,
+      committed: committed.checkpoint !== null,
+      putOff: putOff
+        .map((event) => ({ id: event.id, triggered: event.triggered }))
+        .toSorted((one, other) => one.id.localeCompare(other.id)),
+      next: told(await delivered()),
+      dropped: events
+        .filter(({ action }) => action === "connection.events.dropped")
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      parts: true,
+      committed: true,
+      putOff: rest
+        .map((event) => ({ id: event, triggered: true }))
+        .toSorted((one, other) => one.id.localeCompare(other.id)),
+      next: [{ records: ["7"], deleted: [] }],
+      dropped: [{ reason: "expired", count: rest.length }],
+    });
+  });
+
   it("moves nothing on a failed delivery, and commits the page once core took it", async () => {
     const { id, listener } = await connected();
     putEach(1, 150);
@@ -783,6 +851,9 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.ackConnectorEvents({
       done: [],
       failed: taken.map((event) => event.id),
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     const failed = await indexOf(id).checkpoint("listing");
     const read = dealRequests().length;
@@ -825,6 +896,9 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.ackConnectorEvents({
       done: [],
       failed: taken.map((event) => event.id),
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     const changes = await indexOf(id).checkpoint("changes");
     later();
@@ -854,14 +928,28 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     const taken = await exports.default.takeConnectorEvents();
     const [first = "", second = "", ...rest] = taken.map((event) => event.id);
-    await exports.default.ackConnectorEvents({ done: [first], failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await exports.default.ackConnectorEvents({
       done: [],
       failed: [],
       rejected: [second],
+      triggered: [],
+      expired: [],
     });
     // The rest of the page, which core was delivering meanwhile.
-    await exports.default.ackConnectorEvents({ done: rest, failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: rest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const changes = await indexOf(id).checkpoint("changes");
     later();
     await sync([listener]);
@@ -1071,17 +1159,31 @@ describe("a sync connect reads where a listener names it", () => {
     // the events it settles, before it looks up their sources.
     const settling = connectWith({
       DB: heldDb(/"event_sources"/u, reached, held),
-    }).ackConnectorEvents({ done: [second], failed: [] });
+    }).ackConnectorEvents({
+      done: [second],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await reached.passed;
     // Another rejects the first meanwhile.
     await exports.default.ackConnectorEvents({
       done: [],
       failed: [],
       rejected: [first],
+      triggered: [],
+      expired: [],
     });
     held.open();
     await settling;
-    await exports.default.ackConnectorEvents({ done: rest, failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: rest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const changes = await indexOf(id).checkpoint("changes");
     later();
     await sync([listener]);
@@ -1117,13 +1219,25 @@ describe("a sync connect reads where a listener names it", () => {
     const heldOne = gate();
     const one = steeredIndexes(counting, {
       DB: heldDb("batch", reachedOne, heldOne),
-    }).ackConnectorEvents({ done: [first], failed: [] });
+    }).ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await reachedOne.passed;
     const reachedOther = gate();
     const heldOther = gate();
     const other = steeredIndexes(counting, {
       DB: heldDb("batch", reachedOther, heldOther),
-    }).ackConnectorEvents({ done: rest, failed: [] });
+    }).ackConnectorEvents({
+      done: rest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await reachedOther.passed;
     heldOne.open();
     await one;
@@ -1155,6 +1269,9 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.ackConnectorEvents({
       done: [first, ...rest],
       failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     // One run of core's pump rejects the second part, held at the index's
     // discard, having read the outbox.
@@ -1166,11 +1283,23 @@ describe("a sync connect reads where a listener names it", () => {
         await held.passed;
         return await own(...args);
       },
-    }).ackConnectorEvents({ done: [], failed: [], rejected: [second] });
+    }).ackConnectorEvents({
+      done: [],
+      failed: [],
+      rejected: [second],
+      triggered: [],
+      expired: [],
+    });
     await discarding.passed;
     // Another settles it as done meanwhile, which commits the page, and
     // the sync keeps the next.
-    await exports.default.ackConnectorEvents({ done: [second], failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: [second],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     later();
     await sync([listener]);
     const next = await exports.default.takeConnectorEvents();
@@ -1181,7 +1310,13 @@ describe("a sync connect reads where a listener names it", () => {
     const settlingHeld = gate();
     const settling = connectWith({
       DB: heldDb("batch", reached, settlingHeld),
-    }).ackConnectorEvents({ done: [nextFirst], failed: [] });
+    }).ackConnectorEvents({
+      done: [nextFirst],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await reached.passed;
     held.open();
     await rejecting;
@@ -1189,7 +1324,13 @@ describe("a sync connect reads where a listener names it", () => {
     await settling;
     const early = await indexOf(id).checkpoint("changes");
     const waiting = await exports.default.takeConnectorEvents();
-    await exports.default.ackConnectorEvents({ done: nextRest, failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: nextRest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const changes = await indexOf(id).checkpoint("changes");
     const events = await audit.events();
     expect({
@@ -1228,6 +1369,8 @@ describe("a sync connect reads where a listener names it", () => {
       done: of(one.id),
       failed: [],
       rejected: of(other.id),
+      triggered: [],
+      expired: [],
     });
     const [committed, kept] = await Promise.all([
       indexOf(one.id).checkpoint("changes"),

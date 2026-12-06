@@ -25,12 +25,16 @@ import { generatedModule } from "../src/workflow-builds.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import { matchHashOf } from "../src/workflows/event-matches.ts";
 import {
+  enterMatchWait,
   keptPerSource,
   sweepEventWaits,
+  waitsPerDelivery,
 } from "../src/workflows/event-waits.ts";
 import { RunHost } from "../src/workflows/host.ts";
 import type { HostHooks, RunStep } from "../src/workflows/host.ts";
+import { callingRunOf } from "../src/workflows/resource-authority.ts";
 import { loadedActivation, runOf } from "../src/workflows/resource-runs.ts";
 import {
   attemptHostMethods,
@@ -455,7 +459,7 @@ const inboxOf = async (runId: string): Promise<unknown[]> => {
 const keptOf = async (source: string) => {
   const rows = await env.DB.prepare(
     `SELECT event.data, (SELECT json_group_array(run_id) FROM (SELECT run_id FROM kept_event_takes WHERE event_id = event.id ORDER BY taken_at, run_id)) AS takers
-     FROM kept_events AS event WHERE source_id = ? ORDER BY received_at, id`
+     FROM kept_events AS event WHERE origin = 'source:' || ? ORDER BY received_at, id`
   )
     .bind(source)
     .all<{ data: string; takers: string }>();
@@ -599,8 +603,15 @@ const keptRows = async (
   const at = fresh ? Date.now() + 3_600_000 : Date.now() - 1;
   const statements = Array.from({ length: count }, (_, index) =>
     env.DB.prepare(
-      "INSERT INTO kept_events (id, source_id, event_type, data, received_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(`old-${source}-${index}`, source, paid, "{}", Date.now(), at)
+      "INSERT INTO kept_events (id, origin, event_type, data, received_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(
+      `old-${source}-${index}`,
+      `source:${source}`,
+      paid,
+      "{}",
+      Date.now(),
+      at
+    )
   );
   for (let start = 0; start < statements.length; start += 500) {
     // oxlint-disable-next-line no-await-in-loop -- one batch after another
@@ -796,7 +807,7 @@ describe(
               "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at) VALUES (?, ?, 1, 'm', 'b', ?, 'running', ?)"
             ).bind(old, paying.workflow.id, paying.admin.userId, Date.now()),
             env.DB.prepare(
-              "INSERT INTO event_waits (run_id, step, event_type, workflow_id, binding, source_id, match_hash, expires_at) SELECT ?, step, event_type, workflow_id, binding, source_id, match_hash, expires_at FROM event_waits WHERE run_id = ?"
+              "INSERT INTO event_waits (run_id, step, event_type, workflow_id, binding, origin, match_hash, expires_at) SELECT ?, step, event_type, workflow_id, binding, origin, match_hash, expires_at FROM event_waits WHERE run_id = ?"
             ).bind(old, runId),
           ]);
           statuses.push(await send(paying.source, invoice("INV-1")));
@@ -1053,6 +1064,40 @@ describe(
       });
     });
 
+    it("hands an event to every run waiting on its match in its one delivery, more than a connection's event reaches in one", async () => {
+      const paying = await paymentWorkflow();
+      const matchHash = await matchHashOf("/invoice", "INV-1");
+      const runs: string[] = [];
+      for (let at = 0; at < waitsPerDelivery + 3; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one run after another
+        const runId = await waitingRun(paying, "INV-1");
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const run = await callingRunOf(env, paying.workflow.id, runId);
+        if (run === undefined) {
+          throw new Error(`Run ${runId} isn't live`);
+        }
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await enterMatchWait(
+          env,
+          {
+            run,
+            step: "awaitPaid",
+            binding: "payments",
+            types: [paid],
+            matchHash,
+          },
+          Date.now() + 3_600_000
+        );
+        runs.push(runId);
+      }
+      const status = await send(paying.source, invoice("INV-1"));
+
+      expect({
+        status,
+        inboxes: await Promise.all(runs.map(inboxOf)),
+      }).toStrictEqual({ status: 202, inboxes: runs.map(() => ["INV-1"]) });
+    });
+
     it("hands the kept event it took once, when core was killed before it said so, and takes no other", async () => {
       const paying = await paymentWorkflow();
       const runId = await waitingRun(paying, "INV-1");
@@ -1117,7 +1162,7 @@ describe(
       await send(paying.source, invoice("INV-1"));
       // A day on.
       await env.DB.prepare(
-        "UPDATE kept_events SET expires_at = ? WHERE source_id = ?"
+        "UPDATE kept_events SET expires_at = ? WHERE origin = 'source:' || ?"
       )
         .bind(Date.now() - 1, paying.source.id)
         .run();

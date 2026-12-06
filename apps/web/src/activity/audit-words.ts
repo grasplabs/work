@@ -355,6 +355,18 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     action: "workflow.webhook.kept_full",
     text: msg`Didn't keep a webhook event: its source keeps as many as it may`,
   },
+  {
+    action: "workflow.event.wait_refused",
+    text: msg`Didn't hand a connection's event to the run waiting for it`,
+  },
+  {
+    action: "workflow.event.kept_expired",
+    text: msg`Let a connection's events no run waited for expire`,
+  },
+  {
+    action: "workflow.event.kept_full",
+    text: msg`Didn't keep a connection's event: it keeps as many as it may`,
+  },
   { action: "workflow.email.read", text: msg`Read an email attachment` },
   {
     action: "workflow.email.attachment.sent",
@@ -663,6 +675,12 @@ export const detailWords = ({
       one: "Dropped # event of a connection disconnected before a workflow took it",
       other:
         "Dropped # events of a connection disconnected before a workflow took them",
+    });
+  }
+  if (detail.reason === "expired" && count !== undefined) {
+    return plural(count, {
+      one: "Gave up handing # event to waiting runs a day after it came",
+      other: "Gave up handing # events to waiting runs a day after they came",
     });
   }
   if (countIn(detail, "attempts") !== undefined) {

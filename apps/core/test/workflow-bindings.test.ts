@@ -1190,7 +1190,8 @@ describe("bindings waiting on an admin", () => {
       audited: [
         {
           actor: { type: "person", userId: admin.userId },
-          detail: { approval: approval.id },
+          // No connection's events were kept for it to delete.
+          detail: { approval: approval.id, keptDeleted: 0 },
         },
       ],
     });

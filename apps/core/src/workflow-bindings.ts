@@ -1,5 +1,5 @@
 import { jsonSchemaOf, schemaFromDescriptor } from "@grasp-os/runtime/host";
-import { actorOf } from "@grasp-os/shared/audit";
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { ConnectorContract } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { identifierSchema } from "@grasp-os/shared/ids";
@@ -20,7 +20,7 @@ import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedEventWithDetailWhere } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
 import { nameableRole } from "./auth/identity.ts";
 import {
@@ -39,7 +39,14 @@ import {
 } from "./workflow-resources.ts";
 import type { PinnedBinding } from "./workflow-resources.ts";
 import { envelopedSchemaText } from "./workflows/connector-schemas.ts";
-import { sourcedTypesOf } from "./workflows/event-waits.ts";
+import { eventListenSchema, outsideTypesOf } from "./workflows/event-waits.ts";
+import type { EventListen } from "./workflows/event-waits.ts";
+import {
+  bindingConnectionsSql,
+  deletedPayloadsGone,
+  unusedKeptCountSql,
+  unusedKeptDeleted,
+} from "./workflows/kept-events.ts";
 
 // Approved bindings of independent workflows (platform specification 13.2):
 // which concrete resource serves each catalog binding a workflow declares
@@ -300,16 +307,15 @@ const requireConnectorServes = async (
 };
 
 /**
- * Refuses an event binding's target naming `source` unless it serves
- * `declared`: a live event source for a contract that takes types from
- * one, none for any other.
+ * Refuses an event binding's target naming `source` unless it serves a
+ * contract taking `sourced` from a webhook source: a live event source
+ * for a contract that takes types from one, none for any other.
  */
 const requireSourceServes = async (
   env: Env,
-  declared: PinnedBinding,
+  sourced: readonly string[],
   source: string | undefined
 ): Promise<void> => {
-  const sourced = await sourcedTypesOf(env, declared);
   if (sourced.length === 0) {
     if (source !== undefined) {
       throw invalid(
@@ -334,16 +340,141 @@ const requireSourceServes = async (
 };
 
 /**
+ * Refuses an event binding's target naming grant `permissionId` unless it
+ * serves a contract taking `types` from a connection: workflow `id`'s own
+ * active grant on a connection that is connected and reports each type,
+ * on a part of it exactly as the type has its events (the whole
+ * connection, a part, or either), allowing the read action whose data
+ * each type carries. What connect said, which it then listens by: the
+ * personal connection's owner, and each type's read action.
+ */
+const requireConnectionServes = async (
+  env: Env,
+  id: string,
+  permissionId: string,
+  types: readonly string[]
+): Promise<EventListen> => {
+  const held = await workflowPermission(env, id, permissionId);
+  if (held?.objectType !== "connection" || held.chatId !== null) {
+    throw invalid(
+      "target.permissionId: Not the workflow's own active grant on a connection."
+    );
+  }
+  const [owner] = await env.CONNECT.connectionOwners([held.objectId]);
+  if (owner === undefined || owner.status === "disconnected") {
+    throw invalid("target.permissionId: Its connection isn't connected.");
+  }
+  const reported = await env.CONNECT.connectionEvents(held.objectId);
+  const allowed = actionsOf(held);
+  const actions: Record<string, string> = {};
+  for (const type of types) {
+    const heard = reported.find((each) => each.type === type);
+    if (heard === undefined) {
+      throw invalid(
+        `target.permissionId: Its connection reports no ${type} events.`
+      );
+    }
+    if (heard.resource === "none" && held.resource !== null) {
+      throw invalid(
+        `target.permissionId: ${type} is an event of the whole connection, and the grant is on a part of it.`
+      );
+    }
+    if (heard.resource === "required" && held.resource === null) {
+      throw invalid(
+        `target.permissionId: ${type} is an event of a part of the connection, such as a mailbox or a drive, and the grant is on all of it.`
+      );
+    }
+    if (!allowed.includes(heard.action)) {
+      throw invalid(
+        `target.permissionId: The grant doesn't allow ${heard.action}, which reads what ${type} carries.`
+      );
+    }
+    actions[type] = heard.action;
+  }
+  return { owner: owner.ownerUserId, actions };
+};
+
+/**
+ * Refuses an event binding's target unless it serves `declared` for
+ * workflow `id`: one whose contract takes types from a webhook source
+ * names a live source, one whose contract takes a connection's events
+ * names the workflow's grant on it (`requireConnectionServes`, what
+ * connect said then), and any other names neither.
+ */
+const requireEventServes = async (
+  env: Env,
+  id: string,
+  declared: PinnedBinding,
+  target: Extract<WorkflowBindingTarget, { kind: "event" }>
+): Promise<EventListen | undefined> => {
+  const outside = await outsideTypesOf(env, declared);
+  if (outside?.ingress === "connector") {
+    if (target.permissionId === undefined) {
+      throw invalid(
+        "target.permissionId: Name the workflow's grant on the connection whose events its contract takes."
+      );
+    }
+    return await requireConnectionServes(
+      env,
+      id,
+      target.permissionId,
+      outside.types
+    );
+  }
+  if (target.permissionId !== undefined) {
+    throw invalid(
+      "target.permissionId: Its contract takes no events from a connection."
+    );
+  }
+  await requireSourceServes(
+    env,
+    outside?.ingress === "webhook" ? outside.types : [],
+    target.source
+  );
+  return undefined;
+};
+
+/**
+ * Whether approval `approvalId` still hears its connection's events as
+ * its target serves them now (`served`, `requireTargetServes`): the same
+ * owner, and each type by the same read action. Connect listens by the
+ * action the approval kept, so after a connector release reads a type by
+ * another, a run's waits would never wake: a start is refused until the
+ * binding is approved again.
+ */
+export const listensAsApproved = async (
+  env: Env,
+  approvalId: string,
+  served: EventListen
+): Promise<boolean> => {
+  const row = await drizzle(env.DB)
+    .select({ eventListen: workflowBindingApprovals.eventListen })
+    .from(workflowBindingApprovals)
+    .where(eq(workflowBindingApprovals.id, approvalId))
+    .get();
+  const kept =
+    row?.eventListen === null || row?.eventListen === undefined
+      ? undefined
+      : eventListenSchema.safeParse(JSON.parse(row.eventListen)).data;
+  return (
+    kept !== undefined &&
+    kept.owner === served.owner &&
+    canonicalJson(kept.actions) === canonicalJson(served.actions)
+  );
+};
+
+/**
  * Refuses `target` unless it can serve `declared` for workflow `id` now,
  * as the threat model above says (`workflow.binding_invalid`, naming why):
- * the one answer approving and starting both take.
+ * the one answer approving and starting both take. For an event binding
+ * on a connection's grant, what connect said of it (`EventListen`).
  */
 export const requireTargetServes = async (
   env: Env,
   id: string,
   declared: PinnedBinding,
   target: WorkflowBindingTarget
-): Promise<void> => {
+): Promise<EventListen | undefined> => {
   if (target.kind !== declared.kind) {
     throw invalid("target: Its kind isn't the binding's.");
   }
@@ -367,10 +498,9 @@ export const requireTargetServes = async (
       // An event's contract says which types it admits and with what
       // data, and every send is checked on its own. One whose contract
       // takes types from a webhook source names the live source whose
-      // events reach it, and only such a one names a source
-      // (event-waits.ts).
-      await requireSourceServes(env, declared, target.source);
-      break;
+      // events reach it, one taking a connection's the workflow's grant
+      // on it, and only such ones name either (event-waits.ts).
+      return await requireEventServes(env, id, declared, target);
     }
     case "files": {
       // Nothing outside the run serves its own files (GRA-724).
@@ -384,6 +514,7 @@ export const requireTargetServes = async (
       target satisfies never;
     }
   }
+  return undefined;
 };
 
 /**
@@ -411,6 +542,9 @@ const targetDetail = (
       return {
         targetKind: target.kind,
         ...(target.source === undefined ? {} : { source: target.source }),
+        ...(target.permissionId === undefined
+          ? {}
+          : { permissionId: target.permissionId }),
       };
     }
     case "brain": {
@@ -474,7 +608,15 @@ export const approveWorkflowBinding = async (
       "alias: The version reviewed declares no such catalog binding."
     );
   }
-  await requireTargetServes(env, workflow.id, declared, target);
+  const listen = await requireTargetServes(env, workflow.id, declared, target);
+  // A personal connection's owner approving it themself consents to its
+  // events being heard for it (event-waits.ts `consented`); no one else's
+  // approval does (GRA-2473 lets an owner who isn't an admin consent).
+  const consentedBy =
+    listen?.owner !== undefined && listen.owner === by.userId
+      ? by.userId
+      : null;
+  const approvedAt = new Date();
   const row: typeof workflowBindingApprovals.$inferSelect = {
     id: crypto.randomUUID(),
     workflowResourceId: workflow.id,
@@ -486,17 +628,32 @@ export const approveWorkflowBinding = async (
     reviewedVersion: reviewed.version,
     status: "active",
     approvedBy: by.userId,
-    approvedAt: new Date(),
+    approvedAt,
     revokedBy: null,
     revokedAt: null,
+    eventListen: listen === undefined ? null : JSON.stringify(listen),
+    ownerConsentedBy: consentedBy,
+    ownerConsentedAt: consentedBy === null ? null : approvedAt,
   };
   // Only while `by` is still an admin and the workflow is live, read in
   // the batch. Versions never change, so every version declaring the
   // binding so declares what was reviewed.
   const holds = sql`${stillAdminSql(env, by)} AND EXISTS (SELECT 1 FROM workflow_resources
     WHERE id = ${workflow.id} AND deleted_at IS NULL)`;
+  // The connections this binding's approvals, old and new, are on: what
+  // the earlier one's personal kept events may lose their use with.
+  const connections = bindingConnectionsSql(
+    sql`approval.workflow_resource_id = ${workflow.id} AND approval.alias = ${alias}`
+  );
+  const consentedGrant =
+    consentedBy === null ||
+    !("permissionId" in target) ||
+    target.permissionId === undefined
+      ? undefined
+      : await workflowPermission(env, workflow.id, target.permissionId);
+  const consentedOn = consentedGrant?.objectId;
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const results = await auditedBatch(env, db, [
     db
       .update(workflowBindingApprovals)
       .set({
@@ -518,29 +675,48 @@ export const approveWorkflowBinding = async (
     db.insert(workflowBindingApprovals).select(
       sql`SELECT ${row.id}, ${row.workflowResourceId}, ${row.alias}, ${row.kind},
         ${row.contractId}, ${row.fingerprint}, ${row.target}, ${row.reviewedVersion},
-        'active', ${row.approvedBy}, ${row.approvedAt.getTime()}, NULL, NULL
+        'active', ${row.approvedBy}, ${row.approvedAt.getTime()}, NULL, NULL,
+        ${row.eventListen}, ${row.ownerConsentedBy}, ${row.ownerConsentedAt?.getTime() ?? null}
         WHERE ${holds}`
     ),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "workflow.binding.approved",
-      target: { type: "workflow_resource", id: workflow.id },
-      detail: {
-        approval: row.id,
-        alias,
-        kind: row.kind,
-        contract: row.contractId,
-        fingerprint: row.fingerprint,
-        reviewedVersion: reviewed.version,
-        ...targetDetail(target),
-      },
-    }),
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        {
+          actor: actorOf(by),
+          action: "workflow.binding.approved",
+          target: { type: "workflow_resource", id: workflow.id },
+          detail: {
+            approval: row.id,
+            alias,
+            kind: row.kind,
+            contract: row.contractId,
+            fingerprint: row.fingerprint,
+            reviewedVersion: reviewed.version,
+            ...targetDetail(target),
+            // Its connection's owner approved it: their consent to its
+            // events being heard for this approval.
+            ...(consentedBy === null
+              ? {}
+              : { ownerConsent: consentedBy, connection: consentedOn ?? null }),
+          },
+        },
+        "core"
+      ),
+      // The earlier approval's personal kept events deleted with it.
+      { keptDeleted: unusedKeptCountSql(connections) },
+      sql`changes() > 0`
+    ),
     nextGeneration(
       db,
       workflow.id,
       sql`EXISTS (SELECT 1 FROM workflow_binding_approvals WHERE id = ${row.id})`
     ),
+    // The earlier approval's personal kept events with no use left; last,
+    // so the batch's last results are the events it deleted.
+    ...unusedKeptDeleted(db, connections),
   ]);
+  await deletedPayloadsGone(env, results);
   const stored = await drizzle(env.DB)
     .select()
     .from(workflowBindingApprovals)
@@ -577,7 +753,10 @@ export const revokeWorkflowBinding = async (
         WHERE ${eq(workflowBindingApprovals.id, parsed.data)}
           AND ${eq(workflowBindingApprovals.status, "revoked")}
           AND ${eq(workflowBindingApprovals.revokedAt, revokedAt)})`;
-  await auditedBatch(env, db, [
+  const connections = bindingConnectionsSql(
+    sql`approval.id = ${parsed.data} AND approval.workflow_resource_id = ${workflow.id}`
+  );
+  const results = await auditedBatch(env, db, [
     db
       .update(workflowBindingApprovals)
       .set({ status: "revoked", revokedBy: by.userId, revokedAt })
@@ -589,14 +768,27 @@ export const revokeWorkflowBinding = async (
           stillAdminSql(env, by)
         )
       ),
-    outboxedIfChanged(db, {
-      actor: actorOf(by),
-      action: "workflow.binding.revoked",
-      target: { type: "workflow_resource", id: workflow.id },
-      detail: { approval: parsed.data },
-    }),
+    outboxedEventWithDetailWhere(
+      db,
+      createAuditEvent(
+        {
+          actor: actorOf(by),
+          action: "workflow.binding.revoked",
+          target: { type: "workflow_resource", id: workflow.id },
+          detail: { approval: parsed.data },
+        },
+        "core"
+      ),
+      // Its personal kept events deleted with it.
+      { keptDeleted: unusedKeptCountSql(connections) },
+      sql`changes() > 0`
+    ),
     nextGeneration(db, workflow.id, revoked),
+    // Its personal kept events with no use left; last, so the batch's
+    // last results are the events it deleted.
+    ...unusedKeptDeleted(db, connections),
   ]);
+  await deletedPayloadsGone(env, results);
 };
 
 /**
