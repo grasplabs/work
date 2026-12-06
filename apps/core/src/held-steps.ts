@@ -194,11 +194,14 @@ export const connectionAnswer = async (
   id: string,
   told: HeldOutcome | undefined
 ): Promise<{ answer: HeldAnswer; kept?: HeldKept } | undefined> => {
-  let read: HeldRead;
+  let read: HeldRead | undefined;
   try {
     read = await heldReadOf(env, scope, id);
   } catch (error) {
     return await unreadAnswer(env, scope, id, told, error);
+  }
+  if (read === undefined) {
+    return undefined;
   }
   const { outcome, connectionId, action } = read;
   if (outcome.state === "waiting" || outcome.state === "sending") {

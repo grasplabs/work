@@ -116,6 +116,29 @@ const connectBefore = (
     },
   });
 
+/**
+ * Connect counting the chat's reads of how a held change stands
+ * (`heldCall`, `heldOutcome`), in `reads.count`.
+ */
+const connectCounting = () => {
+  const reads = { count: 0 };
+  return {
+    reads,
+    CONNECT: new Proxy(env.CONNECT, {
+      get: (target, name): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        return (name === "heldCall" || name === "heldOutcome") &&
+          typeof value === "function"
+          ? async (...args: unknown[]): Promise<unknown> => {
+              reads.count += 1;
+              return await Reflect.apply(value, target, args);
+            }
+          : value;
+      },
+    }),
+  };
+};
+
 /** Connect failing its next `times` calls of `method`, as one out of reach does. */
 const connectFailing = (method: string, times: number) => {
   const left = { times };
@@ -964,7 +987,124 @@ describe(
       });
     });
 
-    it("starts the turn that follows it once the turn that held it settles, though connect told the chat as that turn ended", async () => {
+    it("holds its person's message while connect sends it, asking connect once until connect's word comes, then the message hears how it went", async () => {
+      const { person, mail, chat } = await setUp(
+        ["slow"],
+        sendStep,
+        says("It went out.")
+      );
+      const { held } = await heldOnHost(person, chat);
+      const connect = connectCounting();
+      const words = "Did it go?";
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        { env: { CONNECT: connect.CONNECT } },
+        async (hosted) => {
+          // Approved in the Inbox: connect sends it, the mail server has it.
+          const deciding = decidedUntold(chat.personId, held, true);
+          await vi.waitFor(
+            async () => {
+              await expect(mail.holding()).resolves.toBeTruthy();
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+          const asking = hosted.harness().run(await hosted.request(words));
+          await vi.waitFor(
+            () => {
+              expect(connect.reads.count).toBeGreaterThan(0);
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+          // A while, as the send goes on: past what three asks took before.
+          await scheduler.wait(1600);
+          const during = { reads: connect.reads.count, waits: waitsOn(hosted) };
+          await mail.release();
+          await deciding;
+          // Connect's word, as `tellChat` brings it once it was sent.
+          await hosted.harness().heldDecided(held.id, "confirmed");
+          const asked = await asking;
+          await hosted.settled();
+          const note = firstEntry(hosted, "<decided>", true);
+          const question = firstEntry(hosted, words, false);
+          return {
+            during,
+            answer: asked.answer,
+            heardFirst: note !== null && question !== null && note < question,
+            waits: waitsOn(hosted),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps,
+          };
+        }
+      );
+
+      expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
+        during: { reads: 1, waits: held.id },
+        answer: "It went out.",
+        heardFirst: true,
+        waits: null,
+        notes: 1,
+        followUps: [],
+        sent: 1,
+      });
+    });
+
+    it("never sends its person's message they stop while it waits for connect to send the change, and no turn follows the change", async () => {
+      const { person, mail, chat } = await setUp(["slow"], sendStep);
+      const { held } = await heldOnHost(person, chat);
+      const connect = connectCounting();
+      const words = "Did it go?";
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        { env: { CONNECT: connect.CONNECT } },
+        async (hosted) => {
+          const deciding = decidedUntold(chat.personId, held, true);
+          await vi.waitFor(
+            async () => {
+              await expect(mail.holding()).resolves.toBeTruthy();
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+          const request = await hosted.request(words);
+          const asking = hosted.harness().run(request);
+          await vi.waitFor(
+            () => {
+              expect(connect.reads.count).toBeGreaterThan(0);
+            },
+            { timeout: 20_000, interval: 20 }
+          );
+          await scheduler.wait(300);
+          // Its person stops: the message waits no more.
+          const dropped = await hosted.harness().abort(request.turnId);
+          const end = await asking;
+          await mail.release();
+          await deciding;
+          await hosted.harness().heldDecided(held.id, "confirmed");
+          await hosted.settled();
+          return {
+            dropped,
+            outcome: end.outcome,
+            asked: firstEntry(hosted, words, false),
+            waits: waitsOn(hosted),
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps,
+          };
+        }
+      );
+
+      expect({ ...seen, sent: await sentCalls(mail) }).toStrictEqual({
+        dropped: [],
+        outcome: "cancelled",
+        asked: null,
+        waits: null,
+        notes: 1,
+        followUps: [],
+        sent: 1,
+      });
+    });
+
+    it("starts the turn that follows it once the turn that held it settles, though connect told the chat as that turn settled", async () => {
       const { mail, chat } = await setUp([], sendStep);
       const gates: HostGates = {};
       const seen = await withHostedHarness(
@@ -995,31 +1135,23 @@ describe(
               inputHash: held.inputHash,
             });
           };
-          // Connect's word reaches the chat as the turn ends with the round
-          // that held it, while the turn still settles.
-          const telling: Promise<void>[] = [];
-          gates.stored = (batches) => {
-            const ended = batches.some((writes) =>
-              writes.some(
-                (write) =>
-                  write.type === "task" &&
-                  write.value.state.status === "terminal" &&
-                  JSON.stringify(write.value).includes("grasp.held-ends-run")
-              )
-            );
-            if (ended && confirmed !== undefined && telling.length === 0) {
-              telling.push(
-                hosted.harness().heldDecided(confirmed, "confirmed")
-              );
+          // Connect's word reaches the chat as the turn that held it
+          // settles, just before its settling commit.
+          let afterWord: number | undefined;
+          gates.settling = async () => {
+            if (confirmed === undefined || afterWord !== undefined) {
+              return;
             }
+            await hosted.harness().heldDecided(confirmed, "confirmed");
+            afterWord = hosted.followUps.length;
           };
-          await hosted
+          const end = await hosted
             .harness()
             .run(await hosted.request("Send Ben the mail."));
-          await Promise.all(telling);
           await hosted.settled();
           return {
-            told: telling.length,
+            outcome: end.outcome,
+            afterWord,
             waits: waitsOn(hosted),
             notes: hosted.decidedNotes(),
             followUps: hosted.followUps.map(({ turnId }) => turnId),
@@ -1030,7 +1162,10 @@ describe(
 
       const { confirmed, ...rest } = seen;
       expect({ ...rest, sent: await sentCalls(mail) }).toStrictEqual({
-        told: 1,
+        // Its turn ended with the round that held it, already decided.
+        outcome: "answered",
+        // None while the turn that held it hadn't settled; one after.
+        afterWord: 0,
         waits: null,
         notes: 1,
         followUps: [`follows:${confirmed ?? "none"}`],

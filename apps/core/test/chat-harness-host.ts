@@ -45,6 +45,8 @@ export interface HostGates {
   env?: Partial<Env>;
   /** Before the host starts the turn that follows a write (`ChatHost.followUp`). */
   followUp?: () => Promise<void>;
+  /** As turn `turnId` settles, before its commit (`ChatHost.settling`). */
+  settling?: (turnId: string) => Promise<void>;
 }
 
 /** A turn the Harness asked its host to start to tell the agent of a write. */
@@ -186,6 +188,9 @@ export const withHostedHarness = async <T>(
       },
       captured: async () => {
         // Nothing is delivered to the Brain.
+      },
+      settling: async (turnId) => {
+        await gates.settling?.(turnId);
       },
       heldChanged: () => {
         // As a page following the chat reads it again.

@@ -847,15 +847,20 @@ export const heldCallOf = async (
  * connection and that same resource, checked and signed as any call's
  * (`signedCall`), or with no grant while its person still uses the
  * connection so (`ungrantedHeld`). Connect records it, as it records a
- * call. Read by the chat that waited on it (held-steps.ts
- * `connectionAnswer`), never by the chat's code.
+ * call. `undefined` at once, with nothing signed or recorded, while
+ * connect says it still waits or is being sent (`HeldCall.state`). Read by
+ * the chat that waited on it (held-steps.ts `connectionAnswer`), never by
+ * the chat's code.
  */
 export const heldReadOf = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   id: string
-): Promise<HeldRead> => {
+): Promise<HeldRead | undefined> => {
   const held = await heldCallOf(env, scope, id);
+  if (held.state === "waiting" || held.state === "sending") {
+    return undefined;
+  }
   // A permission the agent holds for exactly that call, as it is now.
   const grants = await connectionGrants(env, scope);
   const grant = grants.find(

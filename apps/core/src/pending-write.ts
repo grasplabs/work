@@ -21,6 +21,12 @@ const slot = 1;
 export class PendingWrite {
   readonly #db: DrizzleSqliteDODatabase;
 
+  /**
+   * The turn that held a write here last, in memory (`heldIn`): its turn
+   * ends with the round that held it however soon the write is decided.
+   */
+  #heldIn: string | undefined;
+
   constructor(db: DrizzleSqliteDODatabase) {
     this.#db = db;
   }
@@ -47,7 +53,26 @@ export class PendingWrite {
       .onConflictDoNothing()
       .run();
     const now = this.get();
-    return now?.id === held.id;
+    if (now?.id !== held.id) {
+      return false;
+    }
+    this.#heldIn = held.turnId;
+    return true;
+  }
+
+  /**
+   * Whether turn `turnId` held a write: while the chat waits on it, and,
+   * once it is decided, until the turn goes on past it (`goesOn`).
+   */
+  heldIn(turnId: string): boolean {
+    return this.#heldIn === turnId || this.get()?.turnId === turnId;
+  }
+
+  /** Turn `turnId` goes on past the write it held, decided now (`heldIn`). */
+  goesOn(turnId: string): void {
+    if (this.#heldIn === turnId) {
+      this.#heldIn = undefined;
+    }
   }
 
   /** The chat no longer waits on write `id`: whether it did. */
