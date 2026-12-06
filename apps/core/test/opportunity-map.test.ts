@@ -881,7 +881,9 @@ describe(
         deckReplies(listed.map(({ id }) => id)),
         async () => {
           await deckAsked();
-          after.armedIn = await runAlarmNow({ outOfTime: true });
+          ({ armedIn: after.armedIn } = await runAlarmNow({
+            slow: "forget_lines",
+          }));
           const left = await store.deckView();
           after.left = left.making !== null && left.deck === null;
           await runAlarmNow();

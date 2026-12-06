@@ -620,6 +620,29 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
     });
   });
 
+  it("sets the alarm again for lines left waiting with none set, as an object that went mid-erasure leaves them, once an erasure asks whether any wait", async () => {
+    await noAlarm();
+    const store = onboardingStore(env);
+    const key = `spoken-lines/${unique()}`;
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
+        key
+      );
+    });
+
+    const waiting = await store.linesWaiting();
+    const armed = (await alarmSet()) !== null;
+    await runDurableObjectAlarm(store);
+    const after = await store.linesWaiting();
+
+    expect({ waiting, armed, after }).toStrictEqual({
+      waiting: true,
+      armed: true,
+      after: false,
+    });
+  });
+
   it("leaves the alarm set for an erasure's lines past one call's tries, though the lines before them were already gone", async () => {
     await noAlarm();
     const run = unique();

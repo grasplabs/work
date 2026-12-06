@@ -14,6 +14,7 @@ import { z } from "zod";
 import { onboardingStore } from "../src/onboarding/store.ts";
 import { platformMistralKey } from "./connect-providers.ts";
 import { createIdp } from "./fake-idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -380,25 +381,39 @@ const pastAlarmBudgetMs = 11 * 60_000;
 
 /**
  * Runs the deployment's store's own alarm once, now, while it is held
- * (`holdAlarm`), so only the test runs it; with `outOfTime`, as
- * one whose first steps took past its time for model work: its first
- * clock read, when it began, is eleven minutes back, every other is now.
- * In how long the alarm it left is set for, or null for none.
+ * (`holdAlarm`), so only the test runs it; with `slow`, as one whose step
+ * of that name took past its time for model work: the clock is eleven
+ * minutes on from when the step begins, which then does nothing. In how
+ * long the alarm it left is set for (null for none), and whether it threw,
+ * as an alarm whose step failed does.
  */
 export const runAlarmNow = async ({
-  outOfTime = false,
-}: { outOfTime?: boolean } = {}): Promise<number | null> =>
+  slow,
+}: { slow?: "forget_lines" | "mail" } = {}): Promise<{
+  armedIn: number | null;
+  threw: boolean;
+}> =>
   await runInDurableObject(onboardingStore(env), async (instance, state) => {
     await state.storage.deleteAlarm();
     const real = Date.now.bind(Date);
-    let began = !outOfTime;
-    const clock = vi.spyOn(Date, "now").mockImplementation(() => {
-      if (!began) {
-        began = true;
-        return real() - pastAlarmBudgetMs;
-      }
-      return real();
-    });
+    let ahead = 0;
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => real() + ahead);
+    // The step's own call, on the object the store's class made
+    // (`objectIn`): the clock jumps as it begins, and it does nothing.
+    const object = objectIn(instance);
+    const method =
+      slow === undefined
+        ? undefined
+        : { forget_lines: "forgetLinesNow", mail: "deliverMail" }[slow];
+    if (method !== undefined) {
+      Reflect.set(object, method, async () => {
+        ahead = pastAlarmBudgetMs;
+        return await Promise.resolve(null);
+      });
+    }
+    let threw = false;
     try {
       // The store's own alarm, as its class has it: the hold on the
       // object stays, so one its timer starts meanwhile does nothing.
@@ -411,11 +426,16 @@ export const runAlarmNow = async ({
       }
       const ran: unknown = Reflect.apply(own, instance, []);
       await ran;
-    } finally {
-      clock.mockRestore();
+    } catch {
+      threw = true;
     }
     const set = await state.storage.getAlarm();
-    return set === null ? null : set - Date.now();
+    const armedIn = set === null ? null : set - Date.now();
+    clock.mockRestore();
+    if (method !== undefined) {
+      Reflect.deleteProperty(object, method);
+    }
+    return { armedIn, threw };
   });
 
 /**

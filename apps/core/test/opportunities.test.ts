@@ -541,7 +541,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       async () => {
         // An admin lists: the routine shows at once, its form still owed.
         await api.opportunities.list();
-        const armedIn = await runAlarmNow({ outOfTime: true });
+        const { armedIn } = await runAlarmNow({ slow: "forget_lines" });
         // Read as `ticketsOf` reads it, inside this provider's answers.
         const listed = await api.opportunities.list();
         const before = listed.find(

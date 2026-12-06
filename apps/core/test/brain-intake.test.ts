@@ -4,7 +4,7 @@ import { rosterSchema } from "@grasp-os/shared/onboarding";
 import type { SessionApi } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { onboardingStore } from "../src/onboarding/store.ts";
@@ -14,7 +14,9 @@ import {
   aloneInTheStore,
   answering,
   answeringWith,
+  noRegionsOwed,
   onLink,
+  runAlarmNow,
 } from "./interview-link.ts";
 import {
   agree,
@@ -36,6 +38,7 @@ import {
   signedIn,
   signedInApi,
   staffPerson,
+  unique,
 } from "./sign-in.ts";
 
 // What the onboarding learned, in the brain (GRA-367,
@@ -56,6 +59,9 @@ import {
 // - Someone else adding, or squatting on, the onboarding's own records.
 // - A provider that is down or limiting calls: a team's intake tried again
 //   every minute for as long as it lasts, or dropped after half an hour.
+// - The store's alarm running again and again, half a second apart, while
+//   a slow step (mail, the voice's cache) leaves it no time for model work
+//   and the work it leaves stays due.
 // - What someone said, approved or not, on their team's interviews'
 //   source: it has no transcript, for members, admins and Grasp's staff
 //   alike.
@@ -524,6 +530,71 @@ describe(
         gave: afresh.gave,
         asked: afresh.requests.length > 0,
       }).toStrictEqual({ gave: `brain:${ids.team}`, asked: true });
+    });
+
+    it("sets its next alarm a minute on, never at once, when slow mail after a draw with nothing to draw left the rest of its model work", async () => {
+      const ids = await sevenTeam();
+      await mapped(ids);
+      // The team's regions are owed, and nothing is drawn.
+      const { armedIn, threw } = await runAlarmNow({ slow: "mail" });
+      expect({
+        threw,
+        aMinuteOn: armedIn !== null && armedIn > 59_000 && armedIn <= 60_000,
+      }).toStrictEqual({ threw: false, aMinuteOn: true });
+    });
+
+    it("sets its next alarm a minute on, never at once, when a slow step before its model work left all of it, though an intake and regions are owed", async () => {
+      const store = onboardingStore(env);
+      const ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      await answering([fiveToldReply(ids)], async () => await store.drawNext());
+      const { armedIn, threw } = await runAlarmNow({ slow: "forget_lines" });
+      expect({
+        threw,
+        aMinuteOn: armedIn !== null && armedIn > 59_000 && armedIn <= 60_000,
+      }).toStrictEqual({ threw: false, aMinuteOn: true });
+    });
+
+    it("goes on at once with the model work it left for time, once a draw did some", async () => {
+      const ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      // A drawing is due: the alarm draws it, then its mail takes the time.
+      const { result } = await answering(
+        [fiveToldReply(ids)],
+        async () => await runAlarmNow({ slow: "mail" })
+      );
+      expect({
+        threw: result.threw,
+        atOnce: result.armedIn !== null && result.armedIn <= 1000,
+      }).toStrictEqual({ threw: false, atOnce: true });
+    });
+
+    it("keeps a failing step's back-off: the voice's cache that can't be reached is tried a minute on", async () => {
+      await noRegionsOwed();
+      const store = onboardingStore(env);
+      const key = `spoken-lines/0-${unique()}`;
+      await runInDurableObject(store, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
+          key
+        );
+      });
+      const down = vi
+        .spyOn(env.FILES, "delete")
+        .mockRejectedValue(new Error("The cache can't be reached."));
+      let ran: Awaited<ReturnType<typeof runAlarmNow>>;
+      try {
+        ran = await runAlarmNow();
+      } finally {
+        down.mockRestore();
+        await store.forgetLinesNow();
+      }
+      expect({
+        aMinuteOn:
+          ran.armedIn !== null && ran.armedIn > 59_000 && ran.armedIn <= 60_000,
+      }).toStrictEqual({ aMinuteOn: true });
     });
 
     it("asks no model for a team that can't show its results: nobody but its lead told it, switched off, or switched on again but waiting for the admin", async () => {

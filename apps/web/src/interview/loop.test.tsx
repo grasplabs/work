@@ -412,4 +412,49 @@ describe("the interview as it runs", () => {
     });
     expect(typedTo(agent?.heard ?? [])).toStrictEqual([words.yes]);
   });
+
+  it("holds one conversation when they press Try again while it opens again by itself after a drop", async () => {
+    const agents = agentSockets();
+    let opens = 0;
+    await running(starting, (asked) => {
+      if (asked.action === "open") {
+        opens += 1;
+        // The one before is still closing, a moment, as it opens again by itself.
+        if (opens === 2) {
+          return refusal(
+            "Your last conversation is still closing.",
+            503,
+            "interview.voice_closing"
+          );
+        }
+      }
+      return opening(asked);
+    });
+    await joinedTo(agents);
+    await doing(() => {
+      agents[0]?.drops();
+    });
+    // It opens again by itself, after a moment, and core says the one before still closes.
+    await doing(() => {
+      // Nothing pressed yet.
+    }, 3000);
+    // They press Try again in the bar meanwhile, then it asks core again quietly.
+    await doing(goOn, 2500);
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      if (agents.length < 2) {
+        throw new Error("Not joined again yet");
+      }
+    });
+    await doing(() => {
+      // Whatever else would open, opens.
+    }, 5000);
+    expect({
+      // Every conversation after the one that dropped, still held or closed by the page.
+      held: agents.slice(1).filter(({ closed }) => closed === 0).length,
+      opened: agents.length - 1,
+    }).toStrictEqual({ held: 1, opened: 1 });
+  });
 });

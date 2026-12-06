@@ -1149,6 +1149,8 @@ const rejoinBySelf = (): void => {
   const again = (): void => {
     stopRejoining?.();
     if (on) {
+      // Owed no more: a press of the bar's button meanwhile opens no second one.
+      unstuck();
       // oxlint-disable-next-line no-use-before-define -- opened once more
       void converse();
     }

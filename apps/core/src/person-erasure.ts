@@ -497,6 +497,17 @@ const runs: ErasureStep = {
 };
 
 /**
+ * The interview area waits for the voice's lines to leave its cache
+ * (`linesWaiting`): no failure, the store's alarm takes them out.
+ */
+class VoiceLinesWaitingError extends Error {
+  constructor() {
+    super("The voice's lines said for them are still in its cache.");
+    this.name = "VoiceLinesWaitingError";
+  }
+}
+
+/**
  * Their interview (GRA-1187), deleted as the onboarding deletes one on
  * its person's own request (`deleteOnRequest`): what they said and agreed
  * to, every drawing it was in, the Brain's records resting on it, and
@@ -531,6 +542,10 @@ const interview: ErasureStep = {
     await store.forgetSpokenForAdmin(userId);
     const hash =
       erasure.keyVersion === emailKeyVersion ? erasure.emailHash : null;
+    // Kept out for them already: an attempt before this one found and
+    // closed their entry, so this one finds none.
+    const keptBefore =
+      hash !== null && (await store.keptOutFor(hash)) === userId;
     const found = await store.eraseEntries(userId, hash);
     // Whatever the Brain holds under their account, from any link, also
     // one it no longer holds (a new start gave it to someone else), goes
@@ -544,9 +559,7 @@ const interview: ErasureStep = {
     // takes the rest. Until none waits, this throws and the erasure is
     // tried again; a line waiting to go names no one, so any holds it.
     if (await store.linesWaiting()) {
-      throw new Error(
-        "The voice's lines said for them are still in its cache."
-      );
+      throw new VoiceLinesWaitingError();
     }
     // Their address released, or hashed under an older key: they can't be
     // found on the list by it, and whatever entry has it is left.
@@ -555,7 +568,7 @@ const interview: ErasureStep = {
       await marked(db, userId, "interview", "skipped");
       return;
     }
-    if (found === 0) {
+    if (found === 0 && !keptBefore) {
       // Not on the list by their account or the address they signed in
       // with. IDs only.
       log.warn("member.erasure_interview_unmatched", { userId });
@@ -1044,6 +1057,12 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
       // (brain-next.ts `erasePersonShared`), and the clock asks again.
       if (isBrainRestoring(error)) {
         log.info("member.erasure_waiting", { area, until: "brain_restored" });
+        continue;
+      }
+      // The voice's cache still holds lines to take out: the store's alarm
+      // takes them, and the clock asks again.
+      if (error instanceof VoiceLinesWaitingError) {
+        log.info("member.erasure_waiting", { area, until: "voice_lines_gone" });
         continue;
       }
       log.error("member.erasure_failed", { area, ...errorFields(error) });

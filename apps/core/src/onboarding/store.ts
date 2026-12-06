@@ -1619,6 +1619,13 @@ export class Onboarding extends CoreObject {
   #arming = false;
 
   /**
+   * While the alarm runs, the earliest time anything asked it to go next
+   * (`#alarmBy`): the alarm sets itself once, as it ends, from this
+   * (`alarm`). Null when it doesn't run.
+   */
+  #alarmAsked: number | null = null;
+
+  /**
    * How claims and drawings that stop standing are taken out of use in the
    * Brain (`#fallenFirst`): given by core's subclass, the object the
    * Worker runs (onboarding/object.ts). Without one, a change that drops
@@ -5281,6 +5288,11 @@ export class Onboarding extends CoreObject {
     const forgetting = this.ctx.storage.transactionSync(() =>
       this.#queueSpokenBy(eq(spokenKeys.who, `${adminWho}${user}`))
     );
+    // Armed first, as `#afterForget` is: the alarm takes whatever this
+    // call doesn't, though the object goes before it is done.
+    if (forgetting.length > 0) {
+      await this.#armDrawing();
+    }
     await this.forgetLinesNow(forgetting);
   }
 
@@ -6735,19 +6747,20 @@ export class Onboarding extends CoreObject {
    * put together again on Grasp's key; a failure is held back too. A later
    * alarm is set for when it can't still run, so one cut off is found
    * though nothing else is due. Kept only while nothing was purged or
-   * erased since it was asked. Staff ask again.
+   * erased since it was asked. Staff ask again. Whether it asked a model
+   * for one.
    */
-  async deckNext(): Promise<void> {
+  async deckNext(): Promise<boolean> {
     const owed = deckOwedSchema.safeParse(this.ctx.storage.kv.get(deckOwedKey));
     if (!owed.success || this.#makeDeck === undefined) {
-      return;
+      return false;
     }
     if (owed.data.started !== null) {
       this.ctx.storage.transactionSync(() => {
         this.ctx.storage.kv.delete(deckOwedKey);
         this.#deckHeld(["cut_off"]);
       });
-      return;
+      return false;
     }
     const started = new Date().toISOString();
     this.ctx.storage.kv.put(deckOwedKey, { ...owed.data, started });
@@ -6781,6 +6794,7 @@ export class Onboarding extends CoreObject {
         this.#deckHeld(outcome.heldBack);
       }
     });
+    return true;
   }
 
   /**
@@ -7742,12 +7756,16 @@ export class Onboarding extends CoreObject {
    */
   override async alarm(): Promise<void> {
     const began = Date.now();
+    // What its steps and arming ask of the next alarm, set once as it
+    // ends (`#nextAlarm`), Cloudflare's pattern for many events on one
+    // alarm: so one rule decides how soon, never whichever asked first.
+    this.#alarmAsked = Number.POSITIVE_INFINITY;
     /** What failed first: thrown once every step ran, so the alarm is retried as Cloudflare retries one. */
     let failed: unknown;
     /** Whether a step was left for the next alarm (`modelStep`). */
     let deferred = false;
-    /** Whether a step that calls a model ran in this alarm. */
-    let modelRan = false;
+    /** Whether a step that calls a model did any work in this alarm: asked a model, or found something to ask. */
+    let worked = false;
     /**
      * Runs one step of the alarm on its own: one that throws is logged and
      * the rest still run, so a row that always fails can't hold up mail,
@@ -7774,103 +7792,132 @@ export class Onboarding extends CoreObject {
      */
     const modelStep = async (
       name: string,
-      run: () => unknown
+      run: () => Promise<boolean>
     ): Promise<void> => {
       if (Date.now() - began > alarmBudgetMs) {
         deferred = true;
         log.info("onboarding.alarm_step_deferred", { step: name });
         return;
       }
-      modelRan = true;
-      await step(name, run);
+      await step(name, async () => {
+        worked = (await run()) || worked;
+      });
     };
     try {
-      // Erasure first (GRA-329): nothing else that fails holds it up.
-      await step("decide", () => {
-        this.#decideInterviews();
-      });
-      await step("forget_fallen", () => {
-        this.#forgetFallen();
-      });
-      await step("forget_lines", async () => {
-        await this.forgetLinesNow();
-      });
       try {
-        await this.eraseTakenOutAfterClose();
-      } catch (error) {
-        log.error("onboarding.taken_out_unerased", {
-          error: error instanceof Error ? error.name : "unknown",
+        // Erasure first (GRA-329): nothing else that fails holds it up.
+        await step("decide", () => {
+          this.#decideInterviews();
         });
-        await this.#alarmBy(Date.now() + purgeRetryMs);
-      }
-      await step("audit", async () => {
-        await this.#drainAudit();
-      });
-      await step("release", async () => {
-        await this.releaseDue();
-      });
-      // A team's map opens its links.
-      await modelStep("draw", async () => {
-        if ((await this.drawNext()) !== null) {
-          await this.releaseDue();
+        await step("forget_fallen", () => {
+          this.#forgetFallen();
+        });
+        await step("forget_lines", async () => {
+          await this.forgetLinesNow();
+        });
+        try {
+          await this.eraseTakenOutAfterClose();
+        } catch (error) {
+          log.error("onboarding.taken_out_unerased", {
+            error: error instanceof Error ? error.name : "unknown",
+          });
+          await this.#alarmBy(Date.now() + purgeRetryMs);
         }
-      });
-      await step("remind", async () => {
-        await this.remindDue();
-      });
-      await step("remind_asked", async () => {
-        await this.remindAsked();
-      });
-      await step("update", async () => {
-        await this.sendUpdate();
-      });
-      await step("mail", async () => {
-        await this.deliverMail();
-      });
-      // The Brain's teams into regions after a save of the staff list
-      // (GRA-1993): one model call, before the intake's many.
-      await modelStep("arrange", async () => {
-        await this.arrangeNext();
-      });
-      // Last: a team's intake makes the most model calls of anything here,
-      // and an alarm that runs out of time is cut off where it is.
-      // Reminders, the update and mail never wait behind it, and read
-      // nothing it writes. The company's opinions follow it: one team's
-      // step or the merge a run.
-      await modelStep("intake", async () => {
-        await this.intakeNext();
-      });
-      // What Grasp proposes for each routine standing with none yet
-      // (GRA-1750): after the intake that notes it, never in a request.
-      await modelStep("propose", async () => {
-        await this.proposeNext();
-      });
-      await modelStep("opinions", async () => {
-        await this.opinionsNext();
-      });
+        await step("audit", async () => {
+          await this.#drainAudit();
+        });
+        await step("release", async () => {
+          await this.releaseDue();
+        });
+        // A team's map opens its links.
+        await modelStep("draw", async () => {
+          if ((await this.drawNext()) === null) {
+            return false;
+          }
+          await this.releaseDue();
+          return true;
+        });
+        await step("remind", async () => {
+          await this.remindDue();
+        });
+        await step("remind_asked", async () => {
+          await this.remindAsked();
+        });
+        await step("update", async () => {
+          await this.sendUpdate();
+        });
+        await step("mail", async () => {
+          await this.deliverMail();
+        });
+        // The Brain's teams into regions after a save of the staff list
+        // (GRA-1993): one model call, before the intake's many.
+        await modelStep("arrange", async () => await this.arrangeNext());
+        // Last: a team's intake makes the most model calls of anything here,
+        // and an alarm that runs out of time is cut off where it is.
+        // Reminders, the update and mail never wait behind it, and read
+        // nothing it writes. The company's opinions follow it: one team's
+        // step or the merge a run.
+        await modelStep(
+          "intake",
+          async () => (await this.intakeNext()) !== null
+        );
+        // What Grasp proposes for each routine standing with none yet
+        // (GRA-1750): after the intake that notes it, never in a request.
+        await modelStep("propose", async () => (await this.proposeNext()) > 0);
+        await modelStep(
+          "opinions",
+          async () => (await this.opinionsNext()) !== null
+        );
+      } finally {
+        // Set again whatever failed above, so what is left is tried again.
+        await this.#armLinks();
+        await this.#armDrawing();
+        await this.#armOpinions();
+      }
+      // The deck staff asked for from the admin (#2930's map and every
+      // drawing): a dozen model calls, which may outrun the alarm, so only
+      // once everything people wait on is done and armed.
+      await modelStep("deck", async () => await this.deckNext());
     } finally {
-      // Set again whatever failed above, so what is left is tried again.
-      await this.#armLinks();
-      await this.#armDrawing();
-      await this.#armOpinions();
-    }
-    // The deck staff asked for from the admin (#2930's map and every
-    // drawing): a dozen model calls, which may outrun the alarm, so only
-    // once everything people wait on is done and the alarm is set again.
-    await modelStep("deck", async () => {
-      await this.deckNext();
-    });
-    // What was left goes on the next alarm: at once after model work, so
-    // the next goes on with it; a minute on when none ran, as a step
-    // before them took the time (a cache or mail that failed, with its
-    // own back-off), so the alarm doesn't run again and again meanwhile.
-    if (deferred) {
-      await this.#alarmBy(Date.now() + (modelRan ? drawNextMs : purgeRetryMs));
+      await this.#nextAlarm({ deferred, worked });
     }
     if (failed !== undefined) {
       throw failed instanceof Error
         ? failed
         : new Error("An onboarding alarm step failed.");
+    }
+  }
+
+  /**
+   * Sets the alarm, once, as it ends: for the earliest any step or
+   * arming asked (`#alarmAsked`), and at once for model work it left for
+   * time (`deferred`). Never sooner than a minute on when it left model
+   * work and none it ran found any (`worked`): a step before them took
+   * its time (a cache or mail failing, with its own back-off), and all
+   * the alarm would do sooner is that step again.
+   */
+  async #nextAlarm({
+    deferred,
+    worked,
+  }: {
+    deferred: boolean;
+    worked: boolean;
+  }): Promise<void> {
+    const asked = this.#alarmAsked ?? Number.POSITIVE_INFINITY;
+    this.#alarmAsked = null;
+    const now = Date.now();
+    let next = deferred ? Math.min(asked, now + drawNextMs) : asked;
+    if (deferred && !worked) {
+      next = Math.max(next, now + purgeRetryMs);
+    }
+    // None is set while the alarm runs but one set meanwhile outside
+    // `#alarmBy`: the sooner goes.
+    const set = await this.ctx.storage.getAlarm();
+    if (set !== null) {
+      next = Math.min(next, set);
+    }
+    if (Number.isFinite(next)) {
+      await this.ctx.storage.setAlarm(next);
     }
   }
 
@@ -12045,8 +12092,16 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /** Sets the alarm to go at `time` at the latest, never later than it was. */
+  /**
+   * Sets the alarm to go at `time` at the latest, never later than it was;
+   * while the alarm runs, notes it for the alarm to set as it ends
+   * (`#alarmAsked`).
+   */
   async #alarmBy(time: number): Promise<void> {
+    if (this.#alarmAsked !== null) {
+      this.#alarmAsked = Math.min(this.#alarmAsked, time);
+      return;
+    }
     const set = await this.ctx.storage.getAlarm();
     if (set === null || set > time) {
       await this.ctx.storage.setAlarm(time);
@@ -12880,16 +12935,20 @@ export class Onboarding extends CoreObject {
    * Whether any of the voice's lines waits to go from its cache
    * (`linesToForget`), whoever it was said for: a line queued to go names
    * no one. A person's formal erasure is done only once none does
-   * (person-erasure.ts).
+   * (person-erasure.ts). While one does, the alarm is set for it: one
+   * lost with an object that went mid-erasure is set again.
    */
-  linesWaiting(): boolean {
-    return (
+  async linesWaiting(): Promise<boolean> {
+    const waiting =
       this.#db
         .select({ key: linesToForget.key })
         .from(linesToForget)
         .limit(1)
-        .all().length > 0
-    );
+        .all().length > 0;
+    if (waiting) {
+      await this.#armDrawing();
+    }
+    return waiting;
   }
 
   /**

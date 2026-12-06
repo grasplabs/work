@@ -19,6 +19,8 @@ export interface AgentSide {
   closed: number;
   /** The agent says `text`, whole, as it does in a conversation without sound. */
   says: (text: string) => void;
+  /** The connection drops, as a network does: closed by neither side. */
+  drops: () => void;
 }
 
 /** Answers every WebSocket the page opens as the agent: the conversations, in order. */
@@ -48,6 +50,10 @@ export const agentSockets = (): AgentSide[] => {
               event_id: this.#events,
             },
           });
+        },
+        drops: () => {
+          this.readyState = AgentSocket.CLOSED;
+          this.dispatchEvent(new CloseEvent("close", { code: 1006 }));
         },
       };
       opened.push(this.#side);
