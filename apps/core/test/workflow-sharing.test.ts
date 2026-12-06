@@ -1,8 +1,11 @@
 import type { Role } from "@grasp-os/shared/roles";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
+import { planOf, recordedQueries } from "./query-plans.ts";
+import { seededWorkflows } from "./seeded-workflows.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Sharing an independent workflow from its page (GRA-1304), over the
@@ -24,6 +27,14 @@ const workflowOf = async (owner: Person): Promise<string> => {
     `shared-${unique()}`
   );
   return created.id;
+};
+
+/** The tables of statistics core's database has: none until ANALYZE runs. */
+const statistics = async (): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_stat%'"
+  ).all<{ name: string }>();
+  return results.map(({ name }) => name);
 };
 
 describe("sharing an independent workflow", { timeout: 60_000 }, () => {
@@ -156,6 +167,79 @@ describe("sharing an independent workflow", { timeout: 60_000 }, () => {
         ada: { opens: "workflow.resource_unavailable", listed: false },
         teammate: { opens: "workflow.resource_unavailable", listed: false },
       },
+    });
+  });
+
+  it("lists the workflows shared with someone from their own and their team's shares, never by reading every workflow, with statistics or without", async () => {
+    const admin = await personApi("admin");
+    const owner = await personApi("builder");
+    const teammate = await personApi("user");
+    const team = await newTeam(admin, [teammate]);
+    // Others' workflows and their shares, which their list must not read
+    // through.
+    const { workflows: others } = await seededWorkflows(
+      admin.userId,
+      Array.from({ length: 300 }, () => ({}))
+    );
+    await env.DB.batch(
+      others.flatMap(({ id }) =>
+        [1, 2].map((share) =>
+          env.DB.prepare(
+            "INSERT INTO workflow_resource_members (workflow_resource_id, member_type, member_id, role, added_by, added_at) VALUES (?, 'person', ?, 'user', ?, 0)"
+          ).bind(id, `someone-${share}-${id}`, admin.userId)
+        )
+      )
+    );
+    const workflow = await workflowOf(owner);
+    await owner.api.workflowResources.members.add(workflow, {
+      type: "team",
+      id: team,
+      role: "user",
+    });
+    /** Each step of the list's reads of workflows and their shares that reads one of those tables whole. */
+    const wholeReads = async () => {
+      const queries = await recordedQueries(
+        async () => await teammate.api.workflowResources.list()
+      );
+      const plans = await Promise.all(
+        queries
+          .filter(({ query }) => query.includes('"workflow_resource'))
+          .map(async (recorded) => await planOf(recorded))
+      );
+      return plans
+        .flat()
+        .filter((step) =>
+          /^SCAN workflow_resource(?:s|_members)\b/u.test(step)
+        );
+    };
+    const listed = await teammate.api.workflowResources.list();
+    const without = await wholeReads();
+    // Statistics, as a database that ran ANALYZE has them: SQLite then
+    // weighs an index against the table's real size.
+    await env.DB.prepare("ANALYZE").run();
+    const analyzed = await statistics();
+    let withStatistics: string[];
+    try {
+      withStatistics = await wholeReads();
+    } finally {
+      await env.DB.batch([
+        env.DB.prepare("DROP TABLE IF EXISTS sqlite_stat1"),
+        env.DB.prepare("DROP TABLE IF EXISTS sqlite_stat4"),
+      ]);
+    }
+
+    expect({
+      listed: listed.map(({ id }) => id),
+      without,
+      analyzed: analyzed.length > 0,
+      withStatistics,
+      left: await statistics(),
+    }).toStrictEqual({
+      listed: [workflow],
+      without: [],
+      analyzed: true,
+      withStatistics: [],
+      left: [],
     });
   });
 });
