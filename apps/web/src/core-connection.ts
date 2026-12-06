@@ -57,10 +57,11 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 //   however the session ends, ran out too.
 //
 // A page whose session ended (`end`) forgets at once, before anything it
-// then waits for, and from that moment writes no typed text again
+// then waits for, and a page that forgot typed text writes none again
 // (stored.ts `stopTypedWrites`): what it still runs before it loads again
 // (a question failing as signed out, dictation stopping, a setup's timer)
-// writes nothing back.
+// writes nothing back. One whose session merely ran out forgot none, and
+// still puts a question back for its person.
 //
 // A page whose connection finds nobody signed in, and knew nobody, can't
 // know why the last session ended: it forgets what a page left signed out
@@ -753,9 +754,12 @@ export class CoreConnection {
       return;
     }
     // Forgotten at once, before anything the page then waits for (the tab
-    // may close meanwhile), and nothing typed is written again.
-    stopTypedWrites();
-    forgetEnded(why, this.#person, this.#signOutsPressed > 0);
+    // may close meanwhile); a page that forgot typed text writes none again.
+    const signingOut = this.#signOutsPressed > 0;
+    if (signingOut || why !== "expired") {
+      stopTypedWrites();
+    }
+    forgetEnded(why, this.#person, signingOut);
     this.#close(endedErrors[why]());
     // A copy, emptied first: whoever stops a frame can't be told twice.
     const frames = [...this.#frames];
@@ -1459,8 +1463,9 @@ export const signOut = async (core: CoreConnection): Promise<void> => {
     throw new Error(`Signing out failed (${response.status}).`);
   }
   // Signed out: nobody's typed text stays, though the page may have ended
-  // already (as its session ran out) and kept the person's; it writes none
-  // again either way.
+  // already (as its session ran out) and kept the person's; a page that
+  // forgot typed text writes none again.
+  stopTypedWrites();
   forgetTyped();
   core.end("signed-out");
 };

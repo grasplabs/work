@@ -9,9 +9,10 @@ import {
 } from "vite-plus/test";
 
 // A page whose session ended (core-connection.ts `end`) forgets the typed
-// text it must at once, before anything it waits for, and from then on
-// writes no typed text again (stored.ts): a page whose session ended only
-// loads again. Its reload here doesn't stop it, as a browser's doesn't
+// text it must at once, before anything it waits for, and a page that
+// forgot typed text writes none again (stored.ts): a page whose session
+// ended only loads again. One whose session merely ran out forgot none,
+// and still puts a question back for its person. Its reload here doesn't stop it, as a browser's doesn't
 // stop what is already running: a question failing as signed out, the
 // chat's dictation stopping as the layout resets, a setup's timer all
 // still write. How it could fail, each tried below: any of them writing
@@ -227,10 +228,39 @@ describe("a page whose session ended", () => {
     // Ran out: the page keeps their text, and leaves.
     close("expired");
     await at.connection.signOut(core);
+    // A question failing as signed out, put back after the sign-out.
+    at.drafts.keepDraft("one", "chat-1", "chat", {
+      text: "Who owes us?",
+      mentions: [],
+    });
 
     expect({
       one: typedOf(at, "one"),
       two: typedOf(at, "two"),
     }).toStrictEqual({ one: none, two: none });
+  });
+
+  it("puts a question back into its draft when its sending fails as the session ran out: it stays for its person", async () => {
+    const at = await page();
+    const { close, ended } = await signedIn(at);
+
+    // The box was emptied as the question went; the session runs out
+    // before core takes it, and the question goes back into the draft.
+    close("expired");
+    await vi.advanceTimersByTimeAsync(0);
+    at.drafts.keepDraft("one", "chat-1", "chat", {
+      text: "Who owes us?",
+      mentions: [],
+    });
+
+    expect({
+      ended,
+      draft: at.drafts.draftFor("one", "chat-1", "chat").text,
+      kept: localStorage.getItem("grasp.chat.draft.one.chat-1") !== null,
+    }).toStrictEqual({
+      ended: ["page loads again"],
+      draft: "Who owes us?",
+      kept: true,
+    });
   });
 });
