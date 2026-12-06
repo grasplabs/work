@@ -750,9 +750,9 @@ export type TurnOutcome = "answered" | "cancelled" | "failed";
 
 export interface TurnResult {
   /**
-   * How it ended; or `waiting` while its code step waits on its person's
-   * decision on the calls it held, as it goes on once they decide
-   * (chat-harness.ts `TurnWaiting`).
+   * How it ended; or `waiting` when it ended with the round in which its
+   * code held a change for its person's decision (chat-harness.ts
+   * `TurnWaiting`): the turn that follows that decision hears it.
    */
   outcome: TurnOutcome | "waiting";
   /** The model's last words: its answer, or where it stopped. */

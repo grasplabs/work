@@ -91,9 +91,7 @@ import type { ChannelLocale } from "./words.ts";
 //
 // Every decision on a connection's write is connect's to record, by the
 // person, `via` the platform; one on a write to an App the chat's
-// Workspace's, as in Grasp. Still to settle before merge, with Nick: D2 itself (GRA-699),
-// the threat model's ids (GRA-700), and the seam with GRA-620's one
-// decision path for held writes and unknown outcomes.
+// Workspace's, as in Grasp.
 
 /** How long a card is remembered as pressed: past any write's life. */
 export const pressedTtlMs = 30 * 24 * 60 * 60 * 1000;
