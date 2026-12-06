@@ -31,6 +31,7 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { useMinute } from "../../use-minute.ts";
 import { AgentMark } from "../figure/agent-mark.tsx";
 import { ChoiceCards } from "./choice-cards.tsx";
 import { frequencies } from "./model.ts";
@@ -169,7 +170,8 @@ export const ScheduleStep = ({ setup, change, name }: StepProps) => {
   const { dayOfMonth } = schedule;
   // The controls say when it works; only a week with no day picked needs words.
   const noDays = schedule.frequency === "weekly" && schedule.days.size === 0;
-  const runs = nextRuns(schedule, new Date());
+  const now = useMinute();
+  const runs = nextRuns(schedule, now);
   const dated = new Intl.DateTimeFormat(locale, {
     weekday: "long",
     day: "numeric",
