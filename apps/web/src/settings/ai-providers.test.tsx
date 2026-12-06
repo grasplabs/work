@@ -15,11 +15,13 @@ import type {
   AiProviderTest,
   AiSource,
 } from "@grasp-os/shared/ai-providers";
+import type { ModelMonthSpend, ModelSettings } from "@grasp-os/shared/models";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -28,6 +30,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { Route as aiPage } from "../routes/_shell.settings.ai-providers.tsx";
 import { AiProvidersSettings } from "./ai-providers.tsx";
 
 // Settings › AI providers against core's `aiProviders` as the page reaches
@@ -1189,5 +1192,91 @@ describe("Settings › AI providers", () => {
         (each) => each.getAttribute("aria-label") !== "More about this setting"
       )
     ).toHaveLength(0);
+  });
+});
+
+/** Settings › AI and spend through its route, for an admin, core answering from `api`. */
+const pageShown = async (
+  api: ReturnType<typeof fakeAiProviders>["api"]
+): Promise<void> => {
+  const models = {
+    // A month with something spent, a cent and more.
+    spend: async (): Promise<ModelMonthSpend> =>
+      await Promise.resolve({
+        month: "2026-11",
+        total: 1.25,
+        days: [{ date: "2026-11-01", amount: 1.25 }],
+        chat: 1.25,
+        workflows: [],
+        more: false,
+      }),
+    settings: async (): Promise<ModelSettings> =>
+      await Promise.resolve({
+        models: [],
+        month: "2026-11",
+        bindings: { listed: [], more: false },
+      }),
+  };
+  const core = {
+    withSession: async <T,>(
+      action: (session: {
+        aiProviders: typeof api;
+        models: typeof models;
+      }) => Promise<T>
+    ): Promise<T> => await action({ aiProviders: api, models }),
+  };
+  const top = createRootRoute();
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+  });
+  const placedAt = {
+    id: "/settings/ai-providers",
+    path: "/settings/ai-providers",
+    getParentRoute: () => shell,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = aiPage.update(placedAt as Parameters<typeof aiPage.update>[0]);
+  const router = createRouter({
+    routeTree: top.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({
+      initialEntries: ["/settings/ai-providers"],
+    }),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+};
+
+describe("Settings › AI and spend, as its route puts it together", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("shows an admin the organization's providers, its models and what this month cost, on one page", async () => {
+    const { api } = fakeAiProviders({ connected: [{ provider: "mistral" }] });
+    await pageShown(api);
+    const page = document.body.textContent;
+
+    expect({
+      providers: page.includes("Providers"),
+      models: page.includes("Default model"),
+      spent: page.includes("Spent this month"),
+    }).toStrictEqual({ providers: true, models: true, spent: true });
   });
 });

@@ -1,5 +1,5 @@
 import type { WorkOverview } from "@grasp-os/brain-next/contract";
-import { runDurableObjectAlarm } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
 import { brainWorkOverview } from "../src/brain-next.ts";
@@ -32,12 +32,28 @@ const brainTasks = clockTasks.filter(({ name }) => brainWorkTasks.has(name));
 let tickAt = 0;
 
 /**
- * What a test file left of the Brain's work forgotten, as each file
- * starts from empty storage (start-each-file.ts): its people's own stores,
- * gone with it, and the time its ticks reached, which a file that moved
- * the clock on would leave ahead for the next.
+ * What earlier tests left of the Brain's work forgotten: each person's own
+ * store made so far disarmed (its alarm deleted) and no longer worked, and
+ * the time the ticks reached, which a test that moved the clock on would
+ * leave ahead. A store disarmed doesn't wake later, mid-test, to be made
+ * again and counted as one of the next test's stores. As each file starts
+ * from empty storage (start-each-file.ts), or a test starts from the Brain
+ * as it was before its file (brain-next-leaks-meaning.test.ts).
  */
-export const brainWorkForgotten = (): void => {
+export const brainWorkForgotten = async (): Promise<void> => {
+  const forgotten = [...ownStoresMade];
+  await Promise.all(
+    forgotten.map(async (name) => {
+      await runInDurableObject(
+        inJurisdiction(env, env.BRAIN_STORE).getByName(name),
+        async (_object, state) => {
+          await state.storage.deleteAlarm();
+        }
+      );
+    })
+  );
+  // After the disarming, which makes each store again: none is the next
+  // test's.
   ownStoresMade.clear();
   tickAt = 0;
 };

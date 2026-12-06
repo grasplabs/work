@@ -23,18 +23,20 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
 import {
-  importRefusalOf,
   importsAsItRunsRefusal,
   isolateEntry,
-  quoted,
-  sdkConnector,
-  sdkEntries,
 } from "@grasp-os/compiler/connector";
 import type {
   ConnectorBuild,
   ConnectorFiles,
 } from "@grasp-os/compiler/connector";
-import { importsAsItRuns } from "@grasp-os/compiler/connector-imports";
+import {
+  importRefusalOf,
+  importsAsItRuns,
+  quoted,
+  sdkConnector,
+  sdkEntries,
+} from "@grasp-os/compiler/connector-imports";
 import { checkFixtures } from "@grasp-os/compiler/fixtures";
 import {
   checkMirror,

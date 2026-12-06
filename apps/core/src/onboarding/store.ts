@@ -2478,7 +2478,7 @@ export class Onboarding extends CoreObject {
    * Noor in a team on the list, a plan running from today, the agreements
    * in, the interviews not paused, and her link sent. None anywhere else.
    * All of it sits behind the build-time `import.meta.env.DEV`, so a
-   * release holds none of it (dev-shortcuts.bundle.test.ts).
+   * release holds none of it (dev-shortcuts.bundle.node.test.ts).
    */
   async devLinkFor(
     address: string,

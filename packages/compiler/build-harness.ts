@@ -183,6 +183,7 @@ export const releaseFiles = [
   compilerAssets.callRuntime,
   compilerAssets.hardening,
   compilerAssets.packageBuilder,
+  compilerAssets.specReader,
   compilerAssets.ultracite,
   compilerAssets.oxcWasm,
   compilerAssets.esbuildWasm,

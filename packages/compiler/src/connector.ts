@@ -7,7 +7,8 @@
  * it in Node, and core a connector it generates from a URL in the package
  * builder's isolate (packages/worker.ts), so the two never drift.
  *
- * A connector imports the SDK's connector entries (`sdkEntries`) and its
+ * A connector imports the SDK's connector entries (`sdkEntries`,
+ * connector-imports.ts) and its
  * own files, nothing else: any other import fails its build (GRA-1374).
  * The SDK comes as modules built ahead (build-connectors.ts), under the
  * `connector-isolate` condition and without Zod, which an isolate would
@@ -16,34 +17,13 @@
  */
 import type { build, Plugin } from "esbuild-wasm";
 
-import { importsAsItRuns } from "./connector-imports.ts";
+import {
+  importRefusalOf,
+  importsAsItRuns,
+  quoted,
+} from "./connector-imports.ts";
 import { messagesOf, refusalsOf } from "./packages/build.ts";
 import { withinPackage } from "./packages/stored.ts";
-
-/** What a connector is written with. */
-export const sdkConnector = "@grasp-os/sdk/connector";
-
-/**
- * The readers of standard formats a connector may import too (HTML, XML,
- * zip): an entry of its own, so only a connector that imports it carries
- * their parsers.
- */
-export const sdkFormats = "@grasp-os/sdk/connector/formats";
-
-/** What a connector imports, besides its own files. */
-export const sdkEntries: readonly string[] = [sdkConnector, sdkFormats];
-
-/**
- * Text a connector supplies (an import's specifier, a file's name, a
- * recorded value, a name it gives), as a build's message holds it: one
- * JSON string, so none of it starts a line of CI's log, where a runner
- * reads a line that starts with `::` as a workflow command.
- */
-export const quoted = (text: string): string => JSON.stringify(text);
-
-/** Why `importer`, a connector's file, may not import `source`. */
-export const importRefusalOf = (importer: string, source: string): string =>
-  `${quoted(importer)} imports ${quoted(source)}: a connector imports ${sdkEntries.join(" or ")} and its own files, nothing else.`;
 
 /**
  * The SDK's modules (build-connectors.ts): each file of its build by its
