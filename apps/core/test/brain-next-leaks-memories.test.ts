@@ -1,3 +1,7 @@
+import {
+  brainExportsPath,
+  brainRestorePath,
+} from "@grasp-os/shared/brain-exports";
 import { env } from "cloudflare:workers";
 import {
   beforeAll,
@@ -9,10 +13,6 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import {
-  brainExportsPath,
-  brainRestorePath,
-} from "../src/brain-next-exports.ts";
 import {
   addInstructionFile,
   addSource,
@@ -80,6 +80,7 @@ import { addedSharedFile } from "./instruction-saves.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";
+import { clientOrigin } from "./sign-in-config.ts";
 import { routed, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import {
   member as teamsMember,
@@ -111,6 +112,7 @@ const adminRequest = async (
     method: body === undefined ? "GET" : "POST",
     headers: {
       cookie,
+      origin: clientOrigin,
       "sec-fetch-site": "same-origin",
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
