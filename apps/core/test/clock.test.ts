@@ -10,7 +10,8 @@ import {
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clock, clockStarter, clockTasks } from "../src/clock.ts";
+import { clock } from "../src/clock-object.ts";
+import { clockStarter, clockTasks } from "../src/clock.ts";
 import type { Clock } from "../src/clock.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionEmbedderOf } from "../src/embedder.ts";
@@ -173,8 +174,9 @@ const whileOnboarding = async (
 
 const minutes = namesOf("minute");
 const quarterHours = namesOf("quarterHour");
+const hours = namesOf("hour");
 const days = namesOf("day");
-const all = [...minutes, ...quarterHours, ...days];
+const all = [...minutes, ...quarterHours, ...hours, ...days];
 
 /** Whether the question embedder has its model loaded, by its own record. */
 const loaded = async (): Promise<boolean> =>
@@ -267,16 +269,22 @@ describe("the client's clock", () => {
     });
 
     // A late alarm, two minutes on: the minute tasks once more, the
-    // quarter hour's and the cleanups' not yet.
+    // quarter hour's, the hour's and the cleanups' not yet.
     now += 2 * clockPeriods.minute;
     at(now);
     await alarm();
     const late = await runsByTask();
     expect(
-      ranSince(first, late, [...minutes, ...quarterHours, ...caughtUp])
+      ranSince(first, late, [
+        ...minutes,
+        ...quarterHours,
+        ...hours,
+        ...caughtUp,
+      ])
     ).toStrictEqual({
       ...each(minutes, 1),
       ...each(quarterHours, 0),
+      ...each(hours, 0),
       ...each(caughtUp, 0),
     });
 
@@ -289,6 +297,7 @@ describe("the client's clock", () => {
     expect(ranSince(late, hoursOn, all)).toStrictEqual({
       ...each(minutes, 1),
       ...each(quarterHours, 1),
+      ...each(hours, 1),
       ...each(days, 0),
     });
 

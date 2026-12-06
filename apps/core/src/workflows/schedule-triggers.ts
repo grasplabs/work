@@ -7,7 +7,7 @@ import {
 import { errorFields, log } from "@grasp-os/shared/log";
 import { coreStartKeyPrefix } from "@grasp-os/shared/workflow-resources";
 import { maxFailedStarts } from "@grasp-os/shared/workflows";
-import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -29,8 +29,11 @@ import {
 } from "../workflow-starts.ts";
 
 // Starting the runs of independent schedule triggers (platform
-// specification 15.1, 15.2; trigger-resources.ts) from core's clock, every
-// minute (`startDueScheduleTriggers`). Each trigger keeps its next
+// specification 15.1, 15.2; trigger-resources.ts) from core's clock
+// (`startDueScheduleTriggers`): when the earliest schedule is next due,
+// which each run tells the clock, and which writing a schedule wakes it
+// for (trigger-resources.ts), and at least each hour, which catches a
+// schedule written without its wake. Each trigger keeps its next
 // occurrence in `trigger_schedules`; a run starts first, then the next
 // occurrence is written, only over the one read. Threat model, and how
 // each is closed:
@@ -135,13 +138,12 @@ const startKeyOf = (schedule: DueSchedule): string =>
 const maxBackoffMinutes = 60;
 
 /**
- * That a due schedule may be tried now: at once when no try of its
+ * When a due schedule may be tried, as SQL: at once (0) when no try of its
  * occurrence has failed, and after `n` failed ones, 2^(n-1) minutes after
  * the last of them failed, up to an hour. From the last failure, never
  * from the occurrence: one long overdue (after an outage) still waits.
  */
-const tryNow = (now: Date) =>
-  sql`(${triggerSchedules.attempts} = 0 OR ${triggerSchedules.lastAttemptAt} IS NULL OR ${triggerSchedules.lastAttemptAt} + MIN(1 << MIN(${triggerSchedules.attempts} - 1, ${maxBackoffDoublings}), ${maxBackoffMinutes}) * ${minuteMs} <= ${now.getTime()})`;
+const triedFrom = sql<number>`(CASE WHEN ${triggerSchedules.attempts} = 0 OR ${triggerSchedules.lastAttemptAt} IS NULL THEN 0 ELSE ${triggerSchedules.lastAttemptAt} + MIN(1 << MIN(${triggerSchedules.attempts} - 1, ${maxBackoffDoublings}), ${maxBackoffMinutes}) * ${minuteMs} END)`;
 
 /** That `schedule` is still as it was read, as SQL. */
 const asRead = (schedule: DueSchedule) =>
@@ -439,14 +441,63 @@ const startScheduled = async (
 };
 
 /**
+ * The schedules a clock run reads, as SQL: of live, enabled schedule
+ * triggers whose workflow has a live version, with an occurrence and what
+ * starting it needs. Their occurrences are the ones it starts.
+ */
+const startable = and(
+  eq(triggerResources.kind, "schedule"),
+  eq(triggerResources.enabled, true),
+  isNull(triggerResources.deletedAt),
+  isNotNull(triggerResources.scheduleCron),
+  isNotNull(triggerResources.scheduleTimeZone),
+  isNotNull(triggerResources.scheduleInput),
+  isNotNull(workflowResources.currentVersion),
+  isNotNull(triggerSchedules.nextAt)
+);
+
+/**
+ * When the clock should next run `startDueScheduleTriggers`, after a run
+ * at `now`: when the earliest startable schedule is next due, its
+ * occurrence or, after a failed try, the time it may be tried again; a
+ * minute on while any is due still (more than one run starts, or one
+ * whose start keeps failing as core's own); undefined with none, which
+ * leaves the clock's hourly run.
+ */
+const nextDue = async (env: Env, now: Date): Promise<Date | undefined> => {
+  const row = await drizzle(env.DB)
+    .select({
+      at: sql<
+        number | null
+      >`MIN(MAX(${triggerSchedules.nextAt}, ${triedFrom}))`,
+    })
+    .from(triggerSchedules)
+    .innerJoin(
+      triggerResources,
+      eq(triggerResources.id, triggerSchedules.triggerId)
+    )
+    .innerJoin(
+      workflowResources,
+      eq(workflowResources.id, triggerResources.workflowResourceId)
+    )
+    .where(startable)
+    .get();
+  const at = row?.at ?? null;
+  if (at === null) {
+    return undefined;
+  }
+  return new Date(at > now.getTime() ? at : now.getTime() + minuteMs);
+};
+
+/**
  * Starts the runs of the schedule triggers due by `now`, oldest first, of
- * live, enabled triggers, each on its workflow's live version. Core's
- * clock calls it every minute.
+ * live, enabled triggers, each on its workflow's live version, and says
+ * when the clock should run it next (`nextDue`).
  */
 export const startDueScheduleTriggers = async (
   env: Env,
   now = new Date()
-): Promise<void> => {
+): Promise<Date | undefined> => {
   const due = await drizzle(env.DB)
     .select({
       triggerId: triggerSchedules.triggerId,
@@ -456,8 +507,6 @@ export const startDueScheduleTriggers = async (
       attempts: triggerSchedules.attempts,
       awaitingStart: sql`${startStatusSql} = 'requested'`.mapWith(Boolean),
       workflowId: workflowResources.id,
-      // None while no version is live: nothing to start yet.
-      liveVersion: workflowResources.currentVersion,
       cron: triggerResources.scheduleCron,
       timeZone: triggerResources.scheduleTimeZone,
       input: triggerResources.scheduleInput,
@@ -465,36 +514,34 @@ export const startDueScheduleTriggers = async (
     .from(triggerSchedules)
     .innerJoin(
       triggerResources,
-      and(
-        eq(triggerResources.id, triggerSchedules.triggerId),
-        eq(triggerResources.kind, "schedule"),
-        eq(triggerResources.enabled, true),
-        isNull(triggerResources.deletedAt)
-      )
+      eq(triggerResources.id, triggerSchedules.triggerId)
     )
     .innerJoin(
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
     )
-    .where(and(lte(triggerSchedules.nextAt, now), tryNow(now)))
+    .where(
+      and(
+        startable,
+        lte(triggerSchedules.nextAt, now),
+        lte(triedFrom, now.getTime())
+      )
+    )
     .orderBy(asc(triggerSchedules.nextAt))
     .limit(schedulesPerRun);
   await Promise.all(
-    due.flatMap(
-      ({ nextAt, cron, timeZone, input, liveVersion, ...schedule }) =>
-        nextAt === null ||
-        cron === null ||
-        timeZone === null ||
-        input === null ||
-        liveVersion === null
-          ? []
-          : [
-              startScheduled(
-                env,
-                { ...schedule, nextAt, cron, timeZone, input },
-                now
-              ),
-            ]
+    // Each null is `startable`'s to leave out; the checks tell the types.
+    due.flatMap(({ nextAt, cron, timeZone, input, ...schedule }) =>
+      nextAt === null || cron === null || timeZone === null || input === null
+        ? []
+        : [
+            startScheduled(
+              env,
+              { ...schedule, nextAt, cron, timeZone, input },
+              now
+            ),
+          ]
     )
   );
+  return await nextDue(env, now);
 };

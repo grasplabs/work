@@ -13,7 +13,7 @@ import type {
   ProvisionProbe,
 } from "@grasp-os/shared/provision-probe";
 
-import { clock } from "./clock.ts";
+import { clock } from "./clock-object.ts";
 import { deployerSigned } from "./console-signed.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { holdsModelFiles } from "./embedder.ts";

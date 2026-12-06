@@ -22,7 +22,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { putTestModel } from "../../../packages/embed/test/test-models.ts";
-import { clock, clockTasks } from "../src/clock.ts";
+import { clock } from "../src/clock-object.ts";
+import { clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
 import { heldClockTasks } from "./brain-held.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";

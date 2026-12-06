@@ -2,7 +2,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { clockLeaseMs, clockPeriods } from "../src/clock.ts";
+import { clockLeaseMs, clockPeriods, clockWriteLandsMs } from "../src/clock.ts";
 import type { ClockTaskState } from "../src/clock.ts";
 import { dailyReports, dailyRuns } from "./daily-clock.ts";
 
@@ -21,6 +21,15 @@ import { dailyReports, dailyRuns } from "./daily-clock.ts";
 //   and keeps the task claimed.
 // - A task a release added waits for the alarm armed before it, a day.
 // - A task a release removed stays in the record.
+//
+// And for a wake (`wake`), sent before the write that makes a task's work:
+// - It waits for the task's period instead, or moves the task later.
+// - It runs the task before the write it announces has landed.
+// - It comes while the task runs, after the run read its work, and the
+//   run's "nothing left" settles it away: the work waits a day.
+// - An earlier alarm runs the task meanwhile and takes a wake still ahead.
+// - The object restarts, or the run it woke dies with it: the wake is gone.
+// - A clock a release before wakes left can't take one, or loses its schedule.
 
 const minuteMs = clockPeriods.minute;
 const dayMs = clockPeriods.day;
@@ -63,6 +72,7 @@ const stateOf = async (
         failures: task.failures,
         dueAt: task.dueAt,
         runningSince: task.runningSince,
+        wakeAt: task.wakeAt,
       };
 };
 
@@ -186,6 +196,7 @@ describe("a clock with daily tasks only", () => {
         failures: 0,
         dueAt: midnightAfter(now),
         runningSince: null,
+        wakeAt: null,
       },
       next: midnightAfter(now) + 1000,
     });
@@ -270,6 +281,7 @@ describe("a clock with daily tasks only", () => {
       failures: 0,
       dueAt: midnightAfter(now),
       runningSince: null,
+      wakeAt: null,
     });
   });
 
@@ -329,5 +341,248 @@ describe("a clock with daily tasks only", () => {
       first: 1,
       second: 1,
     });
+  });
+});
+
+describe("a wake of a clock's task", () => {
+  afterEach(() => {
+    dailyRuns.clear();
+    dailyReports.length = 0;
+    vi.useRealTimers();
+  });
+
+  it("runs the task at the wake's time instead of its next day, and the same wake twice is one", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    await clock.ensure();
+    await alarm(clock);
+
+    const woken = new Date(now + 5 * minuteMs);
+    await clock.wake("first", woken);
+    await clock.wake("first", woken);
+    const armed = await alarmAt(clock);
+    at(now + 5 * minuteMs + 1000);
+    await alarm(clock);
+
+    expect({
+      armed,
+      runs: await runsOf(clock),
+      first: await stateOf(clock, "first"),
+      next: await alarmAt(clock),
+    }).toStrictEqual({
+      armed: now + 5 * minuteMs + 1000,
+      runs: { first: 2, second: 1 },
+      first: {
+        runs: 2,
+        outcome: "ok",
+        failures: 0,
+        dueAt: midnightAfter(now),
+        runningSince: null,
+        wakeAt: null,
+      },
+      next: midnightAfter(now) + 1000,
+    });
+  });
+
+  it("is never sooner than a write begun now has landed, and never moves a task later", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    await clock.ensure();
+    await alarm(clock);
+    at(now);
+
+    // Work due at once: the run waits until the write surely landed.
+    await clock.wake("first", new Date(now));
+    // Work due in two days: the task is due sooner already.
+    await clock.wake("first", new Date(now + 2 * dayMs));
+
+    await expect(stateOf(clock, "first")).resolves.toMatchObject({
+      dueAt: now + clockWriteLandsMs,
+      wakeAt: now + clockWriteLandsMs,
+    });
+    await expect(alarmAt(clock)).resolves.toBe(now + clockWriteLandsMs + 1000);
+  });
+
+  it("runs the task again at a wake that came while it ran, though the run said nothing was left", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    // The run reads its work, finds none, and is held there: the write the
+    // wake announces lands after that read.
+    const gate = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await gate.promise;
+    });
+    await clock.ensure();
+    await alarm(clock, ["first"]);
+    at(now);
+
+    await clock.wake("first", new Date(now));
+    gate.resolve(true);
+    await vi.waitFor(async () => {
+      await expect(stateOf(clock, "first")).resolves.toMatchObject({
+        runningSince: null,
+      });
+    });
+    const settled = await stateOf(clock, "first");
+    const armed = await alarmAt(clock);
+    at(now + clockWriteLandsMs + 1000);
+    await alarm(clock);
+
+    expect({
+      settled: settled?.dueAt,
+      armed,
+      runs: await runsOf(clock),
+      after: await stateOf(clock, "first"),
+    }).toStrictEqual({
+      settled: now + clockWriteLandsMs,
+      armed: now + clockWriteLandsMs + 1000,
+      runs: { first: 2, second: 1 },
+      after: {
+        runs: 2,
+        outcome: "ok",
+        failures: 0,
+        dueAt: midnightAfter(now),
+        runningSince: null,
+        wakeAt: null,
+      },
+    });
+  });
+
+  it("is kept when an earlier alarm runs the task meanwhile, and runs it at its time", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    dailyRuns.set("first", () => {
+      throw new Error("down");
+    });
+    await clock.ensure();
+    await alarm(clock);
+    // Due again in a minute, to try the failed run again; woken for later.
+    await clock.wake("first", new Date(now + 10 * minuteMs));
+
+    at(now + minuteMs + 1000);
+    await alarm(clock);
+    const retried = await stateOf(clock, "first");
+    at(now + 10 * minuteMs + 1000);
+    await alarm(clock);
+
+    expect({
+      retried: { runs: retried?.runs, dueAt: retried?.dueAt },
+      after: await stateOf(clock, "first"),
+    }).toStrictEqual({
+      retried: { runs: 2, dueAt: now + 10 * minuteMs },
+      after: {
+        runs: 3,
+        outcome: "ok",
+        failures: 0,
+        dueAt: midnightAfter(now),
+        runningSince: null,
+        wakeAt: null,
+      },
+    });
+  });
+
+  it("outlives a restart of the clock, and the run it came during dying with it", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    // The run never ends: the object dies under it.
+    const gate = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await gate.promise;
+    });
+    await clock.ensure();
+    await alarm(clock, ["first"]);
+    at(now);
+    await clock.wake("first", new Date(now));
+    await runInDurableObject(clock, (_, state) => {
+      state.abort("evicted");
+    }).catch(() => "evicted");
+    const restarted = await alarmAt(sameClock());
+
+    // The wake's time comes while the dead run's lease holds: nothing runs
+    // it yet. Once the lease is over, it runs, and the wake is taken.
+    at(now + clockWriteLandsMs + 1000);
+    await alarm(sameClock(), ["first"]);
+    const leased = await stateOf(sameClock(), "first");
+    at(now + clockLeaseMs);
+    await alarm(sameClock());
+
+    expect({
+      restarted,
+      leased: { runs: leased?.runs, wakeAt: leased?.wakeAt },
+      after: await stateOf(sameClock(), "first"),
+    }).toStrictEqual({
+      restarted: now + clockWriteLandsMs + 1000,
+      leased: { runs: 0, wakeAt: now + clockWriteLandsMs },
+      after: {
+        runs: 1,
+        outcome: "ok",
+        failures: 0,
+        dueAt: midnightAfter(now),
+        runningSince: null,
+        wakeAt: null,
+      },
+    });
+    gate.resolve(true);
+  });
+
+  it("is taken by a clock a release before wakes left, which keeps its schedule", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    await clock.ensure();
+    await alarm(clock);
+    // The clock as that release left it: its schedule, with no wakes.
+    await runInDurableObject(clock, (_, state) => {
+      state.storage.sql.exec(
+        "CREATE TABLE before_wakes AS SELECT name, due_at, runs, outcome, failures, running_since FROM clock_schedule"
+      );
+      state.storage.sql.exec("DROP TABLE clock_schedule");
+      state.storage.sql.exec(
+        "ALTER TABLE before_wakes RENAME TO clock_schedule"
+      );
+      state.abort("deploy");
+    }).catch(() => "restarted");
+
+    await sameClock().wake("first", new Date(now + 5 * minuteMs));
+
+    expect({
+      first: await stateOf(sameClock(), "first"),
+      second: await stateOf(sameClock(), "second"),
+    }).toStrictEqual({
+      first: {
+        runs: 1,
+        outcome: "ok",
+        failures: 0,
+        dueAt: now + 5 * minuteMs,
+        runningSince: null,
+        wakeAt: now + 5 * minuteMs,
+      },
+      second: {
+        runs: 1,
+        outcome: "ok",
+        failures: 0,
+        dueAt: midnightAfter(now),
+        runningSince: null,
+        wakeAt: null,
+      },
+    });
+  });
+
+  it("is refused for a task the clock doesn't run", async () => {
+    const clock = freshClock();
+    at(morning());
+
+    // Awaited in a promise of its own: the stub's promise would answer
+    // the matcher's every look at it with a call of its own, each refused.
+    const woken = async (): Promise<void> => {
+      await clock.wake("unknown", new Date());
+    };
+
+    await expect(woken()).rejects.toThrow("No clock task unknown");
   });
 });

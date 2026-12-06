@@ -42,6 +42,7 @@ import {
   storedEvent,
 } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { wakeClock } from "./clock-object.ts";
 import {
   eventSources,
   permissions,
@@ -191,6 +192,23 @@ export const nextOccurrence = (
   timeZone: string,
   after: Date
 ): Date | undefined => nextScheduledRun({ cron, timeZone }, after, "skip");
+
+/**
+ * The clock's task that starts schedule triggers' runs
+ * (workflows/schedule-triggers.ts), by its name.
+ */
+export const scheduleTriggersTask = "workflows.schedule_triggers";
+
+/**
+ * The clock's schedule task woken for an occurrence at `at`, before the
+ * schedule that holds it is written (clock-object.ts `wakeClock`); none
+ * for a schedule that never fires again.
+ */
+const scheduleWoken = async (env: Env, at: Date | undefined): Promise<void> => {
+  if (at !== undefined) {
+    await wakeClock(env, scheduleTriggersTask, at);
+  }
+};
 
 /**
  * `input` as version `version` of workflow `workflowId` (its live one)
@@ -481,6 +499,13 @@ export const createTriggerResource = async (
   const configHash = await sha256Hex(canonicalJson(config));
   const cap = quotaLimits(env).triggerResourcesPerPerson;
   const now = new Date();
+  // A schedule trigger's first occurrence: the next after now, the clock
+  // woken for it before it is written.
+  const firstAt =
+    fields.scheduleCron === null || fields.scheduleTimeZone === null
+      ? undefined
+      : nextOccurrence(fields.scheduleCron, fields.scheduleTimeZone, now);
+  await scheduleWoken(env, firstAt);
   const db = drizzle(env.DB);
   const asked = triggerRequests(
     by,
@@ -518,18 +543,12 @@ export const createTriggerResource = async (
       principalBinding: by.userId,
       ...fields,
     }),
-    // A schedule trigger's first occurrence: the next after now.
     ...(fields.scheduleCron === null || fields.scheduleTimeZone === null
       ? []
       : [
           db.insert(triggerSchedules).values({
             triggerId: id,
-            nextAt:
-              nextOccurrence(
-                fields.scheduleCron,
-                fields.scheduleTimeZone,
-                now
-              ) ?? null,
+            nextAt: firstAt ?? null,
             failedStarts: 0,
           }),
         ]),
@@ -773,6 +792,12 @@ export const setTriggerEnabled = async (
     enabled && trigger.kind === "schedule"
       ? await scheduleOf(env, trigger.id)
       : undefined;
+  // Where it goes on from, the clock woken for it before it is written.
+  const nextAt =
+    schedule === undefined
+      ? undefined
+      : nextOccurrence(schedule.cron, schedule.timeZone, new Date());
+  await scheduleWoken(env, nextAt);
   const db = drizzle(env.DB);
   const toggled = [
     db
@@ -800,8 +825,7 @@ export const setTriggerEnabled = async (
     db
       .update(triggerSchedules)
       .set({
-        nextAt:
-          nextOccurrence(schedule.cron, schedule.timeZone, new Date()) ?? null,
+        nextAt: nextAt ?? null,
         failedStarts: 0,
         attempts: 0,
         lastAttemptAt: null,

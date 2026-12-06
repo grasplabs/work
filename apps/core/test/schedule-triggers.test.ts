@@ -3,10 +3,14 @@ import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { triggerStartBinding } from "@grasp-os/shared/workflow-triggers";
 import { maxFailedStarts, workflowErrors } from "@grasp-os/shared/workflows";
+import type { ClockTaskState } from "@grasp-os/workerflow/clock";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { clockTasks } from "../src/clock.ts";
+import type { Clock } from "../src/clock.ts";
 import { listNotifications } from "../src/notifications.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
@@ -199,6 +203,59 @@ const runsOf = async (trigger: string) => {
 /** The start key of trigger `id`'s occurrence at `at`. */
 const keyOf = (id: string, at: Date) =>
   `grasp:schedule:${id}:${at.toISOString()}`;
+
+/** The clock's task that starts schedules' runs, by its name. */
+const scheduleTask = "workflows.schedule_triggers";
+
+const hourMs = 60 * 60_000;
+
+let clocks = 0;
+
+/**
+ * A clock of the test's own (`clock`), and `env` in which core reaches it
+ * as its one clock (clock-object.ts): what it is woken for, and what its
+ * alarm runs, is the test's alone.
+ */
+const own = () => {
+  clocks += 1;
+  const name = `schedules-${String(clocks)}`;
+  const CLOCK = new Proxy(env.CLOCK, {
+    get: (target, property): unknown =>
+      property === "getByName"
+        ? () => target.getByName(name)
+        : Reflect.get(target, property),
+  });
+  return { env: { ...env, CLOCK }, clock: env.CLOCK.getByName(name) };
+};
+
+/** `env` whose clock can't be reached: every wake of it fails. */
+const clockDown = (): Env => ({
+  ...env,
+  CLOCK: new Proxy(env.CLOCK, {
+    get: (target, property): unknown =>
+      property === "getByName"
+        ? () => {
+            throw new Error("The clock went away");
+          }
+        : Reflect.get(target, property),
+  }),
+});
+
+/** What clock `clock` records of the schedules' task. */
+const stateOfTask = async (clock: DurableObjectStub<Clock>) => {
+  const tasks: ClockTaskState[] = await clock.tasks();
+  return tasks.find(({ name }) => name === scheduleTask);
+};
+
+/** The wake clock `clock` keeps for the schedules' task, none taken by a run yet. */
+const wakeOf = async (clock: DurableObjectStub<Clock>) => {
+  const state = await stateOfTask(clock);
+  return state?.wakeAt ?? null;
+};
+
+/** Each day at the hour two hours on (UTC): a next occurrence well past a minute away. */
+const twoHoursOn = (): string =>
+  `0 ${String((new Date().getUTCHours() + 2) % 24)} * * *`;
 
 /** `env` whose database refuses, once, any statement `matches` finds. */
 const failingOnce = (matches: RegExp): Env => {
@@ -973,23 +1030,38 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
     const failing = () =>
       failingOnce(/^insert into "workflow_start_receipts"/iu);
     const now = Date.now();
-    await startDueScheduleTriggers(failing(), new Date(now));
+    // Each run tells the clock when to come back: when the next try may go.
+    const firstBack = await startDueScheduleTriggers(failing(), new Date(now));
     const first = await scheduleOf(trigger.id);
     // Ten seconds on: still within the minute the first failure waits.
-    await startDueScheduleTriggers(failing(), new Date(now + 10_000));
+    const earlyBack = await startDueScheduleTriggers(
+      failing(),
+      new Date(now + 10_000)
+    );
     const early = await scheduleOf(trigger.id);
     // A minute on: tried again, and now it waits two.
-    await startDueScheduleTriggers(failing(), new Date(now + minuteMs));
+    const secondBack = await startDueScheduleTriggers(
+      failing(),
+      new Date(now + minuteMs)
+    );
     const second = await scheduleOf(trigger.id);
-    await startDueScheduleTriggers(failing(), new Date(now + 2 * minuteMs));
+    const tooSoonBack = await startDueScheduleTriggers(
+      failing(),
+      new Date(now + 2 * minuteMs)
+    );
     const tooSoon = await scheduleOf(trigger.id);
 
     expect({
-      first: first?.attempts,
-      early: early?.attempts,
-      second: second?.attempts,
-      tooSoon: tooSoon?.attempts,
-    }).toStrictEqual({ first: 1, early: 1, second: 2, tooSoon: 2 });
+      first: [first?.attempts, firstBack?.getTime()],
+      early: [early?.attempts, earlyBack?.getTime()],
+      second: [second?.attempts, secondBack?.getTime()],
+      tooSoon: [tooSoon?.attempts, tooSoonBack?.getTime()],
+    }).toStrictEqual({
+      first: [1, now + minuteMs],
+      early: [1, now + minuteMs],
+      second: [2, now + 3 * minuteMs],
+      tooSoon: [2, now + 3 * minuteMs],
+    });
   });
 
   it("start nothing for an occurrence that stopped being the next between its read and its start", async () => {
@@ -1246,5 +1318,104 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
       where: said.includes('"config.input.report: '),
       leaks: said.includes(typed),
     }).toStrictEqual({ refusal: true, where: true, leaks: false });
+  });
+
+  it("wake the clock for a schedule's occurrence before writing it, as created and as enabled again, and write nothing when it can't", async () => {
+    const admin = await person("admin");
+    const workflow = await reporting(admin);
+    const cron = twoHoursOn();
+    const created = own();
+    const trigger = await createTriggerResource(created.env, admin, {
+      kind: "schedule",
+      workflowId: workflow.id,
+      config: scheduleConfig(cron),
+    });
+    const written = await scheduleOf(trigger.id);
+    await setTriggerEnabled(env, admin, trigger.id, false);
+    const enabled = own();
+    await setTriggerEnabled(enabled.env, admin, trigger.id, true);
+    const rewritten = await scheduleOf(trigger.id);
+
+    // A clock that can't be reached: refused before anything is written.
+    const unwoken = await outcome(
+      createTriggerResource(clockDown(), admin, {
+        kind: "schedule",
+        workflowId: workflow.id,
+        config: scheduleConfig(cron),
+      })
+    );
+    await setTriggerEnabled(env, admin, trigger.id, false);
+    const unenabled = await outcome(
+      setTriggerEnabled(clockDown(), admin, trigger.id, true)
+    );
+    const triggers = await listWorkflowTriggers(env, admin, workflow.id);
+
+    expect({
+      created: await wakeOf(created.clock),
+      enabled: await wakeOf(enabled.clock),
+      unwoken,
+      unenabled,
+      triggers: triggers.map(({ id, enabled: on }) => ({ id, on })),
+    }).toStrictEqual({
+      created: written?.nextAt,
+      enabled: rewritten?.nextAt,
+      unwoken: "Error: The clock went away",
+      unenabled: "Error: The clock went away",
+      triggers: [{ id: trigger.id, on: false }],
+    });
+  });
+
+  it("start a schedule whose wake never came at the clock's next hourly run, and have it come back at the next occurrence", async () => {
+    const admin = await person("admin");
+    const workflow = await reporting(admin);
+    // Its wake went to core's own clock, never to this one: as for a
+    // writer that died before waking, or wrote without.
+    const trigger = await scheduleTrigger(admin, workflow.id);
+    const occurrence = lastMinute();
+    await dueAt(trigger.id, occurrence);
+    const { clock } = own();
+    const hour = (Math.floor(Date.now() / hourMs) + 1) * hourMs;
+    // Every other task ran and is due tomorrow; the schedules' at the hour.
+    await runInDurableObject(clock, (_, state) => {
+      for (const task of clockTasks) {
+        state.storage.sql.exec(
+          "INSERT INTO clock_schedule (name, due_at, runs, outcome) VALUES (?, ?, 1, 'ok')",
+          task.name,
+          task.name === scheduleTask ? hour : hour + 24 * hourMs
+        );
+      }
+    });
+    await clock.ensure();
+    const before = await runsOf(trigger.id);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(hour + 1000);
+    try {
+      await runDurableObjectAlarm(clock);
+      await vi.waitFor(
+        async () => {
+          await expect(stateOfTask(clock)).resolves.toMatchObject({
+            runs: 2,
+            runningSince: null,
+          });
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const started = await runsOf(trigger.id);
+    const after = await stateOfTask(clock);
+    expect({
+      before,
+      started: started.map(({ key }) => key),
+      due: after?.dueAt,
+    }).toStrictEqual({
+      before: [],
+      started: [keyOf(trigger.id, occurrence)],
+      // Every minute, its next occurrence after the hourly run.
+      due: hour + minuteMs,
+    });
   });
 });

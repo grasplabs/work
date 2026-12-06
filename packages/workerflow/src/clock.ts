@@ -13,19 +13,32 @@ import { DurableObject } from "cloudflare:workers";
 //
 // When a task is due: at the latest, in the next slot of its period after
 // the run that last started it, whatever that run said; sooner if the run
-// resolved to an earlier time (a cleanup that left more), or if it failed
-// (again after 1, 2, 4, … minutes). The period is the task's safety net:
-// nothing is ever longer than that from being looked at.
+// resolved to an earlier time (a cleanup that left more, a schedule due
+// before then), if it failed (again after 1, 2, 4, … minutes), or if code
+// that makes work for it woke it (`wake`). The period is the task's safety
+// net: nothing is ever longer than that from being looked at, so a wake
+// that never came (a writer that died before it, a writer that forgot)
+// delays work by at most the period, never loses it.
+//
+// A wake is sent before the write that makes the work, for a time by which
+// that write has surely landed or failed (`clockWriteLandsMs`): the work
+// lives in the Worker's own database, the wake here, and the two can't
+// commit together, so the one that goes first is the wake. A writer that
+// dies after it costs one run that finds nothing. A wake is kept until a
+// run that starts at or after its time takes it, so neither a run that was
+// already going when it came (and may have read its work before the write
+// landed) nor one that an earlier time started settles it away: each of
+// those leaves the task due at the wake's time again.
 //
 // A task that outlives its lease (`clockLeaseMs`) is taken for dead and
 // may be started again while it still runs: every task must tolerate two
 // runs of itself at once, as they had to when crons could overlap: each
 // claims what it works on, or writes conditionally.
 //
-// Nothing arms the clock but its own alarm and `ensure`: a deployment's
-// first request or mail, its provisioning probe, and (for connect's) core's
-// clock every minute call it, so the clock never depends on already
-// running.
+// Nothing arms the clock but its own alarm, `ensure` and `wake`: a
+// deployment's first request or mail, its provisioning probe, and (for
+// connect's) core's clock every minute call `ensure`, so the clock never
+// depends on already running.
 //
 // Nothing of a task's own work is here: a Worker gives the clock its tasks
 // (`ClockObject.clockTasks`) and how a failure is reported.
@@ -41,6 +54,7 @@ const minuteMs = 60_000;
 export const clockPeriods = {
   minute: minuteMs,
   quarterHour: 15 * minuteMs,
+  hour: 60 * minuteMs,
   day: 24 * 60 * minuteMs,
 } as const;
 
@@ -73,6 +87,14 @@ export type ClockReport = (
  */
 export const clockLeaseMs = 10 * minuteMs;
 
+/**
+ * How long after it is begun a write that a wake announces has surely
+ * landed or failed: well past D1's own limit on a query (30 s) and a
+ * batch's tries again. A wake is never for sooner than this, so a run it
+ * starts finds the work written.
+ */
+export const clockWriteLandsMs = minuteMs;
+
 /** What the clock records of a task. */
 export interface ClockTaskState {
   name: string;
@@ -85,6 +107,8 @@ export interface ClockTaskState {
   failures: number;
   /** When its running activation started it; null when none runs it. */
   runningSince: number | null;
+  /** The earliest wake no run has taken yet; null when there is none. */
+  wakeAt: number | null;
 }
 
 /** A clock as a probe finds it: whether its alarm is armed, and the tasks it runs, by name. */
@@ -100,6 +124,7 @@ interface Row extends Record<string, SqlStorageValue> {
   outcome: "ok" | "failed" | null;
   failures: number;
   running_since: number | null;
+  wake_at: number | null;
 }
 
 /**
@@ -187,8 +212,56 @@ export abstract class ClockObject<E> extends DurableObject<E> {
       runs INTEGER NOT NULL DEFAULT 0,
       outcome TEXT,
       failures INTEGER NOT NULL DEFAULT 0,
-      running_since INTEGER
+      running_since INTEGER,
+      wake_at INTEGER
     )`);
+    // A clock a release before wakes made has no `wake_at`: added, null,
+    // which is no wake. A release before this one rolled back to reads and
+    // writes the rest as it did, and leaves a wake unread until a run of
+    // this one takes it.
+    const columns = ctx.storage.sql
+      .exec<{ name: string }>(
+        "SELECT name FROM pragma_table_info('clock_schedule')"
+      )
+      .toArray()
+      .map(({ name }) => name);
+    if (!columns.includes("wake_at")) {
+      ctx.storage.sql.exec(
+        "ALTER TABLE clock_schedule ADD COLUMN wake_at INTEGER"
+      );
+    }
+  }
+
+  /**
+   * Tells the clock that task `name` has work due at `at`, before the
+   * write that makes it (see the header comment): the task runs at `at`,
+   * or once a write begun now has surely landed (`clockWriteLandsMs`) if
+   * that is later, unless it is due sooner anyway. A wake never moves a
+   * task later, and the same wake twice is one. Throws for a task this
+   * clock doesn't run, or a time that isn't one: a writer that names its
+   * task wrong learns it from its first request, not from work that waits
+   * for the task's period.
+   */
+  async wake(name: string, at: Date): Promise<void> {
+    if (!this.clockTasks.some((task) => task.name === name)) {
+      throw new Error(`No clock task ${name}`);
+    }
+    const now = Date.now();
+    const wakeAt = Math.max(at.getTime(), now + clockWriteLandsMs);
+    if (!Number.isFinite(wakeAt)) {
+      throw new TypeError(`A wake of clock task ${name} needs a time`);
+    }
+    // A task with no record yet is due now, as one the clock never ran.
+    this.ctx.storage.sql.exec(
+      `INSERT INTO clock_schedule (name, due_at, wake_at) VALUES (?, ?, ?)
+       ON CONFLICT (name) DO UPDATE SET
+         due_at = min(due_at, excluded.wake_at),
+         wake_at = min(coalesce(wake_at, excluded.wake_at), excluded.wake_at)`,
+      name,
+      now,
+      wakeAt
+    );
+    await this.#armEarliest();
   }
 
   /**
@@ -305,6 +378,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
           outcome: row.outcome,
           failures: row.failures,
           runningSince: row.running_since,
+          wakeAt: row.wake_at,
         },
       ])
     );
@@ -316,7 +390,9 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * task is due next at its period's next slot, or once its lease is
    * over if that is sooner, until its run settles and says otherwise: so
    * the alarm armed meanwhile is for the next slot, and a run that dies
-   * unsettled is taken over at its lease's end, not its period's.
+   * unsettled is taken over at its lease's end, not its period's. The
+   * claim takes every wake whose time has come, as the run reads the work
+   * they announced; a wake for later stays, and the task stays due by it.
    */
   #claim(now: number): ClockTask<E>[] {
     this.#forgetUnknown();
@@ -333,7 +409,12 @@ export abstract class ClockObject<E> extends DurableObject<E> {
         }
         this.ctx.storage.sql.exec(
           `INSERT INTO clock_schedule (name, due_at, running_since) VALUES (?, ?, ?)
-           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, running_since = excluded.running_since`,
+           ON CONFLICT (name) DO UPDATE SET
+             due_at = CASE WHEN wake_at > excluded.running_since
+               THEN min(excluded.due_at, wake_at) ELSE excluded.due_at END,
+             running_since = excluded.running_since,
+             wake_at = CASE WHEN wake_at > excluded.running_since
+               THEN wake_at END`,
           task.name,
           Math.min(nextSlotAfter(task.period, now), now + clockLeaseMs),
           now
@@ -347,26 +428,35 @@ export abstract class ClockObject<E> extends DurableObject<E> {
    * Records how a run of `task` claimed at `started` ended, and when it is
    * due next, unless a later claim took it over: the next slot of its
    * period after `started`; sooner when the run said so, or when it failed
-   * (after 1 minute, then 2, 4, … as failures follow in a row).
+   * (after 1 minute, then 2, 4, … as failures follow in a row); and never
+   * later than a wake no run has taken, whatever the run said: one that
+   * came while it ran announced work it may not have read.
    */
   #settle(task: ClockTask<E>, started: number, ending: Ending): void {
     const slot = nextSlotAfter(task.period, started);
     const said = ending.failed ? undefined : ending.said;
-    this.ctx.storage.sql.exec(
-      `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1, outcome = ?,
-         due_at = CASE WHEN ? THEN min(?, ? + ? * (1 << min(failures, 20))) ELSE ? END,
-         failures = CASE WHEN ? THEN failures + 1 ELSE 0 END
-       WHERE name = ? AND running_since = ?`,
-      ending.failed ? "failed" : "ok",
-      ending.failed ? 1 : 0,
-      slot,
-      Date.now(),
-      minuteMs,
-      said === undefined ? slot : Math.min(slot, said),
-      ending.failed ? 1 : 0,
-      task.name,
-      started
-    );
+    const { sql } = this.ctx.storage;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec(
+        `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1, outcome = ?,
+           due_at = CASE WHEN ? THEN min(?, ? + ? * (1 << min(failures, 20))) ELSE ? END,
+           failures = CASE WHEN ? THEN failures + 1 ELSE 0 END
+         WHERE name = ? AND running_since = ?`,
+        ending.failed ? "failed" : "ok",
+        ending.failed ? 1 : 0,
+        slot,
+        Date.now(),
+        minuteMs,
+        said === undefined ? slot : Math.min(slot, said),
+        ending.failed ? 1 : 0,
+        task.name,
+        started
+      );
+      sql.exec(
+        "UPDATE clock_schedule SET due_at = wake_at WHERE name = ? AND wake_at < due_at",
+        task.name
+      );
+    });
   }
 
   /**
