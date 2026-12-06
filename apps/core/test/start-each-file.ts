@@ -26,6 +26,7 @@ import {
   countBackgroundCalls,
   quietHookMs,
 } from "./background-calls.ts";
+import { brainWorkForgotten } from "./brain-worked.ts";
 import { installBuiltinsFirst } from "./builtins-first.ts";
 import { restoreConfiguredEnv } from "./configured-env.ts";
 import { traceD1Calls } from "./d1-calls.ts";
@@ -60,6 +61,9 @@ await Promise.all(
     await import(specifier);
   })
 );
+// The classes core's test Worker loads on first use in place of core's own
+// (core-worker.ts), for the same reasons.
+await import("./held-objects.ts");
 
 /** Migrations, read by vite.config.ts into bindings. */
 const migrationsSchema = z.array(
@@ -79,6 +83,10 @@ const startEmpty = async (): Promise<void> => {
   // Objects that went quiet are woken first, or the reset misses them
   // (reset-storage.ts).
   await resetStorage();
+  // What the last file left of the Brain's work: its stores, emptied by
+  // the reset, disarmed and forgotten, and the time its ticks reached
+  // (brain-worked.ts).
+  await brainWorkForgotten();
 
   vi.restoreAllMocks();
 

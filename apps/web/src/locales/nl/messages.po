@@ -888,7 +888,7 @@ msgstr "{lines, plural, one {# regel, alleen lezen} other {# regels, alleen leze
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Je herinnering ging naar # persoon} other {Je herinnering ging naar # mensen}} {teams, plural, one {in # team.} other {in # teams.}}"
 
-#: src/chat/draft-card.tsx
+#: src/chat/approval-parts.tsx
 msgid "{make}: {what}"
 msgstr "{make}: {what}"
 
@@ -976,11 +976,6 @@ msgstr "{more, plural, one {en # meer} other {en # meer}}"
 #: src/workflows/workflow-page.tsx
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Nog # run tonen} other {Nog # runs tonen}}"
-
-#: src/chat/approval-parts.tsx
-msgctxt "values only in Details"
-msgid "{more} more"
-msgstr "nog {more}"
 
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
@@ -5894,7 +5889,6 @@ msgstr "Beslissingen en open vragen in mail en chats."
 #: src/agents/agent-share.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
-#: src/chat/draft-card.tsx
 #: src/inbox/approval-request.tsx
 msgid "Decline"
 msgstr "Weigeren"
@@ -5906,7 +5900,6 @@ msgid "Decline"
 msgstr "Afwijzen"
 
 #: src/chat/approval-parts.tsx
-#: src/chat/draft-card.tsx
 msgid "Decline: {what}"
 msgstr "Weigeren: {what}"
 
@@ -23215,6 +23208,10 @@ msgstr "Het AI-account van je bedrijf heeft zijn limiet bereikt. Een beheerder k
 #: src/onboarding/company-step.tsx
 msgid "Your company’s name"
 msgstr "De naam van je bedrijf"
+
+#: src/error-words.ts
+msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
+msgstr "De instellingen van je bedrijf voor deze dienst staan niet toe dat Grasp hem leest. Opnieuw koppelen helpt niet. Vraag wie hem in je bedrijf beheert om Grasp toe te staan."
 
 #: src/sign-in-errors.ts
 msgid "Your company's sign-in asked you to sign in first. Sign in again."

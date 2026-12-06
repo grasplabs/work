@@ -21,7 +21,14 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
@@ -161,6 +168,60 @@ const packageVersions = (apps: readonly string[]): Record<string, string> => {
   return versions;
 };
 
+/** Every build's first failure, once all of them have ended. */
+const allEnded = async <T>(builds: Promise<T>[]): Promise<T[]> => {
+  const ended = await Promise.allSettled(builds);
+  const failed = ended.find((build) => build.status === "rejected");
+  if (failed !== undefined) {
+    throw failed.reason;
+  }
+  return ended.flatMap((build) =>
+    build.status === "fulfilled" ? [build.value] : []
+  );
+};
+
+/**
+ * Core's build beside the frontend's. Core's build adds its parts to the
+ * frontend's output, which core serves (apps/core/build-steps.ts: the App
+ * compiler, the extractor and the SDK docs in `apps/web/dist`), and the
+ * frontend's build empties its output when it writes. So the frontend
+ * builds into a folder of its own, at the same time, and moves in once
+ * both have ended: its files and core's parts share no name, and a name
+ * both wrote fails the build before anything moves. Core's parts start from an empty
+ * `apps/web/dist`, as they did after the frontend's build, so the release
+ * carries only the compiler this build made, never one a build before
+ * left there.
+ */
+const buildCoreBesideFrontend = async (bundleDir: string): Promise<void> => {
+  const frontendDist = path.join(ROOT, "apps", FRONTEND, "dist");
+  const frontendOut = path.join(bundleDir, FRONTEND);
+  rmSync(frontendDist, { force: true, recursive: true });
+  await allEnded([
+    // The web app's `build` script (`vp build`, apps/web/package.json),
+    // into its own folder: keep the two the same.
+    runBeside(
+      FRONTEND,
+      "vp",
+      ["build", "--outDir", frontendOut, "--emptyOutDir"],
+      path.join(ROOT, "apps", FRONTEND)
+    ),
+    runBeside("core", "vp", ["run", "build"], path.join(ROOT, "apps/core")),
+  ]);
+  mkdirSync(frontendDist, { recursive: true });
+  const files = readdirSync(frontendOut);
+  const both = files.filter((file) =>
+    existsSync(path.join(frontendDist, file))
+  );
+  if (both.length > 0) {
+    throw new Error(
+      `both the frontend and core wrote ${both.join(", ")} into apps/web/dist`
+    );
+  }
+  for (const file of files) {
+    renameSync(path.join(frontendOut, file), path.join(frontendDist, file));
+  }
+};
+
 const buildWorker = async (
   app: string,
   bundleDir: string
@@ -171,8 +232,10 @@ const buildWorker = async (
     path.relative(ROOT, configFile),
     parseJsonc(readFileSync(configFile, "utf-8"))
   );
-  // Each app's own build step.
-  await runBeside(app, "vp", ["run", "build"], dir);
+  // Each app's own build step; core's with the frontend's.
+  await (app === "core"
+    ? buildCoreBesideFrontend(bundleDir)
+    : runBeside(app, "vp", ["run", "build"], dir));
   const outDir = path.join(bundleDir, app);
   if (app === "core") {
     // Split into modules, which Wrangler doesn't bundle (apps/core/bundle.ts).
@@ -228,10 +291,10 @@ assertReleaseDir(out);
 // Collecting reads every bundle into memory, so the dry-run output can go.
 // The Workers build at once, each on its own CPUs: one after another, with
 // the frontend, they took 80 to 100 s of the release job (November 2026).
-// Only core waits, for the frontend it serves: its build adds the compiled
-// page runtime to the frontend's output. Every build ends before the
-// bundles go and the first failure is thrown: none is left running, still
-// writing into them or printing, behind a failed one.
+// Core's builds beside the frontend's (`buildCoreBesideFrontend`): after
+// it, core's steps waited 36 s more (December 2026). Every build ends
+// before the bundles go and the first failure is thrown: none is left
+// running, still writing into them or printing, behind a failed one.
 const buildWorkers = async (): Promise<WorkerBuild[]> => {
   // The same directory every build, not a fresh temporary one: Wrangler
   // writes a source map's `sourceRoot` as the directory it bundles into, so
@@ -244,25 +307,8 @@ const buildWorkers = async (): Promise<WorkerBuild[]> => {
   const bundleDir = path.join(ROOT, "node_modules/.cache/grasp-os-release");
   rmSync(bundleDir, { force: true, recursive: true });
   try {
-    const builds = await Promise.allSettled(
-      RELEASED_APPS.map(async (app) => {
-        if (app === "core") {
-          await runBeside(FRONTEND, "vp", [
-            "run",
-            "--filter",
-            `@grasp-os/${FRONTEND}`,
-            "build",
-          ]);
-        }
-        return await buildWorker(app, bundleDir);
-      })
-    );
-    const failed = builds.find((build) => build.status === "rejected");
-    if (failed !== undefined) {
-      throw failed.reason;
-    }
-    return builds.flatMap((build) =>
-      build.status === "fulfilled" ? [build.value] : []
+    return await allEnded(
+      RELEASED_APPS.map(async (app) => await buildWorker(app, bundleDir))
     );
   } finally {
     rmSync(bundleDir, { force: true, recursive: true });

@@ -34,6 +34,16 @@ export interface EmbedModel {
   tokens: ModelFile;
 }
 
+/**
+ * A model core can ship: an embedding model with the least cosine (of the
+ * Brain's 8-bit codes, -1 to 1) a passage needs to be found by meaning
+ * (`meaningFloor`), measured for this model and no other: a model's
+ * scores have a range of their own, so a new model comes with its own.
+ */
+export interface ShippedModel extends EmbedModel {
+  meaningFloor: number;
+}
+
 /** Which model and build made a vector: its name, and a hash of the module and the model's files. */
 export interface ModelIdentity {
   name: string;
@@ -57,8 +67,19 @@ export const modelFilesOf = (
  * Engram 1, our own: bekko-embedding-v1-a25m (hotchpotch, MIT) cut to 10
  * layers of width 384 and trained again on public text, 256,000 tokens,
  * int8, calibrated (scripts/export.py). The model core ships (GRA-1767).
+ *
+ * Its floor, measured over the Brain evaluation and written off-topic
+ * questions: an off-topic question's nearest passage scores 0.33 at the
+ * median and 0.46 at most, at 1,000 to 50,000 passages; the passage that
+ * answers a question asked in other words scores 0.29 at least and 0.38
+ * at the median in the same language, 0.42 at least across languages.
+ * The two overlap, so a floor trades one for the other. At 0.35 the
+ * evaluation's recall@10 goes from 221 to 219 of 228 answers (in other
+ * words in the same language, 34 to 32 of 39; across languages, none
+ * lost) and about a third of off-topic questions still find a passage by
+ * meaning; at 0.40 those fall to a tenth and eight answers are lost.
  */
-export const engram1: EmbedModel = {
+export const engram1: ShippedModel = {
   name: "engram-1",
   tokenizer: {
     sha256: "e3d06fcbb0cb1e9f0e08051cf1ce82a0f22b679db3aa058458903d646907db44",
@@ -72,6 +93,7 @@ export const engram1: EmbedModel = {
     sha256: "8dcee5d9a6a2e1189bc3ea03e6394b4f4f9c7110275ddb68541b813ddf655f67",
     size: 99_328_032,
   },
+  meaningFloor: 0.35,
 };
 
 const hex = (bytes: ArrayBuffer): string =>
@@ -120,7 +142,7 @@ export interface TokensHeader {
  * (`vp run release:model-files`): a release that names files the bucket
  * lacks isn't published.
  */
-export const shippedModel: EmbedModel = engram1;
+export const shippedModel: ShippedModel = engram1;
 
 /** Reads the token table file's header; null when it isn't one of this version. */
 export const readTokensHeader = (bytes: Uint8Array): TokensHeader | null => {

@@ -3,7 +3,6 @@ import { provenanceMetaKey } from "@grasp-os/runtime/connector";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -28,6 +27,7 @@ import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import {
   askedAnd,
   consentCode,
@@ -1094,7 +1094,7 @@ const ownExported = async (person: Person): Promise<string> => {
       break;
     }
     // oxlint-disable-next-line no-await-in-loop -- an alarm at a time
-    await runDurableObjectAlarm(store);
+    await ownAlarmRun(store);
   }
   return id;
 };

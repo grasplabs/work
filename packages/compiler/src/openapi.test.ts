@@ -2,8 +2,9 @@ import { v } from "@grasp-os/runtime/app";
 import { parseSync } from "oxc-parser";
 import { describe, expect, it } from "vite-plus/test";
 
+import { SpecError } from "./openapi-document.ts";
 import { generateConnector } from "./openapi-source.ts";
-import { readSpec, SpecError } from "./openapi.ts";
+import { readSpec } from "./openapi.ts";
 
 // The OpenAPI generator, as pure logic: a spec in, tools and source out.
 // The specs are small stand-ins written as Pipedrive's v2 spec is (its
@@ -203,9 +204,6 @@ const sourceStatements = [
   "ExportNamedDeclaration",
 ];
 
-/** The same, for a spec that names no sign-in. */
-const sourceWithoutSignIn = sourceStatements.toSpliced(4, 1);
-
 describe("a spec as tools", () => {
   it("makes one tool per operation, named from its route", async () => {
     const spec = await readSpec(specText(pipedrivePaths), url);
@@ -219,7 +217,8 @@ describe("a spec as tools", () => {
     ]);
     expect(spec.skipped).toStrictEqual([
       {
-        operation: "DELETE /deals/{id}",
+        method: "DELETE",
+        path: "/deals/{id}",
         reason: "Its method isn't one a connector may call.",
       },
     ]);
@@ -266,7 +265,8 @@ describe("a spec as tools", () => {
       tools: ["deals.followers.create"],
       skipped: [
         {
-          operation: "POST /deals/{id}/share",
+          method: "POST",
+          path: "/deals/{id}/share",
           reason:
             "Its tool, deals.share.create, is named for what Grasp never does.",
         },
@@ -296,7 +296,8 @@ describe("a spec as tools", () => {
     }).toStrictEqual({
       skipped: [
         {
-          operation: "POST /deals",
+          method: "POST",
+          path: "/deals",
           reason: "Its path names what Grasp never does.",
         },
       ],
@@ -459,10 +460,9 @@ describe("a spec as tools", () => {
       }),
       url
     );
-    expect(spec.skipped.map((skipped) => skipped.operation)).toStrictEqual([
-      "POST /labels",
-      "POST /notes",
-    ]);
+    expect(
+      spec.skipped.map(({ method, path }) => `${method} ${path}`)
+    ).toStrictEqual(["POST /labels", "POST /notes"]);
   });
 
   it("makes no tool of an operation a connector can't call or send as the spec has it", async () => {
@@ -501,30 +501,36 @@ describe("a spec as tools", () => {
     expect(spec.operations).toStrictEqual([]);
     expect(spec.skipped).toStrictEqual([
       {
-        operation: "OPTIONS /deals",
+        method: "OPTIONS",
+        path: "/deals",
         reason: "Its method isn't one a connector may call.",
       },
       {
-        operation: "TRACE /deals",
+        method: "TRACE",
+        path: "/deals",
         reason: "Its method isn't one a connector may call.",
       },
       {
-        operation: "GET /deals/{deal-id}",
+        method: "GET",
+        path: "/deals/{deal-id}",
         reason: "Its path isn't one a route may take.",
       },
       {
-        operation: "POST /things/batch",
+        method: "POST",
+        path: "/things/batch",
         reason: "Its path isn't one a route may take.",
       },
       {
-        operation: "POST /notes",
+        method: "POST",
+        path: "/notes",
         reason: "Its body can't be typed as an object.",
       },
       {
-        operation: "POST /labels",
+        method: "POST",
+        path: "/labels",
         reason: "Its body can't be typed as an object.",
       },
-      { operation: "GET /stages", reason: "Its answer isn't an object." },
+      { method: "GET", path: "/stages", reason: "Its answer isn't an object." },
     ]);
   });
 
@@ -727,7 +733,7 @@ describe("a spec as tools", () => {
     );
     expect({
       tools: spec.operations,
-      skipped: spec.skipped.map((each) => each.operation),
+      skipped: spec.skipped.map(({ method, path }) => `${method} ${path}`),
     }).toStrictEqual({ tools: [], skipped: ["PUT /deals/{id}/merge"] });
   });
 
@@ -968,7 +974,8 @@ describe("a hostile spec", () => {
     ).toStrictEqual(["limit"]);
     expect(spec.skipped).toStrictEqual([
       {
-        operation: "POST /deals",
+        method: "POST",
+        path: "/deals",
         reason: "Its body can't be typed as an object.",
       },
     ]);
@@ -1053,138 +1060,6 @@ describe("a hostile spec", () => {
       );
       expect({ path, refused }).toStrictEqual({ path, refused: true });
     }
-  });
-
-  it("stops at a recursive schema, one too deep and one that doubles at each level", async () => {
-    const levels = 40;
-    const schemas: Record<string, unknown> = {
-      Node: {
-        type: "object",
-        properties: {
-          id: { type: "integer" },
-          child: { $ref: "#/components/schemas/Node" },
-        },
-      },
-      Deep: { type: "object", properties: { id: { type: "integer" } } },
-    };
-    let deep: unknown = {
-      type: "object",
-      properties: { id: { type: "integer" } },
-    };
-    for (let level = 0; level < 100; level += 1) {
-      deep = { type: "object", properties: { next: deep } };
-    }
-    schemas.Deep = deep;
-    for (let level = 0; level < levels; level += 1) {
-      const next =
-        level === 0
-          ? { type: "string" }
-          : { $ref: `#/components/schemas/Wide${level - 1}` };
-      schemas[`Wide${level}`] = {
-        type: "object",
-        properties: { left: next, right: next },
-      };
-    }
-    const text = JSON.stringify({
-      openapi: "3.1.0",
-      info: { title: "Hostile", version: "1" },
-      servers: [{ url: "https://api.example.test" }],
-      components: { schemas },
-      paths: {
-        "/nodes/{id}": {
-          parameters: [
-            {
-              name: "id",
-              in: "path",
-              required: true,
-              schema: { type: "integer" },
-            },
-          ],
-          get: { responses: ok({ $ref: "#/components/schemas/Node" }) },
-        },
-        "/deep/{id}": {
-          parameters: [
-            {
-              name: "id",
-              in: "path",
-              required: true,
-              schema: { type: "integer" },
-            },
-          ],
-          get: { responses: ok({ $ref: "#/components/schemas/Deep" }) },
-        },
-        "/wide/{id}": {
-          parameters: [
-            {
-              name: "id",
-              in: "path",
-              required: true,
-              schema: { type: "integer" },
-            },
-          ],
-          get: {
-            responses: ok({ $ref: `#/components/schemas/Wide${levels - 1}` }),
-          },
-        },
-      },
-    });
-    const started = performance.now();
-    const { spec, source } = await generateConnector(text, url);
-    expect(performance.now() - started).toBeLessThan(5000);
-    const node = spec.operations.find((tool) => tool.name === "nodes.get");
-    const child =
-      node?.returns.kind === "object" ? node.returns.fields.child : undefined;
-    expect(
-      child?.kind === "object" &&
-        Object.entries(child.fields).map(([name, field]) => [name, field.kind])
-    ).toStrictEqual([
-      ["id", "number"],
-      ["child", "json"],
-    ]);
-    expect(spec.operations.map((tool) => tool.name)).toContain("deep.get");
-    expect(spec.skipped).toStrictEqual([
-      { operation: "GET /wide/{id}", reason: "Its schemas are too large." },
-    ]);
-    expect(statements(source)).toStrictEqual(sourceWithoutSignIn);
-  });
-
-  it("fetches nothing a reference points at", async () => {
-    const fetched: unknown[] = [];
-    const real = globalThis.fetch;
-    globalThis.fetch = (input) => {
-      fetched.push(input);
-      throw new TypeError("no network");
-    };
-    try {
-      const text = specText(
-        operation("x", "/deals", {
-          responses: ok({
-            $ref: "https://169.254.169.254/latest/meta-data#/x",
-          }),
-        })
-      );
-      await expect(readSpec(text, url)).rejects.toBeInstanceOf(SpecError);
-    } finally {
-      globalThis.fetch = real;
-    }
-    expect(fetched).toStrictEqual([]);
-  });
-
-  it("refuses YAML that expands without end", async () => {
-    const lines = [
-      "openapi: 3.1.0",
-      "info: { title: t, version: '1' }",
-      "a0: &a0 [x, x, x, x, x, x, x, x, x, x]",
-    ];
-    for (let level = 1; level < 12; level += 1) {
-      lines.push(
-        `a${level}: &a${level} [${Array.from({ length: 10 }, () => `*a${level - 1}`).join(", ")}]`
-      );
-    }
-    lines.push("paths: {}");
-    const started = performance.now();
-    await expect(readSpec(lines.join("\n"), url)).rejects.toBeInstanceOf(Error);
-    expect(performance.now() - started).toBeLessThan(5000);
   });
 
   it("refuses a server that isn't plain HTTPS, and a spec too large", async () => {

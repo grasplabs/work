@@ -3,10 +3,9 @@ import path from "node:path";
 
 import { cloudflare } from "@cloudflare/vite-plugin";
 import type { PluginConfig, WorkerConfig } from "@cloudflare/vite-plugin";
-import babel from "@rolldown/plugin-babel";
 import stylex from "@stylexjs/unplugin/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import react from "@vitejs/plugin-react";
 import { bindings } from "cf/config";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
@@ -65,10 +64,9 @@ export const adminPlugins = (worker: PluginConfig = {}) => [
       },
     },
   }),
-  react(),
   // Fail the build on anything the React Compiler can't compile, instead
   // of silently shipping it uncompiled.
-  babel({ presets: [reactCompilerPreset({ panicThreshold: "all_errors" })] }),
+  react({ compiler: { panicThreshold: "all_errors" } }),
   {
     name: "grasp-admin-build",
     config: () => ({

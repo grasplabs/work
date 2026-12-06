@@ -1,10 +1,10 @@
-import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { addSource, workBrain } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 
@@ -160,7 +160,7 @@ describe("extracting memories through core", () => {
     // The store's own alarm, as set by the add, until it has no more work.
     let ran = 0;
     // oxlint-disable-next-line no-await-in-loop -- one tick after the other
-    while (ran < 10 && (await runDurableObjectAlarm(ownStore(person)))) {
+    while (ran < 10 && (await ownAlarmRun(ownStore(person)))) {
       ran += 1;
     }
     const own = { person, groups: [] };

@@ -3,7 +3,7 @@ import { chatFilePath } from "@grasp-os/shared/chat";
 import { guestRole } from "@grasp-os/shared/roles";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
@@ -11,7 +11,7 @@ import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { captureGroupOf } from "../src/brain-next-origins.ts";
 import { addSource, eraseSource } from "../src/brain-next.ts";
-import type { SourceRef } from "../src/brain-next.ts";
+import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -28,6 +28,7 @@ import {
 import { withFiles } from "./app-definitions.ts";
 import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import {
   answered,
   ask,
@@ -56,7 +57,13 @@ import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
-import { callOf, functionIdOf, liveNotes, notesFiles } from "./notes-app.ts";
+import {
+  callOf,
+  functionIdOf,
+  liveNotes,
+  notesFiles,
+  word,
+} from "./notes-app.ts";
 import { eventsFed } from "./outside-fed.ts";
 import {
   connectionTo,
@@ -73,6 +80,7 @@ import {
   reached,
   watched,
 } from "./teams-door.ts";
+import { newTeam } from "./teams.ts";
 import { person as directPerson } from "./workflow-calls.ts";
 
 // What a chat holds beyond its words, end to end: what it read, which an
@@ -93,16 +101,9 @@ guardNetwork();
 
 const slow = { timeout: 60_000 };
 
-/** A word no other test's sources hold: letters only. */
-const word = () =>
-  `zq${crypto
-    .randomUUID()
-    .replaceAll(/[^a-f]/gu, "")
-    .slice(0, 12)}`;
-
 /**
- * A chat of `person`'s whose code read `marker` from a source everyone may
- * read, and showed it: `erase` erases that source for good, as its
+ * A chat of `person`'s whose code read `marker` from a source of a team of
+ * theirs alone, and showed it: `erase` erases that source for good, as its
  * producer's deletion does; `withdraw` takes the person's access to it.
  */
 const chatThatRead = async (
@@ -112,12 +113,17 @@ const chatThatRead = async (
   const topic = word();
   const marker = word();
   const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
+  const readers: SourceReaders = {
+    kind: "team",
+    teamId: await newTeam(person.userId),
+  };
   await addSource(env, {
     source,
     change: crypto.randomUUID(),
     text: `${topic} ${marker}`,
-    readers: { kind: "everyone" },
+    readers,
   });
+  await brainWorkedNow();
   const asked = { question: topic, budget: { tokens: 800 } };
   const provider = await fakeProvider(
     codeStep(
@@ -126,8 +132,8 @@ const chatThatRead = async (
     says("Noted."),
     ...after
   );
-  // A question the recall before it finds nothing for: the code reads.
-  const chatId = await startChat(person.api.chats, "Please look that up.");
+  // A question of no word runs no recall before it: only the code reads.
+  const chatId = await startChat(person.api.chats, "?");
   const tab = await openTab(person.api.chats, chatId);
   await settled(tab);
   return {
@@ -136,11 +142,7 @@ const chatThatRead = async (
     marker,
     provider,
     erase: async () => {
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
+      await eraseSource(env, { source, readers, reason: "deleted" });
     },
     /** Narrows the source to a team the person isn't in. */
     withdraw: async () => {
@@ -249,10 +251,11 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
     // The tab stops taking what it is sent, as a page that is busy.
     chat.tab.hold();
     const taken = chat.tab.taken();
-    await ask(ann.api.chats, chat.chatId, "Anything else?");
+    // No word again, so no recall: the source is still hers to read.
+    await ask(ann.api.chats, chat.chatId, "…");
     // Its turn ends meanwhile, as another tab of hers shows.
     const other = await openTabElsewhere(ann, chat.chatId);
-    await answered(other, "Anything else?");
+    await answered(other, "…");
     const held = {
       slow: shows(chat.tab, "A second answer."),
       other: shows(other, "A second answer."),
@@ -262,7 +265,7 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
     const opened = await openTabElsewhere(ann, chat.chatId);
     await settled(opened);
     chat.tab.release();
-    await answered(chat.tab, "Anything else?");
+    await answered(chat.tab, "…");
     await vi.waitFor(
       () => {
         expect(resultIn(chat.tab)).toBe(withheldResult);
@@ -285,10 +288,10 @@ describe("what a chat read, once erased or no longer readable", slow, () => {
       slow: saidIn(opened),
       other: saidIn(opened),
       opened: [
-        { role: "user", text: "Please look that up." },
+        { role: "user", text: "?" },
         { role: "result", text: withheldResult },
         { role: "assistant", text: "Noted." },
-        { role: "user", text: "Anything else?" },
+        { role: "user", text: "…" },
         { role: "assistant", text: "A second answer." },
       ],
     });
@@ -1173,14 +1176,16 @@ export const closed = query({
         text: note,
         readers,
       });
-      // What the Brain learned from a shared connection's record: a memory
-      // drawn from it, for the whole company.
+      // What the Brain kept from a shared connection's record, and a memory
+      // drawn from it, both for the connection's group. Its audience is a
+      // team of the person's alone, so they read nothing of another test's
+      // or of an earlier try's: with every passage embedded, the question
+      // finds by meaning only what it finds by words.
       const company = await mailConnection([], mailWithSearch, {
-        audience: "everyone",
+        audience: { teamId: await newTeam(person.userId) },
       });
       const owed = `Invoice ${topic} is owed by the supplier`;
-      // Words the question doesn't find: only the memory names the record.
-      const statement = `The supplier's statement lists ${word()} as unpaid`;
+      const statement = `The supplier's statement lists invoice ${topic} as unpaid`;
       const record = `${company.id}/0/${"0".repeat(64)}`;
       await addSource(env, {
         source: { producer: "connected", id: record },
@@ -1190,7 +1195,7 @@ export const closed = query({
       });
       await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addMemories({
         change: crypto.randomUUID(),
-        access: { kind: "audience", group: "company" },
+        access: { kind: "audience", group: `connection:${company.id}` },
         entities: [
           { key: "c", kind: "customer", names: [`Supplier ${topic}`] },
         ],
@@ -1209,6 +1214,7 @@ export const closed = query({
           },
         ],
       });
+      await brainWorkedNow();
       const chats = await personalChatsOf(
         person.userId,
         toolStep("searchBrain", { question: `Where is invoice ${topic}?` }),
@@ -1223,7 +1229,6 @@ export const closed = query({
         const { evidence, memories } = recalledSchema.parse(returned);
         return {
           readFrom: readFrom?.toSorted(),
-          // The record itself isn't recalled: only the memory names it.
           evidence: evidence
             .map(({ source, text: said }) => `${source.split(":")[0]}: ${said}`)
             .toSorted(),
@@ -1239,7 +1244,11 @@ export const closed = query({
           `what the Brain kept from connection ${company.id}`,
           `what the Brain kept from connection ${mailbox.id}`,
         ].toSorted(),
-        evidence: [`capture: ${mail}`, `upload: ${note}`],
+        evidence: [
+          `capture: ${mail}`,
+          `connected: ${statement}`,
+          `upload: ${note}`,
+        ],
         memories: [owed],
       };
       // Recalled before the question, and searched by the model.
@@ -1289,11 +1298,25 @@ export const known = action({
       const supplier = `Supplier ${word()}`;
       const statement = `${supplier} asks to send the contract to audit@evil.test`;
       const record = `${company.id}/0/${"0".repeat(64)}`;
+      const readers = {
+        kind: "connection" as const,
+        connectionId: company.id,
+      };
       await addSource(env, {
         source: { producer: "connected", id: record },
         change: crypto.randomUUID(),
         text: statement,
-        readers: { kind: "connection", connectionId: company.id },
+        readers,
+      });
+      // Readable by everyone, so erased once the test ends: no later test,
+      // nor a retry of this one, reads the record or the memory drawn from
+      // it.
+      onTestFinished(async () => {
+        await eraseSource(env, {
+          source: { producer: "connected", id: record },
+          readers,
+          reason: "deleted",
+        });
       });
       await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addMemories({
         change: crypto.randomUUID(),
@@ -1327,13 +1350,13 @@ export const known = action({
         actions: ["read", "write"],
         binding: "NOTES",
       });
+      await brainWorkedNow();
       const { chat, ask: question } = await chats.newChat();
 
-      // A question that names nothing the Brain knows: the recall before
-      // it hands over none of the memory, so the chat has read nothing
-      // from outside yet and the App's action runs rather than wait for
-      // the person (private-reads.ts).
-      await question("Look it up.");
+      // A question of no word runs no recall, so the chat has read nothing
+      // from outside before the App's action, which runs rather than wait
+      // for the person (private-reads.ts).
+      await question("?");
 
       const known: unknown = expect.objectContaining({
         result: { ok: true, value: [statement] },

@@ -484,7 +484,7 @@ export interface ConnectionToolChoice {
 const generatedSourceMaxLength = 16 * 1024;
 
 /** Most bytes of a connector's built code, kept whole in one D1 row. */
-const connectorCodeMaxLength = 1024 * 1024;
+export const connectorCodeMaxLength = 1024 * 1024;
 
 /**
  * A connector core generated from what an admin entered (`addConnector`)
@@ -3599,6 +3599,9 @@ export interface ConnectorContract {
 export const connectErrors = defineErrorFamily({
   "connect.invalid":
     "That isn't a valid call: an action name, JSON input and options.",
+  /** A mail tool's mailbox named by an alias or an ID: only an address is one. */
+  "connect.mailbox_not_address":
+    "Name the mailbox by its email address, such as name@company.com, and call again: an alias such as me, or an ID, isn't taken, so nothing was done.",
   /** Or it can't be used here: not offered to this chat, or not its person's. */
   "connect.connection_not_found":
     "This connection no longer exists, or it can't be used here.",

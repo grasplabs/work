@@ -2,7 +2,7 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import stylex from "@stylexjs/unplugin/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defineProject } from "vite-plus";
+import { defaultExclude, defineProject } from "vite-plus";
 
 import {
   deployerBindings,
@@ -35,6 +35,8 @@ export default defineProject({
   test: {
     name: "admin",
     include: ["test/**/*.test.ts"],
+    // Pure logic runs in Node (the root config's `scripts`).
+    exclude: [...defaultExclude, "**/*.node.test.ts"],
     // The first page a test file renders loads the whole app through Vite's
     // module runner, about 2 s on an idle machine and several times that on
     // a loaded one (CI, or the whole repo's suites at once), past Vitest's

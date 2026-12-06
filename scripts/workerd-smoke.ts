@@ -7,8 +7,8 @@
  * content to install: it fails on any failure core or workerd logs before
  * that. Then opens the frontend through the on-prem profile's assets
  * service, over the static files the release build left in apps/web/dist,
- * and delivers signed raw mail to core's ingress, as the router
- * does in the cloud and a mail bridge on-prem. Connect, as the release ships it,
+ * and delivers signed raw mail to core's ingress, as the router does in
+ * the cloud and a mail bridge on-prem. Connect, as the release ships it,
  * runs beside core with an install's three networks (workerd-smoke-config
  * .ts), and the run waits for core's clock to reach it over core's
  * `CONNECT` binding: every task of core's clock run, those that call

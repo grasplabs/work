@@ -724,7 +724,6 @@ export default defineConfig({
       "apps/admin/vite.components.config.ts",
       "apps/core/vite.pages.config.ts",
       "apps/core/vite.on-prem.config.ts",
-      "apps/core/vite.brain-meaning.config.ts",
       "apps/core/vite.stephen.config.ts",
       "packages/*",
       "packages/app-kit/vite.browser.config.ts",
@@ -732,21 +731,22 @@ export default defineConfig({
       "packages/workerflow/vite.process.config.ts",
       "packages/workerflow/vite.conformance.config.ts",
       "packages/connectors/*",
-      // Repo tooling's pure logic, and core's and connect's build steps,
-      // in Node.
+      // Node's tests: repo tooling's, the end-to-end specs' own pure logic,
+      // and every `*.node.test.ts` of the packages whose tests otherwise run
+      // in workerd: their pure logic and their build steps. Each of those
+      // projects leaves them out; the Workers pool's start and each file's
+      // reset there (core's, a fresh database) took longer than these
+      // files' tests. Connect's are not among them while its tests are
+      // rebuilt: its build step's test is named here. A new package whose
+      // tests run in workerd is added to the include below.
       {
         test: {
           name: "scripts",
           include: [
             "scripts/**/*.test.ts",
-            // The end-to-end specs' own pure logic.
             "e2e/**/*.test.ts",
-            "apps/core/build-blueprints.test.ts",
-            "apps/core/build-seal-code.test.ts",
+            "{apps/{core,admin,deployer,router,gateway},packages/{brain-next,chat,embed,runtime,workerflow,workflow-schema}}/**/*.node.test.ts",
             "apps/connect/build.test.ts",
-            "apps/core/dev-shortcuts.bundle.test.ts",
-            "apps/admin/vite.config.test.ts",
-            "apps/admin/server-only-check.test.ts",
           ],
           environment: "node",
         },

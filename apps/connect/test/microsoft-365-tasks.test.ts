@@ -508,19 +508,52 @@ describe("a chat agent's Microsoft 365 mail call", () => {
     await expect(listAs(connection, invoices, [invoices])).resolves.toBe("ok");
   });
 
-  it("takes a shared connection's own mailbox as the company's, which needs pointing at too", async () => {
+  it("takes a company connection's own mailbox, at each address it receives at, as open to whom core signs for", async () => {
     const admin = someone("admin");
-    const account = mailboxAccount();
+    const alias = `desk-${crypto.randomUUID()}@acme.test`;
+    // An address the provider gave the account that the address grammar
+    // connect tells aliases apart by doesn't take: still its own.
+    const unusual = `r&d-${crypto.randomUUID()}@acme.test`;
+    const kiosk = `kiosk-${crypto.randomUUID()}@acme.test`;
+    const kelvin = kiosk.replace("k", "\u212A");
+    const account = { ...mailboxAccount(), email: unusual, aliases: [alias] };
     const id = await connectAccount(providers, admin, account, {
       scope: "shared",
     });
-    const connection = { id, person: admin };
-    await expect(listAs(connection, account.email, [])).resolves.toBe(
-      "connect.mailbox_not_pointed"
+    // Another account an admin connects for the company: a connection of
+    // its own, whose addresses are never the first one's.
+    const other = mailboxAccount();
+    await connectAccount(providers, admin, other, { scope: "shared" });
+    // A member, whom core signs for only while the connection's audience
+    // holds them: connect goes by the capability.
+    const connection = { id, person: someone() };
+    const ends = {
+      own: await listAs(connection, account.email.toUpperCase(), []),
+      alias: await listAs(connection, alias, []),
+      otherAccount: await listAs(connection, other.email, []),
+      further: await listAs(connection, invoices, []),
+      me: await listAs(connection, "me", []),
+      userId: await listAs(connection, crypto.randomUUID(), []),
+      // A Kelvin sign (U+212A) for the k of its own alias, and of a
+      // pointed mailbox: a Unicode fold takes it for a k, Graph doesn't.
+      kelvinOwn: await listAs(connection, alias.replace("k", "\u212A"), []),
+      kelvinPointed: await listAs(connection, kelvin, [kiosk]),
+    };
+    const reachedShared = graphPaths().some((path) =>
+      path.startsWith(mailboxPath)
     );
-    await expect(
-      listAs(connection, account.email, [account.email])
-    ).resolves.toBe("ok");
+    expect({ ...ends, reachedShared }).toStrictEqual({
+      own: "ok",
+      alias: "ok",
+      kelvinOwn: "connect.mailbox_not_address",
+      kelvinPointed: "connect.mailbox_not_address",
+      otherAccount: "connect.mailbox_not_pointed",
+      further: "connect.mailbox_not_pointed",
+      me: "connect.mailbox_not_address",
+      userId: "connect.mailbox_not_address",
+      reachedShared: false,
+    });
+    await expect(listAs(connection, invoices, [invoices])).resolves.toBe("ok");
   });
 });
 

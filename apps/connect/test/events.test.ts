@@ -1354,7 +1354,7 @@ describe("connector events", () => {
       ids.map((id, at) =>
         env.DB.prepare(
           "INSERT INTO connector_events (id, key, connection_id, event, attempts, retry_at, created_at) VALUES (?, ?, 'connection', '{}', 0, 0, 0)"
-        ).bind(id, `settle-${at}`)
+        ).bind(id, JSON.stringify(["source", `settle-${at}`]))
       )
     );
     const done = ids.slice(0, 40);

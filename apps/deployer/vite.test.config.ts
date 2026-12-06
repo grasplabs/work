@@ -1,5 +1,5 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineProject } from "vite-plus";
+import { defaultExclude, defineProject } from "vite-plus";
 
 import { deployerTestOptions } from "./test/pool.ts";
 
@@ -12,6 +12,8 @@ export default defineProject({
   test: {
     name: "deployer",
     include: ["test/**/*.test.ts"],
+    // Pure logic runs in Node (the root config's `scripts`).
+    exclude: [...defaultExclude, "**/*.node.test.ts"],
     testTimeout: 30_000,
     // Checks the runtime is workerd, then brings the database up to the
     // committed migrations: one after the other, as listed (Vitest's
