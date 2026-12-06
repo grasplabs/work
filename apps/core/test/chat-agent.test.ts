@@ -201,6 +201,8 @@ const openChat = async (
   const models = createModels();
   models.setProvider(faux.provider);
   const requests: Message[][] = [];
+  // Every request the model got but a summary, recorded by `reply` or not.
+  const calls = { count: 0 };
   const summaries: Message[][] = [];
   const queue: FauxResponseStep[] = [];
   // A compaction's summary held until released, so the chat can withhold
@@ -221,6 +223,7 @@ const openChat = async (
           : "summary saw nothing"
       );
     }
+    calls.count += 1;
     const step = queue.shift() ?? says("ok");
     return typeof step === "function" ? await step(request, ...rest) : step;
   };
@@ -411,6 +414,8 @@ const openChat = async (
     /** The chat's Harness and conversation as they are now. */
     pi: () => opened,
     requests,
+    /** How many requests the model got, its summaries aside. */
+    modelCalls: () => calls.count,
     summaries,
     revoked,
     runs,
@@ -594,12 +599,19 @@ describe("the chat agent's tools", () => {
     const settled = await chat.ask("Plan", [
       chat.reply(
         call("askQuestions", {
-          questions: [{ question: "Which team?", choices: ["Sales", "Ops"] }],
+          questions: [
+            {
+              kind: "choice",
+              question: "Which team?",
+              options: [{ label: "Sales" }, { label: "Ops" }],
+            },
+          ],
         })
       ),
     ]);
     expect(settled.status).toBe("done");
-    expect(chat.requests).toHaveLength(1);
+    // Every request the model got, not only those it answered with a reply.
+    expect(chat.modelCalls()).toBe(1);
   });
 
   it("goes on for as many steps as the answer takes: no turn limit", async () => {
