@@ -919,8 +919,8 @@ const stepPointerSchema = z.string().startsWith("/").max(4096);
 const stepFieldsSchema = z.record(z.string(), z.json());
 
 /**
- * One step of a draft edited on the canvas (`define`) or by the agent,
- * as the next revision over `revision`, the one read: `change` replaces the
+ * One step of a draft edited by a chat's agent, as the next revision over
+ * `revision`, the one read: `change` replaces the
  * fields of the step at `pointer`, keeping its ID (a rename is a new
  * `title`); `insert` puts step `id` with `step`'s fields at `index` of the
  * list of steps at `list`. The draft is saved checked, as any edit,
@@ -1116,6 +1116,16 @@ export interface WorkflowDraft {
   diagram: WorkflowDiagram | null;
 }
 
+/**
+ * The drawing of a workflow's live version, for anyone it is shared
+ * with: its steps as the diagram has them, never its definition, which
+ * can hold a sensitive default.
+ */
+export interface WorkflowPublishedDiagram {
+  version: number;
+  diagram: WorkflowDiagram;
+}
+
 /** A refused publication's diagnostics, as the profile reports them. */
 export interface WorkflowDefinitionProblem {
   code: string;
@@ -1204,17 +1214,17 @@ export interface WorkflowResourcesApi {
   /** Its draft, for its builders (`WorkflowDraft`). */
   draft: (id: string) => Promise<WorkflowDraft>;
   /**
+   * Its live version drawn, for anyone with a role in it; null while
+   * nothing is published (`WorkflowPublishedDiagram`).
+   */
+  published: (id: string) => Promise<WorkflowPublishedDiagram | null>;
+  /**
    * Saves its draft's whole `workflow.json` (`workflowDraftEditSchema`) as
    * the draft's next revision, then checks it, as the person's own
    * checkpoint; `draft.conflict` once the draft moved past the revision
    * read. For builders.
    */
   edit: (id: string, input: unknown) => Promise<WorkflowDraft>;
-  /**
-   * Inserts or changes one step of its draft (`workflowStepEditSchema`),
-   * saved as `edit` saves it. Publishing it is `drafts.publish`.
-   */
-  define: (id: string, input: unknown) => Promise<WorkflowDraft>;
   /**
    * One version's portable source: its definition and the code generated
    * from it, read back from what was sealed; for builders.
