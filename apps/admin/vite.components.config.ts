@@ -6,7 +6,13 @@ import { defineProject } from "vite-plus";
 import { damskoStyles } from "./vite.config.ts";
 
 export default defineProject({
-  plugins: [tanstackStart(), stylex(damskoStyles("serve")), react()],
+  // The components compiled as the admin's build compiles them, failing on
+  // anything the React Compiler can't compile (vite.config.ts).
+  plugins: [
+    tanstackStart(),
+    stylex(damskoStyles("serve")),
+    react({ compiler: { panicThreshold: "all_errors" } }),
+  ],
   test: {
     name: "admin-components",
     include: ["src/**/*.test.tsx"],

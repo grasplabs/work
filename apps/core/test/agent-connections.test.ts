@@ -33,7 +33,7 @@ import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { actionsIn, stepIn, waitsOf } from "./chat-follow.ts";
-import { heldFor, inboxHeld } from "./held-in-connect.ts";
+import { heldFor, inboxHeld, refusedOnApproval } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -101,45 +101,6 @@ const eventsOf = async (
 
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 type Chat = Awaited<ReturnType<typeof chatOf>>;
-
-/**
- * Approves the one call the step `asked` in `chat` holds, once `meanwhile`
- * ran (the person left an audience, say), then declines it as it waits
- * again: why its confirmation was refused, and the call, once the turn
- * ended.
- */
-const refusedOnApproval = async (
-  person: Person,
-  chat: Chat,
-  asked: Promise<{ outcome: string }>,
-  meanwhile: () => Promise<unknown>
-) => {
-  const waiting = await asked;
-  expect(waiting.outcome).toBe("waiting");
-  const {
-    step,
-    held: [held],
-  } = await waitingStep(person, chat.chat.id);
-  if (held === undefined) {
-    throw new Error("Expected a held call");
-  }
-  await meanwhile();
-  await person.api.chats.decide(chat.chat.id, step.step, [
-    { id: held.id, decision: "approve", inputHash: held.inputHash },
-  ]);
-  const again = stepIn(
-    await waitsOf(
-      person.api.chats,
-      chat.chat.id,
-      (now) => typeof stepIn(now)?.calls[0]?.reason === "string"
-    )
-  );
-  await person.api.chats.decide(chat.chat.id, again?.step ?? "", [
-    { id: held.id, decision: "decline" },
-  ]);
-  await turnEnded(chat);
-  return { held, refused: again?.calls[0]?.reason };
-};
 
 /**
  * Runs `asking`, a question whose turn's code steps hold `steps` times one

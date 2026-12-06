@@ -17,7 +17,7 @@ import type { Connection } from "./connections.ts";
 import { loadConnector } from "./connector-isolate.ts";
 import { connectorFor } from "./connector-lookup.ts";
 import type { EgressProps } from "./egress.ts";
-import { callTimeoutMs, mcpServer } from "./mcp.ts";
+import { callTimeoutMs, mcpServer, nativeResponseBytes } from "./mcp.ts";
 import type {
   McpServer,
   McpTool,
@@ -80,14 +80,6 @@ export const nativeRelease = async (
   releases.set(connector, release);
   return release;
 };
-
-/**
- * Largest answer connect reads from a native connector, in bytes: a read
- * of a file or an attachment carries its content, and runtime/connector
- * keeps that to 8 MiB as JSON (4 MiB of file, in base64 or as escaped
- * text; `contentAs`), with room to spare.
- */
-const nativeResponseBytes = 16 * 1024 * 1024;
 
 /** The URL connect's MCP client posts to; the isolate answers any. */
 const connectorEndpoint = "https://connector.internal/mcp";

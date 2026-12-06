@@ -1,8 +1,7 @@
 import { createRequire } from "node:module";
 
-import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
-import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import react from "@vitejs/plugin-react";
 import { defineProject } from "vite-plus";
 import { playwright } from "vite-plus/test/browser-playwright";
 
@@ -24,10 +23,9 @@ const decoder = createRequire(import.meta.resolve("streamdown")).resolve(
 export default defineProject({
   resolve: { alias: { "decode-named-character-reference": decoder } },
   plugins: [
-    react(),
     // The components compiled as the frontend compiles them, failing on
     // anything the React Compiler can't compile (apps/web/vite.config.ts).
-    babel({ presets: [reactCompilerPreset({ panicThreshold: "all_errors" })] }),
+    react({ compiler: { panicThreshold: "all_errors" } }),
     tailwindcss(),
   ],
   test: {

@@ -228,7 +228,7 @@ test("a builder writes a workflow's definition, fixes what core finds, shares it
     async () => {
       await page.getByRole("button", { name: "Check and save" }).click();
     },
-    { refused: true }
+    { refused: "draft.conflict" }
   );
   await expect(
     page.getByText("Someone changed this draft since you read it.", {

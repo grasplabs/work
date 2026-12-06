@@ -134,6 +134,7 @@ const areaCodes: [string, string][] = [
   }),
   ...personCodes(connectErrors, {
     "connect.invalid": false,
+    "connect.mailbox_not_address": false,
     "connect.connection_not_found": true,
     "connect.connection_inactive": true,
     "connect.not_owner": false,
