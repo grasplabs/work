@@ -38,5 +38,6 @@ export const Route = createFileRoute("/_shell/brain/opportunities")({
   },
   pendingComponent: OpportunitiesPending,
   component: Opportunities,
-  loader: async ({ context: { core } }) => await readOpportunities(core),
+  loader: async ({ abortController, context: { core } }) =>
+    await readOpportunities(core, abortController.signal),
 });

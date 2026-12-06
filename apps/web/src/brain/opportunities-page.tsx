@@ -66,6 +66,19 @@ const acting = async (
   }
 };
 
+/**
+ * Has the route read the page again: done however it went, as the page
+ * shows what the route read (a read that failed says so itself).
+ * Outside the page, as the React Compiler can't compile `try`.
+ */
+const readAgain = async (reread: () => Promise<void>): Promise<void> => {
+  try {
+    await reread();
+  } catch {
+    // The page shows the route's last read, which says why.
+  }
+};
+
 const styles = stylex.create({
   section: { display: "flex", flexDirection: "column", gap: space["3"] },
   card: { display: "flex", flexDirection: "column", gap: space["4"] },
@@ -518,15 +531,16 @@ export const OpportunitiesPage = ({
     setFailed(undefined);
     void (async () => {
       const refused = await acting(core, opportunity, hide);
-      setBusy(false);
-      if (refused !== undefined) {
+      if (refused === undefined) {
+        setHidden(hide ? opportunity : undefined);
+        setChanged((now) => new Map(now).set(opportunity.routine, hide));
+        // What core keeps now, for this page and for coming back to it:
+        // nothing else is taken until it is read.
+        await readAgain(reread);
+      } else {
         setFailed(refused);
-        return;
       }
-      setHidden(hide ? opportunity : undefined);
-      setChanged((now) => new Map(now).set(opportunity.routine, hide));
-      // What core keeps now, for this page and for coming back to it.
-      await reread();
+      setBusy(false);
     })();
   };
 
@@ -539,7 +553,15 @@ export const OpportunitiesPage = ({
       : [];
   const open = all.filter(({ dismissed }) => !dismissed);
   const dismissed = all.filter(({ dismissed: hiddenNow }) => hiddenNow);
-  const hiddenTitle = hidden === undefined ? "" : titleOf(hidden, i18n.locale);
+  // Said only while the one hidden last is hidden, as core lists it (or
+  // as just asked): not once core says it is open again, nor while the
+  // list can't be read.
+  const stillHidden =
+    hidden === undefined
+      ? undefined
+      : dismissed.find(({ routine }) => routine === hidden.routine);
+  const hiddenTitle =
+    stillHidden === undefined ? "" : titleOf(stillHidden, i18n.locale);
 
   return (
     <OpportunitiesFrame>
@@ -547,7 +569,7 @@ export const OpportunitiesPage = ({
         <NotLoadedState heading="h2" page={read} reread={reread} />
       )}
       {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
-      {hidden === undefined ? null : (
+      {stillHidden === undefined ? null : (
         <div {...stylex.props(styles.row)}>
           <Text as="span" size="sm">
             <Trans>
@@ -558,7 +580,7 @@ export const OpportunitiesPage = ({
           <Button
             disabled={busy}
             onClick={() => {
-              act(hidden, false);
+              act(stillHidden, false);
             }}
             size="sm"
             type="button"

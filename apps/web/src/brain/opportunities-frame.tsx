@@ -20,13 +20,15 @@ const styles = stylex.create({
   pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
 });
 
-/** The admin's opportunities. */
+/** The admin's opportunities; never sent once the page was left (`left`). */
 export const readOpportunities = async (
-  core: Pick<CoreConnection, "withSession">
+  core: Pick<CoreConnection, "withSession">,
+  left: AbortSignal
 ): Promise<Loaded<Opportunity[]>> =>
   await loadFromCore(
     core,
-    async (session) => await session.opportunities.list()
+    async (session) => await session.opportunities.list(),
+    left
   );
 
 /** The page's pane, header and column, round what it shows. */
