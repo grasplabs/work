@@ -105,15 +105,17 @@ const BrainLayout = () => {
   const loaded = Route.useLoaderData();
   // The bar names the page shown (current-page.ts): the one beneath it,
   // its skeleton included, never one still being opened or one left.
-  const { at: shown } = useShownPage();
-  const opened = shown({ to: "/brain/$noteId" });
-  const noteId = opened === false ? undefined : opened.noteId;
-  const inSection = shown({ to: "/brain/sections/$sectionId" });
-  const sectionId = inSection === false ? undefined : inSection.sectionId;
+  const shown = useShownPage();
+  const noteId =
+    shown.route === "/brain/$noteId" ? shown.params.noteId : undefined;
+  const sectionId =
+    shown.route === "/brain/sections/$sectionId"
+      ? shown.params.sectionId
+      : undefined;
   // The brain's log and its sources, each a page of its own beside the brain.
-  const activity = shown({ to: "/brain/activity" }) !== false;
-  const sources = shown({ to: "/brain/sources" }) !== false;
-  const opportunities = shown({ to: "/brain/opportunities" }) !== false;
+  const activity = shown.route === "/brain/activity";
+  const sources = shown.route === "/brain/sources";
+  const opportunities = shown.route === "/brain/opportunities";
   const brainLabel = t`Brain`;
   if (loaded.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: brainLabel }]} page={loaded} />;

@@ -22,9 +22,8 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useMatch } from "@tanstack/react-router";
+import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
-import { useOpenedPage } from "../current-page.ts";
 import { formatNumber } from "../format.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { WayOut } from "../frame/way-out.tsx";
@@ -82,7 +81,8 @@ export const useIntegrationsSection = (
   outside: Outside | undefined
 ): SidebarSection | undefined => {
   const { t, i18n } = useLingui();
-  const { pathname } = useOpenedPage();
+  // The page being opened, from the click on: its kind in the address.
+  const { pathname, search } = useLocation();
   const overview = useMatch({
     from: "/_shell/connectors/",
     shouldThrow: false,
@@ -101,7 +101,7 @@ export const useIntegrationsSection = (
   const catalog = read?.catalog;
   const connections = read?.connections;
   const entries = catalog?.state === "ready" ? catalog.data.entries : [];
-  const chosen = overview?.search.group;
+  const chosen = catalogGroups.find((group) => group === search.group);
   const counts = kindCounts(
     entries,
     connections?.state === "ready" ? connections.data : []
@@ -115,12 +115,12 @@ export const useIntegrationsSection = (
     icon: CableIcon,
     // Its name opens the overview: no Overview row of its own.
     home: (lead, title) => (
-      <Link to="/connectors">
+      <Link activeOptions={{ exact: true }} to="/connectors">
         {lead}
         {title}
       </Link>
     ),
-    homeCurrent: overview !== undefined && chosen === undefined,
+    homeCurrent: pathname === "/connectors" && chosen === undefined,
     back: {
       label: t`Back`,
       link: <WayOut outside={outside} />,

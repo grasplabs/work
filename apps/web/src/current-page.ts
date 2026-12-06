@@ -1,84 +1,75 @@
-import {
-  useLocation,
-  useMatches,
-  useMatchRoute,
-  useRouterState,
-} from "@tanstack/react-router";
+import { useMatches, useMatchRoute, useRouter } from "@tanstack/react-router";
 
 // Which page is the current one, in the two places that say so, by two
 // rules (navigation.ts has how the router goes from page to page):
 //
 // - The sidebar's rows mark the page being opened, from the click on: the
-//   address the router goes to, as its own links tell a screen reader
-//   (`aria-current`). The click is answered at once, also while the page
-//   reads before it shows.
-// - A layout's bar and breadcrumb name the page shown: the router's
-//   presented matches, which change in the same frame as the page beneath
-//   them, its skeleton included. The bar is never ahead of the page or
-//   behind it, and leaving the layout for a page that reads first leaves
-//   the bar as it is until that page's skeleton replaces the layout.
-//
-// Every row and bar that decides which page is current asks here.
+//   address the router goes to (`useLocation`), as its own links tell a
+//   screen reader (`aria-current`). The click is answered at once, also
+//   while the page reads before it shows. `useOpenedAt` matches a route
+//   pattern against it.
+// - A layout's bar and breadcrumb name the page shown (`useShownPage`):
+//   the router's presented matches, which change in the same frame as the
+//   page beneath them, its skeleton included. The bar is never ahead of
+//   the page or behind it, and leaving the layout for a page that reads
+//   first leaves the bar as it is until that page's skeleton replaces the
+//   layout.
 
-/** Where to look for a page: a route's path, its params, and whether below it counts too. */
-interface PageAt {
+/** A route's params, by name. */
+type Params = Readonly<Record<string, string>>;
+
+/** `params` as a route's: every value as its text. */
+const paramsOf = (params: object): Params =>
+  Object.fromEntries(
+    Object.entries(params).map(([key, value]) => [key, String(value)])
+  );
+
+/** A route pattern, its params, and whether below it counts too, as `useMatchRoute` takes them. */
+interface RouteAt {
   to: string;
   params?: Record<string, string>;
   fuzzy?: boolean;
 }
 
-/** Whether a page is at `at`: its params when it is, false when not. */
-type At = (at: PageAt) => Record<string, string> | false;
-
 /**
- * The page being opened, from the click on (the sidebar's rows): its
- * address, and whether it is a page (`at`). Once nothing is being opened,
- * the page shown.
+ * Whether the page being opened, from the click on, is at a route: its
+ * params when it is, false when not. The router's own match
+ * (`useMatchRoute`), against the page being opened while one is
+ * (`pending`), which is otherwise the page shown.
  */
-export const useOpenedPage = (): {
-  pathname: string;
-  search: Record<string, unknown>;
-  at: At;
-} => {
-  const { pathname, search } = useLocation();
+export const useOpenedAt = (): ((at: RouteAt) => Params | false) => {
+  const router = useRouter();
+  // Renders again as the router's status and either location change.
   const matchRoute = useMatchRoute();
-  // While a page is being opened, the router matches against it alone when
-  // asked for `pending`; otherwise against the page shown, which is it.
-  const pending = useRouterState({
-    select: (state) => state.status === "pending",
-  });
-  return {
-    pathname,
-    search,
-    at: ({ to, params, fuzzy = false }) => {
-      const found = matchRoute({ to, params, fuzzy, pending });
-      return found === false ? false : { ...found };
-    },
+  return (at) => {
+    const found = matchRoute({
+      ...at,
+      pending: router.state.status === "pending",
+    });
+    return found === false ? false : paramsOf(found);
   };
 };
 
+/** The page shown: its route's path, its address, and its params. */
+export interface ShownPage {
+  route: string;
+  pathname: string;
+  params: Params;
+}
+
 /**
- * The page shown (a layout's bar and breadcrumb): its address, and whether
- * it is a page (`at`), as the router presents it.
+ * The page shown (a layout's bar and breadcrumb): the leaf of the router's
+ * presented matches. Renders again only when it changes.
  */
-export const useShownPage = (): { pathname: string; at: At } => {
-  const presented = useMatches();
-  const shown = presented.at(-1);
-  return {
-    pathname: shown?.pathname ?? "/",
-    at: ({ to, params, fuzzy = false }) => {
-      const match = presented.findLast(
-        ({ fullPath }) =>
-          fullPath === to || (fuzzy && fullPath.startsWith(`${to}/`))
-      );
-      if (match === undefined) {
-        return false;
-      }
-      const found: Record<string, string> = { ...match.params };
-      const same =
-        params === undefined ||
-        Object.entries(params).every(([key, value]) => found[key] === value);
-      return same ? found : false;
+export const useShownPage = (): ShownPage =>
+  useMatches({
+    select: (matches): ShownPage => {
+      const leaf = matches.at(-1);
+      return {
+        route: leaf?.fullPath ?? "/",
+        pathname: leaf?.pathname ?? "/",
+        params: paramsOf(leaf?.params ?? {}),
+      };
     },
-  };
-};
+    structuralSharing: true,
+  });

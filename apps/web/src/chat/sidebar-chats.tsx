@@ -18,7 +18,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useOpenedPage } from "../current-page.ts";
+import { useOpenedAt } from "../current-page.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { chatLink, useGoToChat } from "./chat-link.ts";
 import { useChatList, useMoreChats } from "./chat-list.ts";
@@ -106,7 +106,7 @@ export const useRecentChats = (): {
       readMore();
     }
   }, [short, readMore]);
-  const { at: opened } = useOpenedPage();
+  const opened = useOpenedAt();
   const goToChat = useGoToChat();
   const openChats = useChatsWindow();
   const changes = useRowChanges();

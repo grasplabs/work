@@ -16,9 +16,8 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useMatch } from "@tanstack/react-router";
+import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
-import { useOpenedPage } from "../current-page.ts";
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
@@ -82,8 +81,13 @@ export const useBrainSection = (
   outside: Outside | undefined
 ): SidebarSection | undefined => {
   const { t } = useLingui();
-  const { pathname, search } = useOpenedPage();
+  const { pathname, search } = useLocation();
   const match = useMatch({ from: "/_shell/brain", shouldThrow: false });
+  // Only while a page of the Brain is being opened or shows: leaving it,
+  // the sidebar's own list marks the page being opened.
+  if (pathname !== "/brain" && !pathname.startsWith("/brain/")) {
+    return undefined;
+  }
   const loaded = match?.loaderData;
   const read = loaded?.state === "ready" ? loaded.data : undefined;
   if (read === undefined) {
@@ -144,7 +148,7 @@ export const useBrainSection = (
     icon: BrainIcon,
     // Its name opens the Brain's overview: no Overview row of its own.
     home: (lead, title) => (
-      <Link to="/brain">
+      <Link activeOptions={{ exact: true }} to="/brain">
         {lead}
         {title}
       </Link>

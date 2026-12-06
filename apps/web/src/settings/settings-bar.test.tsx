@@ -10,6 +10,7 @@ import {
   createRoute,
   createRouter,
   Outlet,
+  redirect,
   RouterProvider,
 } from "@tanstack/react-router";
 import { act } from "react";
@@ -80,9 +81,10 @@ const slow = (
   });
 
 /**
- * Settings, on `start`, beside the app's pages: Profile, a section that
- * shows at once; Teams and Apps, which read before they show until their
- * gate opens, each with its skeleton (`data-skeleton`).
+ * Settings, on `start`, beside the app's pages: Profile and Security,
+ * sections that show at once; Teams and Apps, which read before they show
+ * until their gate opens, each with its skeleton (`data-skeleton`);
+ * Workspace, whose read fails; Billing, which leads on to Profile.
  */
 const settingsOn = async (start: string) => {
   const gates = {
@@ -117,6 +119,28 @@ const settingsOn = async (start: string) => {
             component: () => <p data-page="Profile">Profile</p>,
           }),
           slow(settings, "teams", "Teams", gates.teams.promise),
+          createRoute({
+            getParentRoute: () => settings,
+            path: "security",
+            component: () => <p data-page="Security">Security</p>,
+          }),
+          createRoute({
+            getParentRoute: () => settings,
+            path: "workspace",
+            loader: () => {
+              throw new Error("The workspace couldn't be read");
+            },
+            errorComponent: () => <p data-failed="Workspace">Not loaded</p>,
+            component: () => <p data-page="Workspace">Workspace</p>,
+          }),
+          createRoute({
+            getParentRoute: () => settings,
+            path: "billing",
+            beforeLoad: () => {
+              // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
+              throw redirect({ to: "/settings/profile" });
+            },
+          }),
         ]),
         slow(shell, "apps", "Apps", gates.apps.promise),
       ]),
@@ -209,6 +233,32 @@ describe("Settings' bar and header", () => {
         profile: true,
       },
       skeleton: null,
+    });
+  });
+
+  it("name the section they end on: after a link that leads on, a section that failed, and two asked for in a row", async () => {
+    const { gates, go } = await settingsOn("/settings/security");
+    await go("/settings/billing");
+    await untilShown('[data-page="Profile"]');
+    const ledOn = named();
+    await go("/settings/workspace");
+    await untilShown('[data-failed="Workspace"]');
+    const failed = named();
+    // Teams, then Security before Teams came.
+    const first = go("/settings/teams");
+    await act(async () => {
+      await go("/settings/security");
+    });
+    gates.teams.resolve(true);
+    await act(async () => {
+      await first;
+    });
+    await untilShown('[data-page="Security"]');
+
+    expect({ ledOn, failed, twoInARow: named() }).toStrictEqual({
+      ledOn: { bar: "Settings/Profile", header: "Profile" },
+      failed: { bar: "Settings/Workspace", header: "Workspace" },
+      twoInARow: { bar: "Settings/Security", header: "Security" },
     });
   });
 });

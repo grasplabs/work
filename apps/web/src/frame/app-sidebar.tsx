@@ -24,7 +24,13 @@ import { radius } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+  Link,
+  useLinkProps,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { useAgentSection } from "../agents/agent-section.tsx";
@@ -34,7 +40,7 @@ import { useChatsSearch } from "../chat/chat-switcher.tsx";
 import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
-import { useOpenedPage } from "../current-page.ts";
+import { useOpenedAt } from "../current-page.ts";
 import type { InboxItem } from "../inbox/items.ts";
 import { useInboxGroups, useWaitingItems } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
@@ -91,7 +97,7 @@ const useGroups = ({
   chats: Pick<ReturnType<typeof useRecentChats>, "rows" | "more">;
 }): AppShellNavGroup[] => {
   const { t } = useLingui();
-  const { at: opened } = useOpenedPage();
+  const opened = useOpenedAt();
   const inbox = useInboxGroups(waitingItems);
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
@@ -181,7 +187,7 @@ const useSettingsSection = (
   outside: Outside | undefined
 ): SidebarSection | undefined => {
   const { t, i18n } = useLingui();
-  const { pathname } = useOpenedPage();
+  const { pathname } = useLocation();
   if (pathname !== "/settings" && !pathname.startsWith("/settings/")) {
     return undefined;
   }
@@ -190,7 +196,7 @@ const useSettingsSection = (
     title: t`Settings`,
     icon: SettingsIcon,
     home: (lead, title) => (
-      <Link to="/settings">
+      <Link activeOptions={{ exact: true }} to="/settings">
         {lead}
         {title}
       </Link>
@@ -208,6 +214,19 @@ const useSettingsSection = (
       })),
     })),
   };
+};
+
+/**
+ * Grasp's mark, the way home: a link to the chat's start, never marked as
+ * the page shown (`aria-current`), which Chat's own row says.
+ */
+const HomeMark = ({ onClick }: { onClick: () => void }) => {
+  const { "aria-current": _page, ...home } = useLinkProps({ to: "/", onClick });
+  return (
+    <a {...home} {...stylex.props(styles.home, focusRing)}>
+      <Icon icon={GraspMark} label="Grasp" />
+    </a>
+  );
 };
 
 /** The sidebar: Grasp's mark, the search and the fold, the views or a level, and the person. */
@@ -286,15 +305,11 @@ export const AppSidebar = ({
       <AppShellSidebar
         mark={
           // The mark is the way home: the chat's start, on the Home view.
-          <Link
+          <HomeMark
             onClick={() => {
               setView("home");
             }}
-            to="/"
-            {...stylex.props(styles.home, focusRing)}
-          >
-            <Icon icon={GraspMark} label="Grasp" />
-          </Link>
+          />
         }
         // The chats window: the search and its keys open it, and the keys
         // close it again (chat/chat-switcher.tsx).

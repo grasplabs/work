@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ChatListUpdate, ChatSummary } from "@grasp-os/shared/chat";
+import { catalogGroups } from "@grasp-os/shared/connect-names";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -13,11 +14,14 @@ import {
   redirect,
   RouterProvider,
 } from "@tanstack/react-router";
+import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { buildBrain } from "../brain/brain.ts";
+import { testWorkspace } from "../brain/test-workspace.ts";
 import { CoreConnection } from "../core-connection.ts";
 import { coreStandIn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
@@ -36,7 +40,7 @@ const identity: Identity = {
   userId: "me",
   email: "me@acme.test",
   name: "Me",
-  role: "user",
+  role: "admin",
   teams: [],
   staff: false,
   expiresAt: "2099-01-01T00:00:00.000Z",
@@ -116,13 +120,18 @@ const coreListing = (): CoreConnection => {
   });
 };
 
+/**
+ * What `selector` finds that a person can reach: not in a level of the
+ * sidebar that is out of view (`inert`, as the last level left stays).
+ */
+const reachable = (selector: string): Element[] =>
+  [...document.querySelectorAll(selector)].filter(
+    (element) => element.closest("[inert]") === null
+  );
+
 /** The rows `selector` finds, by their words, each once. */
 const named = (selector: string) => [
-  ...new Set(
-    [...document.querySelectorAll(selector)].map((row) =>
-      row.textContent.trim()
-    )
-  ),
+  ...new Set(reachable(selector).map((row) => row.textContent.trim())),
 ];
 
 /** The rows the sidebar marks as the page, by each of the two marks. */
@@ -131,18 +140,49 @@ const marked = () => ({
   current: named('[aria-current="page"]'),
 });
 
+/** The rows marked as the page by `aria-current`, each element once: one, or a screen reader hears two. */
+const currentRows = (): string[] =>
+  reachable('[aria-current="page"]').map((row) => row.textContent.trim());
+
+/** A page that shows at once. */
+const page = (parent: AnyRoute, path: string, name: string) =>
+  createRoute({
+    getParentRoute: () => parent,
+    path,
+    component: () => <p data-page={name}>{name}</p>,
+  });
+/** A page that reads before it shows until `gate` opens, with its skeleton. */
+const slow = (
+  parent: AnyRoute,
+  path: string,
+  name: string,
+  gate: Promise<boolean>
+) =>
+  createRoute({
+    getParentRoute: () => parent,
+    path,
+    loader: async () => await gate,
+    pendingComponent: () => <p data-skeleton={name}>Loading</p>,
+    component: () => <p data-page={name}>{name}</p>,
+  });
 /**
- * The sidebar beside the app's pages, on `start`: a chat, and pages that
- * read before they show until their gate opens (Apps, Workflows), each
- * with its skeleton (`data-skeleton`); Agents, a link that leads on to
- * Workflows; Connectors, whose read fails.
+ * The sidebar beside the app's pages, on `start`, as the shell has them:
+ * a chat; Apps and Workflows, which read before they show until their
+ * gate opens, each with its skeleton (`data-skeleton`); Agents, whose read
+ * fails; an old address that leads on to Workflows; the Brain, with
+ * Sources and Opportunities (which reads first); Connectors, its kinds in
+ * the address (`?group=`), which reads first; Settings, with Profile and
+ * Teams.
  */
 const sidebarOn = async (start: string) => {
   const gates = {
     apps: Promise.withResolvers<boolean>(),
     workflows: Promise.withResolvers<boolean>(),
+    opportunities: Promise.withResolvers<boolean>(),
+    connectors: Promise.withResolvers<boolean>(),
   };
   const core = coreListing();
+  const workspace = testWorkspace();
   const top = createRootRoute({
     component: () => (
       <SidebarProvider>
@@ -151,43 +191,81 @@ const sidebarOn = async (start: string) => {
       </SidebarProvider>
     ),
   });
-  const page = (path: string, name: string) =>
-    createRoute({
-      getParentRoute: () => top,
-      path,
-      component: () => <p>{name}</p>,
-    });
-  const slow = (path: string, name: string, gate: Promise<boolean>) =>
-    createRoute({
-      getParentRoute: () => top,
-      path,
-      loader: async () => await gate,
-      pendingComponent: () => <p data-skeleton={name}>Loading</p>,
-      component: () => <p>{name}</p>,
-    });
+  // The shell's part: who is signed in, in the page's context.
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity }),
+  });
+  // The Brain as its layout reads it: its level lists its pages.
+  const brain = createRoute({
+    getParentRoute: () => shell,
+    path: "brain",
+    loader: () => ({
+      state: "ready" as const,
+      data: { workspace, brain: buildBrain(workspace) },
+    }),
+  });
+  // Connectors as its overview reads it: every kind of app, none connected.
+  const connectors = createRoute({
+    getParentRoute: () => shell,
+    path: "connectors/",
+    validateSearch: (search: Record<string, unknown>) => ({
+      group: catalogGroups.find((each) => each === search.group),
+    }),
+    loader: async () => {
+      await gates.connectors.promise;
+      return {
+        catalog: { state: "ready" as const, data: { entries: [] } },
+        connections: { state: "ready" as const, data: [] },
+      };
+    },
+    pendingComponent: () => <p data-skeleton="Connectors">Loading</p>,
+    component: () => <p data-page="Connectors">Connectors</p>,
+  });
+  const settings = createRoute({
+    getParentRoute: () => shell,
+    path: "settings",
+  });
   const router = createRouter({
     routeTree: top.addChildren([
-      page("/", "Chat"),
-      page("/chats/$chatId", "A chat"),
-      slow("/apps", "Apps", gates.apps.promise),
-      slow("/workflows", "Workflows", gates.workflows.promise),
-      createRoute({
-        getParentRoute: () => top,
-        path: "/agents",
-        beforeLoad: () => {
-          // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-          throw redirect({ to: "/workflows" });
-        },
-      }),
-      createRoute({
-        getParentRoute: () => top,
-        path: "/connectors",
-        loader: () => {
-          throw new Error("Connectors couldn't be read");
-        },
-        errorComponent: () => <p data-failed="connectors">Not loaded</p>,
-        component: () => <p>Connectors</p>,
-      }),
+      shell.addChildren([
+        page(shell, "/", "Chat"),
+        page(shell, "chats/$chatId", "A chat"),
+        slow(shell, "apps", "Apps", gates.apps.promise),
+        slow(shell, "workflows", "Workflows", gates.workflows.promise),
+        createRoute({
+          getParentRoute: () => shell,
+          path: "agents",
+          loader: () => {
+            throw new Error("Agents couldn't be read");
+          },
+          errorComponent: () => <p data-failed="Agents">Not loaded</p>,
+          component: () => <p>Agents</p>,
+        }),
+        createRoute({
+          getParentRoute: () => shell,
+          path: "home",
+          beforeLoad: () => {
+            // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
+            throw redirect({ to: "/workflows" });
+          },
+        }),
+        brain.addChildren([
+          page(brain, "sources", "Sources"),
+          slow(
+            brain,
+            "opportunities",
+            "Opportunities",
+            gates.opportunities.promise
+          ),
+        ]),
+        connectors,
+        settings.addChildren([
+          page(settings, "profile", "Profile"),
+          page(settings, "teams", "Teams"),
+        ]),
+      ]),
     ]),
     history: createMemoryHistory({ initialEntries: [start] }),
     context: { core },
@@ -197,26 +275,40 @@ const sidebarOn = async (start: string) => {
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  act(() => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
       </I18nProvider>
     );
-    await router.load();
   });
   // The recent chats, once core listed them.
   await untilShown(`a[href="/chats/${boardWeek.id}"]`);
-  /** Goes to `to`: what ends once its page shows. */
-  const go = async (to: string): Promise<void> => {
+  /** Goes to `to` (with `search`): what ends once its page shows. */
+  const go = async (
+    to: string,
+    search?: Record<string, string>
+  ): Promise<void> => {
     let went: Promise<void> = Promise.resolve();
     act(() => {
-      went = router.navigate({ to });
+      went = router.navigate({ to, search });
     });
     await went;
   };
-  return { gates, go };
+  /** Back in the browser's history: what ends once that page shows. */
+  const back = async (): Promise<void> => {
+    const resolved = Promise.withResolvers<boolean>();
+    const stop = router.subscribe("onResolved", () => {
+      stop();
+      resolved.resolve(true);
+    });
+    act(() => {
+      router.history.back();
+    });
+    await resolved.promise;
+  };
+  return { gates, go, back };
 };
 
 describe("the sidebar's rows", () => {
@@ -249,8 +341,8 @@ describe("the sidebar's rows", () => {
     });
   });
 
-  it("mark the last page asked for, after two in a row, a link that leads on, and a page that failed", async () => {
-    const { gates, go } = await sidebarOn("/");
+  it("mark the last page asked for, after two in a row, a link that leads on, a page that failed, and Back", async () => {
+    const { gates, go, back } = await sidebarOn("/");
     // Apps, then Workflows before Apps came: Workflows alone.
     const toApps = go("/apps");
     const toWorkflows = go("/workflows");
@@ -262,21 +354,86 @@ describe("the sidebar's rows", () => {
       await Promise.all([toApps, toWorkflows]);
     });
     const afterTwo = marked();
-    // Agents leads on to Workflows; Connectors can't be read.
+    // An old address leads on to Workflows; Agents can't be read.
     await act(async () => {
-      await go("/agents");
+      await go("/home");
     });
     const ledOn = marked();
     await act(async () => {
-      await go("/connectors");
+      await go("/agents");
     });
-    await untilShown('[data-failed="connectors"]');
+    await untilShown('[data-failed="Agents"]');
+    const failed = marked();
+    // Back, to the page before.
+    await act(async () => {
+      await back();
+    });
 
-    expect({ second, afterTwo, ledOn, failed: marked() }).toStrictEqual({
+    expect({ second, afterTwo, ledOn, failed, back: marked() }).toStrictEqual({
       second: { active: ["Workflows"], current: ["Workflows"] },
       afterTwo: { active: ["Workflows"], current: ["Workflows"] },
       ledOn: { active: ["Workflows"], current: ["Workflows"] },
-      failed: { active: ["Connectors"], current: ["Connectors"] },
+      failed: { active: ["Agents"], current: ["Agents"] },
+      back: { active: ["Workflows"], current: ["Workflows"] },
+    });
+  });
+
+  it("say one page is the current one, never two: on Chat, a Settings section, a Brain page and a kind of Connectors", async () => {
+    const { gates, go } = await sidebarOn("/");
+    const chat = currentRows();
+    await act(async () => {
+      await go("/settings/teams");
+    });
+    const teams = currentRows();
+    gates.opportunities.resolve(true);
+    await act(async () => {
+      await go("/brain/opportunities");
+    });
+    await untilShown('[data-page="Opportunities"]');
+    const opportunities = currentRows();
+    gates.connectors.resolve(true);
+    await act(async () => {
+      await go("/connectors", { group: "Chat" });
+    });
+    await untilShown('[data-page="Connectors"]');
+
+    expect({ chat, teams, opportunities, kind: currentRows() }).toStrictEqual({
+      chat: ["Chat"],
+      teams: ["Teams"],
+      opportunities: ["Opportunities"],
+      kind: ["Chat"],
+    });
+  });
+
+  it("leave the Brain's and enter Connectors' rows as the page is opened, not once it shows", async () => {
+    const { gates, go } = await sidebarOn("/brain/sources");
+    const inBrain = marked();
+    // Out of the Brain, to a page that reads first: the main list, Apps.
+    const toApps = go("/apps");
+    await untilShown('[data-skeleton="Apps"]');
+    const leaving = marked();
+    gates.apps.resolve(true);
+    await act(async () => {
+      await toApps;
+    });
+    // Into Connectors, which reads first: its overview, then a kind.
+    const toConnectors = go("/connectors");
+    await untilShown('[data-skeleton="Connectors"]');
+    const entering = marked();
+    gates.connectors.resolve(true);
+    await act(async () => {
+      await toConnectors;
+    });
+    await act(async () => {
+      await go("/connectors", { group: "CRM" });
+    });
+
+    expect({ inBrain, leaving, entering, kind: marked() }).toStrictEqual({
+      inBrain: { active: ["Sources"], current: ["Sources"] },
+      leaving: { active: ["Apps"], current: ["Apps"] },
+      // A level's title is marked for a screen reader alone.
+      entering: { active: [], current: ["Connectors"] },
+      kind: { active: ["CRM"], current: ["CRM"] },
     });
   });
 });

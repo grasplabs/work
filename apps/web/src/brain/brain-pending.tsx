@@ -14,7 +14,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { useChatBarShown } from "../chat/global-chat.tsx";
-import { useOpenedPage } from "../current-page.ts";
+import { useOpenedAt } from "../current-page.ts";
 import { SiteHeader } from "../frame/site-header.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { brainSections } from "./brain-sections.ts";
@@ -102,7 +102,7 @@ type BrainPage =
  * the brain is read.
  */
 const useBrainPage = (): { page: BrainPage; section: string | undefined } => {
-  const { at: opened } = useOpenedPage();
+  const opened = useOpenedAt();
   const at = (to: string) => opened({ to }) !== false;
   if (at("/brain/activity")) {
     return { page: "activity", section: undefined };
