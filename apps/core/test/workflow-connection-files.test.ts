@@ -613,9 +613,9 @@ describe("a workflow's connection calls keeping and attaching run files", () => 
       builder,
       workflow.id,
       definitionOf(plain, filesKey)
-    ).then(
-      () => [],
-      (error: unknown) =>
+    )
+      .then(() => [])
+      .catch((error: unknown) =>
         z
           .object({
             details: z.object({
@@ -626,7 +626,7 @@ describe("a workflow's connection calls keeping and attaching run files", () => 
           })
           .parse(error)
           .details.problems.map(({ code, pointer }) => [pointer, code])
-    );
+      );
     expect(refused).toStrictEqual([
       ["/steps/0/into", "connector.no_file_answer"],
       ["/steps/3/from", "connector.takes_no_files"],

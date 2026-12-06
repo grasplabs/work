@@ -41,7 +41,7 @@ export const messagePageToken = "08123456789012345678";
 
 /** Base64url, as Gmail sends bodies and attachments. */
 export const base64Url = (bytes: Uint8Array): string =>
-  base64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
+  base64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/[=]+$/u, "");
 
 const text = (value: string): string =>
   base64Url(new TextEncoder().encode(value));

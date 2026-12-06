@@ -92,6 +92,18 @@ const queued = async (): Promise<{ waiting: number; parked: string[] }> => {
   };
 };
 
+const handoverRefusal = async (request: unknown): Promise<string> => {
+  try {
+    // SAFETY: the store checks what it is given; this hands it what
+    // the type rules out, as a caller outside TypeScript could.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    await store().handOver(request as never);
+    return "taken";
+  } catch {
+    return "refused";
+  }
+};
+
 describe("handing a source over through the queue", () => {
   beforeEach(async () => {
     parkedBefore = new Set(await parkedNow());
@@ -161,24 +173,12 @@ describe("handing a source over through the queue", () => {
   });
 
   it("refuses what isn't a source's key or a class of work, putting nothing on", async () => {
-    const refused = async (request: unknown): Promise<string> => {
-      try {
-        // SAFETY: the store checks what it is given; this hands it what
-        // the type rules out, as a caller outside TypeScript could.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        await store().handOver(request as never);
-        return "taken";
-      } catch {
-        return "refused";
-      }
-    };
-
     expect({
-      empty: await refused({ items: [] }),
-      noKey: await refused({
+      empty: await handoverRefusal({ items: [] }),
+      noKey: await handoverRefusal({
         items: [{ source: "", priority: "conversation" }],
       }),
-      unknownClass: await refused({
+      unknownClass: await handoverRefusal({
         items: [{ source: "upload:a", priority: "asked" }],
       }),
       queue: await queued(),

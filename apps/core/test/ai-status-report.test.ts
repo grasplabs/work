@@ -317,21 +317,27 @@ describe("the organization's AI, for the admin", () => {
   it("refuses anyone but the admin: unsigned, signed otherwise or for another purpose, sent long ago, or no request at all", async () => {
     const fresh = bodyAt();
     const old = bodyAt(new Date(Date.now() - 10 * 60 * 1000).toISOString());
+    const [
+      otherSecretSignature,
+      otherKeySignature,
+      oldSignature,
+      emptySignature,
+      freshSignature,
+    ] = await Promise.all([
+      signatureOf(fresh, "another-secret"),
+      signatureOf(fresh, adminCallSecret(), "grasp-os another report key"),
+      signatureOf(old),
+      signatureOf("{}"),
+      signatureOf(fresh),
+    ]);
     const statuses = await Promise.all([
       ask(fresh, null),
-      ask(fresh, await signatureOf(fresh, "another-secret")),
+      ask(fresh, otherSecretSignature),
       // A key derived for another purpose reads nothing here.
-      ask(
-        fresh,
-        await signatureOf(
-          fresh,
-          adminCallSecret(),
-          "grasp-os another report key"
-        )
-      ),
-      ask(old, await signatureOf(old)),
-      ask("{}", await signatureOf("{}")),
-      ask(fresh, await signatureOf(fresh), "GET"),
+      ask(fresh, otherKeySignature),
+      ask(old, oldSignature),
+      ask("{}", emptySignature),
+      ask(fresh, freshSignature, "GET"),
     ]);
 
     expect(statuses.map(({ status }) => status)).toStrictEqual([

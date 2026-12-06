@@ -154,13 +154,13 @@ const everything = async (
 
 /** Whether `adding` is refused for what an erasure took (`"refused"`), added, or what else it threw. */
 const refused = async (adding: () => Promise<unknown>) =>
-  await adding().then(
-    () => "added",
-    (error: unknown) =>
+  await adding()
+    .then(() => "added")
+    .catch((error: unknown) =>
       error instanceof Error && error.message.includes("an erasure took")
         ? "refused"
         : String(error)
-  );
+    );
 
 /** The text of `doc`, as `reader` reads it. */
 const textOf = async (
@@ -355,6 +355,106 @@ const annaAndBob = async () => {
       bob: added.entities.bob ?? "",
       other: colleague.entities.other ?? "",
     },
+  };
+};
+
+/** Her card and a project's fact, written on a note; then tried again. */
+const triedAgain = async (erasedBetween: boolean) => {
+  const group = unique("g");
+  const bob = unique("bob-");
+  const reader: Reader = { person: bob, groups: [group] };
+  const local = word();
+  const name = `Anna ${word()}`;
+  const project = `Audit ${word()}`;
+  if (!erasedBetween) {
+    await erase(unique("anna-"), [email(local)]);
+  }
+  const note = await document(
+    group,
+    `${name} (${local}@acme.test) leads the audit. ${project} starts in June.`
+  );
+  const asked: NewMemories = {
+    change: crypto.randomUUID(),
+    access: { kind: "audience", group },
+    entities: [
+      {
+        key: "a",
+        kind: "person",
+        names: [name],
+        identifiers: [email(local)],
+      },
+      { key: "p", kind: "project", names: [project] },
+    ],
+    memories: [
+      said("a", `${name} leads the audit`, bob, on(note, "leads the audit")),
+      said("p", `${project} starts in June`, bob, on(note, "starts in June")),
+    ],
+  };
+  const first = await shared().addMemories(asked);
+  if (erasedBetween) {
+    await erase(unique("anna-"), [email(local)]);
+  }
+  const again = await shared().addMemories(asked);
+  const seen = await everything(reader, [], [name], [email(local)]);
+  return {
+    same: JSON.stringify(again) === JSON.stringify(first),
+    her: [name, `${local}@acme.test`, "leads the audit"].filter((needle) =>
+      seen.includes(needle)
+    ),
+    project: await statementsOf(again.entities.p ?? "", reader),
+    projectLine: `${project} starts in June`,
+  };
+};
+
+/** Ticks, an hour apart (past a retry's wait), until the restore of `id` is no longer running: its state then. */
+const restoreEnded = async (id: string): Promise<string | undefined> => {
+  for (let ticks = 0; ticks < 40; ticks += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one tick after another
+    const status = await shared().restoreStatus(id);
+    if (status?.state !== "running") {
+      return status?.state;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one tick after another
+    await tick(shared(), new Date(Date.now() + ticks * 3_600_000));
+  }
+  return "running";
+};
+
+/** What is left of her: her name, address, id or relations anywhere a teammate reads, or in a new export's memories. */
+const leftOf = async (at: Awaited<ReturnType<typeof annaAndBob>>) => {
+  await tick(shared());
+  const seen = await everything(
+    at.reader,
+    [at.entities.anna, at.entities.bob],
+    [at.name],
+    [email(at.local)]
+  );
+  const { id } = await shared().startExport("test");
+  await expect(exportSettled(shared, id)).resolves.toBe("done");
+  const status = await shared().exportStatus({ id });
+  const files = await Promise.all(
+    (status?.files ?? []).map(
+      async (named) => (await shared().exportFile({ id, file: named })) ?? ""
+    )
+  );
+  const memoryLines = files
+    .join("\n")
+    .split("\n")
+    .filter(
+      (line) =>
+        line.includes('"kind":"memory"') ||
+        line.includes('"kind":"confirmation"')
+    )
+    .join("\n");
+  const needles = [
+    at.name,
+    `${at.local}@acme.test`,
+    at.anna,
+    "Bob reports to her",
+  ];
+  return {
+    read: needles.filter((needle) => seen.includes(needle)),
+    exported: needles.filter((needle) => memoryLines.includes(needle)),
   };
 };
 
@@ -692,10 +792,8 @@ describe("a person's erasure in the shared store", () => {
           },
         ],
       })
-      .then(
-        () => "added",
-        () => "refused"
-      );
+      .then(() => "added")
+      .catch(() => "refused");
     // Kept, but never with her address: it stays closed.
     const byAddress = await shared().findEntities({
       reader: at.reader,
@@ -820,7 +918,8 @@ describe("a person's erasure in the shared store", () => {
     });
     const restoring = await shared()
       .erasedOf(asked)
-      .then(() => "answered", String);
+      .then(() => "answered")
+      .catch(String);
     await restore(shared(), after);
 
     const taken = [
@@ -1356,7 +1455,9 @@ describe("a person's erasure in the shared store", () => {
             on(projects, "starts in June")
           ),
         ]
-      ).then(() => "added", String);
+      )
+        .then(() => "added")
+        .catch(String);
     const cases = async () => ({
       secondMissing: await added(note, missing),
       hersMissing: await added(missing, note),
@@ -1427,10 +1528,9 @@ describe("a person's erasure in the shared store", () => {
           },
         };
         const { entities, memories } = shapes[shape];
-        return await remember(group, entities, memories).then(
-          () => "added",
-          String
-        );
+        return await remember(group, entities, memories)
+          .then(() => "added")
+          .catch(String);
       };
 
       const refusal = `Error: The Brain refused it: entity ${place} names no entity of its kind`;
@@ -1443,63 +1543,6 @@ describe("a person's erasure in the shared store", () => {
   );
 
   it("answers a write resting on a document tried again with the same change as it was made, whether her erasure came before it or in between", async () => {
-    /** Her card and a project's fact, written on a note; then tried again. */
-    const triedAgain = async (erasedBetween: boolean) => {
-      const group = unique("g");
-      const bob = unique("bob-");
-      const reader: Reader = { person: bob, groups: [group] };
-      const local = word();
-      const name = `Anna ${word()}`;
-      const project = `Audit ${word()}`;
-      if (!erasedBetween) {
-        await erase(unique("anna-"), [email(local)]);
-      }
-      const note = await document(
-        group,
-        `${name} (${local}@acme.test) leads the audit. ${project} starts in June.`
-      );
-      const asked: NewMemories = {
-        change: crypto.randomUUID(),
-        access: { kind: "audience", group },
-        entities: [
-          {
-            key: "a",
-            kind: "person",
-            names: [name],
-            identifiers: [email(local)],
-          },
-          { key: "p", kind: "project", names: [project] },
-        ],
-        memories: [
-          said(
-            "a",
-            `${name} leads the audit`,
-            bob,
-            on(note, "leads the audit")
-          ),
-          said(
-            "p",
-            `${project} starts in June`,
-            bob,
-            on(note, "starts in June")
-          ),
-        ],
-      };
-      const first = await shared().addMemories(asked);
-      if (erasedBetween) {
-        await erase(unique("anna-"), [email(local)]);
-      }
-      const again = await shared().addMemories(asked);
-      const seen = await everything(reader, [], [name], [email(local)]);
-      return {
-        same: JSON.stringify(again) === JSON.stringify(first),
-        her: [name, `${local}@acme.test`, "leads the audit"].filter((needle) =>
-          seen.includes(needle)
-        ),
-        project: await statementsOf(again.entities.p ?? "", reader),
-        projectLine: `${project} starts in June`,
-      };
-    };
     const before = await triedAgain(false);
     const between = await triedAgain(true);
 
@@ -1607,58 +1650,6 @@ describe("a person's erasure in the shared store", () => {
     });
   });
 
-  /** Ticks, an hour apart (past a retry's wait), until the restore of `id` is no longer running: its state then. */
-  const restoreEnded = async (id: string): Promise<string | undefined> => {
-    for (let ticks = 0; ticks < 40; ticks += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one tick after another
-      const status = await shared().restoreStatus(id);
-      if (status?.state !== "running") {
-        return status?.state;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- one tick after another
-      await tick(shared(), new Date(Date.now() + ticks * 3_600_000));
-    }
-    return "running";
-  };
-
-  /** What is left of her: her name, address, id or relations anywhere a teammate reads, or in a new export's memories. */
-  const leftOf = async (at: Awaited<ReturnType<typeof annaAndBob>>) => {
-    await tick(shared());
-    const seen = await everything(
-      at.reader,
-      [at.entities.anna, at.entities.bob],
-      [at.name],
-      [email(at.local)]
-    );
-    const { id } = await shared().startExport("test");
-    await expect(exportSettled(shared, id)).resolves.toBe("done");
-    const status = await shared().exportStatus({ id });
-    const files = await Promise.all(
-      (status?.files ?? []).map(
-        async (named) => (await shared().exportFile({ id, file: named })) ?? ""
-      )
-    );
-    const memoryLines = files
-      .join("\n")
-      .split("\n")
-      .filter(
-        (line) =>
-          line.includes('"kind":"memory"') ||
-          line.includes('"kind":"confirmation"')
-      )
-      .join("\n");
-    const needles = [
-      at.name,
-      `${at.local}@acme.test`,
-      at.anna,
-      "Bob reports to her",
-    ];
-    return {
-      read: needles.filter((needle) => seen.includes(needle)),
-      exported: needles.filter((needle) => memoryLines.includes(needle)),
-    };
-  };
-
   // Each restores the store from empty, as the last test does.
   it("refuses a person's erasure while the store restores an export, and erases her whole once the restore is through", async () => {
     const at = await annaAndBob();
@@ -1667,10 +1658,9 @@ describe("a person's erasure in the shared store", () => {
     await restore(shared(), empty);
     await shared().startRestore(id, "test");
 
-    const meanwhile = await erase(at.anna, [email(at.local)]).then(
-      () => "erased",
-      String
-    );
+    const meanwhile = await erase(at.anna, [email(at.local)])
+      .then(() => "erased")
+      .catch(String);
     const state = await restoreEnded(id);
     await erase(at.anna, [email(at.local)]);
 
@@ -1727,10 +1717,9 @@ describe("a person's erasure in the shared store", () => {
       Reflect.set(env, "BRAIN_OBJECTS", bucket);
     }
 
-    const meanwhile = await erase(at.anna, [email(at.local)]).then(
-      () => "erased",
-      String
-    );
+    const meanwhile = await erase(at.anna, [email(at.local)])
+      .then(() => "erased")
+      .catch(String);
     await restore(shared(), backup ?? empty);
     const state = await restoreEnded(id);
     await erase(at.anna, [email(at.local)]);
@@ -1760,10 +1749,9 @@ describe("a person's erasure in the shared store", () => {
     await expect(exportSettled(shared, id)).resolves.toBe("done");
     await restore(shared(), empty);
     await shared().startRestore(id, "test");
-    const meanwhile = await erase(at.anna, [email(at.local)]).then(
-      () => "erased",
-      String
-    );
+    const meanwhile = await erase(at.anna, [email(at.local)])
+      .then(() => "erased")
+      .catch(String);
     // Its item gone, as one parked for good: the tick gives it up.
     await runInDurableObject(shared(), (_instance, state) => {
       state.storage.sql.exec(
@@ -1772,10 +1760,9 @@ describe("a person's erasure in the shared store", () => {
     });
     await tick(shared());
     const given = await shared().restoreStatus(id);
-    const after = await erase(at.anna, [email(at.local)]).then(
-      () => "erased",
-      String
-    );
+    const after = await erase(at.anna, [email(at.local)])
+      .then(() => "erased")
+      .catch(String);
 
     expect({ meanwhile, given: given?.state, after }).toStrictEqual({
       meanwhile: `Error: ${restoringNow}`,

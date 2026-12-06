@@ -15,7 +15,12 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useMatch, useNavigate } from "@tanstack/react-router";
+import {
+  Link,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from "@tanstack/react-router";
 
 import type { SidebarSection, SidebarSectionViews } from "../frame/sidebar.tsx";
 import { ProcessTile } from "../workflows/business-process.tsx";
@@ -56,7 +61,15 @@ export const useAppSection = (
   const page = match?.loaderData;
   const app = page?.state === "ready" ? page.data.app : undefined;
   const builds = app !== undefined && buildsApp(app);
-  if (match === undefined || app === undefined || !builds) {
+  const { pathname } = useLocation();
+  // Only while this App's page is being opened or shows: leaving it, the
+  // sidebar's own list marks the page being opened (current-page.ts).
+  if (
+    match === undefined ||
+    pathname !== match.pathname ||
+    app === undefined ||
+    !builds
+  ) {
     return undefined;
   }
   const { search } = match;
@@ -122,11 +135,17 @@ export const useAppSection = (
     ...(view === "preview" ? { views: widthViews } : {}),
     back: {
       label: t`Apps`,
-      link: <Link to="/apps" />,
+      link: <Link activeOptions={{ exact: true }} to="/apps" />,
     },
     // Back and its name as one press: the name opens the App itself, its preview.
     home: (lead, title) => (
-      <Link params={{ app: app.id }} replace search={held} to="/apps/$app">
+      <Link
+        activeOptions={{ exact: true }}
+        params={{ app: app.id }}
+        replace
+        search={held}
+        to="/apps/$app"
+      >
         {lead}
         {title}
       </Link>

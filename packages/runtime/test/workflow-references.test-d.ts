@@ -73,10 +73,10 @@ expectTypeOf(summarize.name).toEqualTypeOf<"workflows.summarizeNote">();
 expectTypeOf<Extract<keyof typeof summarize, string>>().toEqualTypeOf<
   "name" | "events" | "decisions" | "queries" | "mutations"
 >();
-// @ts-expect-error -- a reference holds no descriptor of the declaration's
-void summarize.args;
-// @ts-expect-error -- nor the release it was generated in
-void summarize.resourceId;
+// A reference holds no descriptor of the declaration's.
+expectTypeOf(summarize).not.toHaveProperty("args");
+// Nor the release it was generated in.
+expectTypeOf(summarize).not.toHaveProperty("resourceId");
 
 // Each event is named under its workflow, literally.
 const edited = summarize.events.noteEdited;
@@ -94,8 +94,8 @@ expectTypeOf<EventDataOf<typeof summarize.events.styleChosen>>().toEqualTypeOf<{
 expectTypeOf<keyof typeof summarize.events>().toEqualTypeOf<
   "noteEdited" | "styleChosen"
 >();
-// @ts-expect-error -- an event the workflow doesn't declare
-void summarize.events.documentUploaded;
+// An event the workflow doesn't declare.
+expectTypeOf(summarize.events).not.toHaveProperty("documentUploaded");
 
 // Sending infers the data from the event, never from what is passed.
 void send(summarize, edited, { noteId });
@@ -146,14 +146,14 @@ if (wait.kind === "event") {
       ).toEqualTypeOf<"workflows.summarizeNote.events.styleChosen">();
     }
   }
-  // @ts-expect-error -- no listen task has this path
-  void (wait.key === "do/9/nothing");
+  // No listen task has this path.
+  expectTypeOf<"do/9/nothing">().not.toExtend<typeof wait.key>();
 }
 if (wait.kind === "timer") {
   expectTypeOf(wait.key).toEqualTypeOf<string>();
   expectTypeOf(wait.purpose).toEqualTypeOf<"sleep" | "retry">();
-  // @ts-expect-error -- a timer has no event
-  void wait.event;
+  // A timer has no event.
+  expectTypeOf(wait).not.toHaveProperty("event");
 }
 
 // A run of archiveNotes listens for its own event only.
@@ -168,8 +168,7 @@ if (archiveWait.kind === "event") {
 }
 
 // The generic event reference stays usable where any event is shown.
-const anyEvent: WorkflowEventReference = edited;
-void anyEvent;
+expectTypeOf(edited).toExtend<WorkflowEventReference>();
 
 /**
  * How a page answers a decision a run of its workflow is held at: the
@@ -206,12 +205,12 @@ expectTypeOf<
 expectTypeOf<keyof typeof summarize.decisions>().toEqualTypeOf<
   "approveSummary" | "chooseLength"
 >();
-// @ts-expect-error -- a decision the workflow doesn't declare
-void summarize.decisions.reviewInvoice;
-// @ts-expect-error -- read-only schema metadata: nothing answers through it
-void approve.respond;
-// @ts-expect-error -- a name, with no value schema of its own
-void approve.valueSchema;
+// A decision the workflow doesn't declare.
+expectTypeOf(summarize.decisions).not.toHaveProperty("reviewInvoice");
+// Read-only schema metadata: nothing answers through it.
+expectTypeOf(approve).not.toHaveProperty("respond");
+// A name, with no value schema of its own.
+expectTypeOf(approve).not.toHaveProperty("valueSchema");
 expectTypeOf<DecisionOutputOf<typeof approve>>().toEqualTypeOf<{
   comment: string;
   rating?: number;
@@ -267,8 +266,8 @@ if (wait.kind === "decision") {
     // @ts-expect-error -- outside the enum
     void respond(wait, { approved: true, value: "medium" });
   }
-  // @ts-expect-error -- no decision has this key
-  void (wait.key === "reviewInvoice");
+  // No decision has this key.
+  expectTypeOf<"reviewInvoice">().not.toExtend<typeof wait.key>();
 }
 declare const eventWait: Extract<
   WorkflowWaitOf<typeof summarize>,
@@ -320,8 +319,8 @@ export const useQueryChecks = (): void => {
     if (row.status === "compensating") {
       expectTypeOf(row.cause).toEqualTypeOf<"failure" | "cancellation">();
     }
-    // @ts-expect-error -- a run's row never carries its result
-    void row.result;
+    // A run's row never carries its result.
+    expectTypeOf(row).not.toHaveProperty("result");
   }
 
   // History: one run's rows, narrowed by kind to their declared keys.
@@ -344,8 +343,8 @@ export const useQueryChecks = (): void => {
       expectTypeOf(row.error.code).toEqualTypeOf<string>();
     }
     if (row.kind === "step" && row.state !== "failed") {
-      // @ts-expect-error -- only a failed step has an error
-      void row.error;
+      // Only a failed step has an error.
+      expectTypeOf(row).not.toHaveProperty("error");
     }
   }
 

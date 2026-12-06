@@ -389,13 +389,13 @@ describe("the catalog", () => {
   });
 });
 
-describe("a catalog entry's tools", () => {
-  /** The tool lists connect asked Composio for, by path. */
-  const toolRequests = (): string[] =>
-    composio.requests
-      .map(({ path }) => path)
-      .filter((path) => path.startsWith("/tools"));
+/** The tool lists connect asked Composio for, by path. */
+const toolRequests = (): string[] =>
+  composio.requests
+    .map(({ path }) => path)
+    .filter((path) => path.startsWith("/tools"));
 
+describe("a catalog entry's tools", () => {
   it("lists a Composio toolkit's tools by the names its server gives them, read-only only where Composio tags them so, but for those it marks deprecated", async () => {
     await expect(
       exports.default.catalogTools({

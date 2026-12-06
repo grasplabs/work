@@ -226,25 +226,36 @@ describe("the admin summary", () => {
       sentAt: new Date().toISOString(),
       pad: "x".repeat(adminSummaryMaxBytes),
     });
+    const [
+      otherCompanySignature,
+      onboardingSummarySignature,
+      oldSignature,
+      aheadSignature,
+      largeSignature,
+      emptySignature,
+    ] = await Promise.all([
+      signatureOf(fresh, "another-clients-secret"),
+      signatureOf(fresh, adminCallSecret(), onboardingSummaryPurpose),
+      signatureOf(old),
+      signatureOf(ahead),
+      signatureOf(large),
+      signatureOf("{}"),
+    ]);
     const refused = await Promise.all([
       send({ body: fresh }),
       send({
         body: fresh,
-        signature: await signatureOf(fresh, "another-clients-secret"),
+        signature: otherCompanySignature,
       }),
       // The onboarding summary's key signs nothing here.
       send({
         body: fresh,
-        signature: await signatureOf(
-          fresh,
-          adminCallSecret(),
-          onboardingSummaryPurpose
-        ),
+        signature: onboardingSummarySignature,
       }),
-      send({ body: old, signature: await signatureOf(old) }),
-      send({ body: ahead, signature: await signatureOf(ahead) }),
-      send({ body: large, signature: await signatureOf(large) }),
-      send({ body: "{}", signature: await signatureOf("{}") }),
+      send({ body: old, signature: oldSignature }),
+      send({ body: ahead, signature: aheadSignature }),
+      send({ body: large, signature: largeSignature }),
+      send({ body: "{}", signature: emptySignature }),
       send({ body: fresh, signature, method: "GET" }),
     ]);
     // Without the router secret it is refused as any path is.
@@ -397,13 +408,14 @@ describe("weekly active people", () => {
   });
 });
 
+const read = async () => {
+  const response = await askAsAdmin();
+  return adminSummarySchema.parse(await response.json());
+};
+
 describe("the admin summary while the company keeps Grasp's staff out", () => {
   it("sends only what running the service needs: how the company uses Grasp is left out", async () => {
     const { api: admin } = await signedInApi(idp, "admin");
-    const read = async () => {
-      const response = await askAsAdmin();
-      return adminSummarySchema.parse(await response.json());
-    };
     const shared = await read();
     await keepStaffOut(admin);
     const ended = await read();

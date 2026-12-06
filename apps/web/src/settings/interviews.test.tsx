@@ -11,15 +11,18 @@ import { I18nProvider } from "@lingui/react";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { InterviewsPanel } from "./interviews.tsx";
+import { CoreDroppedError } from "../core-dropped-error.ts";
+import { Route } from "../routes/_shell.settings.interviews.tsx";
+import { untilShown } from "../test-dom.ts";
 
 // Settings › Interviews, on what core answers the company's admin
 // (`onboarding.campaign`, `links` and `view`): where the interviews stand,
@@ -154,6 +157,8 @@ interface Fake {
   nudge: (team: string) => number;
   /** How core answers a corrected address: nothing, or the refusal it throws. */
   correct?: () => void;
+  /** Whether core can't be reached: every read fails as a dropped connection does. */
+  down?: boolean;
   asked: string[];
 }
 
@@ -177,13 +182,28 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The section, on a core that answers from `fake`. */
-const shown = async (fake: Fake): Promise<void> => {
+/**
+ * The section, on a core that answers from `fake`, its reads once
+ * `answered` resolves. Until core answers, the section stands as its
+ * route's pending view, which shows at once (`defaultPendingMs` 0).
+ * `loaded` ends once the section is read.
+ */
+const opened = (
+  fake: Fake,
+  answered: Promise<boolean> = Promise.resolve(true)
+) => {
+  const read = async <T,>(value: () => T): Promise<T> => {
+    await answered;
+    if (fake.down === true) {
+      throw new CoreDroppedError(new Error("The socket closed"));
+    }
+    return value();
+  };
   const session = {
     onboarding: {
-      view: async () => await Promise.resolve(fake.view),
-      campaign: async () => await Promise.resolve(fake.campaign),
-      links: async () => await Promise.resolve(fake.links),
+      view: async () => await read(() => fake.view),
+      campaign: async () => await read(() => fake.campaign),
+      links: async () => await read(() => fake.links),
       nudge: async (id: string) => {
         fake.asked.push(`nudge ${id}`);
         return await Promise.resolve({ mailed: fake.nudge(id) });
@@ -219,22 +239,63 @@ const shown = async (fake: Fake): Promise<void> => {
     withSession: async <T,>(
       run: (reached: typeof session) => Promise<T>
     ): Promise<T> => await run(session),
+    // Out of reach until asked again by hand: no connection comes back.
+    connected: false,
+    onConnected: () => () => {
+      // Nothing to stop listening to.
+    },
   };
+  const top = createRootRoute();
+  // The shell's part: an admin signed in, in the page's context.
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+  });
+  const pageAt = {
+    id: "/settings/interviews",
+    path: "/settings/interviews",
+    getParentRoute: () => shell,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
-    routeTree: createRootRoute({ component: InterviewsPanel }),
-    history: createMemoryHistory(),
+    routeTree: top.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: ["/settings/interviews"] }),
     context: { core },
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  let loaded: Promise<void> = Promise.resolve();
+  act(() => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterProvider router={router} />
       </I18nProvider>
     );
-    await router.load();
+    loaded = router.load();
+  });
+  /** The section read again, as the route does after a change: once it has. */
+  const readAgain = async (): Promise<boolean> => {
+    const resolved = Promise.withResolvers<boolean>();
+    const stop = router.subscribe("onResolved", () => {
+      stop();
+      resolved.resolve(true);
+    });
+    return await resolved.promise;
+  };
+  return { loaded, router, readAgain };
+};
+
+/** The section on a core that answers from `fake`, once read. */
+const shown = async (fake: Fake): Promise<void> => {
+  const { loaded } = opened(fake);
+  await act(async () => {
+    await loaded;
   });
   await settled();
 };
@@ -395,12 +456,66 @@ const mailHeldWords = async (mailHeld: OnboardingView["mailHeld"]) => {
 };
 
 describe("Settings › Interviews", () => {
+  // The page's own code, which its route's component brings in a file of
+  // its own: fetched before the tests, never in the time one is given.
+  beforeAll(async () => {
+    await Route.options.component?.preload?.();
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     root = undefined;
     document.body.innerHTML = "";
+  });
+
+  it("stands as its figures' skeleton until core answers, then says where the interviews stand", async () => {
+    const { promise: answered, resolve } = Promise.withResolvers<boolean>();
+    const { loaded, router } = opened(fakeOf(), answered);
+    // The section's skeleton, as it shows: the router waits for its reads.
+    await untilShown('[aria-busy="true"]');
+    const waiting = {
+      figures: pageText().includes("Colleagues talked"),
+      counted: pageText().includes("6 of 16"),
+      router: router.state.status,
+    };
+    resolve(true);
+    await act(async () => {
+      await loaded;
+    });
+
+    expect({
+      waiting,
+      answered: {
+        busy: document.querySelector('[aria-busy="true"]') !== null,
+        counted: pageText().includes("Colleagues talked6 of 16"),
+        router: router.state.status,
+      },
+    }).toStrictEqual({
+      waiting: { figures: true, counted: false, router: "pending" },
+      answered: { busy: false, counted: true, router: "idle" },
+    });
+  });
+
+  it("says when core can't be reached, then where the interviews stand once Try again reads them", async () => {
+    const fake = fakeOf({ down: true });
+    const { loaded, readAgain } = opened(fake);
+    await act(async () => {
+      await loaded;
+    });
+    const failed = found("button", "Try again") !== undefined;
+    fake.down = false;
+    const read = readAgain();
+    await click(found("button", "Try again"));
+    await act(async () => {
+      await read;
+    });
+
+    expect({
+      failed,
+      counted: pageText().includes("Colleagues talked6 of 16"),
+    }).toStrictEqual({ failed: true, counted: true });
   });
 
   it("says where the interviews stand: who talked, the day, the close and how near Grasp's go is", async () => {

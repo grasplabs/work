@@ -67,15 +67,16 @@ describe("a migration's transform on the on-prem sandbox", () => {
   let output = "";
   let coreUrl: string;
 
+  const read = (chunk: Buffer) => {
+    output += chunk.toString();
+  };
+
   beforeAll(async () => {
     supervisor = spawn(
       process.execPath,
       [path.join(import.meta.dirname, "workerd-sandbox.ts"), "--processes=1"],
       { stdio: ["ignore", "pipe", "pipe"] }
     );
-    const read = (chunk: Buffer) => {
-      output += chunk.toString();
-    };
     supervisor.stdout?.on("data", read);
     supervisor.stderr?.on("data", read);
     const socket = await socketOf(supervisor, () => output);

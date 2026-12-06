@@ -24,35 +24,34 @@ const changed = (
   // oxlint-disable-next-line no-use-before-define -- a schema's modifiers make schemas
   schemaOf(seal({ ...descriptor, ...change }));
 
+// Refused before it is weighed against the bound already set: `Math.min`
+// would turn `null` into 0 and `"3"` into 3, and leaving a limit out
+// would set no bound at all, each depending on what was set before.
+const limitOf = (limit: unknown): number =>
+  typeof limit === "number"
+    ? limit
+    : refuse("definition.invalid_bound", "A bound is a number.");
+
 /**
  * `min` and `max`, for the kinds that have them. A bound set twice keeps the
  * strongest, so the order they were set in changes nothing.
  */
 const boundMethods = (
   descriptor: ValueDescriptor & { readonly min?: number; readonly max?: number }
-): object => {
-  // Refused before it is weighed against the bound already set: `Math.min`
-  // would turn `null` into 0 and `"3"` into 3, and leaving a limit out
-  // would set no bound at all, each depending on what was set before.
-  const limitOf = (limit: unknown): number =>
-    typeof limit === "number"
-      ? limit
-      : refuse("definition.invalid_bound", "A bound is a number.");
-  return {
-    max: (limit: unknown) => {
-      const max = limitOf(limit);
-      return changed(descriptor, {
-        max: descriptor.max === undefined ? max : Math.min(descriptor.max, max),
-      });
-    },
-    min: (limit: unknown) => {
-      const min = limitOf(limit);
-      return changed(descriptor, {
-        min: descriptor.min === undefined ? min : Math.max(descriptor.min, min),
-      });
-    },
-  };
-};
+): object => ({
+  max: (limit: unknown) => {
+    const max = limitOf(limit);
+    return changed(descriptor, {
+      max: descriptor.max === undefined ? max : Math.min(descriptor.max, max),
+    });
+  },
+  min: (limit: unknown) => {
+    const min = limitOf(limit);
+    return changed(descriptor, {
+      min: descriptor.min === undefined ? min : Math.max(descriptor.min, min),
+    });
+  },
+});
 
 const objectOf = (fields: Record<string, unknown>): AnySchema =>
   // oxlint-disable-next-line no-use-before-define -- a schema's modifiers make schemas

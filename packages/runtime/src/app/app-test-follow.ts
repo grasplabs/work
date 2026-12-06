@@ -174,6 +174,25 @@ export const followed = async (
       disposed(handle);
     }
   };
+  const again = async (): Promise<void> => {
+    if (closed || failure !== undefined) {
+      return;
+    }
+    try {
+      await follow();
+    } catch (error) {
+      if (closed) {
+        return;
+      }
+      // Refused or failed for good, out of the test's sight: a fault of
+      // the run's, as five losses in a row are.
+      fail(error);
+      if (failure !== undefined) {
+        run.faults.add(failure);
+      }
+    }
+  };
+
   const lost = (of: Attempt): void => {
     if (!current(of)) {
       return;
@@ -194,24 +213,6 @@ export const followed = async (
       fail(gone);
       return;
     }
-    const again = async (): Promise<void> => {
-      if (closed || failure !== undefined) {
-        return;
-      }
-      try {
-        await follow();
-      } catch (error) {
-        if (closed) {
-          return;
-        }
-        // Refused or failed for good, out of the test's sight: a fault of
-        // the run's, as five losses in a row are.
-        fail(error);
-        if (failure !== undefined) {
-          run.faults.add(failure);
-        }
-      }
-    };
     setTimeout(() => {
       void again();
     }, refollowMs * lostInARow);

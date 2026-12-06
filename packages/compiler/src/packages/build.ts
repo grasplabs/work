@@ -1583,6 +1583,18 @@ const readPlaces = (
   };
 };
 
+/** esbuild's messages, or a refusal's, for `error`; anything else is thrown on. */
+const failedWith = (error: unknown): Pick<Message, "text" | "location">[] => {
+  const messages =
+    error instanceof RefusedError
+      ? [{ text: error.message, location: null }]
+      : messagesOf(error);
+  if (messages === undefined) {
+    throw error;
+  }
+  return messages;
+};
+
 /**
  * Builds `lock` for the App, each entry the App's code imports down to
  * what it takes of it (`imports`), from the tarballs core checked
@@ -1839,17 +1851,6 @@ export const buildLock = async (
         ? pastIndexesRefusal(entry)
         : tooLarge(entry, takenOf(entry)),
     ];
-  };
-  /** esbuild's messages, or a refusal's, for `error`; anything else is thrown on. */
-  const failedWith = (error: unknown): Pick<Message, "text" | "location">[] => {
-    const messages =
-      error instanceof RefusedError
-        ? [{ text: error.message, location: null }]
-        : messagesOf(error);
-    if (messages === undefined) {
-      throw error;
-    }
-    return messages;
   };
   /**
    * The entries of `starts` whose modules stand in for them by name and

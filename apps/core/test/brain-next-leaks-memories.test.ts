@@ -161,6 +161,28 @@ const version = async (
   await add(text, readers, world.source);
 };
 
+/** A reader in a team, someone in that team and a hidden one, and how the Brain reads each. */
+const outReaders = async () => {
+  const [{ userId: reader }, { userId: both }] = await Promise.all([
+    signedInWithRole(idp, "user"),
+    signedInWithRole(idp, "user"),
+  ]);
+  const team = await newTeam(reader, both);
+  const hiddenTeam = await newTeam(both);
+  return {
+    reader,
+    both,
+    team,
+    hiddenTeam,
+    teamReaders: { kind: "team", teamId: team } satisfies SourceReaders,
+    readerReads: { person: reader, groups: [`team:${team}`, "company"] },
+    bothReads: {
+      person: both,
+      groups: [`team:${team}`, `team:${hiddenTeam}`, "company"],
+    },
+  };
+};
+
 describe(
   "the new Brain leaks nothing to a reader without access",
   { timeout: 120_000 },
@@ -669,28 +691,6 @@ describe(
       "reached by out contact",
       "reached by keep contact",
     ];
-
-    /** A reader in a team, someone in that team and a hidden one, and how the Brain reads each. */
-    const outReaders = async () => {
-      const [{ userId: reader }, { userId: both }] = await Promise.all([
-        signedInWithRole(idp, "user"),
-        signedInWithRole(idp, "user"),
-      ]);
-      const team = await newTeam(reader, both);
-      const hiddenTeam = await newTeam(both);
-      return {
-        reader,
-        both,
-        team,
-        hiddenTeam,
-        teamReaders: { kind: "team", teamId: team } satisfies SourceReaders,
-        readerReads: { person: reader, groups: [`team:${team}`, "company"] },
-        bothReads: {
-          person: both,
-          groups: [`team:${team}`, `team:${hiddenTeam}`, "company"],
-        },
-      };
-    };
 
     type OutReaders = Awaited<ReturnType<typeof outReaders>>;
 

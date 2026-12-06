@@ -200,8 +200,7 @@ export const alignedWordsOf = ({
     return undefined;
   }
   const words: SpokenWord[] = [];
-  let word: { text: string; start: number; end: number } | undefined =
-    undefined;
+  let word: { text: string; start: number; end: number } | undefined;
   const close = (): void => {
     if (word !== undefined) {
       words.push({

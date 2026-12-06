@@ -178,7 +178,7 @@ export class D1Store extends DurableObject<D1Env> {
 
   #transaction(queries: readonly D1Query[], format: ResultsFormat) {
     const statements = queries.filter(
-      ({ sql }) => sql.replace(leadingComments, "").trim().length > 0
+      ({ sql }) => sql.replaceAll(leadingComments, "").trim().length > 0
     );
     if (statements.length === 0) {
       throw new Error("No SQL statements detected.");

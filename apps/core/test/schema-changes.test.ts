@@ -154,6 +154,33 @@ const heldBy = async (store: OpenStore) => ({
   notes: await fieldsOf(store),
 });
 
+const notesSchema = (notes: string) =>
+  manifestText(
+    schemaManifest(
+      defineSchema({
+        [notes]: defineTable({ title }).access({
+          read: "appMembers",
+          write: "appMembers",
+        }),
+        people: defineTable({ note: v.id(notes) }).access({
+          read: "appMembers",
+          write: "appMembers",
+        }),
+      })
+    )
+  );
+
+const renamedIds = (notes: string, withNote: boolean): SchemaIds => ({
+  [notes]: { id: notesId, fields: { title: "field:title" } },
+  people: {
+    id: peopleId,
+    fields: {
+      name: "field:name",
+      ...(withNote ? { note: "field:note" } : {}),
+    },
+  },
+});
+
 describe("a schema change by stable ID", { timeout: 120_000 }, () => {
   it("moves a renamed field's values to its new name, and back as the older schema returns", async () => {
     const { store, ids } = await storeWith(
@@ -186,27 +213,12 @@ describe("a schema change by stable ID", { timeout: 120_000 }, () => {
 
   it("renames a table by its ID, keeping its records and the references to them", async () => {
     const store = await newStore();
-    const schema = (notes: string) =>
-      manifestText(
-        schemaManifest(
-          defineSchema({
-            [notes]: defineTable({ title }).access({
-              read: "appMembers",
-              write: "appMembers",
-            }),
-            people: defineTable({ note: v.id(notes) }).access({
-              read: "appMembers",
-              write: "appMembers",
-            }),
-          })
-        )
-      );
     const ids = (notes: string): SchemaIds => ({
       [notes]: { id: notesId, fields: { title: "field:title" } },
       people: { id: peopleId, fields: { note: "field:note" } },
     });
     const { schemaHash } = await store.applySchema(
-      change(schema("notes"), ids("notes"))
+      change(notesSchema("notes"), ids("notes"))
     );
     const note = newRecordId();
     await commit(store, schemaHash, [
@@ -220,7 +232,7 @@ describe("a schema change by stable ID", { timeout: 120_000 }, () => {
     ]);
 
     const renamed = await store.applySchema(
-      change(schema("memos"), ids("memos"))
+      change(notesSchema("memos"), ids("memos"))
     );
 
     expect({
@@ -258,18 +270,8 @@ describe("a schema change by stable ID", { timeout: 120_000 }, () => {
           })
         )
       );
-    const ids = (notes: string, withNote: boolean): SchemaIds => ({
-      [notes]: { id: notesId, fields: { title: "field:title" } },
-      people: {
-        id: peopleId,
-        fields: {
-          name: "field:name",
-          ...(withNote ? { note: "field:note" } : {}),
-        },
-      },
-    });
     const first = await store.applySchema(
-      change(schema("notes", true), ids("notes", true))
+      change(schema("notes", true), renamedIds("notes", true))
     );
     const note = newRecordId();
     const person = newRecordId();
@@ -284,10 +286,10 @@ describe("a schema change by stable ID", { timeout: 120_000 }, () => {
     ]);
     // The reference left out (kept), then its table renamed.
     await store.applySchema(
-      change(schema("notes", false), ids("notes", false))
+      change(schema("notes", false), renamedIds("notes", false))
     );
     const renamed = await store.applySchema(
-      change(schema("memos", false), ids("memos", false))
+      change(schema("memos", false), renamedIds("memos", false))
     );
 
     // A person written while the reference is kept carries it over.
@@ -303,7 +305,7 @@ describe("a schema change by stable ID", { timeout: 120_000 }, () => {
     );
     // Back, as a reference to the table by its new name: the same field.
     const back = await store.applySchema(
-      change(schema("memos", true), ids("memos", true))
+      change(schema("memos", true), renamedIds("memos", true))
     );
 
     expect({
@@ -491,6 +493,13 @@ describe("a schema change by stable ID", { timeout: 120_000 }, () => {
   });
 });
 
+// Settings, defaulted, inside a field of its own.
+const settings = (fields: ValueShape) =>
+  notesText({
+    title,
+    prefs: v.object({ settings: v.object(fields).default({}) }),
+  });
+
 describe(
   "a schema change that would lose or bend data",
   { timeout: 120_000 },
@@ -632,12 +641,6 @@ describe(
     });
 
     it("refuses a default added inside a field already defaulted, which records lack", async () => {
-      // Settings, defaulted, inside a field of its own.
-      const settings = (fields: ValueShape) =>
-        notesText({
-          title,
-          prefs: v.object({ settings: v.object(fields).default({}) }),
-        });
       const ids = idsOf("notes", notesId, {
         title: "field:title",
         prefs: "field:prefs",
@@ -925,23 +928,24 @@ describe("a schema change's migration", { timeout: 120_000 }, () => {
     ).rejects.toMatchObject({ code: "migration.invalid" });
   });
 
+  const people = (size: "text" | "number") =>
+    manifestText(
+      schemaManifest(
+        defineSchema({
+          notes: defineTable({ title }).access({
+            read: "appMembers",
+            write: "appMembers",
+          }),
+          people: defineTable({
+            note: v.id("notes"),
+            size: size === "text" ? v.string() : v.number(),
+          }).access({ read: "appMembers", write: "appMembers" }),
+        })
+      )
+    );
+
   it("refuses an output that rewrites a reference behind the store's index, writing nothing", async () => {
     const store = await newStore();
-    const people = (size: "text" | "number") =>
-      manifestText(
-        schemaManifest(
-          defineSchema({
-            notes: defineTable({ title }).access({
-              read: "appMembers",
-              write: "appMembers",
-            }),
-            people: defineTable({
-              note: v.id("notes"),
-              size: size === "text" ? v.string() : v.number(),
-            }).access({ read: "appMembers", write: "appMembers" }),
-          })
-        )
-      );
     const ids: SchemaIds = {
       notes: { id: notesId, fields: { title: "field:title" } },
       people: {
@@ -1023,11 +1027,12 @@ describe("a schema change's migration", { timeout: 120_000 }, () => {
     });
   });
 
+  const linked = (link: ValueShape[string]) =>
+    notesText({ title, category: v.string().optional(), link });
+
   it("refuses an output that takes over a kept field's name for a field referring to records", async () => {
     const { store, ids } = await storeWith({ title: "Launch" });
     const [note = ""] = ids;
-    const linked = (link: ValueShape[string]) =>
-      notesText({ title, category: v.string().optional(), link });
     const withLink = idsOf("notes", notesId, {
       title: "field:title",
       category: "field:category",

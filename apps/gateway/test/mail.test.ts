@@ -134,6 +134,9 @@ const outcome = async (work: () => Promise<unknown>): Promise<string> => {
   }
 };
 
+const across = async (props: object, more = {}): Promise<string> =>
+  await outcome(async () => await exports.Mail({ props }).send(handed(more)));
+
 describe("the gateway's mail", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -391,10 +394,6 @@ describe("the gateway's mail", () => {
   });
 
   it("answers a core across its binding with each refusal's code, holding each organization to its own limit", async () => {
-    const across = async (props: object, more = {}): Promise<string> =>
-      await outcome(
-        async () => await exports.Mail({ props }).send(handed(more))
-      );
     const acme = { organization: crypto.randomUUID() };
     const globex = { organization: crypto.randomUUID() };
 

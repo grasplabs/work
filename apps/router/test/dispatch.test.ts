@@ -383,14 +383,14 @@ describe("the router on Workers for Platforms", () => {
     );
     const bounced = await deliver("kept+nobody@joingrasp.email");
     namespace.answerWith(() => new Response("no", { status: 503 }));
-    const failedForNow = await deliver("kept+invoices@joingrasp.email").then(
-      () => "taken",
-      (error: unknown) => (error instanceof Error ? error.message : "thrown")
-    );
-    const gone = await deliver("gone-mail+invoices@joingrasp.email").then(
-      () => "taken",
-      () => "thrown"
-    );
+    const failedForNow = await deliver("kept+invoices@joingrasp.email")
+      .then(() => "taken")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "thrown"
+      );
+    const gone = await deliver("gone-mail+invoices@joingrasp.email")
+      .then(() => "taken")
+      .catch(() => "thrown");
     const unknown = await deliver("nobody-mail+invoices@joingrasp.email");
 
     expect({

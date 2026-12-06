@@ -231,27 +231,40 @@ describe("who reads the admin snapshot", () => {
     const notEmail = bodyAt(undefined, "not an email");
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
+      const [
+        otherCompanySignature,
+        onboardingSummarySignature,
+        oldSignature,
+        largeSignature,
+        noStaffSignature,
+        notEmailSignature,
+        freshSignature,
+      ] = await Promise.all([
+        signatureOf(fresh, "another-client-auth-secret"),
+        signatureOf(fresh, adminCallSecret(), onboardingSummaryPurpose),
+        signatureOf(old),
+        signatureOf(large),
+        signatureOf(noStaff),
+        signatureOf(notEmail),
+        signatureOf(fresh),
+      ]);
       const responses = await Promise.all([
         ask(fresh),
         ask(fresh, { signature: "0".repeat(64) }),
         ask(fresh, { signature: "not hex" }),
         // The admin's key for another client: another auth secret.
         ask(fresh, {
-          signature: await signatureOf(fresh, "another-client-auth-secret"),
+          signature: otherCompanySignature,
         }),
         // The admin's key for the onboarding summary signs nothing here.
         ask(fresh, {
-          signature: await signatureOf(
-            fresh,
-            adminCallSecret(),
-            onboardingSummaryPurpose
-          ),
+          signature: onboardingSummarySignature,
         }),
-        ask(old, { signature: await signatureOf(old) }),
-        ask(large, { signature: await signatureOf(large) }),
-        ask(noStaff, { signature: await signatureOf(noStaff) }),
-        ask(notEmail, { signature: await signatureOf(notEmail) }),
-        ask(fresh, { signature: await signatureOf(fresh), method: "GET" }),
+        ask(old, { signature: oldSignature }),
+        ask(large, { signature: largeSignature }),
+        ask(noStaff, { signature: noStaffSignature }),
+        ask(notEmail, { signature: notEmailSignature }),
+        ask(fresh, { signature: freshSignature, method: "GET" }),
       ]);
       statuses.push(...responses.map(({ status }) => status));
       await Promise.all(responses.map(async (each) => await each.text()));
@@ -299,6 +312,7 @@ describe("who reads the admin snapshot", () => {
     });
     const responses: Response[] = [];
     const events = await auditedDuring(async () => {
+      const secretSha256Hex = await sha256Hex(secret);
       responses.push(
         ...(await Promise.all([
           ask(fresh, { cookie: member.session }),
@@ -306,7 +320,7 @@ describe("who reads the admin snapshot", () => {
           ask(fresh, { cookie: staff }),
           // The link's secret, as the body and as a signature would carry it.
           ask(withLink),
-          ask(withLink, { signature: await sha256Hex(secret) }),
+          ask(withLink, { signature: secretSha256Hex }),
           ask(JSON.stringify({ action: "session", secret })),
         ]))
       );

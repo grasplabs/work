@@ -1443,10 +1443,8 @@ describe("a side effect from chat", () => {
       ).length,
       refusesNonsense: await exports.default
         .dropForRemovedApp({ appId: removed, more: true })
-        .then(
-          () => "ok",
-          (error: unknown) => connectErrors.codeOf(error)
-        ),
+        .then(() => "ok")
+        .catch((error: unknown) => connectErrors.codeOf(error)),
     }).toStrictEqual({
       waiting: [appOrigin.context],
       expired: 1,
@@ -1578,27 +1576,27 @@ const later = (ms: number) => {
   vi.setSystemTime(Date.now() + ms);
 };
 
+/**
+ * Holds a mail from a Teams chat, as core signs it there: ending at
+ * `heldUntil`, the company's midnight. Without a key of its own, as the
+ * chat's agent calls, so connect makes one that carries the chat.
+ */
+const holdFromTeams = async (
+  person: ConnectionPerson,
+  connectionId: string,
+  heldUntil: number
+): Promise<PendingAction> => {
+  const { idempotencyKey: _key, ...call } = mail(connectionId);
+  await hold(inChat(person), call, { heldUntil });
+  return await heldFor(person);
+};
+
 describe("a write held from a chat platform", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
   const hourMs = 60 * 60 * 1000;
-
-  /**
-   * Holds a mail from a Teams chat, as core signs it there: ending at
-   * `heldUntil`, the company's midnight. Without a key of its own, as the
-   * chat's agent calls, so connect makes one that carries the chat.
-   */
-  const holdFromTeams = async (
-    person: ConnectionPerson,
-    connectionId: string,
-    heldUntil: number
-  ): Promise<PendingAction> => {
-    const { idempotencyKey: _key, ...call } = mail(connectionId);
-    await hold(inChat(person), call, { heldUntil });
-    return await heldFor(person);
-  };
 
   it("runs when pressed the same day, and says when it ends", async () => {
     const anna = someone();

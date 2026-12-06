@@ -346,6 +346,12 @@ const rateLimitIds = (config: unknown): string[] => {
   );
 };
 
+const bindingNamesOf = (value: unknown, kind: string, key: string): string[] =>
+  (kind === "durable_objects"
+    ? list(field(field(value, kind), "bindings"))
+    : list(field(value, kind))
+  ).map((each) => String(field(each, key)));
+
 /**
  * The Durable Object bindings and containers the top level declares that
  * staging doesn't: wrangler inherits neither into an environment, so a
@@ -355,25 +361,19 @@ const notInStaging = (
   file: string,
   config: unknown,
   staging: unknown
-): string[] => {
-  const named = (value: unknown, kind: string, key: string): string[] =>
-    (kind === "durable_objects"
-      ? list(field(field(value, kind), "bindings"))
-      : list(field(value, kind))
-    ).map((each) => String(field(each, key)));
-  return [
+): string[] =>
+  [
     ["durable_objects", "name", "Durable Object binding"],
     ["containers", "class_name", "container of"],
   ].flatMap(([kind = "", key = "", what = ""]) => {
-    const own = named(staging, kind, key);
-    return named(config, kind, key)
+    const own = bindingNamesOf(staging, kind, key);
+    return bindingNamesOf(config, kind, key)
       .filter((name) => !own.includes(name))
       .map(
         (name) =>
           `${file} (env staging): declare the ${what} ${name} as the top level does, as an environment inherits none.`
       );
   });
-};
 
 /**
  * What platform config `file` (text `text`) names otherwise than the

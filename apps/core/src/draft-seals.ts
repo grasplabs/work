@@ -385,7 +385,7 @@ export class DraftSeals {
    */
   async forget(env: Pick<Env, "FILES">, app: AppId): Promise<void> {
     this.#discarded = true;
-    let cursor: string | undefined = undefined;
+    let cursor: string | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- one page after the other
       const listed: R2Objects = await env.FILES.list({
