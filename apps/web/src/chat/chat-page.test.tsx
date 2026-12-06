@@ -848,7 +848,7 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("puts the questions a turn handed back unasked in the box once, saying plainly they are kept and why where a refused send says it", async () => {
+  it("puts the questions a turn handed back unasked in the box once, saying why where a refused send says it", async () => {
     const waiting = {
       code: "agent.change_waiting",
       message: "A change is waiting for your OK.",
@@ -883,17 +883,10 @@ describe("a chat's own page", () => {
 
     expect({
       box: box()?.textContent,
-      // Under the box, where a send it took back says why: kept, never
-      // as a send that failed.
-      notes: [
-        ...document.querySelectorAll('[data-slot="prompt-input-note"]'),
-      ].map((note) => note.textContent),
-      failed: document.body.textContent.includes("Could not send"),
-    }).toStrictEqual({
-      box: "Germany?",
-      notes: ["Not sent yet. Your message is kept.", why],
-      failed: false,
-    });
+      // The box's own line, where a send it took back says why.
+      said: seen.chat?.composer.failure,
+      shown: document.body.textContent.includes(why),
+    }).toStrictEqual({ box: "Germany?", said: why, shown: true });
   });
 
   it("puts a handed-back question in the box before what the person typed meanwhile, even where that holds its words", async () => {

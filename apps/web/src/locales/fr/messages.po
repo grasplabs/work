@@ -12567,10 +12567,6 @@ msgstr "Pas encore enregistré. Nouvel essai en cours."
 msgid "Not sent"
 msgstr "Non envoyé"
 
-#: src/chat/composer.tsx
-msgid "Not sent yet. Your message is kept."
-msgstr "Pas encore envoyé. Votre message est conservé."
-
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
 msgstr "Non servi"
