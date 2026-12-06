@@ -2,7 +2,11 @@ import { generatedWorkflowEntry } from "@grasp-os/compiler";
 import type { ValueDescriptor } from "@grasp-os/runtime/app";
 import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import type { FunctionManifest } from "@grasp-os/runtime/host";
-import { actorOf, auditDetailMaxKeys } from "@grasp-os/shared/audit";
+import {
+  actorOf,
+  auditDetailMaxKeys,
+  createAuditEvent,
+} from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   businessProcessSchema,
@@ -68,10 +72,17 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import {
+  auditedBatch,
+  outboxed,
+  outboxedEventWithDetailWhere,
+  outboxedIfChanged,
+  storedEvent,
+} from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
   sdkResourceBindings,
+  triggerResources,
   workflowResourceLifecycles,
   workflowResourceMembers,
   workflowResourceProcesses,
@@ -86,6 +97,7 @@ import type { DraftKind } from "./drafts.ts";
 import { checkWorkflowExpressions, withinBuildWait } from "./pages.ts";
 import { newSeal, sealReferencedSql } from "./sealed-artifacts.ts";
 import { ceilingOf, roleFromMembers, rowsOf } from "./sharing.ts";
+import { triggersDeleted } from "./triggers-deleted.ts";
 import { permittedFunctionsOf } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import {
@@ -2368,7 +2380,9 @@ const boundSql = (id: string) => sql`(EXISTS (${pinningTriggersSql(id)})
 /**
  * Deletes workflow `id` in one statement that requires the current version
  * of no other live workflow, no trigger, App binding or live run to hold
- * it: whether it was deleted.
+ * it: whether it was deleted. Its triggers that were left (disabled, or
+ * whose start no admin granted) go with it in the same batch, as a
+ * trigger goes (triggers-deleted.ts), counted in its one audit event.
  */
 const deletedOnce = async (
   env: Env,
@@ -2377,6 +2391,13 @@ const deletedOnce = async (
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const now = new Date();
+  const event = createAuditEvent(entry(by, "workflow.deleted", id), "core");
+  const triggers = triggersDeleted(
+    db,
+    by,
+    and(eq(triggerResources.workflowResourceId, id), storedEvent(event.id)) ??
+      sql`0`
+  );
   const [deleted] = await auditedBatch(env, db, [
     db
       .update(workflowResources)
@@ -2392,7 +2413,18 @@ const deletedOnce = async (
         )
       )
       .returning({ id: workflowResources.id }),
-    outboxedIfChanged(db, entry(by, "workflow.deleted", id)),
+    outboxedEventWithDetailWhere(
+      db,
+      event,
+      {
+        triggers: sql`(SELECT COUNT(*) FROM ${triggerResources}
+          WHERE ${triggerResources.workflowResourceId} = ${id}
+            AND ${triggerResources.deletedAt} IS NULL)`,
+      },
+      sql`changes() > 0`
+    ),
+    triggers.deleted,
+    ...triggers.revoked,
     // Its draft is its object's, erased once this lands (`eraseDraft`).
     // What it kept between its runs (workflow-state.ts): no run of it
     // reads or writes it again.

@@ -454,6 +454,29 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     });
   });
 
+  it("bounce mail to a trigger whose workflow was deleted, its address given up with it", async () => {
+    const { builder, admin, workflow, trigger, start, address } =
+      await emailTrigger();
+    // Its start revoked, it no longer keeps the workflow from being
+    // deleted.
+    await revokePermission(env, admin, start);
+    await builder.api.workflowResources.delete(workflow);
+
+    const response = await post(address, invoiceMail({ to: address }));
+
+    expect({
+      status: response.status,
+      body: await response.json(),
+      runs: await runCount(trigger.id),
+      refused: await refusalsOf(trigger.id),
+    }).toStrictEqual({
+      status: 422,
+      body: { reason: "No such address." },
+      runs: 0,
+      refused: [],
+    });
+  });
+
   it("start nothing for mail to an address made from the trigger's ID, which builders, admins and the audit log see", async () => {
     const { trigger, address } = await emailTrigger();
 
