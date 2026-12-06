@@ -361,6 +361,16 @@ const envelopeOf = async (response: Response): Promise<Envelope | null> => {
   }
 };
 
+/**
+ * Whether a call that got `status` (0 for no answer) may be tried again
+ * after attempt `attempt` (from 0): a server error or no answer, for a
+ * call sending which twice does no more than once.
+ */
+const retryable = (call: ApiCall, status: number, attempt: number) =>
+  attempt + 1 < maxAttempts &&
+  (status === 0 || status >= 500) &&
+  (call.idempotent ?? idempotentMethods.has(call.method));
+
 /** A client for the API with `token`. */
 export const cloudflareApi = ({
   token,
@@ -451,16 +461,6 @@ export const cloudflareApi = ({
     note(response);
     return response;
   };
-
-  /**
-   * Whether a call that got `status` (0 for no answer) may be tried again
-   * after attempt `attempt` (from 0): a server error or no answer, for a
-   * call sending which twice does no more than once.
-   */
-  const retryable = (call: ApiCall, status: number, attempt: number) =>
-    attempt + 1 < maxAttempts &&
-    (status === 0 || status >= 500) &&
-    (call.idempotent ?? idempotentMethods.has(call.method));
 
   /**
    * How long to wait before the attempt after `attempt`, doubling;

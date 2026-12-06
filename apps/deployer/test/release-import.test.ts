@@ -1102,14 +1102,9 @@ CREATE TABLE t (id TEXT);`,
       },
     });
 
-    const died = await importReleases(
-      store,
-      adminDatabase(dying),
-      "production"
-    ).then(
-      () => false,
-      () => true
-    );
+    const died = await importReleases(store, adminDatabase(dying), "production")
+      .then(() => false)
+      .catch(() => true);
 
     const { edge } = await channelReleases(db);
     const promoted = await eventsFor("channel.promote", release.id);

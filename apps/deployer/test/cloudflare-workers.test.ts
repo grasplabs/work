@@ -122,7 +122,7 @@ const zeroFiles = async (
 };
 
 /** Base64's padding, at the end. */
-const padding = /=*$/u;
+const padding = /[=]*$/u;
 
 /**
  * A version's assets metadata: its config, and whether its token came from
@@ -155,6 +155,9 @@ const namespaced = () => {
 /** A new D1 database `name` in the account, in the EU. */
 const database = async (accountId: string, name: string) =>
   await createD1Database(api, accountId, name, "eu");
+
+const wasm = async (type: string): Promise<AssetFile> =>
+  await file("/_compiler/v1/esbuild.wasm", "\0asm", type);
 
 describe("static assets", () => {
   it("uploads only the files the account lacks, and names them in each upload", async () => {
@@ -287,8 +290,6 @@ describe("static assets", () => {
 
   it("uploads a file the account holds again when its type changes, and the account serves it with the new one", async () => {
     const account = namespaced();
-    const wasm = async (type: string): Promise<AssetFile> =>
-      await file("/_compiler/v1/esbuild.wasm", "\0asm", type);
     await deploy(core(account.id), "26.01.1", [
       await wasm("application/octet-stream"),
     ]);
@@ -497,11 +498,11 @@ describe("an upload replayed after its answer was lost", () => {
             return await Promise.resolve(landed);
           },
         }
-      ).then(
-        () => "done",
-        (error: unknown) =>
+      )
+        .then(() => "done")
+        .catch((error: unknown) =>
           z.object({ codes: z.array(z.number()) }).parse(error)
-      );
+        );
       return { outcome, asked };
     };
     const spentJwt = await uploadTargetAssets(api, target, [
@@ -521,11 +522,11 @@ describe("an upload replayed after its answer was lost", () => {
         {
           landed: async () => await Promise.resolve(true),
         }
-      ).then(
-        () => "done",
-        (error: unknown) =>
+      )
+        .then(() => "done")
+        .catch((error: unknown) =>
           z.object({ codes: z.array(z.number()) }).parse(error)
-      ),
+        ),
     }).toStrictEqual({
       landed: { outcome: "done", asked: ["landed"] },
       notLanded: { outcome: { codes: [100_312] }, asked: ["landed"] },
@@ -735,10 +736,9 @@ describe("D1 migrations", () => {
       return rows.map(({ name }) => name);
     };
 
-    const refused = await applyD1Migrations(api, account.id, uuid, sent).then(
-      () => null,
-      (error: unknown) => error
-    );
+    const refused = await applyD1Migrations(api, account.id, uuid, sent)
+      .then(() => null)
+      .catch((error: unknown) => error);
     const afterRefusal = await recordedNow();
     // The release fixed: the retry applies what's left, from the one refused.
     const retried = await applyD1Migrations(api, account.id, uuid, [

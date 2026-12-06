@@ -94,6 +94,31 @@ export const githubKeysAnswer: {
   redirects: RequestRedirect[];
 } = { answer: undefined, redirects: [] };
 
+const standIn = (): void => {
+  githubKeysAnswer.answer = undefined;
+  githubKeysAnswer.redirects = [];
+  const earlier = vi.isMockFunction(globalThis.fetch)
+    ? vi.mocked(globalThis.fetch).getMockImplementation()
+    : undefined;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const { url } = request;
+    if (url === GITHUB_KEYS_URL) {
+      githubKeysAnswer.redirects.push(request.redirect);
+      return (
+        githubKeysAnswer.answer?.() ??
+        Response.json({
+          keys: [{ ...publicJwk, kid: keyId, alg: algorithm, use: "sig" }],
+        })
+      );
+    }
+    if (earlier === undefined) {
+      throw new Error(`Unexpected outbound request to ${url}`);
+    }
+    return await earlier(input, init);
+  });
+};
+
 /**
  * Serves GitHub's keys at their address, for each test in the file and
  * for its `beforeAll` setup, which may import releases too. Any other
@@ -102,30 +127,6 @@ export const githubKeysAnswer: {
  * other stand-ins for `fetch`.
  */
 export const mockGitHub = (): void => {
-  const standIn = (): void => {
-    githubKeysAnswer.answer = undefined;
-    githubKeysAnswer.redirects = [];
-    const earlier = vi.isMockFunction(globalThis.fetch)
-      ? vi.mocked(globalThis.fetch).getMockImplementation()
-      : undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const request = new Request(input, init);
-      const { url } = request;
-      if (url === GITHUB_KEYS_URL) {
-        githubKeysAnswer.redirects.push(request.redirect);
-        return (
-          githubKeysAnswer.answer?.() ??
-          Response.json({
-            keys: [{ ...publicJwk, kid: keyId, alg: algorithm, use: "sig" }],
-          })
-        );
-      }
-      if (earlier === undefined) {
-        throw new Error(`Unexpected outbound request to ${url}`);
-      }
-      return await earlier(input, init);
-    });
-  };
   beforeAll(standIn);
   afterAll(() => {
     vi.restoreAllMocks();

@@ -101,21 +101,38 @@ describe("a placed client's core vars", () => {
   });
 });
 
-describe("a hosted client's sign-in, in relay mode", () => {
-  /** Client acme's derived `SIGN_IN` under `servedUnder`, as an admin with `vars` deploys it. */
-  const signInWith = (stage: string, servedUnder: string): unknown => {
-    const relay = oauthRelayOf({ STAGE: stage, CLIENT_DOMAIN: servedUnder });
-    return derivedCoreConfig({
+/** Client acme's derived `SIGN_IN` under `servedUnder`, as an admin with `vars` deploys it. */
+const signInWith = (stage: string, servedUnder: string): unknown => {
+  const relay = oauthRelayOf({ STAGE: stage, CLIENT_DOMAIN: servedUnder });
+  return derivedCoreConfig({
+    clientId: "acme",
+    name: "Acme",
+    stage: "production",
+    signIn: JSON.stringify(signIn),
+    domain: servedUnder,
+    apps: signInApps(env),
+    ...(relay === undefined ? {} : { oauthRelay: relay }),
+  }).SIGN_IN;
+};
+
+const refusal = (): unknown => {
+  try {
+    derivedCoreConfig({
       clientId: "acme",
       name: "Acme",
       stage: "production",
       signIn: JSON.stringify(signIn),
-      domain: servedUnder,
+      domain: clientDomain("staging"),
       apps: signInApps(env),
-      ...(relay === undefined ? {} : { oauthRelay: relay }),
-    }).SIGN_IN;
-  };
+      oauthRelay: "production",
+    });
+  } catch (error) {
+    return error instanceof Error && "code" in error ? error.code : "thrown";
+  }
+  return "taken";
+};
 
+describe("a hosted client's sign-in, in relay mode", () => {
   it("sends each stage's hosted clients back through that stage's relay", () => {
     expect(
       stages.map((stage) => signInWith(stage, clientDomain(stage)))
@@ -141,25 +158,6 @@ describe("a hosted client's sign-in, in relay mode", () => {
   });
 
   it("refuses relay mode for a client under a domain its stage's relay doesn't serve", () => {
-    const refusal = (): unknown => {
-      try {
-        derivedCoreConfig({
-          clientId: "acme",
-          name: "Acme",
-          stage: "production",
-          signIn: JSON.stringify(signIn),
-          domain: clientDomain("staging"),
-          apps: signInApps(env),
-          oauthRelay: "production",
-        });
-      } catch (error) {
-        return error instanceof Error && "code" in error
-          ? error.code
-          : "thrown";
-      }
-      return "taken";
-    };
-
     expect(refusal()).toBe("sign_in_incomplete");
   });
 

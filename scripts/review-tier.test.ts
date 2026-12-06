@@ -13,6 +13,12 @@ const changed = (filename: string, lines: number): ChangedFile => ({
   deletions: 0,
 });
 
+const withTests = (testLines: number): string =>
+  assess([
+    changed("apps/core/src/chat-messages.ts", 40),
+    changed("apps/core/test/chat-messages.test.ts", testLines),
+  ]).complexity;
+
 describe("ranking a pull request's complexity", () => {
   it("calls a small change in one place Low", () => {
     expect(
@@ -59,12 +65,6 @@ describe("ranking a pull request's complexity", () => {
   });
 
   it("weighs a test line a quarter of a code line", () => {
-    const withTests = (testLines: number): string =>
-      assess([
-        changed("apps/core/src/chat-messages.ts", 40),
-        changed("apps/core/test/chat-messages.test.ts", testLines),
-      ]).complexity;
-
     expect(withTests(160)).toBe("Low");
     expect(withTests(164)).toBe("Medium");
   });

@@ -60,6 +60,11 @@ const asAsked = (message: Item, url: URL): Item => {
   };
 };
 
+// History IDs aren't consecutive: record n (from 1) is `historyBase +
+// n * historyStep`, and only IDs Gmail issued are taken.
+const idOf = (records: number): string =>
+  String(historyBase + records * historyStep);
+
 export const googleEventsFake = () => {
   const mailboxes = new Map<string, { records: Item[][]; forgotten: number }>();
   const drives = new Map<string, Item[]>();
@@ -82,6 +87,7 @@ export const googleEventsFake = () => {
     }
     return changes;
   };
+
   const gmail = (path: string, url: URL): Response => {
     const found = /^\/gmail\/v1\/users\/(?<address>[^/]+)\/(?<rest>.+)$/u.exec(
       path
@@ -90,10 +96,6 @@ export const googleEventsFake = () => {
       return notFound();
     }
     const mailbox = mailboxOf(found.address);
-    // History IDs aren't consecutive: record n (from 1) is `historyBase +
-    // n * historyStep`, and only IDs Gmail issued are taken.
-    const idOf = (records: number): string =>
-      String(historyBase + records * historyStep);
     const now = idOf(mailbox.records.length);
     const messages = mailbox.records.flat();
     if (found.rest === "profile") {
