@@ -26,6 +26,7 @@ import { formatDollars } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { useMinute } from "../use-minute.ts";
 import { monthEnd } from "./money.ts";
 import { RowAlert, SettingsGroup } from "./section.tsx";
 
@@ -156,7 +157,8 @@ const runningTotal = (
  */
 const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
   const { t, i18n } = useLingui();
-  const end = monthEnd(spend.total, spend.month, new Date());
+  const now = useMinute();
+  const end = monthEnd(spend.total, spend.month, now);
   const ending = end === null ? null : formatDollars(end);
   const total = formatDollars(spend.total);
   return (
