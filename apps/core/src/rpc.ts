@@ -209,6 +209,10 @@ const sessionApi = async (
   { env, headers, connectedAs, sessionId, expiresAt }: ConnectionSession,
   server: WebSocket
 ): Promise<SessionRpc> => {
+  // What a session reaches loads only for a connection signed in, not for
+  // the sign-in page's; first, so that what follows sets up at once, before
+  // the socket can close or the session end.
+  const { SessionRpc } = await import("./session-rpc.ts");
   /**
    * Whether the connection is open and belongs to the request running
    * now. A timer runs in the request that set it, but a clock something
@@ -383,9 +387,6 @@ const sessionApi = async (
   };
   server.addEventListener("close", end);
   server.addEventListener("error", end);
-  // What a session reaches loads only for a connection signed in, not for
-  // the sign-in page's.
-  const { SessionRpc } = await import("./session-rpc.ts");
   return new SessionRpc(env, callCheck, sessionId, ending.signal);
 };
 
@@ -401,7 +402,11 @@ const browserConnection = async (
   headers: Headers,
   server: WebSocket
 ): Promise<{ api: CoreRpc; signedIn: boolean }> => {
-  const signedIn = await connectionSession(env, headers);
+  // No cookie, no session to read: the sign-in page's connection reads
+  // none, nor loads what reading one takes (auth/auth.ts, its SSO plugin).
+  const signedIn = headers.has("cookie")
+    ? await connectionSession(env, headers)
+    : undefined;
   const session = signedIn
     ? await sessionApi(
         {

@@ -42,9 +42,8 @@ const answer = async (
   }
   const { startIsolate } = await import("./isolate-start.ts");
   startIsolate(env, ctx);
-  // A browser's connection, opened on every load: its code alone, the
-  // areas of what a session reaches loading as each is first called
-  // (session-rpc.ts).
+  // A browser's connection, opened on every load: its own code, and what
+  // a session reaches only for one signed in (rpc.ts).
   if (!app && url.pathname === "/rpc") {
     const { rpcResponse } = await import("./rpc.ts");
     return await rpcResponse(request, env, requestId);
