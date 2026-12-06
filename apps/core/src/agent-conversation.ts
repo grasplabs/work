@@ -2382,6 +2382,11 @@ export class AgentConversation {
     }
     const block = this.#ctx.blockConcurrencyWhile(
       async (): Promise<{ harness: ChatHarness } | { error: unknown }> => {
+        // Erased, or marked deleted, while the viewers before it opened:
+        // nothing is opened, counted or armed for a chat that is gone.
+        if (this.erased()) {
+          return { error: agentErrors.create("agent.chat_not_found") };
+        }
         // Counted before it can fail, by a throw or by a reset; and a
         // fallback set first, at the backoff should this open fail too: an
         // object whose open resets it is woken again, later each time.
@@ -2439,6 +2444,11 @@ export class AgentConversation {
         await harness.setUpStored(this.#ctx.storage.kv.get(lostKey) === true);
         if (this.#current !== harness) {
           throw new Error("pi closed as it opened");
+        }
+        // Erased, or marked deleted, as the turn was set up: nothing of it
+        // is resumed.
+        if (this.erased()) {
+          throw agentErrors.create("agent.chat_not_found");
         }
       } catch (error) {
         await this.#closeOpening(harness);

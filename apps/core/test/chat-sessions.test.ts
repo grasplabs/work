@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { questionDataOf } from "../src/chat-harness.ts";
+import { ChatHarness, questionDataOf } from "../src/chat-harness.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
 import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
@@ -27,6 +27,7 @@ import {
   model,
   pausedReply,
   personalChatsOf,
+  restartObject,
   says,
   setObjectEnv,
   transcript,
@@ -439,6 +440,83 @@ describe("a chat's ChatSession", () => {
       });
     } finally {
       second.release();
+    }
+  });
+
+  it("takes nothing of a deleted chat's turn up again when the deletion comes as the chat opens after a restart", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const asking = await chatOf(userId);
+    const cut = pausedReply(says("Never finished."), 1);
+    const provider = await fakeProviderFor(
+      [model],
+      cut.reply,
+      says("Never asked.")
+    );
+    const { session, request } = sessionOf(asking, userId);
+    const asked = session()
+      .run(request("turn-a", "Hi?"))
+      .catch(() => "restarted");
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(1);
+      },
+      { timeout: 10_000 }
+    );
+    // The open after the restart is held as it sets the turn up, until
+    // the chat is marked deleted. Told by flags: the chat's object runs in
+    // its own context.
+    const gate = { reached: false, released: false, done: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const settingUp = ChatHarness.prototype.setUpStored;
+    const setUp = vi
+      .spyOn(ChatHarness.prototype, "setUpStored")
+      .mockImplementation(async function setUpStored(
+        this: ChatHarness,
+        ...args
+      ) {
+        gate.reached = true;
+        while (!gate.released) {
+          // oxlint-disable-next-line no-await-in-loop -- until let go
+          await scheduler.wait(10);
+        }
+        try {
+          await settingUp.apply(this, args);
+        } finally {
+          gate.done = true;
+        }
+      });
+    const resume = vi.spyOn(ChatHarness.prototype, "resume");
+    try {
+      await restartObject(session());
+      cut.release();
+      await asked;
+      // A read wakes the object, which opens pi for the turn under way.
+      await session().holdsChat();
+      await vi.waitFor(
+        () => {
+          expect(gate.reached).toBeTruthy();
+        },
+        { timeout: 10_000 }
+      );
+      // Its person's object marks it deleted, as deleting the chat does
+      // first; its erase follows once the open is over.
+      await session().markDeleting();
+      gate.released = true;
+      await vi.waitFor(
+        () => {
+          expect(gate.done).toBeTruthy();
+        },
+        { timeout: 10_000 }
+      );
+      await session().erase();
+      expect({
+        resumed: resume.mock.calls.length,
+        requests: provider.requests.length,
+      }).toStrictEqual({ resumed: 0, requests: 1 });
+    } finally {
+      gate.released = true;
+      setUp.mockRestore();
+      resume.mockRestore();
     }
   });
 
