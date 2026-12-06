@@ -841,7 +841,7 @@ export class AgentConversation {
       .min(1)
       .max(maxHeldFunctionChars)
       .parse(held.function);
-    if (outcome !== "declined") {
+    if (outcome === "confirmed" || outcome === "failed") {
       const { workspaceId, chatId } = this.ref();
       this.#outboxEntry({
         actor: delegateActorOf(

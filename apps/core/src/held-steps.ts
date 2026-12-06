@@ -74,11 +74,16 @@ export const wroteInstead = (
   notRun: `the person wrote instead: ${text.slice(0, reasonMaxChars)}`,
 });
 
-/** The answer of a call its person declined. */
-const declined = (id: string, action: string): HeldAnswer => ({
+/**
+ * The answer of a call its person declined; or, `skipped`, one declined
+ * unrun as an earlier change on its chat app card didn't work.
+ */
+const declined = (id: string, action: string, skipped = false): HeldAnswer => ({
   id,
   action,
-  notRun: "the person declined it",
+  notRun: skipped
+    ? "not run: an earlier change on its card didn't work"
+    : "the person declined it",
 });
 
 /**
@@ -129,7 +134,10 @@ export interface HeldKept {
 const toldState = (
   told: HeldOutcome | undefined
 ): HeldCall["state"] | undefined => {
-  if (told === "declined" || told === "expired") {
+  if (told === "declined" || told === "skipped") {
+    return "declined";
+  }
+  if (told === "expired") {
     return told;
   }
   return told === undefined ? undefined : "unknown";
@@ -172,7 +180,7 @@ const unreadAnswer = async (
     return undefined;
   }
   if (state === "declined") {
-    return { answer: declined(id, action) };
+    return { answer: declined(id, action, told === "skipped") };
   }
   return {
     answer:
@@ -207,7 +215,10 @@ export const connectionAnswer = async (
   if (outcome.state === "waiting" || outcome.state === "sending") {
     return undefined;
   }
-  const answer = answerOf(id, action, outcome);
+  const answer =
+    outcome.state === "declined"
+      ? declined(id, action, told === "skipped")
+      : answerOf(id, action, outcome);
   // Only what the call itself answered rests on what it read.
   const answered =
     outcome.state === "done" ||

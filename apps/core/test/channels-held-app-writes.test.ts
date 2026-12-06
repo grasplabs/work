@@ -8,6 +8,8 @@ import type { Release } from "../src/app-releases.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
 import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
+import { piTablePrefix } from "../src/chat-entries.ts";
+import { heldOutcomes } from "../src/chat-held-calls.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -1041,6 +1043,72 @@ describe("a held write to an App in Teams", () => {
         sameHold: true,
         titles: [held.title],
         waiting: [],
+      });
+    }
+  );
+
+  it(
+    "runs a card's writes in order and stops at one the App turns down: the one before is written, the one after never, and its agent hears it was left for that, not declined",
+    slow,
+    async () => {
+      const [before, after] = [`before-${unique()}`, `after-${unique()}`];
+      const held = await heldInTeams(before, {
+        first: holdsCalls([
+          { path: "notes.create", args: { title: before } },
+          { path: "notes.fail", args: { title: "turned down" } },
+          { path: "notes.create", args: { title: after } },
+        ]),
+      });
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+      const told = await vi.waitFor(
+        async () => {
+          const notes = await runInDurableObject(
+            held.ownChat,
+            (_instance, state) =>
+              state.storage.sql
+                .exec<{ record: string }>(
+                  `SELECT record FROM ${piTablePrefix}entries WHERE json_extract(record, '$.kind') = 'grasp.note'`
+                )
+                .toArray()
+                .map(({ record }) => record)
+          );
+          const saying = (words: string) =>
+            notes.filter((note) => note.includes(words)).length;
+          const now = {
+            confirmed: saying(heldOutcomes.confirmed),
+            failed: saying(heldOutcomes.failed),
+            skipped: saying(heldOutcomes.skipped),
+            declined: saying(heldOutcomes.declined),
+          };
+          expect(now.skipped).toBe(1);
+          return now;
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+      const shows = (
+        line: "stepDone" | "stepFailed" | "stepSkipped" | "stoppedApp"
+      ): number =>
+        card.split(JSON.stringify(say(line, "en")).slice(1, -1)).length - 1;
+
+      expect({
+        writes: held.shown.facts.length,
+        titles: await held.titles(),
+        waiting: await held.waiting(),
+        card: {
+          done: shows("stepDone"),
+          failed: shows("stepFailed"),
+          skipped: shows("stepSkipped"),
+          stopped: shows("stoppedApp"),
+        },
+        told,
+      }).toStrictEqual({
+        writes: 3,
+        titles: [before],
+        waiting: [],
+        card: { done: 1, failed: 1, skipped: 1, stopped: 1 },
+        told: { confirmed: 1, failed: 1, skipped: 1, declined: 0 },
       });
     }
   );

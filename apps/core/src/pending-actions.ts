@@ -221,11 +221,13 @@ const withServiceWordsCut = (error: unknown): unknown => {
 /**
  * Where a decision on a held action comes from: the chat platform it was
  * made on (`via`), and the chat whose card made it (`inChat`), which
- * decides only that chat's own.
+ * decides only that chat's own. `skipped`: a decline of one left unrun as
+ * an earlier write on its chat app card failed, which its chat is told.
  */
 interface Decided {
   via?: ChatPlatform;
   inChat?: ChatRef;
+  skipped?: boolean;
 }
 
 /** Whether `held` was held in chat `inChat`, when one is named. */
@@ -319,7 +321,7 @@ export const declinePendingAction = async (
   env: Env,
   identity: Identity,
   id: string,
-  { via, inChat }: Decided = {}
+  { via, inChat, skipped = false }: Decided = {}
 ): Promise<void> => {
   const person = await personOf(env, identity);
   const request = { person, id, ...(via === undefined ? {} : { via }) };
@@ -332,7 +334,12 @@ export const declinePendingAction = async (
   }
   await env.CONNECT.declineAction(request);
   if (held !== null) {
-    await tellChat(env, held, identity.userId, "declined");
+    await tellChat(
+      env,
+      held,
+      identity.userId,
+      skipped ? "skipped" : "declined"
+    );
   }
 };
 
