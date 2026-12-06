@@ -62,7 +62,7 @@ interface Deal {
 let deals: Deal[] = [];
 
 /** What Pipedrive answers its next request for deals instead, once. */
-let instead: (() => Response | Promise<Response>) | undefined;
+let instead: ((url: URL) => Response | Promise<Response>) | undefined;
 
 /** Whether Pipedrive answers every list of deals with none. */
 let hidden = false;
@@ -188,7 +188,7 @@ const { sent } = fakeInternet(async (request, url) => {
   }
   const answer = instead;
   instead = undefined;
-  return answer === undefined ? dealsPage(url.searchParams) : await answer();
+  return answer === undefined ? dealsPage(url.searchParams) : await answer(url);
 });
 const audit = auditEvents();
 
@@ -432,6 +432,44 @@ const steeredIndexes = (
           : Reflect.get(namespace, property, namespace),
     }),
   });
+
+/**
+ * Connect stopping in each of core's acks once it removed the events
+ * acked, before the index's commit: the page is read again.
+ */
+const stoppedBeforeCommit = () =>
+  steeredIndexes({
+    commit: () => {
+      throw new Error("Connect stopped before the commit");
+    },
+  });
+
+/**
+ * What core's start key of each event core took is made of, in order:
+ * its connection and its ID (core's connector-events.ts).
+ */
+const startKeysOf = (events: Delivered) =>
+  events.map(({ connection, id }) => [connection, id]);
+
+/** Whether `events` have the start keys `before` had, in order. */
+const sameKeys = (events: Delivered, before: Delivered): boolean =>
+  JSON.stringify(startKeysOf(events)) === JSON.stringify(startKeysOf(before));
+
+/** Each event's part, connection and ID, by part. */
+const byPart = (events: Delivered) =>
+  events
+    .toSorted((one, other) => one.payload.part - other.payload.part)
+    .map(({ connection, id, payload }) => [payload.part, connection, id]);
+
+/** The IDs of the events of `connection` among `events`. */
+const idsOf = (events: Delivered, connection: string): string[] =>
+  events.filter((event) => event.connection === connection).map(({ id }) => id);
+
+/** The IDs of `events` that one of `before` had too. */
+const sharedKeys = (events: Delivered, before: Delivered): string[] =>
+  events
+    .map(({ id }) => id)
+    .filter((eventId) => before.some((event) => event.id === eventId));
 
 /** A gate a test opens: `passed` resolves once it is opened. */
 const gate = () => {
@@ -1217,7 +1255,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("sends a page again, losing nothing, when a sync reads its source while core's ack commits it", async () => {
+  it("sends a page again under the same event IDs, losing nothing, when a sync reads its source while core's ack commits it", async () => {
     const { id, listener } = await connected();
     putEach(1, 150);
     const committing = gate();
@@ -1238,15 +1276,18 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     held.open();
     // The late commit is refused: the sync staged the page again.
-    const taken = told(await acking);
-    const again = told(await delivered());
+    const first = await acking;
+    const second = await delivered();
     await sync([listener]);
     const next = told(await delivered());
     later();
     await sync([listener]);
     const changes = await indexOf(id).checkpoint("changes");
     expect({
-      told: [taken, again, next],
+      told: [told(first), told(second), next],
+      // What core's start key is made of: the same, so no trigger starts
+      // twice for the page sent again.
+      startKeys: startKeysOf(second),
       listed: changes.checkpoint !== null,
       after: told(await delivered()),
     }).toStrictEqual({
@@ -1255,8 +1296,234 @@ describe("a sync connect reads where a listener names it", () => {
         [{ records: ids(1, 100), deleted: [] }],
         [{ records: ids(101, 150), deleted: [] }],
       ],
+      startKeys: startKeysOf(first),
       listed: true,
       after: [],
+    });
+  });
+
+  it("gives a page read again from the same place, unchanged, the same event IDs, whichever sequence it has", async () => {
+    const { listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const again = await delivered(stoppedBeforeCommit());
+    expect({
+      startKeys: startKeysOf(again),
+      sequences: again.map(({ payload }) => payload.sequence),
+    }).toStrictEqual({
+      startKeys: startKeysOf(first),
+      sequences: [2],
+    });
+  });
+
+  it("gives a page read again from the same place other event IDs once a record of it changed", async () => {
+    const { listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const unchanged = await delivered(stoppedBeforeCommit());
+    put(7, { title: "Deal 7, renamed" });
+    later();
+    await sync([listener]);
+    const changed = await delivered(stoppedBeforeCommit());
+    expect({
+      unchanged: sameKeys(unchanged, first),
+      changed: sharedKeys(changed, first),
+      told: told(changed),
+    }).toStrictEqual({
+      unchanged: true,
+      changed: [],
+      told: [{ records: ids(1, 100), deleted: [] }],
+    });
+  });
+
+  it("gives a page read again from the same place other event IDs when it leads to another checkpoint", async () => {
+    const { listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const unchanged = await delivered(stoppedBeforeCommit());
+    // The same deals, its cursor written otherwise: the same place in
+    // Pipedrive's list, another checkpoint to the index.
+    instead = async () => {
+      const page = dealsPage(
+        new URLSearchParams({ sort_by: "id", limit: "100" })
+      );
+      const { data } = z
+        .object({ data: z.array(z.unknown()) })
+        .parse(await page.json());
+      return Response.json({
+        success: true,
+        data,
+        additional_data: { next_cursor: btoa("0100") },
+      });
+    };
+    later();
+    await sync([listener]);
+    const otherCheckpoint = await delivered(stoppedBeforeCommit());
+    expect({
+      unchanged: sameKeys(unchanged, first),
+      otherCheckpoint: sharedKeys(otherCheckpoint, first),
+      told: told(otherCheckpoint),
+    }).toStrictEqual({
+      unchanged: true,
+      otherCheckpoint: [],
+      told: [{ records: ids(1, 100), deleted: [] }],
+    });
+  });
+
+  it("gives another source's page of the same records other event IDs", async () => {
+    const one = await connected();
+    const other = await connected();
+    putEach(1, 3);
+    await sync([one.listener, other.listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([one.listener, other.listener]);
+    const again = await delivered(stoppedBeforeCommit());
+    expect({
+      again: [idsOf(again, one.id), idsOf(again, other.id)],
+      shared: idsOf(first, one.id).filter((eventId) =>
+        idsOf(first, other.id).includes(eventId)
+      ),
+    }).toStrictEqual({
+      again: [idsOf(first, one.id), idsOf(first, other.id)],
+      shared: [],
+    });
+  });
+
+  it("gives a page other event IDs once its index was erased, though read again from the start with the same records", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const unchanged = await delivered(stoppedBeforeCommit());
+    await indexOf(id).erase();
+    later();
+    await sync([listener]);
+    const erased = await delivered(stoppedBeforeCommit());
+    expect({
+      unchanged: sameKeys(unchanged, first),
+      erased: sharedKeys(erased, first),
+      told: told(erased),
+    }).toStrictEqual({
+      unchanged: true,
+      erased: [],
+      told: [{ records: ids(1, 100), deleted: [] }],
+    });
+  });
+
+  it("gives every part of a page read again from the same place, unchanged, its same event ID", async () => {
+    const { listener } = await connected();
+    for (let dealId = 1; dealId <= 100; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "x") });
+    }
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const again = await delivered(stoppedBeforeCommit());
+    expect({
+      parts: first.length > 1,
+      again: byPart(again),
+    }).toStrictEqual({
+      parts: true,
+      again: byPart(first),
+    });
+  });
+
+  it("gives a page read again from the same place other event IDs when it differs only in an ID it deletes", async () => {
+    const { listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    await delivered();
+    put(1, { title: "Deal 1, renamed" });
+    later();
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const unchanged = await delivered(stoppedBeforeCommit());
+    // The same changes, and deal 2 deleted at the time of deal 1's change:
+    // the same records, the same checkpoint, one more ID deleted.
+    instead = async (url) => {
+      const { data, additional_data } = z
+        .object({
+          data: z.array(z.object({ update_time: z.string() }).loose()),
+          additional_data: z.unknown(),
+        })
+        .parse(await dealsPage(url.searchParams).json());
+      const deal = deals.find((each) => each.id === 2);
+      return Response.json({
+        success: true,
+        data: [
+          ...data,
+          {
+            ...deal,
+            status: "deleted",
+            is_deleted: true,
+            update_time: data.at(-1)?.update_time,
+          },
+        ],
+        additional_data,
+      });
+    };
+    later();
+    await sync([listener]);
+    const deleting = await delivered(stoppedBeforeCommit());
+    expect({
+      told: [told(first), told(deleting)],
+      unchanged: sameKeys(unchanged, first),
+      deleting: sharedKeys(deleting, first),
+    }).toStrictEqual({
+      told: [
+        [{ records: ["1"], deleted: [] }],
+        [{ records: ["1"], deleted: ["2"] }],
+      ],
+      unchanged: true,
+      deleting: [],
+    });
+  });
+
+  it("gives a page read again from the same place other event IDs when it differs only in an ID it left out", async () => {
+    const { listener } = await connected();
+    putEach(1, 3);
+    await sync([listener]);
+    const first = await delivered(stoppedBeforeCommit());
+    later();
+    await sync([listener]);
+    const unchanged = await delivered(stoppedBeforeCommit());
+    // A deal too large to send, updated before the others: the listing's
+    // records and checkpoint stay as they were, and it names deal 4 left
+    // out.
+    const earliest = deals[0]?.update_time ?? "";
+    put(4, { title: "x".repeat(17_000) });
+    deals = deals.map((deal) =>
+      deal.id === 4 ? { ...deal, update_time: earliest } : deal
+    );
+    later();
+    await sync([listener]);
+    const leavingOut = await delivered(stoppedBeforeCommit());
+    expect({
+      told: [told(first), told(leavingOut)],
+      unchanged: sameKeys(unchanged, first),
+      leavingOut: sharedKeys(leavingOut, first),
+    }).toStrictEqual({
+      told: [
+        [{ records: ids(1, 3), deleted: [] }],
+        [{ records: ids(1, 3), deleted: [] }],
+      ],
+      unchanged: true,
+      leavingOut: [],
     });
   });
 

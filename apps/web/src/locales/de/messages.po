@@ -23226,6 +23226,10 @@ msgstr "Das KI-Konto Ihres Unternehmens hat sein Limit erreicht. Ein Admin kann 
 msgid "Your company’s name"
 msgstr "Der Name deines Unternehmens"
 
+#: src/error-words.ts
+msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
+msgstr "Die Einstellungen Ihres Unternehmens für diesen Dienst erlauben Grasp nicht, ihn zu lesen. Erneutes Verbinden ändert daran nichts. Bitten Sie die Person, die ihn in Ihrem Unternehmen verwaltet, Grasp zuzulassen."
+
 #: src/sign-in-errors.ts
 msgid "Your company's sign-in asked you to sign in first. Sign in again."
 msgstr "Die Anmeldung Ihres Unternehmens verlangt, dass Sie sich zuerst anmelden. Melden Sie sich erneut an."

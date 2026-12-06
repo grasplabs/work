@@ -23226,6 +23226,10 @@ msgstr "Het AI-account van je bedrijf heeft zijn limiet bereikt. Een beheerder k
 msgid "Your company’s name"
 msgstr "De naam van je bedrijf"
 
+#: src/error-words.ts
+msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
+msgstr "De instellingen van je bedrijf voor deze dienst staan niet toe dat Grasp hem leest. Opnieuw koppelen helpt niet. Vraag wie hem in je bedrijf beheert om Grasp toe te staan."
+
 #: src/sign-in-errors.ts
 msgid "Your company's sign-in asked you to sign in first. Sign in again."
 msgstr "De inlog van je bedrijf vroeg je eerst in te loggen. Log opnieuw in."

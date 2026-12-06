@@ -19,7 +19,7 @@ import { allEvents } from "./audit-events.ts";
 import { heldCallsOf } from "./chat-follow.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { keptReadsErasedAtEnd, mailConnection } from "./mail-connection.ts";
 import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -1177,6 +1177,9 @@ const mailGranted = async (): Promise<void> => {
     ["MAIL_REPLY", { name: "MAIL_READ", read: true }],
     { audience: "everyone" }
   );
+  // What the Brain keeps of reads through it is the whole company's:
+  // erased once the test ends, so no later test reads it.
+  keptReadsErasedAtEnd(mail.id, await admin.api.whoami());
   const providers = testBinding("CONNECT_PROVIDERS");
   if (!isFetcher(providers)) {
     throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");

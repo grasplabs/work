@@ -5,7 +5,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -14,6 +14,7 @@ import type { Release } from "../src/app-releases.ts";
 import type { RecalledItem } from "../src/brain-next.ts";
 import {
   addSource,
+  eraseSource,
   recallAs,
   recallOwnedAs,
   recalledTokens,
@@ -46,9 +47,14 @@ import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
+import { embeddedNow } from "./embedded-now.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  keptReadsErasedAtEnd,
+  mailConnection,
+  mailWithSearch,
+} from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
@@ -139,13 +145,21 @@ const notesChat = async (
   };
 };
 
-/** Adds `text` to the shared store: readable by everyone. */
+/**
+ * Adds `text` to the shared store, readable by everyone: erased once the
+ * test ends, so no later test reads it.
+ */
 const sharedSource = async (text: string): Promise<void> => {
+  const source = { producer: "upload", id: crypto.randomUUID() } as const;
+  const readers = { kind: "everyone" } as const;
   await addSource(env, {
-    source: { producer: "upload", id: crypto.randomUUID() },
+    source,
     change: crypto.randomUUID(),
     text,
-    readers: { kind: "everyone" },
+    readers,
+  });
+  onTestFinished(async () => {
+    await eraseSource(env, { source, readers, reason: "deleted" });
   });
 };
 
@@ -573,8 +587,9 @@ describe("what a chat writes for others once it used something only its person m
           ).join(" ")
         );
       }
-      // A memory about themselves too long for what the search leaves.
-      const long = Array.from({ length: 60 }, () => word()).join(" ");
+      // A memory about themselves too long for what the search leaves:
+      // some 900 characters, within a statement's 1,000.
+      const long = Array.from({ length: 26 }, () => word()).join(" ");
       await rememberAs(env, builder.userId, {
         change: crypto.randomUUID(),
         about: { kind: "person", own: true },
@@ -730,6 +745,9 @@ describe("what a chat writes for others once it used something only its person m
       const company = await mailConnection([], mailWithSearch, {
         audience: "everyone",
       });
+      // What the Brain keeps of what is read through it is the whole
+      // company's: erased once the test ends, so no later test reads it.
+      keptReadsErasedAtEnd(company.id, await shared.admin.api.whoami());
       await requestGranted(idp, shared.admin, {
         subject: shared.chats.agent,
         object: { type: "connection", connectionId: company.id },
@@ -1607,10 +1625,10 @@ describe("what a chat writes after reading an App that kept what the Brain drew 
           actions: ["read"],
           binding: "KEPT",
         });
-        // Words none of the Brain's passages hold: its recall before the
-        // question hands over nothing, so only the App's answer can mark
-        // the chat.
-        await notes.ask("Copy over one note.");
+        // A question of no word runs no recall, so only the App's answer
+        // can mark the chat.
+        await embeddedNow(builder.userId);
+        await notes.ask("?");
         return {
           kept: await noteTitles(builder.userId, kept.app, kept.release),
           answers: await answers(notes.chats.stub, notes.chat.id),
@@ -1655,14 +1673,6 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
       const company = await mailConnection([], mailWithSearch, {
         audience: "everyone",
       });
-      const connected = await supplierMemory(
-        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
-        { kind: "connection", connectionId: company.id }
-      );
-      const uploaded = await supplierMemory(
-        { producer: "upload", id: crypto.randomUUID() },
-        { kind: "everyone" }
-      );
       /**
        * A fresh Notes App, a workflow of the builder's that recalls
        * `supplier` from the Brain by default and writes the first passage
@@ -1723,9 +1733,15 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
           actions: ["call"],
           binding: `NOTES_${unique().replaceAll(/\W/gu, "_").toUpperCase()}`,
         });
+        // Every passage embedded before the run, so what its recall finds
+        // never depends on when the clock embeds: its first item is the
+        // passage the supplier's own word finds, which words find, ranked
+        // above any that meaning alone finds.
+        await embeddedNow(builder.userId);
         const { runId } = await builder.api.workflowResources.start(
           workflow.id,
-          // By its own word alone: "Supplier" would find the other's too.
+          // By its own word alone: "Supplier" would find any other
+          // supplier's too.
           {
             expected: 1,
             args: { question: supplier.replace("Supplier ", "") },
@@ -1756,10 +1772,9 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
           actions: ["read"],
           binding: "WRITTEN",
         });
-        // Words none of the Brain's passages hold: its recall before the
-        // question hands over nothing, so only the App's answer can mark
-        // the chat.
-        await chat.ask("Copy over one note.");
+        // A question of no word runs no recall, so only the App's answer
+        // can mark the chat.
+        await chat.ask("?");
         return {
           status: run.status,
           runId,
@@ -1769,12 +1784,22 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
           titles: await chat.titles(),
         };
       };
+      // The upload's first, before the connection's passage is kept: its
+      // run can recall nothing from outside, by words or by meaning.
+      const uploaded = await supplierMemory(
+        { producer: "upload", id: crypto.randomUUID() },
+        { kind: "everyone" }
+      );
+      const uploadTitle = `from-upload-${unique()}`;
+      const fromUpload = await copiesWritten(uploaded.supplier, uploadTitle);
+      const connected = await supplierMemory(
+        { producer: "connected", id: `${company.id}/0/${"0".repeat(64)}` },
+        { kind: "connection", connectionId: company.id }
+      );
       const fromConnection = await copiesWritten(
         connected.supplier,
         `from-connection-${unique()}`
       );
-      const uploadTitle = `from-upload-${unique()}`;
-      const fromUpload = await copiesWritten(uploaded.supplier, uploadTitle);
       const { runId: connectionRun, ...connection } = fromConnection;
       const { runId: _uploadRun, ...upload } = fromUpload;
 
