@@ -1,5 +1,5 @@
 import { firstAgentId } from "@grasp-os/shared/agents";
-import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { AppShellPage } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { Container } from "@grasp-os/ui/components/container";
 import { useLingui } from "@lingui/react/macro";
@@ -14,7 +14,7 @@ import { agentInstructionsFor } from "../agents/unsaved-instructions.ts";
 import type { Session } from "../core.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
-import { loadFromCore, orNull } from "../load-from-core.tsx";
+import { loadFromCore, nullIfRefused, orNull } from "../load-from-core.tsx";
 
 // One agent's page (agents/agent-page.tsx): one of the company's for its
 // admins, or the person's own for them alone. Anyone else is sent to the
@@ -43,16 +43,8 @@ const readFirstAccess = async (session: Session): Promise<FirstAgentAccess> => {
  * refuses it to the person, who then isn't its owner or the company's
  * admin (`role.forbidden`, whatever the ID).
  */
-const readAgent = async (session: Session, agentId: string) => {
-  try {
-    return await session.connections.agent(agentId);
-  } catch (error) {
-    if (roleErrors.codeOf(error) === "role.forbidden") {
-      return null;
-    }
-    throw error;
-  }
-};
+const readAgent = async (session: Session, agentId: string) =>
+  await nullIfRefused(session.connections.agent(agentId));
 
 const AgentRoutePage = () => {
   const { t } = useLingui();
