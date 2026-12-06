@@ -326,14 +326,20 @@ export const readInto = async (page: Page, next: Locator): Promise<void> => {
 
 /**
  * `readUntil` the step's way on (`wayOn`) can be clicked: it fades in,
- * inert until then, once the step's line has been read.
+ * inert until then, once the step's line has been read, or, for a way on
+ * that comes after several lines, once all of them have (`withinMs` on the
+ * page's clock).
  */
-export const readOn = async (page: Page, wayOn: Locator): Promise<void> => {
+export const readOn = async (
+  page: Page,
+  wayOn: Locator,
+  withinMs = wayOnMs
+): Promise<void> => {
   await readUntil(
     page,
     async () => {
       await wayOn.click({ trial: true, timeout: lookMs });
     },
-    wayOnMs
+    withinMs
   );
 };

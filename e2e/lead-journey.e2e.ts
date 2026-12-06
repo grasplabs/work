@@ -9,11 +9,13 @@ import {
   addressOf,
   personIn,
   signedInFor,
+  throughTheGuide,
   today,
   voiceless,
 } from "./interview-turns.ts";
 import { apiOf, signInStaff } from "./people.ts";
 import type { Person } from "./people.ts";
+import { installReadingClock } from "./speech.ts";
 
 // A team lead's interview, end to end (GRA-339): their link, the screens
 // before it, the interview with Grasp's agent about the work of their
@@ -91,18 +93,20 @@ test("a lead has their interview about their team, agrees to its summary, and th
     });
   });
 
-  // The screens before it, signed in as Lea.
+  // The screens before it, signed in as Lea, the guide read through.
   await signedInFor(page, addressOf(ids.lea));
+  await installReadingClock(page);
   await page.goto(await interviewLinkOf(ids.lea));
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Let’s start" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();
-  await page.getByRole("button", { name: "I’m ready" }).click();
-
   // He asks about the team; the lead answers, and agrees to his summary.
-  await expect(
-    page.getByText("Hi Lea, I'm Stephen. What does your team do every week?")
-  ).toBeVisible();
+  await throughTheGuide(page, {
+    ready: page.getByRole("button", { name: "I’m ready" }),
+    first: page.getByText(
+      "Hi Lea, I'm Stephen. What does your team do every week?"
+    ),
+  });
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
   await answer.press("Enter");
