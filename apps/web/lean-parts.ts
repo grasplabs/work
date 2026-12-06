@@ -132,50 +132,81 @@ const holders: ReadonlySet<string> = new Set([
   "starting-style",
 ]);
 
+/** What a part of the stylesheet holds (`stylesheetPart`). */
+export interface Part {
+  /** Every rule written by hand: what every page paints first. */
+  hand?: boolean;
+  /**
+   * The generated rules for these class names: a rule is kept when it
+   * names one of them. Every generated rule without it; none with an
+   * empty set.
+   */
+  used?: ReadonlySet<string>;
+  /**
+   * `used` is every class of what is drawn, as drawn: a rule is kept only
+   * when one of its selectors names classes among them alone (a rule for
+   * a state or a place the drawing isn't in goes). A lean page's `used` is
+   * what its modules' code holds, which may name a class only by a
+   * variable: there, any one is enough.
+   */
+  exact?: boolean;
+  /**
+   * Keyframes and registered properties (StyleX's), which only generated
+   * rules use. By default with the generated rules and not with the hand
+   * part alone; false where nothing that is drawn moves.
+   */
+  animations?: boolean;
+}
+
 /**
- * A part of the stylesheet `css` (above): `hand`, every rule but those
- * generated for class names; or the generated rules for the class names in
- * `used`, every one without it. A rule is generated when it names classes,
- * all of them made by Tailwind's `utilities` layer or by StyleX. Keyframes
- * and registered properties (StyleX's) go with the generated rules, which
- * animate, unless `animations` is false (what index.html draws first moves
- * nothing); anything else that isn't a rule for a selector (a font, a
- * layer's order) is the first part's. A rule only goes: one changed would be written back
- * from Lightning CSS's own tree, which doesn't read back every rule it
- * writes. A rule written by hand after a generated one fails: the parts
- * would no longer keep the whole's order.
+ * A part of the stylesheet `css` (above), in one pass. A rule is generated
+ * when it names classes, all of them made by Tailwind's `utilities` layer
+ * or by StyleX; anything else that isn't a rule for a selector (a font, a
+ * layer's order) goes with the hand-written rules. A rule only goes: one
+ * changed would be written back from Lightning CSS's own tree, which
+ * doesn't read back every rule it writes. A rule written by hand after a
+ * generated one fails: the parts would no longer keep the whole's order.
  */
 export const stylesheetPart = (
   css: string,
-  part: "hand" | { used?: ReadonlySet<string>; animations?: boolean }
+  { hand = false, used, exact = false, animations = !hand }: Part
 ): string => {
   const code = Buffer.from(css);
   const utilities = utilityClasses(code);
+  const isGenerated = (names: readonly string[]): boolean =>
+    names.length > 0 &&
+    names.every((name) => stylexClass.test(name) || utilities.has(name));
   let generatedSeen = false;
   const keeps = (rule: Rule): boolean => {
     if (holders.has(rule.type)) {
       return true;
     }
-    const names = rule.type === "style" ? classNames(rule.value.selectors) : [];
-    const generated =
-      names.length > 0 &&
-      names.every((name) => stylexClass.test(name) || utilities.has(name));
-    if (rule.type === "style" && !generated && generatedSeen) {
+    if (rule.type === "keyframes" || rule.type === "property") {
+      return animations;
+    }
+    if (rule.type !== "style") {
+      return hand;
+    }
+    const generated = isGenerated(classNames(rule.value.selectors));
+    if (!generated && generatedSeen) {
       throw new Error(
         `lean-parts: a rule written by hand follows a generated one, at line ${rule.value.loc.line}`
       );
     }
     generatedSeen ||= generated;
-    const animates = rule.type === "keyframes" || rule.type === "property";
-    if (part === "hand") {
-      return !generated && !animates;
+    if (!generated) {
+      return hand;
     }
-    return (
-      (animates && part.animations !== false) ||
-      (generated &&
-        (part.used === undefined ||
-          names.some((name) => part.used?.has(name) === true)))
-    );
+    if (used === undefined) {
+      return true;
+    }
+    if (!exact) {
+      return classNames(rule.value.selectors).some((name) => used.has(name));
+    }
+    return rule.value.selectors.some((selector) => {
+      const names = classNames(selector);
+      return names.length > 0 && names.every((name) => used.has(name));
+    });
   };
   // Written for the same browsers already: nothing to lower again, and
   // Damsko's `light-dark()` stays as it is (vite.config.ts).
@@ -484,12 +515,12 @@ export const leanParts = ({
         // With the generated rules what index.html draws before the app
         // (the outline) names, which come again in the app's part, in the
         // same order: the hand-written ones first.
-        const firstPaintCss =
-          stylesheetPart(whole.source, "hand") +
-          stylesheetPart(whole.source, {
-            used: firstPaintClasses(),
-            animations: false,
-          });
+        const firstPaintCss = stylesheetPart(whole.source, {
+          hand: true,
+          used: firstPaintClasses(),
+          exact: true,
+          animations: false,
+        });
         const firstPaint = `<link rel="stylesheet" href="${emit("first-paint.css", firstPaintCss)}">`;
         const metas = [
           `<meta name="${stylesMeta("whole")}" content="${emit("app.css", stylesheetPart(whole.source, {}))}">`,

@@ -70,4 +70,31 @@ describe("the pages that show the app's empty frame first", () => {
       pages.map(({ address }) => ({ address, framed: !frameless(address) }))
     ).toStrictEqual(pages);
   });
+
+  it("reads an address as the router does, whatever its case or trailing slash", () => {
+    const addresses = [
+      "/Sign-In/",
+      "/SETUP",
+      "/interview//",
+      "/apps/abc/Full",
+      "/apps/abc/draft/some/where/",
+      // An App called "full": its settings are in the frame.
+      "/apps/full/settings",
+      // No such page: the shell's own not-found, in the frame.
+      "/no/such/page",
+      "/",
+    ];
+    expect(
+      Object.fromEntries(addresses.map((each) => [each, frameless(each)]))
+    ).toStrictEqual({
+      "/Sign-In/": true,
+      "/SETUP": true,
+      "/interview//": true,
+      "/apps/abc/Full": true,
+      "/apps/abc/draft/some/where/": true,
+      "/apps/full/settings": false,
+      "/no/such/page": false,
+      "/": false,
+    });
+  });
 });

@@ -25,7 +25,7 @@ import { ChatToggle } from "../chat/chat-toggle.tsx";
 import { useShownPresence } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import type { Loaded } from "../load-from-core.tsx";
-import { sidebarKey } from "../outline/outline.tsx";
+import { frameSidebar } from "../outline/outline.tsx";
 import { AiKeyBanner, providersOf } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
 import { InFrame } from "./in-frame.ts";
@@ -275,7 +275,7 @@ export const AppFrame = ({
     // Damsko's Toaster (below) is the app's one place for toasts: a page
     // mounts none of its own and calls Damsko's `toast`.
     <>
-      <SidebarProvider storageKey={sidebarKey}>
+      <SidebarProvider {...frameSidebar}>
         <AppSidebar core={core} identity={identity} />
         {panels === undefined ? (
           card

@@ -8,24 +8,58 @@ import { peopleIn } from "./people.ts";
 // drawn by the build from Damsko's own parts: apps/web/src/outline/): its
 // sidebar and card stand exactly where the app's own stand once it has
 // drawn them, open or folded as the person left the sidebar, and on a
-// phone the card alone. So it hands over to the app with nothing moving,
-// whatever Damsko's frame becomes. Then it is gone; a page drawn outside
-// the frame never shows it.
+// phone the card alone, looking as the app's do. So it hands over to the
+// app with nothing moving, whatever Damsko's frame becomes. Then it is
+// gone; a page drawn outside the frame never shows it.
 
-/** Where the frame's sidebar and card stand in `scope`, rounded to the pixel. */
-const boxes = async (page: Page, scope: "#outline" | "#root") =>
+/** The page's own code held back: what shows is index.html and its first stylesheet alone. */
+const holdTheApp = async (page: Page): Promise<void> => {
+  await page.route(
+    /\/assets\/(?:index|locale-preload|boot-preload)-[\w-]+\.js$/u,
+    () => {
+      // Never answered.
+    }
+  );
+};
+
+/** Once the first stylesheet has come and applies. */
+const firstPaintStyled = async (page: Page): Promise<void> => {
+  await page.waitForFunction(() =>
+    [...document.styleSheets].some(
+      (sheet) =>
+        sheet.href?.includes("/assets/first-paint-") === true &&
+        sheet.cssRules.length > 0
+    )
+  );
+};
+
+/**
+ * How the frame's sidebar and card stand in `scope`: their boxes, rounded
+ * to the pixel, what they say of themselves, and how they look.
+ */
+const frameIn = async (page: Page, scope: "#outline" | "#root") =>
   await page.evaluate((within) => {
-    const box = (selector: string) => {
-      const element = document.querySelector(`${within} ${selector}`);
+    const part = (selector: string) => {
+      const element = document.querySelector<HTMLElement>(
+        `${within} ${selector}`
+      );
       if (element === null || element.getClientRects().length === 0) {
         return null;
       }
       const { x, y, width, height } = element.getBoundingClientRect();
-      return [x, y, width, height].map(Math.round);
+      const style = getComputedStyle(element);
+      const { variant, collapsible, side, state } = element.dataset;
+      return {
+        box: [x, y, width, height].map(Math.round),
+        data: { variant, collapsible, side, state },
+        backgroundColor: style.backgroundColor,
+        borderRadius: style.borderRadius,
+        line: getComputedStyle(element, "::after").boxShadow,
+      };
     };
     return {
-      sidebar: box('aside[data-slot="sidebar"]'),
-      card: box('[data-slot="sidebar-inset"]'),
+      sidebar: part('aside[data-slot="sidebar"]'),
+      card: part('[data-slot="sidebar-inset"]'),
     };
   }, scope);
 
@@ -34,7 +68,9 @@ for (const { name, viewport, folded } of [
   { name: "folded", viewport: { width: 1440, height: 900 }, folded: true },
   { name: "on a phone", viewport: { width: 390, height: 844 }, folded: false },
 ]) {
-  test(`stands where the app's frame will, ${name}`, async ({ pageOf }) => {
+  test(`stands where the app's frame will, as it looks, ${name}`, async ({
+    pageOf,
+  }) => {
     const { member } = peopleIn("outline");
     const page = await pageOf(member, { viewport });
     if (folded) {
@@ -43,19 +79,17 @@ for (const { name, viewport, folded } of [
       });
     }
 
-    // The page's own code held back: what shows is index.html alone.
-    await page.route(/\/assets\/index-[\w-]+\.js$/u, () => {
-      // Never answered.
-    });
+    await holdTheApp(page);
     await page.goto("/", { waitUntil: "commit" });
+    await firstPaintStyled(page);
     await expect(page.locator("#outline")).toBeVisible();
-    const outline = await boxes(page, "#outline");
+    const outline = await frameIn(page, "#outline");
     await page.unrouteAll({ behavior: "ignoreErrors" });
 
     await page.reload();
     await expect(page.locator("#root [data-slot=sidebar-inset]")).toBeVisible();
     await expect(page.locator("#outline")).toBeHidden();
-    expect(outline).toStrictEqual(await boxes(page, "#root"));
+    expect(outline).toStrictEqual(await frameIn(page, "#root"));
     expect(outline.card).not.toBeNull();
     if (viewport.width < 1024) {
       expect(outline.sidebar).toBeNull();
@@ -64,10 +98,8 @@ for (const { name, viewport, folded } of [
 }
 
 test("never shows on a page drawn outside the frame", async ({ page }) => {
-  await page.route(/\/assets\/index-[\w-]+\.js$/u, () => {
-    // Never answered.
-  });
+  await holdTheApp(page);
   await page.goto("/sign-in", { waitUntil: "commit" });
-  await expect(page.locator("head link[rel=stylesheet]")).toHaveCount(1);
+  await firstPaintStyled(page);
   await expect(page.locator("#outline")).toBeHidden();
 });
