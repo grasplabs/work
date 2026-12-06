@@ -44,7 +44,8 @@ import { parameterSegment } from "./protocol.ts";
 //   not the vendor's paths, and egress holds it to them (GRA-2356). A
 //   path's literal words say what its name may not: one Grasp never runs
 //   refuses it, a change or a delivery makes it no read, and a delivery
-//   makes a change reach others.
+//   makes a change reach others, as does a write to a collection of what
+//   people said (`POST …/chats/{c}/messages`, GRA-2374).
 // - Its description is never read: it is the vendor's text, written for
 //   the model, and may be written to steer it.
 // - What Grasp never does is refused by name, for every tool (GRA-717);
@@ -273,17 +274,23 @@ const addressWords: readonly string[] = ["callback", "webhook"];
 /**
  * Input property words, matched where a word starts (`username`), that
  * name the people and places a change acts on: a message posted in a
- * channel, an issue assigned, a URL called, a watcher told. A read that
- * takes them only filters by them.
+ * channel, an issue assigned, a URL called, a watcher told, a campaign's
+ * audience, the people of an event. A read that takes
+ * them only filters by them. Not `person` or `contact`: as a word's
+ * start they name a CRM's records (`person_id`, `contact_id`) and what is
+ * one's own (`personal`), which a change edits without telling anyone.
  */
 const targetWords: readonly string[] = [
   "address",
   "assignee",
+  "audience",
+  "callee",
   "channel",
   "follower",
   "member",
   "mention",
   "participant",
+  "people",
   "phone",
   "receiver",
   "reviewer",
@@ -329,10 +336,25 @@ const sendingStems: readonly string[] = [
 ];
 
 /**
+ * The sending stems whose input an enum with `none` or `never` switches
+ * (`sendUpdates`, `notify`): the others name what is published,
+ * scheduled or submitted, whose `none` is a state (`switchValues`).
+ */
+const switchingStems: readonly string[] = ["notif", "send"];
+
+/**
  * Name words that answer people: a change named with one reaches them,
  * while a draft may name one as what it holds (`create_reply_draft`).
  */
 const answeringWords: ReadonlySet<string> = new Set(["reply", "respond"]);
+
+/**
+ * Name words that answer an invitation, which tells its organiser
+ * (`events/{id}/accept`, `decline_event`): a change named with one
+ * reaches others, a draft too, as no draft is written by accepting. Not
+ * `cancel`, which stops a job as often as it calls a meeting off.
+ */
+const invitationWords: ReadonlySet<string> = new Set(["accept", "decline"]);
 
 /** The change words that write a draft rather than act on it. */
 const writingWords: ReadonlySet<string> = new Set([
@@ -515,6 +537,9 @@ const neverEnds: readonly string[] = [
   "share",
 ];
 
+/** The methods a read sends. */
+const readMethods: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+
 /** A JSON Schema `format` whose value is a date, a time or a span. */
 const timeFormats: ReadonlySet<string> = new Set([
   "date",
@@ -606,7 +631,131 @@ export const isNeverPath = (path: string): boolean =>
 
 /** Whether `word` sends something to people, or answers them. */
 const delivers = (word: string): boolean =>
-  isOneOf(sendingWords, word) || isOneOf(answeringWords, word);
+  isOneOf(sendingWords, word) ||
+  isOneOf(answeringWords, word) ||
+  isOneOf(invitationWords, word);
+
+/**
+ * Name words for what is sent to people, named by its noun rather than a
+ * verb that delivers: a change that writes one reaches others, a comment
+ * as a message does (`add_comment`, `create_sms`, `sendsByNoun`), while a
+ * read of them stays a read (`list_comments`), tending to them sends
+ * nothing (`mark_notification`), and a draft of one is no message yet.
+ * A write route that ends in one posts one (`writesToSaid`). `posts`
+ * here, as `post` is a word that delivers: the plural only names what is
+ * sent. Not `call`, which a CRM logs as a record (`create_call`): a
+ * call's people are its `callee` and `phone`.
+ */
+const deliveredWords: ReadonlySet<string> = new Set([
+  "announcement",
+  "announcements",
+  "comment",
+  "comments",
+  "notification",
+  "notifications",
+  "posts",
+  "replies",
+  "sms",
+  "tweet",
+  "tweets",
+]);
+
+/**
+ * Name words for what people say that are also verbs for saying it: one
+ * leading a name may be its verb (`email_list` emails a list). Not a
+ * plural, which only names what a tool acts on (`messages_list`), nor a
+ * word that is no verb (`conversation`, `inbox`).
+ */
+const sayingWords: ReadonlySet<string> = new Set([
+  "chat",
+  "dm",
+  "email",
+  "mail",
+  "message",
+  "sms",
+]);
+
+/**
+ * Whether a name's first word may be its verb, sending to people what its
+ * second names: a word that delivers before any word (`send_list`,
+ * `post_list`), and a word for saying before a last word `list`, the one
+ * verb that reads and is also a group one sends to (`email_list`). Before
+ * another verb that reads, or a `list` that lists something
+ * (`mail_list_messages`), it is a server's name (`chat_search`,
+ * `mail_get_message`).
+ */
+const sendsTo = (words: readonly string[]): boolean => {
+  const [first = "", second = ""] = words;
+  return (
+    delivers(first) ||
+    (second === "list" && words.length === 2 && sayingWords.has(first))
+  );
+};
+
+/**
+ * Whether a tool named by `words` reads by its name: its first word is a
+ * verb that reads, or its second is, after a first that is no verb that
+ * sends to it (`sendsTo`).
+ */
+const readsByName = (words: readonly string[]): boolean =>
+  readVerbs.has(words[0] ?? "") ||
+  (readVerbs.has(words[1] ?? "") && !sendsTo(words));
+
+/** Words after which a name's phrase for what it acts on has ended. */
+const phraseEnds: ReadonlySet<string> = new Set([
+  "as",
+  "at",
+  "by",
+  "for",
+  "from",
+  "in",
+  "into",
+  "on",
+  "to",
+  "via",
+  "with",
+]);
+
+/**
+ * Verbs that add what a change sends to its list, as a writing verb
+ * writes it (`comments_insert`, `append_comment`): kept out of
+ * `writingWords`, which a draft is written with.
+ */
+const insertingWords: ReadonlySet<string> = new Set(["append", "insert"]);
+
+/**
+ * Whether a name's `word` only says how its change is done or which
+ * version it is (`v2`, `2`, `bulk`, `batch`, `async`), passed over to
+ * find what follows a noun or what a path's segment holds.
+ */
+const isMannerWord = (word: string): boolean =>
+  /^v?\d+$/u.test(word) || ["async", "batch", "bulk"].includes(word);
+
+/**
+ * Whether a change named by `words` sends what it names by its noun
+ * (`deliveredWords`): led by a verb for saying it, whatever follows
+ * (`sms_list`, and so any change named `sms_*`, `sms_update_template`
+ * too), or with a verb that writes or inserts it where the noun is what
+ * it writes, ending its name or followed by a word that ends the phrase
+ * or a verb, past words for how it is done (`add_comment`,
+ * `add_comment_to_pending_review`, `posts_create`, `comments_insert`,
+ * `create_comment_v2`, `comments_batch_create`), not by another noun it
+ * only qualifies (`create_comment_template`). Tending
+ * to what was sent sends nothing (`mark_notification`,
+ * `dismiss_notification`).
+ */
+const sendsByNoun = (words: readonly string[]): boolean =>
+  (deliveredWords.has(words[0] ?? "") && sayingWords.has(words[0] ?? "")) ||
+  (words.some((word) => writingWords.has(word) || insertingWords.has(word)) &&
+    words.some((word, index) => {
+      const next = words.slice(index + 1).find((after) => !isMannerWord(after));
+      return (
+        deliveredWords.has(word) &&
+        (next === undefined ||
+          phraseEnds.has(next) ||
+          isOneOf(changeWords, next))
+      );
+    }));
 
 /**
  * The fewest letters a word for what people say has to be found inside a
@@ -667,6 +816,95 @@ const writesDraftAnswer = (piece: string): boolean => {
 export const isDeliveringPath = (path: string): boolean =>
   literalPieces(path).some(pieceDelivers);
 
+/** A request a declared tool sends: its method and its path's template. */
+export interface RuledRoute {
+  method: string;
+  path: string;
+}
+
+/**
+ * The words for what people said, or what is sent to them, that end a
+ * write route's last segment (`writesToSaid`): the conversation words,
+ * `replies`, a collection one posts a reply to (`…/messages/{m}/replies`,
+ * `…/comments/{id}/replies`), and the words for what is sent.
+ */
+const saidWords: ReadonlySet<string> = new Set([
+  ...conversationWords,
+  "replies",
+  ...deliveredWords,
+]);
+
+/** Words that end a path's segment as its format, not what it names. */
+const formatWords: ReadonlySet<string> = new Set(["json", "xml"]);
+
+/**
+ * The word that names what a path's last segment holds: its last word,
+ * split as a name is (`emailTemplates` holds templates, `Messages.json`
+ * messages, `chat.meMessage` a message), past a format's and past words
+ * for how or which version (`messages_v2`).
+ */
+const lastWordOf = (words: readonly string[]): string =>
+  words.findLast((word) => !formatWords.has(word) && !isMannerWord(word)) ?? "";
+
+/**
+ * Words before a collection's noun that say it holds ready-made texts to
+ * send later, not what is sent (`saved-replies`, `cannedReplies`,
+ * `quickReplies`), as `emailTemplates` holds templates.
+ */
+const templateWords: ReadonlySet<string> = new Set([
+  "canned",
+  "quick",
+  "saved",
+]);
+
+/**
+ * Whether a segment's `words` name a collection of what people said: its
+ * last word is one, not led by a word for templates of it.
+ */
+const holdsSaid = (words: readonly string[]): boolean => {
+  const noun = lastWordOf(words);
+  return (
+    saidWords.has(noun) &&
+    !templateWords.has(words[words.lastIndexOf(noun) - 1] ?? "")
+  );
+};
+
+/**
+ * Whether `route` writes to a collection of what people said: a write
+ * whose last segment ends in a word for it, so that it adds one to it
+ * (`POST …/chats/{c}/messages`, `…/Messages.json`, `/api/chat.meMessage`,
+ * GRA-2374). Such a vendor route posts to people with no word that
+ * delivers, whatever a tool is named, a draft too. Its words are read
+ * as written and lowercase too, as a vendor may read a path in any case
+ * (`mEssages`). A segment that only starts with one holds something else
+ * (`emailTemplates`, `mailboxes`); a route to one item of it
+ * (`PATCH …/messages/{id}`) edits or sorts what is there. A custom
+ * method's segment holds what is before its colon
+ * (`messages:batchCreate`), where that has words, and a custom method
+ * led by a verb that reads reads it (`messages:search`,
+ * `messages:batchGet`). A last segment that only says how
+ * (`/comments/batch`, `/comments/v2`) posts to the one before it.
+ */
+const writesToSaid = ({ method, path }: RuledRoute): boolean => {
+  if (readMethods.has(method)) {
+    return false;
+  }
+  const segments = path.split("/").map((each) => literalPieces(each).join(" "));
+  const last =
+    segments.findLast((each) => {
+      const words = wordsOf(each);
+      return words.length === 0 || !words.every(isMannerWord);
+    }) ?? "";
+  const [segment, custom = ""] = last
+    .split(":")
+    .filter((part) => wordsOf(part).length > 0);
+  return (
+    segment !== undefined &&
+    !readVerbs.has(wordsOf(custom).find((word) => !isMannerWord(word)) ?? "") &&
+    [wordsOf(segment), wordsOf(segment.toLowerCase())].some(holdsSaid)
+  );
+};
+
 /** A property's name and its schema, as a schema's `properties` hold it. */
 type Property = [name: string, schema: Json | undefined];
 
@@ -676,11 +914,49 @@ export const isJsonArray = (
 ): value is readonly Json[] => Array.isArray(value);
 
 /**
+ * Whether a property's enum offers to send, whatever the property is
+ * named (`mode: ["draft", "send"]`, `action: ["save", "post"]`): a draft
+ * that takes one may be sent by the call, so it is no draft. Read of the
+ * input's own properties (`topProperties`): an enum deeper down says what
+ * a part of the draft is (`attachments: [{kind: ["inline", "post"]}]`).
+ */
+const choosesSending = ([, schema]: Property): boolean =>
+  isRecord(schema) &&
+  isJsonArray(schema.enum) &&
+  schema.enum.some(
+    (value) => typeof value === "string" && wordsOf(value).some(delivers)
+  );
+
+/**
+ * Whether an input property names a record's owner by its id (`owner_id`,
+ * `OwnerId`, `hubspot_owner_id`, `owner_ids`): a change that takes one
+ * gives the record to that person, as one that takes an assignee does,
+ * while a read only filters by it. Not a bare `owner`, which is a
+ * repository's account where GitHub names its repository (`owner`,
+ * `repo`); a tool that assigns by a bare `owner` holding a person isn't
+ * caught by it.
+ */
+const namesOwner = ([property]: Property): boolean =>
+  wordsOf(property).some(
+    (word, index, words) =>
+      word === "owner" && ["id", "ids"].includes(words[index + 1] ?? "")
+  );
+
+/** The properties `schema` declares itself, not those within them. */
+const topProperties = (schema: Json): Property[] =>
+  isRecord(schema) && isRecord(schema.properties)
+    ? Object.entries(schema.properties)
+    : [];
+
+/**
  * Every property `schema` declares, at any depth and under any keyword
  * (`$defs` and tuples too), with its schema: the entries of every
- * `properties` object in it. Reading too many only ever makes a tool
- * count as reaching others. Walked with a stack of its own; a server's
- * schema was checked for depth and size when its list was read.
+ * `properties` object in it, and of every `patternProperties`, whose
+ * pattern names its properties (`^recipient`). Reading too many only ever
+ * makes a tool count as reaching others. An `additionalProperties` map's
+ * keys are values the caller picks, as any value is, and aren't read.
+ * Walked with a stack of its own; a server's schema was checked for depth
+ * and size when its list was read.
  */
 const allProperties = (schema: Json): Property[] => {
   const found: Property[] = [];
@@ -689,9 +965,10 @@ const allProperties = (schema: Json): Property[] => {
     if (isJsonArray(next)) {
       pending.push(...next);
     } else if (isRecord(next)) {
-      const { properties } = next;
-      if (isRecord(properties)) {
-        found.push(...Object.entries(properties));
+      for (const named of [next.properties, next.patternProperties]) {
+        if (isRecord(named)) {
+          found.push(...Object.entries(named));
+        }
       }
       for (const value of Object.values(next)) {
         if (value !== undefined) {
@@ -777,7 +1054,10 @@ const namesNobody = (schema: Json | undefined): boolean =>
     timeFormats.has(schema.format)) ||
     schema.type === "boolean");
 
-/** The values of an `enum` or a `const` that hold a flag, in any case. */
+/**
+ * The values of an `enum` or a `const` that hold a flag, in any case: an
+ * enum of states only filters (`send_status: "sent"`).
+ */
 const flagValues: ReadonlySet<Json> = new Set([
   true,
   false,
@@ -794,9 +1074,22 @@ const flagValues: ReadonlySet<Json> = new Set([
   "off",
 ]);
 
-/** Whether `value` is one of `flagValues`. */
-const isFlagValue = (value: Json): boolean =>
-  flagValues.has(typeof value === "string" ? value.toLowerCase() : value);
+/**
+ * The flag values, and those that switch sending or notifying off
+ * (`sendUpdates: "none"`): the others of such an enum switch it on
+ * (`"all"`). Read so only for a property named for sending or notifying
+ * (`switchingStems`): elsewhere `none` and `never` are states
+ * (`publish_state: "none"`, `submit_mode: "never"`).
+ */
+const switchValues: ReadonlySet<Json> = new Set([
+  ...flagValues,
+  "none",
+  "never",
+]);
+
+/** Whether `value` is one of `values`, a string in any case. */
+const isFlagValue = (value: Json, values: ReadonlySet<Json>): boolean =>
+  values.has(typeof value === "string" ? value.toLowerCase() : value);
 
 /**
  * Whether a schema's own `type`, `enum` and `const` let its value be a
@@ -804,14 +1097,16 @@ const isFlagValue = (value: Json): boolean =>
  * flag values (`"true"`, `"yes"`, `0`), or it says neither.
  */
 const holdsFlag = (
-  schema: Readonly<Record<string, Json | undefined>>
+  schema: Readonly<Record<string, Json | undefined>>,
+  flags: ReadonlySet<Json>
 ): boolean => {
   const { type, const: only } = schema;
   const values = schema.enum;
   if (isJsonArray(values) || only !== undefined) {
     return (
-      (!isJsonArray(values) || values.every(isFlagValue)) &&
-      (only === undefined || isFlagValue(only))
+      (!isJsonArray(values) ||
+        values.every((value) => isFlagValue(value, flags))) &&
+      (only === undefined || isFlagValue(only, flags))
     );
   }
   return (
@@ -823,18 +1118,20 @@ const holdsFlag = (
 
 /**
  * Whether a schema says outright that its value may be a flag: its `type`
- * holds `boolean`, or its `enum` or `const` holds `true`, `false` or a flag
- * word (`"yes"`, `"true"`). A model reads that and sends one, whatever else
- * the schema says. Numbers and `null` don't say it: `[0, 5, 10]` minutes.
+ * holds `boolean`, or its `enum` or `const` holds `true`, `false` or one
+ * of `flags` (`"yes"`, `"true"`, a sending input's `"none"`). A model
+ * reads that and sends one, whatever else the schema says. Numbers and
+ * `null` don't say it: `[0, 5, 10]` minutes.
  */
 const saysFlag = (
-  schema: Readonly<Record<string, Json | undefined>>
+  schema: Readonly<Record<string, Json | undefined>>,
+  flags: ReadonlySet<Json>
 ): boolean => {
   const { type, const: only } = schema;
   const values = schema.enum;
   const said = (value: Json | undefined) =>
     typeof value === "boolean" ||
-    (typeof value === "string" && isFlagValue(value));
+    (typeof value === "string" && isFlagValue(value, flags));
   return (
     type === "boolean" ||
     (isJsonArray(type) && type.includes("boolean")) ||
@@ -853,14 +1150,15 @@ const saysFlag = (
 const mentionsFlag = (
   schema: Json | undefined,
   root: Json,
-  clean: Set<Json>
+  clean: Set<Json>,
+  flags: ReadonlySet<Json>
 ): boolean => {
   const pending: Json[] = schema === undefined ? [] : [schema];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     if (!isRecord(next) || clean.has(next)) {
       continue;
     }
-    if (saysFlag(next)) {
+    if (saysFlag(next, flags)) {
       return true;
     }
     clean.add(next);
@@ -899,6 +1197,7 @@ const mayBeFlag = (
   schema: Json | undefined,
   root: Json,
   known: Map<Json, boolean>,
+  flags: ReadonlySet<Json>,
   depth = 0
 ): boolean => {
   if (!isRecord(schema) || depth > maxFlagDepth) {
@@ -909,12 +1208,12 @@ const mayBeFlag = (
     return answer;
   }
   known.set(schema, true);
-  const allows = (each: Json) => mayBeFlag(each, root, known, depth + 1);
+  const allows = (each: Json) => mayBeFlag(each, root, known, flags, depth + 1);
   const { allOf, anyOf, oneOf, $ref } = schema;
   const union = [anyOf, oneOf].filter(isJsonArray).flat();
   const named = referenced(root, $ref);
   const result =
-    holdsFlag(schema) &&
+    holdsFlag(schema, flags) &&
     (!isJsonArray(allOf) || allOf.every(allows)) &&
     (union.length === 0 || union.some(allows)) &&
     (named === undefined || allows(named));
@@ -1049,9 +1348,9 @@ interface Findings {
   /** Its name reads or writes what people said. */
   conversations: boolean;
   /**
-   * Its name writes where people talk, not a draft: a word for what they
-   * said with a word that writes (`create_chat_message`), not one that
-   * only sorts it (`label_email`).
+   * Its name changes where people talk, not a draft: a word for what they
+   * said with a word that changes something (`create_chat_message`,
+   * `chats.react`), not a mail tool that only sorts its own mail.
    */
   writesConversations: boolean;
 }
@@ -1109,11 +1408,13 @@ const withoutMailbox = (
 };
 
 /**
- * Whether a tool named by `words` writes where people talk: a word for
- * what they said with a word that writes (`create_chat_message`), unless
- * it is a draft, or a declared mail tool that only sorts its mailbox's
- * mail (`sortsMail`). One that sends to a path that delivers reaches
- * others all the same, by that path (`targets`).
+ * Whether a tool named by `words` changes where people talk: a word for
+ * what they said with any word that changes something, as people there
+ * see a message written, a reaction or a pin (`create_chat_message`,
+ * `chats.react`, `messages.pin`), unless it is a draft, or a declared
+ * mail tool that only sorts its mailbox's mail (`sortsMail`): moving or
+ * labelling one's own mail tells nobody. One that sends to a path that
+ * delivers reaches others all the same, by that path (`targets`).
  */
 const writesConversation = (
   words: readonly string[],
@@ -1122,11 +1423,11 @@ const writesConversation = (
   !draft &&
   !sortsMail &&
   words.some((word) => conversationWords.has(word)) &&
-  words.some((word) => writingWords.has(word));
+  words.some((word) => isOneOf(changeWords, word));
 
 /**
  * What the rules find in the tool `name` taking `inputSchema`, sending
- * to `paths`: a server's tool has none. A declared mail tool's mailbox
+ * `routes`: a server's tool has none. A declared mail tool's mailbox
  * is no one a change acts on (`withoutMailbox`), and one that mails no one
  * writes no conversation: it sorts its mailbox's mail
  * (`users.messages.modify`), whatever its name's words.
@@ -1134,7 +1435,7 @@ const writesConversation = (
 const findingsOf = (
   name: string,
   inputSchema: Json,
-  paths: readonly string[],
+  routes: readonly RuledRoute[],
   mail?: DeclaredMail
 ): Findings => {
   const words = wordsOf(name);
@@ -1144,10 +1445,12 @@ const findingsOf = (
   // is reached only by the send, which is a tool of its own. Only a draft
   // that is written, not one that is sent, approved or acted on otherwise.
   // What else it acts on (an assignee, a channel), or an input that sends
-  // it (`scheduledSendTime`), still reaches others.
+  // it (`scheduledSendTime`), still reaches others, and an enum that offers
+  // to send it (`mode: ["draft", "send"]`) makes it no draft.
   const draft =
     words.some((word) => word === "draft" || word === "drafts") &&
     words.some((word) => writingWords.has(word)) &&
+    !topProperties(inputSchema).some(choosesSending) &&
     words.every(
       (word) =>
         !isOneOf(sendingWords, word) &&
@@ -1158,10 +1461,12 @@ const findingsOf = (
   // A path delivers where one of its pieces does, but a draft's piece that
   // writes its reply, sending nothing (`createReply`): the vendor's draft
   // route. Its sending twin (`reply`) writes nothing.
-  const pieces = paths.flatMap(literalPieces);
-  const pathDelivers = pieces.some(
-    (piece) => pieceMayDeliver(piece) && !(draft && writesDraftAnswer(piece))
-  );
+  const pieces = routes.flatMap(({ path }) => literalPieces(path));
+  const pathDelivers =
+    routes.some(writesToSaid) ||
+    pieces.some(
+      (piece) => pieceMayDeliver(piece) && !(draft && writesDraftAnswer(piece))
+    );
   const names = (
     starts: readonly string[],
     to: "none" | "first" | "either",
@@ -1169,12 +1474,28 @@ const findingsOf = (
   ) => among.some((property) => namesPeople(property, starts, to));
   const sends = ([property]: Property) =>
     sendingStems.some((stem) => property.toLowerCase().includes(stem));
-  const known = new Map<Json, boolean>();
-  const clean = new Set<Json>();
+  // Each set of flag values reads a schema to its own answer.
+  const plainReads = {
+    known: new Map<Json, boolean>(),
+    clean: new Set<Json>(),
+  };
+  const switchReads = {
+    known: new Map<Json, boolean>(),
+    clean: new Set<Json>(),
+  };
+  const sendsByFlag = ([property, schema]: Property) => {
+    const switching = switchingStems.some((stem) =>
+      property.toLowerCase().includes(stem)
+    );
+    const flags = switching ? switchValues : flagValues;
+    const { known, clean } = switching ? switchReads : plainReads;
+    return (
+      mentionsFlag(schema, inputSchema, clean, flags) ||
+      mayBeFlag(schema, inputSchema, known, flags)
+    );
+  };
   return {
-    reads:
-      readVerbs.has(words[0] ?? "") ||
-      (readVerbs.has(words[1] ?? "") && !delivers(words[0] ?? "")),
+    reads: readsByName(words),
     changes:
       words.some((word) => isOneOf(changeWords, word)) ||
       pieces.some(
@@ -1187,17 +1508,13 @@ const findingsOf = (
     recipients:
       (!draft && names(recipientWords, "first")) ||
       names(addressWords, "none") ||
-      properties.some(
-        (property) =>
-          sends(property) &&
-          (mentionsFlag(property[1], inputSchema, clean) ||
-            mayBeFlag(property[1], inputSchema, known))
-      ),
+      properties.some((property) => sends(property) && sendsByFlag(property)),
     targets:
       names(targetWords, draft ? "none" : "either", actedOn) ||
-      (!draft && words.some(delivers)) ||
+      (!draft && (words.some(delivers) || sendsByNoun(words))) ||
       pathDelivers ||
-      properties.some(sends),
+      properties.some(sends) ||
+      actedOn.some(namesOwner),
     conversations: words.some((word) => conversationWords.has(word)),
     writesConversations: writesConversation(words, {
       draft,
@@ -1278,14 +1595,11 @@ export const readsMailByRules = (name: string, serverName: string): boolean =>
     mailParts.some((part) => word.includes(part))
   );
 
-/** The methods a read sends. */
-const readMethods: ReadonlySet<string> = new Set(["GET", "HEAD"]);
-
 /** A tool as its connector declares it, as far as the rules check it. */
 export interface DeclaredTool {
   readOnly: boolean;
   reach: ToolReach;
-  routes: readonly { method: string; path: string }[];
+  routes: readonly RuledRoute[];
   contract: { input: Json };
   /** The input property that selects its resource. */
   resource: string | null;
@@ -1294,12 +1608,13 @@ export interface DeclaredTool {
 }
 
 /**
- * What tool `name` taking `input` and sending to `paths` declares at
- * least, where its connector says `declared`: a read named for a change,
- * or sending to a path that changes or delivers, is a change, and a tool
- * the rules find reaching others reaches others. They find that where its
- * input names people it reaches, its name or a path delivers to them, or
- * it writes where people talk; not in a declared mail tool's mailbox, nor
+ * What tool `name` taking `input` and sending `routes` declares at least,
+ * where its connector says `declared`: a read named for a change, or
+ * sending to a path that changes or delivers, is a change, and a tool the
+ * rules find reaching others reaches others. They find that where its
+ * input names people it reaches, its name or a path delivers to them, it
+ * writes to a collection of what people said (`writesToSaid`), or it
+ * changes where people talk; not in a declared mail tool's mailbox, nor
  * as a conversation where it only sorts mail (`findingsOf`). Whether
  * what it reads, or only sorts (`mail.label`), is the person's own or
  * others' conversations stays the declaration's to say: the rules only
@@ -1309,10 +1624,10 @@ export const ruledDeclaration = (
   name: string,
   input: Json,
   declared: { readOnly: boolean; reach: ToolReach },
-  paths: readonly string[],
+  routes: readonly RuledRoute[],
   mail?: DeclaredMail
 ): { readOnly: boolean; reach: ToolReach } => {
-  const found = findingsOf(name, input, paths, mail);
+  const found = findingsOf(name, input, routes, mail);
   const readOnly = declared.readOnly && !found.changes;
   const reachesOthers =
     reachOf(found, readOnly, declared.reach) === "others" ||
@@ -1360,13 +1675,13 @@ export const declarationProblem = (
     return "it is read-only, but its name says it changes something";
   }
   if (byName.reach !== reach) {
-    return "its input names people or places it reaches, or it writes where people talk, so it reaches others";
+    return "its name or input says it reaches people, or it writes where people talk, so it reaches others";
   }
   const ruled = ruledDeclaration(
     name,
     contract.input,
     declared,
-    routes.map(({ path }) => path),
+    routes,
     declaredMail
   );
   if (ruled.readOnly !== readOnly) {
