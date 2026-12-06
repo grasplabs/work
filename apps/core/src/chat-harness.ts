@@ -2602,7 +2602,13 @@ export class ChatHarness {
     }
     this.#stopped = undefined;
     const held = this.#write.get();
+    // A continue goes on from a turn cut off, and one that held a change
+    // never is: refused before anything, the change left waiting. Only a
+    // question of the person's own declines it.
     if (held !== undefined && request.continues?.decided !== true) {
+      if (request.continues !== undefined) {
+        throw agentErrors.create("agent.nothing_to_continue");
+      }
       await this.#wroteInstead(held, request.question.text);
     }
     const continues = request.continues !== undefined;

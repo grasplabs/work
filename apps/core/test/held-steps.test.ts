@@ -967,6 +967,32 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
+  it("refuses a continue while a change waits, which goes on waiting in connect, nothing told the agent", async () => {
+    const { person, mail, chat } = await setUp(
+      sendStep(mails.slice(0, 1)),
+      says("Not sent.")
+    );
+    const asked = await chat.ask("Send Ben the mail.");
+    const held = await waitingOne(person, chat.chat.id);
+    const continued = await settledOutcome(
+      person.api.chats.continueTurn(chat.chat.id, { model })
+    );
+    const listed = await inboxHeld(person);
+    const still = {
+      inbox: listed.map(({ id }) => id),
+      notes: await decidedNotesKept(chat),
+    };
+
+    expect({ continued, still, calls: await sentCalls(mail) }).toStrictEqual({
+      continued: "agent.nothing_to_continue",
+      still: { inbox: [held.id], notes: 0 },
+      calls: 0,
+    });
+    // Its person still decides it, and the turn after hears that.
+    await person.api.chats.decide(chat.chat.id, [decline(held)]);
+    await expect(endOf(chat, asked)).resolves.toBe("Not sent.");
+  });
+
   it("answers a decision on a call connect holds for nobody as decided already, and changes nothing", async () => {
     const { person, chat } = await setUp(
       sendStep(mails.slice(0, 1)),

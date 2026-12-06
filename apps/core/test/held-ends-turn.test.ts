@@ -744,6 +744,44 @@ describe(
       });
     });
 
+    it("is left waiting by a continue, which is refused before anything: connect still holds it, and the agent is told nothing", async () => {
+      const { person, mail, chat } = await setUp(
+        [],
+        sendStep,
+        says("Left it.")
+      );
+      const { held } = await heldOnHost(person, chat);
+      const seen = await hostedOn(chat, {}, async (hosted) => {
+        // A continue that reached the chat's pi though its turn held a
+        // change: the turn that held it was never cut off.
+        const refused = await hosted
+          .harness()
+          .run({ ...(await hosted.request("Go on.")), continues: {} })
+          .then(
+            () => "continued",
+            (error: unknown) => agentErrors.codeOf(error) ?? String(error)
+          );
+        return {
+          refused,
+          waits: waitsOn(hosted),
+          notes: hosted.decidedNotes(),
+        };
+      });
+
+      const listed = await inboxHeld(person);
+      expect({
+        ...seen,
+        waiting: listed.map(({ id }) => id),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        refused: "agent.nothing_to_continue",
+        waits: held.id,
+        notes: 0,
+        waiting: [held.id],
+        sent: 0,
+      });
+    });
+
     it("asks connect after it as its object opens, should connect's word that its person declined it have been lost, and starts the turn that hears it", async () => {
       const { person, mail, chat } = await setUp([], sendStep);
       const { held } = await heldOnHost(person, chat);
