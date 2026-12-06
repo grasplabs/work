@@ -889,6 +889,18 @@ const mapRetryLaterMs = 6 * 60 * 60_000;
 const mapRetriesLater = 8;
 /** How long a team's intake is claimed (`#intakeDue`): past the 15 minutes an alarm may run. */
 const intakeClaimMs = 20 * 60_000;
+/**
+ * How long a team's intake waits after its `tries`-th try failed, as a
+ * map does (`drawNext`): soon at first, then every few hours for two
+ * days; none once they are used, and it is given up until the team agrees
+ * to something new. An outage of the provider longer than half an hour
+ * dropped every team's intake.
+ */
+const intakeRetryMs = (tries: number): number | undefined =>
+  drawRetryMs[tries - 1] ??
+  (tries <= drawRetryMs.length + mapRetriesLater ? mapRetryLaterMs : undefined);
+/** Most tries a team's intake gets (`intakeRetryMs`), cut off or failed. */
+const intakeTriesMax = drawRetryMs.length + mapRetriesLater + 1;
 /** How long a proposal asked is claimed: past the 3 minutes the gateway gives a call. */
 const proposeClaimMs = 5 * 60_000;
 /** When a proposal given up is due: never. */
@@ -1893,7 +1905,7 @@ export class Onboarding extends CoreObject {
         return null;
       }
       const before = this.#roster();
-      const { removed, erased } = this.#writeRoster(roster, fresh, {
+      const { removed, erased, forgetting } = this.#writeRoster(roster, fresh, {
         late: false,
         minted,
         hashes,
@@ -1915,7 +1927,7 @@ export class Onboarding extends CoreObject {
         confirmed,
       });
       this.#arrangeOwed();
-      return erased;
+      return { erased, forgetting };
     });
     if (said === null) {
       return await this.#saveRosterOnce(roster, by, { confirmed, minted });
@@ -1924,8 +1936,8 @@ export class Onboarding extends CoreObject {
     this.ctx.waitUntil(this.#armLinks());
     // Arranging the Brain's teams waits for the alarm (`arrangeNext`).
     await this.#armDrawing();
-    if (said.length > 0) {
-      await this.#afterForget();
+    if (said.erased.length > 0) {
+      await this.#afterForget(said.forgetting);
     }
     return this.view();
   }
@@ -2074,7 +2086,7 @@ export class Onboarding extends CoreObject {
       hashes: ReadonlyMap<string, string>;
     },
     now: string = new Date().toISOString()
-  ): { removed: number; erased: string[] } {
+  ): { removed: number; erased: string[]; forgetting: string[] } {
     const kept = new Set(roster.people.map((person) => person.id));
     const before = this.#roster();
     const gone = this.#db
@@ -2128,7 +2140,7 @@ export class Onboarding extends CoreObject {
         })
         .run();
     }
-    const closedNow = this.#writePeople(roster.people, hashes, now);
+    const written = this.#writePeople(roster.people, hashes, now);
     // Checked again here: someone erased since their code was made
     // (`#freshCodes` waits) gets none.
     const closed = this.#erasedPeople();
@@ -2165,14 +2177,15 @@ export class Onboarding extends CoreObject {
         this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
       }
     }
-    const erased: string[] = [...closedNow];
+    const erased: string[] = [...written.closed];
+    const forgetting: string[] = [...written.forgetting];
     for (const person of new Set([...gone, ...stale])) {
       this.#keepLeftAddresses(
         person,
         before?.people.find(({ id }) => id === person)?.email,
         hashes
       );
-      this.#erase(person);
+      forgetting.push(...this.#erase(person));
       erased.push(person);
       // Off the list, they take part in nothing: no mark of theirs stays,
       // their withdrawal's neither.
@@ -2194,7 +2207,7 @@ export class Onboarding extends CoreObject {
     // told its work: those are out of use in the Brain before this
     // transaction commits (`#recountStanding`).
     this.#recountStanding("all");
-    return { removed: gone.length, erased };
+    return { removed: gone.length, erased, forgetting };
   }
 
   /**
@@ -2202,13 +2215,14 @@ export class Onboarding extends CoreObject {
    * without an address kept out (`#keptOff`), and, given one, closed as
    * their erasure closes an entry (`#eraseEntry`), so nothing of it goes
    * to anyone, a model included, unless another account opened its link
-   * (GRA-1790). Whose interviews that took, for `#afterForget`.
+   * (GRA-1790). Whose interviews that took, and the voice's lines it
+   * queued to go, for `#afterForget`.
    */
   #writePeople(
     listed: Roster["people"],
     hashes: ReadonlyMap<string, string>,
     now: string
-  ): string[] {
+  ): { closed: string[]; forgetting: string[] } {
     const keptOff = this.#keptOff(listed, hashes);
     const closedBefore = this.#erasedPeople();
     for (const [position, person] of listed.entries()) {
@@ -2221,16 +2235,18 @@ export class Onboarding extends CoreObject {
         })
         .run();
     }
-    const closedNow: string[] = [];
+    const closed: string[] = [];
+    const forgetting: string[] = [];
     for (const id of keptOff) {
-      if (
-        !closedBefore.has(id) &&
-        this.#eraseEntry(id, null, now) === "closed"
-      ) {
-        closedNow.push(id);
+      if (!closedBefore.has(id)) {
+        const entry = this.#eraseEntry(id, null, now);
+        forgetting.push(...entry.forgetting);
+        if (entry.erased === "closed") {
+          closed.push(id);
+        }
       }
     }
-    return closedNow;
+    return { closed, forgetting };
   }
 
   /**
@@ -2896,7 +2912,7 @@ export class Onboarding extends CoreObject {
     if (lost) {
       // What rested on a revision that no longer counts leaves the brain
       // now, or from the alarm until it does.
-      this.ctx.waitUntil(this.#afterForget());
+      this.ctx.waitUntil(this.#afterForget([]));
     } else if (changed) {
       this.ctx.waitUntil(this.#alarmBy(Date.parse(now) + drawAfterMs));
     }
@@ -3193,8 +3209,8 @@ export class Onboarding extends CoreObject {
     if (held.withdrawnAt !== null) {
       return acted(work, answered({ withdrawn: true, at: held.withdrawnAt }));
     }
-    this.ctx.storage.transactionSync(() => {
-      this.#queueSpokenOf(person.id);
+    const forgetting = this.ctx.storage.transactionSync(() => {
+      const queued = this.#queueSpokenOf(person.id);
       this.#db
         .update(participations)
         .set({ withdrawnAt: now })
@@ -3204,11 +3220,12 @@ export class Onboarding extends CoreObject {
       this.#noted(person.id, "interview.withdrawn", now);
       // The deck may hold what they told: put together again without them.
       this.#forgetDeck();
+      return queued;
     });
     // Final, with no undo (GRA-329): every output it was in is erased, the
     // brain's records now or from the alarm until they are, and everything
     // the interviewer's voice said in it.
-    await this.#afterForget();
+    await this.#afterForget(forgetting);
     return acted(work, answered({ withdrawn: true, at: now }));
   }
 
@@ -3619,9 +3636,10 @@ export class Onboarding extends CoreObject {
   /**
    * Gives the brain what the next team waiting for it learned (GRA-367):
    * one whose drawings are all done, so what its people agreed to goes in
-   * together. What fails is tried again after a minute, five and thirty;
-   * then it's given up and logged until something new is agreed. Returns
-   * what it gave (`brain:<team>`), or null.
+   * together. What fails, or is cut off with the alarm, is tried again
+   * after a minute, five and thirty, then every six hours for two days
+   * (`intakeRetryMs`); then it's given up and logged until something new
+   * is agreed. Returns what it gave (`brain:<team>`), or null.
    */
   async intakeNext(now: number = Date.now()): Promise<string | null> {
     return await this.#withBrain(async () => await this.#intakeDue(now));
@@ -3902,37 +3920,51 @@ export class Onboarding extends CoreObject {
       return null;
     }
     const item = `brain:${due.team}`;
+    // Read again after the call, as an intake may take minutes: `now` is
+    // a test's to move.
+    const started = Date.now();
+    const clock = (): number => now + Date.now() - started;
+    const tries = due.tries + 1;
+    const wait = intakeRetryMs(tries);
+    if (due.tries >= intakeTriesMax) {
+      // Every try used, the last ones cut off with the alarm (15 minutes)
+      // before any could fail: given up as a failed one is, never asked again.
+      log.error("onboarding.brain_failed", {
+        item,
+        tries: due.tries,
+        error: "cut_off",
+      });
+      this.ctx.storage.transactionSync(() => {
+        this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
+        this.#brainSettled(due.team, due.dueAt);
+      });
+      return item;
+    }
     // Claimed before the model is asked, and counted as a try: an alarm
-    // cut off mid-intake (15 minutes) leaves its claim, so the team is
-    // tried again once it runs out, a try further on, rather than at the
-    // head of the queue at once, ahead of every other team, for ever.
-    const claimed = new Date(now + intakeClaimMs).toISOString();
+    // cut off mid-intake leaves its claim, so the team is tried again once
+    // it runs out, on the same back-off and within the same tries, rather
+    // than at the head of the queue at once, ahead of every other team,
+    // for ever.
+    const claimed = new Date(
+      now + Math.max(intakeClaimMs, wait ?? 0)
+    ).toISOString();
     this.#db
       .insert(drawFailures)
-      .values({ item, tries: due.tries + 1, after: claimed })
+      .values({ item, tries, after: claimed })
       .onConflictDoUpdate({
         target: drawFailures.item,
-        set: { tries: due.tries + 1, after: claimed },
+        set: { tries, after: claimed },
       })
       .run();
     try {
       await this.#intakeTeam(due.team, due.dueAt, new Date(now).toISOString());
       this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
     } catch (error) {
-      const tries = due.tries + 1;
       log.error("onboarding.brain_failed", {
         item,
         tries,
         error: error instanceof Error ? error.name : "unknown",
       });
-      // Tried again as a map is (`drawNext`): soon at first, then every
-      // few hours for two days, before it is given up until the team
-      // agrees to something new. An outage of the provider longer than
-      // half an hour dropped every team's intake.
-      let wait: number | undefined = drawRetryMs[tries - 1];
-      if (wait === undefined && tries <= drawRetryMs.length + mapRetriesLater) {
-        wait = mapRetryLaterMs;
-      }
       this.ctx.storage.transactionSync(() => {
         if (wait === undefined) {
           this.#db
@@ -3942,7 +3974,7 @@ export class Onboarding extends CoreObject {
           this.#brainSettled(due.team, due.dueAt);
           return;
         }
-        const after = new Date(now + wait).toISOString();
+        const after = new Date(clock() + wait).toISOString();
         this.#db
           .insert(drawFailures)
           .values({ item, tries, after })
@@ -4547,15 +4579,21 @@ export class Onboarding extends CoreObject {
     }
     const { person, link } = found.value;
     const work = this.#linkWork(person.id);
-    this.ctx.storage.transactionSync(() => {
-      this.#forget(person.id, now, "interview.deleted", interviewee);
+    const forgetting = this.ctx.storage.transactionSync(() => {
+      const queued = this.#forget(
+        person.id,
+        now,
+        "interview.deleted",
+        interviewee
+      );
       this.#db
         .update(links)
         .set({ deletedAt: now, version: link.version + 1 })
         .where(eq(links.person, person.id))
         .run();
+      return queued;
     });
-    await this.#afterForget();
+    await this.#afterForget(forgetting);
     return acted(work, answered({ deleted: true }));
   }
 
@@ -4584,8 +4622,13 @@ export class Onboarding extends CoreObject {
       return false;
     }
     const now = new Date().toISOString();
-    this.ctx.storage.transactionSync(() => {
-      this.#forget(person, now, "interview.new_start", whoIs(by));
+    const forgetting = this.ctx.storage.transactionSync(() => {
+      const queued = this.#forget(
+        person,
+        now,
+        "interview.new_start",
+        whoIs(by)
+      );
       this.#db
         .update(links)
         .set({
@@ -4597,12 +4640,13 @@ export class Onboarding extends CoreObject {
         .where(eq(links.person, person))
         .run();
       this.#changed(by, "onboarding.interview.restarted", {});
+      return queued;
     });
     this.#deliverAudit();
     // The new start is made: failing it now would have the same command,
     // given again, start anew a second time and take what was said since.
     try {
-      await this.#afterForget();
+      await this.#afterForget(forgetting);
     } catch (error) {
       log.error("onboarding.after_forget_failed", {
         error: error instanceof Error ? error.name : "unknown",
@@ -5234,10 +5278,10 @@ export class Onboarding extends CoreObject {
    * day) and go with the kickoff's deletion.
    */
   async forgetSpokenForAdmin(user: string): Promise<void> {
-    this.ctx.storage.transactionSync(() => {
-      this.#queueSpokenBy(eq(spokenKeys.who, `${adminWho}${user}`));
-    });
-    await this.forgetLinesNow();
+    const forgetting = this.ctx.storage.transactionSync(() =>
+      this.#queueSpokenBy(eq(spokenKeys.who, `${adminWho}${user}`))
+    );
+    await this.forgetLinesNow(forgetting);
   }
 
   /** Seconds of voice said for `who` today. */
@@ -6813,7 +6857,7 @@ export class Onboarding extends CoreObject {
     if (row === undefined) {
       return false;
     }
-    this.ctx.storage.transactionSync(() => {
+    const forgetting = this.ctx.storage.transactionSync(() => {
       this.ctx.storage.kv.put(
         `${kickoffErasurePrefix}${this.kickoffBrainId()}`,
         true
@@ -6823,12 +6867,13 @@ export class Onboarding extends CoreObject {
       // What the voice said on the admins' onboarding may have quoted it
       // (the sponsor, what the company does): all of it goes from the
       // cache, said anew when asked.
-      this.#queueSpokenBy(like(spokenKeys.who, `${adminWho}%`));
+      const queued = this.#queueSpokenBy(like(spokenKeys.who, `${adminWho}%`));
       this.#changed(by, "onboarding.kickoff.deleted", {});
+      return queued;
     });
     this.#deliverAudit();
     // Whatever the cache doesn't take now waits for the alarm.
-    await this.forgetLinesNow();
+    await this.forgetLinesNow(forgetting);
     return true;
   }
 
@@ -7194,6 +7239,7 @@ export class Onboarding extends CoreObject {
       };
       let found = 0;
       let closed = 0;
+      const forgetting: string[] = [];
       for (const { id, email } of listed) {
         if (id === owned || theirs(email)) {
           found += 1;
@@ -7206,18 +7252,20 @@ export class Onboarding extends CoreObject {
             .set({ name: "", title: "" })
             .where(eq(people.id, id))
             .run();
-          closed += this.#eraseEntry(id, account, now) === "closed" ? 1 : 0;
+          const entry = this.#eraseEntry(id, account, now);
+          closed += entry.erased === "closed" ? 1 : 0;
+          forgetting.push(...entry.forgetting);
         }
       }
       this.#forgetAddresses(theirs);
-      return { found, closed };
+      return { found, closed, forgetting };
     });
     if (done === null) {
       return await this.#eraseEntriesOnce(account, hash);
     }
     if (done.closed > 0) {
       this.#deliverAudit();
-      await this.#afterForget();
+      await this.#afterForget(done.forgetting);
     }
     return done.found;
   }
@@ -7237,7 +7285,7 @@ export class Onboarding extends CoreObject {
     person: string,
     account: string | null,
     now: string
-  ): "address" | "closed" {
+  ): { erased: "address" | "closed"; forgetting: string[] } {
     const [link] = this.#db
       .select()
       .from(links)
@@ -7255,9 +7303,10 @@ export class Onboarding extends CoreObject {
       link.account !== null &&
       link.account !== account
     ) {
-      return "address";
+      return { erased: "address", forgetting: [] };
     }
     let erased: "address" | "closed" = "address";
+    let forgetting: string[] = [];
     if (link === undefined) {
       // No link went out to them: one closed for good, as an erased link
       // is (deleted and erased), so no link, reminder or mail goes.
@@ -7271,13 +7320,13 @@ export class Onboarding extends CoreObject {
         .set({ account: null, sentTo: null, erasedAt: now })
         .where(eq(links.person, person))
         .run();
-      this.#deleteRows(person, { type: "system" }, now);
+      forgetting = this.#deleteRows(person, { type: "system" }, now);
       erased = "closed";
     }
     this.#db.delete(linkCodes).where(eq(linkCodes.person, person)).run();
     this.#db.delete(askedAbout).where(eq(askedAbout.person, person)).run();
     this.#db.delete(mailOutbox).where(eq(mailOutbox.about, person)).run();
-    return erased;
+    return { erased, forgetting };
   }
 
   /**
@@ -7545,11 +7594,11 @@ export class Onboarding extends CoreObject {
     if (link === undefined) {
       return false;
     }
-    this.ctx.storage.transactionSync(() => {
-      this.#deleteRows(person, by, now);
-    });
+    const forgetting = this.ctx.storage.transactionSync(() =>
+      this.#deleteRows(person, by, now)
+    );
     this.#deliverAudit();
-    await this.#afterForget();
+    await this.#afterForget(forgetting);
     return true;
   }
 
@@ -7560,14 +7609,20 @@ export class Onboarding extends CoreObject {
    * version moves on), and the audit log has that it was done, not for
    * whom.
    */
-  #deleteRows(person: string, by: AuditActor, now: string): void {
-    this.#forget(person, now, "interview.deleted", whoIs(by));
+  #deleteRows(person: string, by: AuditActor, now: string): string[] {
+    const forgetting = this.#forget(
+      person,
+      now,
+      "interview.deleted",
+      whoIs(by)
+    );
     this.#db
       .update(links)
       .set({ deletedAt: now, version: sql`${links.version} + 1` })
       .where(eq(links.person, person))
       .run();
     this.#changed(by, "onboarding.interview.deleted", {});
+    return forgetting;
   }
 
   /**
@@ -7689,6 +7744,8 @@ export class Onboarding extends CoreObject {
     const began = Date.now();
     /** What failed first: thrown once every step ran, so the alarm is retried as Cloudflare retries one. */
     let failed: unknown;
+    /** Whether a step was left for the next alarm (`modelStep`). */
+    let deferred = false;
     /**
      * Runs one step of the alarm on its own: one that throws is logged and
      * the rest still run, so a row that always fails can't hold up mail,
@@ -7709,13 +7766,16 @@ export class Onboarding extends CoreObject {
      * A step that calls a model starts only while the alarm has time for
      * it: Cloudflare cuts an alarm handler off after 15 minutes, where it
      * is, so none starts past `alarmBudgetMs`. What is left goes on the
-     * next alarm, set below.
+     * next alarm, set at the end: nothing else sets one for some of it
+     * (a deck asked for, a proposal owed since), and the next starts its
+     * own budget.
      */
     const modelStep = async (
       name: string,
       run: () => unknown
     ): Promise<void> => {
       if (Date.now() - began > alarmBudgetMs) {
+        deferred = true;
         log.info("onboarding.alarm_step_deferred", { step: name });
         return;
       }
@@ -7797,6 +7857,9 @@ export class Onboarding extends CoreObject {
     await modelStep("deck", async () => {
       await this.deckNext();
     });
+    if (deferred) {
+      await this.#alarmBy(Date.now() + drawNextMs);
+    }
     if (failed !== undefined) {
       throw failed instanceof Error
         ? failed
@@ -12348,8 +12411,8 @@ export class Onboarding extends CoreObject {
    * Removes what someone said, where their interview stood and every
    * drawing it was in (`#erase`), and notes why.
    */
-  #forget(person: string, now: string, what: string, by: string): void {
-    this.#erase(person);
+  #forget(person: string, now: string, what: string, by: string): string[] {
+    const forgetting = this.#erase(person);
     // A claim or drawing resting on them, or a team it left with nobody
     // who told its work, is out of use in the Brain before this transaction
     // commits (`#recountStanding`). A roster save, which erases everyone it
@@ -12357,6 +12420,7 @@ export class Onboarding extends CoreObject {
     // own transaction (`#writeRoster`).
     this.#recountStanding([this.#teamOfPerson(person)]);
     this.#noted(person, what, now, by);
+    return forgetting;
   }
 
   /**
@@ -12367,10 +12431,10 @@ export class Onboarding extends CoreObject {
    * `#toForget`). Everything the voice
    * was asked to say in it goes from the cache (`#queueSpokenOf`).
    */
-  #erase(person: string): void {
+  #erase(person: string): string[] {
     // The deck may hold what they told: put together again without them.
     this.#forgetDeck();
-    this.#queueSpokenOf(person);
+    const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
     this.#forgetDrawings(person);
     this.#forgetOpinionsOf(person);
@@ -12397,6 +12461,7 @@ export class Onboarding extends CoreObject {
     // goes with it. A referral names nobody else: whom it names is worked
     // out from the roster only as it is made (`#referOne`).
     this.#db.delete(referrals).where(eq(referrals.person, person)).run();
+    return forgetting;
   }
 
   /** `person`'s interview as stored, or null when there is none or it doesn't parse. */
@@ -12488,6 +12553,7 @@ export class Onboarding extends CoreObject {
       return 0;
     }
     let erased = 0;
+    const forgetting: string[] = [];
     for (const person of this.#interviewPeople()) {
       // Read and written in one transaction: nothing lands between.
       erased += this.ctx.storage.transactionSync(() => {
@@ -12514,12 +12580,14 @@ export class Onboarding extends CoreObject {
           .set({ version: sql`${links.version} + 1` })
           .where(eq(links.person, person))
           .run();
-        this.#keepErased(person, { lines: 0, dropped }, now);
+        forgetting.push(
+          ...this.#keepErased(person, { lines: 0, dropped }, now)
+        );
         return 1;
       });
     }
     if (erased > 0) {
-      await this.forgetLinesNow();
+      await this.forgetLinesNow(forgetting);
     }
     return erased;
   }
@@ -12759,19 +12827,21 @@ export class Onboarding extends CoreObject {
    * What follows someone's interview going, once it's gone here: what is
    * left of the work it was in is drawn again, whom the claims and
    * drawings it was behind rested on is forgotten (`#forgetFallen`), and so
-   * are the lines said in it that were kept. The lines are tried again by
-   * the alarm until done (`#armDrawing`): they wait by their stored keys,
-   * hashes, never what was said (`linesToForget`, GRA-329), queued by the
-   * erasing transaction itself (`#erase`); one the voice says as it goes
-   * is taken out once kept (speech.ts `keepUnlessErased`).
+   * are the lines said in it that were kept: `forgetting`, the keys the
+   * erasing transaction queued (`#erase`), go before the caller answers,
+   * never behind lines queued for anyone else (`forgetLinesNow`). What the
+   * cache doesn't take is tried again by the alarm until done
+   * (`#armDrawing`): the lines wait by their stored keys, hashes, never
+   * what was said (`linesToForget`, GRA-329); one the voice says as it
+   * goes is taken out once kept (speech.ts `keepUnlessErased`).
    */
-  async #afterForget(): Promise<void> {
+  async #afterForget(forgetting: readonly string[]): Promise<void> {
     await this.#armDrawing();
     // What the new Brain holds of their interview is decided again: an
     // erasure owed, before anything else (`owedErasures`).
     this.#decideInterviews();
     this.#forgetFallen();
-    await this.forgetLinesNow();
+    await this.forgetLinesNow(forgetting);
   }
 
   /**
@@ -12783,7 +12853,7 @@ export class Onboarding extends CoreObject {
     this.ctx.storage.transactionSync(() => {
       this.#queueLines(stored);
     });
-    await this.forgetLinesNow();
+    await this.forgetLinesNow(stored);
     await this.#armDrawing();
   }
 
@@ -12799,19 +12869,28 @@ export class Onboarding extends CoreObject {
   /**
    * Takes the voice's lines still waiting (`linesToForget`) out of the
    * cache, a page at a time, each forgotten here once the cache confirms
-   * it: all of them, or only those of `only`. What fails, or is left past
-   * this call's tries, waits for the alarm. Returns how many went.
+   * it. An erasure passes the keys it queued (`only`), so its own go
+   * before it answers whatever waits for anyone else; the alarm passes
+   * none, and takes whatever waits. What fails, or is left past this
+   * call's tries, waits for the alarm. Returns how many went.
    */
   async forgetLinesNow(only?: readonly string[]): Promise<number> {
     if (only?.length === 0) {
       return 0;
     }
+    // No more than this call's tries take: the rest waits for the alarm.
+    const mine =
+      only === undefined
+        ? undefined
+        : [...new Set(only)]
+            .toSorted()
+            .slice(0, Onboarding.#linesPerTry * Onboarding.#triesPerCall);
     let gone = 0;
     for (let tries = 0; tries < Onboarding.#triesPerCall; tries += 1) {
       const page = this.#db
         .select({ key: linesToForget.key, queued: linesToForget.queued })
         .from(linesToForget)
-        .where(only === undefined ? undefined : inList(linesToForget.key, only))
+        .where(mine === undefined ? undefined : inList(linesToForget.key, mine))
         .orderBy(asc(linesToForget.key))
         .limit(Onboarding.#linesPerTry)
         .all();

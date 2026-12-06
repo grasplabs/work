@@ -900,29 +900,37 @@ describe("an interview as a live conversation", { timeout: 60_000 }, () => {
     });
   });
 
-  it("frees the slot on the page's close once ElevenLabs reports the conversation processing, and settles it when done", async () => {
+  it("frees the slot on the page's close once ElevenLabs reports the conversation processing, never on a status it doesn't know, and settles it when done", async () => {
     const { link, person } = await openedFor();
     const store = onboardingStore(env);
     const who = `link:${person}:heard`;
+    /** How many of the conversations held are ended, freeing their slot. */
+    const ended = async () =>
+      await runInDurableObject(
+        store,
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ ended: number }>(
+              "SELECT count(*) AS ended FROM voice_conversations WHERE ended_at IS NOT NULL"
+            )
+            .one().ended
+      );
     await plan(platformElevenLabsKey, [tokenFor(`conv_${unique()}`)]);
     const { pass } = await join(link);
+    // A status ElevenLabs may add: it may still be running, so it holds.
+    await plan(platformElevenLabsKey, [conversationAt("queued_review", 60)]);
+    await close(link, pass);
+    const unknown = await ended();
     await plan(platformElevenLabsKey, [conversationAt("processing", 120)]);
     await close(link, pass);
-    const ended = await runInDurableObject(
-      store,
-      (_instance, state) =>
-        state.storage.sql
-          .exec<{ ended: number }>(
-            "SELECT count(*) AS ended FROM voice_conversations WHERE ended_at IS NOT NULL"
-          )
-          .one().ended
-    );
+    const processing = await ended();
     await plan(platformElevenLabsKey, [conversationAt("done", 120)]);
     await close(link, pass);
-    expect({ ended, settled: await store.voiceSaid(who) }).toStrictEqual({
-      ended: 1,
-      settled: 120,
-    });
+    expect({
+      unknown,
+      processing,
+      settled: await store.voiceSaid(who),
+    }).toStrictEqual({ unknown: 0, processing: 1, settled: 120 });
   });
 
   it("tells the page too many interviews run at once, as one it may try again", async () => {

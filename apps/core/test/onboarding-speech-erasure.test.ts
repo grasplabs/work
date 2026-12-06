@@ -16,7 +16,12 @@ import {
   platformMistralKey,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { noRegionsOwed, onLink, openedFor } from "./interview-link.ts";
+import {
+  holdAlarm,
+  noRegionsOwed,
+  onLink,
+  openedFor,
+} from "./interview-link.ts";
 import type { Device } from "./interview-link.ts";
 import { carrying, plan, release } from "./platform-providers.ts";
 import {
@@ -34,6 +39,11 @@ import { sayForAdmin, sayOnLink, stillKept } from "./spoken.ts";
 // the line, kept once the voice answers, is taken out again then. The
 // voice (Mistral, behind connect) is the outside system: its answer is
 // held until each erasure has landed.
+//
+// Whatever erases someone's lines takes exactly those out of the cache
+// before it answers: lines waiting for anyone else (thousands after a
+// staff-list save), however many and wherever their keys sort, never
+// stand ahead of them, and stay for the alarm.
 
 const idp = mockIdp();
 
@@ -204,6 +214,147 @@ describe(
         waiting: 0,
       });
     });
+  }
+);
+
+/**
+ * Lines waiting to go for someone else, more than one take-out covers
+ * (100 a try, 5 tries), their keys sorted ahead of any line's: what a
+ * staff-list save leaves. Returns what takes them out again.
+ */
+const backlogAhead = async (): Promise<() => Promise<void>> => {
+  const run = unique();
+  const store = onboardingStore(env);
+  await runInDurableObject(store, (_instance, state) => {
+    for (const at of Array.from({ length: 100 * 5 + 1 }, (_, index) => index)) {
+      state.storage.sql.exec(
+        "INSERT INTO forget_lines (key, queued) VALUES (?, NULL)",
+        `spoken-lines/0-${run}-${at}`
+      );
+    }
+  });
+  return async () => {
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM forget_lines WHERE key LIKE ?",
+        `spoken-lines/0-${run}-%`
+      );
+    });
+  };
+};
+
+/** The account whose sign-in opened `person`'s link. */
+const accountOf = async (person: string): Promise<string> =>
+  await runInDurableObject(
+    onboardingStore(env),
+    (_instance, state) =>
+      state.storage.sql
+        .exec<{ account: string }>(
+          "SELECT user_id AS account FROM links WHERE person = ?",
+          person
+        )
+        .one().account
+  );
+
+/** Every way an interview's lines are erased, beside those said while it happens. */
+const everyInterviewErasure: typeof erasures = [
+  ...erasures,
+  {
+    way: "a deletion they asked Grasp's staff for",
+    erase: async ({ person }) =>
+      await onboardingStore(env).deleteOnRequest(person, { type: "system" }),
+  },
+  {
+    way: "their erasure as a person",
+    erase: async ({ person }) =>
+      await onboardingStore(env).eraseEntries(await accountOf(person), null),
+  },
+  {
+    way: "a staff list without them",
+    erase: async () => {
+      const store = onboardingStore(env);
+      const view = await store.view();
+      await store.saveRoster(
+        { teams: view.roster?.teams ?? [], people: [] },
+        { type: "system" }
+      );
+    },
+  },
+  {
+    way: "the voice taking out a line said as it was erased",
+    erase: async ({ progress }) => {
+      await onboardingStore(env).forgetSpoken([
+        await storedKeyOf(progress.lines[0]?.text ?? ""),
+      ]);
+    },
+  },
+];
+
+describe(
+  "a line erased while lines for others wait to go",
+  { timeout: 120_000 },
+  () => {
+    it.each(everyInterviewErasure)(
+      "is out of the cache once $way answers",
+      async ({ erase }) => {
+        // Only the erasure takes lines out here, never the alarm.
+        await holdAlarm();
+        const text = lineOf();
+        const taken = await interviewSaying(text);
+        await expect(sayOnLink(taken.link, text)).resolves.toBe(200);
+        const settle = await backlogAhead();
+        try {
+          await erase(taken);
+          await expect(stillKept(text)).resolves.toBeFalsy();
+        } finally {
+          await settle();
+        }
+      }
+    );
+
+    it.each([
+      {
+        way: "the admin's erasure as a person",
+        erase: async (userId: string) => {
+          await onboardingStore(env).forgetSpokenForAdmin(userId);
+        },
+      },
+      {
+        way: "the kickoff's deletion",
+        erase: async () => {
+          const store = onboardingStore(env);
+          await store.saveKickoff(
+            {
+              transcript: "We sell boats to the islands.",
+              fileName: null,
+              reading: {
+                fields: { business: { text: "Boats", quote: "We sell boats" } },
+                ask: {},
+                teams: [],
+              },
+            },
+            { type: "system" },
+            await store.purgeMark()
+          );
+          await store.deleteKickoff({ type: "system" });
+        },
+      },
+    ])(
+      "is out of the cache, for an admin, once $way answers",
+      async ({ erase }) => {
+        await holdAlarm();
+        const admin = await signedInWithRole(idp, "admin");
+        const text = lineOf();
+        await expect(sayForAdmin(admin.session, text)).resolves.toBe(200);
+        const settle = await backlogAhead();
+        try {
+          await erase(admin.userId);
+          await expect(stillKept(text, "onboarding")).resolves.toBeFalsy();
+        } finally {
+          await settle();
+        }
+      }
+    );
   }
 );
 

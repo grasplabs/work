@@ -6,7 +6,7 @@ import {
 } from "@grasp-os/shared/interview-links";
 import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -373,6 +373,61 @@ export const holdAlarmOf = async (
       await state.storage.setAlarm(set);
     });
   }
+};
+
+/** Past the time an alarm starts model work for (ten minutes, store.ts `alarmBudgetMs`). */
+const pastAlarmBudgetMs = 11 * 60_000;
+
+/**
+ * Runs the deployment's store's own alarm once, now, while it is held
+ * (`holdAlarm`), so only the test runs it; with `outOfTime`, as
+ * one whose first steps took past its time for model work: its first
+ * clock read, when it began, is eleven minutes back, every other is now.
+ * In how long the alarm it left is set for, or null for none.
+ */
+export const runAlarmNow = async ({
+  outOfTime = false,
+}: { outOfTime?: boolean } = {}): Promise<number | null> =>
+  await runInDurableObject(onboardingStore(env), async (instance, state) => {
+    await state.storage.deleteAlarm();
+    const real = Date.now.bind(Date);
+    let began = !outOfTime;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => {
+      if (!began) {
+        began = true;
+        return real() - pastAlarmBudgetMs;
+      }
+      return real();
+    });
+    try {
+      // The store's own alarm, as its class has it: the hold on the
+      // object stays, so one its timer starts meanwhile does nothing.
+      const own: unknown = Reflect.get(
+        Reflect.getPrototypeOf(instance) ?? {},
+        "alarm"
+      );
+      if (typeof own !== "function") {
+        throw new TypeError("The store has no alarm of its own.");
+      }
+      const ran: unknown = Reflect.apply(own, instance, []);
+      await ran;
+    } finally {
+      clock.mockRestore();
+    }
+    const set = await state.storage.getAlarm();
+    return set === null ? null : set - Date.now();
+  });
+
+/**
+ * Runs the deployment's store's alarm as its timer would, its hold lifted
+ * first: whether one was set.
+ */
+export const runHeldAlarm = async (): Promise<boolean> => {
+  const store = onboardingStore(env);
+  await runInDurableObject(store, (instance) => {
+    vi.spyOn(instance, "alarm").mockRestore();
+  });
+  return await runDurableObjectAlarm(store);
 };
 
 /** Holds the deployment's store's alarm (`holdAlarmOf`). */

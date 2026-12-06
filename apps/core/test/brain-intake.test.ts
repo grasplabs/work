@@ -414,6 +414,8 @@ describe(
       await answering([fiveToldReply(ids)], async () => await store.drawNext());
       const minuteMs = 60_000;
       const hourMs = 60 * minuteMs;
+      /** Longer than a try takes here, whose failure the next wait counts from. */
+      const triedWithinMs = minuteMs;
       // The waits between tries: a drawing's, then a map's longer tail.
       const waits = [
         minuteMs,
@@ -450,7 +452,8 @@ describe(
       for (const wait of waits) {
         // oxlint-disable-next-line no-await-in-loop -- one try after another
         early.push(await intakeAt(at + wait - 1));
-        at += wait;
+        // The wait counts from when the try failed, a moment after it began.
+        at += wait + triedWithinMs;
         // oxlint-disable-next-line no-await-in-loop -- one try after another
         tried.push(await intakeAt(at));
       }
@@ -460,6 +463,32 @@ describe(
         early: waits.map(() => false),
         givenUp: false,
       });
+    });
+
+    it("gives a team's intake up once every try was cut off with the alarm before it could fail, asking no model again", async () => {
+      const store = onboardingStore(env);
+      const ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      await answering([fiveToldReply(ids)], async () => await store.drawNext());
+      const due = `brain:${ids.team}`;
+      // What twelve tries cut off with the alarm (15 minutes) left: each
+      // its claim, counted, and nothing more, as none got to fail.
+      await runInDurableObject(store, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO draw_failures (item, tries, after) VALUES (?, 12, ?) ON CONFLICT (item) DO UPDATE SET tries = 12, after = excluded.after",
+          due,
+          new Date(Date.now() - 1).toISOString()
+        );
+      });
+      const cutOff = await intake(ids);
+      // Given up: not due again, though the model would answer now.
+      const later = await intake(ids);
+      expect({
+        gave: cutOff.gave,
+        asked: cutOff.requests.length,
+        later: later.gave,
+      }).toStrictEqual({ gave: due, asked: 0, later: null });
     });
 
     it("asks no model for a team that can't show its results: nobody but its lead told it, switched off, or switched on again but waiting for the admin", async () => {

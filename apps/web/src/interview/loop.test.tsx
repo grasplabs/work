@@ -15,13 +15,21 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { agentSockets } from "./agent-socket.ts";
 import {
   holdInterview,
   progressNow,
   releaseInterview,
   update,
 } from "./kept.ts";
-import { goOn, setLoopWords, startLoop, stopLoop, useLoop } from "./loop.ts";
+import {
+  agreeToSummary,
+  goOn,
+  setLoopWords,
+  startLoop,
+  stopLoop,
+  useLoop,
+} from "./loop.ts";
 import type { LoopState } from "./loop.ts";
 import type { LoopWords } from "./words.ts";
 
@@ -197,6 +205,53 @@ const running = async (
   return { asked, others };
 };
 
+/** Core opening a typed conversation with the agent, and taking its close. */
+const opening = (asked: VoiceAsked): Response =>
+  asked.action === "open"
+    ? Response.json({
+        signedUrl:
+          "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
+        location: "eu-residency",
+        context: "You are talking with Tim.",
+        pass: "pass",
+      })
+    : new Response(null, { status: 204 });
+
+/** His summary, as he says it without going to it first: long, naming itself one, asking whether it is right. */
+const summaryLine = `Based on our conversation, I made a summary. ${"You check every invoice, then it waits two days for approval. ".repeat(5)}Does that sound right?`;
+
+/**
+ * Waits until the page joined the agent's conversation and told it where
+ * the interview stands, as it does once joined: the SDK's own code loads
+ * first, on its own time.
+ */
+const joinedTo = async (
+  agents: ReturnType<typeof agentSockets>
+): Promise<void> => {
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    if (
+      !(
+        agents[0]?.heard.some(({ type }) => type === "contextual_update") ??
+        false
+      )
+    ) {
+      throw new Error("Not joined yet");
+    }
+  });
+};
+
+/** What they typed to him in a conversation, in order. */
+const typedTo = (heard: readonly { type: string }[]): string[] =>
+  heard.flatMap((sent) => {
+    const typed = z
+      .object({ type: z.literal("user_message"), text: z.string() })
+      .safeParse(sent);
+    return typed.success ? [typed.data.text] : [];
+  });
+
 /** Why core opened no conversation, as its voice endpoint says it. */
 const refusal = (error: string, status: number, code?: string): Response =>
   Response.json({ error, status, code }, { status });
@@ -305,26 +360,32 @@ describe("the interview as it runs", () => {
   });
 
   it("stops the conversation and says why once core refuses for good to keep what is said", async () => {
-    await running(
-      starting,
-      () => refusal("The interview could not start. Try again.", 503),
-      () =>
-        Response.json(
-          {
-            error: "The interviews are paused.",
-            status: 403,
-            code: "interview.paused",
-          },
-          { status: 403 }
-        )
+    const agents = agentSockets();
+    await running(starting, opening, () =>
+      Response.json(
+        {
+          error: "The interviews are paused.",
+          status: 403,
+          code: "interview.paused",
+        },
+        { status: 403 }
+      )
     );
+    await joinedTo(agents);
+    const joined = agents.length;
     await doing(() => {
       update((progress) => ({
         ...progress,
         lines: [{ from: "person", text: "I check it.", typed: true }],
       }));
     }, 400);
-    expect(seen()).toStrictEqual({
+    expect({
+      joined,
+      ended: agents.map(({ closed }) => closed > 0),
+      ...seen(),
+    }).toStrictEqual({
+      joined: 1,
+      ended: [true],
       doing: "idle",
       // In the page's own words for core's code.
       trouble: {
@@ -332,5 +393,20 @@ describe("the interview as it runs", () => {
         again: false,
       },
     });
+  });
+
+  it("sends his summary one yes, however often they press it", async () => {
+    const agents = agentSockets();
+    await running(starting, opening);
+    await joinedTo(agents);
+    const [agent] = agents;
+    await doing(() => {
+      agent?.says(summaryLine);
+    });
+    await doing(() => {
+      agreeToSummary();
+      agreeToSummary();
+    });
+    expect(typedTo(agent?.heard ?? [])).toStrictEqual([words.yes]);
   });
 });

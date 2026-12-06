@@ -23,7 +23,13 @@ import { setObjectEnv } from "./agent-chat.ts";
 import { erasuresFailing } from "./brain-erasures-failing.ts";
 import { platformMistralKey, platformOpenAiKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering, onLink } from "./interview-link.ts";
+import {
+  aloneInTheStore,
+  answering,
+  noRegionsOwed,
+  onLink,
+  runAlarmNow,
+} from "./interview-link.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 import {
@@ -859,6 +865,36 @@ describe(
         heldBack: null,
         asked: true,
       });
+    });
+
+    it("puts a deck asked for together on the next alarm, set at once, when the one it was asked in ran out of time for it", async () => {
+      await auditedTeam(uniqueWord());
+      const { listed } = await opportunitiesOf();
+      const store = onboardingStore(env);
+      // So the alarm owes nothing else.
+      await noRegionsOwed();
+      const after: { left: boolean; armedIn: number | null } = {
+        left: false,
+        armedIn: null,
+      };
+      const { requests } = await mapWith(
+        deckReplies(listed.map(({ id }) => id)),
+        async () => {
+          await deckAsked();
+          after.armedIn = await runAlarmNow({ outOfTime: true });
+          const left = await store.deckView();
+          after.left = left.making !== null && left.deck === null;
+          await runAlarmNow();
+          return { status: "too_early", reason: "no_kickoff" };
+        }
+      );
+      const view = await store.deckView();
+      expect({
+        left: after.left,
+        soon: after.armedIn !== null && after.armedIn <= 1000,
+        made: view.deck !== null,
+        asked: requests.some(ofTheDeck),
+      }).toStrictEqual({ left: true, soon: true, made: true, asked: true });
     });
 
     it("keeps all the map wrote and checked in the deck: its headline, its themes and every slide whole", async () => {

@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { holdInterview, keepNow, releaseInterview, update } from "./kept.ts";
 import { freshProgress, withoutLine } from "./progress.ts";
@@ -112,7 +119,12 @@ describe("what the interview page keeps", () => {
       progress: said,
     });
     update((now) => withoutLine(now, 1));
-    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const hidden = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    onTestFinished(() => {
+      hidden.mockRestore();
+    });
     document.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(0);
     expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([false]);

@@ -48,7 +48,6 @@ type Page =
       signedIn: boolean;
     }
   | { state: "sign_in"; secret: string; options: SignInOption[] }
-  /** Grasp couldn't be reached (offline, or core down): tried again by itself, and on a press. */
   /**
    * No interview yet, but one is coming: no connection (`busy` false), or
    * core answered busy or failing (429, 5xx). Either way it is tried again

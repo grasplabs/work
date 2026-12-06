@@ -108,8 +108,13 @@ const passPurpose = "grasp-os onboarding voice session";
 /** How a conversation stands at ElevenLabs once it is over: only then is what it ran known. */
 const overStatuses = new Set(["done", "failed"]);
 
-/** How a conversation stands at ElevenLabs while it still runs: a link has one at a time. */
-const liveStatuses = new Set(["initiated", "in-progress"]);
+/**
+ * How a conversation stands at ElevenLabs once it hung up, before it is
+ * over: it holds none of the deployment's conversations any more, though
+ * what it ran is known only once it is over. Any status but these and
+ * `overStatuses` (running, or one ElevenLabs adds) keeps it live.
+ */
+const hungUpStatuses = new Set(["processing"]);
 
 /**
  * The least a conversation is charged once it is settled, however short
@@ -405,10 +410,10 @@ const settle = async (
           ? { over: [hold], unjoined: [] }
           : { over: [], unjoined: [hold] };
       }
-      if (liveStatuses.has(read.status)) {
+      if (!overStatuses.has(read.status) && !hungUpStatuses.has(read.status)) {
         return { over: [], unjoined: [] };
       }
-      // Hung up and `processing` (or another agent's): over for the
+      // Hung up and `processing`, or over for another agent: over for the
       // deployment's slots now, settled for the day once it is done.
       await (overStatuses.has(read.status) && read.agent === agent.id
         ? onboardingStore(env).settleListening(

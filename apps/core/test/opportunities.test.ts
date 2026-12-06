@@ -23,6 +23,8 @@ import {
   answeringWith,
   noRegionsOwed,
   onLink,
+  runAlarmNow,
+  runHeldAlarm,
 } from "./interview-link.ts";
 import {
   agree,
@@ -524,6 +526,44 @@ describe("opportunities", { timeout: 120_000 }, () => {
     ]);
     expect(listed).toStrictEqual({
       alarmed: true,
+      asked: 1,
+      form: "workflow",
+    });
+  });
+
+  it("ask a routine never proposed on the next alarm, set at once, when the one that found it owed ran out of time for it", async () => {
+    const { ids } = await drawnTeam();
+    const { api } = await signedInApi(idp, "admin");
+    // So the alarm owes nothing else.
+    await noRegionsOwed();
+    const { requests, result } = await answering(
+      [proposing({ form: "workflow", systems: [] })],
+      async () => {
+        // An admin lists: the routine shows at once, its form still owed.
+        await api.opportunities.list();
+        const armedIn = await runAlarmNow({ outOfTime: true });
+        // Read as `ticketsOf` reads it, inside this provider's answers.
+        const listed = await api.opportunities.list();
+        const before = listed.find(
+          ({ team: of, name }) =>
+            of === ids.team && name === "handling new tickets"
+        );
+        return {
+          left: before?.form ?? null,
+          soon: armedIn !== null && armedIn <= 1000,
+          next: await runHeldAlarm(),
+        };
+      }
+    );
+    const { tickets } = await ticketsOf(api, ids);
+    expect({
+      ...result,
+      asked: requests.length,
+      form: tickets?.form,
+    }).toStrictEqual({
+      left: null,
+      soon: true,
+      next: true,
       asked: 1,
       form: "workflow",
     });
