@@ -28,7 +28,7 @@ import {
   sourceSecretKeyOf,
   sourceUnavailable,
 } from "../event-sources.ts";
-import { liveTriggerSql, triggersOnSource } from "../trigger-resources.ts";
+import { triggersOnSource } from "../trigger-resources.ts";
 import { startOnce } from "./connector-triggers.ts";
 import type { Outcome, Taker } from "./connector-triggers.ts";
 import { routeSourceEvent } from "./event-waits.ts";
@@ -321,7 +321,7 @@ const stillSignedSql = (id: string, generation: number): SQL =>
       AND ${eventSources.secretRevokedAt} IS NULL
       AND ${eventSources.deletedAt} IS NULL)`;
 
-/** The live, enabled webhook triggers that take `event` (`liveTriggerSql`). */
+/** The live, enabled webhook triggers that take `event`. */
 const takersOf = async (
   env: Env,
   event: Pick<SourceEvent, "source" | "type">
@@ -337,7 +337,7 @@ const takersOf = async (
       and(
         eq(triggerResources.kind, "webhook"),
         eq(triggerResources.enabled, true),
-        liveTriggerSql,
+        isNull(triggerResources.deletedAt),
         eq(triggerResources.eventSourceId, event.source),
         eq(triggerResources.eventType, event.type)
       )

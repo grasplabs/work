@@ -22,7 +22,10 @@ import {
   setTriggerEnabled,
 } from "../src/trigger-resources.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import {
+  createWorkflowResource,
+  deleteWorkflowResource,
+} from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   resourceRunFor,
@@ -32,7 +35,8 @@ import { startDueScheduleTriggers } from "../src/workflows/schedule-triggers.ts"
 import { allEvents } from "./audit-events.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
-import { outcome, unique } from "./sign-in.ts";
+import { configuredLimits, withQuotas } from "./quota-limits.ts";
+import { auditedDuring, outcome, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // Independent schedule triggers (workflows/schedule-triggers.ts), from
@@ -961,6 +965,77 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
       waiting: [{ status: "revoked", revokedBy: bob.userId }],
       askedAgain: "workflow.trigger_unavailable",
       racing: [{ status: "revoked", revokedBy: admin.userId }],
+    });
+  });
+
+  it("go with their workflow: deleted in its batch, counted in its one event, started by no clock run, their requests gone from an admin's list and their places free", async () => {
+    const admin = await person("admin");
+    const bob = await person("builder");
+    const workflow = await reporting(admin);
+    await shareWorkflowResource(env, admin, workflow.id, {
+      type: "person",
+      id: bob.userId,
+      role: "builder",
+    });
+    // Neither keeps the workflow from being deleted: one's start was
+    // revoked, the other's still waits for an admin.
+    const revoked = await scheduleTrigger(admin, workflow.id, { owner: bob });
+    await revokePermission(env, admin, revoked.permission ?? "");
+    const waiting = await scheduleTrigger(admin, workflow.id, {
+      owner: bob,
+      granted: false,
+    });
+    const elsewhere = await reporting(admin);
+    await shareWorkflowResource(env, admin, elsewhere.id, {
+      type: "person",
+      id: bob.userId,
+      role: "builder",
+    });
+
+    const events = await auditedDuring(async () => {
+      await deleteWorkflowResource(env, admin, workflow.id);
+    });
+    await dueAt(revoked.id, lastMinute());
+    const clock = await auditedDuring(async () => {
+      await startDueScheduleTriggers(env);
+    });
+    // Bob's two triggers no longer count against him.
+    const another = await withQuotas(
+      { ...configuredLimits, triggerResourcesPerPerson: 2 },
+      async () =>
+        await outcome(
+          createTriggerResource(env, bob, {
+            kind: "schedule",
+            workflowId: elsewhere.id,
+            config: scheduleConfig(),
+          })
+        )
+    );
+
+    expect({
+      deleted: events
+        .filter(({ action }) => action.startsWith("workflow.deleted"))
+        .map(({ detail }) => detail.triggers),
+      triggerEvents: events.filter(({ action }) => action === "trigger.deleted")
+        .length,
+      clock: clock.filter(({ target }) => target?.id === revoked.id).length,
+      runs: await runsOf(revoked.id),
+      waiting: await listPermissions(
+        env,
+        admin,
+        { type: "trigger", triggerId: waiting.id },
+        undefined,
+        "requested"
+      ),
+      another,
+    }).toStrictEqual({
+      // One event for the deletion, saying how many triggers went with it.
+      deleted: [2],
+      triggerEvents: 0,
+      clock: 0,
+      runs: [],
+      waiting: [],
+      another: "ok",
     });
   });
 

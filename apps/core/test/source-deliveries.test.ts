@@ -459,8 +459,8 @@ describe("an event source", () => {
 
   it("takes nothing for a trigger whose workflow was deleted, so it holds no place in the hour and a live trigger on the same type still starts", async () => {
     const { source, secret, token } = await newSource();
-    // A workflow deleted while its trigger still waits for approval: its
-    // trigger holds nothing, so it goes, and the trigger stays, enabled.
+    // A workflow deleted while its trigger still waits for approval: the
+    // trigger holds nothing, so the workflow goes, and the trigger with it.
     const gone = await triggerOn(source.id, { grant: false });
     await gone.builder.api.workflowResources.delete(gone.workflow);
     const answered: number[] = [];

@@ -51,7 +51,8 @@ import {
 } from "./db/core/schema.ts";
 import { inList, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
-import { revokedWith, triggerRequests } from "./permissions.ts";
+import { triggerRequests } from "./permissions.ts";
+import { triggersDeleted } from "./triggers-deleted.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
 import { acceptedInput, pinned } from "./workflow-starts.ts";
 import { randomEmailAddress } from "./workflows/email-addresses.ts";
@@ -827,11 +828,8 @@ export const setTriggerEnabled = async (
 };
 
 /**
- * Deletes trigger `id` for `by`, who manages it: it starts nothing more,
- * and its permissions, asked for or granted, are revoked by `by` in the
- * same batch, each audited (`revokedWith`), so no request of a trigger
- * that is gone waits for an admin. None lands after: a request names only
- * a live trigger (`requestPermission`).
+ * Deletes trigger `id` for `by`, who manages it, as every trigger goes
+ * (triggers-deleted.ts), audited once it landed.
  */
 export const deleteTriggerResource = async (
   env: Env,
@@ -840,20 +838,15 @@ export const deleteTriggerResource = async (
 ): Promise<void> => {
   const trigger = await requireTriggerManager(env, by, id);
   const db = drizzle(env.DB);
+  const { deleted, revoked } = triggersDeleted(
+    db,
+    by,
+    eq(triggerResources.id, trigger.id)
+  );
   await auditedBatch(env, db, [
-    // Its address goes with it, for another workflow to take
-    // (email-addresses.ts): mail to it bounces from now on.
-    db
-      .update(triggerResources)
-      .set({ deletedAt: new Date(), emailAddress: null })
-      .where(
-        and(
-          eq(triggerResources.id, trigger.id),
-          isNull(triggerResources.deletedAt)
-        )
-      ),
+    deleted,
     outboxedIfChanged(db, entry(by, "trigger.deleted", trigger.id)),
-    ...revokedWith(db, by, { type: "trigger", triggerId: trigger.id }),
+    ...revoked,
   ]);
 };
 
@@ -1190,21 +1183,7 @@ export const triggerSummaries = async (
 };
 
 /**
- * That a trigger is live, as SQL on `trigger_resources`: it isn't deleted,
- * and neither is the workflow it starts. A trigger that can't start its
- * workflow (disabled, or not yet granted) doesn't keep the workflow from
- * being deleted, and stays (workflow-resources.ts): it then takes nothing
- * a source, an address or a connection sends, holds no place in the hour,
- * and names the deleted workflow nowhere. The one definition every taker
- * of an event and every listing of a source's triggers reads.
- */
-export const liveTriggerSql: SQL = sql`${triggerResources.deletedAt} IS NULL
-  AND EXISTS (SELECT 1 FROM ${workflowResources} AS started
-    WHERE started.id = ${triggerResources.workflowResourceId}
-      AND started.deleted_at IS NULL)`;
-
-/**
- * The live webhook triggers of live workflows on event source `sourceId`,
+ * The live webhook triggers on event source `sourceId`,
  * oldest first, each with the workflow it starts: every one, as only an
  * admin sees them, so whoever calls decides who asks
  * (`sendTestEvent`, workflows/source-events.ts).
@@ -1223,7 +1202,8 @@ export const triggersOnSource = async (
       workflowName: workflowResources.name,
     })
     .from(triggerResources)
-    // For its workflow's name.
+    // For its workflow's name: a live trigger's workflow is live, as a
+    // workflow's triggers go with it (triggers-deleted.ts).
     .innerJoin(
       workflowResources,
       eq(workflowResources.id, triggerResources.workflowResourceId)
@@ -1232,7 +1212,7 @@ export const triggersOnSource = async (
       and(
         eq(triggerResources.kind, "webhook"),
         eq(triggerResources.eventSourceId, sourceId),
-        liveTriggerSql
+        isNull(triggerResources.deletedAt)
       )
     )
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
