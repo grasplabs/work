@@ -54,8 +54,6 @@ export const prebuiltInputs = [
   "apps/core/src/connector-schema-check.ts",
   "apps/core/test/fixtures/assets",
   "apps/core/test/build-connect.ts",
-  "apps/core/test/compiler-version.ts",
-  "apps/core/test/global-setup.ts",
   "apps/core/test/prebuilt.ts",
   "apps/core/test/run-node.ts",
   "apps/core/test/test-run.ts",
@@ -179,13 +177,16 @@ const keptBuilds = 3;
 const unusedForMs = 60 * 60_000;
 
 /**
- * Removes the builds past the {@link keptBuilds} most recently used, and
- * any half-written one, once no run has used it for {@link unusedForMs}.
+ * Removes the builds in `root` past the {@link keptBuilds} most recently
+ * used, and any half-written one, once no run has used it for
+ * {@link unusedForMs}. Other processes keep and prune the same builds
+ * meanwhile: one gone by the time it is looked at is left alone.
  */
-const pruneKept = (): void => {
-  const entries = readdirSync(prebuiltRoot).map((name) => {
-    const full = path.join(prebuiltRoot, name);
-    return { name, full, usedAt: statSync(full).mtimeMs };
+const pruneKept = (root: string): void => {
+  const entries = readdirSync(root).flatMap((name) => {
+    const full = path.join(root, name);
+    const stat = statSync(full, { throwIfNoEntry: false });
+    return stat === undefined ? [] : [{ name, full, usedAt: stat.mtimeMs }];
   });
   const builds = entries
     .filter(({ name }) => !name.startsWith("."))
@@ -200,30 +201,43 @@ const pruneKept = (): void => {
 };
 
 /**
- * Builds into a directory of its own (`build`) what is kept under `key`,
- * unless it is kept already, and moves it in whole, so a run reading the
- * directory never sees half of it. One build of a key at a time, across
- * processes (build-lock.ts): whoever waited finds it kept. Built in a
- * directory named by the key alone, never the process, so what a build
- * writes of its paths is the same in every build of the key. Other keys'
- * builds stay for runs that still read them; only long-unused ones go.
+ * Builds into a directory of its own (`build`) what is kept under `key` in
+ * `root`, unless it is kept already, and moves it in whole, so a run
+ * reading the directory never sees half of it; a build that fails leaves
+ * nothing. One build of a key at a time, across processes (build-lock.ts),
+ * by a lock of its own beside `root`, never among the builds: whoever
+ * waited finds it kept. Built in a directory named by the key alone, never
+ * the process, so what a build writes of its paths is the same in every
+ * build of the key. Other keys' builds stay for runs that still read
+ * them; only long-unused ones go.
  */
 export const keepPrebuilt = async (
   key: string,
-  build: (dir: string) => Promise<void>
+  build: (dir: string) => Promise<void>,
+  root = prebuiltRoot
 ): Promise<void> => {
-  const kept = path.join(prebuiltRoot, key);
-  await withBuildLock(kept, async () => {
+  const kept = path.join(root, key);
+  const lock = path.join(`${root}-locks`, key);
+  await withBuildLock(lock, "core's test builds", async () => {
     if (existsSync(path.join(kept, complete))) {
       return;
     }
-    const dir = path.join(prebuiltRoot, `.${key}`);
+    const dir = path.join(root, `.${key}`);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    await build(dir);
-    writeFileSync(path.join(dir, complete), key);
-    rmSync(kept, { recursive: true, force: true });
-    renameSync(dir, kept);
+    try {
+      await build(dir);
+      writeFileSync(path.join(dir, complete), key);
+      rmSync(kept, { recursive: true, force: true });
+      renameSync(dir, kept);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
-  pruneKept();
+  pruneKept(root);
+};
+
+/** Removes the build kept under `key`: one made for one run alone. */
+export const removePrebuilt = (key: string): void => {
+  rmSync(path.join(prebuiltRoot, key), { recursive: true, force: true });
 };

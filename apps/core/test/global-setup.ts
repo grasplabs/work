@@ -14,7 +14,7 @@ import { writeSealCode } from "../build-seal-code.ts";
 import { connectBundle } from "./build-connect.ts";
 import { testVersionModule } from "./compiler-version.ts";
 import { lazyImports } from "./lazy-imports.ts";
-import { prebuiltKey, restorePrebuilt } from "./prebuilt.ts";
+import { prebuiltKey, removePrebuilt, restorePrebuilt } from "./prebuilt.ts";
 import { runNode } from "./run-node.ts";
 import { removeEndedRuns, removeTestRun, testAssets } from "./test-run.ts";
 
@@ -42,20 +42,27 @@ const prepare = async (): Promise<void> => {
   // is built by the same script, in a Node process of its own, that saves
   // them on main: never under the test runner's transform, so the tests
   // run the same bytes whether this run restored them or built them.
-  // Outside a git checkout there is no key, and a build of its own is
-  // never reused.
   const files = {
     assets: testAssets,
     versionModule: testVersionModule,
     connectBundle,
   };
-  const key = prebuiltKey() ?? `once-${randomUUID()}`;
-  if (restorePrebuilt(key, files)) {
+  const key = prebuiltKey();
+  if (key !== null && restorePrebuilt(key, files)) {
     return;
   }
-  await runNode([builder, key], { output: "inherit" });
-  if (!restorePrebuilt(key, files)) {
-    throw new Error(`The build of core's tests under ${key} wasn't kept.`);
+  // Outside a git checkout there is no key: this run's own build, under a
+  // name no other run looks up, removed once restored.
+  const built = key ?? `once-${randomUUID()}`;
+  try {
+    await runNode([builder, built], { output: "inherit" });
+    if (!restorePrebuilt(built, files)) {
+      throw new Error(`The build of core's tests under ${built} wasn't kept.`);
+    }
+  } finally {
+    if (key === null) {
+      removePrebuilt(built);
+    }
   }
 };
 

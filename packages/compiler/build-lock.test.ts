@@ -16,7 +16,8 @@ import { compilerLock } from "./src/kit.ts";
 /** What a build sees of the lock while it runs: the files in it. */
 const ownersWhileBuilding = async (assets: string): Promise<string[]> =>
   await withBuildLock(
-    assets,
+    compilerLock(assets),
+    "the App compiler",
     async () =>
       await Promise.resolve(readdirSync(compilerLock(assets)).toSorted())
   );
@@ -71,10 +72,14 @@ describe("the compiler's build lock", () => {
     });
     let built = false;
 
-    const building = withBuildLock(assets, async () => {
-      built = true;
-      return await Promise.resolve(readdirSync(lock));
-    });
+    const building = withBuildLock(
+      compilerLock(assets),
+      "the App compiler",
+      async () => {
+        built = true;
+        return await Promise.resolve(readdirSync(lock));
+      }
+    );
     try {
       await expect(waiting).resolves.toBe(
         "Waiting for another build of the App compiler."
@@ -124,7 +129,7 @@ describe("the compiler's build lock", () => {
     const assets = path.join(dir, "assets");
 
     await expect(
-      withBuildLock(assets, async () => {
+      withBuildLock(compilerLock(assets), "the App compiler", async () => {
         await Promise.resolve();
         throw new Error("The build failed.");
       })
