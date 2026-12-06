@@ -764,6 +764,7 @@ const cachedBuild = async <Build>(
     profile,
     inOrder(files),
   ]);
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- it reads `Build`, this function's type parameter, which oxlint doesn't count as a capture (oxc-project/oxc#24336)
   const isBuild = (value: unknown): value is Build | FailedBuild =>
     isBuildShaped(value);
   const started = Date.now();

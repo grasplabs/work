@@ -155,10 +155,7 @@ const refusedOf = async (
 };
 
 /** `refused` without its words, and whether they say `said`. */
-const saying = (
-  refused: Awaited<ReturnType<typeof refusedOf>>,
-  said: string
-) =>
+const saying = (refused: Awaited<ReturnType<typeof refusedOf>>, said: string) =>
   refused === "ok"
     ? "ok"
     : {

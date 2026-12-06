@@ -47,14 +47,12 @@ export const isShallowJson = (value: unknown): value is Json => {
       for (const child of children) {
         pending.push([child, depth + 1]);
       }
-    } else if (
-      !(
-        each === null ||
-        typeof each === "string" ||
-        typeof each === "boolean" ||
-        (typeof each === "number" && Number.isFinite(each))
-      )
-    ) {
+    } else if (!(
+      each === null ||
+      typeof each === "string" ||
+      typeof each === "boolean" ||
+      (typeof each === "number" && Number.isFinite(each))
+    )) {
       return false;
     }
   }
