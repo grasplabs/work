@@ -833,6 +833,66 @@ describe("an App's data model, changed in its workspace", () => {
     });
   });
 
+  it("puts a choice's options, and the table's fields, in the order the person moves them a place at a time", async () => {
+    const sent = await shown(notesModel(), (operation, model) => {
+      if (operation.op === "addField") {
+        return {
+          ok: true,
+          model: withField(model, text(operation.name)),
+          plan: nothingPlanned,
+        };
+      }
+      if (operation.op === "moveField") {
+        const [table] = model.tables;
+        const fields = table?.fields ?? [];
+        const field = fields.find(({ name }) => name === operation.field);
+        const rest = fields.filter(({ name }) => name !== operation.field);
+        return {
+          ok: true,
+          model: {
+            ...model,
+            tables: table
+              ? [
+                  {
+                    ...table,
+                    fields: field
+                      ? rest.toSpliced(operation.to, 0, field)
+                      : fields,
+                  },
+                ]
+              : [],
+          },
+          plan: nothingPlanned,
+        };
+      }
+      throw new Error(`Not asked for: ${operation.op}`);
+    });
+
+    await showFields();
+    await addField("stage", "Choice", async () => {
+      await addOption("Open");
+      await addOption("Done");
+      await press(button("Move Done up"));
+    });
+    await press(button("Move status up"));
+
+    expect({
+      made: sent
+        .filter(({ preview }) => !preview)
+        .flatMap(({ operation }) => operationsIn(operation))
+        .map((operation) =>
+          operation.op === "addField" ? operation.type : operation
+        ),
+      fields: fieldsShown(),
+    }).toStrictEqual({
+      made: [
+        'v.enum(["Done", "Open"]).optional()',
+        { op: "moveField", table: "notes", field: "status", to: 0 },
+      ],
+      fields: ["status", "title", "stage"],
+    });
+  });
+
   it("makes a rename and a retype as one change, and keeps a form as typed when its review is cancelled", async () => {
     const sent = await shown(notesModel(), (operation, model) => {
       if (operation.op === "renameField") {
