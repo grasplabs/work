@@ -967,6 +967,39 @@ describe("withholding around pi's compaction and queue", () => {
     }).toStrictEqual({ summarized: true, secret: false, note: true });
   });
 
+  it("replaces a summary that took in a run's result though that run's decided write's note is still in the context", async () => {
+    const chat = await openChat({}, { settings: compacting });
+    await chat.ask("Read", [
+      chat.reply(
+        call("codemode", {
+          code: readsSecretWord,
+        })
+      ),
+      chat.reply(says("It waits for your OK.")),
+    ]);
+    // Long enough to be all pi keeps as it is: the summary cuts at it.
+    const answer = `Sent. ${"y".repeat(1500)}`;
+    await chat.decided("run-1", answer);
+    const { harness, root } = chat.pi();
+    await harness.waitForTask(await root.compact(undefined, context), context);
+    const summarized = JSON.stringify(await root.context(context));
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    const sent = JSON.stringify(chat.requests.at(-1));
+    expect({
+      summarized: summarized.includes(`summary saw ${secretWord}`),
+      noteKept: summarized.includes(answer),
+      secret: sent.includes(secretWord),
+      note: sent.includes(withheldSummary),
+    }).toStrictEqual({
+      summarized: true,
+      noteKept: true,
+      secret: false,
+      note: true,
+    });
+  });
+
   it("replaces a summary that took in a run's result though a question still in the context holds words written as that run's tag", async () => {
     const chat = await openChat({}, { settings: compacting });
     await chat.ask("Read", [

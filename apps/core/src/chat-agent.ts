@@ -453,6 +453,21 @@ const runsIn = (message: Message): string[] => {
 };
 
 /**
+ * The runs whose first entry `message` is: a code step's result, or a
+ * recall. A run's other entries come after it: a decided write's answer
+ * (`<decided>`) follows its step's result.
+ */
+const runsOpenedIn = (message: Message): string[] => {
+  if (message.role !== "user" || typeof message.content === "string") {
+    return message.role === "toolResult" ? runsIn(message) : [];
+  }
+  return message.content.flatMap((part, index) => {
+    const found = runPartOf(part, index);
+    return found?.tag === "recall" ? [found.run] : [];
+  });
+};
+
+/**
  * pi's edits that keep `withheld`'s runs out of `view`, the context as the
  * model reads it now, each replacing what one entry gives the model: the
  * result of each run in it, a code step's or a part of a run's (`runPart`:
@@ -466,7 +481,9 @@ const runsIn = (message: Message): string[] => {
  * pi's summary cut it (`cutRuns`): one withheld notes the turn's rest.
  *
  * And the summary pi made at the context's head, once a run in `added`
- * has no entry in the context: that run's result came before the
+ * has no entry in the context, or had one before the summary's cut
+ * (`summarised`), though another is in it (a decided write's answer
+ * after its step's result): that run's result came before the
  * summary's head, so the summary may say what it read. It reads as
  * {@link withheldSummary} instead, and the context goes on from what pi
  * kept after it. A summary made after a run was withheld read it as a
@@ -481,7 +498,8 @@ const editsFor = (
   view: ContextView,
   withheld: ReadonlySet<string>,
   added: ReadonlySet<string>,
-  cut: readonly string[]
+  cut: readonly string[],
+  summarised: ReadonlySet<string>
 ): ContextEdit[] => {
   const edits: ContextEdit[] = [];
   const kept = new Set<string>();
@@ -523,7 +541,10 @@ const editsFor = (
     }
   }
   const { head } = view;
-  if (CompactionEntry.is(head) && [...added].some((run) => !kept.has(run))) {
+  if (
+    CompactionEntry.is(head) &&
+    [...added].some((run) => !kept.has(run) || summarised.has(run))
+  ) {
     edits.push({
       target: head.id,
       action: "replace",
@@ -577,6 +598,62 @@ const cutRuns = async (
 };
 
 /**
+ * The runs of `runs` that had an entry before the cut of the summary at
+ * `view`'s head, though one of theirs is in the context: a decided
+ * write's answer (`<decided>`) whose step's result the summary took in.
+ * Read back from the summary's first kept entry, in pi's history, as far
+ * as a reset (`cutRuns`), only for the runs whose first entry
+ * (`runsOpenedIn`) isn't in the context, and only until each is found.
+ */
+const summarisedRuns = async (
+  conversation: Conversation,
+  view: ContextView,
+  runs: ReadonlySet<string>,
+  context: Context
+): Promise<Set<string>> => {
+  const found = new Set<string>();
+  const [head, first] = view.entries;
+  if (!CompactionEntry.is(head) || first === undefined) {
+    return found;
+  }
+  const models = view.entries.slice(1).flatMap((entry) => entry.model ?? []);
+  const opened = new Set(models.flatMap(runsOpenedIn));
+  const sought = new Set(
+    models.flatMap(runsIn).filter((run) => runs.has(run) && !opened.has(run))
+  );
+  if (sought.size === 0) {
+    return found;
+  }
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- back until each is found
+    const page = await conversation.entries(
+      { maxEntryId: first.id },
+      50,
+      cursor,
+      context
+    );
+    for (const entry of page.items) {
+      if (ResetEntry.is(entry)) {
+        return found;
+      }
+      if (entry.id !== first.id && entry.head === undefined) {
+        for (const run of (entry.model ?? []).flatMap(runsIn)) {
+          if (sought.has(run)) {
+            found.add(run);
+          }
+        }
+        if (found.size === sought.size) {
+          return found;
+        }
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return found;
+};
+
+/**
  * Withholds from `conversation`'s context, for good, the results of the
  * runs in `withheld` it doesn't withhold yet: one pi write of the edits
  * that keep them out (`editsFor`), placed at once as the conversation is
@@ -612,6 +689,12 @@ export const withhold = async (
   }
   const view = await conversation.context(context);
   const cut = await cutRuns(conversation, view, context);
+  const summarised = await summarisedRuns(
+    conversation,
+    view,
+    withheld,
+    context
+  );
   await conversation.commit(async (tx) => {
     const running = await tx.doc(LiveDoc, conversation.id);
     const inbox = await tx.doc(InboxDoc, conversation.id);
@@ -627,7 +710,7 @@ export const withhold = async (
     const added = new Set(
       [...withheld].filter((run) => !doc.runs.includes(run))
     );
-    const edits = editsFor(view, withheld, added, cut);
+    const edits = editsFor(view, withheld, added, cut, summarised);
     if (edits.length > 0) {
       await conversation.admit(tx, {
         type: "write",
