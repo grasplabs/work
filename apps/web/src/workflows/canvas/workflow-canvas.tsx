@@ -45,11 +45,10 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { bindLayer } from "@ui-sdk/core";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import type { PrimitiveHandle } from "@ui-sdk/react/primitive";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import { canvasBehaviour } from "./canvas-behaviour.ts";
 import { CARD_H, CARD_W, endsRun, layoutOf } from "./canvas-layout.ts";
@@ -862,7 +861,7 @@ export const WorkflowCanvas = ({
   onStep: (task: DiagramTask) => void;
   trigger?: TriggerKind | null;
   source?: string;
-  /** The open step's panel, and how it closes: Escape, or its own close. */
+  /** The open step's panel, and how it closes: Escape in it or on its step, or its own close. */
   panel?: { content: ReactNode; onClose: () => void };
 }) => {
   const { t } = useLingui();
@@ -905,35 +904,28 @@ export const WorkflowCanvas = ({
     labels.set(lane.step, [...(labels.get(lane.step) ?? []), lane]);
   }
   const drawn: Drawn = { cards, labels, ways: useThenOf(diagram), chosen };
-  // The open step's panel is a layer, in the UI SDK's stack of them: an
-  // Escape from a step or the panel closes it, after anything that stands
-  // over it (a popover, a tooltip) has closed on the Escape before.
-  const canvas = useRef<HTMLElement>(null);
+  // The open step's panel is docked, not modal: Escape closes it only when
+  // pressed in the panel or on the open step's card, and only once nothing
+  // in there has taken the key. Anywhere else, Escape stays the page's.
   const panelBox = useRef<HTMLDivElement>(null);
-  const isOpen = panel !== undefined;
-  const closePanel = useEffectEvent(() => {
-    panel?.onClose();
-  });
-  useEffect(() => {
-    const layer = panelBox.current;
-    const within = canvas.current;
-    if (!isOpen || layer === null || within === null) {
-      return () => {
-        // Nothing was bound.
-      };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const { target } = event;
+    if (
+      panel === undefined ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      !(target instanceof HTMLElement)
+    ) {
+      return;
     }
-    return bindLayer(layer, {
-      onDismiss: (reason, event) => {
-        if (
-          reason === "escape-key" &&
-          event.target instanceof Node &&
-          within.contains(event.target)
-        ) {
-          closePanel();
-        }
-      },
-    });
-  }, [isOpen]);
+    const onOpenStep =
+      target.dataset.slot === "workflow-canvas-step" &&
+      target.getAttribute("aria-pressed") === "true";
+    if (onOpenStep || panelBox.current?.contains(target) === true) {
+      event.preventDefault();
+      panel.onClose();
+    }
+  };
   // Once its panel closes, focus goes back to the step it was opened from.
   const [opened, setOpened] = useState(chosen);
   if (chosen !== null && chosen !== opened) {
@@ -989,10 +981,11 @@ export const WorkflowCanvas = ({
     "div"
   );
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- its steps and panel take the keys; Escape bubbles here
     <section
       aria-describedby={help}
       aria-label={label}
-      ref={canvas}
+      onKeyDown={onKeyDown}
       {...stylex.props(styles.canvas)}
     >
       <p id={help} {...stylex.props(visuallyHidden)}>
