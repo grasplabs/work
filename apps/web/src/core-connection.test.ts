@@ -349,7 +349,7 @@ describe("the tab's one connection to core", () => {
     { found: two, why: "principal-changed", code: "auth.principal_changed" },
     { found: "nobody", why: "signed-out", code: "auth.unauthenticated" },
   ] as const)(
-    "stops every frame before the page reloads when a reconnect finds $why, and hands the connection to nobody",
+    "stops every frame before the page reloads when a reconnect finds $why, hands the connection to nobody, and forgets what the person kept here",
     async ({ found, why, code }) => {
       const { core, opened, ended } = tab([one, found]);
       await core.session();
@@ -358,6 +358,8 @@ describe("the tab's one connection to core", () => {
       setActiveChat("their-chat");
       setActiveChat("their-app-chat", slotOf({ kind: "app", id: "invoices" }));
       keepChatLink("their-chat-link-secret");
+      const draft = "grasp.chat.draft.one.chat-1";
+      localStorage.setItem(draft, JSON.stringify({ text: "Who owes us?" }));
       // Into the same record as the page's reload, so the order is seen.
       const listening = core.onEnded(() => {
         ended.push("frame stopped");
@@ -376,6 +378,7 @@ describe("the tab's one connection to core", () => {
           activeChat(slotOf({ kind: "app", id: "invoices" })),
         ],
         chatLink: pendingChatLink(),
+        draft: localStorage.getItem(draft),
       }).toStrictEqual({
         told: [[why], [why]],
         order: ["frame stopped", "page reloads"],
@@ -383,6 +386,7 @@ describe("the tab's one connection to core", () => {
         waiting: code,
         chats: [undefined, undefined],
         chatLink: undefined,
+        draft: null,
       });
 
       // Nobody gets a stub after the end, a frame that joins late neither.
@@ -480,17 +484,35 @@ describe("the tab's one connection to core", () => {
     localStorage.clear();
   });
 
-  it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more", async () => {
+  it("stops every frame and ends the page the moment core closes the connection as signed out, connecting no more, and forgets what the person typed and didn't send, their chat link and their half-done setup, as signing out here does", async () => {
     const { core, opened, ended } = tab([one]);
     await core.session();
     const frame = frameOn(core);
+    keepChatLink("their-chat-link-secret");
+    const draft = "grasp.chat.draft.one.chat-1";
+    localStorage.setItem(draft, JSON.stringify({ text: "Who owes us?" }));
+    localStorage.setItem(
+      keptKey("their-account"),
+      JSON.stringify({ reached: 3, message: "Hi all, ..." })
+    );
 
+    // Signed out on another device, or removed: core closes the connection.
     opened[0]?.endSession();
 
-    expect({ told: frame.told, ended, opened: opened.length }).toStrictEqual({
+    expect({
+      told: frame.told,
+      ended,
+      opened: opened.length,
+      chatLink: pendingChatLink(),
+      draft: localStorage.getItem(draft),
+      setup: localStorage.getItem(keptKey("their-account")),
+    }).toStrictEqual({
       told: ["signed-out"],
       ended: ["page reloads"],
       opened: 1,
+      chatLink: undefined,
+      draft: null,
+      setup: null,
     });
     await expect(refusal(core.session())).resolves.toBe("auth.unauthenticated");
   });

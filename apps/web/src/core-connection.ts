@@ -26,6 +26,24 @@ import { forgetChatLink } from "./settings/chat-link.ts";
 /** Why the person's session ended under the page. */
 export type SessionEnded = "signed-out" | "principal-changed";
 
+/**
+ * Forgets what this browser kept of the person whose session ended, so
+ * whoever uses it next finds none of it and is never offered it: the open
+ * chats, a chat link opened in the tab to link to their account, the setup
+ * an admin left half done with the message they wrote to their employees,
+ * and what they typed and didn't send. However the session ended: signed
+ * out here or elsewhere, removed, run out, or someone else signed in.
+ * The tab can't tell a session that ran out from one ended elsewhere
+ * (core closes the connection the same way, and a connection made again
+ * finds nobody either way), so unsent text goes with both.
+ */
+const forgetSignedOut = (): void => {
+  forgetActiveChats();
+  forgetChatLink();
+  forgetKeptSetups();
+  forgetDrafts();
+};
+
 /** What waiting for a connection is refused with once the session ended so. */
 const endedErrors: Readonly<Record<SessionEnded, () => Error>> = {
   "signed-out": () => authErrors.create("auth.unauthenticated"),
@@ -661,14 +679,7 @@ export class CoreConnection {
         failures.push(error);
       }
     }
-    // The open chats, a chat link opened in the tab to link to their
-    // account, and the setup an admin left half done with the message they
-    // wrote to their employees, were this person's: whoever signs in next
-    // starts without them, however the session ended, and is never
-    // offered the link.
-    forgetActiveChats();
-    forgetChatLink();
-    forgetKeptSetups();
+    forgetSignedOut();
     this.#onSessionEnded(why);
     if (failures.length > 0) {
       throw new AggregateError(failures, "Stopping a frame failed.");
@@ -1272,9 +1283,11 @@ export const readWithin = async <T>(
 
 /**
  * Ends this browser's session and the tab's connection, which stops every
- * App frame on it and loads the page again, signed out (`onSessionEnded`,
- * which first has every App's address this browser opened forget what it
- * kept: as when core ends the session under the page).
+ * App frame on it, forgets what the browser kept of the person
+ * (`forgetSignedOut`) and loads the page again, signed out
+ * (`onSessionEnded`, which first has every App's address this browser
+ * opened forget what it kept): as when core ends the session under the
+ * page.
  */
 export const signOut = async (core: CoreConnection): Promise<void> => {
   const response = await fetch("/api/auth/sign-out", {
@@ -1286,8 +1299,5 @@ export const signOut = async (core: CoreConnection): Promise<void> => {
   if (!response.ok) {
     throw new Error(`Signing out failed (${response.status}).`);
   }
-  // What they typed and didn't send stays in this browser no longer: a
-  // session that merely expired keeps it, to send once signed in again.
-  forgetDrafts();
   core.end("signed-out");
 };
