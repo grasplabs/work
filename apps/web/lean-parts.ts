@@ -138,7 +138,8 @@ const holders: ReadonlySet<string> = new Set([
  * `used`, every one without it. A rule is generated when it names classes,
  * all of them made by Tailwind's `utilities` layer or by StyleX. Keyframes
  * and registered properties (StyleX's) go with the generated rules, which
- * animate; anything else that isn't a rule for a selector (a font, a
+ * animate, unless `animations` is false (what index.html draws first moves
+ * nothing); anything else that isn't a rule for a selector (a font, a
  * layer's order) is the first part's. A rule only goes: one changed would be written back
  * from Lightning CSS's own tree, which doesn't read back every rule it
  * writes. A rule written by hand after a generated one fails: the parts
@@ -146,7 +147,7 @@ const holders: ReadonlySet<string> = new Set([
  */
 export const stylesheetPart = (
   css: string,
-  part: "hand" | { used?: ReadonlySet<string> }
+  part: "hand" | { used?: ReadonlySet<string>; animations?: boolean }
 ): string => {
   const code = Buffer.from(css);
   const utilities = utilityClasses(code);
@@ -170,7 +171,7 @@ export const stylesheetPart = (
       return !generated && !animates;
     }
     return (
-      animates ||
+      (animates && part.animations !== false) ||
       (generated &&
         (part.used === undefined ||
           names.some((name) => part.used?.has(name) === true)))
@@ -305,8 +306,15 @@ const usedTokens = (
 
 export const leanParts = ({
   linguiConfig,
+  firstPaintClasses,
 }: {
   linguiConfig: LinguiConfigNormalized;
+  /**
+   * The class names of what index.html draws before the app runs (the
+   * outline, outline-prerender.ts), whose generated rules the first part
+   * holds too.
+   */
+  firstPaintClasses: () => ReadonlySet<string>;
 }): Plugin[] => {
   let building = false;
   let base = "/";
@@ -352,7 +360,8 @@ export const leanParts = ({
   const parts: Plugin = {
     name: "grasp:lean-parts",
     configResolved: (config) => {
-      building = config.command === "build";
+      // The client's build: the outline's (outline-prerender.ts) has no page.
+      building = config.command === "build" && config.build.ssr === false;
       ({ base } = config);
       srcDir = path.join(config.root, "src");
     },
@@ -472,7 +481,16 @@ export const leanParts = ({
         // What the page paints first, right after the head's own script
         // (src/theme.js), which so never waits for it: as early as the
         // browser can ask for it, before the app's modules.
-        const firstPaint = `<link rel="stylesheet" href="${emit("first-paint.css", stylesheetPart(whole.source, "hand"))}">`;
+        // With the generated rules what index.html draws before the app
+        // (the outline) names, which come again in the app's part, in the
+        // same order: the hand-written ones first.
+        const firstPaintCss =
+          stylesheetPart(whole.source, "hand") +
+          stylesheetPart(whole.source, {
+            used: firstPaintClasses(),
+            animations: false,
+          });
+        const firstPaint = `<link rel="stylesheet" href="${emit("first-paint.css", firstPaintCss)}">`;
         const metas = [
           `<meta name="${stylesMeta("whole")}" content="${emit("app.css", stylesheetPart(whole.source, {}))}">`,
         ];

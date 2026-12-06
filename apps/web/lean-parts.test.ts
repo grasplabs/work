@@ -62,6 +62,17 @@ describe("the stylesheet's parts", () => {
     );
   });
 
+  it("keeps no keyframe or registered property where nothing animates", () => {
+    expect(
+      stylesheetPart(whole, {
+        used: new Set(["x2fghij"]),
+        animations: false,
+      })
+    ).toBe(
+      ["@layer base,utilities;", ".x2fghij:not(#\\#){padding:0}"].join("")
+    );
+  });
+
   it("refuses a rule written by hand after a generated one", () => {
     expect(() =>
       stylesheetPart(".x1abcde{margin:0}.painted-field{color:blue}", "hand")

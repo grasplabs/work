@@ -66,7 +66,9 @@ export const bootPreload = (): Plugin => {
   let base = "/";
   return {
     name: "grasp:boot-preload",
-    apply: "build",
+    // The client's build: the outline's (outline-prerender.ts) has no page.
+    apply: (_config, { command, isSsrBuild }) =>
+      command === "build" && isSsrBuild !== true,
     configResolved: (config) => {
       ({ base } = config);
     },

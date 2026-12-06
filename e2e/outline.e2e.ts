@@ -1,0 +1,73 @@
+import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import { test } from "./csp.ts";
+import { peopleIn } from "./people.ts";
+
+// The app's frame, empty, from the first paint (index.html's #outline,
+// drawn by the build from Damsko's own parts: apps/web/src/outline/): its
+// sidebar and card stand exactly where the app's own stand once it has
+// drawn them, open or folded as the person left the sidebar, and on a
+// phone the card alone. So it hands over to the app with nothing moving,
+// whatever Damsko's frame becomes. Then it is gone; a page drawn outside
+// the frame never shows it.
+
+/** Where the frame's sidebar and card stand in `scope`, rounded to the pixel. */
+const boxes = async (page: Page, scope: "#outline" | "#root") =>
+  await page.evaluate((within) => {
+    const box = (selector: string) => {
+      const element = document.querySelector(`${within} ${selector}`);
+      if (element === null || element.getClientRects().length === 0) {
+        return null;
+      }
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    };
+    return {
+      sidebar: box('aside[data-slot="sidebar"]'),
+      card: box('[data-slot="sidebar-inset"]'),
+    };
+  }, scope);
+
+for (const { name, viewport, folded } of [
+  { name: "open", viewport: { width: 1440, height: 900 }, folded: false },
+  { name: "folded", viewport: { width: 1440, height: 900 }, folded: true },
+  { name: "on a phone", viewport: { width: 390, height: 844 }, folded: false },
+]) {
+  test(`stands where the app's frame will, ${name}`, async ({ pageOf }) => {
+    const { member } = peopleIn("outline");
+    const page = await pageOf(member, { viewport });
+    if (folded) {
+      await page.addInitScript(() => {
+        localStorage.setItem("grasp.sidebar", "false");
+      });
+    }
+
+    // The page's own code held back: what shows is index.html alone.
+    await page.route(/\/assets\/index-[\w-]+\.js$/u, () => {
+      // Never answered.
+    });
+    await page.goto("/", { waitUntil: "commit" });
+    await expect(page.locator("#outline")).toBeVisible();
+    const outline = await boxes(page, "#outline");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+
+    await page.reload();
+    await expect(page.locator("#root [data-slot=sidebar-inset]")).toBeVisible();
+    await expect(page.locator("#outline")).toBeHidden();
+    expect(outline).toStrictEqual(await boxes(page, "#root"));
+    expect(outline.card).not.toBeNull();
+    if (viewport.width < 1024) {
+      expect(outline.sidebar).toBeNull();
+    }
+  });
+}
+
+test("never shows on a page drawn outside the frame", async ({ page }) => {
+  await page.route(/\/assets\/index-[\w-]+\.js$/u, () => {
+    // Never answered.
+  });
+  await page.goto("/sign-in", { waitUntil: "commit" });
+  await expect(page.locator("head link[rel=stylesheet]")).toHaveCount(1);
+  await expect(page.locator("#outline")).toBeHidden();
+});

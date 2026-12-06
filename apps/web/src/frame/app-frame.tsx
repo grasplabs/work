@@ -25,6 +25,7 @@ import { ChatToggle } from "../chat/chat-toggle.tsx";
 import { useShownPresence } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import type { Loaded } from "../load-from-core.tsx";
+import { sidebarKey } from "../outline/outline.tsx";
 import { AiKeyBanner, providersOf } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
 import { InFrame } from "./in-frame.ts";
@@ -33,12 +34,6 @@ import {
   ChatPanelsBeside,
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
-
-/**
- * Where the person's sidebar choices are kept in this browser: whether it
- * is folded, and which of its groups (SidebarCollapsible) are.
- */
-export const sidebarKey = "grasp.sidebar";
 
 const styles = stylex.create({
   // The dock fades out under a panel gone full screen, as the card's page

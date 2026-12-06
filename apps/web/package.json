@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev",
-    "build": "vp build",
+    "build": "vp build --ssr src/outline/outline.server.tsx --outDir node_modules/.cache/outline && vp build",
     "preview": "vp preview",
     "i18n:extract": "lingui extract --clean"
   },

@@ -21,6 +21,7 @@ import type { Plugin, Rolldown } from "vite-plus";
 import { bootPreload } from "./boot-preload.ts";
 import { leanParts } from "./lean-parts.ts";
 import { localePreload } from "./locale-preload.ts";
+import { outlinePrerender } from "./outline-prerender.ts";
 
 // Lingui looks for its config from the working directory, which is the repo
 // root when Vite+ runs this build, so its plugin and the lean parts get
@@ -199,6 +200,9 @@ const startChunks: Rolldown.CodeSplittingOptions = {
   ],
 };
 
+// The app's empty frame in index.html until the app draws its own.
+const outline = outlinePrerender();
+
 export default defineConfig(({ command }) => ({
   plugins: [
     tanstackRouter({
@@ -250,7 +254,8 @@ export default defineConfig(({ command }) => ({
     // instead of silently shipping it uncompiled.
     react({ compiler: { panicThreshold: "all_errors" } }),
     // The lean pages' own part of the stylesheet and of each catalog.
-    leanParts({ linguiConfig }),
+    outline.plugin,
+    leanParts({ linguiConfig, firstPaintClasses: outline.classes }),
     localePreload(),
     bootPreload(),
     devServerPolicy,

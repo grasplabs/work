@@ -5,9 +5,10 @@ import { test } from "./csp.ts";
 
 // The theme script (apps/web/src/theme.js) gives the page its light or
 // dark before anything of it shows, and keeps Zod jitless before the app
-// runs (the CSP fixture fails the test on Zod's eval probe). It blocks the
-// page while it loads, so it is a file of the build named by its content,
-// which a browser keeps instead of asking for it again on every load.
+// runs (the CSP fixture fails the test on Zod's eval probe). It and the
+// sidebar's fold script block the page while they load, so each is a file
+// of the build named by its content, which a browser keeps instead of
+// asking for it again on every load.
 
 declare global {
   interface Window {
@@ -37,15 +38,24 @@ test("paints the theme before the page shows, from a script the browser keeps", 
 
   await page.goto("/");
 
-  // The one script in <head> that holds the page up: no module, not async.
+  // The scripts in <head> that hold the page up (no module, not async):
+  // the theme's, and Damsko's that folds the sidebar of the app's empty
+  // frame as the person left it (apps/web/outline-prerender.ts). Each a
+  // file of the build named by its content, which a browser keeps.
   const blocking = page.locator(
     'head > script:not([type="module"]):not([async]):not([defer])'
   );
-  await expect(blocking).toHaveCount(1);
-  const src = (await blocking.getAttribute("src")) ?? "";
-  expect(src).toMatch(/^\/assets\/theme-[\w-]{8,}\.js$/u);
-  expect(served.get(src)?.headers()["cache-control"]).toBe(
-    "public, max-age=31536000, immutable"
+  const sources = await blocking.evaluateAll((scripts) =>
+    scripts.map((script) => script.getAttribute("src") ?? "")
   );
+  expect(sources).toStrictEqual([
+    expect.stringMatching(/^\/assets\/theme-[\w-]{8,}\.js$/u),
+    expect.stringMatching(/^\/assets\/sidebar-fold-[\w-]{8,}\.js$/u),
+  ]);
+  for (const src of sources) {
+    expect(served.get(src)?.headers()["cache-control"]).toBe(
+      "public, max-age=31536000, immutable"
+    );
+  }
   expect(await page.evaluate(() => window.darkAtBody)).toBeTruthy();
 });
