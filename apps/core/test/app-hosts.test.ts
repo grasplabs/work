@@ -30,7 +30,13 @@ import {
   routedTo,
 } from "./page-frames.ts";
 import { clientOrigin, testAppsOrigin } from "./sign-in-config.ts";
-import { callAuth, openRpc, signedInApi, signedInWithRole } from "./sign-in.ts";
+import {
+  callAuth,
+  openRpc,
+  signedIn as signedInAgain,
+  signedInApi,
+  signedInWithRole,
+} from "./sign-in.ts";
 
 // Every App's frame at the App's own address (app-hosts.ts), from its
 // threat model. Who may open it is decided where the page opens it, over
@@ -1258,17 +1264,26 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     const again = await markAt(await builder.api.pages.open(app));
     const draft = await markAt(await builder.api.apps.preview.open(app));
     const theirs = await markAt(await other.api.pages.open(app));
+    // The same person, signed in again: a session of its own.
+    const later = await openRpc(
+      await signedInAgain(idp, "microsoft", builder.person)
+    );
+    const newSession = await markAt(
+      await later.core.authenticate().pages.open(app)
+    );
 
     expect({
       marked: typeof first === "string" && first.length > 0,
       same: again === first,
       draftApart: draft !== first,
       theirsApart: theirs !== first,
+      newSessionApart: newSession !== first,
     }).toStrictEqual({
       marked: true,
       same: true,
       draftApart: true,
       theirsApart: true,
+      newSessionApart: true,
     });
   });
 
@@ -1281,13 +1296,15 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       openedStatus(bundle),
     ]);
     const enters = await Promise.all([enterFrame(bundle), enterFrame(bundle)]);
-    const [seal] = await Promise.all(
+    // Whichever of the two won.
+    const answered = await Promise.all(
       enters.map(async (response) =>
         response.ok
           ? sealSchema.parse(await response.json()).seal
           : await response.body?.cancel()
       )
     );
+    const seal = answered.find((each) => each !== undefined);
     const seals = await Promise.all([
       enteredStatus(sealFrame(bundle, seal ?? "")),
       enteredStatus(sealFrame(bundle, seal ?? "")),

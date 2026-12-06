@@ -1568,6 +1568,8 @@ const storageWipe = `async () => {
   await Promise.allSettled([
     (async () => {
       localStorage.clear();
+    })(),
+    (async () => {
       sessionStorage.clear();
     })(),
     (async () => {
@@ -2090,7 +2092,8 @@ const tabStorage = (
 const readItem = Storage.prototype.getItem;
 const writeItem = Storage.prototype.setItem;
 const clearItems = Storage.prototype.clear;
-const tabMarkKey = "grasp:tab";
+// A name of Grasp's own, which no App's would take for its own.
+const tabMarkKey = "__grasp_reserved_tab_mark";
 const tabMarked = () => {
   try {
     return apply(readItem, apply(tabStorage, window, []), [tabMarkKey]) === bundle.mark;
@@ -2130,7 +2133,7 @@ const entering = (key) =>
       ? Promise.resolve(markTab(!tabMarked()))
       : after(posted("${pageEnterPath}", { __proto__: null, key, binding }), (answer) =>
           after((${storageWipe})(), () => {
-            markTab(false);
+            markTab(true);
             return posted("${pageEnteredPath}", { __proto__: null, seal: answer.seal, binding });
           })
         ),
