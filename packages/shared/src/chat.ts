@@ -1057,6 +1057,12 @@ export type ChatMessage =
        * no model wrote (core's own words, after a restart).
        */
       usage?: ChatReplyUsage;
+      /**
+       * How long the model took to write it, in ms, as pi times a
+       * response: from its request to its end (`at`). None for one no model
+       * wrote.
+       */
+      durationMs?: number;
       at: string;
     }
   | {

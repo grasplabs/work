@@ -75,6 +75,16 @@ describe("a response's tool calls", () => {
     });
   });
 
+  it("say how long the model took to write the response, as pi timed it, so waiting before it isn't counted as work", () => {
+    const shown = chatMessageOf(
+      1,
+      { ...response(code("return 1;")), durationMs: 2345.6 },
+      new Date(0)
+    );
+
+    expect(shown?.role === "assistant" ? shown.durationMs : shown).toBe(2346);
+  });
+
   it("show their texts cut short while the response is written, and whole once kept", () => {
     const long = "x".repeat(chatToolPreviewChars + 50);
     const written = response({

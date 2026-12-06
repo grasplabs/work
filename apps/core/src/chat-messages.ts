@@ -334,6 +334,9 @@ export const chatMessageOf = (
         ? { failure: modelFailureOf(message.errorMessage) }
         : {}),
       ...(usage === undefined ? {} : { usage }),
+      ...(message.durationMs === undefined
+        ? {}
+        : { durationMs: Math.round(message.durationMs) }),
       at,
     };
   }
