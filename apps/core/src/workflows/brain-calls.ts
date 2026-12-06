@@ -3,7 +3,6 @@ import { permissionIdSchema } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { BrainAction } from "@grasp-os/workflow-schema/format";
-import { drizzle } from "drizzle-orm/d1";
 
 import { markBrainOutsideRead } from "../app-provenance.ts";
 import {
@@ -22,7 +21,7 @@ import {
   recallFor,
   skillsCallFor,
 } from "../brain-recall.ts";
-import { brainDefaultReads } from "../db/core/schema.ts";
+import { markBrainReadByDefault } from "../resource-brain.ts";
 import {
   brainDefaultId,
   runAuthority,
@@ -159,19 +158,15 @@ export const callBrain = async (
   // reserved one for the Brain's reads by default (GRA-2228).
   const permissionId = permissionIdSchema.parse(target.permissionId);
   // Which reads the Brain by default, with no grant, as the company alone:
-  // the workflow marked first, for good, as an App is
-  // (resource-brain.ts `brainByDefault`), so an App it reaches takes no
-  // guests (app-provenance.ts `heldBy`).
+  // the workflow marked first, as an App is, which widens what every App
+  // holding its data may hold (resource-brain.ts `markBrainReadByDefault`).
   const byDefault = target.permissionId === brainDefaultId;
   if (byDefault) {
-    await drizzle(env.DB)
-      .insert(brainDefaultReads)
-      .values({
-        subjectType: "workflow",
-        subjectId: run.workflowId,
-        firstReadAt: new Date(),
-      })
-      .onConflictDoNothing();
+    await markBrainReadByDefault(
+      env,
+      { type: "workflow", id: run.workflowId },
+      delegateActorOf(authority)
+    );
   }
   const reader = byDefault
     ? { permissionId: null, byDefault: true as const }

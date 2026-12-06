@@ -1,14 +1,12 @@
-import { actorOf } from "@grasp-os/shared/audit";
-import type { AuditDetailValue } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditDetailValue } from "@grasp-os/shared/audit";
 import type { DataPolicy, OutputClass } from "@grasp-os/shared/data-policy";
 import type { AppId } from "@grasp-os/shared/ids";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
+import { revocationsOf } from "./access-revocations.ts";
 import { holdersSql } from "./app-provenance.ts";
 import {
   apps as appsTable,
@@ -24,47 +22,64 @@ import { uuidSql } from "./db/d1.ts";
 // own pages, which core serves into a sandboxed frame, get it whatever
 // this says.
 //
-// An admin classifies the App as it is: a permission granted to it later,
-// or to a workflow, App or trigger whose data it may hold, makes its data
-// `sensitive` again in the grant's batch (`widenedByGrant`), and every
-// classification and grant moves the App's policy generation on, so a
-// classification read before either lands after neither.
+// An admin classifies the App as it is: anything that widens what it may
+// hold since (`reachWidened`), itself or through a workflow, App or
+// trigger whose data it may hold, makes its data `sensitive` again in the
+// batch that widened it, and every classification and widening moves the
+// App's policy generation on, so a classification read before either
+// lands after neither.
 
 /** The App's policy generation now, as SQL: 0 until anything changed it. */
 export const generationSql = (app: AppId): SQL =>
   sql`coalesce((SELECT ${pagePolicies.generation} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app}), 0)`;
 
-/** Whom a grant widening Apps' reach was given to: an App, a workflow or a trigger. */
-interface Grantee {
-  kind: "app" | "workflow" | "trigger";
+/**
+ * What gained reach: a permission's subject, which is a node of the
+ * provenance graph (app-provenance.ts) unless it is an agent's, which no
+ * App holds the data of.
+ */
+interface Widened {
+  kind: "app" | "workflow" | "trigger" | "agent";
   id: string;
 }
 
 /**
- * What a grant to `grantee` changes for the data policy of every App that
- * may hold what it holds (`holdersSql` in app-provenance.ts), when
- * `condition` (that the grant landed) holds as the statements run, for
- * the grant's batch, after the grant itself:
+ * The one way what an App may hold grows: `widened` gained a source,
+ * once `condition` (that the change landed) holds as the statements run,
+ * written in the change's batch after the change itself. It reaches every
+ * App that may hold what `widened` holds (`holdersSql` in
+ * app-provenance.ts, the graph as the change lands), and for each:
  *
+ * - A revocation for everyone (access-revocations.ts), returned first for
+ *   `tellKept`: its open pages look again, so whoever it is shared with
+ *   who can't read the new source, and its guests once it takes none
+ *   (`guestRefusalOf`), see nothing more of it, idle or not.
  * - Data an admin had classified `ordinary` is `sensitive` again: they
- *   judged the data of an App with the access it had then. Recorded per
- *   App as a classification by whoever granted, with why (`because`).
- * - The policy generation of each of those Apps moves on, `sensitive` or
- *   not, so no classification an admin read before the grant lands after
- *   it.
+ *   judged the data of an App with the reach it had then. Recorded per
+ *   App as a classification by `actor`, with what widened it (`because`).
+ * - The policy generation moves on, `sensitive` or not, so no
+ *   classification an admin read before the change lands after it.
  *
- * Read in the batch, the reach is the graph as the grant lands: no grant
- * landing beside it is missed.
+ * What widens, each calling this: an admin's grant to an App, a workflow
+ * or a trigger (permissions.ts), which adds the graph's edges and its
+ * connections and Brain teams; an App's or a workflow's first read of the
+ * Brain by default (resource-brain.ts); and an admin's approval of a
+ * workflow's event binding, which may let outsiders send its runs events
+ * (workflow-bindings.ts). Each grows an App's reach without an admin
+ * judging that App. Not counted: what the Brain kept of a connection,
+ * read through a Brain read already counted (`markBrainOutsideRead`);
+ * and a share with a guest (`guestsIn`), a builder's own visible act on
+ * that one App, which brings in only what the guest writes.
  */
-export const widenedByGrant = (
+export const reachWidened = (
   db: DrizzleD1Database,
-  by: Pick<Identity, "userId" | "staff">,
-  grantee: Grantee,
+  actor: AuditActor,
+  widened: Widened,
   condition: SQL,
   because: Record<string, AuditDetailValue>
-): BatchItem<"sqlite">[] => {
+) => {
   const now = new Date();
-  const holding = sql`WITH RECURSIVE ${holdersSql(grantee)}`;
+  const holding = sql`WITH RECURSIVE ${holdersSql(widened)}`;
   // Those not removed: a removed App still carries reach through its
   // links, but takes nothing new (migration 0170's triggers) and has no
   // data to classify.
@@ -77,10 +92,15 @@ export const widenedByGrant = (
   const detail = JSON.stringify({
     output: "sensitive",
     previous: "ordinary",
-    grantedTo: grantee.id,
     ...because,
   });
   return [
+    revocationsOf(
+      db,
+      sql`${appsTable.id} IN (${holding} ${live})`,
+      null,
+      condition
+    ),
     // Each event's ID is made once, then read twice.
     db.insert(auditOutbox).select(sql`WITH
       flipped AS MATERIALIZED (
@@ -91,7 +111,7 @@ export const widenedByGrant = (
         'id', id,
         'at', ${now.toISOString()},
         'source', 'core',
-        'actor', json(${JSON.stringify(actorOf(by))}),
+        'actor', json(${JSON.stringify(actor)}),
         'action', 'app.output.classified',
         'target', json_object('type', 'app', 'id', app_id),
         'provenance', json('[]'),
@@ -109,7 +129,7 @@ export const widenedByGrant = (
         target: pagePolicies.appId,
         set: { generation: sql`${pagePolicies.generation} + 1` },
       }),
-  ];
+  ] as const;
 };
 
 /** What the App's data is now, and the policy generation it was read under. */
