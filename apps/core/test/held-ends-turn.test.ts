@@ -19,6 +19,7 @@ import {
   decidedNotes,
   decidedTurnEnded,
   codeStatuses,
+  conversationIn,
   heldStepIn,
   model,
   readResult,
@@ -1419,6 +1420,104 @@ describe(
     });
   }
 );
+
+/** The write the chat's own record says it waits on, if any. */
+const chatWaitsOn = async (chat: Awaited<ReturnType<typeof chatOf>>) =>
+  await runInDurableObject(
+    chatObjectOf(chat.stub, chat.chat.id),
+    (instance) => conversationIn(instance).write.get()?.id ?? null
+  );
+
+describe("a script that asks for two changes at once", setUpTime, () => {
+  it("lets only the first wait, even once the person decided it while the second was still on its way back from connect, which declines the second", async () => {
+    const { person, mail, chat } = await setUp(
+      [],
+      codeStep(
+        `const asked = async (call) => { try { return (await call()).pending?.id ?? "ran"; } catch (error) { return String(error.message); } }; const [one, two] = await Promise.all([asked(() => ${send("One")}), asked(() => ${send("Two")})]); return { one, two };`
+      ),
+      says("Not sent.")
+    );
+    // The second change held at connect, its answer kept on its way back
+    // to the chat until the test lets it go.
+    const gate = { open: false, waiting: false };
+    const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown => {
+          const value: unknown = Reflect.get(target, name);
+          return name === "call" && typeof value === "function"
+            ? async (...args: unknown[]): Promise<unknown> => {
+                const answer: unknown = await Reflect.apply(
+                  value,
+                  target,
+                  args
+                );
+                if (JSON.stringify(args).includes('"subject":"Two"')) {
+                  gate.waiting = true;
+                  while (!gate.open) {
+                    // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+                    await scheduler.wait(20);
+                  }
+                }
+                return answer;
+              }
+            : value;
+        },
+      }),
+    });
+
+    const reply = chat.ask("Send Ben both mails.").then(
+      () => "settled",
+      () => "settled"
+    );
+    // The first change waits for the person; the second is held at
+    // connect, its answer not back yet.
+    const one = await vi.waitFor(
+      async () => {
+        expect(gate.waiting).toBeTruthy();
+        const held = await chatWaitsOn(chat);
+        if (held === null) {
+          throw new Error("Nothing waits yet");
+        }
+        return held;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // Declined in the Inbox: the chat waits on it no more.
+    await person.api.pendingActions.decline(one);
+    await vi.waitFor(
+      async () => {
+        await expect(chatWaitsOn(chat)).resolves.toBeNull();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    gate.open = true;
+    await reply;
+    const answer = await decidedTurnEnded(chat);
+    await restore();
+    const [result] = await codeResults(chat.stub, chat.chat.id);
+    const turns = await turnRecordsOf(chat.chat.id, 2);
+
+    expect({
+      returned: readResult(result?.text).returned,
+      // The second never waits: declined at connect as it was refused.
+      waiting: await inboxHeld(person),
+      step: await chatWaitsOn(chat),
+      sent: await mail.did(),
+      answer,
+      turns: turns.map(({ id }) => id).slice(1),
+    }).toStrictEqual({
+      returned: {
+        one,
+        two: agentErrors.create("agent.run_waits").message,
+      },
+      waiting: [],
+      step: null,
+      sent: { calls: 0, sent: [] },
+      answer: "Not sent.",
+      turns: [`follows:${one}`],
+    });
+  });
+});
 
 describe(
   "a change held for its person, sent as a permission its script read with is revoked",

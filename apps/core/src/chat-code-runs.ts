@@ -350,9 +350,12 @@ export class ChatCodeRuns {
    * the chat waits on no other, else why not, and the call must not hand
    * its pending reference on. One write waits per chat, so per turn and
    * per run too: another, even one under way as the first came to wait,
-   * is refused, so what waits never depends on which call came first.
-   * That the run held it is kept with its record, for good, in the same
-   * transaction as the wait (`#waits`, `heldIn`).
+   * is refused, so what waits never depends on which call came first;
+   * so is one that comes back after the first was decided, as the run
+   * held a write all the same (`#waits`). Only the same call again, as pi
+   * takes it up after a restart, waits as it did. That the run held it is
+   * kept with its record, for good, in the same transaction as the wait
+   * (`#waits`, `heldIn`).
    */
   keepHeld(runId: string, id: string): CodeRunAdmission["call"] {
     const lease = this.#leases.get(runId);
@@ -365,14 +368,17 @@ export class ChatCodeRuns {
     }
     const held = { id: z.uuid().parse(id), turnId, step: callId };
     const waits = this.#storage.transactionSync(() => {
-      if (!this.#write.hold(held)) {
+      const again = this.#write.get()?.id === held.id;
+      if ((this.#waits(runId) && !again) || !this.#write.hold(held)) {
         return false;
       }
-      this.#db
-        .update(codeRuns)
-        .set({ heldWrite: "ends_turn" })
-        .where(eq(codeRuns.id, runId))
-        .run();
+      if (!again) {
+        this.#db
+          .update(codeRuns)
+          .set({ heldWrite: "ends_turn" })
+          .where(eq(codeRuns.id, runId))
+          .run();
+      }
       return true;
     });
     if (!waits) {
