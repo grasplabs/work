@@ -57,9 +57,10 @@ const idp = mockIdp();
 
 /**
  * Ticks the Brain until what `read` reads is `done`, and gives it, as
- * core's clock would: a tick works through one piece of queued work, so
- * what several tests queued takes several. `what` names what is still
- * under way if 20 ticks don't do it.
+ * core's clock would: a tick erases one batch of up to
+ * `eraseChunksPerBatch` chunks (at least one version), so a large erasure
+ * takes several. `what` names what is still under way if 20 ticks don't
+ * do it.
  */
 const tickedUntil = async <T>(
   read: () => Promise<T>,
@@ -443,8 +444,9 @@ describe(
           ))
         );
       });
-      // The erasure ends before the next test: erasures earlier tests
-      // queued are worked through first, a tick each.
+      // The pass's own probes queued large erasures of their fillers while
+      // the erasure was held (the vector search's and the repack's: some
+      // 2,000 chunks): it finishes what it queued before the next test.
       await tickedUntil(
         erasureUnfinished,
         (unfinished) => !unfinished,
