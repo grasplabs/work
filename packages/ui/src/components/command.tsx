@@ -109,6 +109,7 @@ import { iconVars, motionVars } from "../lib/vars.stylex";
 import { Button } from "./button";
 import { commandMarker, commandRowMarker } from "./command.stylex";
 import { Dialog, DialogTrigger, dialogStyles } from "./dialog";
+import { InPopoverContext } from "./popover";
 
 /** One of a command's further actions, in its More menu. */
 export interface CommandItemAction {
@@ -1264,7 +1265,7 @@ const failAloud = (words: string): never => {
   throw new CommandError(words);
 };
 
-/** The command list, on a surface of its own, or bare in CommandDialog's panel. */
+/** The command list, on a surface of its own, or bare in a panel that is one (CommandDialog's, a Popover's). */
 const CommandRoot = ({
   children,
   items,
@@ -1277,10 +1278,12 @@ const CommandRoot = ({
   loading = false,
   onItemAction,
   style,
-  bare = false,
+  bare: inDialog = false,
   dialogLabel,
   placeholder,
 }: RootProps) => {
+  // Bare in a panel that is a surface already: CommandDialog's, or a Popover's.
+  const bare = inDialog || use(InPopoverContext);
   const catalog = useI18n();
   const errorText = errorGiven ?? catalog.command.error;
   const byValue = commandsByValue(items ?? NO_ITEMS);
@@ -1332,6 +1335,7 @@ const CommandRoot = ({
       loop
       onAction={run}
       pendingAnnouncement={catalog.action.loading}
+      data-slot="command"
       {...stylex.props(commandMarker, styles.root, bare && styles.bare, style)}
     >
       {/* A function, so UI SDK does not look for its own CommandList among the children: not finding
@@ -1351,7 +1355,7 @@ const CommandRoot = ({
   );
 };
 
-/** A search field over a list of actions, on a surface of its own. */
+/** A search field over a list of actions, on a surface of its own, or in a Popover's. */
 export const Command = (props: CommandProps) => <CommandRoot {...props} />;
 
 /** Every prop a CommandHighlight takes. */

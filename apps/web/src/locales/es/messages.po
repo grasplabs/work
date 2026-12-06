@@ -880,10 +880,6 @@ msgstr "{leadsTalked} de {leads}"
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Todos los responsables han hablado} one {Falta # por hablar} other {Faltan # por hablar}}"
 
-#: src/apps/app-code.tsx
-msgid "{lines, plural, one {# line, read only} other {# lines, read only}}"
-msgstr "{lines, plural, one {# línea, solo lectura} other {# líneas, solo lectura}}"
-
 #: src/settings/interview-teams.tsx
 msgid "{mailed, plural, one {Your reminder went to # person} other {Your reminder went to # people}} {teams, plural, one {in # team.} other {in # teams.}}"
 msgstr "{mailed, plural, one {Tu recordatorio llegó a # persona} other {Tu recordatorio llegó a # personas}} {teams, plural, one {en # equipo.} other {en # equipos.}}"
@@ -2238,6 +2234,7 @@ msgstr "Aceptado"
 #: src/agents/agent-section.tsx
 #: src/connections/connection-list.tsx
 #: src/drafts/share-with-team.tsx
+#: src/drafts/sharing.tsx
 msgid "Access"
 msgstr "Acceso"
 
@@ -6206,7 +6203,7 @@ msgctxt "workflow status"
 msgid "Designed"
 msgstr "Diseñado"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Desktop"
 msgstr "Escritorio"
 
@@ -6644,10 +6641,6 @@ msgstr "Descargar el diagrama"
 #: src/frame/ui-words.tsx
 msgid "Download table"
 msgstr "Descargar la tabla"
-
-#: src/apps/app-code.tsx
-msgid "Download the file"
-msgstr "Descargar el archivo"
 
 #: src/activity/audit-words.ts
 msgid "Downloaded a file"
@@ -7805,6 +7798,10 @@ msgctxt "kind of app"
 msgid "Finance and accounting"
 msgstr "Finanzas y contabilidad"
 
+#: src/apps/preview-controls.tsx
+msgid "Find a page or type its address"
+msgstr "Busca una página o escribe su dirección"
+
 #: src/apps/app-data.tsx
 msgid "Find a record by its ID"
 msgstr "Buscar un registro por su ID"
@@ -8277,6 +8274,10 @@ msgstr "Abandonado el {date}"
 #: src/connections/descriptions.ts
 msgid "Gmail, Google Calendar, and files in Google Drive."
 msgstr "Gmail, Google Calendar y archivos en Google Drive."
+
+#: src/apps/preview-controls.tsx
+msgid "Go to {target}"
+msgstr "Ir a {target}"
 
 #: src/chat/composer.tsx
 #: src/chat/connect-ai-provider.tsx
@@ -9046,6 +9047,11 @@ msgid "Hold to delete the key"
 msgstr "Mantén pulsado para eliminar la clave"
 
 #: src/frame/app-sidebar.tsx
+msgid "Home"
+msgstr "Inicio"
+
+#: src/apps/preview-controls.tsx
+msgctxt "an App's first page"
 msgid "Home"
 msgstr "Inicio"
 
@@ -10549,7 +10555,6 @@ msgstr "enlace"
 
 #: src/apps/app-own-link.tsx
 #: src/apps/app-settings.tsx
-#: src/apps/app-workspace.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/interview-links.tsx
 msgid "Link"
@@ -11291,7 +11296,6 @@ msgstr "Más para {label}"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
-#: src/apps/app-page.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/event-sources.tsx
 msgid "More for {name}"
@@ -11989,6 +11993,10 @@ msgstr "Todavía no participa nadie"
 #: src/settings/teams.tsx
 msgid "No one yet: open it to add people"
 msgstr "Nadie aún: ábrelo para añadir personas"
+
+#: src/apps/preview-controls.tsx
+msgid "No page has that name or address"
+msgstr "Ninguna página tiene ese nombre o esa dirección"
 
 #: src/apps/app-page.tsx
 msgid "No page yet"
@@ -12752,10 +12760,6 @@ msgstr "Ahora mismo nada te necesita."
 msgid "Nothing new starts until you resume it: a start is refused while it is paused. Runs already going carry on to their end."
 msgstr "No empieza nada nuevo hasta que lo reanudes: mientras está en pausa, se rechaza cada inicio. Las ejecuciones en curso siguen hasta el final."
 
-#: src/drafts/share-with-team.tsx
-msgid "Nothing new to publish"
-msgstr "Nada nuevo que publicar"
-
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."
 msgstr "Nada nuevo: no necesita a ningún administrador."
@@ -13433,10 +13437,6 @@ msgstr "Abrir la página de la campaña"
 msgid "Open the chat"
 msgstr "Abrir el chat"
 
-#: src/apps/app-workspace.tsx
-msgid "Open the chat in Chat"
-msgstr "Abrir el chat en Chat"
-
 #: src/inbox/item-detail.tsx
 msgid "Open the connection"
 msgstr "Abrir la conexión"
@@ -13469,6 +13469,11 @@ msgstr "Endpoint compatible con OpenAI"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Opened"
 msgstr "Abierto"
+
+#: src/apps/preview-controls.tsx
+msgctxt "a group of an App's pages, the ones the preview went to"
+msgid "Opened"
+msgstr "Abiertas"
 
 #: src/activity/audit-words.ts
 msgid "Opened Grasp to the whole company"
@@ -13702,10 +13707,6 @@ msgstr "Paquetes"
 msgid "Packages of {name} were revoked as malware"
 msgstr "Se han revocado paquetes de {name} por malware"
 
-#: src/apps/preview-controls.tsx
-msgid "Page"
-msgstr "Página"
-
 #: src/frame/ui-words.tsx
 msgid "Page {current} of {count}"
 msgstr "Página {current} de {count}"
@@ -13713,6 +13714,10 @@ msgstr "Página {current} de {count}"
 #: src/frame/ui-words.tsx
 msgid "Page {page}"
 msgstr "Página {page}"
+
+#: src/apps/preview-controls.tsx
+msgid "Page: {name}"
+msgstr "Página: {name}"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -14000,7 +14005,7 @@ msgstr "Conexiones personales"
 msgid "Personal Knowledge and memories"
 msgstr "Conocimiento personal y recuerdos"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Phone"
 msgstr "Teléfono"
 
@@ -14179,6 +14184,7 @@ msgstr "Pulse Espacio o Intro para levantarlo, las flechas para moverlo, Espacio
 msgid "Presses \"{words}\""
 msgstr "Pulsa «{words}»"
 
+#: src/apps/preview-controls.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Preview"
 msgstr "Vista previa"
@@ -14195,9 +14201,9 @@ msgstr "Vista previa del fondo de tu chat"
 msgid "Preview or code"
 msgstr "Vista previa o código"
 
-#: src/apps/app-section.tsx
-msgid "Preview width"
-msgstr "Ancho de la vista previa"
+#: src/apps/preview-controls.tsx
+msgid "Preview width: {name}"
+msgstr "Ancho de la vista previa: {name}"
 
 #: src/pages/page-frame.tsx
 msgid "Preview: changes nothing, reads no real data"
@@ -14795,6 +14801,8 @@ msgid "Release address…"
 msgstr "Liberar dirección…"
 
 #: src/apps/app-data.tsx
+#: src/apps/app-page.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Recargar"
@@ -17643,21 +17651,18 @@ msgstr "Cambiar a tus propias claves"
 msgid "System"
 msgstr "Sistema"
 
-#: src/apps/app-data.tsx
-msgid "Table"
-msgstr "Tabla"
-
 #: src/frame/ui-words.tsx
 msgctxt "a table in a text"
 msgid "Table"
 msgstr "Tabla"
 
 #: src/apps/app-data-model.tsx
+#: src/apps/app-data.tsx
 #: src/brain/sources-page.tsx
 msgid "Tables"
 msgstr "Tablas"
 
-#: src/apps/app-section.tsx
+#: src/apps/preview-controls.tsx
 msgid "Tablet"
 msgstr "Tableta"
 

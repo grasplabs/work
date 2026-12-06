@@ -561,8 +561,12 @@ export const rpcResponse = async (
     );
   }
 
+  // Only the upgrade's cookie, and none if it is blank: a connection with
+  // no cookie reads no session (`browserConnection`).
   const cookie = request.headers.get("Cookie");
-  const headers = new Headers(cookie === null ? {} : { cookie });
+  const headers = new Headers(
+    cookie === null || cookie.trim() === "" ? {} : { cookie }
+  );
   const { 0: client, 1: server } = new WebSocketPair();
   server.accept();
   // A connection that isn't signed in holds little; every connection of the
