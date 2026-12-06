@@ -2304,6 +2304,13 @@
       "when": 1796565069160,
       "tag": "0328_app_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 329,
+      "version": "6",
+      "when": 1796568539706,
+      "tag": "0329_click_path_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -26,18 +26,7 @@ import {
   uploadNameSchema,
   uploadTypes,
 } from "@grasp-os/shared/uploads";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  exists,
-  isNull,
-  lt,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, exists, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -1134,7 +1123,9 @@ export const sharedUploadsFor = async (
     .leftJoin(teams, eq(teams.id, brainUploads.teamId))
     .where(
       and(
-        ne(brainUploads.readers, "me"),
+        // Written out, not bound, so it is the condition of
+        // `brain_uploads_shared_idx`, which reads the page alone.
+        sql`${brainUploads.readers} <> 'me'`,
         at === undefined || after === undefined
           ? undefined
           : or(
