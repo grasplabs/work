@@ -77,7 +77,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 //    carries the task or a skill's text: each is refused in the host's
 //    fixed words, and the audit event says who, for whom and how many or
 //    which version, never what.
-// The leak harness (brain-next-leaks-tests.ts) probes the same calls with
+// The leak harness (brain-next-leaks.test.ts) probes the same calls with
 // marked sources, every way they answer, for someone who isn't a member
 // too.
 

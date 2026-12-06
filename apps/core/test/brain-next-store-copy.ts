@@ -1,7 +1,7 @@
 /**
  * The Brain's store copied and put back, as a backup and a restore of it
  * would: for the tests of erasure (brain-next-erasure.test.ts) and the
- * leak harness (brain-next-leaks-tests.ts), which hold that what was
+ * leak harness (brain-next-leaks.test.ts), which hold that what was
  * erased after a copy was taken stays erased once the copy comes back.
  * Local workerd has no point-in-time recovery, so the copy is every row
  * of every table, and putting it back replaces them all: the store

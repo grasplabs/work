@@ -1,6 +1,6 @@
 /**
  * Every way into the Brain, as the leak harness probes it
- * (brain-next-leaks-tests.ts). A probe calls one surface every way it can
+ * (brain-next-leaks.test.ts). A probe calls one surface every way it can
  * answer as a reader who may not read the marked sources: finding
  * something, finding nothing, refusing. It returns all that came back; the
  * harness looks for the markers in that, in the logs written meanwhile and

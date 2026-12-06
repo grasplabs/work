@@ -6,7 +6,7 @@ import { packageImportsOf } from "../src/app/package-imports.ts";
 // What an App's code takes of its approved packages, read from its syntax
 // alone before they are built: a parser's reading, so unit tests. That
 // each package is then built down to it, and that the compiler refuses
-// what its built module doesn't export, is core's (app-packages-tests.ts).
+// what its built module doesn't export, is core's (app-packages.test.ts).
 
 const entries = [
   "date-fns",

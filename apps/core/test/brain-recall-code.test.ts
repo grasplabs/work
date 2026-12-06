@@ -114,7 +114,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // 5. Untrusted input reaches the Brain, or a refusal or the audit log
 //    carries the question: each is refused in the same fixed words, and
 //    the audit event says who, for whom and how many, never what.
-// The leak harness (brain-next-leaks-tests.ts) probes the same recall
+// The leak harness (brain-next-leaks.test.ts) probes the same recall
 // with marked sources, every way it answers.
 
 /** Signing people in, sealing and granting can be slow on CI. */

@@ -33,7 +33,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // it ends for them; a share is audited with ids alone, and its writer can
 // list it and take it back, also once out of its team, which keeps it as
 // history for those who may read it. The permission harness
-// (brain-next-surfaces.ts, brain-next-leaks-tests.ts) probes every method
+// (brain-next-surfaces.ts, brain-next-leaks.test.ts) probes every method
 // with markers.
 
 const idp = mockIdp();

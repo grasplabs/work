@@ -87,7 +87,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 //    is erased.
 // 4. The audit log carries what was read: one event per read, by ids and
 //    counts only.
-// The leak harness (brain-next-leaks-tests.ts) probes the same calls with
+// The leak harness (brain-next-leaks.test.ts) probes the same calls with
 // marked memories, every way they answer.
 
 /** Signing people in, sealing and granting can be slow on CI. */

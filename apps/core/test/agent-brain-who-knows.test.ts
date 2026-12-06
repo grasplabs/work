@@ -66,7 +66,7 @@ import { conversationTurn } from "./teams-door.ts";
 // 7. The audit log names who was named: each answer is audited by who
 //    asked and counts alone. Every chat's code has the `brain` API, with no
 //    grant (GRA-2203); the harness probes the refusals.
-// The leak harness (brain-next-leaks-tests.ts) probes the same read with
+// The leak harness (brain-next-leaks.test.ts) probes the same read with
 // the markers and their twins, every way it answers.
 
 const idp = mockIdp();

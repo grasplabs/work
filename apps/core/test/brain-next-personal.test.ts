@@ -43,7 +43,7 @@ import { signedInWithRole } from "./sign-in.ts";
 // is still deleting. From the threat model on the issue: no one else's
 // call, nor an App's recall, ever addresses a person's own store, and a
 // store that can't finish its erasure keeps the caller's erasure pending.
-// The leak harness (brain-next-leaks-tests.ts) probes every surface.
+// The leak harness (brain-next-leaks.test.ts) probes every surface.
 
 const idp = mockIdp();
 
