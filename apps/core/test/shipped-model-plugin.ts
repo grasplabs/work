@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { EmbedModel } from "@grasp-os/embed/model-files";
+import type { ShippedModel } from "@grasp-os/embed/model-files";
 import { normalizePath } from "vite-plus";
 import type { UserWorkspaceConfig } from "vite-plus";
 
@@ -27,7 +27,7 @@ const modelFilesModule = normalizePath(
 const shippedModelModule = "\0shipped-model";
 
 /** A Vite plugin that makes `model` core's shipped one (above). */
-export const shippedModelPlugin = (model: EmbedModel): Plugins[number] => ({
+export const shippedModelPlugin = (model: ShippedModel): Plugins[number] => ({
   name: "shipped-model",
   enforce: "pre",
   async resolveId(source, importer) {

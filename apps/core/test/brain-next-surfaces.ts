@@ -68,6 +68,7 @@ import {
   enqueueWork,
   workAttemptsMax,
 } from "@grasp-os/brain-next/work";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import {
   chatIdSchema,
   permissionIdSchema,
@@ -80,6 +81,7 @@ import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { DurableObject, env } from "cloudflare:workers";
+import { onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
@@ -1077,6 +1079,26 @@ const markedWork = defineWork({
   },
 });
 
+/**
+ * Every item of `markedWork` taken out of the shared store's queue once
+ * the test that put one there ends: its handler always fails, so an item
+ * left behind would come back to the queue a day after it was parked, and
+ * be waiting for the next test's ticks.
+ */
+const markedGoneAtEnd = (): void => {
+  onTestFinished(async () => {
+    await runInDurableObject(
+      inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
+      (_store, state) => {
+        state.storage.sql.exec(
+          "DELETE FROM work_items WHERE kind = ?",
+          markedWork.kind
+        );
+      }
+    );
+  });
+};
+
 /** The queue's own time for the probes: only forward, a day a tick. */
 const queueClock = { at: Date.now() };
 const nextDay = (): Date => {
@@ -1094,6 +1116,7 @@ const workMarked = async (
   tick: (at: Date) => Promise<unknown>,
   name: string
 ): Promise<Answer[]> => {
+  markedGoneAtEnd();
   await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
     (_store, state) => {
@@ -1168,8 +1191,9 @@ const leakyEmbedders = (markers: readonly string[]): Embedders => ({
  * of which works the whole store's queue, embedding's backlog with it,
  * and the harness runs every probe in every pass.
  */
-const parkMarked = async (markers: readonly string[]): Promise<number> =>
-  await runInDurableObject(
+const parkMarked = async (markers: readonly string[]): Promise<number> => {
+  markedGoneAtEnd();
+  return await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
     (_store, state) => {
       const key = `probe-${crypto.randomUUID()}`;
@@ -1191,6 +1215,7 @@ const parkMarked = async (markers: readonly string[]): Promise<number> =>
         .one().id;
     }
   );
+};
 
 /**
  * A marked item parked, then every way to put an item back: that item,
@@ -5799,7 +5824,11 @@ const meaningProbes = async ({
     question: words,
     reader,
     budget: { tokens: recallBudgetMax },
-    meaning: { model: embedModelOf(model), vector: question },
+    meaning: {
+      model: embedModelOf(model),
+      vector: question,
+      floor: shippedModel.meaningFloor,
+    },
     ...more,
   });
   const recallBy = async (request: Record<string, unknown>) =>
@@ -5823,68 +5852,136 @@ const meaningProbes = async ({
       compared.push(answered);
     }
   }
-  const meaning = { model: embedModelOf(nothing), vector: question };
+  const meaning = {
+    model: embedModelOf(nothing),
+    vector: question,
+    floor: shippedModel.meaningFloor,
+  };
+  /**
+   * `answered`, as a vector the store takes but can't search with (one of
+   * other dimensions, or of a model or build it holds no codes of) answers:
+   * a pack, by words alone. A refusal means the request never reached the
+   * vector way, so the probe would attack nothing: the pass fails.
+   */
+  const byWordsAlone = (answered: Answer): Answer => {
+    const { got } = answered;
+    const items: unknown =
+      "value" in got && typeof got.value === "object" && got.value !== null
+        ? Reflect.get(got.value, "items")
+        : undefined;
+    if (
+      !Array.isArray(items) ||
+      items.some((item: unknown) => textOf(item).includes('"found":"meaning"'))
+    ) {
+      throw new Error(
+        `"${answered.call}" answered no pack by words alone: ${textOf(got)}`
+      );
+    }
+    return answered;
+  };
+  /**
+   * `answered`, as a request the store refuses at `path` answers: refused
+   * there, by the check the probe means to meet, and at no other field
+   * (one a request lacks fails it before it reaches the check): else the
+   * pass fails.
+   */
+  const refusedAt = (answered: Answer, path: string): Answer => {
+    const { got } = answered;
+    const said = "error" in got ? textOf(got.error) : "";
+    if (!said.includes(`→ at ${path}\\n`)) {
+      throw new Error(
+        `"${answered.call}" wasn't refused at ${path}: ${textOf(got)}`
+      );
+    }
+    return answered;
+  };
   // The question's own words, the markers, echoed in what was not found.
   return [
     ...compared,
-    await answer(
-      "by meaning, a vector of other dimensions",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, vector: question.slice(1) },
-        })
+    byWordsAlone(
+      await answer(
+        "by meaning, a vector of other dimensions",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, vector: question.slice(1) },
+          })
+      )
     ),
-    await answer(
-      "by meaning, a model named by the markers",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, model: { ...meaning.model, name: words } },
-        })
+    byWordsAlone(
+      await answer(
+        "by meaning, a model named by the markers",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            // As long as a model's name may be.
+            meaning: {
+              ...meaning,
+              model: { ...meaning.model, name: words.slice(0, 128) },
+            },
+          })
+      )
     ),
-    await answer(
-      "by meaning, a model named by the markers, too long",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: {
-            ...meaning,
-            model: { ...meaning.model, name: words.repeat(modelNameMaxLength) },
-          },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, a model named by the markers, too long",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: {
+              ...meaning,
+              model: {
+                ...meaning.model,
+                name: words.repeat(modelNameMaxLength),
+              },
+            },
+          })
+      ),
+      "meaning.model.name"
     ),
-    await answer(
-      "by meaning, a build of the markers",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, model: { ...meaning.model, build: words } },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, a build of the markers",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, model: { ...meaning.model, build: words } },
+          })
+      ),
+      "meaning.model.build"
     ),
-    await answer(
-      "by meaning, a vector of the markers",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, vector: markers },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, a vector of the markers",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, vector: markers },
+          })
+      ),
+      "meaning.vector[0]"
     ),
-    await answer(
-      "by meaning, a vector of zeros",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, vector: question.map(() => 0) },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, a vector of zeros",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, vector: question.map(() => 0) },
+          })
+      ),
+      "meaning.vector"
     ),
-    await answer(
-      "by meaning, with an unknown field",
-      async () =>
-        await recallBy({
-          ...asked(nothing),
-          meaning: { ...meaning, extra: words },
-        })
+    refusedAt(
+      await answer(
+        "by meaning, with an unknown field",
+        async () =>
+          await recallBy({
+            ...asked(nothing),
+            meaning: { ...meaning, extra: words },
+          })
+      ),
+      "meaning"
     ),
   ].map((answered) => echoesHidden(answered, markers));
 };
@@ -9646,6 +9743,7 @@ export const storeProbes = {
             meaning: {
               model: { name: "probe-model", build: "0" },
               vector: [1, 0, 0, 0],
+              floor: shippedModel.meaningFloor,
             },
             withoutMeaning: "failed",
           })

@@ -101,16 +101,17 @@ test("staff pin a placed client, unpin it and offboard it", async ({
   await hostingDone(stable);
   const section = hosting(page);
 
-  // Offboarded: stopped and unrouted at once, its Setup saying so once it
-  // is, and listed to take back, or for deletion once its retention is
-  // over, which it isn't yet.
+  // Offboarded: stopped and unrouted at once, its page saying so in place
+  // of its sections once it is (src/routes/organizations/$clientId.tsx),
+  // and listed to take back, or for deletion once its retention is over,
+  // which it isn't yet.
   await section
     .getByRole("checkbox", { name: "It stops serving its people now" })
     .click();
   await section.getByRole("button", { name: "Offboard it" }).click();
-  await expect(section).toContainText("Offboarded on", {
-    timeout: operationMs,
-  });
+  await expect(
+    page.getByRole("main").getByRole("heading", { name: / was offboarded$/u })
+  ).toBeVisible({ timeout: operationMs });
   await visit(page, "/platform/offboarded");
   const listed = page
     .getByRole("main")

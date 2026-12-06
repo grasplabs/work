@@ -8,9 +8,11 @@
   "exports": {
     "./across": "./src/across.ts",
     "./contract": "./src/contract.ts",
+    "./exact": "./src/exact.ts",
     "./schema": "./src/db/schema.ts",
     "./skills": "./src/skills.ts",
     "./store": "./src/store.ts",
+    "./words": "./src/words.ts",
     "./work": "./src/work.ts"
   },
   "scripts": {

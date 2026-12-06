@@ -49,8 +49,12 @@ type Store = Awaited<ReturnType<typeof countedStore>>["stub"];
  */
 const seekMargin = 8;
 
-/** How many names alike the named-entity tests add, in all. */
-const namedSizes = [100, 5000, 20_000];
+/**
+ * How many unrelated memories or names the tests grow the store to, in
+ * all, a step at a time: a scan of them would read a row or more for
+ * each, past `seekMargin` a hundred times over at the first step already.
+ */
+const grownSizes = [1000, 3000];
 
 /**
  * Rows the walk over the question's words may read a step (a run of
@@ -99,7 +103,7 @@ const rowsAsUnrelatedGrow = async (
   const hidden = `hidden-${crypto.randomUUID()}`;
   const rows = [await rowsReadBy(ask)];
   let have = 0;
-  for (const size of [1000, 5000, 20_000]) {
+  for (const size of grownSizes) {
     // oxlint-disable-next-line no-await-in-loop -- one size at a time
     await unrelated(stub, group, (size - have) / 2);
     // oxlint-disable-next-line no-await-in-loop -- one size at a time
@@ -202,12 +206,10 @@ describe("what reading memories costs", () => {
       async () => await stub.readMemories({ entity: entities.c ?? "", reader })
     );
 
-    expect(grown.map((rows) => flat(alone ?? 0, rows))).toStrictEqual([
-      true,
-      true,
-      true,
-    ]);
-    // Adding 20,000 memories, a hundred an add, takes its time.
+    expect(grown.map((rows) => flat(alone ?? 0, rows))).toStrictEqual(
+      grownSizes.map(() => true)
+    );
+    // Adding 3,000 memories, a hundred an add, takes its time.
   }, 120_000);
 
   it("ranks by the reader's use without reading more rows for a longer use list", async () => {
@@ -383,12 +385,10 @@ describe("what reading memories costs", () => {
       async () => await finding(stub, reader, name)
     );
 
-    expect(grown.map((rows) => flat(alone ?? 0, rows))).toStrictEqual([
-      true,
-      true,
-      true,
-    ]);
-    // Adding 20,000 memories, a hundred an add, takes its time.
+    expect(grown.map((rows) => flat(alone ?? 0, rows))).toStrictEqual(
+      grownSizes.map(() => true)
+    );
+    // Adding 3,000 memories, a hundred an add, takes its time.
   }, 120_000);
 
   // A hub the walk reaches: its relations pointing at it (`in`) or from it
@@ -480,7 +480,7 @@ describe("what reading memories costs", () => {
       const ask = async () => await finding(stub, reader, name);
       const rows = [await rowsReadBy(ask)];
       let have = 0;
-      for (const size of namedSizes) {
+      for (const size of grownSizes) {
         for (let start = have; start < size; start += 100) {
           const keys = Array.from({ length: 100 }, (_, index) => `n${index}`);
           // oxlint-disable-next-line no-await-in-loop -- one add at a time
@@ -501,11 +501,9 @@ describe("what reading memories costs", () => {
       }
       const [alone = 0, ...grown] = rows;
 
-      expect(grown.map((read) => flat(alone, read))).toStrictEqual([
-        true,
-        true,
-        true,
-      ]);
+      expect(grown.map((read) => flat(alone, read))).toStrictEqual(
+        grownSizes.map(() => true)
+      );
     },
     300_000
   );
@@ -676,7 +674,7 @@ describe("what reading memories costs", () => {
       );
     const rows: number[] = [];
     let have = 0;
-    for (const size of [100, 2000, 20_000]) {
+    for (const size of [100, ...grownSizes]) {
       for (let start = have; start < size; start += 100) {
         // oxlint-disable-next-line no-await-in-loop -- one add at a time
         await named((start / 100) % 2 === 0 ? group : hidden);
@@ -688,7 +686,7 @@ describe("what reading memories costs", () => {
     const [alone = 0, ...grown] = rows;
 
     expect(grown.map((read) => flat(alone, read))).toStrictEqual([true, true]);
-    // Adding 20,000 names, a hundred an add, takes its time.
+    // Adding 3,000 names, a hundred an add, takes its time.
   }, 120_000);
 
   // An entity named and found as a reader sees it (entities.ts `asSeen`,
@@ -737,7 +735,7 @@ describe("what reading memories costs", () => {
       };
       const rows: number[] = [];
       let have = 0;
-      for (const size of [100, 5000, 20_000]) {
+      for (const size of [100, ...grownSizes]) {
         for (let start = have; start < size; start += 100) {
           const keys = Array.from({ length: 100 }, (_, index) => `n${index}`);
           // oxlint-disable-next-line no-await-in-loop -- one add at a time

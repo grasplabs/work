@@ -10,10 +10,12 @@ import {
   invited,
   personIn,
   signedInFor,
+  throughTheGuide,
   voiceless,
 } from "./interview-turns.ts";
 import { fakeModelRequests } from "./model-fake.ts";
 import { signInStaff } from "./people.ts";
+import { installReadingClock } from "./speech.ts";
 import { origin } from "./stack.ts";
 
 // Someone's own interview, end to end (GRA-345, GRA-346, GRA-382,
@@ -112,6 +114,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
 
   // They sign in with the company's sign-in, told first that it records
   // it, and come back to their interview (GRA-1790).
+  await installReadingClock(page);
   await page.goto(link);
   await expect(
     page.getByRole("heading", { name: "Sign in to open your conversation" })
@@ -133,14 +136,14 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   ).toBeVisible();
   await page.getByRole("button", { name: "Let’s start" }).click();
 
-  // The guide shows the way round; they choose to type, and say they're ready.
+  // The guide shows the way round; they choose to type, read it through,
+  // and say they're ready.
   await page.getByRole("button", { name: "Type instead" }).click();
-  await page.getByRole("button", { name: "I’m ready" }).click();
-
   // He asks; they answer by typing, and what he wrote down is marked in their words.
-  await expect(
-    page.getByText("Hi Noor, I'm Stephen. What do you do most?")
-  ).toBeVisible();
+  await throughTheGuide(page, {
+    ready: page.getByRole("button", { name: "I’m ready" }),
+    first: page.getByText("Hi Noor, I'm Stephen. What do you do most?"),
+  });
   const answer = page.getByLabel("Your answer");
   await answer.fill("I check it in Exact, then I send it to Sam.");
   await answer.press("Enter");
@@ -295,14 +298,15 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   });
 
   await signedInFor(page, addressOf(person));
+  await installReadingClock(page);
   await page.goto(link);
   await page.getByRole("button", { name: "English" }).click();
   await page.getByRole("button", { name: "Let’s start" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();
-  await page.getByRole("button", { name: "I’m ready" }).click();
-  await expect(
-    page.getByText("Hi Ria, I'm Stephen. What do you do most?")
-  ).toBeVisible();
+  await throughTheGuide(page, {
+    ready: page.getByRole("button", { name: "I’m ready" }),
+    first: page.getByText("Hi Ria, I'm Stephen. What do you do most?"),
+  });
   const answer = page.getByLabel("Your answer");
   await answer.fill(`Only Ria knows ${run}, in Exact.`);
   await answer.press("Enter");
@@ -406,6 +410,7 @@ test("someone goes through the screens before the interview in Dutch, and talks 
 
   // The language is picked first, and everything after it is in it.
   await signedInFor(page, addressOf(person));
+  await installReadingClock(page);
   await page.goto(link);
   await expect(
     page.getByRole("heading", { name: "Pick your language" })
@@ -416,12 +421,11 @@ test("someone goes through the screens before the interview in Dutch, and talks 
   ).toBeVisible();
   await page.getByRole("button", { name: "Laten we beginnen" }).click();
   await page.getByRole("button", { name: "Liever typen" }).click();
-  await page.getByRole("button", { name: "Ik ben er klaar voor" }).click();
-
   // The agent is told the language they chose, and they talk in it.
-  await expect(
-    page.getByText("Hoi Lotte, ik ben Stephen. Wat doe je het meest?")
-  ).toBeVisible();
+  await throughTheGuide(page, {
+    ready: page.getByRole("button", { name: "Ik ben er klaar voor" }),
+    first: page.getByText("Hoi Lotte, ik ben Stephen. Wat doe je het meest?"),
+  });
   const answer = page.getByLabel("Je antwoord");
   await answer.fill("Ik controleer facturen in Exact.");
   await answer.press("Enter");

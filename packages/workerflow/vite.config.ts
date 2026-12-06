@@ -9,7 +9,13 @@ export default defineProject({
   test: {
     // Fails the suite when it isn't running in workerd.
     setupFiles: ["../../scripts/assert-workerd.ts"],
-    exclude: [...defaultExclude, "test/process/**", "test/conformance.test.ts"],
+    exclude: [
+      ...defaultExclude,
+      "test/process/**",
+      "test/conformance.test.ts",
+      // Pure logic runs in Node (the root config's `scripts`).
+      "**/*.node.test.ts",
+    ],
     // Sleeps and waits in the tests last seconds by design, so no margin
     // depends on how fast the machine is; the polls fail at 10 s first.
     testTimeout: 20_000,

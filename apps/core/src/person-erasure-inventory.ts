@@ -17,7 +17,7 @@
 //
 // A person hides in columns of every name (a JSON event, a scope's key),
 // so every table is listed, not only those whose columns name a person: a
-// new table fails the test (erasure-classification.test.ts) until someone
+// new table fails the test (erasure-classification.node.test.ts) until someone
 // decides what erasing a person does to it. @grasp-os/shared/person-columns
 // is a hint on top: a table whose columns name a person can't be `noPerson`
 // without saying why.

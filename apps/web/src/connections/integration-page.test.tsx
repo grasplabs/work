@@ -4,6 +4,7 @@ import type {
   ConnectorToolView,
   ListedConnection,
   OfferedCatalog,
+  RevocationToDo,
   ToolChoice,
 } from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -355,6 +356,27 @@ const coreOf = (
   const known = {
     connections: {
       catalog,
+      // One revoke the provider still refuses, for the admins to remove by hand.
+      revocationsByHand: async (): Promise<RevocationToDo[]> =>
+        await Promise.resolve([
+          {
+            id: "r1",
+            connectionId: "c-old",
+            provider: "google",
+            scope: "shared",
+            state: "stuck",
+            owedFor: "disconnected",
+            since: "2026-11-20T08:00:00.000Z",
+            attempts: 9,
+            givenUpAt: null,
+            reason: "expired",
+            accountName: "mailbox@acme.test",
+            ownerUserId: null,
+            ownerName: null,
+            ownerIsMember: false,
+            revokeByHand: "https://myaccount.google.com/connections",
+          },
+        ]),
       list: async (): Promise<ListedConnection[]> =>
         await Promise.resolve(connections),
       catalogTools: async (_source: string, id: string) =>
@@ -546,6 +568,13 @@ const shown = async (
   };
   return disconnected;
 };
+
+/** The part of the page that lists the access to remove by hand, if it shows. */
+const byHand = (): Element | undefined =>
+  document.querySelector('[aria-label="Access to remove by hand"]') ??
+  [...document.querySelectorAll("section")].find((each) =>
+    each.textContent.startsWith("Access to remove by hand")
+  );
 
 const press = async (element: Element | null | undefined): Promise<void> => {
   if (!(element instanceof HTMLElement)) {
@@ -916,6 +945,31 @@ describe("the Connectors pages, back from a sign-in", () => {
         "Details for support: session:http_403 (release 26.11.900, connect 1a2b3c4d)",
       crafted: { dashes: true, echoed: false },
       user: false,
+    });
+  });
+
+  it("shows the company's admins the access to remove by hand on the list of connectors, and nobody else, asking core for it only for an admin", async () => {
+    await shown("/connectors", []);
+    const admin = {
+      shown: byHand()?.textContent.includes("Still trying · 9 tries") ?? false,
+      asked: coreAsks.sent.some(
+        ({ asked }) => asked === "connections.revocationsByHand"
+      ),
+    };
+    unmounted();
+    await shown("/connectors", [], person({ role: "user" }));
+
+    expect({
+      admin,
+      member: {
+        shown: document.body.textContent.includes("Access to remove by hand"),
+        asked: coreAsks.sent.some(
+          ({ asked }) => asked === "connections.revocationsByHand"
+        ),
+      },
+    }).toStrictEqual({
+      admin: { shown: true, asked: true },
+      member: { shown: false, asked: false },
     });
   });
 

@@ -52,11 +52,12 @@ const providers = fakeProviders();
 let google: GoogleEventsFake = googleEventsFake();
 /** Whether Google fails every request for where a mailbox or drive stands. */
 let positionsFail = false;
-/** Google's refusal of every read, by its URL, while it refuses them. */
-let refusalOf: ((url: URL) => Response) | undefined;
+/** Google's refusal of a request, if it refuses that one. */
+let refusalOf: ((url: URL) => Response | undefined) | undefined;
 const internet = fakeInternet(async (request, url) => {
-  if (refusalOf !== undefined) {
-    return refusalOf(url);
+  const refusal = refusalOf?.(url);
+  if (refusal !== undefined) {
+    return refusal;
   }
   return positionsFail &&
     (url.pathname.endsWith("/profile") ||
@@ -126,6 +127,25 @@ const listener = (
 
 const sync = async (listeners: EventListener[]): Promise<void> => {
   await exports.default.syncEventSources(listeners);
+};
+
+/**
+ * Syncs `listeners` `failedLimit + 1` times, each once every source is due
+ * again; when the last sync started.
+ */
+const failRepeatedly = async (listeners: EventListener[]): Promise<number> => {
+  let failedAt = 0;
+  for (let attempt = 1; attempt <= failedLimit + 1; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+    const { results: due } = await env.DB.prepare(
+      "SELECT poll_at FROM event_sources"
+    ).all<{ poll_at: number }>();
+    vi.setSystemTime(Math.max(Date.now(), ...due.map(({ poll_at: at }) => at)));
+    failedAt = Date.now();
+    // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
+    await sync(listeners);
+  }
+  return failedAt;
 };
 
 const outboxed = async (): Promise<Record<string, unknown>[]> => {
@@ -669,22 +689,7 @@ describe("Google Workspace connector events", () => {
       ...listeners,
       listener(gmail, { type: "google.file.created", resource: "0AOther" }),
     ];
-    const syncWhenDue = async (): Promise<number> => {
-      const { results: due } = await env.DB.prepare(
-        "SELECT poll_at FROM event_sources"
-      ).all<{ poll_at: number }>();
-      vi.setSystemTime(
-        Math.max(Date.now(), ...due.map(({ poll_at: at }) => at))
-      );
-      const at = Date.now();
-      await sync(all);
-      return at;
-    };
-    let failedAt = 0;
-    for (let attempt = 1; attempt <= failedLimit + 1; attempt += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- each read after the last one's wait
-      failedAt = await syncWhenDue();
-    }
+    const failedAt = await failRepeatedly(all);
     const failed = await stateOf();
     const recorded = await audit.events();
     // Switched on: within the hour, every source not refused reads on.
@@ -739,6 +744,80 @@ describe("Google Workspace connector events", () => {
         [true, failedLimit + 1],
         [true, 0],
       ],
+    });
+  });
+
+  it("go on reading hourly a drive the company's Workspace settings switched Drive apps off for, primed or not, never holding it against the connection, while its mailbox reads on", async () => {
+    const gmail = await connected();
+    const listeners = [
+      listener(gmail),
+      listener(gmail, { type: "google.file.created", resource: financeDrive }),
+    ];
+    await sync(listeners);
+    // Drive refuses every request as the customer's Workspace admins
+    // switched Drive apps off; Gmail answers as ever.
+    refusalOf = (url) =>
+      url.pathname.startsWith("/drive/")
+        ? Response.json(
+            {
+              error: {
+                code: 403,
+                message: "The domain administrators have disabled Drive apps.",
+                errors: [
+                  {
+                    domain: "global",
+                    reason: "domainPolicy",
+                    message:
+                      "The domain administrators have disabled Drive apps.",
+                  },
+                ],
+              },
+            },
+            { status: 403 }
+          )
+        : undefined;
+    // A drive listened to only now: its position can't be taken either.
+    const all = [
+      ...listeners,
+      listener(gmail, { type: "google.file.created", resource: "0AOther" }),
+    ];
+    const failedAt = await failRepeatedly(all);
+    const failed = await stateOf();
+    const recorded = await audit.events();
+    const connection = await env.DB.prepare(
+      "SELECT status FROM connections WHERE id = ?"
+    )
+      .bind(gmail.id)
+      .first<{ status: string }>();
+
+    expect({
+      failed: failed.map(({ type, cursor, failures, poll_at: at }) => [
+        type,
+        cursor === null ? "unprimed" : "primed",
+        failures,
+        at - failedAt,
+      ]),
+      recorded: recorded
+        .filter(({ action }) =>
+          ["connection.events.refused", "connection.events.failed"].includes(
+            action
+          )
+        )
+        .map(({ action, detail }) => [action, detail.type, detail.status]),
+      status: connection?.status,
+    }).toStrictEqual({
+      // The mailbox reads on; each drive waits an hour, never the day of a
+      // refusal, nor the five minutes of a prime that failed otherwise.
+      failed: [
+        ["google.mail.received", "primed", 0, pollIntervalMs],
+        ["google.file.created", "primed", failedLimit + 1, 60 * 60_000],
+        ["google.file.created", "unprimed", failedLimit + 1, 60 * 60_000],
+      ],
+      recorded: [
+        ["connection.events.failed", "google.file.created", 403],
+        ["connection.events.failed", "google.file.created", 403],
+      ],
+      status: "active",
     });
   });
 
