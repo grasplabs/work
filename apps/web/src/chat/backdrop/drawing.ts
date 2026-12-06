@@ -17,9 +17,9 @@ export interface DrawOptions {
   still: boolean;
 }
 
-/** Counts a picture drawn on `canvas`, as `data-drawn`, so a check can see it draw and stop. */
+/** Marks `canvas` as having drawn a picture (`data-drawn`), which fades out the still under it (field.tsx). */
 export const drawn = (canvas: HTMLCanvasElement): void => {
-  canvas.dataset.drawn = String(Number(canvas.dataset.drawn ?? "0") + 1);
+  canvas.dataset.drawn = "";
 };
 
 /** A drawing with nothing to draw: what a drawer gives when its canvas has no context. */
