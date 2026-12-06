@@ -75,12 +75,18 @@ describe("the compiler's build lock", () => {
       built = true;
       return await Promise.resolve(readdirSync(lock));
     });
-    await expect(waiting).resolves.toBe(
-      "Waiting for another build of the App compiler."
-    );
-    // Nothing of the build has run while it waits.
-    expect(built).toBeFalsy();
-    rmSync(lock, { recursive: true });
+    try {
+      await expect(waiting).resolves.toBe(
+        "Waiting for another build of the App compiler."
+      );
+      // Nothing of the build has run while it waits.
+      expect(built).toBeFalsy();
+    } finally {
+      // Whatever failed above: the lock let go, and the build settled here,
+      // never left retrying or rejecting with no one to hear it.
+      rmSync(lock, { recursive: true, force: true });
+      await building.catch(() => {});
+    }
 
     await expect(building).resolves.toStrictEqual([thisBuild()]);
     // Nothing left beside the assets: not the lock, nor the build's own.
