@@ -2,7 +2,8 @@
   {
     "path": "src/blocks/app-shell-01/app-shell-01.tsx",
     "reason": "The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
-    "since": "2026-12-06"
+    "since": "2026-12-06",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
   },
   {
     "path": "src/blocks/connect-api-key-01/connect-api-key-01.tsx",
@@ -12,7 +13,8 @@
   {
     "path": "src/components/chart.tsx",
     "reason": "The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
-    "since": "2026-12-06"
+    "since": "2026-12-06",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
   },
   {
     "path": "src/components/collapsible.tsx",
@@ -28,7 +30,8 @@
   {
     "path": "src/components/data-grid/data-grid.tsx",
     "reason": "The newer oxfmt that Vite+ 1.9.0 brings (0.81.0) lays this out differently from 0.68.0: written so both lay it out alike, same behaviour.",
-    "since": "2026-12-06"
+    "since": "2026-12-06",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
   },
   {
     "path": "src/components/data-table-skeleton.tsx",
@@ -59,7 +62,8 @@
   {
     "path": "src/components/native-select.tsx",
     "reason": "The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
-    "since": "2026-12-06"
+    "since": "2026-12-06",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
   },
   {
     "path": "src/components/prompt-input-voice-field.ts",
@@ -79,12 +83,14 @@
   {
     "path": "src/components/sidebar.tsx",
     "reason": "The newer oxfmt that Vite+ 1.9.0 brings (0.81.0) lays this out differently from 0.68.0: written so both lay it out alike, same behaviour.",
-    "since": "2026-12-06"
+    "since": "2026-12-06",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
   },
   {
     "path": "src/components/skeleton.tsx",
     "reason": "The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
-    "since": "2026-12-06"
+    "since": "2026-12-06",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
   },
   {
     "path": "src/components/theme-toggle.tsx",
