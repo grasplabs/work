@@ -22,8 +22,10 @@ export class PendingWrite {
   readonly #db: DrizzleSqliteDODatabase;
 
   /**
-   * The turn that held a write here last, in memory (`heldIn`): its turn
-   * ends with the round that held it however soon the write is decided.
+   * The turn that held a write here last (`heldIn`): its turn ends with
+   * the round that held it however soon the write is decided. In memory,
+   * and after a restart as the chat's record of the decision says
+   * (`heldBefore`).
    */
   #heldIn: string | undefined;
 
@@ -66,6 +68,14 @@ export class PendingWrite {
    */
   heldIn(turnId: string): boolean {
     return this.#heldIn === turnId || this.get()?.turnId === turnId;
+  }
+
+  /**
+   * Turn `turnId` held a write decided before a restart, which its turn's
+   * memory of it didn't outlive (`heldIn`): read again as the chat opens.
+   */
+  heldBefore(turnId: string): void {
+    this.#heldIn = turnId;
   }
 
   /** Turn `turnId` goes on past the write it held, decided now (`heldIn`). */

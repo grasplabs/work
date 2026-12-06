@@ -31,6 +31,7 @@ import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
+import { turnRecordsOf } from "./model-usage.ts";
 import { outcome as settledOutcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -1030,6 +1031,76 @@ describe("a step that held calls", setUpTime, () => {
       calls: 1,
       notes: 1,
       waiting: [],
+    });
+  });
+
+  it("ends the turn that held a call with its round though the call was decided, and the object restarted, before the round ended: the agent hears it once, in the one turn that follows", async () => {
+    const { person, mail, chat } = await setUp(
+      codeStep(
+        // The send held for the person, and a search under way beside it.
+        `const [{ pending }] = await Promise.all([tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(mails[0])} }), tools.connectionsCall({ connection: "MAIL", action: "mail.search", input: { query: "hold" } }).catch(() => null)]); return pending?.id ?? null;`
+      ),
+      says("Sent.")
+    );
+    const waitsOn = async () =>
+      await runInDurableObject(
+        sessionOf(chat),
+        (instance) => conversationIn(instance).write.get()?.id ?? null
+      );
+    const reply = chat.ask("Send Ben the mail.").then(
+      () => "settled",
+      () => "settled"
+    );
+    // The chat waits on the send, its round still under way at the search.
+    await vi.waitFor(
+      async () => {
+        await expect(mail.holding()).resolves.toBeTruthy();
+        await expect(waitsOn()).resolves.not.toBeNull();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const [held] = await inboxHeld(person);
+    if (held === undefined) {
+      throw new Error("Expected a held call");
+    }
+    // Decided in the Inbox, which tells the chat: heard (its note kept for
+    // the agent, the call waited on no more) before the round ends, then
+    // the object restarts.
+    await person.api.pendingActions.confirm(held.id, held.inputHash);
+    const heard = await waitsOn();
+    await runInDurableObject(sessionOf(chat), (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    await mail.release();
+    await reply;
+    await runDurableObjectAlarm(sessionOf(chat));
+    const answer = await decidedTurnEnded(chat);
+    // The turn that held it and the one that follows, each recorded as it
+    // settled: the one that follows answered, so it asked the model.
+    const turns = await turnRecordsOf(chat.chat.id, 2);
+
+    expect({
+      heard,
+      answer,
+      // Only the turn that follows asked the model with the note: the
+      // turn that held it asked nothing after its round.
+      told: chat.provider.requests.filter(({ body }) =>
+        JSON.stringify(body).includes("<decided>")
+      ).length,
+      turns: turns.map(({ id }) => id).slice(1),
+      held: decidedHeld(chat.provider),
+      notes: await decidedNotesKept(chat),
+      calls: await sentCalls(mail),
+    }).toStrictEqual({
+      heard: null,
+      answer: "Sent.",
+      told: 1,
+      turns: [`follows:${held.id}`],
+      held: [{ id: held.id, action: "mail.send", output: answered }],
+      notes: 1,
+      calls: 1,
     });
   });
 

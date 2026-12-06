@@ -47,6 +47,8 @@ export interface HostGates {
   followUp?: () => Promise<void>;
   /** As turn `turnId` settles, before its commit (`ChatHost.settling`). */
   settling?: (turnId: string) => Promise<void>;
+  /** Before a turn's guard is read as it sets up (`ChatOwn.turnGuard`). */
+  turnGuard?: () => Promise<void>;
 }
 
 /** A turn the Harness asked its host to start to tell the agent of a write. */
@@ -207,7 +209,10 @@ export const withHostedHarness = async <T>(
           return await conversation.endTurnRun(personId, runId, status);
         },
         isOpen: (runId) => conversation.runs.openedAt(runId) !== undefined,
-        turnGuard: async (person) => await conversation.turnGuard(person),
+        turnGuard: async (person) => {
+          await gates.turnGuard?.();
+          return await conversation.turnGuard(person);
+        },
         write: conversation.write,
         keepHeldAnswer: (step, answered) =>
           conversation.runs.keepHeldAnswer(step, answered).readFrom,

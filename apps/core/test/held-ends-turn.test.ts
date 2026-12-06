@@ -4,6 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import type { TurnRequest } from "../src/chat-harness.ts";
 import { memberOf } from "../src/connections.ts";
 import { confirmHeld } from "../src/pending-actions.ts";
 import { idp, restyled, setUp as setUpBuilds } from "./agent-builds-harness.ts";
@@ -481,6 +482,19 @@ const heldOnHost = async (
 /** The write the chat waits on, by its ID; none for none. */
 const waitsOn = (hosted: HostedHarness): string | null =>
   hosted.conversation.write.get()?.id ?? null;
+
+/**
+ * The turn that follows write `id`, as its chat's object starts it
+ * (agent-conversation.ts `followUp`): asking nothing new.
+ */
+const followUpOf = async (
+  hosted: HostedHarness,
+  id: string
+): Promise<TurnRequest> => ({
+  ...(await hosted.request("")),
+  turnId: `follows:${id}`,
+  continues: { decided: true },
+});
 
 /** The person `personId` as connect knows them, and as core does. */
 const deciderOf = async (personId: string) => {
@@ -1159,6 +1173,101 @@ describe(
         notes: 1,
         followUps: [`follows:${confirmed ?? "none"}`],
         sent: 1,
+      });
+    });
+
+    it("starts no turn after it once its person stops after the chat heard of it, before that turn started", async () => {
+      const { person, mail, chat } = await setUp([], sendStep);
+      const { held } = await heldOnHost(person, chat);
+      await decidedUntold(chat.personId, held, true);
+      const asked = chat.provider.requests.length;
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        {},
+        async (hosted) => {
+          // Heard: the turn that follows is asked for, not yet started.
+          await hosted.harness().heldDecided(held.id, "confirmed");
+          await hosted.settled();
+          const stopped = await hosted.harness().abort();
+          const started = await hosted
+            .harness()
+            .run(await followUpOf(hosted, held.id))
+            .then(
+              () => "started",
+              (error: unknown) =>
+                error instanceof Error ? error.message : String(error)
+            );
+          await hosted.harness().followUpIfOwed();
+          await hosted.settled();
+          return {
+            stopped,
+            started,
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps.map(({ turnId }) => turnId),
+          };
+        }
+      );
+
+      expect({
+        ...seen,
+        asked: chat.provider.requests.length - asked,
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        stopped: [],
+        started: agentErrors.create("agent.nothing_to_continue").message,
+        notes: 1,
+        // The one asked for before the stop, and none after it.
+        followUps: [`follows:${held.id}`],
+        asked: 0,
+        sent: 1,
+      });
+    });
+
+    it("starts the turn that follows it again when its first start failed before reaching the model", async () => {
+      const { person, chat } = await setUp([], sendStep);
+      const { held } = await heldOnHost(person, chat);
+      await decidedUntold(chat.personId, held, false);
+      const gates: HostGates = {};
+      const seen = await withHostedHarness(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId,
+        gates,
+        async (hosted) => {
+          await hosted.harness().heldDecided(held.id, "declined");
+          await hosted.settled();
+          // That turn's setup fails once, as a database out of reach does.
+          let failed = false;
+          gates.turnGuard = async () => {
+            await Promise.resolve();
+            if (!failed) {
+              failed = true;
+              throw new Error("The guard is out of reach");
+            }
+          };
+          const first = await hosted
+            .harness()
+            .run(await followUpOf(hosted, held.id))
+            .then(
+              () => "started",
+              (error: unknown) =>
+                error instanceof Error ? error.message : String(error)
+            );
+          // As the chat asks once a turn ended, or as it opens.
+          await hosted.harness().followUpIfOwed();
+          await hosted.settled();
+          return {
+            first,
+            notes: hosted.decidedNotes(),
+            followUps: hosted.followUps.map(({ turnId }) => turnId),
+          };
+        }
+      );
+
+      expect(seen).toStrictEqual({
+        first: "The guard is out of reach",
+        notes: 1,
+        followUps: [`follows:${held.id}`, `follows:${held.id}`],
       });
     });
   }

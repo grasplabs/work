@@ -1753,8 +1753,21 @@ export class ChatHarness {
     );
     current.harness = opened;
     // Before pi is watched: only the sync that watch starts moves it.
-    const shown = await harness.snapshot(ShownDoc, context);
+    const [shown, reacted, turn] = await Promise.all([
+      harness.snapshot(ShownDoc, context),
+      harness.snapshot(ReactedDoc, context),
+      harness.snapshot(TurnDoc, context),
+    ]);
     opened.#shownThrough = shown?.after ?? null;
+    // A turn still under way whose write was decided before a restart
+    // ends with the round that held it all the same (`#endsHere`).
+    if (
+      reacted?.followUp === true &&
+      turn?.ended === false &&
+      requestOf(turn)?.turnId === reacted.turnId
+    ) {
+      host.own.write.heldBefore(reacted.turnId);
+    }
     // The one watch of pi, an observer, so it sees each commit as pi
     // adopts it, partial answers included, as the object's state must
     // (`#running`). Whatever the chat's object was last shown, and whatever
@@ -2549,13 +2562,18 @@ export class ChatHarness {
 
   /**
    * Gives the turn its record was `record` back in place of turn `turnId`,
-   * claimed but never in pi (`#submit`): unless another took it since.
+   * claimed but never in pi (`#submit`): unless another took it since. A
+   * turn that follows a write is owed again, to be started once more.
    */
   async #restore(turnId: string, record: TurnRecord): Promise<void> {
     await this.#conversation.commit(async (tx) => {
       const turn = await tx.doc(TurnDoc);
       if (requestOf(turn)?.turnId === turnId) {
         Object.assign(turn, record);
+        const reacted = await tx.doc(ReactedDoc);
+        if (followUpOf(reacted.id) === turnId) {
+          reacted.followUp = true;
+        }
       }
     }, context);
   }
@@ -3163,7 +3181,7 @@ export class ChatHarness {
     this.#write.clear(id);
     this.#showParked();
     if (due) {
-      this.#host.waitUntil(this.#followUpOwed());
+      this.#host.waitUntil(this.followUpIfOwed());
     }
   }
 
