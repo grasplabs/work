@@ -9,34 +9,27 @@ import type {
 } from "@grasp-os/shared/workflow-resources";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  Outlet,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { act, useState } from "react";
+import { act } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { LiveFlow, WorkflowFlow } from "./workflow-flow.tsx";
 
-// A workflow's Flow, against core's workflowResources as the page reaches
-// them over RPC, faked: the draft's checkpoint drawn on its canvas from
-// where it starts to where it ends, a step opened from the canvas, said
-// as what it is, and changed as the draft's next revision, drawn again
-// from what core answered; and nothing drawn to change while the latest
-// revision doesn't pass. The live version a reader sees: drawn, opened,
-// with nothing to change.
+// A workflow's Flow, read only: its builders' draft drawn on its canvas
+// under what starts it (by hand, with no trigger), a step opened from its
+// card in a panel docked beside it, which says what it is and where it
+// goes, and, a tab away, its own fields as the draft holds them; Escape
+// closes it and gives focus back to its card. Nothing drawn while the
+// latest revision doesn't pass, with why. The live version someone who
+// uses it sees: drawn, a step opened, with no fields, never the draft's.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root | undefined;
 
-/** Lets every reply already on its way arrive. */
+/** Lets every update already on its way land. */
 const settled = async (): Promise<void> => {
   for (let turn = 0; turn < 10; turn += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one turn after another
@@ -50,7 +43,7 @@ const task = (id: string, index: number): DiagramTask => ({
   pointer: `/steps/${index}`,
   kind: "wait",
   label: null,
-  detail: null,
+  detail: "1 minute",
   guarded: false,
   next: { kind: "continue" },
   scopes: [],
@@ -84,68 +77,17 @@ const draftOf = (
   };
 };
 
-/** The Flow of `first`, held as the page holds it; where it sends, in `asked`. */
-const Page = ({ first, asked }: { first: WorkflowDraft; asked: unknown[] }) => {
-  const [draft, setDraft] = useState(first);
-  return (
-    <WorkflowFlow
-      draft={draft}
-      onDefinition={() => {
-        asked.push("definition");
-      }}
-      onDraft={setDraft}
-      onTriggers={() => {
-        asked.push("triggers");
-      }}
-      workflow="workflow-1"
-    />
-  );
-};
-
-/** The Flow of `first`, as the page holds it; and what core was asked. */
-const shown = async (first: WorkflowDraft): Promise<unknown[]> => {
-  const asked: unknown[] = [];
-  const workflowResources = {
-    define: async (id: string, input: unknown) => {
-      await Promise.resolve();
-      asked.push({ define: id, input });
-      return draftOf(first.revision + 1, ["greet", "finished", "added"]);
-    },
-  };
-  const core = {
-    withSession: async <T,>(
-      action: (session: {
-        workflowResources: typeof workflowResources;
-      }) => Promise<T>
-    ): Promise<T> => await action({ workflowResources }),
-  };
-  const rootRoute = createRootRoute({ component: Outlet });
-  const page = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/",
-    component: () => <Page asked={asked} first={first} />,
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([page]),
-    history: createMemoryHistory(),
-    context: { core },
-  });
+const shown = async (page: ReactNode): Promise<void> => {
   await act(async () => {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
-    await router.load();
+    root.render(<I18nProvider i18n={i18n}>{page}</I18nProvider>);
     await settled();
   });
-  return asked;
 };
 
-/** The tasks drawn on the canvas, in order. */
+/** The steps drawn on the canvas, in order, as a screen reader lists them. */
 const drawn = (): string[] =>
   [
     ...document.querySelectorAll(
@@ -153,36 +95,28 @@ const drawn = (): string[] =>
     ),
   ].map((each) => each.getAttribute("aria-label") ?? "");
 
-/** Opens step `id` from its card on the canvas. */
-const open = async (id: string): Promise<void> => {
-  await act(async () => {
-    document
-      .querySelector<HTMLButtonElement>(
-        `li[aria-label="${id}"] > [data-slot='workflow-canvas-step']`
-      )
-      ?.click();
-    await settled();
-  });
-};
-
-/** What the open step's sheet says it is. */
-const facts = (): string | undefined =>
-  document.querySelector("[role='dialog'] dl")?.textContent ?? undefined;
-
-/** The button labelled `label`, if there is one. */
-const button = (label: string): HTMLButtonElement | undefined =>
-  [...document.querySelectorAll("button")].find(
-    (each) =>
-      each.getAttribute("aria-label") === label ||
-      each.textContent.trim() === label
+/** The card of step `name`. */
+const card = (name: string): HTMLButtonElement | null =>
+  document.querySelector<HTMLButtonElement>(
+    `li[aria-label="${name}"] > [data-slot='workflow-canvas-step']`
   );
 
-const press = async (label: string): Promise<void> => {
+const act$ = async (run: () => void): Promise<void> => {
   await act(async () => {
-    button(label)?.click();
+    run();
     await settled();
   });
 };
+
+/** The open step's panel, as its words read. */
+const panel = (): string | undefined =>
+  document.querySelector("[aria-label='Step']")?.textContent ?? undefined;
+
+/** The tab named `name` of the open step's panel. */
+const tab = (name: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("[role='tab']")].find(
+    (each) => each.textContent.trim() === name
+  );
 
 describe("a workflow's Flow", () => {
   afterEach(() => {
@@ -193,99 +127,90 @@ describe("a workflow's Flow", () => {
     document.body.replaceChildren();
   });
 
-  it("draws the draft from where it starts to where it ends, and saves a step changed on it as the next revision", async () => {
-    const asked = await shown(draftOf(2, ["greet", "finished"]));
-    const before = {
-      drawn: drawn(),
-      ends: document.querySelector("[data-slot='workflow-canvas']")
-        ?.textContent,
-    };
-    await open("greet");
-    const said = facts();
-    const field = document.querySelector("textarea");
-    const opened = field?.value;
-    await act(async () => {
-      if (field !== null) {
-        const prototype = Reflect.getPrototypeOf(field) ?? {};
-        Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
-          field,
-          '{ "type": "wait", "for": "2 minutes" }'
+  it("draws the draft under what starts it, opens a step in its panel, read only, its fields a tab away, and closes it with Escape back to its card", async () => {
+    await shown(
+      <WorkflowFlow draft={draftOf(2, ["greet", "finished"])} trigger={null} />
+    );
+    const starts = document.querySelector(
+      "[data-slot='workflow-canvas-world']"
+    )?.textContent;
+    await act$(() => {
+      card("Greet")?.click();
+    });
+    const opened = panel();
+    const tabs = [...document.querySelectorAll("[role='tab']")].map(
+      (each) => each.textContent
+    );
+    await act$(() => {
+      tab("Setup")?.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0 })
+      );
+      tab("Setup")?.click();
+    });
+    const setup = document.querySelector(
+      "[role='tabpanel']:not([hidden])"
+    )?.textContent;
+    await act$(() => {
+      document
+        .querySelector("[aria-label='Step']")
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
         );
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      await settled();
     });
-    await press("Check and save");
-    await press("See what starts it");
-    const read: unknown = JSON.parse(opened ?? "null");
-
-    expect({
-      before: {
-        drawn: before.drawn,
-        starts: before.ends?.startsWith("Starts"),
-        ends: before.ends?.endsWith("Done"),
-      },
-      opened: read,
-      said,
-      asked,
-      after: drawn(),
-    }).toStrictEqual({
-      before: { drawn: ["greet", "finished"], starts: true, ends: true },
-      opened: { type: "wait", for: "1 minute" },
-      said: "What it doesWait",
-      asked: [
-        {
-          define: "workflow-1",
-          input: {
-            revision: 2,
-            edit: {
-              kind: "change",
-              pointer: "/steps/0",
-              step: { type: "wait", for: "2 minutes" },
-            },
-          },
-        },
-        "triggers",
-      ],
-      after: ["greet", "finished", "added"],
-    });
-  });
-
-  it("draws nothing to change while the draft doesn't pass", async () => {
-    await shown(draftOf(2, ["greet"], false));
 
     expect({
       drawn: drawn(),
-      save: button("Check and save"),
-    }).toStrictEqual({ drawn: [], save: undefined });
+      starts: starts?.includes("By hand or from a chat"),
+      opened: [
+        opened?.includes("Read only"),
+        opened?.includes("What it does1 minute"),
+      ],
+      tabs,
+      setup: setup?.includes("Waits for1 minute"),
+      closed: panel(),
+      focused: document.activeElement === card("Greet"),
+      save: document.querySelector("textarea"),
+    }).toStrictEqual({
+      drawn: ["Greet", "Finished"],
+      starts: true,
+      opened: [true, true],
+      tabs: ["Overview", "Setup", "Settings"],
+      setup: true,
+      closed: undefined,
+      focused: true,
+      save: null,
+    });
   });
 
-  it("draws a reader the live version, and opens a step to read, with nothing to change", async () => {
+  it("draws nothing while the draft doesn't pass, and says why", async () => {
+    await shown(
+      <WorkflowFlow draft={draftOf(2, ["greet"], false)} trigger={null} />
+    );
+
+    expect({
+      drawn: drawn(),
+      said: document.body.textContent.includes("The draft doesn't pass yet"),
+    }).toStrictEqual({ drawn: [], said: true });
+  });
+
+  it("draws someone who uses it the live version, and opens a step to read, with no fields", async () => {
     const live: WorkflowPublishedDiagram = {
       version: 3,
       diagram: { tasks: [task("greet", 0), task("finished", 1)] },
     };
-    await act(async () => {
-      const host = document.createElement("div");
-      document.body.append(host);
-      root = createRoot(host);
-      root.render(
-        <I18nProvider i18n={i18n}>
-          <LiveFlow published={live} />
-        </I18nProvider>
-      );
-      await settled();
+    await shown(<LiveFlow published={live} />);
+    await act$(() => {
+      card("Finished")?.click();
     });
-    await open("finished");
 
     expect({
       drawn: drawn(),
-      said: facts(),
-      save: button("Check and save"),
+      opened: panel()?.includes("What it does1 minute"),
+      tabs: document.querySelectorAll("[role='tab']").length,
     }).toStrictEqual({
-      drawn: ["greet", "finished"],
-      said: "What it doesWait",
-      save: undefined,
+      drawn: ["Greet", "Finished"],
+      opened: true,
+      tabs: 0,
     });
   });
 });

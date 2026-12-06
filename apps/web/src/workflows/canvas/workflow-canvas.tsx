@@ -3,20 +3,35 @@ import type {
   DiagramTask,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
+import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { ButtonGroup } from "@grasp-os/ui/components/button-group";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@grasp-os/ui/components/popover";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
+  CalendarIcon,
   CircleCheckIcon,
+  CodeIcon,
   HourglassIcon,
   Icon,
   InboxIcon,
+  LinkIcon,
+  MailIcon,
   PlayIcon,
   RepeatIcon,
   ScanIcon,
   ShieldAlertIcon,
   SparklesIcon,
   SplitIcon,
-  CircleAlertIcon,
   UsersIcon,
   ZapIcon,
   ZoomInIcon,
@@ -37,28 +52,32 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
-import { useId } from "react";
+import type { PrimitiveHandle } from "@ui-sdk/react/primitive";
+import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { canvasBehaviour } from "./canvas-behaviour.ts";
 import { CARD_H, CARD_W, layoutOf } from "./canvas-layout.ts";
 import type { CanvasLayout, LaneLabel, PlacedCard } from "./canvas-layout.ts";
 
-// A workflow's canvas, read only: core's diagram drawn as cards joined by
-// lines, top to bottom, on a dotted ground that pans and zooms
-// (canvas-behaviour.ts). Its look is the concept canvas's: each step a
-// card with its kind's mark, its title, and what it is and does in a
-// quiet line under it; what is worth knowing at a glance (only if a
-// condition holds, where it goes when not next) in pills above it; a
-// step's ways side by side under it, each named on its line; a `try`'s
-// steps when it fails in a lane beside it.
+// A workflow's canvas, read only, as the concept canvas draws a saved
+// workflow: what starts it on a card at the top, then each step a card
+// (its kind's mark on a tile, its name, its kind and what it does in a
+// quiet line) joined by curved lines from port to port, top to bottom; a
+// step's ways side by side under it, each named on its line (Yes, No, For
+// each item, When it fails); a `try`'s steps when it fails in a lane
+// beside it. On the dotted ground, the canvas's tools over its top left
+// corner (the workflow as a document, for its builders) and its zoom on a
+// bar at its foot; a step pressed opens its panel, docked at the end edge.
+// It pans and zooms on the UI SDK (canvas-behaviour.ts).
 //
 // For a screen reader it is a list: the steps in the order the workflow
 // reads, a step's ways as lists inside it, each named, and each step's
-// card a button that says what it is and where it goes next. The lines
-// and the names on them are drawn for the eye alone.
+// card a button that says what it is and where it goes next. The lines,
+// the ports and the names on them are drawn for the eye alone.
 
 const REDUCED = media.reducedMotion;
+const FORCED = media.forcedColors;
 
 const styles = stylex.create({
   canvas: {
@@ -71,7 +90,7 @@ const styles = stylex.create({
     minHeight: "24rem",
   },
   // The frame: it clips the drawing and takes the gestures, on the dotted
-  // ground the concept canvas stands on.
+  // ground, edge to edge in the page's card.
   frame: {
     position: "relative",
     flexGrow: 1,
@@ -84,7 +103,6 @@ const styles = stylex.create({
     backgroundSize: `${size.texturePitch} ${size.texturePitch}`,
     touchAction: "none",
     userSelect: "none",
-    cursor: "grab",
   },
   // What the browser scrolls for find in page and focus (the viewport's
   // `bindFindable`): it fills the frame, passes presses on empty ground
@@ -94,6 +112,7 @@ const styles = stylex.create({
     inset: 0,
     overflow: "scroll",
     scrollbarWidth: "none",
+    touchAction: "none",
     pointerEvents: "none",
   },
   world: {
@@ -113,11 +132,29 @@ const styles = stylex.create({
     overflow: "visible",
     pointerEvents: "none",
   },
+  // A light line in the flow's tone.
   line: {
     fill: "none",
-    stroke: `color-mix(in oklab, color-mix(in oklab, ${colors.info} 60%, ${colors.mutedForeground}) 30%, transparent)`,
+    stroke: {
+      default: `color-mix(in oklab, color-mix(in oklab, color-mix(in oklab, ${colors.info} 60%, ${colors.mutedForeground}) 65%, transparent) 45%, transparent)`,
+      [FORCED]: "CanvasText",
+    },
     strokeWidth: size.lineStrong,
     strokeLinecap: "round",
+  },
+  // A seated port: the card's surface, a ring round it, a dot in it, joined.
+  port: {
+    position: "absolute",
+    zIndex: 3,
+    boxSizing: "border-box",
+    width: 10,
+    height: 10,
+    translate: "-50% -50%",
+    borderRadius: radius.full,
+    backgroundColor: colors.card,
+    backgroundImage: `radial-gradient(circle, color-mix(in oklab, color-mix(in oklab, ${colors.info} 60%, ${colors.mutedForeground}) 65%, transparent) 0 2px, transparent 2.5px)`,
+    boxShadow: `inset 0 0 0 ${size.lineStrong} color-mix(in oklab, ${colors.foreground} 22%, transparent)`,
+    pointerEvents: "none",
   },
   card: {
     position: "absolute",
@@ -127,14 +164,16 @@ const styles = stylex.create({
     gap: space["2"],
     boxSizing: "border-box",
     paddingInline: space["3"],
-    borderWidth: 0,
+    borderWidth: { default: 0, [FORCED]: 1 },
     borderRadius: `calc(${radius.lg} + ${space["3"]})`,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
     color: colors.foreground,
     font: "inherit",
-    textAlign: "start",
     boxShadow: shadow.md,
+    // Its edge where shadows don't draw.
+    borderStyle: { default: null, [FORCED]: "solid" },
+    borderColor: { default: null, [FORCED]: "CanvasText" },
     cursor: "pointer",
     outline: {
       default: "none",
@@ -142,14 +181,16 @@ const styles = stylex.create({
     },
     outlineOffset: size.ringOffset,
     transitionProperty: { default: "box-shadow", [REDUCED]: "none" },
-    transitionDuration: duration.hover,
+    transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
   // Opened: a quiet ring in the brand's tone, the card as it was.
   cardChosen: {
     boxShadow: `${shadow.md}, 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.primary} 55%, transparent)`,
+    borderWidth: { default: null, [FORCED]: 2 },
+    borderColor: { default: null, [FORCED]: "Highlight" },
   },
-  // Where it starts and where it ends: cards of the drawing, not steps.
+  // What starts it: a card of the drawing, not a step.
   cardStill: { cursor: "inherit" },
   tile: {
     display: "grid",
@@ -162,12 +203,16 @@ const styles = stylex.create({
     backgroundColor: colors.card,
     boxShadow: shadow.sm,
     color: colors.mintDeep,
+    borderWidth: { default: 0, [FORCED]: 1 },
+    borderStyle: { default: null, [FORCED]: "solid" },
+    borderColor: { default: null, [FORCED]: "CanvasText" },
   },
   words: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minWidth: 0,
+    textAlign: "center",
   },
   title: {
     overflow: "hidden",
@@ -208,12 +253,12 @@ const styles = stylex.create({
     pointerEvents: "none",
     whiteSpace: "nowrap",
   },
-  // The canvas's tools, over its top left corner.
-  tools: {
+  // The canvas's tools over its top left corner.
+  corner: {
     position: "absolute",
-    zIndex: 3,
-    insetBlockStart: space["3"],
-    insetInlineStart: space["3"],
+    zIndex: 5,
+    insetBlockStart: space["4"],
+    insetInlineStart: space["4"],
     display: "flex",
     alignItems: "center",
     gap: space["1"],
@@ -221,14 +266,66 @@ const styles = stylex.create({
     borderRadius: radius.xl,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
-    boxShadow: shadow.sm,
+    boxShadow: shadow.lg,
+    outlineWidth: { default: null, [FORCED]: 1 },
+    outlineStyle: { default: null, [FORCED]: "solid" },
+    outlineColor: { default: null, [FORCED]: "CanvasText" },
   },
-  // What a builder has beside the drawing, over its top right corner.
-  corner: {
+  // Its zoom, on a bar at its foot, in the middle.
+  foot: {
     position: "absolute",
-    zIndex: 3,
-    insetBlockStart: space["3"],
-    insetInlineEnd: space["3"],
+    zIndex: 5,
+    insetInline: space["4"],
+    insetBlockEnd: space["4"],
+    display: "flex",
+    justifyContent: "center",
+    pointerEvents: "none",
+  },
+  bar: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
+    padding: space["1"],
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    backgroundColor: colors.card,
+    boxShadow: shadow.lg,
+    outlineWidth: { default: null, [FORCED]: 1 },
+    outlineStyle: { default: null, [FORCED]: "solid" },
+    outlineColor: { default: null, [FORCED]: "CanvasText" },
+    pointerEvents: "auto",
+  },
+  zoom: {
+    alignSelf: "center",
+    minWidth: space["12"],
+    textAlign: "center",
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    fontVariantNumeric: "tabular-nums",
+    color: colors.mutedForeground,
+  },
+  code: {
+    margin: 0,
+    maxHeight: "28rem",
+    overflow: "auto",
+    fontFamily: font.mono,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    whiteSpace: "pre",
+  },
+  // A step's panel, docked at the canvas's end edge.
+  panel: {
+    position: "absolute",
+    zIndex: 20,
+    insetBlockStart: space["4"],
+    insetInlineEnd: space["4"],
+    insetBlockEnd: space["4"],
+    width: size.sidePanelWidth,
+    maxWidth: `calc(100% - 2 * ${space["4"]})`,
+    display: "flex",
+    flexDirection: "column",
+    userSelect: "text",
   },
 });
 
@@ -251,57 +348,145 @@ const kindIcons: Record<string, IconData> = {
   if: SplitIcon,
   forEach: RepeatIcon,
   wait: HourglassIcon,
-  waitForEvent: InboxIcon,
+  waitForEvent: HourglassIcon,
   try: ShieldAlertIcon,
-  raise: CircleAlertIcon,
+  raise: CircleCheckIcon,
 };
 
-/** What each kind of step is, in a word or two, as its card says it. */
-const useKindWords = (): ((kind: string) => string) => {
+/** What a step kind's card says: its kind, and in a line what such a step does. */
+interface KindWords {
+  /** Its kind, in a word or two. */
+  kind: string;
+  /** Its quiet line, where the step itself says nothing more. */
+  line: string;
+  /** What such a step does, under the pointer on its mark. */
+  hint?: string;
+}
+
+/** A step kind's mark, on its card and its panel. */
+export const kindIconOf = (kind: string): IconData =>
+  kindIcons[kind] ?? ZapIcon;
+
+/** What each kind of step is, as its card says it. */
+export const useKindWords = (): ((kind: string) => KindWords) => {
   const { t } = useLingui();
-  const words: Record<string, string> = {
-    call: t({ message: "Do", context: "a workflow step that acts in an app" }),
-    generate: t({ message: "Ask AI", context: "a workflow step" }),
-    decide: t({ message: "Ask a person", context: "a workflow step" }),
-    if: t({
-      message: "If",
-      context: "a workflow step that goes one way or another",
-    }),
-    forEach: t({
-      message: "For each",
-      context: "a workflow step that repeats",
-    }),
-    wait: t({ message: "Wait", context: "a workflow step" }),
-    waitForEvent: t({
-      message: "Wait for an event",
-      context: "a workflow step",
-    }),
-    try: t({
-      message: "Try",
-      context: "a workflow step with a way when it fails",
-    }),
-    raise: t({
-      message: "Stop",
-      context: "a workflow step that ends it with an error",
-    }),
+  const words: Record<string, KindWords> = {
+    call: {
+      kind: t({
+        message: "Do",
+        context: "a workflow step that acts in an app",
+      }),
+      line: t({
+        message: "Do",
+        context: "a workflow step that acts in an app",
+      }),
+    },
+    generate: {
+      kind: t({ message: "Ask AI", context: "a workflow step" }),
+      line: t`Ask AI · One answer, in fields`,
+      hint: t`Reads what came in and answers in the fields you name.`,
+    },
+    decide: {
+      kind: t({ message: "Ask a person", context: "a workflow step" }),
+      line: t`Ask a person · Approve or choose`,
+      hint: t`Someone approves, chooses or fills something in before it goes on.`,
+    },
+    if: {
+      kind: t({
+        message: "If",
+        context: "a workflow step that goes one way or another",
+      }),
+      line: t`If · Yes or no`,
+      hint: t`Goes one way or the other on a rule.`,
+    },
+    forEach: {
+      kind: t({ message: "For each", context: "a workflow step that repeats" }),
+      line: t`For each · Every item`,
+      hint: t`Does the steps inside once for every item.`,
+    },
+    wait: {
+      kind: t({ message: "Wait", context: "a workflow step" }),
+      line: t`Wait · For a time`,
+      hint: t`Waits for a time, or until something happens, at most so long.`,
+    },
+    waitForEvent: {
+      kind: t({ message: "Wait", context: "a workflow step" }),
+      line: t`Wait · Until something happens`,
+      hint: t`Waits for a time, or until something happens, at most so long.`,
+    },
+    try: {
+      kind: t({
+        message: "Try",
+        context: "a workflow step with a way when it fails",
+      }),
+      line: t({
+        message: "Try",
+        context: "a workflow step with a way when it fails",
+      }),
+    },
+    raise: {
+      kind: t({ message: "End", context: "a workflow step that ends it" }),
+      line: t`End · Stops and says why`,
+      hint: t`Ends the workflow: at the end it says what it gives back, in a lane it stops and says why.`,
+    },
   };
-  return (kind) => words[kind] ?? kind;
+  return (kind) => words[kind] ?? { kind, line: kind };
 };
 
-/** A step's name: its title, else its ID. */
-export const stepName = (task: DiagramTask): string => task.label ?? task.id;
+/**
+ * A step's quiet line: its kind and what it acts on, as the step says it
+ * (an app's action), else what such a step does.
+ */
+export const useStepLine = (): ((task: DiagramTask) => string) => {
+  const kindOf = useKindWords();
+  return (task) =>
+    task.kind === "call" && task.detail !== null
+      ? `${kindOf(task.kind).kind} · ${task.detail}`
+      : kindOf(task.kind).line;
+};
 
-/** What a list of a step is, as its line and the list inside it are named. */
+/** "urgentGermanDecision" or "send_reply" read as words: "Urgent German decision", "Send reply". */
+const humanized = (id: string): string => {
+  const words = id
+    .replaceAll(/[_-]+/gu, " ")
+    .replaceAll(/(?<lower>[a-z0-9])(?<upper>[A-Z])/gu, "$<lower> $<upper>")
+    .replaceAll(/(?<upper>[A-Z])(?<next>[A-Z][a-z])/gu, "$<upper> $<next>")
+    .trim()
+    .split(/\s+/u)
+    .map((word, index) =>
+      // Keep a word in capitals (an acronym) as it is.
+      index === 0 || /^[A-Z0-9]{2,}$/u.test(word) ? word : word.toLowerCase()
+    );
+  const text = words.join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+/** A step's name: its title, else its ID in words. */
+export const stepName = (task: DiagramTask): string =>
+  task.label === null || task.label.trim() === ""
+    ? humanized(task.id)
+    : task.label;
+
+/** What a way of a step is called, on its line and as the list inside it. */
 export const useScopeWords = (): ((scope: DiagramScope) => string) => {
   const { t } = useLingui();
   const words = new Map<DiagramScope["kind"], string>([
-    ["then", t`When it holds`],
-    ["else", t`Otherwise`],
-    ["try", t`Try`],
-    ["catch", t`If it fails`],
+    ["then", t`Yes`],
+    ["else", t`No`],
+    [
+      "try",
+      t({
+        message: "Try",
+        context: "a workflow step with a way when it fails",
+      }),
+    ],
+    ["catch", t`When it fails`],
     ["each", t`For each item`],
   ]);
-  return (scope) => words.get(scope.kind) ?? scope.kind;
+  return (scope) =>
+    scope.kind === "then" && scope.name !== null
+      ? scope.name
+      : (words.get(scope.kind) ?? scope.kind);
 };
 
 /** Where a step goes once done, in words, where that isn't on to what follows it. */
@@ -323,29 +508,38 @@ export const useNextWords = (): ((task: DiagramTask) => string | null) => {
   return wordsOf;
 };
 
-/** A step's kind and what it does, as its card's quiet line and a screen reader say it. */
-export const useStepLine = (): ((task: DiagramTask) => string) => {
-  const kindOf = useKindWords();
-  return (task) =>
-    task.detail === null
-      ? kindOf(task.kind)
-      : `${kindOf(task.kind)} · ${task.detail}`;
+/** A card's mark: its kind's icon on a tile, what such a step does under the pointer. */
+const Mark = ({ icon, hint }: { icon: IconData; hint?: string }) => {
+  const tile = (
+    <span {...stylex.props(styles.tile)}>
+      <Icon icon={icon} />
+    </span>
+  );
+  if (hint === undefined) {
+    return tile;
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{tile}</TooltipTrigger>
+      <TooltipContent side="top">{hint}</TooltipContent>
+    </Tooltip>
+  );
 };
 
 /** A card's face: its mark, then its title and its quiet line. */
 const Face = ({
   icon,
+  hint,
   title,
   line,
 }: {
   icon: IconData;
+  hint?: string;
   title: string;
-  line?: ReactNode;
+  line?: string;
 }) => (
   <>
-    <span {...stylex.props(styles.tile)}>
-      <Icon icon={icon} />
-    </span>
+    <Mark hint={hint} icon={icon} />
     <span {...stylex.props(styles.words)}>
       <span {...stylex.props(styles.title)}>{title}</span>
       {line === undefined ? null : (
@@ -379,6 +573,63 @@ const Pills = ({ task }: { task: DiagramTask }) => {
   );
 };
 
+/** What starts it, as the card at the top says: by its first trigger's kind. */
+const useStartWords = (): ((trigger: TriggerKind | null | undefined) => {
+  title: string;
+  line?: string;
+  hint?: string;
+  icon: IconData;
+}) => {
+  const { t } = useLingui();
+  return (trigger) => {
+    if (trigger === undefined) {
+      // Not known to this reader: core tells only those who manage it.
+      return {
+        title: t({ message: "Starts", context: "where a workflow starts" }),
+        icon: PlayIcon,
+      };
+    }
+    if (trigger === null) {
+      return {
+        title: t`By hand or from a chat`,
+        line: t`Start · By hand`,
+        hint: t`Someone starts it, here or by asking Grasp.`,
+        icon: PlayIcon,
+      };
+    }
+    const kinds: Record<
+      TriggerKind,
+      { title: string; line: string; hint: string; icon: IconData }
+    > = {
+      schedule: {
+        title: t`On a schedule`,
+        line: t`Start · Schedule`,
+        hint: t`Starts the workflow at set times, in your time zone.`,
+        icon: CalendarIcon,
+      },
+      email: {
+        title: t`When an email arrives`,
+        line: t`Start · Its own address`,
+        hint: t`Mail sent to the workflow's own address starts it.`,
+        icon: InboxIcon,
+      },
+      connector: {
+        title: t`New mail or a new file`,
+        line: t`Start · Google or Microsoft 365`,
+        hint: t`Starts when a new message or file arrives in a connected account.`,
+        icon: MailIcon,
+      },
+      webhook: {
+        title: t`From a webhook`,
+        line: t`Start · Webhook`,
+        hint: t`Another system calls an address an admin made.`,
+        icon: LinkIcon,
+      },
+    };
+    return kinds[trigger];
+  };
+};
+
 /** What the reading order needs of each step: where it goes next, in words. */
 type ThenOf = ReadonlyMap<string, string>;
 
@@ -397,7 +648,11 @@ const useThenOf = (diagram: WorkflowDiagram): ThenOf => {
       const following = tasks[index + 1];
       const task = following === undefined ? undefined : stepName(following);
       const on = task === undefined ? after : t`Then ${task}`;
-      ways.set(current.id, nextOf(current) ?? on);
+      // A step that raises ends the run where it stands.
+      ways.set(
+        current.id,
+        current.kind === "raise" ? ends : (nextOf(current) ?? on)
+      );
       for (const scope of current.scopes) {
         walk(scope.tasks, on);
       }
@@ -419,6 +674,7 @@ const StepCard = ({
   described: string;
 }) => {
   const lineOf = useStepLine();
+  const kindOf = useKindWords();
   const { task } = card;
   return usePart(
     canvasBehaviour,
@@ -426,7 +682,7 @@ const StepCard = ({
     { value: task.id },
     {
       "aria-describedby": described,
-      "aria-haspopup": "dialog",
+      "aria-pressed": chosen,
       ...stylex.props(
         styles.card,
         chosen && styles.cardChosen,
@@ -436,7 +692,8 @@ const StepCard = ({
       children: (
         <>
           <Face
-            icon={kindIcons[task.kind] ?? ZapIcon}
+            hint={kindOf(task.kind).hint}
+            icon={kindIconOf(task.kind)}
             line={lineOf(task)}
             title={stepName(task)}
           />
@@ -471,7 +728,9 @@ const StepList = ({
   label: string;
   drawn: Drawn;
 }) => (
-  <ol aria-label={label} {...stylex.props(styles.list)}>
+  // `role` again: with its marks gone, Safari's VoiceOver no longer reads it as a list.
+  // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- see above
+  <ol aria-label={label} role="list" {...stylex.props(styles.list)}>
     {tasks.map((task) => (
       // eslint-disable-next-line no-use-before-define -- steps nest in steps
       <StepItem drawn={drawn} key={task.pointer} task={task} />
@@ -482,7 +741,6 @@ const StepList = ({
 const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
   const { t } = useLingui();
   const scopeOf = useScopeWords();
-  const lineOf = useStepLine();
   const said = useId();
   const card = drawn.cards.get(task.id);
   return (
@@ -501,14 +759,13 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
           key={label.id}
           {...stylex.props(styles.label, place.at(label.x, label.y))}
         >
-          <Badge size="sm" variant="outline">
+          <Badge size="sm" variant="secondary">
             {scopeOf(label.scope)}
           </Badge>
         </span>
       ))}
       <span id={said} {...stylex.props(visuallyHidden)}>
         {[
-          lineOf(task),
           task.guarded ? t`Only if its condition holds` : undefined,
           drawn.ways.get(task.id),
         ]
@@ -527,13 +784,22 @@ const StepItem = ({ task, drawn }: { task: DiagramTask; drawn: Drawn }) => {
   );
 };
 
-/** The lines: for the eye alone. */
+/** The lines and the ports they meet the cards at: for the eye alone. */
 const Lines = ({ layout }: { layout: CanvasLayout }) => (
-  <svg aria-hidden="true" {...stylex.props(styles.lines)}>
-    {layout.lines.map(({ id, d }) => (
-      <path d={d} key={id} {...stylex.props(styles.line)} />
+  <>
+    <svg aria-hidden="true" {...stylex.props(styles.lines)}>
+      {layout.lines.map(({ id, d }) => (
+        <path d={d} key={id} {...stylex.props(styles.line)} />
+      ))}
+    </svg>
+    {layout.ports.map(({ id, x, y }) => (
+      <span
+        aria-hidden="true"
+        key={id}
+        {...stylex.props(styles.port, place.at(x, y))}
+      />
     ))}
-  </svg>
+  </>
 );
 
 /** Everything on the canvas, moved by the viewport's one transform. */
@@ -556,31 +822,80 @@ const Pane = ({ children }: { children: ReactNode }) =>
     "div"
   );
 
+/** The zoom as a figure, between its buttons: said as it changes. */
+const ZoomFigure = ({
+  canvas,
+}: {
+  canvas: PrimitiveHandle<typeof canvasBehaviour>;
+}) => {
+  const { i18n } = useLingui();
+  return usePart(
+    canvas,
+    "zoom",
+    {},
+    {
+      ...stylex.props(styles.zoom),
+      children: ({ zoom }: { zoom: number }) =>
+        new Intl.NumberFormat(i18n.locale, { style: "percent" }).format(zoom),
+    },
+    "span"
+  );
+};
+
+/** The workflow as a document, as its draft holds it: for its builders. */
+const Document = ({ source }: { source: string }) => {
+  const { t } = useLingui();
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          aria-label={t`The workflow as a document`}
+          size="icon-sm"
+          tooltip={t`The workflow as a document`}
+          variant="ghost"
+        >
+          <Icon icon={CodeIcon} />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" side="bottom">
+        <pre {...stylex.props(styles.code)}>{source}</pre>
+      </PopoverContent>
+    </Popover>
+  );
+};
+
 /** The padding round the drawing's box, in canvas units: room for the pills and the ways' names. */
 const ROOM = 32;
 
 /**
  * `diagram` on the canvas, read only, named `label`. `onStep` opens a
- * step; `chosen` is the one open. `start` goes on the card where it
- * starts (what starts it); `corner` over the canvas's top right.
+ * step and `chosen` is the one open, whose `panel` stands docked at the
+ * canvas's end edge. `trigger` is what starts it, its first trigger's kind
+ * (null: by hand), unset where the reader isn't told; `source`, for its
+ * builders, the workflow as its draft holds it.
  */
 export const WorkflowCanvas = ({
   diagram,
   label,
   chosen,
   onStep,
-  start,
-  corner,
+  trigger,
+  source,
+  panel,
 }: {
   diagram: WorkflowDiagram;
   label: string;
   chosen: string | null;
   onStep: (task: DiagramTask) => void;
-  start?: ReactNode;
-  corner?: ReactNode;
+  trigger?: TriggerKind | null;
+  source?: string;
+  /** The open step's panel, and how it closes: Escape, or its own close. */
+  panel?: { content: ReactNode; onClose: () => void };
 }) => {
   const { t } = useLingui();
   const help = useId();
+  const startOf = useStartWords();
+  const starts = startOf(trigger);
   const layout = layoutOf(diagram);
   const cards = new Map(layout.cards.map((card) => [card.task.id, card]));
   const handle = usePrimitive(canvasBehaviour, {
@@ -597,7 +912,7 @@ export const WorkflowCanvas = ({
     ),
     bounds: {
       left: layout.bounds.left - ROOM,
-      top: layout.bounds.top - ROOM,
+      top: layout.bounds.top,
       right: layout.bounds.right + ROOM,
       bottom: layout.bounds.bottom + ROOM,
     },
@@ -617,11 +932,23 @@ export const WorkflowCanvas = ({
     labels.set(lane.step, [...(labels.get(lane.step) ?? []), lane]);
   }
   const drawn: Drawn = { cards, labels, ways: useThenOf(diagram), chosen };
+  // Once its panel closes, focus goes back to the step it was opened from.
+  const [opened, setOpened] = useState(chosen);
+  if (chosen !== null && chosen !== opened) {
+    setOpened(chosen);
+  }
+  useEffect(() => {
+    if (chosen === null && opened !== null) {
+      handle.api.roving.focus(opened);
+    }
+  }, [chosen, opened, handle]);
   const frame = usePart(
     handle,
     "root",
     {},
     {
+      // With no step to take focus, the frame takes it, for the zoom keys.
+      ...(diagram.tasks.length === 0 ? { tabIndex: 0 } : {}),
       ...stylex.props(styles.frame),
       children: (
         <Pane>
@@ -636,12 +963,10 @@ export const WorkflowCanvas = ({
               )}
             >
               <Face
-                icon={PlayIcon}
-                line={start}
-                title={t({
-                  message: "Starts",
-                  context: "where a workflow starts",
-                })}
+                hint={starts.hint}
+                icon={starts.icon}
+                line={starts.line}
+                title={starts.title}
               />
             </div>
             <StepList
@@ -652,19 +977,6 @@ export const WorkflowCanvas = ({
               })}
               tasks={diagram.tasks}
             />
-            <div
-              {...stylex.props(
-                styles.card,
-                styles.cardStill,
-                place.box(CARD_W, CARD_H),
-                place.at(layout.end.x, layout.end.y)
-              )}
-            >
-              <Face
-                icon={CircleCheckIcon}
-                title={t({ message: "Done", context: "where a workflow ends" })}
-              />
-            </div>
           </World>
         </Pane>
       ),
@@ -672,50 +984,70 @@ export const WorkflowCanvas = ({
     "div"
   );
   return (
+    // Escape closes the open step's panel, from a step or from the panel.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- its steps and panel take the keys; Escape bubbles here
     <section
       aria-describedby={help}
       aria-label={label}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && panel !== undefined) {
+          panel.onClose();
+        }
+      }}
       {...stylex.props(styles.canvas)}
     >
       <p id={help} {...stylex.props(visuallyHidden)}>
         {t`Each step is a button: the arrow keys go to the nearest step that way, and Enter opens it. Plus and minus zoom, 0 goes back to full size. Drag the ground or scroll to move around.`}
       </p>
-      <div {...stylex.props(styles.tools)}>
-        <Button
-          aria-label={t`Fit to view`}
-          onClick={() => {
-            handle.api.fit();
-          }}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={ScanIcon} />
-        </Button>
-        <Button
-          aria-label={t`Zoom out`}
-          onClick={() => {
-            handle.api.zoomBy(0.8);
-          }}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={ZoomOutIcon} />
-        </Button>
-        <Button
-          aria-label={t`Zoom in`}
-          onClick={() => {
-            handle.api.zoomBy(1.25);
-          }}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={ZoomInIcon} />
-        </Button>
-      </div>
-      {corner === undefined ? null : (
-        <div {...stylex.props(styles.corner)}>{corner}</div>
-      )}
       {frame}
+      {source === undefined ? null : (
+        <div {...stylex.props(styles.corner)}>
+          <Document source={source} />
+        </div>
+      )}
+      <div {...stylex.props(styles.foot)}>
+        <div {...stylex.props(styles.bar)}>
+          <ButtonGroup aria-label={t`Zoom`}>
+            <Button
+              aria-label={t`Fit to the screen`}
+              onClick={() => {
+                handle.api.fit();
+              }}
+              size="icon-sm"
+              tooltip={t`Fit to the screen`}
+              variant="ghost"
+            >
+              <Icon icon={ScanIcon} />
+            </Button>
+            <Button
+              aria-label={t`Zoom out`}
+              onClick={() => {
+                handle.api.zoomStep(-1);
+              }}
+              size="icon-sm"
+              tooltip={t`Zoom out`}
+              variant="ghost"
+            >
+              <Icon icon={ZoomOutIcon} />
+            </Button>
+            <ZoomFigure canvas={handle} />
+            <Button
+              aria-label={t`Zoom in`}
+              onClick={() => {
+                handle.api.zoomStep(1);
+              }}
+              size="icon-sm"
+              tooltip={t`Zoom in`}
+              variant="ghost"
+            >
+              <Icon icon={ZoomInIcon} />
+            </Button>
+          </ButtonGroup>
+        </div>
+      </div>
+      {panel === undefined ? null : (
+        <div {...stylex.props(styles.panel)}>{panel.content}</div>
+      )}
     </section>
   );
 };

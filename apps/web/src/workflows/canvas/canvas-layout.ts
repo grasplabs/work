@@ -5,14 +5,16 @@ import type {
 } from "@grasp-os/shared/workflow-diagrams";
 
 // Where everything on a workflow's canvas stands, worked out from core's
-// diagram alone (the definition is never read here): each list of steps a
+// diagram alone (the definition is never read here), by the concept
+// canvas's rules (its build layout and its lines): each list of steps a
 // column on its own axis, read top to bottom; a step's lists (an `if`'s
-// ways, a loop's steps) side by side under it, their lines meeting again
-// at a join under the longest; a `try`'s "if it fails" steps in a lane
-// beside it, from the card's side across and down. Lines only run between
-// a card's foot and the next card's top, down a lane's own column, or
-// across the band between two rows, so no line crosses a card. The rules
-// are the concept canvas's (its build layout), read from the diagram.
+// Yes and No, a loop's steps) side by side under it, each leaving from a
+// port of its own on the step's foot; a `try`'s "when it fails" steps in
+// a lane beside it, from the card's side. Every line is a curve from the
+// port a way leaves by into the top port of the step it goes on to: a
+// way's last step, or a way with no steps, goes straight on to the step
+// after the one it leaves from. A lane that stops the run (its last step
+// raises, ends or leaves) goes on to nothing.
 //
 // Pure: every card is one size, and the canvas draws what this returns.
 
@@ -21,14 +23,17 @@ export const CARD_H = 56;
 const GAP = 40;
 // Between two lanes side by side.
 const LANE_GAP = 32;
-// From a branching step's foot to its lanes: room for the lane's name on its line.
+// From a branching step's foot to its lanes: room for the way's name on its line.
 const DROP = 72;
 // A lane's port on the branching step's foot, from its centre.
 const LANE_PORT = 56;
-// The bend of an "if it fails" line, from the card's side down to its lane.
-const BEND = 16;
+// How far along its line from where it leaves a way's name sits.
+const NAME_AT = 48;
 
 type Point = [number, number];
+
+/** A side of a card a line leaves or enters by. */
+type Side = "top" | "bottom" | "right";
 
 /** A step and the lists it holds, as the canvas lays them out. */
 interface Node {
@@ -45,6 +50,14 @@ interface Lane {
   nodes: Node[];
 }
 
+/** A way out still to be joined to the step it goes on to. */
+interface Exit {
+  at: Point;
+  side: Side;
+  /** The step and the list it is the way into, when it is named. */
+  named?: { step: string; scope: DiagramScope };
+}
+
 /** A step's card where it stands: its centre on x, its top. */
 export interface PlacedCard {
   task: DiagramTask;
@@ -52,7 +65,7 @@ export interface PlacedCard {
   y: number;
 }
 
-/** A lane's name on its line: which list of its step it is, and where. */
+/** A way's name on its line: which list of which step it is, and where. */
 export interface LaneLabel {
   id: string;
   /** The step whose list it is. */
@@ -64,14 +77,14 @@ export interface LaneLabel {
 
 /** What the canvas draws, in canvas units. */
 export interface CanvasLayout {
-  /** Where it starts, above the first step. */
+  /** Where it starts, above the first step: the card of what starts it. */
   start: { x: number; y: number };
-  /** Where it ends, under the last step of the workflow's own list. */
-  end: { x: number; y: number };
   /** Every step's card, in reading order. */
   cards: PlacedCard[];
   /** Every line, as an SVG path. */
   lines: { id: string; d: string }[];
+  /** Where a line meets a card: a port on its edge. */
+  ports: { id: string; x: number; y: number }[];
   labels: LaneLabel[];
   /** The box everything stands in. */
   bounds: { left: number; top: number; right: number; bottom: number };
@@ -103,39 +116,76 @@ const stops = ({ nodes }: Lane): boolean => {
   );
 };
 
-/** A path from one point down to another: straight, or an S between them. */
-const down = ([x1, y1]: Point, [x2, y2]: Point): string => {
-  if (x1 === x2) {
-    return `M ${String(x1)} ${String(y1)} L ${String(x2)} ${String(y2)}`;
-  }
-  const mid = (y1 + y2) / 2;
-  return `M ${String(x1)} ${String(y1)} C ${String(x1)} ${String(mid)}, ${String(x2)} ${String(mid)}, ${String(x2)} ${String(y2)}`;
+/** The way out from a side, as a unit step. */
+const normals: Record<Side, Point> = {
+  top: [0, -1],
+  bottom: [0, 1],
+  right: [1, 0],
 };
 
-/** Down a lane's own column, then an S into the join. */
-const into = ([x1, y1]: Point, [x2, y2]: Point): string => {
-  const bend = y2 - GAP / 2;
-  if (x1 === x2) {
-    return down([x1, y1], [x2, y2]);
-  }
-  return `M ${String(x1)} ${String(y1)} L ${String(x1)} ${String(bend)} ${down([x1, bend], [x2, y2]).replace(/^M \S+ \S+ /u, "")}`;
+/** A line from one side to another: out of the first side, into the second, curving between. */
+const curveOf = (
+  a: Point,
+  from: Side,
+  b: Point,
+  to: Side
+): [Point, Point, Point, Point] => {
+  const pull = Math.max(40, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.5);
+  const [ax, ay] = normals[from];
+  const [bx, by] = normals[to];
+  return [
+    a,
+    [a[0] + ax * pull, a[1] + ay * pull],
+    [b[0] + bx * pull, b[1] + by * pull],
+    b,
+  ];
 };
 
-/** From a card's side across, then down into its "if it fails" lane. */
-const aside = ([x1, y1]: Point, [x2, y2]: Point): string =>
-  `M ${String(x1)} ${String(y1)} L ${String(x2 - BEND)} ${String(y1)} Q ${String(x2)} ${String(y1)} ${String(x2)} ${String(y1 + BEND)} L ${String(x2)} ${String(y2)}`;
+/** A curve as a path. */
+const pathOf = ([p0, p1, p2, p3]: [Point, Point, Point, Point]): string =>
+  `M ${String(p0[0])} ${String(p0[1])} C ${String(p1[0])} ${String(p1[1])}, ${String(p2[0])} ${String(p2[1])}, ${String(p3[0])} ${String(p3[1])}`;
+
+/** The point `reach` along a curve from its start, or its middle on a short one. */
+const pointAlong = (
+  [p0, p1, p2, p3]: [Point, Point, Point, Point],
+  reach: number
+): Point => {
+  const at = (t: number): Point => {
+    const u = 1 - t;
+    const mix = (k: 0 | 1) =>
+      u * u * u * p0[k] +
+      3 * u * u * t * p1[k] +
+      3 * u * t * t * p2[k] +
+      t * t * t * p3[k];
+    return [mix(0), mix(1)];
+  };
+  let last = p0;
+  let gone = 0;
+  for (let step = 1; step <= 50; step += 1) {
+    const here = at(step / 100);
+    gone += Math.hypot(here[0] - last[0], here[1] - last[1]);
+    if (gone >= reach) {
+      return here;
+    }
+    last = here;
+  }
+  return at(0.5);
+};
+
+/** Each step's width with its lanes, once measured: a step is measured once, however deep it nests. */
+const inners = new WeakMap<Node, number>();
 
 // The widths and each lane's axis lean on each other: a step is as wide as
 // its lanes stand, and a lane stands by the widths of its steps.
 const measure = {
-  /** How wide a list stands: its widest step; of its first `rows` steps alone, when given. */
-  list: (nodes: Node[], rows = nodes.length): number =>
-    Math.max(CARD_W, ...nodes.slice(0, rows).map((node) => measure.node(node))),
+  /** How wide a list stands: its widest step. */
+  list: (nodes: Node[]): number =>
+    Math.max(CARD_W, ...nodes.map((node) => measure.node(node))),
   /**
    * Each lane's axis, from the step's own at 0. Lanes stand side by side,
    * centred under the step; but a guard, one short lane that stops beside
    * one that goes on, keeps the lane that goes on under the step, straight,
-   * and stands the short one just clear of it.
+   * and stands the short one clear of all of it, its widest step too.
    */
   axes: (lanes: Lane[]): number[] => {
     const [first, second] = lanes;
@@ -143,13 +193,12 @@ const measure = {
       lanes.length === 2 &&
       short !== undefined &&
       long !== undefined &&
+      short.nodes.length > 0 &&
       stops(short) &&
       !stops(long) &&
       short.nodes.length <= long.nodes.length;
     const beside = (short: Lane, long: Lane): number =>
-      measure.list(long.nodes, short.nodes.length) / 2 +
-      LANE_GAP +
-      measure.list(short.nodes) / 2;
+      measure.list(long.nodes) / 2 + LANE_GAP + measure.list(short.nodes) / 2;
     if (guard(first, second) && first !== undefined && second !== undefined) {
       return [-beside(first, second), 0];
     }
@@ -169,6 +218,10 @@ const measure = {
   },
   /** How wide a step stands about its own axis with its lanes under it: its card, or as far as they reach, twice. */
   inner: (node: Node): number => {
+    const known = inners.get(node);
+    if (known !== undefined) {
+      return known;
+    }
     if (node.lanes.length === 0) {
       return CARD_W;
     }
@@ -180,9 +233,10 @@ const measure = {
         Math.abs(axes[index] ?? 0) + measure.list(lane.nodes) / 2
       );
     }
+    inners.set(node, reach * 2);
     return reach * 2;
   },
-  /** How wide a step stands about its own axis, its "if it fails" lane beside it included. */
+  /** How wide a step stands about its own axis, its "when it fails" lane beside it included. */
   node: (node: Node): number => {
     const inner = measure.inner(node);
     return node.fail === undefined
@@ -199,41 +253,84 @@ const portX = (x: number, lane: number, count: number): number => {
   return x + (lane - (count - 1) / 2) * ((LANE_PORT * 2) / (count - 1));
 };
 
-/** `diagram` laid out, its start at the top of the axis at 0. */
+/** A box a lane beside a step takes, which a later step of the same list stands clear of. */
+interface Taken {
+  left: number;
+  right: number;
+  bottom: number;
+}
+
+/** `diagram` laid out, what starts it at the top of the axis at 0. */
 export const layoutOf = (diagram: WorkflowDiagram): CanvasLayout => {
   const cards: PlacedCard[] = [];
   const lines: CanvasLayout["lines"] = [];
+  const ports = new Map<string, { id: string; x: number; y: number }>();
   const labels: LaneLabel[] = [];
-  let right = CARD_W / 2;
-  let left = -CARD_W / 2;
-  const reach = (x: number, half: number) => {
-    left = Math.min(left, x - half);
-    right = Math.max(right, x + half);
+  const box = {
+    left: -CARD_W / 2,
+    right: CARD_W / 2,
+    bottom: CARD_H,
+  };
+  const reach = (x: number, y: number) => {
+    box.left = Math.min(box.left, x);
+    box.right = Math.max(box.right, x);
+    box.bottom = Math.max(box.bottom, y);
+  };
+  const port = ([x, y]: Point) => {
+    const id = `${String(x)}:${String(y)}`;
+    ports.set(id, { id, x, y });
   };
 
-  /** A list from `y`, on the axis at `x`, the line into it from `from`; where its last line leaves, and its foot. */
+  /** Every way in `exits` joined into the top of a card at `[x, top]`. */
+  const join = (exits: Exit[], x: number, top: number) => {
+    for (const exit of exits) {
+      const curve = curveOf(exit.at, exit.side, [x, top], "top");
+      lines.push({
+        id: `${String(exit.at[0])}:${String(exit.at[1])}>${String(x)}:${String(top)}`,
+        d: pathOf(curve),
+      });
+      port(exit.at);
+      port([x, top]);
+      if (exit.named !== undefined) {
+        const [lx, ly] = pointAlong(curve, NAME_AT);
+        labels.push({
+          id: `${exit.named.step}/${exit.named.scope.kind}/${String(exit.at[0])}`,
+          step: exit.named.step,
+          scope: exit.named.scope,
+          x: lx,
+          y: ly,
+        });
+      }
+    }
+  };
+
+  /** A list from `y` on the axis at `x`, joined from `into`; the ways out of its end still to join, and its foot. */
   const list = (
     nodes: Node[],
     x: number,
     y: number,
-    from: Point
-  ): { exit: Point; bottom: number } => {
+    into: Exit[]
+  ): { exits: Exit[]; bottom: number } => {
     let top = y;
-    let exit = from;
+    let exits = into;
+    let bottom = y;
+    const taken: Taken[] = [];
     for (const node of nodes) {
       const { id } = node.task;
-      cards.push({ task: node.task, x, y: top });
-      reach(x, CARD_W / 2);
-      // The line in, but for a lane whose own line already reaches its top.
-      if (exit[0] !== x || exit[1] !== top) {
-        lines.push({ id: `${id}:in`, d: down(exit, [x, top]) });
+      // Clear of a lane an earlier step of this list has beside it.
+      const half = measure.inner(node) / 2;
+      for (const lane of taken) {
+        if (x - half < lane.right && x + half > lane.left) {
+          top = Math.max(top, lane.bottom + GAP);
+        }
       }
+      cards.push({ task: node.task, x, y: top });
+      reach(x - CARD_W / 2, top);
+      reach(x + CARD_W / 2, top + CARD_H);
+      join(exits, x, top);
       const foot = top + CARD_H;
-      // Its "if it fails" lane, beside it: the column goes on under the
-      // step, so nothing crosses the lane.
+      const next: Exit[] = [];
       let failBottom = foot;
-      // Where its "if it fails" lane goes on from, back to the join; none where it stops.
-      let failExit: Point | null = null;
       if (node.fail !== undefined) {
         const side: Point = [x + CARD_W / 2, top + CARD_H / 2];
         const failX =
@@ -242,87 +339,91 @@ export const layoutOf = (diagram: WorkflowDiagram): CanvasLayout => {
           LANE_GAP +
           measure.list(node.fail.nodes) / 2;
         const failTop = foot + GAP;
-        labels.push({
-          id: `${id}/catch`,
-          step: id,
-          scope: node.fail.scope,
-          x: (side[0] + failX) / 2,
-          y: side[1],
-        });
-        lines.push({ id: `${id}/catch:in`, d: aside(side, [failX, failTop]) });
+        const way: Exit = {
+          at: side,
+          side: "right",
+          named: { step: id, scope: node.fail.scope },
+        };
         if (node.fail.nodes.length === 0) {
-          failBottom = failTop;
-          failExit = [failX, failTop];
+          next.push(way);
         } else {
-          const laid = list(node.fail.nodes, failX, failTop, [failX, failTop]);
+          const laid = list(node.fail.nodes, failX, failTop, [way]);
           failBottom = laid.bottom;
-          failExit = stops(node.fail) ? null : laid.exit;
+          taken.push({
+            left: failX - measure.list(node.fail.nodes) / 2,
+            right: failX + measure.list(node.fail.nodes) / 2,
+            bottom: laid.bottom,
+          });
+          if (!stops(node.fail)) {
+            next.push(...laid.exits);
+          }
         }
       }
       if (node.lanes.length === 0) {
-        exit = [x, foot];
-        top = Math.max(foot, failBottom) + GAP;
+        next.push({ at: [x, foot], side: "bottom" });
+        exits = next;
+        bottom = Math.max(bottom, foot);
+        top = foot + GAP;
         continue;
       }
       const axes = measure.axes(node.lanes);
       const laneTop = foot + DROP;
-      // Where each lane leaves for the join; a lane that stops has no way on.
-      const ends: Point[] = [];
-      let bottom = laneTop;
+      let lanesBottom = foot;
       for (const [index, lane] of node.lanes.entries()) {
-        const laneX = x + (axes[index] ?? 0);
-        const port: Point = [portX(x, index, node.lanes.length), foot];
-        labels.push({
-          id: `${id}/${String(index)}`,
-          step: id,
-          scope: lane.scope,
-          x: (port[0] + laneX) / 2,
-          y: laneTop - DROP / 2,
-        });
+        const way: Exit = {
+          at: [portX(x, index, node.lanes.length), foot],
+          side: "bottom",
+          // A `try`'s own steps are what it does: their way has no name.
+          ...(lane.scope.kind === "try"
+            ? {}
+            : { named: { step: id, scope: lane.scope } }),
+        };
         if (lane.nodes.length === 0) {
-          // A way with no steps: down its own column, on to the join.
-          lines.push({
-            id: `${id}/${String(index)}:empty`,
-            d: down(port, [laneX, laneTop]),
-          });
-          ends.push([laneX, laneTop]);
+          // A way with no steps goes straight on to what follows.
+          next.push(way);
           continue;
         }
-        const laid = list(lane.nodes, laneX, laneTop, port);
+        const laid = list(lane.nodes, x + (axes[index] ?? 0), laneTop, [way]);
         if (!stops(lane)) {
-          ends.push(laid.exit);
+          next.push(...laid.exits);
         }
-        bottom = Math.max(bottom, laid.bottom);
+        lanesBottom = Math.max(lanesBottom, laid.bottom);
       }
-      // Once it has failed and its lane is done, the run goes on after it too.
-      if (failExit !== null) {
-        ends.push(failExit);
-      }
-      const join: Point = [x, Math.max(bottom, failBottom) + GAP];
-      for (const [index, end] of ends.entries()) {
-        lines.push({ id: `${id}/join:${String(index)}`, d: into(end, join) });
-      }
-      exit = join;
-      top = Math.max(join[1], failBottom) + GAP;
+      // Under the longest lane, and under the lane beside it when that
+      // goes on to the same step.
+      const after =
+        next.some(({ side }) => side === "right") ||
+        next.some(({ at }) => at[1] > lanesBottom)
+          ? Math.max(lanesBottom, failBottom)
+          : lanesBottom;
+      exits = next;
+      bottom = Math.max(bottom, after);
+      top = after + GAP * 2;
     }
-    return { exit, bottom: Math.max(top - GAP, exit[1]) };
+    for (const lane of taken) {
+      bottom = Math.max(bottom, lane.bottom);
+    }
+    return { exits, bottom };
   };
 
   const start = { x: 0, y: 0 };
-  const main = list(nodesOf(diagram.tasks), 0, CARD_H + GAP, [0, CARD_H]);
-  const end = { x: 0, y: main.exit[1] + GAP };
-  lines.push({ id: "end:in", d: down(main.exit, [end.x, end.y]) });
+  list(nodesOf(diagram.tasks), 0, CARD_H + GAP, [
+    { at: [0, CARD_H], side: "bottom" },
+  ]);
+  for (const { x, y } of labels) {
+    reach(x, y);
+  }
   return {
     start,
-    end,
     cards,
     lines,
+    ports: [...ports.values()],
     labels,
     bounds: {
-      left,
+      left: box.left,
       top: 0,
-      right,
-      bottom: Math.max(main.bottom, end.y + CARD_H),
+      right: box.right,
+      bottom: box.bottom,
     },
   };
 };

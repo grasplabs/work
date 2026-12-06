@@ -8,10 +8,10 @@ import { apiOf, peopleIn } from "./people.ts";
 // A workflow's Steps on its canvas, as its people read them: its builder
 // sees the draft, with a change not yet live; someone it is shared with to
 // use sees the live version, never the draft, a button away in its bar. A
-// step's recovery steps stand in their own list, "If it fails", inside
+// step's recovery steps stand in their own list, "When it fails", inside
 // the step that tries. And the steps are read from the keyboard alone:
-// one tab stop, the arrow keys to the next step down, Enter to open it,
-// what it is said in its sheet.
+// one tab stop, the arrow keys to the next step down, Enter to open it in
+// its panel, read only, Escape to close it.
 
 /** How long a read from core may take to show. */
 const pageRead = { timeout: 15_000 };
@@ -109,7 +109,7 @@ test("a builder sees the draft and someone who uses it the live version, recover
   });
   await expect(
     tries
-      .getByRole("list", { name: "If it fails", exact: true })
+      .getByRole("list", { name: "When it fails", exact: true })
       .getByRole("listitem", { name: "Tell finance", exact: true })
   ).toBeAttached();
   await expect(built.step("Tell finance")).toBeVisible();
@@ -133,11 +133,13 @@ test("a builder sees the draft and someone who uses it the live version, recover
   await other.keyboard.press("ArrowDown");
   await expect(used.step("Send the invoice")).toBeFocused();
   await other.keyboard.press("Enter");
-  const sheet = other.getByRole("dialog", { name: "Send the invoice" });
-  await expect(sheet.getByText("What it does")).toBeVisible();
-  await expect(sheet.getByText("Tell finance")).toBeVisible();
-  // Nothing to change: it is read only for them.
-  await expect(
-    sheet.getByRole("button", { name: "Check and save" })
-  ).toHaveCount(0);
+  const panel = other.getByLabel("Step", { exact: true });
+  await expect(panel.getByText("Send the invoice").first()).toBeVisible();
+  await expect(panel.getByText("What it does")).toBeVisible();
+  await expect(panel.getByText("Tell finance")).toBeVisible();
+  await expect(panel.getByText("Read only")).toBeVisible();
+  // Escape closes it, and the keys are back on the step.
+  await other.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(used.step("Send the invoice")).toBeFocused();
 });

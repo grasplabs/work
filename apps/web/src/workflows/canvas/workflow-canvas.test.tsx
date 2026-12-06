@@ -14,11 +14,13 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { WorkflowCanvas } from "./workflow-canvas.tsx";
 
 // A workflow's canvas, as a person moves round it: what it does with the
-// UI SDK's viewport and roving focus (both from @ui-sdk/core, the
-// viewport marked experimental there), pinned here so an update of the
-// SDK that changes them fails: the arrow keys go to the nearest step that
-// way, a press opens it, the zoom keys zoom, the wheel and a drag on the
-// empty ground pan, Fit shows the whole drawing; and a pan or a zoom of a
+// UI SDK's viewport and roving focus (`createViewport` and `spatialMove`
+// are marked experimental there), pinned here so an update of the SDK
+// that changes them fails: the arrow keys go to the nearest step that way;
+// a pointer's press on a step opens it and moves nothing, while one on the
+// empty ground drags the view; the zoom keys zoom, the zoom buttons step
+// by 10%; the wheel pans; Fit shows as much as reads, never below 40%; a
+// step that stops the run is said to end it; and a pan or a zoom of a
 // workflow of 200 steps renders none of them again. (Enter on a step, a
 // browser's own press of a button, is the end-to-end journey's,
 // e2e/workflow-canvas.e2e.ts: this DOM has no keyboard activation.)
@@ -39,7 +41,7 @@ const step = (
   id,
   pointer: `/steps/${id}`,
   kind,
-  label: null,
+  label: id,
   detail: null,
   guarded: false,
   next: { kind: "continue" },
@@ -146,6 +148,35 @@ const key = async (target: HTMLElement, name: string): Promise<void> => {
     await Promise.resolve();
   });
 };
+
+/** Presses the button named `name`, as a click. */
+const press = async (name: string): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector<HTMLButtonElement>(`button[aria-label='${name}']`)
+      ?.click();
+    await Promise.resolve();
+  });
+};
+
+/** A mouse's `type` event at `x`, `y` on `target`. */
+const pointer = (target: Element, type: string, x: number, y: number): void => {
+  target.dispatchEvent(
+    new PointerEvent(type, {
+      pointerId: 1,
+      button: 0,
+      pointerType: "mouse",
+      clientX: x,
+      clientY: y,
+      bubbles: true,
+    })
+  );
+};
+
+/** The zoom's figure between the zoom buttons. */
+const figure = (): string =>
+  document.querySelector("[data-slot='workflow-canvas-zoom']")?.textContent ??
+  "";
 
 const focused = (): string | null | undefined =>
   document.activeElement?.closest("li")?.getAttribute("aria-label");
@@ -259,19 +290,79 @@ describe("a workflow's canvas", () => {
     Object.defineProperty(frame(), "getBoundingClientRect", {
       value: () => ({ ...box, right: box.width, bottom: box.height }),
     });
-    const fit = document.querySelector<HTMLButtonElement>(
-      "button[aria-label='Fit to view']"
-    );
+    await press("Fit to the screen");
+    const small = view().zoom;
+    box.width = 1400;
+    box.height = 1200;
+    await press("Fit to the screen");
+    const large = view().zoom;
+
+    // In 400 by 300 pixels the drawing would read at under 40%: it stays
+    // at 40%, from its top. In 1400 by 1200 it fits whole, in steps of 5%,
+    // never above full size.
+    expect({ small, large }).toStrictEqual({ small: 0.4, large: 1 });
+  });
+
+  it("opens a step on a pointer's press and moves nothing, drags the view from the empty ground, and steps the zoom by 10% from its buttons", async () => {
+    const { opened } = await drawn(routing);
+    const start = view();
     await act(async () => {
-      fit?.click();
+      const ada = card("ada");
+      pointer(ada, "pointerdown", 10, 10);
+      pointer(ada, "pointermove", 40, 40);
+      pointer(ada, "pointerup", 40, 40);
+      ada.click();
       await Promise.resolve();
     });
-    const { zoom } = view();
+    const afterCard = movedFrom(start);
+    await act(async () => {
+      pointer(frame(), "pointerdown", 10, 10);
+      pointer(frame(), "pointermove", 40, 50);
+      pointer(frame(), "pointerup", 40, 50);
+      await Promise.resolve();
+    });
+    const afterGround = movedFrom(start);
+    await press("Zoom in");
+    await press("Zoom in");
+    const zoomedIn = view().zoom;
+    await press("Zoom out");
 
-    // The drawing with the room round it is 608 by 576 canvas units; with
-    // 48 pixels kept on each side, 304 by 204 pixels of the frame show it:
-    // its height decides.
-    expect(zoom).toBe(204 / 576);
+    expect({
+      opened,
+      afterCard,
+      afterGround,
+      zoomedIn,
+      zoomedOut: view().zoom,
+    }).toStrictEqual({
+      opened: ["ada"],
+      afterCard: { dx: 0, dy: 0, zoom: 1 },
+      afterGround: { dx: 30, dy: 40, zoom: 1 },
+      zoomedIn: 1.2,
+      zoomedOut: 1.1,
+    });
+  });
+
+  it("says a step that stops the run ends the workflow, and the others where they go on", async () => {
+    await drawn({
+      tasks: [
+        step("check", "if", [
+          scope("then", [step("stop", "raise")]),
+          scope("else", []),
+        ]),
+        step("file"),
+      ],
+    });
+    const said = (id: string): string | undefined => {
+      const words = card(id).getAttribute("aria-describedby");
+      return words === null
+        ? undefined
+        : (document.querySelector(`#${words}`)?.textContent ?? undefined);
+    };
+
+    expect({ stop: said("stop"), check: said("check") }).toStrictEqual({
+      stop: "Ends the workflow",
+      check: "Then file",
+    });
   });
 
   it("pans and zooms a workflow of 200 steps without rendering a step again", async () => {
@@ -291,18 +382,26 @@ describe("a workflow's canvas", () => {
       }
       await Promise.resolve();
     });
+    const panned = renders.count - before;
+    const atFull = figure();
     await key(card("step0"), "+");
 
     expect({
       steps: document.querySelectorAll("[data-slot='workflow-canvas-step']")
         .length,
       moved: movedFrom(start),
-      rendersSincePanning: renders.count - before,
+      rendersPanning: panned,
+      // A zoom renders the figure between the zoom buttons, its one part
+      // that reads the view: one commit, the steps not in it.
+      rendersZooming: renders.count - before - panned,
+      figure: [atFull, figure()],
     }).toStrictEqual({
       steps: 200,
       // Panned by the wheel, then zoomed about the frame's corner.
       moved: { dx: -125, dy: -625, zoom: 1.25 },
-      rendersSincePanning: 0,
+      rendersPanning: 0,
+      rendersZooming: 1,
+      figure: ["100%", "125%"],
     });
   });
 });

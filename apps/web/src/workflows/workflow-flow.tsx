@@ -1,4 +1,3 @@
-import { draftErrors } from "@grasp-os/shared/drafts";
 import type {
   DiagramTask,
   WorkflowDiagram,
@@ -7,38 +6,49 @@ import type {
   WorkflowDraft,
   WorkflowPublishedDiagram,
 } from "@grasp-os/shared/workflow-resources";
+import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
+  EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import { IconTile } from "@grasp-os/ui/components/icon-tile";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
 import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@grasp-os/ui/components/sheet";
-import { Textarea } from "@grasp-os/ui/components/textarea";
-import { CodeIcon, Icon } from "@grasp-os/ui/lib/icons";
+  SidePanel,
+  SidePanelContent,
+} from "@grasp-os/ui/components/side-panel";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@grasp-os/ui/components/tabs";
+import { Text } from "@grasp-os/ui/components/text";
+import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import type { ReactNode } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import {
+  kindIconOf,
   stepName,
+  useKindWords,
   useNextWords,
   useScopeWords,
   useStepLine,
@@ -47,33 +57,21 @@ import {
 import { stepFieldsAt } from "./step-body.ts";
 
 // A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
-// zooms (canvas/workflow-canvas.tsx), from where it starts, through its
-// steps, to where it ends, as core drew them. Its builders see the draft
-// (the diagram core drew from it, while it has no problems); anyone else
-// it is shared with sees the live version (`LiveFlow`), never the draft.
-// A step opened from the canvas says what it is and where it goes; its
-// builders change it there too (core's `define`, GRA-514), saved as the
-// draft's next revision and checked like any edit; the JSON behind it
-// stays one click away, in its Settings' Definition. Its sheet and its
-// empty state are Damsko's.
-
-/** How many lines a step's field shows before its text scrolls. */
-const STEP_ROWS = 16;
+// zooms (canvas/workflow-canvas.tsx), from what starts it through its
+// steps, as core drew them. Its builders see the draft (the diagram core
+// drew from it, while it has no problems); anyone else it is shared with
+// sees the live version (`LiveFlow`), never the draft. A step pressed
+// opens its panel, docked at the canvas's end edge, as the concept canvas
+// has it, read only: what it is and where it goes, and, for its builders,
+// its own fields as the draft holds them. Changes go through the chat
+// beside it, or its Settings' Definition.
 
 const styles = stylex.create({
   empty: { margin: "auto", maxWidth: size.emptyMeasure },
-  form: { display: "flex", flexDirection: "column", gap: space["4"] },
-  conflict: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space["2"],
-  },
-  attention: { margin: 0, color: colors.warning },
   caption: {
     margin: 0,
     paddingInline: space["4"],
-    paddingBlockEnd: space["3"],
+    paddingBlock: space["3"],
     color: colors.warning,
   },
   // It fills the room the page gives it.
@@ -93,149 +91,105 @@ const styles = stylex.create({
     minHeight: "24rem",
     backgroundColor: colors.muted,
   },
-  facts: { display: "flex", flexDirection: "column", gap: space["4"] },
+  // A step's head in one row: its mark, its name over one line, its state, and close.
+  head: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    minWidth: 0,
+  },
+  headWords: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minWidth: 0,
+  },
+  // The state keeps its words on one line, however long the name.
+  state: { display: "flex", flexShrink: 0 },
+  view: { display: "contents" },
 });
 
-/** What the last change of a step came to, when it didn't simply pass. */
-type Outcome =
-  | { kind: "conflict" }
-  | { kind: "failing" }
-  | { kind: "failed"; reason: string };
+/** Fields that place a step, not set it: drawn on the canvas, never listed. */
+const placing = new Set(["id", "type", "title", "then", "else", "do", "try"]);
 
-/** A step's fields as JSON, changed and saved as the draft's next revision. */
-const StepForm = ({
-  workflow,
-  draft,
-  task,
-  fields,
-  onDraft,
-  onDone,
-}: {
-  workflow: string;
-  draft: WorkflowDraft;
-  task: DiagramTask;
-  fields: Record<string, unknown>;
-  onDraft: (draft: WorkflowDraft) => void;
-  onDone: () => void;
-}) => {
-  const core = useCore();
-  const { t } = useLingui();
-  const [text, setText] = useState(() => JSON.stringify(fields, null, 2));
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>();
+/** Fields read as how a step behaves, not what it does: its Settings. */
+const behaving = new Set(["timeout", "state", "catch", "while", "if"]);
 
-  const save = async (): Promise<void> => {
-    let changed: unknown;
-    try {
-      changed = JSON.parse(text);
-    } catch {
-      changed = undefined;
-    }
-    if (
-      typeof changed !== "object" ||
-      changed === null ||
-      Array.isArray(changed)
-    ) {
-      setOutcome({ kind: "failed", reason: t`A step is a JSON object.` });
-      return;
-    }
-    setBusy(true);
-    setOutcome(undefined);
-    let saved: WorkflowDraft;
-    try {
-      saved = await core.withSession(
-        async (session) =>
-          await session.workflowResources.define(workflow, {
-            revision: draft.revision,
-            edit: { kind: "change", pointer: task.pointer, step: changed },
-          })
-      );
-    } catch (error) {
-      setOutcome(
-        draftErrors.codeOf(error) === "draft.conflict"
-          ? { kind: "conflict" }
-          : { kind: "failed", reason: changeFailureText(error) }
-      );
-      setBusy(false);
-      return;
-    }
-    setBusy(false);
-    onDraft(saved);
-    if (saved.diagram === null) {
-      setOutcome({ kind: "failing" });
-    } else {
-      onDone();
-    }
-  };
+/** Each field's name, as a person reads it. */
+const fieldNames: Record<string, MessageDescriptor> = {
+  condition: msg`Condition`,
+  instructions: msg`Instructions`,
+  input: msg`Input`,
+  returns: msg`Returns`,
+  prompt: msg`Question`,
+  recipients: msg`Who decides`,
+  decision: msg`Decision`,
+  connection: msg`Connection`,
+  action: msg`Action`,
+  files: msg`Files`,
+  brain: msg`Brain`,
+  app: msg`App`,
+  function: msg`Function`,
+  args: msg`Arguments`,
+  items: msg`Items`,
+  for: msg`Waits for`,
+  until: msg`Waits until`,
+  events: msg`Events`,
+  eventType: msg`Event`,
+  match: msg`Matches`,
+  error: msg`Stops with`,
+  timeout: msg`Gives up after`,
+  state: msg`Keeps`,
+  catch: msg`When it fails`,
+  while: msg`While`,
+  if: msg`Only when`,
+};
 
-  // Someone saved the draft since it was read: read it again, and the
-  // step is opened afresh on what they saved.
-  const reload = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      const latest = await core.withSession(
-        async (session) => await session.workflowResources.draft(workflow),
-        undefined,
-        { repeatable: true }
-      );
-      onDraft(latest);
-      onDone();
-    } catch (error) {
-      setOutcome({ kind: "failed", reason: failureText(error) });
-    }
-    setBusy(false);
-  };
+/** A field's value as text: an expression as written, text as it is, the rest as compact JSON. */
+const textOf = (value: unknown): string => {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "$expr" in value &&
+    typeof value.$expr === "string"
+  ) {
+    return value.$expr;
+  }
+  if (Array.isArray(value) && value.every((each) => typeof each === "string")) {
+    return value.join(", ");
+  }
+  return JSON.stringify(value) ?? "";
+};
 
+/** A step's own fields, each its name over its value; nothing to set says so. */
+const FieldList = ({ fields }: { fields: [string, unknown][] }) => {
+  const { t, i18n } = useLingui();
+  if (fields.length === 0) {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>{t`Nothing to set here`}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-      {...stylex.props(styles.form)}
-    >
-      <Field>
-        <FieldLabel>{t`The step, as JSON`}</FieldLabel>
-        <Textarea
-          autoResize={false}
-          onValueChange={setText}
-          rows={STEP_ROWS}
-          spellCheck={false}
-          value={text}
-        />
-      </Field>
-      <div>
-        <Button disabled={busy} type="submit">
-          {busy ? t`Checking…` : t`Check and save`}
-        </Button>
-      </div>
-      {/* Saved, and it doesn't pass: the sheet stays open. */}
-      {outcome?.kind === "failing" ? (
-        <p {...stylex.props(styles.attention)}>
-          {t`Saved, but it doesn't pass yet: Definition says what to fix.`}
-        </p>
-      ) : null}
-      {outcome?.kind === "conflict" ? (
-        <div {...stylex.props(styles.conflict)}>
-          <ErrorText>
-            {t`Someone changed this draft since you read it. Read it again, then change the step.`}
-          </ErrorText>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void reload();
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t`Read it again`}
-          </Button>
-        </div>
-      ) : null}
-      <ErrorText>
-        {outcome?.kind === "failed" ? outcome.reason : undefined}
-      </ErrorText>
-    </form>
+    <ItemGroup>
+      {fields.map(([key, value]) => {
+        const name = fieldNames[key];
+        return (
+          <Item key={key} size="sm">
+            <ItemContent>
+              <ItemTitle>{name === undefined ? key : i18n._(name)}</ItemTitle>
+              <ItemDescription>{textOf(value)}</ItemDescription>
+            </ItemContent>
+          </Item>
+        );
+      })}
+    </ItemGroup>
   );
 };
 
@@ -250,7 +204,7 @@ const StepFacts = ({ task }: { task: DiagramTask }) => {
     {
       id: "does",
       label: t({ message: "What it does", context: "a workflow step" }),
-      value: lineOf(task),
+      value: task.detail ?? lineOf(task),
     },
   ];
   if (task.guarded) {
@@ -281,83 +235,91 @@ const StepFacts = ({ task }: { task: DiagramTask }) => {
 };
 
 /**
- * The step opened from the canvas, beside it: what it is and where it
- * goes, for anyone; and, for its builders while the draft passes, its
- * fields to change (`change`).
+ * The panel of the step open on the canvas, read only: its mark, name and
+ * kind in one row with its state and close; what it is and where it goes;
+ * and, where its fields are known (its builders, from the draft), how it
+ * is set up and how it behaves, a tab each.
  */
-const StepSheet = ({
+const StepPanel = ({
   task,
-  change,
+  fields,
   onClose,
 }: {
-  task: DiagramTask | null;
-  /** What its builders change of it, under what it is. */
-  change?: ReactNode;
-  onClose: () => void;
-}) => (
-  <Sheet
-    onOpenChange={(open) => {
-      if (!open) {
-        onClose();
-      }
-    }}
-    open={task !== null}
-  >
-    <SheetContent>
-      <SheetHeader>
-        <SheetTitle>{task === null ? "" : stepName(task)}</SheetTitle>
-        <SheetDescription>{task?.id ?? ""}</SheetDescription>
-      </SheetHeader>
-      <SheetBody>
-        {task === null ? null : (
-          <div {...stylex.props(styles.facts)}>
-            <StepFacts task={task} />
-            {change}
-          </div>
-        )}
-      </SheetBody>
-    </SheetContent>
-  </Sheet>
-);
-
-/** A step's fields to change, as the draft holds them; nothing where the draft has none at its place. */
-const StepChange = ({
-  workflow,
-  draft,
-  task,
-  onDraft,
-  onDone,
-}: {
-  workflow: string;
-  draft: WorkflowDraft;
   task: DiagramTask;
-  onDraft: (draft: WorkflowDraft) => void;
-  onDone: () => void;
+  fields: Record<string, unknown> | undefined;
+  onClose: () => void;
 }) => {
-  const fields = stepFieldsAt(draft.source, task.pointer);
-  return fields === undefined ? null : (
-    <StepForm
-      draft={draft}
-      fields={fields}
-      // Each step, and each revision of it, opens afresh.
-      key={`${task.pointer} ${String(draft.revision)}`}
-      onDone={onDone}
-      onDraft={onDraft}
-      task={task}
-      workflow={workflow}
-    />
+  const { t } = useLingui();
+  const kindOf = useKindWords();
+  const own =
+    fields === undefined
+      ? undefined
+      : Object.entries(fields).filter(([key]) => !placing.has(key));
+  return (
+    <SidePanel aria-label={t`Step`} framed>
+      <Tabs defaultValue="overview">
+        <SidePanelContent>
+          <div {...stylex.props(styles.head)}>
+            <IconTile icon={kindIconOf(task.kind)} />
+            <div {...stylex.props(styles.headWords)}>
+              <Text as="div" truncate weight="medium">
+                {stepName(task)}
+              </Text>
+              <Text as="div" color="muted" size="sm" truncate>
+                {kindOf(task.kind).kind}
+              </Text>
+            </div>
+            <span {...stylex.props(styles.state)}>
+              <Badge size="sm" variant="secondary">
+                {t`Read only`}
+              </Badge>
+            </span>
+            <Button
+              aria-label={t`Close`}
+              onClick={onClose}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={XIcon} />
+            </Button>
+          </div>
+          {own === undefined ? null : (
+            <TabsList fullWidth>
+              <TabsTrigger value="overview">{t`Overview`}</TabsTrigger>
+              <TabsTrigger value="setup">{t`Setup`}</TabsTrigger>
+              <TabsTrigger value="settings">
+                {t({ message: "Settings", context: "a workflow step's tab" })}
+              </TabsTrigger>
+            </TabsList>
+          )}
+          <TabsContent style={styles.view} value="overview">
+            <StepFacts task={task} />
+          </TabsContent>
+          {own === undefined ? null : (
+            <>
+              <TabsContent style={styles.view} value="setup">
+                <FieldList fields={own.filter(([key]) => !behaving.has(key))} />
+              </TabsContent>
+              <TabsContent style={styles.view} value="settings">
+                <FieldList fields={own.filter(([key]) => behaving.has(key))} />
+              </TabsContent>
+            </>
+          )}
+        </SidePanelContent>
+      </Tabs>
+    </SidePanel>
   );
 };
 
 /**
- * Why a step can't be changed, while the draft doesn't pass: the Flow
+ * Why the drawing may be behind, while the draft doesn't pass: the Flow
  * then still draws it as it last passed here.
  */
 const Caption = () => {
   const { t } = useLingui();
   return (
     <p {...stylex.props(styles.caption)}>
-      {t`The draft doesn't pass yet: fix it under Definition to change steps here. The Flow shows it as it last passed.`}
+      {t`The draft doesn't pass yet: what to fix is under Definition. Its steps show as they last passed.`}
     </p>
   );
 };
@@ -414,32 +376,22 @@ const useOpenStep = (diagram: WorkflowDiagram | null) => {
 };
 
 /**
- * The Flow of a workflow, drawn from its draft, for its builders:
- * `onDraft` takes each draft a change here saves.
+ * The Flow of a workflow, drawn from its draft, for its builders, with
+ * `trigger`, the kind of its first trigger (null: by hand).
  */
 export const WorkflowFlow = ({
-  workflow,
   draft,
-  onDraft,
-  onDefinition,
-  onTriggers,
+  trigger,
 }: {
-  workflow: string;
   draft: WorkflowDraft;
-  onDraft: (draft: WorkflowDraft) => void;
-  /** Shows the JSON behind it, in its Settings' Definition. */
-  onDefinition: () => void;
-  /** Shows what starts it, in its Settings' Triggers. */
-  onTriggers: () => void;
+  trigger: TriggerKind | null | undefined;
 }) => {
   const { t } = useLingui();
   const diagram = useDrawn(draft);
   const { step, open, close } = useOpenStep(diagram);
-  // A step is changed on the draft it was drawn from: while the draft
-  // doesn't pass, the drawing is of an earlier one, and stays as it is.
-  const changeable = draft.diagram !== null;
   return (
     <div {...stylex.props(styles.flow)}>
+      {draft.diagram === null ? <Caption /> : null}
       {diagram === null ? (
         // Nothing passed yet, as a new workflow starts: its builders
         // tell Grasp how the work runs, in its chat beside the Flow.
@@ -449,45 +401,37 @@ export const WorkflowFlow = ({
       ) : (
         <WorkflowCanvas
           chosen={step?.id ?? null}
-          corner={
-            <Button onClick={onDefinition} size="sm" variant="outline">
-              <Icon icon={CodeIcon} />
-              {t`Edit JSON`}
-            </Button>
-          }
           diagram={diagram}
           label={t`Diagram`}
           onStep={open}
-          start={
-            <Button onClick={onTriggers} size="xs" variant="ghost">
-              {t`See what starts it`}
-            </Button>
+          panel={
+            step === null
+              ? undefined
+              : {
+                  content: (
+                    <StepPanel
+                      fields={stepFieldsAt(draft.source, step.pointer)}
+                      // Each step opens afresh.
+                      key={step.pointer}
+                      onClose={close}
+                      task={step}
+                    />
+                  ),
+                  onClose: close,
+                }
           }
+          source={draft.source}
+          trigger={trigger}
         />
       )}
-      {changeable ? null : <Caption />}
-      <StepSheet
-        change={
-          changeable && step !== null ? (
-            <StepChange
-              draft={draft}
-              onDone={close}
-              onDraft={onDraft}
-              task={step}
-              workflow={workflow}
-            />
-          ) : null
-        }
-        onClose={close}
-        task={step}
-      />
     </div>
   );
 };
 
 /**
  * The Flow of a workflow's live version, for anyone it is shared with who
- * doesn't build it: read only, as core drew what runs (never the draft).
+ * doesn't build it: read only, as core drew what runs (never the draft,
+ * nor its steps' fields, which can hold a sensitive default).
  */
 export const LiveFlow = ({
   published,
@@ -508,9 +452,23 @@ export const LiveFlow = ({
           diagram={published.diagram}
           label={t`Diagram`}
           onStep={open}
+          panel={
+            step === null
+              ? undefined
+              : {
+                  content: (
+                    <StepPanel
+                      fields={undefined}
+                      key={step.pointer}
+                      onClose={close}
+                      task={step}
+                    />
+                  ),
+                  onClose: close,
+                }
+          }
         />
       )}
-      <StepSheet onClose={close} task={step} />
     </div>
   );
 };

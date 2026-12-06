@@ -1,8 +1,10 @@
+import { announce } from "@grasp-os/ui/lib/utils";
 import {
   createRovingFocus,
   createViewport,
   definePrimitive,
   live,
+  selects,
   spatialMove,
 } from "@ui-sdk/core";
 import type { SpatialRect, Viewport } from "@ui-sdk/core";
@@ -35,11 +37,21 @@ export interface CanvasBehaviourOptions {
   zoomWords?: (zoom: number) => string;
 }
 
-/** The room kept round the drawing when it is fitted, in screen pixels. */
-const FIT_PADDING = 48;
+// The concept canvas's view: it opens at 100%, its start at the top,
+// centred on the drawing (on the start's own axis where the drawing is
+// wider than the frame: a phone); Fit shows as much of it as reads, from
+// its top, never below 40%; the zoom buttons step by 10%, from 20% to
+// 150%. The UI SDK's own + and - keys zoom by its steps within that range.
 
-/** Below this, the whole drawing is too small to read: it opens at 100%, from its start. */
-const LEAST_OPENING_ZOOM = 0.5;
+/** Room above the drawing, and at its sides when fitted, in screen pixels. */
+const ROOM_ABOVE = 48;
+const ROOM_SIDES = 48;
+/** Room under the drawing when fitted, for the zoom bar at the canvas's foot. */
+const ROOM_BELOW = 96;
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 1.5;
+/** Fit never goes below this: smaller, a step can't be read. */
+const LEAST_FIT = 0.4;
 
 /** No step has had focus yet: the first takes the tab stop. */
 const noFocus: string | null = null;
@@ -75,7 +87,8 @@ export const canvasBehaviour = definePrimitive({
         context.store.set({ viewport: value });
         return true;
       },
-      maxZoom: () => 2,
+      minZoom: () => MIN_ZOOM,
+      maxZoom: () => MAX_ZOOM,
       message: (zoom) =>
         context.options().zoomWords?.(zoom) ??
         `Zoom ${String(Math.round(zoom * 100))}%`,
@@ -87,54 +100,94 @@ export const canvasBehaviour = definePrimitive({
         rect: (_el, key) => context.options().rects?.get(key) ?? noRect,
       }),
     });
-    const fit = (): void => {
-      const { bounds } = context.options();
-      if (bounds !== undefined) {
-        viewport.fit(bounds, { padding: FIT_PADDING, maxZoom: 1 });
-      }
+    /** The frame's size, or none while it has none (its view away). */
+    const frame = (): { width: number; height: number } | undefined => {
+      const box = context.element("root")?.getBoundingClientRect();
+      return box === undefined || box.width === 0 || box.height === 0
+        ? undefined
+        : { width: box.width, height: box.height };
     };
-    /**
-     * How it opens: the whole drawing when it reads at half its size or
-     * more; else at 100%, from its start at the top, the rest to pan to:
-     * centred where it is narrow enough, else on the start's own axis (0),
-     * so the column it reads down stands in the middle (a phone).
-     */
-    const open = (): void => {
-      fit();
+    /** The drawing at `zoom`, from its top, centred across where it fits. */
+    const showAt = (zoom: number): void => {
       const { bounds } = context.options();
-      const surface = context.element("root");
-      if (
-        bounds === undefined ||
-        surface === undefined ||
-        viewport.get().zoom >= LEAST_OPENING_ZOOM
-      ) {
+      const size = frame();
+      if (bounds === undefined || size === undefined) {
         return;
       }
-      const { width } = surface.getBoundingClientRect();
       const across =
-        bounds.right - bounds.left <= width
+        (bounds.right - bounds.left) * zoom <= size.width - ROOM_SIDES * 2
           ? (bounds.left + bounds.right) / 2
           : 0;
       viewport.setViewport({
-        x: width / 2 - across,
-        y: FIT_PADDING - bounds.top,
-        zoom: 1,
+        x: size.width / 2 - across * zoom,
+        y: ROOM_ABOVE - bounds.top * zoom,
+        zoom,
       });
+    };
+    /** How it opens: at 100%, from its start. */
+    const open = (): void => {
+      showAt(1);
+    };
+    /** As much of the drawing as reads, from its top: never larger than full size, never below 40%. */
+    const fit = (): void => {
+      const { bounds } = context.options();
+      const size = frame();
+      if (bounds === undefined || size === undefined) {
+        return;
+      }
+      const wide =
+        (size.width - ROOM_SIDES * 2) / Math.max(1, bounds.right - bounds.left);
+      const tall =
+        (size.height - ROOM_ABOVE - ROOM_BELOW) /
+        Math.max(1, bounds.bottom - bounds.top);
+      showAt(
+        Math.max(LEAST_FIT, Math.floor(Math.min(1, wide, tall) * 20) / 20)
+      );
+    };
+    // A drawing that changes (the draft as someone writes it) opens afresh
+    // while the person hasn't moved the view.
+    context.onOptions(() => {
+      if (!moved) {
+        open();
+      }
+    });
+    /** Says the zoom, as the UI SDK's own zoom keys do. */
+    const sayZoom = (): void => {
+      const { zoom } = viewport.get();
+      announce(
+        context.options().zoomWords?.(zoom) ??
+          `Zoom ${String(Math.round(zoom * 100))}%`
+      );
     };
     return {
       viewport,
       roving,
-      /** Fit, from its tools: the whole drawing, where it then stays. */
+      /** Fit, from its tools: as much as reads, where it then stays. */
       fit: () => {
         moved = true;
         fit();
+        sayZoom();
       },
       open,
       moved: () => moved,
-      /** Zooms in or out at the middle of the canvas, as + and - do, from its tools. */
-      zoomBy: (factor: number) => {
+      /** Zooms in or out by 10% at the middle of the canvas, from its tools. */
+      zoomStep: (direction: 1 | -1) => {
         moved = true;
-        viewport.zoomBy(factor);
+        const now = viewport.get().zoom;
+        viewport.zoomTo(
+          Math.min(
+            MAX_ZOOM,
+            Math.max(MIN_ZOOM, Math.round((now + direction * 0.1) * 10) / 10)
+          )
+        );
+        sayZoom();
+      },
+      /** Brings step `id`'s card into view with room round it, as focus lands on it. */
+      reveal: (id: string) => {
+        const rect = context.options().rects?.get(id);
+        if (rect !== undefined) {
+          viewport.reveal(rect, { padding: 24 });
+        }
       },
       step: (id: string) => {
         context.options().onOpen?.(id);
@@ -150,11 +203,14 @@ export const canvasBehaviour = definePrimitive({
           api.viewport.wheel(event);
         },
         pointerdown: (event, { api }) => {
-          // A press on a step is the step's: only empty ground pans.
+          // A press on a step, or on anything else that acts, is its own:
+          // only empty ground pans, as the viewport asks.
           const { target } = event;
           if (
             target instanceof Element &&
-            target.closest("[data-slot='workflow-canvas-step']") !== null
+            target.closest(
+              "button, a, input, [data-slot='workflow-canvas-step']"
+            ) !== null
           ) {
             return;
           }
@@ -181,6 +237,7 @@ export const canvasBehaviour = definePrimitive({
     // What the browser scrolls, for find in page and focus: its scrolls
     // become pans.
     pane: slot({
+      // The world is what moves; the pane passes presses through to the frame.
       bind: (el, { api }) => api.viewport.bindFindable(el),
     }),
     // Everything on the canvas, moved by one transform.
@@ -191,6 +248,8 @@ export const canvasBehaviour = definePrimitive({
     // step that way, Enter or Space to open it.
     step: slot<{ value: string }>({
       props: { value: "string" },
+      // Moving the tab stop renders the two steps it leaves and lands on, not all.
+      selects: selects({ focused: ({ key }) => [key, null] }),
       attrs: (state, part) => ({
         type: "button",
         tabindex: part.api.roving.tabIndex(state, part),
@@ -204,8 +263,16 @@ export const canvasBehaviour = definePrimitive({
             api.roving.keydown(event, el);
           }
         },
+        focus: (_event, { api, key }) => {
+          api.reveal(key);
+        },
       },
       bind: (el, part) => part.api.roving.bind(el, part),
+    }),
+    // The zoom, as a figure between the zoom buttons: the one part that
+    // renders again as the view zooms.
+    zoom: slot<object, { zoom: number }>({
+      state: (state) => ({ zoom: state.viewport.zoom }),
     }),
   }),
 });

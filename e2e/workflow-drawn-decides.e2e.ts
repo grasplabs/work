@@ -114,7 +114,7 @@ const drawnAndPublished = async (
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
   await expect(
     diagram
-      .getByRole("listitem", { name: "approve" })
+      .getByRole("listitem", { name: /approve/iu })
       .getByRole("button")
       .first()
   ).toBeVisible(pageRead);

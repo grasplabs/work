@@ -14,7 +14,10 @@ import type {
   WorkflowResourceVersion,
   WorkflowState,
 } from "@grasp-os/shared/workflow-resources";
-import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
+import type {
+  TriggerKind,
+  WorkflowTrigger,
+} from "@grasp-os/shared/workflow-triggers";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
 import { duration, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -121,6 +124,8 @@ const styles = stylex.create({
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
+  // The canvas fills the page's card edge to edge, as the concept canvas does.
+  bleed: { paddingBlockStart: 0, paddingBlockEnd: 0, paddingInline: 0 },
   // The room below the reference's shell gives a page stands outside what
   // scrolls, so the runs stop short of the card's foot.
   runs: {
@@ -505,6 +510,12 @@ const useWorkshop = (
   ];
 };
 
+/** What starts it: its first trigger's kind, null when none (by hand), unset while unread. */
+const firstTrigger = (
+  triggers: Loaded<WorkflowTrigger[]> | undefined
+): TriggerKind | null | undefined =>
+  triggers?.state === "ready" ? (triggers.data[0]?.kind ?? null) : undefined;
+
 /** Its draft, once read. */
 const readyOf = (
   draft: Loaded<WorkflowDraft> | undefined
@@ -520,8 +531,7 @@ const BuilderViews = ({
   view,
   draft,
   latest,
-  onDraft,
-  open,
+  trigger,
   workflow,
   runs,
   activity,
@@ -531,8 +541,8 @@ const BuilderViews = ({
   draft: Loaded<WorkflowDraft> | undefined;
   /** Its draft as written last, on this page. */
   latest: WorkflowDraft | undefined;
-  onDraft: (draft: WorkflowDraft) => void;
-  open: (to: WorkshopView) => void;
+  /** What starts it: its first trigger's kind, null by hand, unset while unread. */
+  trigger: TriggerKind | null | undefined;
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
   activity: Loaded<WorkflowActivity[]>;
@@ -543,19 +553,13 @@ const BuilderViews = ({
     <>
       {/* Kept while another view shows: its zoom and layout stay. */}
       {draft === undefined ? null : (
-        <div {...stylex.props(view === "flow" ? styles.flow : styles.away)}>
+        <div
+          {...stylex.props(
+            view === "flow" ? [styles.flow, styles.bleed] : styles.away
+          )}
+        >
           {draft.state === "ready" ? (
-            <WorkflowFlow
-              draft={latest ?? draft.data}
-              onDefinition={() => {
-                open({ view: "settings", section: "definition" });
-              }}
-              onDraft={onDraft}
-              onTriggers={() => {
-                open({ view: "settings", section: "triggers" });
-              }}
-              workflow={workflow}
-            />
+            <WorkflowFlow draft={latest ?? draft.data} trigger={trigger} />
           ) : (
             <NotLoadedState page={draft} />
           )}
@@ -588,7 +592,7 @@ const ReaderFlow = ({
   published: Loaded<WorkflowPublishedDiagram | null> | undefined;
 }) =>
   published === undefined ? null : (
-    <div {...stylex.props(styles.flow)}>
+    <div {...stylex.props(styles.flow, styles.bleed)}>
       {published.state === "ready" ? (
         <LiveFlow published={published.data} />
       ) : (
@@ -738,9 +742,8 @@ const WorkflowResourceView = ({
           draft={draft}
           latest={latest}
           names={names}
-          onDraft={onDraft}
-          open={open}
           runs={runs}
+          trigger={firstTrigger(read.triggers)}
           view={view}
           workflow={resource.id}
         />

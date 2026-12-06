@@ -16,8 +16,8 @@ import { goTo } from "./tabs-nav.ts";
 // (Publish, in its bar, as an App's), and of two people saving the
 // same draft, the second is told and keeps their text. The workflow opens
 // on its page, whose Workshop opens its Steps: the Flow, drawn from the
-// draft every builder shares; a step is changed there too, and the JSON is
-// behind it, in its Settings' Definition. A run opens on a page of its
+// draft every builder shares, read only; the JSON is behind it, in its
+// Settings' Definition. A run opens on a page of its
 // own. Its History rolls back to a version. Making one with Grasp's chat is
 // workflow-drawn-decides.e2e.ts.
 
@@ -260,11 +260,12 @@ test("a builder sees every declared branch of the checked definition, a test run
   await expect(page.getByText(passes)).toBeVisible();
   await view(page, "Steps");
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
-  const route = diagram.getByRole("listitem", { name: "route" });
+  const route = diagram.getByRole("listitem", { name: "Route" });
   // Its ways, each a list in it, named on its line on the canvas.
-  await expect(route.getByText("When it holds")).toBeVisible();
-  await expect(route.getByText("Otherwise")).toBeVisible();
-  for (const task of ["greetAda", "greetOther", "finished"]) {
+  await expect(route.getByText("Yes", { exact: true })).toBeVisible();
+  await expect(route.getByText("No", { exact: true })).toBeVisible();
+  // Each step by its ID in words, where it has no title.
+  for (const task of ["Greet ada", "Greet other", "Finished"]) {
     // Each step's card on the canvas, a button in its item.
     // oxlint-disable-next-line no-await-in-loop -- one task at a time
     await expect(
@@ -367,41 +368,4 @@ test("a builder sees every declared branch of the checked definition, a test run
     versions.getByRole("listitem").first().getByText("Your team has this one")
   ).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name })).toBeAttached();
-});
-
-test("a builder changes one step on the Flow, saved as the draft's next change, which the JSON then holds", async ({
-  pageOf,
-}) => {
-  const { builder } = peopleIn("workflowDiagram");
-  const page = await pageOf(builder);
-  const core = coreAnswers(page);
-  await create(page, builder);
-  await save(page, routing());
-  await expect(page.getByText(passes)).toBeVisible();
-
-  await view(page, "Steps");
-  // The step's card on the canvas opens it.
-  await page
-    .getByRole("region", { name: "Diagram", exact: true })
-    .getByRole("listitem", { name: "greetAda" })
-    .getByRole("button")
-    .first()
-    .click();
-  const step = page.getByRole("dialog");
-  await expect(step.getByLabel("The step, as JSON")).toHaveValue(
-    JSON.stringify({ type: "wait", for: "1 second" }, null, 2)
-  );
-  await step
-    .getByLabel("The step, as JSON")
-    .fill(JSON.stringify({ type: "wait", for: "1 second", title: "hi ada" }));
-  // Core checks and saves it as the draft's next change; then the step
-  // closes.
-  await core.answerTo(["workflowResources", "define"], async () => {
-    await step.getByRole("button", { name: "Check and save" }).click();
-  });
-  await expect(step).toBeHidden();
-
-  await definitionOf(page);
-  await expect(page.getByLabel("workflow.json")).toHaveValue(/hi ada/u);
-  await expect(page.getByText(passes)).toBeVisible();
 });
