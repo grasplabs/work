@@ -8,7 +8,7 @@ import { recallAs } from "../src/brain-next.ts";
 import { deleteBrainUpload } from "../src/brain-uploads.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { removeDocument, shareDocument } from "../src/onboarding/documents.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { allEvents } from "./audit-events.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";

@@ -9,7 +9,7 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { organizationId } from "./auth/membership-sql.ts";
 import { retiredTeamIds, staffListSynced, teams } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 
 // One list of teams with one id (GRA-2055): the onboarding's staff list
 // names the members' teams (Better Auth's `teams`), never teams of its

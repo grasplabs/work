@@ -62,7 +62,7 @@ export const newSecret = (): string => {
   return btoa(String.fromCodePoint(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/u, "");
+    .replace(/[=]+$/u, "");
 };
 
 /** Words as an id: lower case, letters and digits, a dash between. */

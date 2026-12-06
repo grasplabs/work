@@ -346,10 +346,9 @@ describe("the catch-up's pages", () => {
         WHEN NEW.memory = ${third} BEGIN SELECT RAISE(ABORT, 'cut'); END`
       );
     });
-    const cut = await step(limits(2)).then(
-      () => "went on",
-      () => "cut"
-    );
+    const cut = await step(limits(2))
+      .then(() => "went on")
+      .catch(() => "cut");
     const afterCut = await inStore((sql) => judgingOf(sql, source).outs.length);
     await inStore((sql) => {
       sql.exec("DROP TRIGGER test_cut");
@@ -394,10 +393,9 @@ describe("the catch-up's pages", () => {
     const outcomes: string[] = [];
     for (let turn = 0; turn < 4; turn += 1) {
       // oxlint-disable-next-line no-await-in-loop -- a turn at a time
-      const outcome = await step(limits(100), broken).then(
-        () => "ok",
-        () => "failed"
-      );
+      const outcome = await step(limits(100), broken)
+        .then(() => "ok")
+        .catch(() => "failed");
       outcomes.push(outcome);
     }
 

@@ -12,7 +12,7 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { summaryOf } from "../src/onboarding/summary.ts";
 import { routed } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";

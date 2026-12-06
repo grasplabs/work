@@ -201,7 +201,7 @@ import {
   voiceUse,
   works,
 } from "../db/onboarding/schema.ts";
-import { CoreObject, objectNamed, withOwnObject } from "../durable-objects.ts";
+import { CoreObject, withOwnObject } from "../durable-objects.ts";
 import {
   emailHashOf,
   erasedEmailsAmong,
@@ -279,7 +279,7 @@ import type { InterviewState, TeamCount } from "./rules.ts";
 import { SourcesFallError } from "./sources-fall.ts";
 import type { FallingSource, SourceRemover } from "./sources-fall.ts";
 import { interviewBrief, setupView } from "./stephen-setup.ts";
-import { onboardingStoreName } from "./store-name.ts";
+import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
 import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
@@ -522,15 +522,6 @@ const rosterErasurePrefix = "roster_erasure_owed:";
  * before the first's erasure leaves both owed.
  */
 const kickoffErasurePrefix = "kickoff_erasure_owed:";
-
-/**
- * The onboarding's object: within its own work (its hooks,
- * `OnboardingHooks`), the object itself, in process (durable-objects.ts
- * `objectNamed`).
- */
-export const onboardingStore = (
-  env: Pick<Env, "ONBOARDING" | "DURABLE_OBJECT_JURISDICTION">
-) => objectNamed(env, env.ONBOARDING, storeName);
 
 /** What the audit log names as acted on. */
 const target = { type: "onboarding", id: storeName } as const;

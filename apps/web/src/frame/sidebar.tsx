@@ -1,11 +1,5 @@
-import {
-  AppShellNav,
-  AppShellSwitch,
-} from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import type {
-  AppShellNavGroup,
-  AppShellTab,
-} from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
+import { AppShellNav } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
+import type { AppShellNavGroup } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import {
   SidebarLevel,
   SidebarLevelHeader,
@@ -23,17 +17,9 @@ import type { ReactElement, ReactNode } from "react";
 // The product's sidebar levels, as the reference's (#2503's grasp/sidebar):
 // the main list, and while a page of an area with a navigation of its own
 // is open (Settings, an App, an agent, the Brain, Integrations) that area's
-// level in its place, with Back and its name as one row, its views and its
+// level in its place, with Back and its name as one row and its
 // rows, drawn with Damsko's Sidebar and AppShell parts. The areas give
 // their levels as data.
-
-/** Views of a level's page, under its name, in the switch (an App's preview widths). */
-export interface SidebarSectionViews {
-  label: string;
-  tabs: readonly AppShellTab[];
-  value: string;
-  onChange: (value: string) => void;
-}
 
 /** An area of the product with a navigation of its own, a level of the sidebar while one of its pages is open. */
 export interface SidebarSection {
@@ -50,7 +36,6 @@ export interface SidebarSection {
    */
   home: (lead: ReactNode, title: string) => ReactElement;
   homeCurrent?: boolean;
-  views?: SidebarSectionViews;
   groups: readonly AppShellNavGroup[];
   /** What its rows are, said as a landmark. @default `title` */
   navLabel?: string;
@@ -68,7 +53,7 @@ const styles = stylex.create({
   },
 });
 
-/** A level of an area: Back and its name, its views, its rows. */
+/** A level of an area: Back and its name, its rows. */
 const SectionLevel = ({ section }: { section: SidebarSection }) => {
   let lead: ReactNode = null;
   if (section.mark !== undefined) {
@@ -94,16 +79,6 @@ const SectionLevel = ({ section }: { section: SidebarSection }) => {
           {section.home(lead, section.title)}
         </SidebarLevelTitle>
       </SidebarLevelHeader>
-      {section.views === undefined ? null : (
-        <AppShellSwitch
-          aria-label={section.views.label}
-          onValueChange={(next) => {
-            section.views?.onChange(next);
-          }}
-          tabs={section.views.tabs}
-          value={section.views.value}
-        />
-      )}
       <AppShellNav
         aria-label={section.navLabel ?? section.title}
         groups={section.groups}

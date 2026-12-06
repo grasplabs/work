@@ -629,22 +629,24 @@ describe("a company's export, round trip", () => {
         },
       ],
     });
-    const reads = async () => {
-      const readsOf = async (group: string) => {
-        const reader: PersonReader = { person: `in-${group}`, groups: [group] };
-        const [current, first, memories] = await Promise.all([
-          shared().readCurrent({ sources: ["lease"], reader }),
-          shared().readVersion({ source: "lease", version: 1, reader }),
-          shared().readMemories({ entity: added.entities.l ?? "", reader }),
-        ]);
-        return {
-          current: current.map(({ version, text }) => ({ version, text })),
-          first: first?.text ?? null,
-          memories: memories.memories.length,
-        };
+    const readsOf = async (group: string) => {
+      const reader: PersonReader = { person: `in-${group}`, groups: [group] };
+      const [current, first, memories] = await Promise.all([
+        shared().readCurrent({ sources: ["lease"], reader }),
+        shared().readVersion({ source: "lease", version: 1, reader }),
+        shared().readMemories({ entity: added.entities.l ?? "", reader }),
+      ]);
+      return {
+        current: current.map(({ version, text }) => ({ version, text })),
+        first: first?.text ?? null,
+        memories: memories.memories.length,
       };
-      return { kept: await readsOf(kept), taken: await readsOf(taken) };
     };
+
+    const reads = async () => ({
+      kept: await readsOf(kept),
+      taken: await readsOf(taken),
+    });
     const before = await reads();
     const { id } = await shared().startExport("test");
     const exported = await exportSettled(shared, id);

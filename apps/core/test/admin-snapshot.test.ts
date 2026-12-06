@@ -15,7 +15,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import worker from "../src/index.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import {

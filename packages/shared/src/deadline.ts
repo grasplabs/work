@@ -81,7 +81,7 @@ export const idleDeadline = (
   const total = deadline(ms, caller);
   const idle = new AbortController();
   let last = Date.now();
-  let handle: ReturnType<typeof setTimeout> | undefined = undefined;
+  let handle: ReturnType<typeof setTimeout> | undefined;
   const look = () => {
     const quiet = Date.now() - last;
     if (quiet >= idleMs) {

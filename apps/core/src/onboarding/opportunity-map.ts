@@ -32,7 +32,7 @@ import {
   topThree,
 } from "./opportunity-map-checks.ts";
 import type { MapInput } from "./opportunity-map-checks.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 
 // The opportunity map (`@grasp-os/shared/opportunity-map`): the audit's
 // report, written in the company's own Grasp once its people have been

@@ -571,10 +571,11 @@ const variantStyles = stylex.create({
   // Its ink, its fills and its ring's colour are ghostVars, which the part that holds it may set.
   ghost: {
     color: ghostVars.ink,
-    // Held on (aria-pressed: a group's chosen view, a format toggle): the press's fill stays.
+    // Held on (aria-pressed: a group's chosen view, a format toggle), or its menu or popover open
+    // (data-open): the press's fill stays.
     backgroundColor: {
       default: "transparent",
-      ":is([aria-pressed=true])": ghostVars.active,
+      ":is([aria-pressed=true], [data-open])": ghostVars.active,
     },
     boxShadow: "none",
   },
@@ -676,11 +677,11 @@ const liveStyles = stylex.create({
   ghost: {
     backgroundColor: {
       default: "transparent",
-      ":is([aria-pressed=true])": ghostVars.active,
+      ":is([aria-pressed=true], [data-open])": ghostVars.active,
       ":hover": {
         default: null,
         [HOVER]: ghostVars.hover,
-        ":is([aria-pressed=true])": ghostVars.active,
+        ":is([aria-pressed=true], [data-open])": ghostVars.active,
       },
       ":active": { default: ghostVars.active, [HOVER]: ghostVars.active },
     },

@@ -62,6 +62,23 @@ const caseOf = async (currentAt?: number, addAt?: number) => {
 const kept = { version: 2, newer: undefined, current: "second read" };
 const dropped = { version: 1, newer: true, current: "first read" };
 
+/** Adds `texts` in order, each a change of its own read at its time; the last answer and the current text. */
+const reads = async (...texts: [string, number][]) => {
+  const source = `test:${crypto.randomUUID()}`;
+  let last:
+    | Awaited<ReturnType<ReturnType<typeof store>["addSource"]>>
+    | undefined;
+  for (const [index, [text, readAt]] of texts.entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- in order
+    last = await store().addSource(adding(source, String(index), text, readAt));
+  }
+  return {
+    version: last?.version,
+    newer: last?.newer,
+    current: await currentText(source),
+  };
+};
+
 describe("an add that says when its text was read", () => {
   it("is made as ever unless the current version was read later", async () => {
     const at = Date.now();
@@ -115,24 +132,6 @@ describe("an add that says when its text was read", () => {
 
   it("holds an earlier read against the latest read of the current text, however the reads arrive", async () => {
     const at = Date.now();
-    /** Adds `texts` in order, each a change of its own read at its time; the last answer and the current text. */
-    const reads = async (...texts: [string, number][]) => {
-      const source = `test:${crypto.randomUUID()}`;
-      let last:
-        | Awaited<ReturnType<ReturnType<typeof store>["addSource"]>>
-        | undefined;
-      for (const [index, [text, readAt]] of texts.entries()) {
-        // oxlint-disable-next-line no-await-in-loop -- in order
-        last = await store().addSource(
-          adding(source, String(index), text, readAt)
-        );
-      }
-      return {
-        version: last?.version,
-        newer: last?.newer,
-        current: await currentText(source),
-      };
-    };
     await expect(
       Promise.all([
         // A at 1, A again at 3 (the same version), B read at 2 lands last.
@@ -173,10 +172,8 @@ describe("an add that says when its text was read", () => {
     const asked: NewInstructions = sent;
     const refused = await store()
       .addInstructions(asked)
-      .then(
-        () => "written",
-        () => "refused"
-      );
+      .then(() => "written")
+      .catch(() => "refused");
     const [current] = await store().readCurrent({
       sources: [source],
       reader: { person: crypto.randomUUID(), groups: [group] },

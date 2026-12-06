@@ -194,35 +194,35 @@ const permissions = {
 const nested = (levels: number): string =>
   `${"[".repeat(levels - 1)}0${"]".repeat(levels - 1)}`;
 
-describe("a workflow's data", () => {
-  /** What a run of a mail and a wait reads, on a first run and on its replay. */
-  const readsOf = async () => {
-    const seen: unknown[] = [];
-    const workflow = defineWorkflow({
-      args: v.object({ who: v.string() }),
-      permissions,
-      handler: async (ctx, args) => {
-        const sent: unknown = await ctx.connections.mail.send(
-          { to: args.who },
-          { step: "send" }
-        );
-        const reply: unknown = await ctx.events.replies.waitFor(
-          { type: "grasp.reply.received", timeout: "3 days" },
-          { step: "reply" }
-        );
-        seen.push({ args, sent, reply, ctx });
-        return null;
-      },
-    });
-    const first = engineOf({
-      answers: new Map([["mail.send", hostileAnswer]]),
-    });
-    await workflow.run(first.engine, { who: "ada@example.com" });
-    const replayed = engineOf({ journal: first.journal });
-    await workflow.run(replayed.engine, { who: "ada@example.com" });
-    return { seen, madeOnReplay: replayed.made };
-  };
+/** What a run of a mail and a wait reads, on a first run and on its replay. */
+const readsOf = async () => {
+  const seen: unknown[] = [];
+  const workflow = defineWorkflow({
+    args: v.object({ who: v.string() }),
+    permissions,
+    handler: async (ctx, args) => {
+      const sent: unknown = await ctx.connections.mail.send(
+        { to: args.who },
+        { step: "send" }
+      );
+      const reply: unknown = await ctx.events.replies.waitFor(
+        { type: "grasp.reply.received", timeout: "3 days" },
+        { step: "reply" }
+      );
+      seen.push({ args, sent, reply, ctx });
+      return null;
+    },
+  });
+  const first = engineOf({
+    answers: new Map([["mail.send", hostileAnswer]]),
+  });
+  await workflow.run(first.engine, { who: "ada@example.com" });
+  const replayed = engineOf({ journal: first.journal });
+  await workflow.run(replayed.engine, { who: "ada@example.com" });
+  return { seen, madeOnReplay: replayed.made };
+};
 
+describe("a workflow's data", () => {
   it("is frozen JSON with no prototype, the first time and on replay", async () => {
     const { seen, madeOnReplay } = await readsOf();
     const values = seen.flatMap((run) => [

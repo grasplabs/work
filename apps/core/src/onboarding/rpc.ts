@@ -106,7 +106,7 @@ import {
   eraseOwedRosters,
 } from "./new-brain.ts";
 import { mondayOf } from "./rules.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import { summaryOf } from "./summary.ts";
 
 // The onboarding over `/rpc`. The company's admin (and Grasp's staff,

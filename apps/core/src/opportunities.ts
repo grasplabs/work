@@ -29,7 +29,7 @@ import { models } from "./models.ts";
 import type { OwnCount } from "./onboarding/brain-intake.ts";
 import type { Proposer } from "./onboarding/proposals.ts";
 import { drawingText } from "./onboarding/routine.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { StandingDrawing } from "./onboarding/store.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
 

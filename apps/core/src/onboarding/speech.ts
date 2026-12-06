@@ -32,7 +32,8 @@ import { auditStaffRoute } from "../staff-audit.ts";
 import { fromOwnSite, interviewCaller } from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { shownWordsOf, spokenOf } from "./spoken-lines.ts";
-import { adminWho, onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
+import { adminWho } from "./store.ts";
 import type { Took } from "./store.ts";
 
 // `POST /api/speech` (`@grasp-os/shared/voice`): a line of the onboarding
