@@ -137,8 +137,8 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // waits longer after each failure, up to an hour, or as long as the
 // provider asks; a source that failed `failedLimit` times in a row is
 // recorded in the audit log, and, when it was refused access (401, 403,
-// 404), read only daily from then on. One whose service isn't switched on
-// for Grasp (`SourceError.serviceOff`) is recorded as failed, never as
+// 404), read only daily from then on. One whose service no connection
+// fixes (`SourceError.noConnectionFixes`) is recorded as failed, never as
 // refused, and waits an hour at least between tries, also while it is
 // being primed. A source is read only while the
 // outbox has room for all a read can find, so it never holds more than
@@ -698,7 +698,8 @@ const eventIdMaxLength = 200;
  * The ID `event` is delivered under: the provider's ID of the item, or,
  * when that is longer than an event's ID may be, its hash. Either is the
  * same for the same item read again, which is all the ID is for (the
- * outbox's key, core's trigger key, the audit log's provenance). The
+ * outbox's key, but a sync page's part's, keyed by its page: `ReadEvent`;
+ * core's trigger key; the audit log's provenance). The
  * payload of connect's own types carries the provider's ID in full
  * whichever it is; a declared event's carries what its connector put in
  * it.
@@ -867,17 +868,21 @@ const keepRead = async (
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   const events = await Promise.all(
-    found.events.map(async (event) => ({
-      id: await eventIdOf(event),
-      payload: event.payload,
-      stamp: event.stamp,
-    }))
+    found.events.map(async (event) => {
+      const id = await eventIdOf(event);
+      return {
+        id,
+        key: JSON.stringify([source.id, event.key ?? id]),
+        payload: event.payload,
+        stamp: event.stamp,
+      };
+    })
   );
   const done = new Date();
   const hold = holdOf(
     source,
     sync,
-    events.map((event) => JSON.stringify([source.id, event.id]))
+    events.map((event) => event.key)
   );
   const truncated = found.truncated === true;
   const { dropped = 0 } = found;
@@ -907,7 +912,7 @@ const keepRead = async (
     db
       .insert(connectorEvents)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${JSON.stringify([source.id, event.id])},
+        sql`SELECT ${crypto.randomUUID()}, ${event.key},
           ${connection.id},
           ${JSON.stringify({
             id: event.id,
@@ -1031,8 +1036,8 @@ const waitedOutPause = async (
 /**
  * How long a source waits after its `failures`th failure in a row, not a
  * refusal: as long as the provider asked, or backing off to `maxWait`;
- * for a service not switched on for Grasp, an hour at least, primed or
- * not, as nothing but switching it on changes it.
+ * for a service no connection fixes (`noConnectionFixes`), an hour at
+ * least, primed or not, as nothing but switching it on changes it.
  */
 const failedWait = (
   error: SourceError | undefined,
@@ -1041,7 +1046,7 @@ const failedWait = (
 ): number => {
   // The provider's own wait as it gave it; only a computed one is capped.
   const wait = error?.retryAfterMs ?? Math.min(backoffMs(failures), maxWait);
-  return error?.serviceOff === true ? Math.max(wait, maxWaitMs) : wait;
+  return error?.noConnectionFixes === true ? Math.max(wait, maxWaitMs) : wait;
 };
 
 /**
@@ -1082,7 +1087,7 @@ const failedDetail = (
  * `failedLimit`th failure in a row is recorded in the audit log, once: as
  * refused when the provider refused access, and the source is read only
  * daily for as long as it is; as failed for any other reason, and it goes
- * on being tried. A service not switched on for Grasp (`serviceOff`) is
+ * on being tried. A service no connection fixes (`noConnectionFixes`) is
  * never refused, and waits an hour at least, primed or not: nothing but
  * switching it on changes it. A source that failed outright
  * (`failsSource`) counts as failed `failedLimit` times at least, so the
@@ -1104,7 +1109,7 @@ const failRead = async (
   const sourceError = error instanceof SourceError ? error : undefined;
   const failures = failuresAfter(source, sourceError);
   const refused =
-    sourceError?.serviceOff !== true &&
+    sourceError?.noConnectionFixes !== true &&
     sourceError?.status !== undefined &&
     !sourceError.throttled &&
     refusedStatuses.has(sourceError.status) &&

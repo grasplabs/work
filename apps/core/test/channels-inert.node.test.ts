@@ -141,13 +141,19 @@ const decodedBySlack = (text: string): string =>
   );
 
 describe("what the model wrote, as a chat app gets it", () => {
-  it("holds no link, image or definition a Teams card reads, beyond an address shown whole, in any answer or any prefix of one", () => {
-    // A card's `TextBlock` renders no HTML, so a tag is only words there.
-    const shown = answers.flatMap(prefixesOf).map(inertOn("teams"));
-    expect(shown.flatMap((text) => leadsSomewhere(text, false))).toStrictEqual(
-      []
-    );
-  });
+  // Every prefix of every answer: seconds on a laptop, several times that
+  // on a loaded CI runner, past Vitest's 5 s default.
+  it(
+    "holds no link, image or definition a Teams card reads, beyond an address shown whole, in any answer or any prefix of one",
+    { timeout: 60_000 },
+    () => {
+      // A card's `TextBlock` renders no HTML, so a tag is only words there.
+      const shown = answers.flatMap(prefixesOf).map(inertOn("teams"));
+      expect(
+        shown.flatMap((text) => leadsSomewhere(text, false))
+      ).toStrictEqual([]);
+    }
+  );
 
   it("holds no link, image, definition or HTML in Teams' message text, beyond an address shown whole, in any answer", () => {
     const shown = answers.map(inertInMessage("teams"));

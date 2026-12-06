@@ -10,6 +10,7 @@ import type {
   RecallRequest,
   WorkOverview,
 } from "@grasp-os/brain-next/contract";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
@@ -85,7 +86,7 @@ describe("recall's counts, as staff see them", () => {
 
   it("counts each recall by the ways its question had something for, as of a moment never by meaning", async () => {
     await addWithVector("The invoice INV-2026-17 is paid by the supplier.");
-    const meaning = { model, vector };
+    const meaning = { model, vector, floor: shippedModel.meaningFloor };
     const before = await counts();
 
     // Words alone; words and exact; words, exact and meaning; meaning as
@@ -122,7 +123,7 @@ describe("recall's counts, as staff see them", () => {
 
   it("counts a way whose search failed as failed, and the recall fails", async () => {
     await addWithVector("The pallets wait in hall three.");
-    const meaning = { model, vector };
+    const meaning = { model, vector, floor: shippedModel.meaningFloor };
     // The vector way's codes can't be read: the store holds a vector of
     // the model, but its scan fails.
     await runInDurableObject(store(), (_instance, state) => {
@@ -176,7 +177,7 @@ describe("recall's counts, as staff see them", () => {
     await expect(
       recall("pallets", {
         withoutMeaning: "failed",
-        meaning: { model, vector },
+        meaning: { model, vector, floor: shippedModel.meaningFloor },
       })
     ).rejects.toThrow("Gives a vector and why it has none");
     await expect(

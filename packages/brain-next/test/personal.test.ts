@@ -17,6 +17,7 @@ import type {
   NewMemory,
   Reader,
 } from "@grasp-os/brain-next/contract";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { DurableObject, env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -35,6 +36,9 @@ import {
 } from "../src/contract.ts";
 import { eraseChunksPerBatch } from "../src/erasure.ts";
 import { BrainStore } from "../src/store.ts";
+
+/** The floor of the model core ships, which its recalls by meaning carry. */
+const floor = shippedModel.meaningFloor;
 
 /** A store, as its namespace gives it. */
 type Store = DurableObjectStub<BrainStore>;
@@ -1039,7 +1043,7 @@ describe("a person's own store", () => {
         {
           question,
           budget,
-          meaning: { model: splitModel, vector: vectorOf(question) },
+          meaning: { model: splitModel, vector: vectorOf(question), floor },
         },
         { question, budget, asOf: between },
       ])
@@ -1508,6 +1512,7 @@ const byMeaningOf = (model: { name: string; build: string }, who = person) => ({
     vector: Array.from({ length: splitDimensions }, (_, at) =>
       at === 0 ? 1 : 0
     ),
+    floor,
   },
 });
 
@@ -2092,7 +2097,7 @@ describe("recall by meaning across stores", () => {
     const asking = {
       question: "elephant",
       budget: whole,
-      meaning: { model: splitModel, vector },
+      meaning: { model: splitModel, vector, floor },
     };
     const single = await called(shared().recall({ ...asking, reader: one }));
     const split = packAcross(asking.question, asking.budget.tokens, [

@@ -1,17 +1,20 @@
 /**
  * Someone's interview on the e2e stack (e2e/interview.e2e.ts and the
  * journeys): their link sent, signed in as the address it went to, where
- * it stands as Grasp's admin reads it, and Stephen's voice outside the
- * conversation refused, as a stack without one does. The conversation
+ * it stands as Grasp's admin reads it, Stephen's voice outside the
+ * conversation refused, as a stack without one does, and the guide before
+ * it read through on the page's clock. The conversation
  * itself is with Grasp's agent, which a journey plays in the browser
  * (e2e/interview-agent.ts).
  */
-import type { Page, Route } from "@playwright/test";
+import { expect } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { interviewLinkOf } from "./interview-link.ts";
 import { apiOf, signInAs, signInTo } from "./people.ts";
 import type { Person } from "./people.ts";
+import { readInto, readPast } from "./speech.ts";
 
 /** Today, as core's plan reads it (UTC). */
 export const today = (): string => new Date().toISOString().slice(0, 10);
@@ -87,4 +90,43 @@ export const voiceless = async (page: Page): Promise<{ lines: number }> => {
     });
   });
   return refused;
+};
+
+/**
+ * How long the guide may take on the page's clock to its last step, where
+ * his orb offers "I'm ready" (apps/web/src/interview/guide.tsx). Sound is
+ * on in these specs and the voice refused (`voiceless`), so each line is
+ * read silently at the pace of speech, once: typing, its four lines before
+ * "I'm ready" took 46 s in English; talking, all six would take about
+ * 60 s, with room to spare for a longer language. A spec that turns sound
+ * off makes each line stand 1.6 times as long (`readMoreShare`), about
+ * 72 s typing and 91 s talking: this would have to grow with it.
+ */
+const guideMs = 90_000;
+
+/**
+ * Through the guide to its end, where they press `ready` ("I'm ready" in
+ * their language), and on to the conversation's `first` question. The
+ * guide plays by itself, a line at a time, each standing as long as it
+ * takes to read, and his one line once pressed: read on the page's clock
+ * (speech.ts's `installReadingClock`, before the page loads), every step
+ * of it. The conversation after it runs on the page's clock as it is: it
+ * gives his first line a few seconds on it, which reading on would spend.
+ */
+export const throughTheGuide = async (
+  page: Page,
+  { ready, first }: { ready: Locator; first: Locator }
+): Promise<void> => {
+  // Offered only at the guide's last step, never before it was read.
+  await expect(ready).toBeHidden();
+  // His orb is the button, there only once offered and breathing from
+  // then on: a look waits for it to show, not to be still. On CI's runner
+  // a still check took most of a look's 100 ms on its own (two animation
+  // frames, about 90 ms), so no look ever saw it clickable (December
+  // 2026). The press itself waits for it to be still, in real time.
+  await readInto(page, ready, guideMs);
+  await ready.click();
+  // His one line read, the guide goes, and its orb with it.
+  await readPast(page, ready);
+  await expect(first).toBeVisible();
 };

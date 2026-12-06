@@ -7,7 +7,8 @@
 import { build, defaultClientConditions } from "vite-plus";
 import type { Rolldown } from "vite-plus";
 
-import { buildConnector, sdkEntries } from "./src/connector.ts";
+import { sdkEntries } from "./src/connector-imports.ts";
+import { buildConnector } from "./src/connector.ts";
 import type {
   ConnectorBuild,
   ConnectorFiles,

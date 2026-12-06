@@ -337,6 +337,74 @@ const searchEventOf = async (
 };
 
 describe("the model's search of the brain", setUpTime, () => {
+  it("finds the person a search of common words alone names, by the name", async () => {
+    const person = await signedInWithRole(idp, "user");
+    const tag = word();
+    const will = `Will drives the van for ${tag}`;
+    const ben = `Ben runs the depot for ${tag}`;
+    for (const [name, statement] of [
+      ["Will", will],
+      ["Ben", ben],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one memory at a time
+      await rememberAs(env, person.userId, {
+        change: crypto.randomUUID(),
+        about: { kind: "person", names: [name] },
+        type: "fact",
+        statement,
+        quote: statement,
+      });
+    }
+    const { stub, chat, ask } = await chatOf(
+      person.userId,
+      toolStep("searchBrain", { question: "Who is Will?" }),
+      toolStep("searchBrain", { question: "Wie is Ben?" }),
+      says("Found them.")
+    );
+
+    await ask(`Who works for ${tag}?`);
+
+    const results = await toolResults(stub, chat.id);
+    const [forWill, forBen] = results.filter(
+      ({ tool }) => tool === "searchBrain"
+    );
+    expect({
+      will: forWill?.text.includes(will),
+      ben: forBen?.text.includes(ben),
+    }).toStrictEqual({ will: true, ben: true });
+  });
+
+  it("searches what the model asks for as written, a single name or a word of thanks alike", async () => {
+    const person = await signedInWithRole(idp, "user");
+    const depot = word();
+    const lease = `Dale signs the lease of depot ${depot}.`;
+    const cards = `Thanks from depot ${depot}: the cards arrived.`;
+    for (const text of [lease, cards]) {
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text,
+        readers: { kind: "owner", personId: person.userId },
+      });
+    }
+    const { stub, chat, ask } = await chatOf(
+      person.userId,
+      toolStep("searchBrain", { question: "Dale?" }),
+      toolStep("searchBrain", { question: "Thanks!" }),
+      says("Found them.")
+    );
+
+    await ask(`Who signs for depot ${depot}?`);
+
+    const results = await toolResults(stub, chat.id);
+    const [name, thanks] = results.filter(({ tool }) => tool === "searchBrain");
+    expect({
+      name: name?.text.includes(lease),
+      thanks: thanks?.text.includes(cards),
+    }).toStrictEqual({ name: true, thanks: true });
+  });
+
   it("hands over only data, the recall before the question and the search alike, and says how to read it once, in the instructions of every request", async () => {
     const person = await signedInWithRole(idp, "user");
     const depot = word();

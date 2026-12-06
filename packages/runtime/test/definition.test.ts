@@ -588,7 +588,7 @@ describe("operations", () => {
     expect(unsearched.tables[0]?.searchIndex).toBeUndefined();
   });
 
-  test("move a field to its place, keeping its ID, and refuse a place its table hasn't", () => {
+  test("move a field to its place, keeping its ID, the schema written in that order, and refuse a place its table hasn't", () => {
     const moved = applyOperation(tasks(), {
       op: "moveField",
       table: "tasks",
@@ -602,6 +602,7 @@ describe("operations", () => {
       ["id2", "title"],
       ["id3", "done"],
     ]);
+    expect(schemaSource(moved)).toMatch(/owner:[\s\S]*title:[\s\S]*done:/u);
     expect(() =>
       applyOperation(tasks(), {
         op: "moveField",
