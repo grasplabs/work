@@ -22,6 +22,7 @@ import {
   heldCards,
   lineFor,
   lineForFailure,
+  notTaken,
   refusalOf,
   typingIn,
 } from "./channels/answer.ts";
@@ -32,6 +33,7 @@ import { countSignal } from "./channels/signals.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
 import { channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
+import type { HandedBack } from "./chat-harness.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { answersAlone } from "./chat-turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
@@ -244,6 +246,31 @@ export class ChannelConversation extends ConversationObject {
       this.#stopTyping();
       this.#deliver();
     },
+    // No box to hand them back to: each message is answered where it was
+    // sent, as the door answers one it couldn't hand over (`notTaken`).
+    handedBack: (handed) => {
+      this.ctx.waitUntil(this.#notTaken(handed));
+    },
+    // What became of the write its last turn waited on is known: the turn
+    // that hears it starts here, in the language and for the request its
+    // question was asked in.
+    followUp: async (model, turnId) => {
+      const personId = this.conversation.transcript.facts?.personId;
+      if (personId === undefined) {
+        return;
+      }
+      const chat = await this.conversation.turnChat(personId);
+      const key = model.key ?? "";
+      await this.conversation.followUp(
+        chat,
+        { title: "", make: null },
+        model,
+        turnId,
+        (_turnId, end) => {
+          this.#ended(key, end);
+        }
+      );
+    },
     factsOf: async (ref) => {
       this.#row = await channelThreadAt(this.ownEnv, ref);
       return this.#row?.facts;
@@ -420,6 +447,34 @@ export class ChannelConversation extends ConversationObject {
     });
     this.#stopTyping();
     this.#deliver();
+  }
+
+  /**
+   * Answers each message the turn handed back unasked (`HandedBack`), by
+   * its message ID, in the language it was asked in, with why: once, best
+   * effort, as the line of a message the door couldn't hand over.
+   */
+  async #notTaken({ questions, stop }: HandedBack): Promise<void> {
+    try {
+      const where = await this.#place();
+      const thread = await this.#poster();
+      for (const { id, key } of questions) {
+        if (id !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- in the order asked
+          await notTaken(this.ownEnv, thread, {
+            platform: where.platform,
+            messageId: id,
+            locale: askedBy(key ?? null).locale,
+            error: stop,
+          });
+        }
+      }
+    } catch (error) {
+      log.warn("channel.not_taken_unsaid", {
+        channelConversation: this.ctx.id.name,
+        ...errorFields(error),
+      });
+    }
   }
 
   #stopTyping(): void {
@@ -874,7 +929,7 @@ export class ChannelConversation extends ConversationObject {
           return false;
         }
         mark(
-          harness.activeTurn() !== undefined && !harness.waitsOnPerson(),
+          harness.activeTurn() !== undefined,
           saved.map(({ memory }) => memory.memory)
         );
         return true;

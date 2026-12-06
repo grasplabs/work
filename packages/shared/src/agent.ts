@@ -19,6 +19,10 @@ export const agentErrors = defineErrorFamily({
     "This chat used something only its person can read, so a write to an App waits for them to confirm it, which they can do only in a chat in Grasp or in their direct message with you. Nothing was written: tell them they can do it there.",
   "agent.held_call_failed":
     "The App ran into a problem with this change, so it may not have been made. Check the App.",
+  "agent.held_not_cancelled":
+    "The change that was waiting couldn't be cancelled. Try again.",
+  "agent.held_sending":
+    "A change you approved is still being sent. Send your message again in a moment.",
   // Making and changing the company's agents (agents.ts).
   "agent.record_invalid":
     "The agent's name, job or picture can't be used. Check them and try again.",
@@ -104,6 +108,8 @@ export const agentErrors = defineErrorFamily({
     "Grasp couldn't reach this chat for a while, so the answer stopped.",
   "agent.run_calls_spent":
     "This code run has made all the API calls one run may. Run the rest in another code step.",
+  "agent.run_waits":
+    "This script made a change that waits for the person's OK, so it can't do more, and your turn ends with this step. Return now, and say what waits in the response that runs the step: a note in a later turn says what they decided.",
   "agent.write_untraced":
     "This change names an ID or value that neither the person said in this chat nor anything you read holds, so it wasn't asked for. Use only what they said or what you read; ask them for what is missing.",
   "agent.write_recipient_unsaid":

@@ -658,7 +658,7 @@ export interface DraftCallOptions {
     readSet: Record<string, number>
   ) => void;
   /**
-   * The chat's agent's own call (`env.buildCall`): told what the draft's
+   * The chat's agent's own call (`tools.buildCall`): told what the draft's
    * code threw, as data, and nothing is kept for its next check, since it
    * hears how the call went itself.
    */

@@ -1,4 +1,5 @@
 import type {
+  ChatHandedBack,
   ChatMessage,
   ChatPartial,
   ChatPartialUpdate,
@@ -23,6 +24,8 @@ export interface ChatState {
   /** The questions sent meanwhile that its turn hasn't taken yet. */
   queued: ChatQueued[];
   stopped: ChatStop | null;
+  /** The questions its last turn handed back unasked; `null` for none. */
+  handedBack: ChatHandedBack | null;
   /** Whether its last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
   /** How often what waits changed, over the chat's life: what `waits` is read again on, never sent. */
@@ -75,12 +78,12 @@ export const partialUpdate = (
     from: text.from,
     text: text.added,
     reasoning: { from: reasoning.from, text: reasoning.added },
-    code: now.code.map(({ callId, code }) => {
+    code: now.code.map(({ callId, code, description }) => {
       const step = gained(
         shown?.code.find((before) => before.callId === callId)?.code ?? "",
         code
       );
-      return { callId, from: step.from, code: step.added };
+      return { callId, from: step.from, code: step.added, description };
     }),
     tools: now.tools,
   };
@@ -157,6 +160,7 @@ export class ChatUpdates {
       running,
       queued,
       stopped,
+      handedBack,
       cutOff,
       worked,
       provenance,
@@ -182,6 +186,7 @@ export class ChatUpdates {
       running,
       ...(queued.length === 0 ? {} : { queued }),
       stopped,
+      ...(handedBack === null ? {} : { handedBack }),
       cutOff,
       ...(workedNow === this.#workedSent ? {} : { worked }),
       checking,

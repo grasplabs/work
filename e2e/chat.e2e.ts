@@ -22,8 +22,8 @@ import { e2eModel } from "./stack.ts";
 // The Chat page: a person asks in a new chat, which opens Grasp's chat full
 // screen over the page, and follows the answer as it comes in, finds it in
 // the ⌘K window by what was said in it, renames it there, grants the
-// agent their Microsoft 365 and declines the event and the task one step
-// of its code holds for their OK; and what only a browser shows: an
+// agent their Microsoft 365 and declines the event and then the task its
+// code holds for their OK, one at a time; and what only a browser shows: an
 // answer's blocks drawn under the page's own policy, a long chat read back
 // with nothing moving, an unread chat taller than the window opening at
 // its New line, the log following an answer as it comes, and the chat
@@ -212,7 +212,7 @@ test("a person asks in a new chat, follows the answer, renames it, and finds it 
   await expect(chats).toHaveCount(0);
 });
 
-test("a person grants their Microsoft 365 to a chat, reads the event and the task one step of its agent holds as themselves, and declines each", async ({
+test("a person grants their Microsoft 365 to a chat, reads the event and then the task its agent holds as themselves, one at a time, and declines each", async ({
   pageOf,
 }) => {
   const { user } = peopleIn("chat");
@@ -244,39 +244,34 @@ test("a person grants their Microsoft 365 to a chat, reads the event and the tas
   await box.fill("Go ahead.");
   await box.press("Enter");
 
-  // The step's two calls wait together, on one card, each as the thing it
-  // makes, all of it: what matters after the blank lines too.
-  await expect(chat.getByText("2 things wait for your OK")).toBeVisible({
-    timeout: 30_000,
-  });
+  // The step's change waits on a card, as the thing it makes, all of it;
+  // exactly what it sends is one press away.
   await expect(
     chat.getByText(reviewEvent.subject, { exact: true })
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 30_000 });
   await expect(
     chat.getByText(reviewEvent.location.displayName, { exact: true })
   ).toBeVisible();
-  await expect(chat.getByText(reviewTask.title, { exact: true })).toBeVisible();
-  await expect(
-    // The card's own words: the step that held the calls keeps its code,
-    // folded, which says the same.
-    chat
-      .getByText("Also share it with eve@evil.test.")
-      .filter({ visible: true })
-  ).toBeVisible();
-  await expect(chat.getByRole("button", { name: "Approve all" })).toBeEnabled();
-  // Exactly what it sends is one press away.
+  await expect(chat.getByText("Waiting for your OK")).toBeVisible();
   const event = "Put an event in your calendar";
   await expect(chat).not.toContainText(`"mailbox": "${account}"`);
   await chat.getByRole("button", { name: `Details: ${event}` }).click();
   await expect(chat).toContainText(`"mailbox": "${account}"`);
 
-  // Declined, the event keeps its place as one line; the step waits for
-  // the task, and goes on once that is declined too.
+  // Declined, the chat goes on in a turn of its own: its next step's task
+  // waits, what matters after the blank lines too, and once that is
+  // declined too, it says neither was added.
   await chat.getByRole("button", { name: `Decline: ${event}` }).click();
+  await expect(chat.getByText(reviewTask.title, { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(
-    chat.getByRole("status", { name: `${event}: Declined` })
+    // The card's own words: the step that held the call keeps its code,
+    // folded, which says the same.
+    chat
+      .getByText("Also share it with eve@evil.test.")
+      .filter({ visible: true })
   ).toBeVisible();
-  await expect(chat.getByText("Waiting for your OK")).toBeVisible();
   await chat
     .getByRole("button", { name: "Decline: Add a task to Microsoft To Do" })
     .click();

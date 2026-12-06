@@ -1,6 +1,17 @@
 import { awaitWithContext } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord/context";
-import type { ImageContent, Message, UserMessage } from "@earendil-works/pi-ai";
+import type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEventStream,
+  ImageContent,
+  Message,
+  Model,
+  SimpleStreamOptions,
+  TranscriptContext,
+  UserMessage,
+} from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
   CompactionEntry,
   CompactionTask,
@@ -18,13 +29,15 @@ import type {
   ContextEdit,
   ContextView,
   Conversation,
+  ConversationId,
   Cursor,
+  DocumentReader,
   EntryId,
   EntryRecord,
   Extension,
   Harness,
-  HookApi,
   ToolRegistration,
+  Tx,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
 import {
@@ -36,31 +49,29 @@ import type { ChatPictureType } from "@grasp-os/shared/chat";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
+import { callableBy } from "./agent-capabilities.ts";
 import { readDocs, searchDocs } from "./agent-docs.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
-import { directTools, filesKnownIn } from "./agent-tools.ts";
+import { capabilityTools, filesKnownIn } from "./agent-tools.ts";
 import {
   askQuestions,
   aboutNotes,
-  executeCode,
+  codeParts,
   filesNoteText,
   makeQuestionsLeft,
   offersPlans,
   pictureLine,
   proposePlan,
-  readApi,
   resultRunId,
   sectionsOf,
   withheldAssistant,
   withheldResult,
 } from "./agent.ts";
-import type {
-  CodeRuns,
-  HeldSteps,
-  QuestionAbout,
-  TurnContext,
-} from "./agent.ts";
+import type { CodeRuns, QuestionAbout, TurnContext } from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
+import { codeRunHooks } from "./code-runs.ts";
+import { ChatSandbox } from "./codemode/chat-sandbox.ts";
+import { codemodeRemote, scriptCall } from "./codemode/sandbox-host.ts";
 
 // The chat agent as a pi-durable extension (GRA-1529): its tools, the
 // sections of its system prompt and the hooks that keep what a chat can no
@@ -104,15 +115,10 @@ export interface ChatAgent {
   /** Whom and where the code acts for; each run adds its own ID. */
   scope: Omit<AgentScope, "runId">;
   runs: CodeRuns;
-  loader: WorkerLoader;
   /** Core's static assets, where the release's docs are (agent-docs.ts). */
   assets: Fetcher;
-  /** Where code runs on-prem, or nowhere but `loader` (`sessionHost`). */
-  sandbox?: () => Fetcher | undefined;
-  /** Each code run's wall-clock limit (`codeTimeoutMs`). */
+  /** Each script's wall-clock limit (`codeTimeoutMs`). */
   codeTimeoutMs: number;
-  /** How a step whose code held calls waits and goes on (held-steps.ts). */
-  held: HeldSteps;
   /**
    * The chat's transcript as the turn starts: the files it read or wrote,
    * which `editFile` may change.
@@ -146,7 +152,7 @@ export interface ChatAgent {
    * Stops the turn, for `reason`: a hook can't end a run itself, so the
    * host aborts the chat's conversation (`Conversation.abort`), and for
    * `agent.history_revoked` withholds what it must (`withhold`). The
-   * request being prepared goes out with nothing the chat read.
+   * request that found it is never sent (`guardedStream`).
    */
   stop: (reason: Error) => void;
 }
@@ -195,25 +201,60 @@ export const noteKind = "grasp.note";
 const startsTurn = (entry: EntryRecord): boolean =>
   entry.kind === questionKind || entry.kind === UserEntry.kind;
 
-// A question carries what the recall before it found (`recallForTurn` in
-// turn-recall.ts) as a part of its own, in a `<recall>` tag that names the
-// recall's run: pi takes nothing between an input and the run's first
-// request, and the run is what a revocation withholds it by, as a code
-// step's result. A tag, as Anthropic and OpenAI advise for context handed
-// to a model, so it reads as structure, never as a label to write into the
-// answer.
+// What a run read reaches the model outside its step's result in a part
+// of a user message, in a tag that names the run: the recall before a
+// question (`recallForTurn` in turn-recall.ts, `<recall>`), as pi takes
+// nothing between an input and the run's first request; and the answer
+// of a write a code step held, once decided (chat-harness.ts `#react`,
+// `<decided>`), the rest of that step's result. The run is what a
+// revocation or an erasure withholds it by, as a code step's result
+// (`editsFor`). A tag, as Anthropic and OpenAI advise for context handed
+// to a model, so it reads as structure, never as a label to write into
+// the answer.
 
-const recallPattern =
-  /^<recall run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/recall>$/u;
+/** The tags of a part that carries what a run read (`runPart`). */
+type RunTag = "recall" | "decided";
 
-/** The run the recall in `part` was, if it is one. */
-const recallRunOf = (part: {
-  type: string;
-  text?: string;
-}): string | undefined =>
-  part.type === "text"
-    ? recallPattern.exec(part.text ?? "")?.groups?.run
+const runPartPattern =
+  /^<(?<tag>recall|decided) run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/\k<tag>>$/u;
+
+/** A part of a user message that carries `text`, which run `runId` read. */
+export const runPart = (
+  tag: RunTag,
+  runId: string,
+  text: string
+): { type: "text"; text: string } => ({
+  type: "text",
+  text: `<${tag} run="${runId}">\n${text}\n</${tag}>`,
+});
+
+/**
+ * The reading `part`, the `index`th of its user message, carries
+ * (`runPart`): its tag, its run and what it says, if it carries one.
+ * Never the first part, which is a question's own words
+ * (`questionContent`), however they look, or a note's lead: core puts a
+ * run's part after it, so words written as such a tag never pass for one.
+ */
+const runPartOf = (
+  part: { type: string; text?: string },
+  index: number
+): { tag: RunTag; run: string; text: string } | undefined => {
+  if (index === 0 || part.type !== "text") {
+    return undefined;
+  }
+  const { tag, run, text } = runPartPattern.exec(part.text ?? "")?.groups ?? {};
+  return (tag === "recall" || tag === "decided") &&
+    run !== undefined &&
+    text !== undefined
+    ? { tag, run, text }
     : undefined;
+};
+
+/** The run whose reading `part`, the `index`th of its message, carries (`runPartOf`). */
+const partRunOf = (
+  part: { type: string; text?: string },
+  index: number
+): string | undefined => runPartOf(part, index)?.run;
 
 /**
  * A question as the model reads it: the person's words, what it is about
@@ -239,12 +280,7 @@ export const questionContent = (
     .map(({ id }) => ({ type: "text" as const, text: pictureLine(id) })),
   ...(recall === undefined
     ? []
-    : [
-        {
-          type: "text" as const,
-          text: `<recall run="${recall.runId}">\n${recall.text}\n</recall>`,
-        },
-      ]),
+    : [runPart("recall", recall.runId, recall.text)]),
 ];
 
 /** The person's own words of a question, as `questionContent` put them first. */
@@ -261,20 +297,13 @@ export const recallTextOf = (message: UserMessage): string | undefined => {
   if (typeof message.content === "string") {
     return undefined;
   }
-  for (const part of message.content) {
-    const text =
-      part.type === "text"
-        ? recallPattern.exec(part.text)?.groups?.text
-        : undefined;
-    if (text !== undefined) {
-      return text;
-    }
-  }
-  return undefined;
+  return message.content
+    .map((part, index) => runPartOf(part, index))
+    .find((found) => found?.tag === "recall")?.text;
 };
 
-/** A user message with each recall of a run in `withheld` read as a note. */
-const withRecallsNoted = (
+/** A user message with each part of a run in `withheld` (`runPart`) read as a note. */
+const withRunPartsNoted = (
   message: UserMessage,
   withheld: ReadonlySet<string>
 ): { message: UserMessage; read: boolean } => {
@@ -282,8 +311,8 @@ const withRecallsNoted = (
     return { message, read: false };
   }
   let read = false;
-  const content = message.content.map((part) => {
-    const run = recallRunOf(part);
+  const content = message.content.map((part, index) => {
+    const run = partRunOf(part, index);
     if (run === undefined || !withheld.has(run)) {
       return part;
     }
@@ -301,10 +330,11 @@ const withRecallsNoted = (
  * pi's summary of earlier questions is a user message of parts too, and
  * reads so as well: its summarizer read them as written. Only as each
  * request sends them: the chat keeps and shows each question as written.
- * Never a recall, which the recall showed so already; the first part is
- * the person's words (`questionContent`), however they look, so words
- * written as a recall's tag are shown too. The host's own notes and
- * notices are text alone, and stay as they are.
+ * Never a part of a run (`runPart`: a recall, a decided write's answer),
+ * which its run showed so already; the first part is the person's words
+ * (`questionContent`), however they look, so words written as such a tag
+ * are shown too. The host's own notes and notices are its own words, or
+ * text alone, and stay as they are.
  */
 const questionsShown = (messages: readonly Message[]): Message[] =>
   messages.map((message) =>
@@ -313,13 +343,34 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
       : {
           ...message,
           content: message.content.map((part, index) =>
-            part.type !== "text" ||
-            (index > 0 && recallRunOf(part) !== undefined)
+            part.type !== "text" || partRunOf(part, index) !== undefined
               ? part
               : { ...part, text: unseenShown(part.text) }
           ),
         }
   );
+
+/**
+ * `content`, a note the host writes into `conversation`'s context in
+ * commit `tx` (a decided write's answer, chat-harness.ts `#react`), with
+ * each part of a run the context withholds already read as a note, as
+ * `withhold` reads it: a run is withheld once, for good (`WithheldDoc`),
+ * so nothing would withhold a part of it written after.
+ */
+export const noteAsWithheld = async (
+  tx: Tx,
+  conversation: Conversation,
+  content: UserMessage["content"]
+): Promise<UserMessage["content"]> => {
+  if (typeof content === "string") {
+    return content;
+  }
+  const doc = await tx.doc(WithheldDoc, conversation.id);
+  return withRunPartsNoted(
+    { role: "user", content, timestamp: 0 },
+    new Set(doc.runs)
+  ).message.content;
+};
 
 /** Whether the context withholds every run in `withheld` already. */
 const leftOut = (
@@ -327,17 +378,23 @@ const leftOut = (
   runs: readonly string[]
 ): boolean => [...withheld].every((run) => runs.includes(run));
 
+/** A chat's conversation, as read where its withheld runs are kept. */
+export interface ChatReader {
+  reader: DocumentReader;
+  conversationId: ConversationId;
+}
+
 /** Whether the model may read the context as it is: nothing withheld in it. */
 const mayRead = async (
   agent: Pick<ChatAgent, "withheld">,
-  api: HookApi,
+  { reader, conversationId }: ChatReader,
   context: Context
 ): Promise<boolean> => {
   const withheld = await agent.withheld();
   if (withheld.size === 0) {
     return true;
   }
-  const doc = await api.snapshot(WithheldDoc, api.conversationId, context);
+  const doc = await reader.snapshot(WithheldDoc, conversationId, context);
   return leftOut(withheld, doc?.runs ?? []);
 };
 
@@ -401,7 +458,7 @@ export const mustWithhold = async (
   }, context);
 };
 
-/** The runs whose results `message` holds: a code step's, or a recall's. */
+/** The runs whose results `message` holds: a code step's, or a part of one's (`runPart`). */
 const runsIn = (message: Message): string[] => {
   if (message.role === "toolResult") {
     const run = resultRunId(message);
@@ -410,23 +467,56 @@ const runsIn = (message: Message): string[] => {
   if (message.role !== "user" || typeof message.content === "string") {
     return [];
   }
-  return message.content.flatMap((part) => recallRunOf(part) ?? []);
+  return message.content.flatMap((part, index) => partRunOf(part, index) ?? []);
+};
+
+/**
+ * Whether `message` is an answer the model wrote to the end: not one cut
+ * off, failed or put off, nor one that only calls tools, whose results it
+ * reads before it answers.
+ */
+const answers = (message: Message): boolean =>
+  message.role === "assistant" &&
+  (message.stopReason === "stop" || message.stopReason === "length");
+
+/**
+ * The runs whose first entry `message` is: a code step's result, or a
+ * recall. A run's other entries come after it: a decided write's answer
+ * (`<decided>`) follows its step's result.
+ */
+const runsOpenedIn = (message: Message): string[] => {
+  if (message.role !== "user" || typeof message.content === "string") {
+    return message.role === "toolResult" ? runsIn(message) : [];
+  }
+  return message.content.flatMap((part, index) => {
+    const found = runPartOf(part, index);
+    return found?.tag === "recall" ? [found.run] : [];
+  });
 };
 
 /**
  * pi's edits that keep `withheld`'s runs out of `view`, the context as the
  * model reads it now, each replacing what one entry gives the model: the
- * result of each run in it, a code step's or a recall's, read as a note,
- * and so is everything the model wrote after it in its turn, which may
- * repeat what it read, up to the next question. A notice steered in
- * mid-turn ends no turn. Each call keeps its ID and its result; the
+ * result of each run in it, a code step's or a part of a run's (`runPart`:
+ * a recall, a decided write's answer), read as a note, and so is
+ * everything the model wrote after it in its turn, which may repeat what
+ * it read, up to the next question. A notice steered in
+ * mid-turn ends no turn. Nor does a question that comes before the model
+ * wrote anything after what was read (a stop, then "Did it go?"; a note
+ * of a decided write before the person's next message): the first answer
+ * it writes then read it too. Each call keeps its ID and its result; the
  * person's words stay as they are. The note never says what was read,
  * from where or how long it was. An entry already read so gets none.
- * `cut` are the runs read earlier in the turn the context starts in, when
- * pi's summary cut it (`cutRuns`): one withheld notes the turn's rest.
+ * A response that only calls tools answers nothing: the model answers
+ * once it read their results. `cut` are the runs read before pi's
+ * summary's cut (`cutRuns`): one withheld read earlier in the turn the
+ * context starts in notes the turn's rest, and one the model wrote no
+ * answer after yet notes its first answer, whatever question came first.
  *
  * And the summary pi made at the context's head, once a run in `added`
- * has no entry in the context: that run's result came before the
+ * has no entry in the context, or had one before the summary's cut
+ * (`summarised`), though another is in it (a decided write's answer
+ * after its step's result): that run's result came before the
  * summary's head, so the summary may say what it read. It reads as
  * {@link withheldSummary} instead, and the context goes on from what pi
  * kept after it. A summary made after a run was withheld read it as a
@@ -441,14 +531,18 @@ const editsFor = (
   view: ContextView,
   withheld: ReadonlySet<string>,
   added: ReadonlySet<string>,
-  cut: readonly string[]
+  cut: CutRuns,
+  summarised: ReadonlySet<string>
 ): ContextEdit[] => {
   const edits: ContextEdit[] = [];
   const kept = new Set<string>();
-  let after = cut.some((run) => withheld.has(run));
+  // Read as a note with no answer of the model's after it yet: the next
+  // it writes read it, whatever question comes first.
+  let unanswered = cut.unanswered.some((run) => withheld.has(run));
+  let after = unanswered || cut.turn.some((run) => withheld.has(run));
   for (const [index, entry] of view.entries.entries()) {
     if (startsTurn(entry)) {
-      after = false;
+      after = unanswered;
     }
     for (const run of (entry.model ?? []).flatMap(runsIn)) {
       kept.add(run);
@@ -458,24 +552,27 @@ const editsFor = (
     for (const message of given) {
       const run = resultRunId(message);
       if (message.role === "user") {
-        const noted = withRecallsNoted(message, withheld);
-        after ||= noted.read;
+        const noted = withRunPartsNoted(message, withheld);
+        if (noted.read) {
+          after = true;
+          unanswered = true;
+        }
         messages.push(noted.message);
       } else if (
         message.role === "toolResult" &&
         (after || (run !== undefined && withheld.has(run)))
       ) {
         after = true;
+        unanswered = true;
         messages.push({
           ...message,
           content: [{ type: "text", text: withheldResult }],
         });
+      } else if (message.role === "assistant" && after) {
+        unanswered &&= !answers(message);
+        messages.push(withheldAssistant(message));
       } else {
-        messages.push(
-          message.role === "assistant" && after
-            ? withheldAssistant(message)
-            : message
-        );
+        messages.push(message);
       }
     }
     if (JSON.stringify(messages) !== JSON.stringify(given)) {
@@ -483,7 +580,10 @@ const editsFor = (
     }
   }
   const { head } = view;
-  if (CompactionEntry.is(head) && [...added].some((run) => !kept.has(run))) {
+  if (
+    CompactionEntry.is(head) &&
+    [...added].some((run) => !kept.has(run) || summarised.has(run))
+  ) {
     edits.push({
       target: head.id,
       action: "replace",
@@ -495,25 +595,36 @@ const editsFor = (
   return edits;
 };
 
+/** The runs read before pi's summary's cut that still count after it (`cutRuns`). */
+interface CutRuns {
+  /** Read earlier in the turn the context starts in. */
+  turn: string[];
+  /** Read after the model's last answer (`answers`), in that turn or before. */
+  unanswered: string[];
+}
+
 /**
- * The runs read in the turn `view` starts in before pi's summary cut it:
- * from the summary's first kept entry back to the turn's question, read
- * from pi's history, which compaction never changes. None when the
- * context starts at a question, or at no summary.
+ * The runs read before the cut of pi's summary at `view`'s head that
+ * still count after it (`CutRuns`): from the summary's first kept entry
+ * back past the turn's question until an answer of the model's, read from
+ * pi's history, which compaction never changes, and no further than a
+ * reset (`resetSince`). None at no summary.
  */
 const cutRuns = async (
   conversation: Conversation,
   view: ContextView,
   context: Context
-): Promise<string[]> => {
+): Promise<CutRuns> => {
+  const cut: CutRuns = { turn: [], unanswered: [] };
   const [head, first] = view.entries;
-  if (!CompactionEntry.is(head) || first === undefined || startsTurn(first)) {
-    return [];
+  if (!CompactionEntry.is(head) || first === undefined) {
+    return cut;
   }
-  const runs: string[] = [];
+  let started = startsTurn(first);
+  let answered = false;
   let cursor: Cursor | undefined;
   do {
-    // oxlint-disable-next-line no-await-in-loop -- back to the turn's start
+    // oxlint-disable-next-line no-await-in-loop -- back to the turn's start and an answer
     const page = await conversation.entries(
       { maxEntryId: first.id },
       50,
@@ -522,18 +633,84 @@ const cutRuns = async (
     );
     for (const entry of page.items) {
       if (ResetEntry.is(entry)) {
-        return runs;
+        return cut;
       }
       if (entry.id !== first.id && entry.head === undefined) {
-        runs.push(...(entry.model ?? []).flatMap(runsIn));
-        if (startsTurn(entry)) {
-          return runs;
+        for (const message of (entry.model ?? []).toReversed()) {
+          answered ||= answers(message);
+          const runs = runsIn(message);
+          if (!started) {
+            cut.turn.push(...runs);
+          }
+          if (!answered) {
+            cut.unanswered.push(...runs);
+          }
+        }
+        started ||= startsTurn(entry);
+        if (started && answered) {
+          return cut;
         }
       }
     }
     cursor = page.next;
   } while (cursor !== undefined);
-  return runs;
+  return cut;
+};
+
+/**
+ * The runs of `runs` that had an entry before the cut of the summary at
+ * `view`'s head, though one of theirs is in the context: a decided
+ * write's answer (`<decided>`) whose step's result the summary took in.
+ * Read back from the summary's first kept entry, in pi's history, as far
+ * as a reset (`cutRuns`), only for the runs whose first entry
+ * (`runsOpenedIn`) isn't in the context, and only until each is found.
+ */
+const summarisedRuns = async (
+  conversation: Conversation,
+  view: ContextView,
+  runs: ReadonlySet<string>,
+  context: Context
+): Promise<Set<string>> => {
+  const found = new Set<string>();
+  const [head, first] = view.entries;
+  if (!CompactionEntry.is(head) || first === undefined) {
+    return found;
+  }
+  const models = view.entries.slice(1).flatMap((entry) => entry.model ?? []);
+  const opened = new Set(models.flatMap(runsOpenedIn));
+  const sought = new Set(
+    models.flatMap(runsIn).filter((run) => runs.has(run) && !opened.has(run))
+  );
+  if (sought.size === 0) {
+    return found;
+  }
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- back until each is found
+    const page = await conversation.entries(
+      { maxEntryId: first.id },
+      50,
+      cursor,
+      context
+    );
+    for (const entry of page.items) {
+      if (ResetEntry.is(entry)) {
+        return found;
+      }
+      if (entry.id !== first.id && entry.head === undefined) {
+        for (const run of (entry.model ?? []).flatMap(runsIn)) {
+          if (sought.has(run)) {
+            found.add(run);
+          }
+        }
+        if (found.size === sought.size) {
+          return found;
+        }
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return found;
 };
 
 /**
@@ -548,9 +725,10 @@ const cutRuns = async (
  * a stop) for the next write with edits, and would land with this one,
  * over the context the edits were made for: a write with no edits places
  * it first. The commit is refused (`agent.busy`) should a run go,
- * anything wait in the queue, or another summary head the context than
- * the one read: the guard then still holds every request, and the next
- * turn withholds again.
+ * anything wait in the queue, another summary head the context than the
+ * one read, or any entry have come after those read (a decided write's
+ * note, written in clear while its run wasn't withheld yet): the guard
+ * then still holds every request, and the next turn withholds again.
  */
 export const withhold = async (
   harness: Harness,
@@ -570,16 +748,27 @@ export const withhold = async (
       context
     );
   }
+  // Only the runs not withheld yet count for the summary (`editsFor`):
+  // the commit is refused should it find one more (a reset since cleared
+  // the list, `mustWithhold`).
+  const before = await harness.snapshot(WithheldDoc, conversation.id, context);
+  const fresh = new Set(
+    [...withheld].filter((run) => !(before?.runs ?? []).includes(run))
+  );
   const view = await conversation.context(context);
   const cut = await cutRuns(conversation, view, context);
+  const summarised = await summarisedRuns(conversation, view, fresh, context);
+  const read = new Set(view.entries.map(({ id }) => id));
   await conversation.commit(async (tx) => {
     const running = await tx.doc(LiveDoc, conversation.id);
     const inbox = await tx.doc(InboxDoc, conversation.id);
     const head = await tx.latestHeadMarker(conversation.id);
+    const latest = await tx.latestEntryId(conversation.id);
     if (
       running.run !== undefined ||
       inbox.items.length > 0 ||
-      head?.id !== view.head?.id
+      head?.id !== view.head?.id ||
+      (latest !== undefined && !read.has(latest))
     ) {
       throw agentErrors.create("agent.busy");
     }
@@ -587,7 +776,10 @@ export const withhold = async (
     const added = new Set(
       [...withheld].filter((run) => !doc.runs.includes(run))
     );
-    const edits = editsFor(view, withheld, added, cut);
+    if ([...added].some((run) => !fresh.has(run))) {
+      throw agentErrors.create("agent.busy");
+    }
+    const edits = editsFor(view, withheld, added, cut, summarised);
     if (edits.length > 0) {
       await conversation.admit(tx, {
         type: "write",
@@ -642,46 +834,90 @@ const unreadable = (error: unknown): Error =>
     : new Error("What this chat may read could not be told.");
 
 /**
- * What a request may send of `messages`, and why the turn must stop, if
- * it must. While the context holds nothing withheld: everything, each
- * section of the system prompt given only where it was given last, so a
- * stale one (memory a person lost) never reaches the model. Once it does,
- * until the host withheld it (`withhold`), or when that can't be told:
- * only the system prompt and the person's last words, and the turn stops.
- * Never throws, as pi sends the request unchanged past a hook that throws.
+ * Why no request of `chat` may go now, or none: once its context holds
+ * what is withheld, until the host withheld it (`withhold`), or when that
+ * can't be told. Never throws.
  */
-const guarded = async (
+export const requestRefusal = async (
   agent: Pick<ChatAgent, "withheld">,
-  messages: readonly Message[],
-  api: HookApi,
+  chat: ChatReader,
   context: Context
-): Promise<{ messages: Message[]; stop?: Error }> => {
-  let stop: Error | undefined;
+): Promise<Error | undefined> => {
   try {
-    if (await mayRead(agent, api, context)) {
-      return { messages: latestSections(messages) };
-    }
-    stop = agentErrors.create("agent.history_revoked");
+    return (await mayRead(agent, chat, context))
+      ? undefined
+      : agentErrors.create("agent.history_revoked");
   } catch (error) {
-    stop = unreadable(error);
+    return unreadable(error);
   }
-  // The latest sections only, and the person's own words alone: the last
-  // user message may carry a recall that was withheld meanwhile, which no
-  // request sends, whether or not `stop` takes.
-  const kept = latestSections(messages);
-  const asked = kept.findLast(
-    (message): message is UserMessage => message.role === "user"
-  );
-  return {
-    messages: [
-      ...kept.filter(({ role }) => role === "system"),
-      ...(asked === undefined
-        ? []
-        : [{ ...asked, content: questionText(asked) }]),
-    ],
-    stop,
-  };
 };
+
+/** A model provider's stream, as pi asks it for each request. */
+export type ModelStream = (
+  model: Model<Api>,
+  sent: TranscriptContext,
+  options?: SimpleStreamOptions
+) => AssistantMessageEventStream;
+
+/** What pi reads of a request the turn's guard stopped: never sent. */
+const unsent = (model: Model<Api>): AssistantMessage => ({
+  role: "assistant",
+  content: [],
+  api: model.api,
+  provider: model.provider,
+  model: model.id,
+  usage: {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  },
+  stopReason: "error",
+  errorMessage: "Not sent: the turn stopped.",
+  timestamp: Date.now(),
+});
+
+/**
+ * `stream`, the turn's model provider, with the turn's guard read before
+ * each request it sends, whatever built it: the turn's own, pi's
+ * summarizer, any other. Each request a model gets passes here. One the
+ * guard stops is never sent, and nothing of the chat goes: the turn stops
+ * (`stop`), and pi reads the request as failed, so no summary is made of
+ * it either.
+ */
+export const guardedStream =
+  (
+    agent: Pick<ChatAgent, "withheld" | "stop">,
+    chat: () => ChatReader,
+    context: Context,
+    stream: ModelStream
+  ): ModelStream =>
+  (model, sent, options) => {
+    const out = createAssistantMessageEventStream();
+    void (async () => {
+      try {
+        const stop = await requestRefusal(agent, chat(), context);
+        if (stop === undefined) {
+          for await (const event of stream(model, sent, options)) {
+            out.push(event);
+          }
+          return;
+        }
+        try {
+          agent.stop(stop);
+        } catch {
+          // Not sent all the same.
+        }
+        out.push({ type: "error", reason: "error", error: unsent(model) });
+      } finally {
+        // A stream that ended without its last event ends here too.
+        out.end();
+      }
+    })();
+    return out;
+  };
 
 /**
  * Most bytes of pictures one request shows the model: the newest that fit
@@ -880,13 +1116,15 @@ const roundTools = (tools: readonly ToolRegistration[]): ToolRegistration[] => {
 /**
  * A chat's agent for one turn, as a pi-durable extension: the instructions
  * and the chat's sections (each tagged by itself, as the model has always
- * read them), `executeCode` in our locked isolate, `readApi`, the docs'
- * tools in a chat that builds, the direct tools the chat's APIs allow, the thinking tool where it may,
+ * read them), pi's code mode with scripts run in the person's sandbox
+ * (codemode/sandbox-host.ts) and their runs (code-runs.ts), the chat's
+ * capabilities as tools for scripts and the model as each says, the docs'
+ * tools in a chat that builds, the thinking tool where it may,
  * `askQuestions` in Grasp's own chat only (bounded in a chat "Make
  * something" started), `proposePlan` there for who builds, and the guards before every
  * request and compaction.
  */
-export const chatAgent = (agent: ChatAgent): Extension => {
+export const chatAgent = (agent: ChatAgent): Extension[] => {
   const { env, apis, scope, runs, assets } = agent;
   const picture =
     agent.picture === undefined ? undefined : shown(agent.picture);
@@ -898,13 +1136,28 @@ export const chatAgent = (agent: ChatAgent): Extension => {
   const plans = offersPlans(agent.context);
   // The files its runs and tools may write over, as this chat knows them.
   const known = filesKnownIn(agent.history);
+  const sandbox = new ChatSandbox({
+    remote: () => {
+      // The script's run, by its call: its App calls nest under it on-prem.
+      const callId = scriptCall.getStore();
+      return codemodeRemote(env, scope.personId, async () =>
+        callId === undefined ? undefined : await runs.of(callId)
+      );
+    },
+    timeoutMs: agent.codeTimeoutMs,
+  });
+  const code = codeParts(sandbox);
   const tools: ToolRegistration[] = [
-    executeCode(agent, known),
-    readApi(apis),
+    ...(code.tools ?? []),
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),
-    ...directTools({ env, apis, scope, runs, known }),
+    // The capabilities the model calls itself; a script's are each API's
+    // own, in its namespace (`apiExtensions`).
+    ...capabilityTools(
+      { env, apis, scope, runs, known },
+      (each) => !callableBy(each, "code")
+    ),
     ...(agent.thinking === undefined ? [] : [agent.thinking]),
     ...(agent.remember === undefined ? [] : [agent.remember]),
     // A chat app's chat asks in words: the questions take the composer's
@@ -914,51 +1167,79 @@ export const chatAgent = (agent: ChatAgent): Extension => {
     ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
     ...(plans ? [proposePlan()] : []),
   ];
-  return defineExtension({
-    name: chatAgentName(scope.chatId),
-    tools: roundTools(tools),
-    sections: sectionsOf({ apis, context: agent.context, plans }).map(
-      ({ name, text }) => section(name, () => text ?? undefined, { tag: false })
-    ),
-    hooks: [
-      hook(GenerationTask, {
-        beforeRequest: async ({ messages }, api, context) => {
-          agent.asking();
-          const sent = await guarded(
-            agent,
-            questionsShown(messages),
-            api,
-            context
-          );
-          if (sent.stop !== undefined) {
+  return [
+    defineExtension({
+      name: chatAgentName(scope.chatId),
+      tools: roundTools(tools),
+      sections: [
+        ...sectionsOf({ context: agent.context, plans }).map(({ name, text }) =>
+          section(name, () => text ?? undefined, { tag: false })
+        ),
+        ...(code.sections ?? []),
+      ],
+      hooks: [
+        codeRunHooks({
+          env,
+          scope,
+          runs,
+          apis,
+          ended: (callId) => sandbox.ended(callId),
+        }),
+        hook(GenerationTask, {
+          // Each section of the system prompt given only where it was
+          // given last, so a stale one (memory a person lost) never
+          // reaches the model. Whether the request may go at all, the
+          // turn's provider asks (`guardedStream`). Never throws, as pi
+          // sends the request unchanged past a hook that throws.
+          beforeRequest: async ({ messages }) => {
+            agent.asking();
+            const sent = latestSections(questionsShown(messages));
+            return {
+              messages:
+                picture === undefined
+                  ? sent
+                  : await withPictures(sent, picture),
+            };
+          },
+        }),
+        // pi's summarizer reads the context as stored: declined while it
+        // holds what is withheld, until the host withheld it.
+        hook(CompactionTask, {
+          beforeCompact: async (_part, api, context) => {
             try {
-              agent.stop(sent.stop);
+              return (await mayRead(
+                agent,
+                { reader: api, conversationId: api.conversationId },
+                context
+              ))
+                ? undefined
+                : { kind: "decline" as const };
             } catch {
-              // The request still goes out withheld.
+              return { kind: "decline" as const };
             }
-            return { messages: sent.messages };
-          }
-          return {
-            messages:
-              picture === undefined
-                ? sent.messages
-                : await withPictures(sent.messages, picture),
-          };
+          },
+        }),
+      ],
+    }),
+    // Each API's capabilities a script may call, in a namespace of its
+    // own: its summary in pi's code mode section, its instructions for
+    // `describeNamespace`.
+    ...apis.map((api) =>
+      defineExtension({
+        name: `${chatAgentName(scope.chatId)}:${api.name}`,
+        namespace: {
+          name: api.name,
+          description: api.summary,
+          ...(api.instructions === undefined
+            ? {}
+            : { instructions: api.instructions }),
         },
-      }),
-      // pi's summarizer reads the context as stored: declined while it
-      // holds what is withheld, until the host withheld it.
-      hook(CompactionTask, {
-        beforeCompact: async (_part, api, context) => {
-          try {
-            return (await mayRead(agent, api, context))
-              ? undefined
-              : { kind: "decline" as const };
-          } catch {
-            return { kind: "decline" as const };
-          }
-        },
-      }),
-    ],
-  });
+        tools: roundTools(
+          capabilityTools({ env, apis: [api], scope, runs, known }, (each) =>
+            callableBy(each, "code")
+          )
+        ),
+      })
+    ),
+  ];
 };

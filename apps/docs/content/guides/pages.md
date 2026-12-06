@@ -170,7 +170,7 @@ Anyone the App is shared with can open any of its routes from a link, with any p
 
 ## npm packages
 
-A Page can use any npm package the App's builder approved. Ask for it with `env.buildResolveDependencies({ app, purpose, dependencies: [{ name: "date-fns", range: "^4.1.0" }] })`: the builder approves it on a card in the chat, and from your next write on you import it by name, as anywhere else. Packages add up: what is approved stays until you take it out with `remove`, which the builder approves the same way.
+A Page can use any npm package the App's builder approved. Ask for it with `tools.buildResolveDependencies({ app, purpose, dependencies: [{ name: "date-fns", range: "^4.1.0" }] })`: the builder approves it on a card in the chat, and from your next write on you import it by name, as anywhere else. Packages add up: what is approved stays until you take it out with `remove`, which the builder approves the same way.
 
 ```text
 import { formatDistanceToNow } from "date-fns";

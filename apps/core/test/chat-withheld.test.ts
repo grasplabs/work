@@ -16,6 +16,7 @@ import {
   chatObjectOf,
   chatOf,
   codeStep,
+  declinedByPerson,
   heldStepIn,
   model,
   pausedReply,
@@ -54,9 +55,7 @@ const canaryOf = (suffix: string): string => `CANARY-${suffix}`;
 
 /** The model runs code whose result holds `canaryOf(suffix)`; its code doesn't. */
 const reads = (suffix: string) =>
-  codeStep(
-    `export default async () => ["CANARY", ${JSON.stringify(suffix)}].join("-");`
-  );
+  codeStep(`return ["CANARY", ${JSON.stringify(suffix)}].join("-");`);
 
 /**
  * The oldest `count` code runs of the chat (all when none is given), never
@@ -314,7 +313,7 @@ describe("a result a chat can no longer read", setUpTime, () => {
     const canary = canaryOf(suffix);
     const { reply, release } = pausedReply(
       {
-        ...codeStep("export default async () => 1 + 1;"),
+        ...codeStep("return 1 + 1;"),
         text: `So ${canary}; checking once more.`,
       },
       3
@@ -369,7 +368,7 @@ describe("a result a chat can no longer read", setUpTime, () => {
       reads(suffix),
       // The model mails what it read: the send waits for the person.
       codeStep(
-        `export default async (self, env) => (await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(
+        `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(
           { to: "ben@acme.test", subject: canary }
         )} })).pending?.id ?? null;`
       ),
@@ -398,10 +397,9 @@ describe("a result a chat can no longer read", setUpTime, () => {
       { timeout: 20_000, interval: 50 }
     );
     const from = provider.requests.length;
-    await object.decide(
+    await declinedByPerson(
       person.userId,
-      step.step,
-      step.calls.map(({ id }) => ({ id, decision: "decline" }))
+      step.calls.map(({ id }) => id)
     );
     await turnEnded(asked);
 
@@ -464,7 +462,7 @@ describe("a check of what the chat read that fails", setUpTime, () => {
     const suffix = unique();
     const canary = canaryOf(suffix);
     const { reply, release } = pausedReply(
-      { ...codeStep("export default async () => 1 + 1;"), text: "Checking." },
+      { ...codeStep("return 1 + 1;"), text: "Checking." },
       3
     );
     const { stub, chat, provider, ask } = await chatOf(

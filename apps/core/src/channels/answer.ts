@@ -68,6 +68,8 @@ export type RefusedLine =
   | "declined"
   | "chatFull"
   | "accessStopped"
+  | "heldSending"
+  | "heldNotCancelled"
   | "removed"
   | "failed";
 
@@ -109,6 +111,8 @@ const agentLines: Partial<
   "agent.busy": "busy",
   "agent.chat_full": "chatFull",
   "agent.history_revoked": "accessStopped",
+  "agent.held_sending": "heldSending",
+  "agent.held_not_cancelled": "heldNotCancelled",
 };
 
 /** The line for an error a turn was refused or failed with. */
@@ -152,6 +156,8 @@ export const endOfLine: Readonly<Record<RefusedLine, "stopped" | "failed">> = {
   declined: "failed",
   chatFull: "failed",
   accessStopped: "failed",
+  heldSending: "stopped",
+  heldNotCancelled: "failed",
   removed: "stopped",
   failed: "failed",
 };
@@ -171,10 +177,49 @@ export const signalOfLine: Readonly<Record<RefusedLine, ChannelSignal | null>> =
     declined: "failed",
     chatFull: "failed",
     accessStopped: "failed",
+    // Connect out of reach: no answer came.
+    heldNotCancelled: "failed",
     failed: "failed",
+    // A change still being sent: nothing went wrong.
+    heldSending: null,
     // Someone removed since the door let them in: nothing about Stephen.
     removed: null,
   };
+
+/**
+ * Answers the member's message `messageId`, in `locale`, that the
+ * conversation didn't take, refused or handed back unasked with `error`:
+ * its line, its request settled as the line says, and the count it stands
+ * for. The one path for a message not taken, at the door or after.
+ */
+export const notTaken = async (
+  env: Env,
+  thread: { post: (line: string) => Promise<unknown> },
+  {
+    platform,
+    messageId,
+    locale,
+    error,
+  }: {
+    platform: ChatChannel;
+    messageId: string;
+    locale: ChannelLocale;
+    error: unknown;
+  }
+): Promise<void> => {
+  const line = lineFor(error);
+  log.warn("channel.not_handed", { platform, line, ...errorFields(error) });
+  const signal = signalOfLine[line];
+  if (signal !== null) {
+    await countSignal(env, platform, signal);
+  }
+  await settleRequest(env, `${platform}:${messageId}`, {
+    ended: endOfLine[line],
+    calls: [],
+    sorted: null,
+  });
+  await thread.post(say(line, locale));
+};
 
 /**
  * The cards of the writes of `chat`'s turn begun at `since` that still
@@ -562,18 +607,7 @@ export const answerInChat =
       }
     }
     const refused = async (error: unknown, messageId: string) => {
-      const line = lineFor(error);
-      log.warn("channel.not_handed", { platform, line, ...errorFields(error) });
-      const signal = signalOfLine[line];
-      if (signal !== null) {
-        await countSignal(env, platform, signal);
-      }
-      await settleRequest(env, `${platform}:${messageId}`, {
-        ended: endOfLine[line],
-        calls: [],
-        sorted: null,
-      });
-      await thread.post(say(line, locale));
+      await notTaken(env, thread, { platform, messageId, locale, error });
     };
     let into: ReturnType<typeof channelConversation>;
     try {

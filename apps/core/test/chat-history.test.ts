@@ -104,9 +104,7 @@ describe("a chat's history", setUpTime, () => {
     const { id, stub, chat, provider, ask, agent } = await chatOf(
       person.userId,
       // Its result holds the secret; its code doesn't spell it.
-      codeStep(
-        `export default async () => ["CANARY", ${JSON.stringify(suffix)}].join("-");`
-      ),
+      codeStep(`return ["CANARY", ${JSON.stringify(suffix)}].join("-");`),
       says(`It departs ${secret}.`),
       says("I can't read that any more."),
       says("Still not.")
@@ -196,7 +194,7 @@ describe("a chat's history", setUpTime, () => {
       teamId: await newTeam(admin, [person]),
     });
     const recallStep = codeStep(
-      `export default async (self, env) => { try { const pack = await env.brainRecall(${JSON.stringify({ question: word, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text); } catch (error) { return error.code ?? String(error); } };`
+      `try { const pack = await tools.brainRecall(${JSON.stringify({ question: word, budget: { tokens: 800 } })}); return pack.items.map(({ text }) => text); } catch (error) { return error.code ?? String(error); }`
     );
     const { stub, chat, ask } = await chatOf(
       person.userId,

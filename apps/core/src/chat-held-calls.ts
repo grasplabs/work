@@ -13,10 +13,14 @@ import { heldStartMs } from "./held-starts.ts";
 // for the request the person was shown), and lapsed past its day, its
 // request emptied in the write that decides or lapses it.
 
-/** How a write a chat's agent had held for its person ended. */
+/**
+ * How a write a chat's agent had held for its person ended: `skipped` is
+ * declined unrun as an earlier write on its chat app card failed.
+ */
 export type HeldOutcome =
   | "confirmed"
   | "declined"
+  | "skipped"
   | "expired"
   | "unknown"
   | "failed";
@@ -60,6 +64,8 @@ export const heldOutcomes: Record<
     "The person confirmed it and it was carried out. Don't ask for it again.",
   declined:
     "The person declined it: it was not carried out and won't be. Don't ask for it again unless they say so.",
+  skipped:
+    "It was not carried out: an earlier change on its card didn't work, so nothing after it ran. Don't ask for it again unless the person says so.",
   failed:
     "The person confirmed it, but carrying it out failed, so it may not have been done. It no longer waits for them; don't ask for it again unless they say so.",
 };

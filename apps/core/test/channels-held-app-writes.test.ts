@@ -8,6 +8,8 @@ import type { Release } from "../src/app-releases.ts";
 import { cancelAction, confirmAction } from "../src/channels/cards.tsx";
 import { inTeams } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";
+import { piTablePrefix } from "../src/chat-entries.ts";
+import { heldOutcomes } from "../src/chat-held-calls.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { heldStartMs } from "../src/held-starts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -151,15 +153,13 @@ const holdsCalls =
   (calls: readonly { path: string; args: unknown }[]): Step =>
   (app, release) =>
     codeStep(
-      `export default async (self, env) => {
-        const answered = [];
+      `const answered = [];
         for (const call of ${JSON.stringify(
           calls.map(({ path, args }) => callOf(release, path, args))
         )}) {
-          answered.push(await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(call) }));
+          answered.push(await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(call) }));
         }
-        return answered;
-      };`
+        return answered;`
     );
 
 /** A code step holding a note for each of `titles`, in order, in one run. */
@@ -169,7 +169,7 @@ const writesNotes = (titles: readonly string[]): Step =>
   );
 
 /** A code step that asks nothing of the App. */
-const holdsNothing: Step = () => codeStep("export default async () => null;");
+const holdsNothing: Step = () => codeStep("return null;");
 
 /** What a card of held writes says it is, of the lines that tell them apart. */
 const kindOf = ({ shown }: PostedCard) => ({
@@ -1048,6 +1048,72 @@ describe("a held write to an App in Teams", () => {
   );
 
   it(
+    "runs a card's writes in order and stops at one the App turns down: the one before is written, the one after never, and its agent hears it was left for that, not declined",
+    slow,
+    async () => {
+      const [before, after] = [`before-${unique()}`, `after-${unique()}`];
+      const held = await heldInTeams(before, {
+        first: holdsCalls([
+          { path: "notes.create", args: { title: before } },
+          { path: "notes.fail", args: { title: "turned down" } },
+          { path: "notes.create", args: { title: after } },
+        ]),
+      });
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+      const told = await vi.waitFor(
+        async () => {
+          const notes = await runInDurableObject(
+            held.ownChat,
+            (_instance, state) =>
+              state.storage.sql
+                .exec<{ record: string }>(
+                  `SELECT record FROM ${piTablePrefix}entries WHERE json_extract(record, '$.kind') = 'grasp.note'`
+                )
+                .toArray()
+                .map(({ record }) => record)
+          );
+          const saying = (words: string) =>
+            notes.filter((note) => note.includes(words)).length;
+          const now = {
+            confirmed: saying(heldOutcomes.confirmed),
+            failed: saying(heldOutcomes.failed),
+            skipped: saying(heldOutcomes.skipped),
+            declined: saying(heldOutcomes.declined),
+          };
+          expect(now.skipped).toBe(1);
+          return now;
+        },
+        { timeout: 10_000, interval: 100 }
+      );
+      const shows = (
+        line: "stepDone" | "stepFailed" | "stepSkipped" | "stoppedApp"
+      ): number =>
+        card.split(JSON.stringify(say(line, "en")).slice(1, -1)).length - 1;
+
+      expect({
+        writes: held.shown.facts.length,
+        titles: await held.titles(),
+        waiting: await held.waiting(),
+        card: {
+          done: shows("stepDone"),
+          failed: shows("stepFailed"),
+          skipped: shows("stepSkipped"),
+          stopped: shows("stoppedApp"),
+        },
+        told,
+      }).toStrictEqual({
+        writes: 3,
+        titles: [before],
+        waiting: [],
+        card: { done: 1, failed: 1, skipped: 1, stopped: 1 },
+        told: { confirmed: 1, failed: 1, skipped: 1, declined: 0 },
+      });
+    }
+  );
+
+  it(
     "shows every character nobody sees in the request as an escape, and Confirm writes the request as it was asked for",
     slow,
     async () => {
@@ -1130,26 +1196,20 @@ const mailGranted = async (): Promise<void> => {
   });
 };
 
-/**
- * A code step that reads the mail, then, when `reply`, asks to reply to
- * it, which connect holds, and writes a note titled `title`.
- */
+/** A code step that reads the mail, then writes a note titled `title`. */
 const readsMailThenWrites =
-  (title: string, reply = false): Step =>
+  (title: string): Step =>
   (app, release) =>
     codeStep(
-      `export default async (self, env) => {
-        await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } });
-        ${reply ? 'await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: "Thanks!" } });' : ""}
-        return await env.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
+      `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } });
+        return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
           callOf(release, "notes.create", { title })
-        )}) });
-      };`
+        )}) });`
     );
 
 /** Code that asks to reply `body` to the mail, which connect holds. */
 const replies = (body: string): string =>
-  `await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} } });`;
+  `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: { messageId: "AAMkAD-0042", body: ${JSON.stringify(body)} } });`;
 
 /** Whether `card` warns that the writes on it came after mail was read. */
 const warnsOfMail = (card: PostedCard | undefined): boolean =>
@@ -1177,43 +1237,15 @@ describe("a held write to an App beside mail in Teams", () => {
   );
 
   it(
-    "is shown once in its turn when a message joins it while a connection's write held beside it waits",
-    slow,
-    async () => {
-      await mailGranted();
-      const title = `joined-${unique()}`;
-      const held = await heldInTeams(title, {
-        first: readsMailThenWrites(title, true),
-      });
-      // Written instead of deciding: it joins the turn, which declines the
-      // reply that waits and goes on to its end.
-      await post(
-        messageFrom(held.person.teams, { text: "Leave the reply, thanks." })
-      );
-      const cards = await cardsIn(held.person.teams.conversation);
-      const waiting = await held.waiting();
-
-      expect({
-        cards: cards.filter(({ shown: { facts } }) =>
-          facts.some(({ value }) => value.includes(title))
-        ).length,
-        waiting: waiting.length,
-      }).toStrictEqual({ cards: 1, waiting: 1 });
-    }
-  );
-
-  it(
     "warns of the mail read before a write held while the turn's earlier card was on its way to Teams",
     slow,
     async () => {
       await mailGranted();
       const person = await member(
         idp,
+        codeStep(`${replies("FIRST-WRITE")} return "held";`),
         codeStep(
-          `export default async (self, env) => { ${replies("FIRST-WRITE")} return "held"; };`
-        ),
-        codeStep(
-          `export default async (self, env) => { await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } }); ${replies("SECOND-WRITE")} return "held"; };`
+          `await tools.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "depot" } }); ${replies("SECOND-WRITE")} return "held";`
         ),
         says("Neither reply was sent.")
       );

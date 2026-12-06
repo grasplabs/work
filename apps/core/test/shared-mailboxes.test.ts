@@ -113,13 +113,11 @@ const chatSorting = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => {
-        const tried = async (action, input) => { try { const { pending } = await env.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
+      `const tried = async (action, input) => { try { const { pending } = await tools.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         return {
           list: await tried("users.messages.list", { mailbox: ${JSON.stringify(mailbox.toUpperCase())} }),
           move: await tried("users.messages.move", { mailbox: ${JSON.stringify(mailbox)}, message: "m-1", destinationId: "archive" }),
-        };
-      };`
+        };`
     ),
     says("Done.")
   );
@@ -270,11 +268,11 @@ describe("a shared mailbox", setUpTime, () => {
 
 /**
  * A code step that calls `action` of the connection `name` with `input`:
- * its output, or the code it was refused with.
+ * its output, or the words it was refused with.
  */
 const calling = (name: string, action: string, input: unknown) =>
   codeStep(
-    `export default async (self, env) => { try { return (await env.connectionsCall({ connection: ${JSON.stringify(name)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output; } catch (error) { return error.code ?? error.message; } };`
+    `try { return (await tools.connectionsCall({ connection: ${JSON.stringify(name)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output; } catch (error) { return error.message; }`
   );
 
 describe("a company connection's own mailbox", setUpTime, () => {
@@ -311,8 +309,8 @@ describe("a company connection's own mailbox", setUpTime, () => {
       nobodys: await newestMail(member.userId, closed.id, closed.mailbox),
     }).toStrictEqual({
       member: { items: [], next: null },
-      outside: "connect.connection_not_found",
-      nobodys: "connect.connection_not_found",
+      outside: connectErrors.create("connect.connection_not_found").message,
+      nobodys: connectErrors.create("connect.connection_not_found").message,
     });
   });
 

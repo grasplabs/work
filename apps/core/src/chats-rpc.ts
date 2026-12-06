@@ -1,6 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { actorOf } from "@grasp-os/shared/audit";
 import {
+  chatHeldDecisionSchema,
   chatMentionsSchema,
   chatListOptionsSchema,
   chatRatingReasonMax,
@@ -22,6 +23,7 @@ import type {
   ChatStart,
   ChatsApi,
   ChatHeldAnswer,
+  ChatHeldDecided,
   ChatHeldDecision,
   ChatStopped,
   ChatSummary,
@@ -29,7 +31,9 @@ import type {
   ChatUpdate,
   MentionablePerson,
 } from "@grasp-os/shared/chat";
+import { wasTaken } from "@grasp-os/shared/connect";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { lazy } from "@grasp-os/shared/lazy";
@@ -57,6 +61,10 @@ import { modelSettings, modelEffortsOf } from "./models.ts";
 import { chatsOfObject, keepMadeInObject } from "./object-drafts.ts";
 import { callbackFor, isStub, stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
+import {
+  confirmPendingAction,
+  declinePendingAction,
+} from "./pending-actions.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { objectDrafted } from "./publish.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -118,6 +126,53 @@ const refOf = (userId: string, chatId: ChatId): ChatRef => ({
   workspaceId: personalWorkspaceId(userId),
   chatId,
 });
+
+/**
+ * Most decisions one press sends (`ChatsApi.decide`): one, as the chat
+ * waits on one write at a time, or a few on a card a page drew before.
+ */
+const heldDecisionsMax = 8;
+
+/**
+ * `person`'s `decision` on a write held for them in their chat `chat`,
+ * made with connect as the Inbox makes it (pending-actions.ts), only on
+ * one held in that chat: `decided`; `duplicate` for one connect no longer
+ * holds for them (decided already, by another press, a tab or the Inbox,
+ * whose decision stands); `refused` with why before connect took it, which
+ * leaves it waiting (its permission gone, its input changed) or, for one
+ * of another chat or an App, decides nothing; or, once connect took it,
+ * `unknown` when it was sent and nobody can tell whether it took effect,
+ * else `failed` with why.
+ */
+const decidedWithConnect = async (
+  env: Env,
+  person: Identity,
+  chat: ChatRef,
+  decision: ChatHeldDecision
+): Promise<ChatHeldDecided> => {
+  const { id } = decision;
+  try {
+    await (decision.decision === "approve"
+      ? confirmPendingAction(env, person, id, decision.inputHash, {
+          inChat: chat,
+        })
+      : declinePendingAction(env, person, id, { inChat: chat }));
+    return { id, outcome: "decided" };
+  } catch (error) {
+    if (!isExpectedError(error)) {
+      throw error;
+    }
+    if (wasTaken(error)) {
+      return error.code === "connect.outcome_unknown"
+        ? { id, outcome: "unknown" }
+        : { id, outcome: "failed", reason: error.code };
+    }
+    if (error.code === "connect.pending_not_found") {
+      return { id, outcome: "duplicate" };
+    }
+    return { id, outcome: "refused", reason: error.code };
+  }
+};
 
 /** The longest part of a new workflow's name taken from its plan. */
 const wordsAtMost = 40;
@@ -974,19 +1029,46 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
+  // The chat's card decides a write it waits on exactly as the Inbox
+  // does: with connect, which takes it once whoever decides it, and tells
+  // the chat (pending-actions.ts `tellChat`).
   async decide(
     chatId: string,
-    step: string,
     decisions: ChatHeldDecision[]
   ): Promise<ChatHeldAnswer> {
-    return await withPerson(
-      this.#check,
-      async ({ userId }) =>
-        await chatSession(
-          this.#env,
-          refOf(userId, await this.#idOf(chatId))
-        ).decide(userId, step, decisions)
-    );
+    return await withPerson(this.#check, async (person) => {
+      const parsed = z
+        .array(chatHeldDecisionSchema)
+        .min(1)
+        .max(heldDecisionsMax)
+        .safeParse(decisions);
+      if (!parsed.success) {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      // Only the person's own chat, and in it only what it holds: never
+      // another chat's write, an App's, or one through a chat being deleted.
+      const chat = await this.#ownChat(person.userId, chatId);
+      const decided: ChatHeldDecided[] = [];
+      for (const decision of parsed.data) {
+        // oxlint-disable-next-line no-await-in-loop -- one after another, as pressed
+        const one = await decidedWithConnect(this.#env, person, chat, decision);
+        decided.push(one);
+      }
+      // Asked after should connect's word to the chat have been lost. What
+      // connect carried out stands should the ask fail: the chat asks
+      // again as it opens and as its person writes, and a read shows it;
+      // the page then has no change to read it from (`at` null).
+      let at: number | null = null;
+      try {
+        at = await chatSession(this.#env, chat).heldAt(person.userId);
+      } catch (error) {
+        log.warn("chat.held_unhealed", {
+          chatId: chat.chatId,
+          ...errorFields(error),
+        });
+      }
+      return { decided, at };
+    });
   }
 
   async cancel(chatId: string): Promise<ChatStopped | false> {

@@ -2403,14 +2403,16 @@ export type HeldCallRequest = z.input<typeof heldCallRequestSchema>;
 /**
  * The call a held action was, as far as authorising it again takes: the
  * connection, the one resource its capability named (`null` for the whole
- * connection), the action, and the key connect made for it. Never its
- * input.
+ * connection), the action, and the key connect made for it; and how it
+ * stands (`HeldOutcome`'s state), which needs no capability, as it says
+ * nothing the call read. Never its input.
  */
 export interface HeldCall {
   connectionId: string;
   resource: string | null;
   action: string;
   idempotencyKey: string;
+  state: HeldOutcome["state"];
 }
 
 /**
@@ -2423,19 +2425,25 @@ export const heldOutcomeRequestSchema = connectCallSchema
 export type HeldOutcomeRequest = z.input<typeof heldOutcomeRequestSchema>;
 
 /**
- * What became of a held action: it still waits for its person (or is being
- * carried out now); they declined it, or it was dropped; it ran and
- * answered (`done`); it was sent and nobody can tell whether it took
- * effect (`unknown`: it may have been carried out, and is never sent
- * again blindly under its key); its person said what became of such a
- * call (`resolved`: `connect.resolved_done`, it took effect and is never
- * sent again; `connect.resolved_not_done`, it didn't, and may be sent once
- * more); or it didn't end well (`failed`: `reason` is the error's code,
- * and `output` what the tool said, for a tool's own error).
+ * What became of a held action, from connect's one record of it, which a
+ * confirmation moves from waiting to being sent in one write: it still
+ * waits for its person (`waiting`); they confirmed it, and it is being
+ * sent now (`sending`); they declined it (`declined`); its day ended first
+ * (`expired`); it ran and answered (`done`); it was sent and nobody can
+ * tell whether it took effect (`unknown`: it may have been carried out,
+ * and is never sent again blindly under its key); its person said what
+ * became of such a call (`resolved`: `connect.resolved_done`, it took
+ * effect and is never sent again; `connect.resolved_not_done`, it didn't,
+ * and may be sent once more); or it didn't end well (`failed`: `reason` is
+ * the error's code, or why it was dropped unsent, and `output` what the
+ * tool said, for a tool's own error). One connect has no record of at all
+ * is answered `connect.pending_not_found`.
  */
 export type HeldOutcome =
   | { state: "waiting" }
+  | { state: "sending" }
   | { state: "declined" }
+  | { state: "expired" }
   | { state: "done"; result: ConnectResult }
   | { state: "unknown"; reason: "connect.outcome_unknown" }
   | {

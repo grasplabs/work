@@ -44,6 +44,7 @@ import { newTeam } from "./admin-teams.ts";
 import {
   askIn,
   chatObjectOf,
+  declinedByPerson,
   heldStepIn,
   model,
   setObjectEnv,
@@ -917,10 +918,9 @@ const settled = async (
       const step = await heldStepIn(object, personId);
       if (step !== null && !decided.has(step.step)) {
         decided.add(step.step);
-        await object.decide(
+        await declinedByPerson(
           personId,
-          step.step,
-          step.calls.map(({ id }) => ({ id, decision: "decline" }))
+          step.calls.map(({ id }) => id)
         );
       }
       const running = await runInDurableObject(stub, (_instance, state) =>

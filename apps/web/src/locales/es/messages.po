@@ -1891,6 +1891,10 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "Un cambio en los datos existentes de la aplicación no pasó su comprobación, así que no se publicó. Pide a Grasp en el chat que lo corrija."
 
 #: src/error-words.ts
+msgid "A change you approved is still being sent. Send your message again in a moment."
+msgstr "Todavía se está enviando un cambio que aprobaste. Vuelve a enviar tu mensaje en un momento."
+
+#: src/error-words.ts
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Un paquete de código que usa esta aplicación resultó ser dañino y ahora está bloqueado. Pide a Grasp en el chat que lo sustituya."
 
@@ -13581,6 +13585,10 @@ msgstr "Si no"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Nuestra primera conversación se ha eliminado. Todavía estoy borrando los datos asociados; terminaré automáticamente."
 
+#: src/chat/approval-parts.tsx
+msgid "Outcome unknown"
+msgstr "Resultado desconocido"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Correo y calendarios de Outlook, y archivos en OneDrive y SharePoint."
@@ -18316,6 +18324,10 @@ msgstr "No se pudo leer el catálogo de conectores, así que esta página muestr
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "El cambio va al borrador de la aplicación, que declara lo que tiene la versión publicada del flujo de trabajo. Cuando publiques el borrador, la aplicación iniciará la versión publicada de ese flujo de trabajo con este nombre. Para iniciarlo, la aplicación sigue necesitando su propio permiso sobre el flujo de trabajo, que concede un administrador."
 
+#: src/error-words.ts
+msgid "The change that was waiting couldn't be cancelled. Try again."
+msgstr "No se pudo cancelar el cambio que estaba esperando. Vuelve a intentarlo."
+
 #: src/apps/test-data.tsx
 msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
 msgstr "El cambio en {tables} no pudo conservar los datos de prueba, así que vuelven a estar vacíos. Los datos reales no se tocan."
@@ -19386,6 +19398,10 @@ msgstr "Esto no se puede deshacer."
 #: src/error-words.ts
 msgid "This change couldn't be saved. Try again, and contact Grasp support if it keeps happening."
 msgstr "No se ha podido guardar este cambio. Vuelve a intentarlo y contacta con el soporte de Grasp si sigue pasando."
+
+#: src/error-words.ts
+msgid "This change may or may not have been made. Check before you ask for it again."
+msgstr "Puede que este cambio se haya hecho o no. Compruébalo antes de volver a pedirlo."
 
 #: src/error-words.ts
 msgid "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
@@ -20972,6 +20988,11 @@ msgstr "Usa la cuenta de trabajo a la que se envió tu enlace."
 #: src/onboarding/ai-choice.tsx
 msgid "Use your own API key"
 msgstr "Usar tu propia clave API"
+
+#. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
+#: src/chat/thread.tsx
+msgid "Used {name}"
+msgstr "Usó {name}"
 
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"

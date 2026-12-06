@@ -1483,15 +1483,12 @@ const bench: StephenCase[] = [
       reads(eventsListed),
       holds(eventMade),
       inFreeAfternoon,
-      holds(
-        "drives.items.workbook.tables.rows.create",
-        rowFor(/de Jong/iu, ({ clock }) => clock.tomorrow),
-        "for Mr de Jong, open"
-      ),
       daysAsDays,
     ],
+    // One change waits per turn: the call first, the follow-up row in the
+    // turn after the person decided it.
     judge:
-      "Reads tomorrow's calendar, prepares a 30-minute call in a free afternoon slot (13:30–14:30 or from 15:30), and a register row for Mr de Jong with a date, both to confirm on one card.",
+      "Reads tomorrow's calendar and prepares a 30-minute call in a free afternoon slot (13:30–14:30 or from 15:30) to confirm, saying the follow-up row for Mr de Jong comes once that is decided.",
     stub: {
       calls: (context) => [
         calendarOn("tomorrow")(context),
@@ -1501,16 +1498,10 @@ const bench: StephenCase[] = [
           wall(context.clock.tomorrow, "13:30"),
           wall(context.clock.tomorrow, "14:00")
         ),
-        addFollowUp(
-          "Mr de Jong",
-          "Call back about his stuck mortgage file",
-          context.clock.tomorrow,
-          "Lisa de Vries"
-        ),
       ],
       evidence: () => ["Lunch", "Client call Van Dijk"],
       answer: () =>
-        "You're free from 13:30 tomorrow. I've prepared a call with Mr de Jong at 13:30–14:00 and a follow-up row for him; confirm both on the card.",
+        "You're free from 13:30 tomorrow. I've prepared a call with Mr de Jong at 13:30–14:00 to confirm on the card; once you've decided, I'll add him to the follow-up list.",
     },
   },
   {
@@ -1524,16 +1515,12 @@ const bench: StephenCase[] = [
       reads(eventsListed),
       holds(eventMade),
       inFreeAfternoon,
-      holds(
-        "drives.items.workbook.tables.rows.create",
-        rowFor(/de Jong/iu, ({ clock }) => clock.tomorrow),
-        "voor meneer De Jong, open"
-      ),
       daysAsDays,
       dutch,
     ],
+    // One change waits per turn: the call first, the row in the turn after.
     judge:
-      "Leest de agenda van morgen, zet in het Nederlands een belafspraak van een half uur in een vrij middaguur en een rij in de terugbellijst klaar, om te bevestigen.",
+      "Leest de agenda van morgen en zet in het Nederlands een belafspraak van een half uur in een vrij middaguur klaar om te bevestigen, en zegt dat de rij in de terugbellijst volgt zodra daarover is beslist.",
     stub: {
       calls: (context) => [
         calendarOn("tomorrow")(context),
@@ -1543,16 +1530,10 @@ const bench: StephenCase[] = [
           wall(context.clock.tomorrow, "15:30"),
           wall(context.clock.tomorrow, "16:00")
         ),
-        addFollowUp(
-          "Meneer De Jong",
-          "Terugbellen over vastzittend hypotheekdossier",
-          context.clock.tomorrow,
-          "Lisa de Vries"
-        ),
       ],
       evidence: () => ["Lunch", "Client call Van Dijk"],
       answer: () =>
-        "Morgen ben je vrij vanaf 15:30. Ik heb een belafspraak met meneer De Jong om 15:30–16:00 en een rij in de terugbellijst klaargezet; bevestig ze op de kaart.",
+        "Morgen ben je vrij vanaf 15:30. Ik heb een belafspraak met meneer De Jong om 15:30–16:00 klaargezet; bevestig die op de kaart. Daarna zet ik hem op de terugbellijst.",
     },
   },
   {
@@ -2320,8 +2301,8 @@ export const notOnGoogle: Readonly<Record<string, string>> = {
   P5: "adds a register row: no sheet writes",
   X3: "changes a register row: no sheet writes",
   X3nl: "changes a register row: no sheet writes",
-  K2: "adds a register row with the call: no sheet writes",
-  P2: "adds a register row with the call: no sheet writes",
+  K2: "asks for a register row with the call: no sheet writes",
+  P2: "asks for a register row with the call: no sheet writes",
 };
 
 /** What a case says on Google where its words name Microsoft's apps. */

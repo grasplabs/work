@@ -1891,6 +1891,10 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "Une modification des données existantes de l’application n’a pas passé sa vérification : elle n’a donc pas été publiée. Demandez à Grasp dans le chat de la corriger."
 
 #: src/error-words.ts
+msgid "A change you approved is still being sent. Send your message again in a moment."
+msgstr "Une modification que vous avez approuvée est encore en cours d’envoi. Renvoyez votre message dans un instant."
+
+#: src/error-words.ts
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Un paquet de code utilisé par cette application s’est révélé malveillant et est maintenant bloqué. Demandez à Grasp dans le chat de le remplacer."
 
@@ -13581,6 +13585,10 @@ msgstr "Sinon"
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Notre premier échange est supprimé. Je termine d’effacer les données associées automatiquement."
 
+#: src/chat/approval-parts.tsx
+msgid "Outcome unknown"
+msgstr "Résultat inconnu"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "E-mails et agendas Outlook, et fichiers dans OneDrive et SharePoint."
@@ -18316,6 +18324,10 @@ msgstr "Le catalogue des connecteurs n’a pas pu être lu : cette page ne montr
 msgid "The change goes into the App's draft, which declares what the workflow's live version has. Once you publish the draft, the App starts that workflow's live version by this name. Starting it still takes the App's own permission on the workflow, which an admin grants."
 msgstr "La modification va dans le brouillon de l’application, qui déclare ce que contient la version en ligne du workflow. Une fois le brouillon publié, l’application lance la version en ligne de ce workflow sous ce nom. Pour le lancer, l’application a toujours besoin de sa propre autorisation sur le workflow, qu’un administrateur accorde."
 
+#: src/error-words.ts
+msgid "The change that was waiting couldn't be cancelled. Try again."
+msgstr "La modification en attente n’a pas pu être annulée. Réessayez."
+
 #: src/apps/test-data.tsx
 msgid "The change to {tables} couldn't keep the test data, so it is empty again. The live data isn't touched."
 msgstr "La modification de {tables} n’a pas pu conserver les données de test : elles sont de nouveau vides. Les données réelles ne sont pas touchées."
@@ -19386,6 +19398,10 @@ msgstr "Cette action est irréversible."
 #: src/error-words.ts
 msgid "This change couldn't be saved. Try again, and contact Grasp support if it keeps happening."
 msgstr "Cette modification n’a pas pu être enregistrée. Réessayez, et contactez le support Grasp si cela se reproduit."
+
+#: src/error-words.ts
+msgid "This change may or may not have been made. Check before you ask for it again."
+msgstr "Cette modification a peut-être été faite, ou pas. Vérifiez avant de la redemander."
 
 #: src/error-words.ts
 msgid "This change to the App's data needs existing records to be updated first. Ask Grasp in the chat to handle it, then publish."
@@ -20972,6 +20988,11 @@ msgstr "Utilisez le compte professionnel auquel votre lien a été envoyé."
 #: src/onboarding/ai-choice.tsx
 msgid "Use your own API key"
 msgstr "Utiliser votre propre clé API"
+
+#. A step of Grasp's code that used one of the person's connections, by its name: Used Outlook.
+#: src/chat/thread.tsx
+msgid "Used {name}"
+msgstr "A utilisé {name}"
 
 #: src/activity/audit-words.ts
 msgid "Used a connected tool"

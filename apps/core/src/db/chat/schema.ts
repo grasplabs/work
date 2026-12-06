@@ -8,6 +8,7 @@ import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
 import { subjectKinds } from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   primaryKey,
@@ -162,12 +163,23 @@ export const codeRuns = sqliteTable(
     outsideText: text("outside_text", { mode: "json" }).$type<
       OutsideTextNote[]
     >(),
+    /**
+     * That the run held a write for its person (chat-code-runs.ts
+     * `keepHeld`), for good: none of its calls after it runs, whatever
+     * became of the write. `ends_turn` while its turn ends with it,
+     * `turn_went_on` once its turn went on past it (`wentOn`).
+     */
+    heldWrite: text("held_write", { enum: ["ends_turn", "turn_went_on"] }),
   },
   (table) => [
     index("code_runs_started").on(table.startedAt),
     index("code_runs_running")
       .on(table.status)
       .where(sql`status = 'running'`),
+    // The turn rule reads it on every top-level call (`ChatCodeRuns.heldIn`).
+    index("code_runs_held")
+      .on(table.turnId)
+      .where(sql`held_write = 'ends_turn'`),
   ]
 );
 
@@ -199,4 +211,21 @@ export const work = sqliteTable(
   (table) => [
     uniqueIndex("work_subject").on(table.subjectKind, table.subjectId),
   ]
+);
+
+/**
+ * That the chat waits on one write held for its person (pending-write.ts):
+ * one row at most, by its fixed key (`slot`), so the chat never waits on
+ * two. The held action as connect holds it (`id`), and the turn and code
+ * step that held it. What became of it is connect's alone.
+ */
+export const pendingWrite = sqliteTable(
+  "pending_write",
+  {
+    slot: integer().primaryKey(),
+    id: text().notNull(),
+    turnId: text("turn_id").notNull(),
+    step: text().notNull(),
+  },
+  (table) => [check("pending_write_one", sql`${table.slot} = 1`)]
 );

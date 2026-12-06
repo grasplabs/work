@@ -50,7 +50,7 @@ import { turnNotedEvent } from "./brain-next-origins.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
-import type { TurnCapture } from "./chat-harness.ts";
+import type { TurnCapture, TurnModel } from "./chat-harness.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import { ChatSearchIndex } from "./chat-search-index.ts";
 import { searchTermsOf } from "./chat-search.ts";
@@ -2082,10 +2082,10 @@ export class Workspace extends CoreObject {
 
   /**
    * Tells `personId`'s own chat that connect decided a call it had held
-   * for them (pending-actions.ts), so the code step that waits on it reads
-   * how it ended and goes on (`ChatSession.heldDecided`): from connect,
-   * but for a call that ended with its day, which connect keeps as
-   * declined. Told twice, the step reads it once. No turn starts here.
+   * for them (pending-actions.ts), so it reads how it ended and stops
+   * waiting on it (`ChatSession.heldDecided`): `outcome`, as connect told
+   * it. Told twice, the chat reacts once, and starts the turn that hears
+   * it (`followUp`) once.
    */
   async heldDecided(
     chatId: unknown,
@@ -2099,7 +2099,30 @@ export class Workspace extends CoreObject {
       throw agentErrors.create("agent.chat_not_found");
     }
     await this.#toSession(chat.id, async (session) => {
-      await session.heldDecided(personId, id, outcome === "expired");
+      await session.heldDecided(personId, id, outcome);
+    });
+  }
+
+  /**
+   * Starts the turn in which `personId`'s own chat's agent hears what
+   * became of the write it waited on (`ChatSession.followUp`), with
+   * `model` at its effort, as turn `turnId`, which the write names: as
+   * `continueTurn` starts one.
+   */
+  async followUp(
+    chatId: unknown,
+    personId: string,
+    model: TurnModel,
+    turnId: string
+  ): Promise<void> {
+    const chat = this.#graspChat(chatId, personId);
+    await this.#whileTaken(chat.id, async () => {
+      await this.#session(chat.id).followUp(
+        personId,
+        listedOf(chat),
+        model,
+        turnId
+      );
     });
   }
 
@@ -2150,7 +2173,7 @@ export class Workspace extends CoreObject {
     await this.#note(
       chat.id,
       decision === "granted"
-        ? `The connection you asked for as "${name}" was granted, in this chat only: \`env.connectionsCall({ connection: "${name}", … })\` works now.`
+        ? `The connection you asked for as "${name}" was granted, in this chat only: \`tools.connectionsCall({ connection: "${name}", … })\` works now.`
         : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`
     );
   }

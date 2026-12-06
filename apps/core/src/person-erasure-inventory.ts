@@ -458,6 +458,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "chat.sources": { erased: "workspace" },
   "chat.run_sources": { erased: "workspace" },
   "chat.code_runs": { erased: "workspace" },
+  // The write the chat waits on, by connect's key and the step that held
+  // it: the action itself is connect's, declined there as the chat is
+  // erased (chat-harness.ts `abort`).
+  "chat.pending_write": { erased: "workspace" },
   "chat.tool_events": { erased: "workspace" },
   "chat.work": { erased: "workspace" },
   // Its audit events until delivered: the chat's erasure delivers them first.
