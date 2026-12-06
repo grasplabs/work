@@ -1908,7 +1908,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       });
       const readers = await theirsAlone(person.userId);
       const source = await added(`Depot ${depot} bills by invoice.`, readers);
-      await embeddedNow(person.userId);
+      await brainWorkedNow();
       // The step recalls the source, then looks up a web address the
       // person didn't type: the read waits for them (held-steps.ts).
       const chat = await chatOf(
