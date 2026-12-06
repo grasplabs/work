@@ -15,6 +15,7 @@ import { Fragment } from "react";
 
 import { formatDate, formatDayMonth } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
+import { useMinute } from "../use-minute.ts";
 import { IntegrationsSection } from "./integrations-section.tsx";
 import { ProviderMark } from "./provider-mark.tsx";
 
@@ -27,8 +28,9 @@ const RequestedRow = ({ request }: { request: AppRequest }) => {
   const { t } = useLingui();
   const asker = request.requestedBy.name;
   // Without the year while it is this year's, so recent ones stay short.
+  const now = useMinute();
   const sameYear =
-    new Date(request.requestedAt).getFullYear() === new Date().getFullYear();
+    new Date(request.requestedAt).getFullYear() === now.getFullYear();
   const date = sameYear
     ? formatDayMonth(request.requestedAt)
     : formatDate(request.requestedAt);
