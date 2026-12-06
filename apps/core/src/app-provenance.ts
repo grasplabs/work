@@ -1022,6 +1022,9 @@ export const teamGrantRead = (db: DrizzleD1Database) =>
   db
     .select({ id: permissions.id })
     .from(permissions)
+    // `permissions_team_grant_idx` holds exactly the rows the last two
+    // conditions keep: keep them as they are, or each App read reads
+    // every grant of the platform.
     .where(
       and(
         eq(permissions.objectType, "platform"),

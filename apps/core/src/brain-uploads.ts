@@ -1110,7 +1110,6 @@ export const sharedUploadsFor = async (
           afterInput
         );
   const db = drizzle(env.DB);
-  const at = after === undefined ? undefined : new Date(after.uploadedAt);
   const rows = await db
     .select({
       upload: brainUploads,
@@ -1124,14 +1123,12 @@ export const sharedUploadsFor = async (
     .where(
       and(
         // Written out, not bound, so it is the condition of
-        // `brain_uploads_shared_idx`, which reads the page alone.
+        // `brain_uploads_shared_idx`, and the page after `after` one row
+        // value, so the index seeks to it: each page reads its own rows.
         sql`${brainUploads.readers} <> 'me'`,
-        at === undefined || after === undefined
+        after === undefined
           ? undefined
-          : or(
-              lt(brainUploads.createdAt, at),
-              and(eq(brainUploads.createdAt, at), lt(brainUploads.id, after.id))
-            )
+          : sql`(${brainUploads.createdAt}, ${brainUploads.id}) < (${new Date(after.uploadedAt).getTime()}, ${after.id})`
       )
     )
     .orderBy(desc(brainUploads.createdAt), desc(brainUploads.id))
