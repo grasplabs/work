@@ -3469,8 +3469,8 @@ msgid "Apps aren't set up yet"
 msgstr "Apps zijn nog niet ingesteld"
 
 #: src/pages/frame-failure.tsx
-msgid "Apps can't open while your browser blocks all cookies from other sites. Set your browser back to its standard cookie setting, then try again."
-msgstr "Apps kunnen niet openen zolang je browser alle cookies van andere sites blokkeert. Zet je browser terug op de standaardinstelling voor cookies en probeer het opnieuw."
+msgid "Apps can't open in this browser"
+msgstr "Apps kunnen niet openen in deze browser"
 
 #: src/pages/frame-failure.tsx
 msgid "Apps can't open yet because their address isn't set up. Ask whoever set up Grasp for your company."
@@ -19397,6 +19397,10 @@ msgid "This blueprint no longer exists."
 msgstr "Deze blauwdruk bestaat niet meer."
 
 #: src/pages/frame-failure.tsx
+msgid "This browser is blocking what Apps need to open. Update it, or allow cookies for Grasp's Apps."
+msgstr "Deze browser blokkeert wat apps nodig hebben om te openen. Werk hem bij of sta cookies toe voor de apps van Grasp."
+
+#: src/pages/frame-failure.tsx
 msgid "This browser is too old"
 msgstr "Deze browser is te oud"
 
@@ -23143,10 +23147,6 @@ msgstr "Je eigen sleutel werkt. De AI staat klaar."
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
 msgstr "Je browser heeft de microfoon geblokkeerd."
-
-#: src/pages/frame-failure.tsx
-msgid "Your browser blocks what Apps need"
-msgstr "Je browser blokkeert wat apps nodig hebben"
 
 #: src/chat/dictation.ts
 msgid "Your browser doesn't let Grasp use the microphone. Allow it in the browser's settings to dictate."
