@@ -16,7 +16,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig } from "vite-plus";
-import type { Plugin } from "vite-plus";
+import type { Plugin, Rolldown } from "vite-plus";
 
 import { bootPreload } from "./boot-preload.ts";
 import { leanParts } from "./lean-parts.ts";
@@ -116,6 +116,95 @@ const devServerPolicy: Plugin = {
   },
 };
 
+const appFile = (name: string): string =>
+  fileURLToPath(new URL(name, import.meta.url));
+
+/** Every module `roots` import statically, however deep. */
+const importedFrom = (
+  roots: readonly string[],
+  context: Rolldown.ChunkingContext
+): Set<string> => {
+  const seen = new Set<string>();
+  const next = [...roots];
+  for (let id = next.pop(); id !== undefined; id = next.pop()) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      next.push(...(context.getModuleInfo(id)?.importedIds ?? []));
+    }
+  }
+  return seen;
+};
+
+/**
+ * Code we install rather than write: npm's packages, Damsko's source and
+ * the helpers Vite adds (its preload of a dynamic import's files, which
+ * Damsko's lazy parts use too).
+ */
+const installed = /^\0vite\/|[\\/](?:node_modules|packages[\\/]ui)[\\/]/u;
+
+/** A file of the modules a start runs (`$initial`) that `takes` takes. */
+const startGroup = (
+  name: string,
+  priority: number,
+  takes: (id: string, context: Rolldown.ChunkingContext) => boolean
+): Rolldown.CodeSplittingGroup => ({
+  name: (id, context) => (takes(id, context) ? name : null),
+  priority,
+  tags: ["$initial"],
+});
+
+/**
+ * The files a page runs as it starts, as few as the build can make them.
+ * Left to itself, Rolldown gives every set of entries that share a module
+ * a file of its own, and each route's page is such an entry: the app's
+ * start came in 116 files, most a few kilobytes, each a request through
+ * the router and core. Yet everything the app's route tree imports runs
+ * before any page does, so it may as well come together.
+ *
+ * Rolldown tags `$initial` the modules an entry of the build runs, as it
+ * tree-shakes (not what a package's index re-exports that nothing uses),
+ * so the app's route tree is an entry too (`rolldownOptions.input`).
+ * Those modules make four files: what a page outside the app may run too
+ * (main.tsx's and the interview's), and what only the app's start runs,
+ * each split into what we install and what we write. The installed files
+ * change only when a package does, so a release leaves them in the
+ * browser's cache. Every module no start runs (a page, an editor, the
+ * chat's markdown) stays where Rolldown puts it, loaded when it's needed.
+ *
+ * "Outside the app" follows imports, not use: what the interview can reach
+ * through the UI library's index counts, so the interview loads a few of
+ * the app's components it doesn't run, never the reverse, and the app's
+ * start holds just what it runs. Each module goes to the one file that
+ * takes it (`includeDependenciesRecursively: false`): Rolldown's default
+ * would add every module it imports, through those same indexes.
+ */
+const startChunks = (): Rolldown.CodeSplittingOptions => {
+  let outsideApp: Set<string> | undefined;
+  const runsOutsideApp = (
+    id: string,
+    context: Rolldown.ChunkingContext
+  ): boolean => {
+    outsideApp ??= importedFrom(
+      [appFile("index.html"), appFile("src/interview-routes.tsx")],
+      context
+    );
+    return outsideApp.has(id);
+  };
+  return {
+    includeDependenciesRecursively: false,
+    groups: [
+      startGroup(
+        "start-installed",
+        4,
+        (id, context) => installed.test(id) && runsOutsideApp(id, context)
+      ),
+      startGroup("start", 3, runsOutsideApp),
+      startGroup("app-installed", 2, (id) => installed.test(id)),
+      startGroup("app", 1, () => true),
+    ],
+  };
+};
+
 export default defineConfig(({ command }) => ({
   plugins: [
     tanstackRouter({
@@ -199,6 +288,13 @@ export default defineConfig(({ command }) => ({
       file.includes("/@elevenlabs/client/worklets/")
         ? false
         : undefined,
+    rolldownOptions: {
+      input: {
+        index: appFile("index.html"),
+        "app-routes": appFile("src/app-routes.tsx"),
+      },
+      output: { codeSplitting: startChunks() },
+    },
   },
   test: {
     setupFiles: ["./src/test-setup.ts"],

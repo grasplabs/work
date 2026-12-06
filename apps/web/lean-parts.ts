@@ -180,9 +180,11 @@ export const leanModules = (
   const routeTrees = new Set(
     Object.values(leanPages).map((each) => path.join(srcDir, each.routes))
   );
+  // The app's route tree is an entry of the build too (vite.config.ts),
+  // which only the pages it serves run.
   const roots = [...graph.ids()].filter(
     (id) =>
-      graph.info(id)?.isEntry === true ||
+      (graph.info(id)?.isEntry === true && !routeTrees.has(id)) ||
       id === ownRoutes ||
       (isRouteSplit(id) && withoutQuery(id) === ownRoute)
   );
