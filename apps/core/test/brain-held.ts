@@ -69,6 +69,14 @@ export const runningClockTasks: ReadonlySet<string> = new Set([
   "apps.test_fixtures",
 ]);
 
+/**
+ * The name of the clock of core's test Worker that runs every task, the
+ * Brain's work included, for the clock's own tests (clock.test.ts), which
+ * drive its alarm themselves: core's own is `clock` (src/clock.ts), which
+ * holds the Brain's work (held-objects.ts).
+ */
+export const everyTaskClock = "every-task";
+
 /** The name of every person's own store made since this test file started. */
 export const ownStoresMade = new Set<string>();
 

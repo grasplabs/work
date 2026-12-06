@@ -19,10 +19,6 @@ export class Clock extends lazyObject(
   async () => await import("./held-objects.ts"),
   "Clock"
 ) {}
-export class RealClock extends lazyObject(
-  async () => await import("./held-objects.ts"),
-  "RealClock"
-) {}
 export class BrainStore extends lazyObject(
   async () => await import("./held-objects.ts"),
   "BrainStore"

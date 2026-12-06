@@ -2,26 +2,26 @@
 // (core-worker.ts), each loaded behind core's lazy shell as core's are
 // (src/lazy-object.ts), so a test reaches its object as it reaches any of
 // core's (loaded-object.ts).
-// oxlint-disable max-classes-per-file -- the three classes core's tests run in place of core's own
+// oxlint-disable max-classes-per-file -- the two classes core's tests run in place of core's own
 import { BrainStore as CoreBrainStore } from "../src/brain-store.ts";
 import { Clock as CoreClock, clockTasks } from "../src/clock.ts";
 import {
   alarmsRunByTests,
+  everyTaskClock,
   heldClockTasks,
   ownStoresMade,
 } from "./brain-held.ts";
 
 /**
- * Core's clock as it is, every task included, bound as REAL_CLOCK for the
- * clock's own tests, which drive its alarm themselves.
+ * Core's clock, but for the tasks that work the Brain's data
+ * (brain-held.ts): all of them still on the one named `everyTaskClock`,
+ * which only the clock's own tests reach.
  */
-export class RealClock extends CoreClock {}
-
-/** Core's clock, but for the tasks that work the Brain's data (brain-held.ts). */
 export class Clock extends CoreClock {
-  protected override readonly clockTasks = clockTasks.filter(
-    ({ name }) => !heldClockTasks.has(name)
-  );
+  protected override readonly clockTasks =
+    this.ctx.id.name === everyTaskClock
+      ? clockTasks
+      : clockTasks.filter(({ name }) => !heldClockTasks.has(name));
 }
 
 /** How long a held store's alarm waits before it sets itself again. */

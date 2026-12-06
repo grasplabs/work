@@ -289,13 +289,7 @@ export const coreProject = (
             ...oxcParseTestConfig.modulesRules,
             { type: "Data", include: ["**/*.bin"] },
           ],
-          durableObjects: {
-            // Core's clock with every task, the Brain's work included, for
-            // the clock's own tests (test/clock.test.ts): CLOCK runs core's
-            // test Worker's, which holds the Brain's work.
-            REAL_CLOCK: { className: "RealClock", useSQLite: true },
-            ...durableObjects,
-          },
+          ...(durableObjects === undefined ? {} : { durableObjects }),
           bindings: {
             ROUTER_SECRET: "test-router-secret",
             BETTER_AUTH_SECRET: "test-better-auth-secret-of-32-chars-or-more",

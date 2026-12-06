@@ -12,10 +12,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clock, clockStarter, clockTasks } from "../src/clock.ts";
 import type { Clock } from "../src/clock.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionEmbedderOf } from "../src/embedder.ts";
 import worker from "../src/index.ts";
+import { everyTaskClock } from "./brain-held.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
-import { testBinding } from "./test-env.ts";
 
 // The client's clock (src/clock.ts) runs core's maintenance on its own
 // alarm: core has no cron. Tests run that alarm as Cloudflare does, and
@@ -35,17 +36,13 @@ import { testBinding } from "./test-env.ts";
 //   (its record in `clock_tasks`) runs nothing, or keeps that record.
 
 /**
- * Core's clock with every task, the Brain's work included: core's test
- * Worker binds it as REAL_CLOCK beside CLOCK, which holds the Brain's
- * work (core-worker.ts). Its alarm is run below as Cloudflare runs it.
+ * Core's clock with every task, the Brain's work included: the one of
+ * core's test Worker named for it (held-objects.ts), beside core's own
+ * (`clock`), which holds the Brain's work. Its alarm is run below as
+ * Cloudflare runs it.
  */
 const stub = (): DurableObjectStub<Clock> =>
-  // SAFETY: core's test Worker binds REAL_CLOCK to `RealClock`, core's
-  // `Clock` as it is (vite.config.ts, test/core-worker.ts).
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  (testBinding("REAL_CLOCK") as DurableObjectNamespace<Clock>).getByName(
-    "clock"
-  );
+  inJurisdiction(env, env.CLOCK).getByName(everyTaskClock);
 
 /**
  * Runs the clock's alarm as Cloudflare does, then waits for the tasks it
@@ -53,8 +50,8 @@ const stub = (): DurableObjectStub<Clock> =>
  * `running`, the ones a test keeps running.
  */
 const alarm = async (running: readonly string[] = []): Promise<void> => {
-  // Armed first if nothing armed it, as a request arms core's own clock
-  // (CLOCK): nothing but these tests reaches REAL_CLOCK.
+  // Armed first if nothing armed it, as a request arms core's own clock:
+  // nothing but these tests reaches this one.
   await stub().ensure();
   await runDurableObjectAlarm(stub());
   await vi.waitFor(
