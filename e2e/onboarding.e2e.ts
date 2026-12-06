@@ -27,8 +27,8 @@ import { stateDir } from "./stack.ts";
 // (apps/core/test/admin-snapshot.test.ts, onboarding-gate.test.ts,
 // onboarding-staff-interviews.test.ts), and the admin's own way through
 // the wizard is e2e/admin-journey.e2e.ts. A company's own flow and a large
-// staff list from Excel, which need nothing of these tests, run on a
-// stack of their own (e2e/onboarding-flow.e2e.ts).
+// staff list from Excel run just before these tests, on the same stack
+// (e2e/onboarding-flow.e2e.ts); in CI, the e2e (serial) part's stack.
 
 test.describe.configure({ mode: "serial" });
 
