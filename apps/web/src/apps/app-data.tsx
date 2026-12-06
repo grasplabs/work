@@ -146,6 +146,12 @@ const styles = stylex.create({
   },
   spacer: { flexGrow: 1 },
   tabs: { flexGrow: 1, minHeight: 0 },
+  // The tabs' row as tall as the tabs, the chosen table's records the rest.
+  tables: {
+    flexGrow: 1,
+    minHeight: 0,
+    gridTemplateRows: "auto minmax(0, 1fr)",
+  },
   barField: { width: BAR_FIELD, maxWidth: "100%" },
   notes: {
     display: "grid",
@@ -1252,7 +1258,6 @@ export const AppData = ({
           setPicked({ app, table: value });
         }
       }}
-      style={styles.tabs}
       value={table.name}
     >
       <TabsList aria-label={t`Tables`} variant="line">
@@ -1269,7 +1274,7 @@ export const AppData = ({
         ))}
       </TabsList>
       {tables.map((each) => (
-        <TabsContent key={each.name} style={styles.tabs} value={each.name}>
+        <TabsContent key={each.name} value={each.name}>
           <TableRecords
             app={app}
             // Its own state for each App and table: nothing read of one is

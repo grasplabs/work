@@ -234,12 +234,13 @@ const styles = stylex.create({
   width: { display: "inline-flex", alignItems: "center", gap: space[2] },
   // The page shown, by name, a long one cut at its end: one width whatever
   // the page is called, so the group holds still as the preview moves
-  // between pages; narrower where the bar is.
+  // between pages; narrower where the bar is, as beside the docked chat,
+  // so the App's name before it keeps its words.
   name: {
     display: "block",
     width: {
       default: `calc(2 * ${space[20]})`,
-      [`${BAR} (width < 42rem)`]: space[24],
+      [`${BAR} (width < 56rem)`]: space[24],
     },
     overflow: "hidden",
     textAlign: "start",
