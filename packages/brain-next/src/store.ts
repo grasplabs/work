@@ -519,23 +519,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    */
   readonly #inFlight = new Set<Promise<unknown>>();
 
-  /**
-   * The adds under way in a person's own store, each from its checks
-   * through its file to its rows (`#adding`): there, an erasure of a source
-   * or a group waits for them before it reads what it covers
-   * (`#afterAdds`), so a turn that was writing its file as its chat was
-   * deleted lands first and goes with it. The shared store doesn't wait: an
-   * add there that an erasure overtakes is refused, its file swept.
-   */
-  readonly #adds = new Set<Promise<unknown>>();
-
-  /**
-   * The erasures waiting for those adds: an add that comes meanwhile waits
-   * for them in turn, so adds arriving one after another never hold an
-   * erasure up, and once it is through, the add sees what it erased.
-   */
-  readonly #erasing = new Set<Promise<unknown>>();
-
   /** Whether this instance made its schema current (`#start`). */
   #opened = false;
 
@@ -918,12 +901,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     return await this.#changing(async () => {
       await this.#readyToWrite();
-      return await this.#adding(
-        async () =>
-          await this.#unlessErasedMeanwhile(
-            async () =>
-              await addVersion(this.#sources, adding, { indexed: true })
-          )
+      return await this.#unlessErasedMeanwhile(
+        async () => await addVersion(this.#sources, adding, { indexed: true })
       );
     });
   }
@@ -940,11 +919,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     this.#mayKeep(changing.access);
     return await this.#changing(async () => {
       await this.#readyToWrite();
-      return await this.#adding(
-        async () =>
-          await this.#unlessErasedMeanwhile(
-            async () => await changeReaders(this.#sources, changing)
-          )
+      return await this.#unlessErasedMeanwhile(
+        async () => await changeReaders(this.#sources, changing)
       );
     });
   }
@@ -961,63 +937,19 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     this.#mayKeep(adding.access);
     return await this.#changing(async () => {
       await this.#readyToWrite();
-      return await this.#adding(
-        async () =>
-          await this.#unlessErasedMeanwhile(async () => {
-            const { source: added, version } = await addVersion(
-              this.#sources,
-              adding,
-              { indexed: false }
-            );
-            return {
-              source: added,
-              version,
-              addedAt: versionAddedAt(this.#sources.db, {
-                source: added,
-                version,
-              }),
-            };
-          })
-      );
+      return await this.#unlessErasedMeanwhile(async () => {
+        const { source: added, version } = await addVersion(
+          this.#sources,
+          adding,
+          { indexed: false }
+        );
+        return {
+          source: added,
+          version,
+          addedAt: versionAddedAt(this.#sources.db, { source: added, version }),
+        };
+      });
     });
-  }
-
-  /**
-   * `add` run as an add under way (`#adds`), once the erasures waiting
-   * for the adds before it are through (`#erasing`).
-   */
-  async #adding<T>(add: () => Promise<T>): Promise<T> {
-    while (this.#erasing.size > 0) {
-      // oxlint-disable-next-line no-await-in-loop -- one that comes meanwhile goes first too
-      await Promise.allSettled(this.#erasing);
-    }
-    const running = add();
-    this.#adds.add(running);
-    try {
-      return await running;
-    } finally {
-      this.#adds.delete(running);
-    }
-  }
-
-  /**
-   * `erasure` run once every add under way has written its file and its
-   * rows, or failed (`#adds`); adds that come meanwhile wait for it.
-   */
-  async #afterAdds<T>(erasure: () => Promise<T>): Promise<T> {
-    const running = (async () => {
-      while (this.#adds.size > 0) {
-        // oxlint-disable-next-line no-await-in-loop -- only adds that were under way remain
-        await Promise.allSettled(this.#adds);
-      }
-      return await erasure();
-    })();
-    this.#erasing.add(running);
-    try {
-      return await running;
-    } finally {
-      this.#erasing.delete(running);
-    }
   }
 
   /**
@@ -1397,18 +1329,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     return await this.#changing(async () => {
       await this.#readyToWrite();
-      const erasing = async (): Promise<number> =>
-        await erase(
-          this.#erasures,
-          source,
-          reason,
-          (stopped) => {
-            stopWorkOn(this.#work, stopped);
-          },
-          { asGroup: asGroup === true }
-        );
-      // A person's own store takes one write at a time (`#adds`).
-      const covered = own ? await this.#afterAdds(erasing) : await erasing();
+      const covered = await erase(
+        this.#erasures,
+        source,
+        reason,
+        (stopped) => {
+          stopWorkOn(this.#work, stopped);
+        },
+        { asGroup: asGroup === true }
+      );
       return own ? { sources: covered } : undefined;
     });
   }
