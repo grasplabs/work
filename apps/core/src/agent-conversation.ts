@@ -2979,12 +2979,17 @@ export class AgentConversation {
   ): Promise<void> {
     const text = (await this.transcript.lastQuestion()) ?? "";
     const started = Promise.withResolvers<boolean>();
-    const { model: asked, effort } = model;
+    const { model: asked, effort, key } = model;
     this.#begin(
       chat,
       listed,
       { model: asked, ...(effort === undefined ? {} : { effort }), text },
-      { turnId, continues: true, followsUp: true },
+      {
+        turnId,
+        ...(key === undefined ? {} : { key }),
+        continues: true,
+        followsUp: true,
+      },
       started,
       ended
     );

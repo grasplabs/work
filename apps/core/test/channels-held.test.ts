@@ -535,11 +535,12 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     await carriedOn(conversation, cardId, "Not sent.");
   });
 
-  it("posts the card of a next step that holds once the turn went on, then what it ends in", async () => {
+  it("posts the card of a next step that holds once the turn went on, then what it ends in, a failure's own line after the second", async () => {
     const { person, mail } = await mailing((send) => [
       saying("Ben's mail waits for you.", send(ben)),
       saying("Now Cleo's.", send(cleo)),
-      says("Both are sent."),
+      // The turn after the second fails: the provider refuses its key.
+      { status: 401, errorType: "authentication_error" },
     ]);
     await post(
       messageFrom(person.teams, {
@@ -553,10 +554,12 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     const second = await lastCard(person.teams.conversation, first);
     const beforeSecond = await reached(person.teams.conversation);
     await post(pressOn(person.teams, await pressFor(person, second)));
+    // Each turn after a card ends as the message asked: its own line,
+    // never that something went wrong.
     const carried = await carriedOn(
       person.teams.conversation,
       second,
-      "Both are sent."
+      say("keyRefused", "en")
     );
     const said = beforeSecond.activities.map((each) => JSON.stringify(each));
     const secondCard = JSON.stringify(
