@@ -190,6 +190,10 @@ describe("live queries under load", { timeout: 180_000 }, () => {
       }, deliveryWait);
       fills.push(await fill());
       held.release();
+      // Refused, at the bound: only then is the page one that can't follow.
+      await vi.waitFor(() => {
+        expect(held.answered()).toBeTruthy();
+      }, deliveryWait);
       // Written while the page can't follow: its snapshot stays as it was.
       await client.mutation(api.create, { title: "Meanwhile" });
       expect(shown(list.now())).toStrictEqual([]);
