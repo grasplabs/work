@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ff73d208-ae08-4671-9d02-594bf9e76c8f",
+  "id": "27031908-b773-4033-8364-3936ced1f7d6",
   "prevId": "80b2e57b-7c39-42e9-8504-f610795cf03b",
   "tables": {
     "answers": {
@@ -402,6 +402,13 @@
         },
         "step": {
           "name": "step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "run_id": {
+          "name": "run_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,

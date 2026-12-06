@@ -228,9 +228,9 @@ export const withHostedHarness = async <T>(
         wentOn: (turnId) => {
           conversation.runs.wentOn(turnId);
         },
-        keepHeldAnswer: (step, answered) => {
+        keepHeldAnswer: (held, answered) => {
           const { event: _event, ...kept } = conversation.runs.keepHeldAnswer(
-            step,
+            held,
             answered
           );
           return kept;

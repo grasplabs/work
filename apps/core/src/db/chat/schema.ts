@@ -216,8 +216,8 @@ export const work = sqliteTable(
 /**
  * That the chat waits on one write held for its person (pending-write.ts):
  * one row at most, by its fixed key (`slot`), so the chat never waits on
- * two. The held action as connect holds it (`id`), and the turn and code
- * step that held it. What became of it is connect's alone.
+ * two. The held action as connect holds it (`id`), and the turn, code
+ * step and run that held it. What became of it is connect's alone.
  */
 export const pendingWrite = sqliteTable(
   "pending_write",
@@ -226,6 +226,7 @@ export const pendingWrite = sqliteTable(
     id: text().notNull(),
     turnId: text("turn_id").notNull(),
     step: text().notNull(),
+    runId: text("run_id").notNull(),
   },
   (table) => [check("pending_write_one", sql`${table.slot} = 1`)]
 );

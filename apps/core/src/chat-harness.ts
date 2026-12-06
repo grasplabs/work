@@ -67,7 +67,7 @@ import { lastWordsOf, rememberTool } from "./agent-remember.ts";
 import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
-import { textOf, withheldResult } from "./agent.ts";
+import { textOf } from "./agent.ts";
 import type {
   CodeRunEnd,
   CodeTurn,
@@ -83,7 +83,6 @@ import {
   chatAgent,
   guardedStream,
   mustWithhold,
-  noteAsWithheld,
   noteKind,
   noticeKind,
   questionContent,
@@ -261,15 +260,15 @@ export interface ChatOwn {
   /** Turn `turnId` goes on past the write it held (`ChatCodeRuns.wentOn`). */
   wentOn: (turnId: string) => void;
   /**
-   * Keeps what the held call of code step `step` answered as a direct
-   * call's answer is kept (`ChatCodeRuns.keepHeldAnswer`): the step's run,
-   * and what it hands on as read from outside; no run once the chat no
-   * longer keeps it.
+   * Keeps what the held call of write `held` answered as a direct call's
+   * answer is kept (`ChatCodeRuns.keepHeldAnswer`): under a run of its own,
+   * which rests on all its step's run read too, and what that run hands on
+   * as read from outside.
    */
   keepHeldAnswer: (
-    step: string,
-    answered: HeldKept & { held: string }
-  ) => { runId?: string; readFrom: OutsideRead[] };
+    held: PendingWriteRow,
+    answered: HeldKept
+  ) => { runId: string; readFrom: OutsideRead[] };
 }
 
 /**
@@ -1411,11 +1410,11 @@ const decidedLead =
  * What the chat's agent is told once it is known what became of the
  * write its code step held (`ChatHarness.#react`): its answer, as data,
  * in the shape a step's result gives held calls (code-mode.ts
- * `describeRun`), redacted. An answer that rests on a read is a part of
- * the step's run (`ran`, chat-agent.ts `runPart`), with what that run
- * read from outside: the rest of the step's result, withheld from the
- * model with it once the chat can no longer read what it came from, by a
- * revocation or an erasure alike. One that rests on none (declined, its
+ * `describeRun`), redacted. An answer that rests on a read is a run of
+ * its own (`ran`, chat-agent.ts `runPart`), which rests on all its step's
+ * run read too, with what it read from outside: withheld from the model
+ * once the chat can no longer read anything either read, by a revocation
+ * or an erasure alike. One that rests on none (declined, its
  * day over, of unknown outcome, what the person wrote instead) is told
  * as it is.
  */
@@ -1433,14 +1432,6 @@ const decidedNote = (
           describeRun({ status: "completed" }, ran.readFrom, [held])
         ),
       ];
-
-/**
- * `answer` with what it returned left out, read as a withheld result is:
- * for an answer whose step's run the chat no longer keeps, which nothing
- * could withhold it by.
- */
-const unkeptAnswer = (answer: HeldAnswer): HeldAnswer =>
-  "output" in answer ? { ...answer, output: withheldResult } : answer;
 
 /**
  * What the chat's agent reads of write `held`, which the chat declined
@@ -3223,14 +3214,9 @@ export class ChatHarness {
         return false;
       }
       if (note.content !== undefined) {
-        // Its step's run may be withheld already (its source erased, a
-        // permission revoked while the write was sent): read so at once.
         await this.#conversation.admit(
           tx,
-          noteOf(
-            await noteAsWithheld(tx, this.#conversation, note.content),
-            `decided:${id}`
-          )
+          noteOf(note.content, `decided:${id}`)
         );
       }
       last.id = id;
@@ -3279,15 +3265,11 @@ export class ChatHarness {
     // The chat marked first, as nothing that holds the answer runs
     // unmarked; kept with the step that held it, as a direct call's.
     await markIfNotEveryones(this.#env, scope, read.kept.connectionId);
-    const { runId, readFrom } = this.#host.own.keepHeldAnswer(held.step, {
-      ...read.kept,
-      held: held.id,
-    });
     return {
-      content:
-        runId === undefined
-          ? decidedNote(unkeptAnswer(read.answer))
-          : decidedNote(read.answer, { runId, readFrom }),
+      content: decidedNote(
+        read.answer,
+        this.#host.own.keepHeldAnswer(held, read.kept)
+      ),
     };
   }
 

@@ -34,7 +34,6 @@ import {
   chatAgent,
   guardedStream,
   mustWithhold,
-  noteAsWithheld,
   noteKind,
   noticeKind,
   questionContent,
@@ -236,6 +235,17 @@ const openChat = async (
   // The runs whose results the chat may no longer send, as the Workspace
   // tells them.
   const revoked = new Set<string>();
+  // The run of each decided write's note (`decided`), by its step's run: a
+  // run of its own that rests on all its step's run read, so withheld
+  // whenever that one is (`ChatCodeRuns.keepHeldAnswer`).
+  const noteRuns = new Map<string, string>();
+  const withheldNow = (): Set<string> =>
+    new Set([
+      ...revoked,
+      ...[...noteRuns].flatMap(([note, step]) =>
+        revoked.has(step) ? [note] : []
+      ),
+    ]);
   const runs: Runs = { opened: [], revoked: new Set() };
   // The run each code tool call opened, as the chat's object keeps it.
   const byCall = new Map<string, string>();
@@ -266,7 +276,7 @@ const openChat = async (
     assets: env.ASSETS,
     codeTimeoutMs: 10_000,
     history: [],
-    withheld: async () => await Promise.resolve(revoked),
+    withheld: async () => await Promise.resolve(withheldNow()),
     asking: () => {
       // pi's retry isn't what these tests are about.
     },
@@ -388,7 +398,7 @@ const openChat = async (
   };
   /** The chat's context withholding what is revoked, as its object does once it is idle. */
   const withheld = async (): Promise<void> => {
-    await withhold(opened.harness, opened.root, revoked, context);
+    await withhold(opened.harness, opened.root, withheldNow(), context);
   };
   /** A compaction asked for now, its summary held until `release`d. */
   const compactHeld = async () => {
@@ -406,24 +416,32 @@ const openChat = async (
   };
   /** Whether the chat's context must withhold more before its next turn. */
   const mustWithholdMore = async (): Promise<boolean> =>
-    await mustWithhold(opened.root, revoked, context);
+    await mustWithhold(opened.root, withheldNow(), context);
   /**
-   * The note of a decided write whose answer run `runId` read, `text`
-   * (`<decided>`), written as the host writes it (chat-harness.ts
-   * `#react`): starting no turn.
+   * The note of a decided write that the code step of run `stepRun` held,
+   * `text` (`<decided>`), written as the host writes it (chat-harness.ts
+   * `#react`): under a run of its own, withheld with its step's
+   * (`noteRuns`), starting no turn.
    */
-  const decided = async (runId: string, text: string): Promise<void> => {
+  const decided = async (stepRun: string, text: string): Promise<void> => {
+    const noteRun = `decided:${stepRun}`;
+    noteRuns.set(noteRun, stepRun);
     const { root } = opened;
     await root.commit(async (tx) => {
-      const content = await noteAsWithheld(tx, root, [
-        { type: "text", text: "The person decided the changes:" },
-        runPart("decided", runId, text),
-      ]);
       await root.admit(tx, {
         type: "write",
         entry: {
           kind: noteKind,
-          model: [{ role: "user", content, timestamp: Date.now() }],
+          model: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "The person decided the changes:" },
+                runPart("decided", noteRun, text),
+              ],
+              timestamp: Date.now(),
+            },
+          ],
         },
       });
     }, context);
@@ -880,7 +898,7 @@ describe("what a chat can no longer read", () => {
     }).toStrictEqual({ secret: false, asked: true });
   });
 
-  it("writes a decided write's answer as withheld at once when its step's run was withheld before the note came", async () => {
+  it("withholds a decided write's answer before the next turn when its step's run was withheld before the note came", async () => {
     const chat = await openChat();
     await chat.ask("Send it", [
       chat.reply(call("codemode", { code: readsSecret })),
@@ -889,6 +907,8 @@ describe("what a chat can no longer read", () => {
     chat.revoked.add("run-1");
     await chat.withheld();
     await chat.decided("run-1", "Sent. The reply says secret.");
+    // As the chat's object does before the next turn.
+    await chat.withheld();
     await chat.ask("Did it go?", [chat.reply(says("ok"))]);
     expect(JSON.stringify(chat.requests.at(-1))).not.toContain("secret");
   });

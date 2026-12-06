@@ -3,6 +3,7 @@ CREATE TABLE `pending_write` (
 	`id` text NOT NULL,
 	`turn_id` text NOT NULL,
 	`step` text NOT NULL,
+	`run_id` text NOT NULL,
 	CONSTRAINT "pending_write_one" CHECK("pending_write"."slot" = 1)
 );
 --> statement-breakpoint

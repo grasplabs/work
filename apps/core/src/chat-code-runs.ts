@@ -28,7 +28,7 @@ import {
   outsideReadOf,
 } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
-import type { PendingWrite } from "./pending-write.ts";
+import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 
 // A chat's code runs, kept in the chat's own object (chat-session.ts):
 // each run's lease, which its stubs answer to and its writes are admitted
@@ -38,6 +38,12 @@ import type { PendingWrite } from "./pending-write.ts";
 // shows them; and what the chat and each run read from, which the chat's
 // provenance and its withheld runs rest on (chat-session.ts
 // `#withheldRuns`).
+
+/**
+ * The run of the answer of write `id` once decided (`keepHeldAnswer`):
+ * the same however often it is kept, never a code run's (a UUID).
+ */
+const decidedRunOf = (id: string): string => `decided:${id}`;
 
 /**
  * Most ended runs an object remembers, code runs and tool calls alike
@@ -357,7 +363,7 @@ export class ChatCodeRuns {
     if (turnId === null || callId === null) {
       return "ended";
     }
-    const held = { id: z.uuid().parse(id), turnId, step: callId };
+    const held = { id: z.uuid().parse(id), turnId, step: callId, runId };
     const waits = this.#storage.transactionSync(() => {
       const again = this.#write.get()?.id === held.id;
       if ((this.#waits(runId) && !again) || !this.#write.hold(held)) {
@@ -606,65 +612,60 @@ export class ChatCodeRuns {
   }
 
   /**
-   * Keeps what the held call `answered.held` of code step `step` answered
-   * once its holder carried it out, as a direct call's answer is kept,
-   * with the step's own run, closed by then: its source with the chat,
-   * for good, and what the run's result rests on (`answered.read`); and
-   * the call, as the chat shows it, once under its step, however often
-   * it is kept. That run, which the answer's note names as what it came
-   * from (chat-agent.ts `runPart`), and what it hands on as read from
-   * outside, the answer's source with it; none for a step whose run the
-   * chat no longer keeps.
+   * Keeps what the held call of write `held` answered once its holder
+   * carried it out, as a direct call's answer is kept, under a run of its
+   * own (`decidedRunOf`), as no run has more than one entry in the chat's
+   * context: its source with the chat, for good; and as what that run
+   * rests on, all the run that held it read (`held.runId`, closed by then,
+   * its reads never pruned) and what the answer read (`answered.read`), so
+   * the answer is withheld once anything either read is; and the call, as
+   * the chat shows it, once under its step, however often it is kept. That
+   * run, which the answer's note names (chat-agent.ts `runPart`), and what
+   * it hands on as read from outside.
    */
   keepHeldAnswer(
-    step: string,
-    answered: {
-      held: string;
-      connectionId: string;
-      action: string;
-      read: string;
-    }
-  ): { runId?: string; readFrom: OutsideRead[]; event?: ChatToolEvent } {
+    held: PendingWriteRow,
+    answered: { connectionId: string; action: string; read: string }
+  ): { runId: string; readFrom: OutsideRead[]; event?: ChatToolEvent } {
+    const runId = decidedRunOf(held.id);
     return this.#storage.transactionSync(() => {
-      const run = this.#db
-        .select({ id: codeRuns.id })
-        .from(codeRuns)
-        .where(eq(codeRuns.toolCallId, step.slice(0, maxToolCallIdChars)))
-        .orderBy(desc(codeRuns.startedAt))
-        .get();
-      if (run === undefined) {
-        return { readFrom: [] };
-      }
       this.#keepSources(sourcesSchema.parse([answered.connectionId]));
-      this.recordRunReads(run.id, [answered.read]);
+      this.#db
+        .insert(runSources)
+        .select(
+          sql`SELECT ${runId}, ${runSources.sourceId}, NULL FROM ${runSources} WHERE ${runSources.runId} = ${held.runId}`
+        )
+        .onConflictDoNothing()
+        .run();
+      this.recordRunReads(runId, [answered.read]);
       const shown = this.#db
         .select({ id: toolEvents.id })
         .from(toolEvents)
         .where(
           and(
-            eq(toolEvents.callId, step),
-            sql`json_extract(${toolEvents.event}, '$.summary.held') = ${answered.held}`
+            eq(toolEvents.callId, held.step),
+            sql`json_extract(${toolEvents.event}, '$.summary.held') = ${held.id}`
           )
         )
         .get();
       // Its turn is over: nothing gathers it for that turn.
       const event =
         shown === undefined
-          ? this.#keepToolEvent(step, null, {
+          ? this.#keepToolEvent(held.step, null, {
               method: "connections.call",
               target: null,
               summary: {
                 connectionId: answered.connectionId,
                 action: answered.action,
-                held: answered.held,
+                held: held.id,
               },
               outcome: "ok",
               reason: null,
             })
           : undefined;
       return {
-        runId: run.id,
-        readFrom: this.readFrom(run.id),
+        runId,
+        readFrom: [...this.#readsOf(runId), ...this.#toldOf(held.runId)],
         ...(event === undefined ? {} : { event }),
       };
     });
@@ -937,20 +938,29 @@ export class ChatCodeRuns {
    * whose own words it was told.
    */
   readFrom(runId: string): OutsideRead[] {
-    const read = this.#db
+    return [...this.#readsOf(runId), ...this.#toldOf(runId)];
+  }
+
+  /** What run `runId` recorded as read from outside (`recordRunReads`). */
+  #readsOf(runId: string): OutsideRead[] {
+    return this.#db
       .select({ sourceId: runSources.sourceId })
       .from(runSources)
       .where(eq(runSources.runId, runId))
       .orderBy(runSources.sourceId)
       .all()
       .flatMap(({ sourceId }) => outsideReadOf(sourceId) ?? []);
-    const told =
+  }
+
+  /** The connections whose own words run `runId` was told (`noteOutsideText`). */
+  #toldOf(runId: string): OutsideTextNote[] {
+    return (
       this.#db
         .select({ outsideText: codeRuns.outsideText })
         .from(codeRuns)
         .where(eq(codeRuns.id, runId))
-        .get()?.outsideText ?? [];
-    return [...read, ...told];
+        .get()?.outsideText ?? []
+    );
   }
 
   /**
