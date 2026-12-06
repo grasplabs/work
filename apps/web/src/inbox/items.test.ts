@@ -362,8 +362,10 @@ describe(inboxItems, () => {
     });
   });
 
-  it("tells what to do of a source whose service isn't switched on for Grasp, and of one whose reads kept failing", () => {
-    const bodyOf = (reason: "failed" | "service_off") => {
+  it("tells what to do of a stopped source for why it stopped, leading to the connection only where something there can help", () => {
+    const stoppedFor = (
+      reason: "failed" | "service_off" | "org_blocked" | "source_failed"
+    ) => {
       const all = waiting();
       const { data } = all.notifications;
       const stopped = {
@@ -383,21 +385,44 @@ describe(inboxItems, () => {
           data: { ...data, page: { ...data.page, notifications: [stopped] } },
         },
       } satisfies Waiting;
-      return inboxItems(one, member, readAt).find(
+      const item = inboxItems(one, member, readAt).find(
         ({ id }) => id === "stoppedEvents:deaf-2"
-      )?.body;
+      );
+      return { body: item?.body, about: item?.about };
     };
     expect({
-      serviceOff: bodyOf("service_off"),
-      failed: bodyOf("failed"),
+      failed: stoppedFor("failed"),
+      serviceOff: stoppedFor("service_off"),
+      orgBlocked: stoppedFor("org_blocked"),
+      sourceFailed: stoppedFor("source_failed"),
     }).toStrictEqual({
+      failed: {
+        body: [
+          "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.",
+        ],
+        about: { kind: "integration", integration: "native:microsoft" },
+      },
+      // Nothing on the connection helps these: no way there.
       // Connecting again can't switch it on: the sync card's words.
-      serviceOff: [
-        "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.",
-      ],
-      failed: [
-        "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.",
-      ],
+      serviceOff: {
+        body: [
+          "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support.",
+        ],
+        about: undefined,
+      },
+      // Only the company lifts its own block: the sync card's words.
+      orgBlocked: {
+        body: [
+          "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.",
+        ],
+        about: undefined,
+      },
+      sourceFailed: {
+        body: [
+          "The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support.",
+        ],
+        about: undefined,
+      },
     });
   });
 

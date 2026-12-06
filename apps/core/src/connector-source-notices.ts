@@ -2,7 +2,10 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { sourceEventDetailSchema } from "@grasp-os/shared/notifications";
-import type { SourceEventDetail } from "@grasp-os/shared/notifications";
+import type {
+  EventsStopReason,
+  SourceEventDetail,
+} from "@grasp-os/shared/notifications";
 import { drizzle } from "drizzle-orm/d1";
 
 import { drainAuditOutboxes } from "./audit-drains.ts";
@@ -16,7 +19,9 @@ import { listenersOf } from "./workflows/connector-events.ts";
 // don't fit what its connector declares, so their triggers start nothing
 // for them. Connect records each as it happens (`connection.events.refused`
 // or `connection.events.failed`, marked `serviceOff` when the service isn't
-// switched on for Grasp, or each poll's `connection.events.read` or
+// switched on for Grasp, `orgBlocked` when the company's own settings there
+// don't allow Grasp, or `failsSource` when the source itself failed; or
+// each poll's `connection.events.read` or
 // `connection.events.dropped` with `droppingSince`, when its source began
 // leaving records out: connect's events.ts), and can't reach core; its audit
 // events reach core as the clock drains connect's outbox, and that is
@@ -67,20 +72,30 @@ const dropActions = new Set([
 
 /**
  * Why `event`, a stop, says connect stopped hearing its source, as its
- * `detail` says it: a failure connect marked as the service not switched
- * on for Grasp (events.ts `failRead`) is `service_off`; one without the
- * mark, as every failure recorded before connect marked them, `failed`.
+ * `detail` says it: a failure connect marked with what it was (events.ts
+ * `failedDetail`) is the service not switched on for Grasp
+ * (`service_off`), the company's own settings not allowing Grasp
+ * (`org_blocked`), or the source itself failing (`source_failed`); one
+ * without a mark, as every failure recorded before connect marked them,
+ * `failed`.
  */
 const stopReasonOf = (
   event: AuditEvent,
   detail: SourceEventDetail
-): "refused" | "failed" | "service_off" | undefined => {
+): EventsStopReason | undefined => {
   const reason = Object.hasOwn(stopReasons, event.action)
     ? stopReasons[event.action]
     : undefined;
-  return reason === "failed" && detail.serviceOff === true
-    ? "service_off"
-    : reason;
+  if (reason !== "failed") {
+    return reason;
+  }
+  if (detail.serviceOff === true) {
+    return "service_off";
+  }
+  if (detail.orgBlocked === true) {
+    return "org_blocked";
+  }
+  return detail.failsSource === true ? "source_failed" : "failed";
 };
 
 /** What connect says of a source, as its audit event says it. */
@@ -92,7 +107,7 @@ interface Heard {
   type: string;
   resource: string | null;
   /** It stopped hearing it, and why; or it began leaving records out. */
-  reason: "refused" | "failed" | "service_off" | "dropping";
+  reason: EventsStopReason | "dropping";
 }
 
 /** What `event` says of a source that tells its listeners, if anything. */
