@@ -634,7 +634,7 @@ describe("the chat agent's tools", () => {
 });
 
 describe("what a chat can no longer read", () => {
-  it("stops a turn and sends none of what the chat read once a run it rests on is revoked", async () => {
+  it("stops a turn and sends nothing of the chat once a run it rests on is revoked", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
       chat.reply(
@@ -647,8 +647,13 @@ describe("what a chat can no longer read", () => {
     chat.revoked.add("run-1");
     await chat.ask("Again?", [chat.reply(says("Stopped"))]);
     const request = chat.requests[2] ?? [];
-    expect(JSON.stringify(request)).not.toContain("secret");
-    expect(request.at(-1)).toMatchObject({ role: "user", content: "Again?" });
+    const sent = JSON.stringify(request);
+    // No system prompt, no tools, none of the person's words.
+    expect({
+      roles: request.map(({ role }) => role),
+      secret: sent.includes("secret"),
+      words: sent.includes("Read") || sent.includes("Again?"),
+    }).toStrictEqual({ roles: ["user"], secret: false, words: false });
     expect(chat.stopped.map(({ message }) => message)).toStrictEqual([
       agentErrors.create("agent.history_revoked").message,
     ]);
@@ -723,7 +728,7 @@ describe("what a chat can no longer read", () => {
     expect(request).toContain("Find it");
   });
 
-  it("stops a turn whose question's recall is revoked mid-turn, and the next request carries only the person's words", async () => {
+  it("stops a turn whose question's recall is revoked mid-turn, and the next request carries nothing of the chat, the person's words neither", async () => {
     const chat = await openChat();
     await chat.ask(
       questionContent("Find it", [], {
@@ -746,13 +751,13 @@ describe("what a chat can no longer read", () => {
         chat.reply(says("Stopped")),
       ]
     );
-    // The request after the revocation: the question's own words only.
+    // The request after the revocation: nothing of the chat.
     const sent = JSON.stringify(chat.requests.at(-1));
     expect({
       stopped: chat.stopped.length,
       secret: sent.includes("secret"),
       words: sent.includes("Find it"),
-    }).toStrictEqual({ stopped: 1, secret: false, words: true });
+    }).toStrictEqual({ stopped: 1, secret: false, words: false });
   });
 
   it("stops a turn whose own result was revoked, and the request carries none of it", async () => {
@@ -966,6 +971,54 @@ describe("compaction", () => {
       summarizedAgain: true,
       summary: true,
     });
+  });
+
+  it("sends nothing of the chat once a run is revoked after a summary mid-turn took it in, that summary included", async () => {
+    // Revoked once the summary is asked: after the summarizer was let
+    // read, before the turn's next request.
+    let summaries: readonly Message[][] = [];
+    let before = Number.POSITIVE_INFINITY;
+    const chat = await openChat(
+      {
+        withheld: async () =>
+          await Promise.resolve(
+            new Set(summaries.length > before ? ["run-1"] : [])
+          ),
+      },
+      { contextWindow: 4000, settings: compacting }
+    );
+    ({ summaries } = chat);
+    await chat.ask("Read", [
+      chat.reply(call("codemode", { code: readsSecretWord })),
+      chat.reply(says("Read")),
+    ]);
+    before = summaries.length;
+    const asked = chat.requests.length;
+    await chat.ask("Go on", [
+      // A result long enough to be all pi keeps as it is: the summary
+      // takes the question in, and is the last thing the person said.
+      (request) => {
+        chat.requests.push(structuredClone(request.messages));
+        return call("codemode", {
+          code: `return "${"z".repeat(4000)}";`,
+        });
+      },
+      (request) => {
+        chat.requests.push(structuredClone(request.messages));
+        return says("Stopped");
+      },
+    ]);
+    // Every request after the first of the turn, summaries since included.
+    const sent = [
+      ...chat.requests.slice(asked + 1),
+      ...summaries.slice(before + 1),
+    ];
+    expect({
+      summary: JSON.stringify(summaries[before]).includes(secretWord),
+      stopped: chat.stopped.length,
+      requests: sent.length,
+      secret: JSON.stringify(sent).includes(secretWord),
+    }).toStrictEqual({ summary: true, stopped: 1, requests: 1, secret: false });
   });
 
   it("stops a summary under way as it withholds, so none made from what is withheld lands", async () => {

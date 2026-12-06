@@ -140,7 +140,8 @@ export interface ChatAgent {
    * Stops the turn, for `reason`: a hook can't end a run itself, so the
    * host aborts the chat's conversation (`Conversation.abort`), and for
    * `agent.history_revoked` withholds what it must (`withhold`). The
-   * request being prepared goes out with nothing the chat read.
+   * request being prepared goes out with nothing of the chat
+   * (`stoppedRequest`).
    */
   stop: (reason: Error) => void;
 }
@@ -816,45 +817,36 @@ const unreadable = (error: unknown): Error =>
     : new Error("What this chat may read could not be told.");
 
 /**
- * What a request may send of `messages`, and why the turn must stop, if
- * it must. While the context holds nothing withheld: everything, each
- * section of the system prompt given only where it was given last, so a
- * stale one (memory a person lost) never reaches the model. Once it does,
- * until the host withheld it (`withhold`), or when that can't be told:
- * only the system prompt and the person's last words, and the turn stops.
- * Never throws, as pi sends the request unchanged past a hook that throws.
+ * All a request sends once the turn's guard stopped it (`guarded`): pi
+ * sends every request past `beforeRequest`, which can only change its
+ * messages, so it goes with these, and nothing of the chat.
+ */
+const stoppedRequest: readonly Message[] = [
+  { role: "user", content: "This turn has stopped.", timestamp: 0 },
+];
+
+/**
+ * What a request may send of `messages`, or why the turn must stop. While
+ * the context holds nothing withheld: everything, each section of the
+ * system prompt given only where it was given last, so a stale one (memory
+ * a person lost) never reaches the model. Once it does, until the host
+ * withheld it (`withhold`), or when that can't be told: nothing, and the
+ * turn stops. Never throws, as pi sends the request unchanged past a hook
+ * that throws.
  */
 const guarded = async (
   agent: Pick<ChatAgent, "withheld">,
   messages: readonly Message[],
   api: HookApi,
   context: Context
-): Promise<{ messages: Message[]; stop?: Error }> => {
-  let stop: Error | undefined;
+): Promise<{ messages: Message[] } | { stop: Error }> => {
   try {
-    if (await mayRead(agent, api, context)) {
-      return { messages: latestSections(messages) };
-    }
-    stop = agentErrors.create("agent.history_revoked");
+    return (await mayRead(agent, api, context))
+      ? { messages: latestSections(messages) }
+      : { stop: agentErrors.create("agent.history_revoked") };
   } catch (error) {
-    stop = unreadable(error);
+    return { stop: unreadable(error) };
   }
-  // The latest sections only, and the person's own words alone: the last
-  // user message may carry a recall that was withheld meanwhile, which no
-  // request sends, whether or not `stop` takes.
-  const kept = latestSections(messages);
-  const asked = kept.findLast(
-    (message): message is UserMessage => message.role === "user"
-  );
-  return {
-    messages: [
-      ...kept.filter(({ role }) => role === "system"),
-      ...(asked === undefined
-        ? []
-        : [{ ...asked, content: questionText(asked) }]),
-    ],
-    stop,
-  };
 };
 
 /**
@@ -1132,13 +1124,13 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
               api,
               context
             );
-            if (sent.stop !== undefined) {
+            if ("stop" in sent) {
               try {
                 agent.stop(sent.stop);
               } catch {
-                // The request still goes out withheld.
+                // The request still goes out with nothing of the chat.
               }
-              return { messages: sent.messages };
+              return { messages: stoppedRequest };
             }
             return {
               messages:
