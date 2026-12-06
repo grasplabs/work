@@ -62,6 +62,17 @@ export const fetchClientMail = createServerFn({ method: "GET" })
       })
   );
 
+/** Client `clientId`'s resources on Cloudflare over a period, for its Monitoring page. */
+export const fetchMonitoring = createServerFn({ method: "GET" })
+  .validator(readQuerySchemas.monitoring)
+  .handler(
+    async ({ data, context }) =>
+      await pipelineRead(env, context.accessToken, {
+        kind: "monitoring",
+        ...data,
+      })
+  );
+
 /** Client `clientId`'s Teams app package, to download. */
 export const fetchTeamsPackageFn = createServerFn({ method: "GET" })
   .validator(organizationSchema)

@@ -113,6 +113,7 @@
     "./deployer/channel-words": "./src/deployer/channel-words.ts",
     "./deployer/client-id": "./src/deployer/client-id.ts",
     "./deployer/hosting": "./src/deployer/hosting.ts",
+    "./deployer/monitoring": "./src/deployer/monitoring.ts",
     "./deployer/organizations": "./src/deployer/organizations.ts",
     "./deployer/platform": "./src/deployer/platform.ts",
     "./deployer/releases": "./src/deployer/releases.ts",
