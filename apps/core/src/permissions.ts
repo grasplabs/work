@@ -55,7 +55,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { revocationsOf, tellKept } from "./access-revocations.ts";
+import { tellKept } from "./access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
@@ -67,7 +67,7 @@ import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
-import { widenedByGrant } from "./data-policy.ts";
+import { reachWidened } from "./data-policy.ts";
 import {
   apps,
   auditOutbox,
@@ -1335,36 +1335,22 @@ export const grantPermission = async (
       )
       .returning(),
     outboxedEventWhere(db, event, sql`changes() > 0`),
-    // What an App, a workflow or a trigger is granted reaches every App
-    // that may hold what it reads (app-provenance.ts), which then shuts to
-    // whoever it is shared with who can't read it, and to its guests:
-    // every App's open connections look again, as for a team left. An
+    // More access for an App, a workflow or a trigger is more for every
+    // App that may hold its data, read as the grant lands (data-policy.ts):
+    // their open pages look again, and their data is sensitive again. An
     // agent's reaches no App.
-    revocationsOf(
+    ...reachWidened(
       db,
-      undefined,
-      null,
-      found.subjectType === "agent" ? sql`0` : storedEvent(event.id)
+      actorOf(by),
+      { kind: found.subjectType, id: found.subjectId },
+      storedEvent(event.id),
+      { grantedTo: found.subjectId, permission: found.id }
     ),
     // Who may start or follow a workflow changed: starts decided before
     // are refused (workflow-starts.ts).
     ...(found.objectType === "workflow"
       ? [workflowGenerationMoved(db, found.objectId, storedEvent(event.id))]
       : []),
-    // More access for an App, a workflow or a trigger is more for every
-    // App that may hold its data, read as the grant lands: their data, if
-    // an admin had said it may go to code Grasp didn't serve, is
-    // sensitive again, and their data policy moves on (data-policy.ts).
-    // An agent's reaches no App.
-    ...(found.subjectType === "agent"
-      ? []
-      : widenedByGrant(
-          db,
-          by,
-          { kind: found.subjectType, id: found.subjectId },
-          storedEvent(event.id),
-          { permission: found.id }
-        )),
   ]);
   if (!granted) {
     await requireStillAdmin(env, by);
