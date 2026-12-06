@@ -1878,8 +1878,8 @@ msgid "A change applies to runs that start after it."
 msgstr "Une modification s’applique aux exécutions qui démarrent après."
 
 #: src/error-words.ts
-msgid "A change is waiting for your decision. Decide on it first, then send your message again."
-msgstr "Une modification attend votre décision. Décidez-en d’abord, puis renvoyez votre message."
+msgid "A change is waiting for your OK. Approve or cancel it, then send your message again."
+msgstr "Une modification attend votre accord. Approuvez-la ou annulez-la, puis renvoyez votre message."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"

@@ -1878,8 +1878,8 @@ msgid "A change applies to runs that start after it."
 msgstr "Een wijziging geldt voor runs die daarna starten."
 
 #: src/error-words.ts
-msgid "A change is waiting for your decision. Decide on it first, then send your message again."
-msgstr "Er wacht een wijziging op je beslissing. Beslis daar eerst over en stuur je bericht daarna opnieuw."
+msgid "A change is waiting for your OK. Approve or cancel it, then send your message again."
+msgstr "Er wacht een wijziging op je akkoord. Keur hem goed of annuleer hem, en stuur je bericht daarna opnieuw."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "what an opportunity could become"
