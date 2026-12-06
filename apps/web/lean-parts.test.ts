@@ -62,20 +62,15 @@ describe("the stylesheet's parts", () => {
     );
   });
 
-  it("keeps a generated rule for what is drawn only where a selector names nothing else", () => {
+  it("keeps a generated rule only where a selector names used classes alone", () => {
     const rules = [
       ".x1abcde.x2fghij{margin:0}",
       ".x1abcde .x3klmno,.x4pqrst{padding:0}",
       ".x1abcde:where(.x-default-marker:hover *){color:red}",
     ].join("");
     expect(
-      stylesheetPart(rules, {
-        used: new Set(["x1abcde", "x4pqrst"]),
-        exact: true,
-      })
+      stylesheetPart(rules, { used: new Set(["x1abcde", "x4pqrst"]) })
     ).toBe(".x1abcde .x3klmno,.x4pqrst{padding:0}");
-    // A lean page's: any class its code names.
-    expect(stylesheetPart(rules, { used: new Set(["x1abcde"]) })).toBe(rules);
   });
 
   it("paints first with the hand-written rules and those of what index.html draws, in one part", () => {
@@ -83,7 +78,6 @@ describe("the stylesheet's parts", () => {
       stylesheetPart(whole, {
         hand: true,
         used: new Set(["x2fghij"]),
-        exact: true,
         animations: false,
       })
     ).toBe(

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { build } from "vite-plus";
+import { build, minify } from "vite-plus";
 import type { Plugin } from "vite-plus";
 
 // The app's empty frame (src/outline/outline.tsx), in index.html from the
@@ -17,7 +17,8 @@ import type { Plugin } from "vite-plus";
 //   assistive technology, which the app's own frame replaces;
 // - Damsko's head script that folds its sidebar as the person left it
 //   (`sidebarStateScript`), at the end of the page's own head script
-//   (src/theme.js), so the page still waits for one script alone;
+//   (src/theme.js), which the build minifies with it: the page still
+//   waits for one script alone;
 // - its class names, whose generated rules the first stylesheet holds
 //   (lean-parts.ts `firstPaintClasses`).
 
@@ -28,6 +29,7 @@ const entry = "src/outline/outline.server.tsx";
 interface Drawn {
   markup: string;
   foldScript: string;
+  foldKey: string;
 }
 
 const isDrawn = (value: unknown): value is Drawn =>
@@ -36,7 +38,9 @@ const isDrawn = (value: unknown): value is Drawn =>
   "markup" in value &&
   typeof value.markup === "string" &&
   "foldScript" in value &&
-  typeof value.foldScript === "string";
+  typeof value.foldScript === "string" &&
+  "foldKey" in value &&
+  typeof value.foldKey === "string";
 
 /** Every class name the markup's elements carry. */
 export const classesOf = (markup: string): Set<string> =>
@@ -88,7 +92,8 @@ const draw = async (
     if (!isDrawn(module)) {
       throw new Error(`outline-prerender: ${entry} drew no outline`);
     }
-    return { markup: module.markup, foldScript: module.foldScript };
+    const { markup, foldScript, foldKey } = module;
+    return { markup, foldScript, foldKey };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -106,21 +111,20 @@ export const outlinePrerender = (): {
   let base = "/";
   const plugin: Plugin = {
     name: "grasp:outline-prerender",
-    // The client's build: not the outline's own.
-    apply: (_config, { command, isSsrBuild }) =>
-      command === "build" && isSsrBuild !== true,
+    apply: "build",
     configResolved: (config) => {
       ({ root, mode, base } = config);
       configFile = config.configFile ?? false;
     },
-    buildStart: async () => {
+    async buildStart() {
+      this.addWatchFile(path.join(root, entry));
       drawn = await draw(configFile, root, mode);
       classes = classesOf(drawn.markup);
     },
     generateBundle: {
       // After Vite wrote index.html, which this adds the outline to.
       order: "post",
-      handler(_options, bundle) {
+      async handler(_options, bundle) {
         const html = bundle["index.html"];
         if (
           drawn === undefined ||
@@ -146,22 +150,26 @@ export const outlinePrerender = (): {
             "outline-prerender: index.html has no head script or no #root"
           );
         }
-        // The head script with Damsko's fold after it, named by what it
-        // now holds.
-        const withFold = this.getFileName(
-          this.emitFile({
-            type: "asset",
-            name: "theme.js",
-            source: `${String(theme.source)}\n${drawn.foldScript}\n`,
-          })
+        // Damsko's fold, as it gives it, where it has something to do: on
+        // a page with the frame (theme.js marks the others, just before)
+        // whose sidebar was left folded, read as Damsko's script reads it.
+        // Drawn open, the outline needs nothing else.
+        const fold = `try{if(!document.documentElement.hasAttribute("data-frameless")&&localStorage.getItem(${JSON.stringify(drawn.foldKey)})==="false"){${drawn.foldScript}}}catch(e){}`;
+        // The head script with it, minified as the build minifies, named
+        // by what it now holds.
+        const { code } = await minify(
+          "theme.js",
+          `${String(theme.source)};\n${fold}\n`,
+          { module: false }
+        );
+        const headWithFold = this.getFileName(
+          this.emitFile({ type: "asset", name: "theme.js", source: code })
         );
         Reflect.deleteProperty(bundle, theme.fileName);
+        const outline = `${rootTag}\n    <div id="outline" aria-hidden="true" inert>${drawn.markup}</div>`;
         html.source = html.source
-          .replace(`src="${headScript}"`, `src="${base}${withFold}"`)
-          .replace(
-            rootTag,
-            `${rootTag}\n    <div id="outline" aria-hidden="true" inert>${drawn.markup}</div>`
-          );
+          .replace(`src="${headScript}"`, () => `src="${base}${headWithFold}"`)
+          .replace(rootTag, () => outline);
       },
     },
   };

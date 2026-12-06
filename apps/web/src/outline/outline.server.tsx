@@ -13,3 +13,6 @@ export const markup = renderToStaticMarkup(<Outline />);
 
 /** The script that shows the kept fold, as Damsko gives it. */
 export const foldScript = sidebarStateScript(sidebarKey);
+
+/** Where that fold is kept: the script runs only where it says folded. */
+export { sidebarKey as foldKey } from "./outline.tsx";

@@ -93,6 +93,10 @@ for (const { name, viewport, folded } of [
     expect(outline.card).not.toBeNull();
     if (viewport.width < 1024) {
       expect(outline.sidebar).toBeNull();
+    } else {
+      expect(outline.sidebar?.data.state).toBe(
+        folded ? "collapsed" : "expanded"
+      );
     }
   });
 }

@@ -137,19 +137,12 @@ export interface Part {
   /** Every rule written by hand: what every page paints first. */
   hand?: boolean;
   /**
-   * The generated rules for these class names: a rule is kept when it
-   * names one of them. Every generated rule without it; none with an
-   * empty set.
+   * The generated rules for these class names: a rule is kept when one of
+   * its selectors names classes among them alone (a rule for a state or a
+   * place none of them is in goes). Every generated rule without it; none
+   * with an empty set.
    */
   used?: ReadonlySet<string>;
-  /**
-   * `used` is every class of what is drawn, as drawn: a rule is kept only
-   * when one of its selectors names classes among them alone (a rule for
-   * a state or a place the drawing isn't in goes). A lean page's `used` is
-   * what its modules' code holds, which may name a class only by a
-   * variable: there, any one is enough.
-   */
-  exact?: boolean;
   /**
    * Keyframes and registered properties (StyleX's), which only generated
    * rules use. By default with the generated rules and not with the hand
@@ -169,7 +162,7 @@ export interface Part {
  */
 export const stylesheetPart = (
   css: string,
-  { hand = false, used, exact = false, animations = !hand }: Part
+  { hand = false, used, animations = !hand }: Part
 ): string => {
   const code = Buffer.from(css);
   const utilities = utilityClasses(code);
@@ -199,9 +192,6 @@ export const stylesheetPart = (
     }
     if (used === undefined) {
       return true;
-    }
-    if (!exact) {
-      return classNames(rule.value.selectors).some((name) => used.has(name));
     }
     return rule.value.selectors.some((selector) => {
       const names = classNames(selector);
@@ -391,8 +381,7 @@ export const leanParts = ({
   const parts: Plugin = {
     name: "grasp:lean-parts",
     configResolved: (config) => {
-      // The client's build: the outline's (outline-prerender.ts) has no page.
-      building = config.command === "build" && config.build.ssr === false;
+      building = config.command === "build";
       ({ base } = config);
       srcDir = path.join(config.root, "src");
     },
@@ -518,7 +507,6 @@ export const leanParts = ({
         const firstPaintCss = stylesheetPart(whole.source, {
           hand: true,
           used: firstPaintClasses(),
-          exact: true,
           animations: false,
         });
         const firstPaint = `<link rel="stylesheet" href="${emit("first-paint.css", firstPaintCss)}">`;

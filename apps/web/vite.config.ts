@@ -200,29 +200,33 @@ const startChunks: Rolldown.CodeSplittingOptions = {
   ],
 };
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, isSsrBuild }) => {
   // The app's empty frame in index.html until the app draws its own.
   const outline = outlinePrerender();
+  // The outline's own server build (outline-prerender.ts) draws Damsko's
+  // parts alone: StyleX and React, no page, routes or catalogs.
+  const page = isSsrBuild !== true;
   return {
     plugins: [
-      tanstackRouter({
-        target: "react",
-        autoCodeSplitting: true,
-        // Only a page's component is a file of its own. Its loader comes with
-        // the app, so the page's reads start as it is asked for, beside the
-        // fetch of its file, not once that file has come and run (the
-        // router's docs: a split loader "introduces an additional trip to the
-        // server before the data can be fetched"); a loader therefore imports
-        // only small modules. A page whose loader reads with its own code
-        // (the Brain's atlas, which makes its dots first) keeps them together
-        // in its file, as its route says (`codeSplitGroupings`). What stands in its place (failed, not found,
-        // loading) comes with the app too: when a page's file can't be
-        // fetched, as after a new release, the error that says so must not
-        // need a file of its own. What a route checks before it loads
-        // (`validateSearch`, `beforeLoad`) comes with the app as well, so it
-        // imports only small modules of plain checks.
-        codeSplittingOptions: { defaultBehavior: [["component"]] },
-      }),
+      page &&
+        tanstackRouter({
+          target: "react",
+          autoCodeSplitting: true,
+          // Only a page's component is a file of its own. Its loader comes with
+          // the app, so the page's reads start as it is asked for, beside the
+          // fetch of its file, not once that file has come and run (the
+          // router's docs: a split loader "introduces an additional trip to the
+          // server before the data can be fetched"); a loader therefore imports
+          // only small modules. A page whose loader reads with its own code
+          // (the Brain's atlas, which makes its dots first) keeps them together
+          // in its file, as its route says (`codeSplitGroupings`). What stands in its place (failed, not found,
+          // loading) comes with the app too: when a page's file can't be
+          // fetched, as after a new release, the error that says so must not
+          // need a file of its own. What a route checks before it loads
+          // (`validateSearch`, `beforeLoad`) comes with the app as well, so it
+          // imports only small modules of plain checks.
+          codeSplittingOptions: { defaultBehavior: [["component"]] },
+        }),
       // Damsko's components (packages/ui) are StyleX: each `stylex.create`
       // is compiled to class names before React's own transforms, in this
       // app's files and the package's alike, and their CSS joins the build's
@@ -249,16 +253,20 @@ export default defineConfig(({ command }) => {
       // and the React Compiler must see the code the macros leave, which is
       // the code that runs. The other order still builds, and the page then
       // throws on a `Trans` nothing defines.
-      lingui({ configPath: linguiConfigPath, macroTransform: true }),
+      page && lingui({ configPath: linguiConfigPath, macroTransform: true }),
       // Fail the build on anything the React Compiler can't compile,
       // instead of silently shipping it uncompiled.
       react({ compiler: { panicThreshold: "all_errors" } }),
-      // The lean pages' own part of the stylesheet and of each catalog.
-      outline.plugin,
-      leanParts({ linguiConfig, firstPaintClasses: outline.classes }),
-      localePreload(),
-      bootPreload(),
-      devServerPolicy,
+      ...(page
+        ? [
+            outline.plugin,
+            // The lean pages' own part of the stylesheet and of each catalog.
+            leanParts({ linguiConfig, firstPaintClasses: outline.classes }),
+            localePreload(),
+            bootPreload(),
+            devServerPolicy,
+          ]
+        : []),
     ],
     css: { lightningcss: keepLightDark },
     html: {
@@ -287,13 +295,15 @@ export default defineConfig(({ command }) => {
         file.includes("/@elevenlabs/client/worklets/")
           ? false
           : undefined,
-      rolldownOptions: {
-        input: {
-          index: appFile("index.html"),
-          "app-routes": appFile("src/app-routes.tsx"),
-        },
-        output: { codeSplitting: startChunks },
-      },
+      rolldownOptions: page
+        ? {
+            input: {
+              index: appFile("index.html"),
+              "app-routes": appFile("src/app-routes.tsx"),
+            },
+            output: { codeSplitting: startChunks },
+          }
+        : {},
     },
     test: {
       setupFiles: ["./src/test-setup.ts"],
