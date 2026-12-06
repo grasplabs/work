@@ -1980,7 +1980,10 @@ export const ackConnectorEvents = async (
   );
   const db = drizzle(env.DB);
   const now = Date.now();
-  const changes: GuardedChange[] = [];
+  // Each with its statements as a list, which the retry joins below.
+  const changes: (GuardedChange & {
+    writes: Extract<GuardedChange["writes"], readonly unknown[]>;
+  })[] = [];
   const doneRows = await outboxedRows(env.DB, done);
   const refusedRows = await outboxedRows(env.DB, rejected);
   const failedRows = await outboxedRows(env.DB, failed);
