@@ -38,7 +38,7 @@ let tickAt = 0;
  * leave ahead. A store disarmed doesn't wake later, mid-test, to be made
  * again and counted as one of the next test's stores. As each file starts
  * from empty storage (start-each-file.ts), or a test starts from the Brain
- * as it was before its file (brain-next-leaks-meaning.test.ts).
+ * as it was before its file (brain-next-leaks-meaning-tests.ts).
  */
 export const brainWorkForgotten = async (): Promise<void> => {
   const forgotten = [...ownStoresMade];

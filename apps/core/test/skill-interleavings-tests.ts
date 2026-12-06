@@ -3,7 +3,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 
 import { readCurrentSkillAs, sharedChangeVersion } from "../src/brain-next.ts";
 import type { Skill, SkillAudience } from "../src/brain-next.ts";
@@ -26,7 +26,10 @@ import {
 } from "../src/skill-shares.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { actingFor } from "./contexts.ts";
-import { mockIdp } from "./idp.ts";
+import { createIdp } from "./fake-idp.ts";
+import { mockIdpWith } from "./idp.ts";
+import { partedTests } from "./parted-tests.ts";
+import type { PartedTests } from "./parted-tests.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holdsNothing } from "./stored-skills.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
@@ -65,7 +68,7 @@ import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 // random sequences of two holds; and the same for the team operations,
 // with the asker leaving the team at every step.
 
-const idp = mockIdp();
+const idp = createIdp();
 
 /** Every sequence is short; the whole sweep is what takes time. */
 const sweepTime = { timeout: 600_000 };
@@ -1098,100 +1101,178 @@ const seeded = (seed: number): Sequence => {
   };
 };
 
-describe("sharing skills, every step against every other", () => {
-  // Each test's sessions are its own: people are signed in again for it.
-  beforeEach(() => {
-    people = undefined;
-  });
+/** The run's tests, written once, its parts' files each running part of them (parted-tests.ts). */
+export const skillInterleavingsTests: PartedTests = ({
+  describe,
+  it,
+  beforeEach,
+}) => {
+  describe("sharing skills, every step against every other", () => {
+    // Each test's sessions are its own: people are signed in again for it.
+    beforeEach(() => {
+      people = undefined;
+    });
 
-  it("holds each finding of review rounds 9 and 10", sweepTime, async () => {
-    const findings: Sequence[] = [
-      // 1: an approval held while its person asks again and another admin
-      // approves the new ask, and with a retirement inside too.
-      {
-        ops: ["approve", "askAgain", "approve"],
-        placements: [{ op: 0, step: 1, kind: "hold", inner: [1, 2] }],
-      },
-      {
-        ops: ["approve", "askAgain", "approve", "retire"],
-        placements: [{ op: 0, step: 1, kind: "hold", inner: [1, 2, 3] }],
-      },
-      // 2: a lost reply of an add (approving's step 6) and of a
-      // retirement (retiring's step 6), and a failed record of an add
-      // (approving's step 7).
-      { ops: ["approve"], placements: [{ op: 0, step: 6, kind: "lose" }] },
-      { ops: ["approve"], placements: [{ op: 0, step: 7, kind: "fail" }] },
-      { ops: ["retire"], placements: [{ op: 0, step: 6, kind: "lose" }] },
-      // 3: a deletion failing after it took the share away, then approving.
-      {
-        ops: ["delete", "approve"],
-        placements: [{ op: 0, step: 2, kind: "fail" }],
-      },
-      // 4: an approval racing its person's erasure.
-      {
-        ops: ["approve", "erase"],
-        placements: [{ op: 0, step: 3, kind: "hold", inner: [1] }],
-      },
-      // 5: a removed person's waiting share, then an approval.
-      { ops: ["remove", "approve"], placements: [] },
-      // A deletion held before its batch while its person is removed and
-      // erased: nothing of theirs is written after.
-      {
-        ops: ["delete", "erase"],
-        placements: [{ op: 0, step: 1, kind: "hold", inner: [1] }],
-      },
-      // Round 10: a newer decision of the text that is live, made while an
-      // older one is held at each of its steps: the live text asked again
-      // or another person's identical ask, approved; a retirement held the
-      // same way; and an approval held over an already retired skill while
-      // it is retired again.
-      ...Array.from({ length: 10 }, (_, at): Sequence[] => [
+    it("holds each finding of review rounds 9 and 10", sweepTime, async () => {
+      const findings: Sequence[] = [
+        // 1: an approval held while its person asks again and another admin
+        // approves the new ask, and with a retirement inside too.
         {
-          ops: ["approve", "askOld", "approve"],
-          placements: [{ op: 0, step: at + 1, kind: "hold", inner: [1, 2] }],
+          ops: ["approve", "askAgain", "approve"],
+          placements: [{ op: 0, step: 1, kind: "hold", inner: [1, 2] }],
         },
         {
-          ops: ["approve", "otherAsk", "approve"],
-          placements: [{ op: 0, step: at + 1, kind: "hold", inner: [1, 2] }],
+          ops: ["approve", "askAgain", "approve", "retire"],
+          placements: [{ op: 0, step: 1, kind: "hold", inner: [1, 2, 3] }],
         },
+        // 2: a lost reply of an add (approving's step 6) and of a
+        // retirement (retiring's step 6), and a failed record of an add
+        // (approving's step 7).
+        { ops: ["approve"], placements: [{ op: 0, step: 6, kind: "lose" }] },
+        { ops: ["approve"], placements: [{ op: 0, step: 7, kind: "fail" }] },
+        { ops: ["retire"], placements: [{ op: 0, step: 6, kind: "lose" }] },
+        // 3: a deletion failing after it took the share away, then approving.
         {
-          ops: ["retire", "askOld", "approve"],
-          placements: [{ op: 0, step: at + 1, kind: "hold", inner: [1, 2] }],
+          ops: ["delete", "approve"],
+          placements: [{ op: 0, step: 2, kind: "fail" }],
         },
+        // 4: an approval racing its person's erasure.
         {
-          ops: ["retire", "approve", "retire"],
-          placements: [{ op: 1, step: at + 1, kind: "hold", inner: [2] }],
+          ops: ["approve", "erase"],
+          placements: [{ op: 0, step: 3, kind: "hold", inner: [1] }],
         },
-      ]).flat(),
-    ];
-    const violations: string[] = [];
-    for (const s of findings) {
-      // oxlint-disable-next-line no-await-in-loop -- a world at a time
-      violations.push(...(await runSequence(s)));
-    }
-    expect(violations).toStrictEqual([]);
-  });
-
-  it(
-    "holds when each operation is held at each step while another runs",
-    sweepTime,
-    async () => {
+        // 5: a removed person's waiting share, then an approval.
+        { ops: ["remove", "approve"], placements: [] },
+        // A deletion held before its batch while its person is removed and
+        // erased: nothing of theirs is written after.
+        {
+          ops: ["delete", "erase"],
+          placements: [{ op: 0, step: 1, kind: "hold", inner: [1] }],
+        },
+        // Round 10: a newer decision of the text that is live, made while an
+        // older one is held at each of its steps: the live text asked again
+        // or another person's identical ask, approved; a retirement held the
+        // same way; and an approval held over an already retired skill while
+        // it is retired again.
+        ...Array.from({ length: 10 }, (_, at): Sequence[] => [
+          {
+            ops: ["approve", "askOld", "approve"],
+            placements: [{ op: 0, step: at + 1, kind: "hold", inner: [1, 2] }],
+          },
+          {
+            ops: ["approve", "otherAsk", "approve"],
+            placements: [{ op: 0, step: at + 1, kind: "hold", inner: [1, 2] }],
+          },
+          {
+            ops: ["retire", "askOld", "approve"],
+            placements: [{ op: 0, step: at + 1, kind: "hold", inner: [1, 2] }],
+          },
+          {
+            ops: ["retire", "approve", "retire"],
+            placements: [{ op: 1, step: at + 1, kind: "hold", inner: [2] }],
+          },
+        ]).flat(),
+      ];
       const violations: string[] = [];
-      let runs = 0;
-      for (const outer of outers) {
+      for (const s of findings) {
         // oxlint-disable-next-line no-await-in-loop -- a world at a time
-        const steps = await stepsOf(outer);
-        for (const group of innerGroups) {
+        violations.push(...(await runSequence(s)));
+      }
+      expect(violations).toStrictEqual([]);
+    });
+
+    it(
+      "holds when each operation is held at each step while another runs",
+      sweepTime,
+      async () => {
+        const violations: string[] = [];
+        let runs = 0;
+        for (const outer of outers) {
+          // oxlint-disable-next-line no-await-in-loop -- a world at a time
+          const steps = await stepsOf(outer);
+          for (const group of innerGroups) {
+            for (let step = 1; step <= steps; step += 1) {
+              // oxlint-disable-next-line no-await-in-loop -- a world at a time
+              const found = await runSequence({
+                ops: [outer, ...group],
+                placements: [
+                  {
+                    op: 0,
+                    step,
+                    kind: "hold",
+                    inner: group.map((_, at) => at + 1),
+                  },
+                ],
+              });
+              violations.push(...found);
+              runs += 1;
+            }
+          }
+        }
+        expect({ violations, ran: runs > 0 }).toStrictEqual({
+          violations: [],
+          ran: true,
+        });
+      }
+    );
+
+    it(
+      "holds when each operation fails before, or loses the reply after, each step",
+      sweepTime,
+      async () => {
+        const violations: string[] = [];
+        for (const outer of outers) {
+          // oxlint-disable-next-line no-await-in-loop -- a world at a time
+          const steps = await stepsOf(outer);
           for (let step = 1; step <= steps; step += 1) {
+            for (const kind of ["fail", "lose"] as const) {
+              // oxlint-disable-next-line no-await-in-loop -- a world at a time
+              const found = await runSequence({
+                ops: [outer],
+                placements: [{ op: 0, step, kind }],
+              });
+              violations.push(...found);
+            }
+          }
+        }
+        expect(violations).toStrictEqual([]);
+      }
+    );
+
+    it(
+      "holds over seeded sequences of three operations and two holds",
+      sweepTime,
+      async () => {
+        const violations: string[] = [];
+        for (let seed = 1; seed <= 12; seed += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- a world at a time
+          violations.push(...(await runSequence(seeded(seed))));
+        }
+        expect(violations).toStrictEqual([]);
+      }
+    );
+
+    it(
+      "holds each team operation held at each step while the asker leaves the team, or a decision of the same name is made for the company or another team",
+      sweepTime,
+      async () => {
+        const violations: string[] = [];
+        let runs = 0;
+        const steps = new Map<Op, number>();
+        for (const { outer, inner } of teamSweep) {
+          // oxlint-disable-next-line no-await-in-loop -- a world at a time
+          const of = steps.get(outer) ?? (await stepsOf(outer));
+          steps.set(outer, of);
+          for (let step = 1; step <= of; step += 1) {
             // oxlint-disable-next-line no-await-in-loop -- a world at a time
             const found = await runSequence({
-              ops: [outer, ...group],
+              ops: [outer, ...inner],
               placements: [
                 {
                   op: 0,
                   step,
                   kind: "hold",
-                  inner: group.map((_, at) => at + 1),
+                  inner: inner.map((_, at) => at + 1),
                 },
               ],
             });
@@ -1199,133 +1280,75 @@ describe("sharing skills, every step against every other", () => {
             runs += 1;
           }
         }
-      }
-      expect({ violations, ran: runs > 0 }).toStrictEqual({
-        violations: [],
-        ran: true,
-      });
-    }
-  );
-
-  it(
-    "holds when each operation fails before, or loses the reply after, each step",
-    sweepTime,
-    async () => {
-      const violations: string[] = [];
-      for (const outer of outers) {
-        // oxlint-disable-next-line no-await-in-loop -- a world at a time
-        const steps = await stepsOf(outer);
-        for (let step = 1; step <= steps; step += 1) {
-          for (const kind of ["fail", "lose"] as const) {
-            // oxlint-disable-next-line no-await-in-loop -- a world at a time
-            const found = await runSequence({
-              ops: [outer],
-              placements: [{ op: 0, step, kind }],
-            });
-            violations.push(...found);
-          }
-        }
-      }
-      expect(violations).toStrictEqual([]);
-    }
-  );
-
-  it(
-    "holds over seeded sequences of three operations and two holds",
-    sweepTime,
-    async () => {
-      const violations: string[] = [];
-      for (let seed = 1; seed <= 12; seed += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- a world at a time
-        violations.push(...(await runSequence(seeded(seed))));
-      }
-      expect(violations).toStrictEqual([]);
-    }
-  );
-
-  it(
-    "holds each team operation held at each step while the asker leaves the team, or a decision of the same name is made for the company or another team",
-    sweepTime,
-    async () => {
-      const violations: string[] = [];
-      let runs = 0;
-      const steps = new Map<Op, number>();
-      for (const { outer, inner } of teamSweep) {
-        // oxlint-disable-next-line no-await-in-loop -- a world at a time
-        const of = steps.get(outer) ?? (await stepsOf(outer));
-        steps.set(outer, of);
-        for (let step = 1; step <= of; step += 1) {
-          // oxlint-disable-next-line no-await-in-loop -- a world at a time
-          const found = await runSequence({
-            ops: [outer, ...inner],
-            placements: [
-              {
-                op: 0,
-                step,
-                kind: "hold",
-                inner: inner.map((_, at) => at + 1),
-              },
-            ],
-          });
-          violations.push(...found);
-          runs += 1;
-        }
-      }
-      expect({ violations, ran: runs > 0 }).toStrictEqual({
-        violations: [],
-        ran: true,
-      });
-    }
-  );
-
-  it(
-    "holds when each team operation fails before, or loses the reply after, each step",
-    sweepTime,
-    async () => {
-      const violations: string[] = [];
-      for (const outer of ["approveTeam", "askTeam", "retireTeam"] as const) {
-        // oxlint-disable-next-line no-await-in-loop -- a world at a time
-        const steps = await stepsOf(outer);
-        for (let step = 1; step <= steps; step += 1) {
-          for (const kind of ["fail", "lose"] as const) {
-            // oxlint-disable-next-line no-await-in-loop -- a world at a time
-            const found = await runSequence({
-              ops: [outer],
-              placements: [{ op: 0, step, kind }],
-            });
-            violations.push(...found);
-          }
-        }
-      }
-      expect(violations).toStrictEqual([]);
-    }
-  );
-
-  it(
-    "holds asking again after leaving the team, refused, then rejoining: the first ask waits again, and is decided",
-    sweepTime,
-    async () => {
-      const violations: string[] = [];
-      // As it happens one after another, then with the leave inside each
-      // step of the ask.
-      const sequences: Sequence[] = [
-        { ops: ["leave", "askTeam", "rejoin", "approveTeam"], placements: [] },
-      ];
-      const steps = await stepsOf("askTeam");
-      for (let step = 1; step <= steps; step += 1) {
-        sequences.push({
-          ops: ["askTeam", "leave", "rejoin", "approveTeam"],
-          placements: [{ op: 0, step, kind: "hold", inner: [1] }],
+        expect({ violations, ran: runs > 0 }).toStrictEqual({
+          violations: [],
+          ran: true,
         });
       }
-      for (const s of sequences) {
-        // oxlint-disable-next-line no-await-in-loop -- a world at a time
-        violations.push(...(await runSequence(s)));
+    );
+
+    it(
+      "holds when each team operation fails before, or loses the reply after, each step",
+      sweepTime,
+      async () => {
+        const violations: string[] = [];
+        for (const outer of ["approveTeam", "askTeam", "retireTeam"] as const) {
+          // oxlint-disable-next-line no-await-in-loop -- a world at a time
+          const steps = await stepsOf(outer);
+          for (let step = 1; step <= steps; step += 1) {
+            for (const kind of ["fail", "lose"] as const) {
+              // oxlint-disable-next-line no-await-in-loop -- a world at a time
+              const found = await runSequence({
+                ops: [outer],
+                placements: [{ op: 0, step, kind }],
+              });
+              violations.push(...found);
+            }
+          }
+        }
+        expect(violations).toStrictEqual([]);
       }
-      expect({ violations, ran: sequences.length > 1 }).toStrictEqual({
-        violations: [],
-        ran: true,
-      });
-    }
-  );
-});
+    );
+
+    it(
+      "holds asking again after leaving the team, refused, then rejoining: the first ask waits again, and is decided",
+      sweepTime,
+      async () => {
+        const violations: string[] = [];
+        // As it happens one after another, then with the leave inside each
+        // step of the ask.
+        const sequences: Sequence[] = [
+          {
+            ops: ["leave", "askTeam", "rejoin", "approveTeam"],
+            placements: [],
+          },
+        ];
+        const steps = await stepsOf("askTeam");
+        for (let step = 1; step <= steps; step += 1) {
+          sequences.push({
+            ops: ["askTeam", "leave", "rejoin", "approveTeam"],
+            placements: [{ op: 0, step, kind: "hold", inner: [1] }],
+          });
+        }
+        for (const s of sequences) {
+          // oxlint-disable-next-line no-await-in-loop -- a world at a time
+          violations.push(...(await runSequence(s)));
+        }
+        expect({ violations, ran: sequences.length > 1 }).toStrictEqual({
+          violations: [],
+          ran: true,
+        });
+      }
+    );
+  });
+};
+
+/**
+ * The part of the run's tests the file `file` (its `import.meta.url`)
+ * names, skill-interleavings-<part>-of-<parts>.test.ts, with the hooks every file of
+ * the run registers for itself.
+ */
+export const skillInterleavingsFile = (file: string): void => {
+  mockIdpWith(idp);
+  partedTests(file, skillInterleavingsTests);
+};

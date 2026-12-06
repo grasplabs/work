@@ -10,7 +10,7 @@
 // included, and one already past them is never kept. Each carries a tag of
 // who took it, keyed by core, one per person and team, by which a
 // person's erasure deletes exactly theirs. That nothing reads one back is
-// the leak harness's (brain-next-leaks.test.ts plants one).
+// the leak harness's (brain-next-leaks-tests.ts plants one).
 import { eventsKeptMs } from "@grasp-os/brain-next/contract";
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";

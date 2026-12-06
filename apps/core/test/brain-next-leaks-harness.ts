@@ -22,7 +22,7 @@ import { noProducers } from "./no-producers.ts";
 import { stopIfEnded } from "./test-attempts.ts";
 
 /**
- * What the marker test's files share (brain-next-leaks.test.ts and the
+ * What the marker test's files share (brain-next-leaks-tests.ts and the
  * files beside it): the surfaces, how a pass finds what an answer, a log
  * line or a prompt gives away (`findingsOf`), and the ways a test adds,
  * reads and moves people between teams. Stateless: a test file's own

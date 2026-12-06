@@ -27,7 +27,7 @@ import { holdsNothing, storeSkill } from "./stored-skills.ts";
 // only seems close, or misses Grasp's own for its task; the company's
 // adapted copy doesn't take Grasp's place; someone who left still reads.
 // That every way in answers nothing hidden, the permission harness tries
-// (brain-next-leaks.test.ts).
+// (brain-next-leaks-tests.ts).
 
 const idp = mockIdp();
 

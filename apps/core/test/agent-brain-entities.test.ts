@@ -46,7 +46,7 @@ import { conversationTurn } from "./teams-door.ts";
 //    answers exactly as one nobody holds.
 // 5. An answer not as code is handed one reaches code, or the audit log
 //    says it was handed over: it fails the call, audited as refused.
-// The leak harness (brain-next-leaks.test.ts) probes the same reads, as
+// The leak harness (brain-next-leaks-tests.ts) probes the same reads, as
 // the company and as the person's teams, every way they answer.
 
 const idp = mockIdp();

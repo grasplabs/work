@@ -318,7 +318,7 @@ const formOpinions = async (
 /** The queue's clock across this file: only forward, as core's clock goes. */
 const clock = { at: Date.now() };
 
-/** Hands over what the onboarding noted, as core does (brain-next-interviews.test.ts). */
+/** Hands over what the onboarding noted, as core does (brain-next-interviews-tests.ts). */
 const handOverNow = async (): Promise<void> => {
   await runInDurableObject(onboardingStore(env), async (_, state) => {
     await drainObjectOutbox(env, state.storage.sql, 0);

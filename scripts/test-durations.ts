@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
-import { aloneSeconds, byKey } from "./test-shards.ts";
+import { byKey } from "./test-shards.ts";
 
 /**
  * A project's name in a progress log: Vitest names a browser project's
@@ -117,11 +117,6 @@ const median = (values: readonly number[]): number => {
 /**
  * `known` updated from `logs`: each file the logs name takes the median of
  * its times in them, rounded to a tenth of a second; the rest keep theirs.
- * A file the split runs on a shard of its own (`aloneSeconds`) keeps its
- * time from a log of it alone: alone it runs faster than beside others,
- * and that time would put it back beside them, where it slows again. The
- * new Brain's leak test by meaning took 95 s alone and 261 s once the next
- * split put it beside 76 other files (November 2026).
  */
 export const updatedDurations = (
   known: Readonly<Record<string, number>>,
@@ -129,12 +124,7 @@ export const updatedDurations = (
 ): Record<string, number> => {
   const runs = new Map<string, number[]>();
   for (const log of logs) {
-    const files = fileSecondsIn(log);
-    const [only] = files.keys();
-    if (files.size === 1 && (known[only ?? ""] ?? 0) >= aloneSeconds) {
-      continue;
-    }
-    for (const [key, seconds] of files) {
+    for (const [key, seconds] of fileSecondsIn(log)) {
       runs.set(key, [...(runs.get(key) ?? []), seconds]);
     }
   }

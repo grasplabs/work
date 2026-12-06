@@ -1,5 +1,5 @@
 /**
- * "Out of use" in the leak harness (brain-next-leaks.test.ts, GRA-1915).
+ * "Out of use" in the leak harness (brain-next-leaks-tests.ts, GRA-1915).
  * A memory is out once its source's current version no longer says its
  * quote, and back when a later one says it again. An out memory may stay
  * as history; it must reach no reader as current through any surface.

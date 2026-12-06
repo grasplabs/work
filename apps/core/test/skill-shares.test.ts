@@ -65,8 +65,8 @@ import {
 // Brain or the log says something other than what was decided; a retired
 // skill is still used; a deleted one comes back. Every step of these
 // held, failed or its reply lost, against each other, is
-// skill-interleavings.test.ts; that no other way in answers a person's
-// own skill, the permission harness tries (brain-next-leaks.test.ts).
+// skill-interleavings-tests.ts; that no other way in answers a person's
+// own skill, the permission harness tries (brain-next-leaks-tests.ts).
 
 const idp = mockIdp();
 
@@ -1134,9 +1134,9 @@ describe("writing and sharing skills", setUpTime, () => {
 // skill reaching anyone outside the team, or a conversation others share;
 // a click on a card left over after its asker left the team; a missing
 // audience read as the company's. Every step of these held, failed or its
-// reply lost is skill-interleavings.test.ts's; that no other way in
+// reply lost is skill-interleavings-tests.ts's; that no other way in
 // answers a team's skill to someone outside it, the permission harness
-// tries (brain-next-leaks.test.ts).
+// tries (brain-next-leaks-tests.ts).
 describe("sharing a skill with a team", setUpTime, () => {
   it("lets only a member of a team ask to share with it: a team they aren't in, one that doesn't exist and another organization's are refused alike, and nothing waits", async () => {
     const [author, admin, other] = await Promise.all([

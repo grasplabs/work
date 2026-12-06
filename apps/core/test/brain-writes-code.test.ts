@@ -80,7 +80,7 @@ import { connectDb } from "./test-env.ts";
 //    agent's and Code Mode's calls are refused, and write nothing.
 // 4. A call made again writes again, or keeps an audit event that differs:
 //    one memory and one `done`, the same event, by ids alone.
-// The leak harness (brain-next-leaks.test.ts) probes the same calls with
+// The leak harness (brain-next-leaks-tests.ts) probes the same calls with
 // marked memories, every way they answer.
 
 /** Signing people in, sealing and granting can be slow on CI. */
