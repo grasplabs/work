@@ -18,14 +18,41 @@ import { suggestedLink } from "./app-own-link.tsx";
 // router plugin generates (routeTree.gen.ts, which CI holds to the routes),
 // read as written rather than imported, as importing it loads the whole app.
 
+/** The route tree the router plugin generates, as written. */
+const routeTree = readFileSync(
+  new URL("../routeTree.gen.ts", import.meta.url),
+  "utf-8"
+);
+
+/**
+ * The keys of the route tree's interface `name`, one a line (the root's
+ * own, unquoted, left out), and every other line of it that isn't one:
+ * a format the generator changes is then a line read as none, never one
+ * skipped.
+ */
+const keysOf = (name: string): { keys: string[]; unread: string[] } => {
+  const body =
+    new RegExp(`^export interface ${name} \\{\\n(?<body>[^}]*)^\\}`, "mu").exec(
+      routeTree
+    )?.groups?.body ?? "";
+  const lines = body
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !line.startsWith("  __root__:"));
+  const read = lines.map(
+    (line) => /^ {2}'(?<key>[^']+)': typeof \w+$/u.exec(line)?.groups?.key
+  );
+  return {
+    keys: read.filter((key) => key !== undefined),
+    unread: lines.filter((_, at) => read[at] === undefined),
+  };
+};
+
 /** Every page's address, from the route tree's `FileRoutesByFullPath`. */
-const fullPaths = [
-  ...(
-    /^export interface FileRoutesByFullPath \{\n(?<body>[^}]*)^\}/mu.exec(
-      readFileSync(new URL("../routeTree.gen.ts", import.meta.url), "utf-8")
-    )?.groups?.body ?? ""
-  ).matchAll(/^ {2}'(?<path>[^']+)':/gmu),
-].map((match) => match.groups?.path ?? "");
+const byFullPath = keysOf("FileRoutesByFullPath");
+const fullPaths = byFullPath.keys;
+
+/** Every route's id, from the route tree's `FileRoutesById`. */
+const byId = keysOf("FileRoutesById");
 
 /**
  * A router of every page's address, each a route of its own: it opens an
@@ -56,8 +83,9 @@ describe("App links", () => {
 
     expect({
       read: parts.size > 10,
+      unread: [...byFullPath.unread, ...byId.unread],
       unreserved: [...parts].filter((part) => !reservedAppLinks.has(part)),
-    }).toStrictEqual({ read: true, unreserved: [] });
+    }).toStrictEqual({ read: true, unread: [], unreserved: [] });
   });
 
   it("are suggested from an App's name, in a form core takes, and open the App where no page is", () => {
@@ -71,10 +99,13 @@ describe("App links", () => {
       suggested: suggested.slice(0, 2),
       valid: suggested.map((link) => appLinkSchema.safeParse(link).success),
       opened: suggested.map((link) => pageAt(`/${link}`)),
+      // The page at "/$" is the shell's catch-all, not one of the root's.
+      shellCatchAll: byId.keys.includes("/_shell/$"),
     }).toStrictEqual({
       suggested: ["sales-pipeline", "arger-co-q3"],
       valid: [true, true, true],
       opened: [appLinkPage, appLinkPage, appLinkPage],
+      shellCatchAll: true,
     });
   });
 });
