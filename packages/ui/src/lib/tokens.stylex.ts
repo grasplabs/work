@@ -410,6 +410,7 @@ export const duration = stylex.defineConsts({
   // Motion: curves and times.
   ease: "var(--damsko-ease)",
   easeInOut: "var(--damsko-ease-in-out)",
+  easeDrawer: "var(--damsko-ease-drawer)",
   hover: "var(--damsko-duration-hover)",
   press: "var(--damsko-duration-press)",
   mark: "var(--damsko-duration-mark)",
@@ -468,6 +469,8 @@ export const duration = stylex.defineConsts({
   promptInputBeam: "var(--damsko-prompt-input-beam)",
   promptInputBeamFast: "var(--damsko-prompt-input-beam-fast)",
   promptInputBeamSlow: "var(--damsko-prompt-input-beam-slow)",
+  // Sidebar: sidebar.
+  sidebarFold: "var(--damsko-sidebar-fold)",
   // Confirmation: confirmation.
   confirmationSettle: "var(--damsko-confirmation-settle)",
   // Stepper: stepper.

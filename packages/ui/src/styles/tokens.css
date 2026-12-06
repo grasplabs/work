@@ -338,10 +338,12 @@
   /* The edge of a control while it says its action failed: a field's edge tinted danger, drawn inside, with the field's lift. */
   --damsko-error-border: inset 0 0 0 1px var(--damsko-destructive-border), var(--damsko-input-shadow);
   /* Motion: curves and times. */
-  /* The one ease-out: everything that enters, leaves or responds. Never ease-in. */
+  /* The default ease-out: everything that enters, leaves or responds. Never ease-in. */
   --damsko-ease: cubic-bezier(0.22, 1, 0.36, 1);
   /* Something already on screen that moves from one place to another. */
   --damsko-ease-in-out: cubic-bezier(0.45, 0, 0.25, 1);
+  /* A panel that moves its whole length beside the page, as a drawer does: quick off the mark, then a long, soft landing. The sidebar folding and opening. */
+  --damsko-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* Hover and colour changes. */
   --damsko-duration-hover: 150ms;
   /* The press: scale to 0.97 and back. */
@@ -942,6 +944,8 @@
   --damsko-sidebar-width: 15rem;
   /* The width of a sidebar folded to its icons. */
   --damsko-sidebar-rail-width: 56px;
+  /* How long the sidebar takes to fold away or to its icons, and to open, on ease-drawer: the page's edge, the rail and the sidebar's fade together. */
+  --damsko-sidebar-fold: var(--damsko-duration-mark);
   /* The sidebar's ground, which the page's card stands on. */
   --damsko-sidebar: light-dark(oklch(0.957 0 0), oklch(0.18 0 0));
   /* The height of a row, as Button's small one. */

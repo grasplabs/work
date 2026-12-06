@@ -1,11 +1,5 @@
 [
   {
-    "path": "src/blocks/app-shell-01/app-shell-01.tsx",
-    "reason": "The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
-    "since": "2026-12-06",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
-  },
-  {
     "path": "src/blocks/connect-api-key-01/connect-api-key-01.tsx",
     "reason": "A columns prop, the most tiles in a row, so four providers stand two and two and not three and one; and bare, without its card, for a page whose own title says what the card's would. And formId, so a page's own button (a setup's Continue) sends the key form too; Connect sits inside the key's field at its end, not in a row under it; and Change always goes back to every provider, also while a key is replaced. And onRefused, for a page that says every error in one place of its own: a refused key goes there, not under the field.",
     "since": "2026-11-26"
@@ -21,27 +15,9 @@
     "since": "2026-12-01"
   },
   {
-    "path": "src/components/chart.tsx",
-    "reason": "The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
-    "since": "2026-12-06",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
-  },
-  {
-    "path": "src/components/collapsible.tsx",
-    "reason": "A plain variant with no fill, and a trigger that takes Text's size and weight, so a page keeps one body style; with fitContent it no longer wraps in a box that shrinks to fit.",
-    "since": "2026-11-24",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/66"
-  },
-  {
     "path": "src/components/command.tsx",
     "reason": "CommandDialog takes size=\"large\": wider, on the window's middle, its list one height whatever it shows, so the panel holds still while someone types. The onboarding's app search is the step's one question, not a quick jump. The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour. And in a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box.",
     "since": "2026-11-26"
-  },
-  {
-    "path": "src/components/data-grid/data-grid.tsx",
-    "reason": "The newer oxfmt that Vite+ 1.9.0 brings (0.81.0) lays this out differently from 0.68.0: written so both lay it out alike, same behaviour.",
-    "since": "2026-12-06",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
   },
   {
     "path": "src/components/data-table-skeleton.tsx",
@@ -70,12 +46,6 @@
     "pullRequest": "https://github.com/grasplabs/damsko/pull/111"
   },
   {
-    "path": "src/components/native-select.tsx",
-    "reason": "The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
-    "since": "2026-12-06",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
-  },
-  {
     "path": "src/components/popover.tsx",
     "reason": "A panel that holds a Command has no padding round it, so the Command runs edge to edge, its search row's line across the panel, as shadcn's combobox (a Popover with p-0 round a Command); InPopoverContext tells the Command it stands in one.",
     "since": "2026-12-01"
@@ -96,18 +66,6 @@
     "since": "2026-11-24"
   },
   {
-    "path": "src/components/sidebar.tsx",
-    "reason": "The newer oxfmt that Vite+ 1.9.0 brings (0.81.0) lays this out differently from 0.68.0: written so both lay it out alike, same behaviour.",
-    "since": "2026-12-06",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
-  },
-  {
-    "path": "src/components/skeleton.tsx",
-    "reason": "The newer oxlint that Vite+ 1.9.0 brings (1.96.0, unicorn/consistent-function-scoping) reports a function declared inside a function whose variables it doesn't use: moved up to the scope whose values it uses, same behaviour.",
-    "since": "2026-12-06",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/114"
-  },
-  {
     "path": "src/components/theme-toggle.tsx",
     "reason": "The icon button's sizes under Button's names and at Button's heights (its sm was Button's xs), and a tooltip as Button's, its name by default.",
     "since": "2026-11-24"
@@ -121,12 +79,6 @@
     "path": "src/lib/i18n.tsx",
     "reason": "speechButton.unmute, the name of a voice's mute while it is off; and voice.close as Type instead, for the words button that gives the text back.",
     "since": "2026-11-26"
-  },
-  {
-    "path": "src/lib/icons.ts",
-    "reason": "The filled forms of the message and pause icons, for a header whose icons are filled.",
-    "since": "2026-11-24",
-    "pullRequest": "https://github.com/grasplabs/damsko/pull/66"
   },
   {
     "path": "src/lib/stick-to-bottom.ts",

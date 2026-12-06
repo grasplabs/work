@@ -56,6 +56,8 @@ export const motionVars = stylex.defineVars({
   settle: { default: duration.confirmationSettle, [REDUCED]: "0s" },
   /** A collapsible opening to its height. */
   collapsibleOpen: { default: duration.collapsibleOpen, [REDUCED]: "0s" },
+  /** The sidebar folding away or to its icons, and opening. */
+  sidebarFold: { default: duration.sidebarFold, [REDUCED]: "0s" },
   /** A switch's thumb travelling on its spring. */
   travel: { default: duration.switchTravel, [REDUCED]: "0s" },
   /** A switch's light following its thumb. */
