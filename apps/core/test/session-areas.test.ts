@@ -1,3 +1,4 @@
+// oxlint-disable max-classes-per-file -- two tests serve a stand-in target, a class each: Cap'n Web reads a target's prototype getters only
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { internalErrors } from "@grasp-os/shared/errors";
 import { RpcPromise, newWebSocketRpcSession } from "capnweb";
@@ -7,6 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { coreRpcAccounting, CoreRpcTarget } from "../src/rpc-target.ts";
 import {
   browserApi,
+  reconnectCloseCode,
   serveRpc,
   sessionEndedCloseCode,
   sessionExpiredCloseCode,
@@ -57,28 +59,71 @@ const staffViews = (events: readonly AuditEvent[]): unknown[] =>
     .map(({ detail, provenance }) => [detail.surface, provenance]);
 
 /**
- * Whether serveRpc ended what its connection may do as `send`, from the
- * page, made Cap'n Web abort it, by the socket's close.
+ * How serveRpc ended what its connection may do (`api`'s, after `send`
+ * from the page): whether it did, the socket's state the first time (open
+ * means before it started to close), and the code the page's side closed
+ * with.
  */
-const abortsEnded = async (
+const endingOf = async (
+  api: InstanceType<typeof CoreRpcTarget>,
   send: (page: WebSocket) => void
-): Promise<boolean> => {
+): Promise<{ ended: boolean; socketThen: number | null; code: number }> => {
   const { 0: page, 1: socket } = new WebSocketPair();
   socket.accept();
   page.accept();
   closeWhenTestEnds(page);
-  const ends = { count: 0 };
-  const closed = Promise.withResolvers<true>();
-  page.addEventListener("close", () => {
-    closed.resolve(true);
+  const states: number[] = [];
+  const closed = Promise.withResolvers<number>();
+  page.addEventListener("close", ({ code }) => {
+    closed.resolve(code);
   });
-  serveRpc(socket, new CoreRpcTarget(), coreRpcAccounting, "ended", () => {
-    ends.count += 1;
+  serveRpc(socket, api, coreRpcAccounting, "ended", () => {
+    states.push(socket.readyState);
   });
   send(page);
-  await closed.promise;
-  return ends.count > 0;
+  const code = await closed.promise;
+  return { ended: states.length > 0, socketThen: states[0] ?? null, code };
 };
+
+/** How `gated` answers: held until opened, a session's reading failing. */
+interface Gate {
+  held: boolean;
+  failing: boolean;
+  opened: Promise<true>;
+}
+
+/**
+ * `db`, whose answers wait while `gate.held` until `gate.opened`, and that
+ * fails a reading of a session (as the database away would) while
+ * `gate.failing`.
+ */
+const gated = <T extends object>(db: T, gate: Gate): T =>
+  new Proxy(db, {
+    get: (inner, property) => {
+      const value: unknown = Reflect.get(inner, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      return (...args: unknown[]): unknown => {
+        if (
+          gate.failing &&
+          property === "prepare" &&
+          /\bfrom\s+"sessions"/iu.test(String(args[0]))
+        ) {
+          throw new Error("the database is away");
+        }
+        const answer: unknown = Reflect.apply(value, inner, args);
+        if (answer instanceof Promise) {
+          return gate.held
+            ? gate.opened.then(async (): Promise<unknown> => await answer)
+            : answer;
+        }
+        return typeof answer === "object" && answer !== null
+          ? gated(answer, gate)
+          : answer;
+      };
+    },
+  });
 
 describe("an area of a session, loaded at the first call into it", () => {
   it("is handed out by a getter of its own name, each a promise of it, and the session has no other getter", () => {
@@ -216,20 +261,118 @@ describe("an area of a session, loaded at the first call into it", () => {
     });
   });
 
-  it("ends what its connection may do as Cap'n Web aborts it: an abort the page sent, or a message too large", async () => {
+  it("ends what its connection may do as Cap'n Web aborts it, or the invocation runs out of subrequests, before the socket starts to close", async () => {
     // serveRpc ends the connection's authority (rpc.ts `endAuthority`)
     // before the transport closes the socket, for each abort: what that
     // ends is the test above's.
-    // Each ends it before the socket closes (a refusal also aborts the
-    // session after, which ends nothing more).
+    // Each ends it before the socket starts to close (a refusal also
+    // aborts the session after, which ends nothing more).
+    const aborted = await endingOf(new CoreRpcTarget(), (page) => {
+      page.send(JSON.stringify(["abort", ["error", "Error", "gone"]]));
+    });
+    const tooLarge = await endingOf(new CoreRpcTarget(), (page) => {
+      page.send("x".repeat(coreRpcAccounting.maxMessageBytes + 1));
+    });
+    // The invocation ran out of subrequests: the page is told to connect
+    // again.
+    // A target whose one getter runs out of the invocation's subrequests.
+    class Spent extends CoreRpcTarget {
+      // oxlint-disable-next-line class-methods-use-this -- Cap'n Web reads prototype getters only
+      get spent(): string {
+        throw new Error("Too many subrequests.");
+      }
+    }
+    const spent = await endingOf(new Spent(), (page) => {
+      const api = newWebSocketRpcSession<{ spent: string }>(page);
+      void Promise.resolve(api.spent).catch(() => "refused");
+    });
+
     expect({
-      aborted: await abortsEnded((page) => {
-        page.send(JSON.stringify(["abort", ["error", "Error", "gone"]]));
-      }),
-      tooLarge: await abortsEnded((page) => {
-        page.send("x".repeat(coreRpcAccounting.maxMessageBytes + 1));
-      }),
-    }).toStrictEqual({ aborted: true, tooLarge: true });
+      aborted: [aborted.ended, aborted.socketThen],
+      tooLarge: [tooLarge.ended, tooLarge.socketThen],
+      spent: [spent.ended, spent.socketThen, spent.code],
+    }).toStrictEqual({
+      aborted: [true, WebSocket.OPEN],
+      tooLarge: [true, WebSocket.OPEN],
+      spent: [true, WebSocket.OPEN, reconnectCloseCode],
+    });
+  });
+
+  it("refuses a call and a watch already on their way into a loaded area as the connection ends with its session still valid, and keeps no reading for it", async () => {
+    const { session: cookie } = await signedInWithRole(idp, "user");
+    const opened = Promise.withResolvers<true>();
+    const gate: Gate = { held: false, failing: false, opened: opened.promise };
+    const { 0: page, 1: socket } = new WebSocketPair();
+    socket.accept();
+    page.accept();
+    const ended = Promise.withResolvers<true>();
+    socket.addEventListener("close", () => {
+      ended.resolve(true);
+    });
+    const api = await browserApi(
+      { ...env, DB: gated(env.DB, gate) },
+      new Headers({ cookie }),
+      socket
+    );
+    const session = api.authenticate();
+    await session.chats.list();
+    // The next call reads the session again; that reading waits.
+    using _clock = letSessionRecheckPass();
+    gate.held = true;
+    const listed = outcome(session.chats.list());
+    const watched = outcome(session.chats.watchList(() => {}));
+    // The page goes meanwhile: the connection ends, its session still
+    // valid. Then the reading comes back.
+    page.close(1000, "Gone");
+    await ended.promise;
+    gate.held = false;
+    opened.resolve(true);
+
+    expect({
+      listed: await listed,
+      watched: await watched,
+      after: await outcome(session.whoami()),
+    }).toStrictEqual({
+      listed: "auth.unauthenticated",
+      watched: "auth.unauthenticated",
+      after: "auth.unauthenticated",
+    });
+  });
+
+  it("ends what its connection may do when a call's last reading of the session can't be made, the socket left closing", async () => {
+    const { session: cookie } = await signedInWithRole(idp, "user");
+    const gate: Gate = {
+      held: false,
+      failing: false,
+      opened: Promise.resolve(true),
+    };
+    const { 0: page, 1: socket } = new WebSocketPair();
+    socket.accept();
+    // The page never answers a close.
+    onTestFinished(() => {
+      page.accept();
+      page.close();
+    });
+    const api = await browserApi(
+      { ...env, DB: gated(env.DB, gate) },
+      new Headers({ cookie }),
+      socket
+    );
+    const session = api.authenticate();
+    await session.chats.list();
+    // Renaming forgets the reading, so the call reads the session again as
+    // it answers: the database is away by then.
+    gate.failing = true;
+    await outcome(session.setName("Renamed"));
+    gate.failing = false;
+
+    expect({
+      after: await outcome(session.chats.list()),
+      socket: socket.readyState,
+    }).toStrictEqual({
+      after: "auth.unauthenticated",
+      socket: WebSocket.CLOSING,
+    });
   });
 
   it("refuses a call queued on it as the session's own time runs out, and the call changes nothing and opens nothing", async () => {

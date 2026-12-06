@@ -267,6 +267,12 @@ const sessionApi = async (
   const check = recheckedEvery(
     sessionRecheckMs,
     async (): Promise<Identity> => {
+      // Nothing passes once the connection's authority ended, however it
+      // ended (`endAuthority`), nor is a reading kept for it: a call or a
+      // watch already on its way reads here and is refused.
+      if (ending.signal.aborted) {
+        throw authErrors.create("auth.unauthenticated");
+      }
       // A guest's too: each namespace answers them as nobody but for
       // what guest-access.ts opens to them (session-rpc.ts). Whose it
       // was is known, so their membership is read beside the session.
@@ -275,6 +281,9 @@ const sessionApi = async (
         headers,
         connectedAs.userId
       );
+      if (ending.signal.aborted) {
+        throw authErrors.create("auth.unauthenticated");
+      }
       const identity = signedIn?.person;
       if (identity?.userId !== connectedAs.userId) {
         // Ended at once; the socket closed after the refusal is on its way
@@ -533,7 +542,12 @@ export const serveRpc = (
   const transport = accountedTransport(
     {
       send: (message) => {
-        socket.send(message);
+        try {
+          socket.send(message);
+        } catch (error) {
+          endAuthority?.();
+          throw error;
+        }
       },
       receive: async () => await socket.receive(),
       abort: (reason) => {
