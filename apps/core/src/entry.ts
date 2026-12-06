@@ -90,6 +90,7 @@ import {
   connectVersionResponse,
   provisionProbeResponse,
 } from "./provision-probe.ts";
+import { boundedBytes } from "./request-body.ts";
 import { checkRouterSecret } from "./router-secret.ts";
 import { rpcResponse } from "./rpc.ts";
 import { isDocsPath, setSecurityHeaders } from "./security-headers.ts";
@@ -105,6 +106,44 @@ import {
 
 const isUnder = (pathname: string, base: string): boolean =>
   pathname === base || pathname.startsWith(`${base}/`);
+
+/**
+ * The most a request to sign-in (`/api/auth`) may carry. The largest any
+ * sign-in sends is its start (`POST /sign-in/sso`): a provider's id and
+ * the path to come back to, twice (`callbackURL`, `errorCallbackURL`),
+ * each no longer than an address Cloudflare takes (16 KB).
+ */
+export const authBodyMaxBytes = 64 * 1024;
+
+/**
+ * Serves `/api/auth/*` once its body is read, no further than
+ * `authBodyMaxBytes`: anyone may send these, and Better Auth reads a body
+ * whole, whatever its size, before any check of its own. 413 past it.
+ */
+const authResponse = async (
+  request: Request,
+  env: Env,
+  requestId: string,
+  ctx: Pick<ExecutionContext, "waitUntil">
+): Promise<Response> => {
+  if (request.body === null) {
+    return await handleAuthRequest(request, env, requestId, ctx);
+  }
+  const body = await boundedBytes(request.body, authBodyMaxBytes);
+  if (body === undefined) {
+    return errorResponse(
+      413,
+      requestErrors.create("request.too_large"),
+      requestId
+    );
+  }
+  return await handleAuthRequest(
+    new Request(request, { method: request.method, body }),
+    env,
+    requestId,
+    ctx
+  );
+};
 
 /** An escaped `/` or `\`, which decoding turns into a path separator. */
 const escapedSeparator = /%(?:2f|5c)/iu;
@@ -446,7 +485,7 @@ const route = async (
     }
   }
   if (isUnder(pathname, authBasePath)) {
-    return await handleAuthRequest(request, env, requestId, ctx);
+    return await authResponse(request, env, requestId, ctx);
   }
   const connection = await connectionRouteResponse(
     request,
