@@ -389,6 +389,71 @@ const recordOf = async (
   };
 };
 
+/** What a request keeps of what its turns did, as stored. */
+type DoneRow = Pick<
+  typeof stephenRequests.$inferSelect,
+  "kind" | "tools" | "missing"
+>;
+
+/**
+ * Most times a change to what request `id`'s turns did is read again,
+ * as another writer changed it between the read and the write.
+ */
+const doneWritesMost = 8;
+
+/**
+ * Changes what request `id`'s turns did (its kind, tools and what was
+ * missing) by `change`, from the record as it is now: written only while
+ * the record still reads as it did, else read again and changed again.
+ * A turn's calls and a press on one of its cards write it from
+ * different places (the conversation's object, the press), and D1 runs no
+ * transaction across a read and a write, so neither overwrites the
+ * other. The record as written; none for no such request, or `change`
+ * leaving it as it is.
+ */
+const changeDone = async (
+  env: Env,
+  id: string,
+  change: (now: DoneRow) => DoneRow | undefined
+): Promise<DoneRow | undefined> => {
+  const db = drizzle(env.DB);
+  for (let tries = 0; tries < doneWritesMost; tries += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- read again after another's write
+    const [now] = await db
+      .select({
+        kind: stephenRequests.kind,
+        tools: stephenRequests.tools,
+        missing: stephenRequests.missing,
+      })
+      .from(stephenRequests)
+      .where(eq(stephenRequests.id, id));
+    if (now === undefined) {
+      return undefined;
+    }
+    const changed = change(now);
+    if (changed === undefined) {
+      return now;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    const written = await db
+      .update(stephenRequests)
+      .set(changed)
+      .where(
+        and(
+          eq(stephenRequests.id, id),
+          eq(stephenRequests.kind, now.kind),
+          eq(stephenRequests.tools, now.tools),
+          eq(stephenRequests.missing, now.missing)
+        )
+      )
+      .returning({ id: stephenRequests.id });
+    if (written.length > 0) {
+      return changed;
+    }
+  }
+  throw new Error("The request kept changing under its write");
+};
+
 /**
  * Adds what one of request `id`'s turns did (its tools, what was missing
  * and the kind of work it was) to what its turns before did, as soon as
@@ -407,32 +472,29 @@ export const heardRequest = async (
 ): Promise<Heard> => {
   const heard = heardFrom(calls);
   try {
-    const before = await recordOf(env, id);
-    if (before === undefined) {
-      return heard;
-    }
-    const kind = stronger(kindsByStrength, before.kind, heard.kind);
-    const merged: Heard = {
-      kind,
-      worked: kind !== "answered",
-      // A press since may have said a tool didn't work: it stands.
-      tools: [...before.tools, ...heard.tools],
-      missing: [
-        ...before.missing,
-        ...heard.missing.filter(
-          ({ id: tool }) => !before.missing.some((each) => each.id === tool)
-        ),
-      ],
-    };
-    await drizzle(env.DB)
-      .update(stephenRequests)
-      .set({
+    let merged: Heard = heard;
+    const written = await changeDone(env, id, (now) => {
+      const kind = stronger(kindsByStrength, now.kind, heard.kind);
+      const missing = missingIn(now.missing);
+      merged = {
+        kind,
+        worked: kind !== "answered",
+        // A press since may have said a tool didn't work: it stands.
+        tools: [...toolsIn(now.tools), ...heard.tools],
+        missing: [
+          ...missing,
+          ...heard.missing.filter(
+            ({ id: tool }) => !missing.some((each) => each.id === tool)
+          ),
+        ],
+      };
+      return {
         kind: merged.kind,
         tools: JSON.stringify(merged.tools),
         missing: JSON.stringify(merged.missing),
-      })
-      .where(eq(stephenRequests.id, id));
-    return merged;
+      };
+    });
+    return written === undefined ? heard : merged;
   } catch (error) {
     log.warn("stephen_requests.unheard", errorFields(error));
     return heard;
@@ -541,18 +603,17 @@ export const pressedChanges = async (
     if (request === undefined) {
       return;
     }
-    let left = true;
-    const tools = toolsIn(request.tools).map((tool) => {
-      if (!(left && tool.ok && tool.id.endsWith(`.${action}`))) {
-        return tool;
-      }
-      left = false;
-      return { ...tool, ok: false };
+    await changeDone(env, request.id, (now) => {
+      let left = true;
+      const tools = toolsIn(now.tools).map((tool) => {
+        if (!(left && tool.ok && tool.id.endsWith(`.${action}`))) {
+          return tool;
+        }
+        left = false;
+        return { ...tool, ok: false };
+      });
+      return { ...now, tools: JSON.stringify(tools) };
     });
-    await drizzle(env.DB)
-      .update(stephenRequests)
-      .set({ tools: JSON.stringify(tools) })
-      .where(eq(stephenRequests.id, request.id));
   } catch (error) {
     log.warn("stephen_requests.press_unkept", errorFields(error));
   }
@@ -578,18 +639,17 @@ export const pressedStart = async (
       return;
     }
     const id = `workflow:${workflowId}`;
-    const tools = toolsIn(request.tools);
-    const at = tools.findIndex((tool) => tool.id === id);
-    const next =
-      at === -1
-        ? [...tools, { id, ok: started }]
-        : tools.map((tool, index) =>
-            index === at ? { id, ok: started } : tool
-          );
-    await drizzle(env.DB)
-      .update(stephenRequests)
-      .set({ kind: "workflow", tools: JSON.stringify(next) })
-      .where(eq(stephenRequests.id, request.id));
+    await changeDone(env, request.id, (now) => {
+      const tools = toolsIn(now.tools);
+      const at = tools.findIndex((tool) => tool.id === id);
+      const next =
+        at === -1
+          ? [...tools, { id, ok: started }]
+          : tools.map((tool, index) =>
+              index === at ? { id, ok: started } : tool
+            );
+      return { ...now, kind: "workflow", tools: JSON.stringify(next) };
+    });
   } catch (error) {
     log.warn("stephen_requests.press_unkept", errorFields(error));
   }
