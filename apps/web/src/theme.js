@@ -48,6 +48,41 @@ globalThis.__zod_globalConfig = { jitless: true };
     document.documentElement.dataset.theme = ids.has(id) ? id : "evergreen";
   };
   apply();
+  // The shell index.html paints until the app first renders (styles.css's
+  // `data-shell`): the product's frame where it will show, the sign-in
+  // page's night where the person will sign in, or the page's own ground.
+  // The router decides what shows once core says who is signed in; before
+  // that, the address says which pages stand outside the frame (routes/:
+  // the setup and the wait, an interview, a guest's, a chat link, an App's
+  // own full page and draft), and this browser what it last knew of the
+  // person: `grasp-signed-in`, until when they are signed in here as a
+  // member (src/signed-in.ts). Anyone else is sent to sign in, but at a
+  // decision, which asks them on its own ground. The sidebar as it was
+  // left, folded or open (frame/app-frame.tsx's `sidebarKey`).
+  let signedInUntil = 0;
+  let sidebar = null;
+  try {
+    signedInUntil = Number(localStorage.getItem("grasp-signed-in"));
+    sidebar = localStorage.getItem("grasp.sidebar");
+  } catch {
+    // Storage blocked: as for someone not signed in.
+  }
+  const path = location.pathname.toLowerCase().replace(/\/+$/u, "");
+  const outside =
+    /^\/(?:interview|setup|waiting|guest|chat-link)$|^\/apps\/[^/]+\/(?:full|draft)(?:\/|$)/u;
+  const root = document.documentElement;
+  if (path === "/sign-in") {
+    root.dataset.shell = "sign-in";
+  } else if (!outside.test(path)) {
+    if (Date.now() < signedInUntil) {
+      root.dataset.shell = "frame";
+    } else if (!path.startsWith("/decisions/")) {
+      root.dataset.shell = "sign-in";
+    }
+  }
+  if (sidebar === "false") {
+    root.dataset.shellSidebar = "folded";
+  }
   dark.addEventListener("change", apply);
   document.addEventListener("grasp-theme", apply);
   addEventListener("storage", (event) => {

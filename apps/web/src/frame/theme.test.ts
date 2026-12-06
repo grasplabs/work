@@ -82,6 +82,7 @@ const browser = ({
         localStorage,
         matchMedia,
         document,
+        location: { pathname: "/" },
         addEventListener: window.addEventListener.bind(window),
       });
     },

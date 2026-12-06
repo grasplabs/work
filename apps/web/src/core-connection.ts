@@ -22,6 +22,7 @@ import {
 import type { Session } from "./core.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetChatLink } from "./settings/chat-link.ts";
+import { forgetSignedIn, keepSignedIn } from "./signed-in.ts";
 
 /** Why the person's session ended under the page. */
 export type SessionEnded = "signed-out" | "principal-changed";
@@ -669,6 +670,7 @@ export class CoreConnection {
     forgetActiveChats();
     forgetChatLink();
     forgetKeptSetups();
+    forgetSignedIn();
     this.#onSessionEnded(why);
     if (failures.length > 0) {
       throw new AggregateError(failures, "Stopping a frame failed.");
@@ -860,6 +862,8 @@ export class CoreConnection {
         throw endedErrors[why]();
       }
       this.#person ??= person;
+      // For the next page's first paint (theme.js): the frame, or sign in.
+      keepSignedIn(person);
       this.#live = api;
       this.#setReach("reachable");
       // Registered after the answer, it still hears of a break before it.

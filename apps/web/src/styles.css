@@ -4,7 +4,10 @@
  * own names (--damsko-*), its modes (the root's `data-mode`, which
  * src/theme.js writes) and its fonts, served from this origin. Every
  * component and page styles itself with StyleX on those tokens; what is
- * left here holds for every page.
+ * left here holds for every page. What is written here, and Damsko's
+ * sheets it imports, is what the page paints first: the build links it in
+ * index.html, and the rules StyleX generates come with the app
+ * (lean-parts.ts).
  */
 @import "@grasp-os/ui/styles/base.css";
 @import "@grasp-os/ui/styles/tokens.css";
@@ -79,4 +82,72 @@
 @page export {
   size: A4;
   margin: 16mm 16mm 18mm;
+}
+
+/*
+ * The shell, which index.html holds in #root until the app first renders
+ * in its place: the frame the page will show, drawn as Damsko's sidebar
+ * and card draw it (packages/ui sidebar.tsx's wrapper, aside and inset,
+ * app-shell-01's card), with their tokens, so nothing moves when the app
+ * takes over. Which frame, src/theme.js says from the address and what
+ * this browser knows of who is signed in (`data-shell`):
+ *
+ * - `frame`: the product's (frame/app-frame.tsx): on a wide window the
+ *   sidebar's ground, the sidebar as wide as it is or folded away as the
+ *   person left it (`data-shell-sidebar`), and the page's card beside it;
+ *   on a narrow one the card alone, filling the window.
+ * - `sign-in`: the sign-in page's night (frame/sign-in/sign-in.tsx), in
+ *   either mode.
+ * - none: the page's own ground (base.css's body), as a page outside the
+ *   frame starts.
+ *
+ * No words, so nothing to translate, and nothing that moves.
+ */
+.shell {
+  display: none;
+}
+
+:root[data-shell="frame"] .shell,
+:root[data-shell="sign-in"] .shell {
+  display: flex;
+  min-height: 100svh;
+}
+
+:root[data-shell="sign-in"] .shell {
+  background-color: var(--damsko-brand-night);
+}
+
+:root[data-shell="sign-in"] .shell-card {
+  display: none;
+}
+
+.shell-card {
+  flex-grow: 1;
+  background-color: var(--damsko-background);
+}
+
+@media (width >= 64rem) {
+  :root[data-shell="frame"] .shell {
+    background-color: var(--damsko-sidebar);
+    padding-inline-start: var(--damsko-sidebar-width);
+  }
+
+  :root[data-shell="frame"][data-shell-sidebar="folded"] .shell {
+    padding-inline-start: 0;
+  }
+
+  .shell-card {
+    margin: var(--damsko-sidebar-card-gap);
+    border-radius: var(--damsko-radius-md);
+    corner-shape: var(--damsko-radius-shape);
+    background-color: var(--damsko-sidebar-card);
+    box-shadow: inset 0 0 0 var(--damsko-hairline)
+      var(--damsko-sidebar-card-border);
+  }
+}
+
+@media (width >= 64rem) and (forced-colors: active) {
+  .shell-card {
+    box-shadow: inset 0 0 0 var(--damsko-hairline) CanvasText;
+  }
 }
