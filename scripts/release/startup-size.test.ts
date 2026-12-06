@@ -14,6 +14,7 @@ import {
 } from "./manifest-lib.ts";
 import {
   connectionModules,
+  eagerlyImported,
   firstSessionModules,
   pageStartupFiles,
   startupModules,
@@ -468,6 +469,38 @@ describe("what core imports as it starts", () => {
     expect(() => startupModules(release, "core")).toThrow(
       "chunk-A.js imports chunk-GONE.js, which core doesn't ship"
     );
+  });
+});
+
+/** What `source`, a module of areas, imports eagerly that it loads lazily. */
+const eagerIn = (source: string): string[] =>
+  eagerlyImported("areas.ts", source).toSorted();
+
+describe("what a module loads at its first use", () => {
+  it("is never also what it imports as it is evaluated, but for its types", () => {
+    expect({
+      types: eagerIn(
+        'import type { A } from "./a.ts";\nexport const a = async () => (await import("./a.ts")).A;\n'
+      ),
+      value: eagerIn(
+        'import { A } from "./a.ts";\nexport const a = async () => (await import("./a.ts")).A;\n'
+      ),
+      mixed: eagerIn(
+        'import { type A, B } from "./a.ts";\nexport const a = async () => (await import("./a.ts")).A + B;\n'
+      ),
+      bare: eagerIn(
+        'import "./b.ts";\nexport const b = async () => await import("./b.ts");\n'
+      ),
+      other: eagerIn(
+        'import { C } from "./c.ts";\nexport const a = async () => (await import("./a.ts")).A + C;\n'
+      ),
+    }).toStrictEqual({
+      types: [],
+      value: ["./a.ts"],
+      mixed: ["./a.ts"],
+      bare: ["./b.ts"],
+      other: [],
+    });
   });
 });
 

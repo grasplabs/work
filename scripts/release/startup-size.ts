@@ -27,6 +27,7 @@
  *
  * Usage: vp run release:startup-size <release dir> (the `--out` of release:build)
  */
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { runInNewContext } from "node:vm";
@@ -87,7 +88,12 @@ export const connectionSizeBudget = 1_800_000;
  * as the connection's budget leaves: room for ordinary changes to the
  * session and the onboarding's own code, while a static import of an area
  * that reaches the platform's own work (most of them, each 800 KB and
- * more beyond this) fails. Change it here, saying why in the pull request.
+ * more beyond this) fails; a small area imported so is refused by
+ * `eagerlyImported` instead. Not counted: Better Auth's SSO plugin, which
+ * reading a session loads by `await import()` on every connection that
+ * carries a cookie (apps/core/src/auth/auth.ts `loadSso`, 953,599 bytes):
+ * with it a signed-in first round loads about 2.69 MB. Change it here,
+ * saying why in the pull request.
  */
 export const firstSessionSizeBudget = 1_830_000;
 
@@ -189,6 +195,43 @@ const staticImportsOf = (name: string, source: string): string[] => {
     ),
   ].filter((request) => request.startsWith("./"));
 };
+
+/**
+ * The modules `source` loads both when first used (`await import()` of a
+ * literal path) and as it is evaluated (an import that isn't for types
+ * alone): what it imports that way loads with it, whatever its own
+ * `await import()` says.
+ */
+export const eagerlyImported = (name: string, source: string): string[] => {
+  const { module, errors } = parseSync(name, source);
+  const [error] = errors;
+  if (error !== undefined) {
+    throw new Error(`${name} doesn't parse: ${error.message}`);
+  }
+  const lazy = new Set(
+    module.dynamicImports.flatMap(({ moduleRequest }) => {
+      const text = source.slice(moduleRequest.start, moduleRequest.end);
+      return /^["'][^"']+["']$/u.test(text) ? [text.slice(1, -1)] : [];
+    })
+  );
+  return module.staticImports
+    .filter(
+      ({ moduleRequest, entries }) =>
+        lazy.has(moduleRequest.value) &&
+        (entries.length === 0 || entries.some(({ isType }) => !isType))
+    )
+    .map(({ moduleRequest }) => moduleRequest.value);
+};
+
+/**
+ * Where a signed-in session's areas load, each at its first call: what it
+ * imports for its own evaluation can't be one of them, or that area loads
+ * with every session (`eagerlyImported`).
+ */
+const sessionAreasSource = path.join(
+  import.meta.dirname,
+  "../../apps/core/src/session-rpc.ts"
+);
 
 /**
  * The modules the main module's fetch handler imports (`await import()`
@@ -455,6 +498,10 @@ if (import.meta.main) {
     throw new Error("usage: vp run release:startup-size <release dir>");
   }
   const release = await verifyRelease(path.resolve(releaseDir));
+  const eager = eagerlyImported(
+    sessionAreasSource,
+    readFileSync(sessionAreasSource, "utf-8")
+  );
   const atStartup = startupModules(release, "core");
   const size = atStartup.reduce((sum, module) => sum + module.size, 0);
   const all = (release.manifest.workers.core?.modules ?? [])
@@ -493,6 +540,11 @@ if (import.meta.main) {
     `The app's page loads ${pageSize.toLocaleString("en")} bytes of JavaScript as it starts, in ${page.length} files (budgets ${pageStartupSizeBudget.toLocaleString("en")} bytes, ${pageStartupFilesBudget} files).`
   );
   const failures: string[] = [];
+  if (eager.length > 0) {
+    failures.push(
+      `apps/core/src/session-rpc.ts imports ${eager.join(", ")} as it is evaluated, which it also loads at the first call into an area: that area loads with every session. Import its types alone there (\`import type\`).`
+    );
+  }
   if (size > startupSizeBudget) {
     const largest = atStartup
       .toSorted((a, b) => b.size - a.size)

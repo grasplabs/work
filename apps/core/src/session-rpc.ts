@@ -1,3 +1,4 @@
+import { authErrors } from "@grasp-os/shared/errors";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
 import { RpcPromise } from "capnweb";
@@ -15,15 +16,83 @@ import type { WaitingRpc } from "./waiting-rpc.ts";
  * included, gets that one promise. One that failed stays failed, as the
  * module system keeps a module whose code threw as it was evaluated
  * (ECMAScript's module records keep their evaluation error): building it
- * again would fail the same way.
+ * again would fail the same way. Nothing is handed out once the
+ * connection has closed (`closed`), also what finished building after it
+ * closed: a call queued on an area still loading as the connection closed,
+ * or its session ended (rpc.ts closes it then), is refused as one made
+ * signed out, and an area that follows something never starts to.
  */
-const once = <T>(build: () => Promise<T>): (() => Promise<T>) => {
+const once = <T>(
+  closed: AbortSignal,
+  build: () => Promise<T>
+): (() => Promise<T>) => {
   let built: Promise<T> | undefined;
+  const open = (): void => {
+    if (closed.aborted) {
+      throw authErrors.create("auth.unauthenticated");
+    }
+  };
   return async () => {
+    open();
     built ??= build();
-    return await built;
+    const area = await built;
+    open();
+    return area;
   };
 };
+
+/** What every area is: a target a browser may call, bounded (rpc-target.ts). */
+type Bounded = InstanceType<typeof CoreRpcTarget>;
+
+/**
+ * The areas of a signed-in connection's session, by their names on
+ * `SessionRpc`: its getters are made from this list, each handing out the
+ * area `sessionAreas` builds under its name, and `sessionAreas` must build
+ * exactly these (its `satisfies`).
+ */
+export const sessionAreaNames = [
+  "sessions",
+  "channelAccounts",
+  "notifications",
+  "heldStarts",
+  "onboarding",
+  "onboardingGate",
+  "chats",
+  "apps",
+  "brain",
+  "brainSources",
+  "skills",
+  "brainMemories",
+  "opportunities",
+  "instructions",
+  "permissions",
+  "resourceBindings",
+  "connections",
+  "drafts",
+  "versions",
+  "workflows",
+  "workflowResources",
+  "decisions",
+  "dependencies",
+  "pages",
+  "dataPolicy",
+  "members",
+  "directoryGroups",
+  "organization",
+  "orgSettings",
+  "stephenRequests",
+  "audit",
+  "models",
+  "aiProviders",
+  "pendingActions",
+  "unknownOutcomes",
+  "signals",
+  "waiting",
+  "boardReport",
+] as const;
+
+/** The name of an area of a session. */
+export type SessionAreaName = (typeof sessionAreaNames)[number];
 
 /**
  * What one signed-in connection reaches (`SessionRpc`): the checks of its
@@ -50,101 +119,101 @@ export const sessionAreas = (
   // guest-access.ts opens it to them (`openToGuests`).
   const check = membersOnly(audited);
   const areas = {
-    sessions: once(async () => {
+    sessions: once(closed, async () => {
       const { SessionsRpc } = await import("./own-sessions.ts");
       return new SessionsRpc(env, check, sessionId);
     }),
-    channelAccounts: once(async () => {
+    channelAccounts: once(closed, async () => {
       const { ChannelAccountsRpc } = await import("./channels/accounts.ts");
       return new ChannelAccountsRpc(env, check);
     }),
-    notifications: once(async () => {
+    notifications: once(closed, async () => {
       const { NotificationsRpc } = await import("./notifications.ts");
       return new NotificationsRpc(env, check);
     }),
-    heldStarts: once(async () => {
+    heldStarts: once(closed, async () => {
       const { HeldStartsRpc } = await import("./held-starts-rpc.ts");
       return new HeldStartsRpc(env, check);
     }),
-    onboarding: once(async () => {
+    onboarding: once(closed, async () => {
       const { OnboardingRpc } = await import("./onboarding/rpc.ts");
       return new OnboardingRpc(env, check);
     }),
-    onboardingGate: once(async () => {
+    onboardingGate: once(closed, async () => {
       const { OnboardingGateRpc } = await import("./onboarding/gate-rpc.ts");
       return new OnboardingGateRpc(env, check);
     }),
-    chats: once(async () => {
+    chats: once(closed, async () => {
       const { ChatsRpc } = await import("./chats-rpc.ts");
       return new ChatsRpc(env, check, closed);
     }),
-    apps: once(async () => {
+    apps: once(closed, async () => {
       const { AppsRpc } = await import("./apps-rpc.ts");
       return new AppsRpc(env, check, sessionId);
     }),
-    brain: once(async () => {
+    brain: once(closed, async () => {
       const { BrainRpc } = await import("./brain-rpc.ts");
       return new BrainRpc(env, check);
     }),
-    brainSources: once(async () => {
+    brainSources: once(closed, async () => {
       const { BrainSourcesRpc } = await import("./brain-sources-rpc.ts");
       return new BrainSourcesRpc(env, check);
     }),
-    skills: once(async () => {
+    skills: once(closed, async () => {
       const { SkillsRpc } = await import("./skills-rpc.ts");
       return new SkillsRpc(env, check);
     }),
-    brainMemories: once(async () => {
+    brainMemories: once(closed, async () => {
       const { BrainMemoriesRpc } = await import("./brain-memories-rpc.ts");
       return new BrainMemoriesRpc(env, check);
     }),
-    opportunities: once(async () => {
+    opportunities: once(closed, async () => {
       const { OpportunitiesRpc } = await import("./opportunities-rpc.ts");
       return new OpportunitiesRpc(env, check);
     }),
-    instructions: once(async () => {
+    instructions: once(closed, async () => {
       const { InstructionsRpc } = await import("./instructions-rpc.ts");
       return new InstructionsRpc(env, check);
     }),
-    permissions: once(async () => {
+    permissions: once(closed, async () => {
       const { PermissionsRpc } = await import("./permissions-rpc.ts");
       return new PermissionsRpc(env, check);
     }),
-    resourceBindings: once(async () => {
+    resourceBindings: once(closed, async () => {
       const { ResourceBindingsRpc } =
         await import("./resource-bindings-rpc.ts");
       return new ResourceBindingsRpc(env, check);
     }),
-    connections: once(async () => {
+    connections: once(closed, async () => {
       const { ConnectionsRpc } = await import("./connections.ts");
       return new ConnectionsRpc(env, check);
     }),
-    drafts: once(async () => {
+    drafts: once(closed, async () => {
       const { DraftsRpc } = await import("./drafts-rpc.ts");
       return new DraftsRpc(env, check, closed);
     }),
-    versions: once(async () => {
+    versions: once(closed, async () => {
       const { VersionsRpc } = await import("./versions-rpc.ts");
       return new VersionsRpc(env, check);
     }),
-    workflows: once(async () => {
+    workflows: once(closed, async () => {
       const { WorkflowsRpc } = await import("./workflows/rpc.ts");
       return new WorkflowsRpc(env, check);
     }),
-    workflowResources: once(async () => {
+    workflowResources: once(closed, async () => {
       const { WorkflowResourcesRpc } =
         await import("./workflow-resources-rpc.ts");
       return new WorkflowResourcesRpc(env, check);
     }),
-    decisions: once(async () => {
+    decisions: once(closed, async () => {
       const { DecisionsRpc } = await import("./decisions/rpc.ts");
       return new DecisionsRpc(env, check);
     }),
-    dependencies: once(async () => {
+    dependencies: once(closed, async () => {
       const { DependenciesRpc } = await import("./packages/rpc.ts");
       return new DependenciesRpc(env, check);
     }),
-    pages: once(async () => {
+    pages: once(closed, async () => {
       const { PagesRpc } = await import("./pages-rpc.ts");
       return new PagesRpc(
         env,
@@ -153,56 +222,56 @@ export const sessionAreas = (
         sessionId
       );
     }),
-    dataPolicy: once(async () => {
+    dataPolicy: once(closed, async () => {
       const { DataPolicyRpc } = await import("./data-policy-rpc.ts");
       return new DataPolicyRpc(env, check);
     }),
-    members: once(async () => {
+    members: once(closed, async () => {
       const { MembersRpc } = await import("./members.ts");
       return new MembersRpc(env, check);
     }),
-    directoryGroups: once(async () => {
+    directoryGroups: once(closed, async () => {
       const { DirectoryGroupsRpc } = await import("./directory-groups.ts");
       return new DirectoryGroupsRpc(env, check);
     }),
-    organization: once(async () => {
+    organization: once(closed, async () => {
       const { OrganizationRpc } = await import("./organization.ts");
       return new OrganizationRpc(env, check);
     }),
-    orgSettings: once(async () => {
+    orgSettings: once(closed, async () => {
       const { OrgSettingsRpc } = await import("./org-settings.ts");
       return new OrgSettingsRpc(env, check);
     }),
-    stephenRequests: once(async () => {
+    stephenRequests: once(closed, async () => {
       const { StephenRequestsRpc } = await import("./stephen-requests.ts");
       return new StephenRequestsRpc(env, check);
     }),
-    audit: once(async () => {
+    audit: once(closed, async () => {
       const { AuditRpc } = await import("./audit-rpc.ts");
       return new AuditRpc(env, check);
     }),
-    models: once(async () => {
+    models: once(closed, async () => {
       const { ModelsRpc } = await import("./models-rpc.ts");
       return new ModelsRpc(env, check);
     }),
-    aiProviders: once(async () => {
+    aiProviders: once(closed, async () => {
       const { AiProvidersRpc } = await import("./ai-providers.ts");
       return new AiProvidersRpc(env, check);
     }),
-    pendingActions: once(async () => {
+    pendingActions: once(closed, async () => {
       const { PendingActionsRpc } = await import("./pending-actions.ts");
       return new PendingActionsRpc(env, check);
     }),
-    unknownOutcomes: once(async () => {
+    unknownOutcomes: once(closed, async () => {
       const { UnknownOutcomesRpc } = await import("./unknown-outcomes.ts");
       return new UnknownOutcomesRpc(env, check);
     }),
-    signals: once(async () => {
+    signals: once(closed, async () => {
       const { SignalsRpc } = await import("./signals-rpc.ts");
       return new SignalsRpc(env, check);
     }),
     // Read from and acting through the areas above, with their checks.
-    waiting: once(async (): Promise<WaitingRpc> => {
+    waiting: once(closed, async (): Promise<WaitingRpc> => {
       const [
         { WaitingRpc },
         { heldInGrasp },
@@ -245,7 +314,7 @@ export const sessionAreas = (
       });
     }),
     // The weekly report, read through the areas above, with their checks.
-    boardReport: once(async (): Promise<BoardReportRpc> => {
+    boardReport: once(closed, async (): Promise<BoardReportRpc> => {
       const [{ BoardReportRpc }, onboarding, workflows, signals, apps] =
         await Promise.all([
           import("./board-report.ts"),
@@ -261,7 +330,7 @@ export const sessionAreas = (
         apps,
       });
     }),
-  };
+  } satisfies Record<SessionAreaName, () => Promise<Bounded>>;
   return { check, whoami: openToGuests(audited, "whoami"), areas };
 };
 
@@ -293,12 +362,42 @@ export type SessionArea<K extends keyof SessionAreas> = Awaited<
  * (https://github.com/cloudflare/capnweb#constructing-rpcpromise-from-a-promise),
  * to the same object every time, with the same checks.
  */
+/** Each area's getter (`SessionRpc`'s static block), as a caller reaches it. */
+type SessionAreaGetters = {
+  readonly [K in SessionAreaName]: RpcPromise<SessionArea<K>>;
+};
+
+// The getters the static block below defines on the class, declared for
+// its type: a class and an interface of one name merge (TypeScript).
+// oxlint-disable-next-line no-redeclare, typescript/no-empty-interface, typescript/no-empty-object-type, typescript/no-unsafe-declaration-merging -- see above
+export interface SessionRpc extends SessionAreaGetters {}
+
 export class SessionRpc extends CoreRpcTarget implements SessionApi {
   readonly #env: Env;
   readonly #whoami: SessionCheck;
   /** The check every area asks: who is behind the connection. */
   readonly #check: SessionCheck;
   readonly #areas: SessionAreas;
+
+  // Each area's getter, made once from the one list of them
+  // (`sessionAreaNames`) on the class's prototype, where Cap'n Web reads
+  // getters: it hands out Cap'n Web's promise of the area `sessionAreas`
+  // built under its name, and nothing else can.
+  static {
+    for (const name of sessionAreaNames) {
+      Object.defineProperty(this.prototype, name, {
+        configurable: false,
+        enumerable: false,
+        // Cap'n Web's promise as it is, which a caller pipelines into: an
+        // async getter would hand out a plain promise in its place.
+        // oxlint-disable-next-line promise-function-async, typescript/promise-function-async -- see above
+        get(this: SessionRpc) {
+          const area: Promise<Bounded> = this.#areas[name]();
+          return new RpcPromise(area);
+        },
+      });
+    }
+  }
 
   /** As `sessionAreas` takes them. */
   constructor(
@@ -318,158 +417,6 @@ export class SessionRpc extends CoreRpcTarget implements SessionApi {
     this.#check = check;
     this.#whoami = whoami;
     this.#areas = areas;
-  }
-
-  get sessions() {
-    return new RpcPromise(this.#areas.sessions());
-  }
-
-  get channelAccounts() {
-    return new RpcPromise(this.#areas.channelAccounts());
-  }
-
-  get notifications() {
-    return new RpcPromise(this.#areas.notifications());
-  }
-
-  get waiting() {
-    return new RpcPromise(this.#areas.waiting());
-  }
-
-  get heldStarts() {
-    return new RpcPromise(this.#areas.heldStarts());
-  }
-
-  get onboarding() {
-    return new RpcPromise(this.#areas.onboarding());
-  }
-
-  get onboardingGate() {
-    return new RpcPromise(this.#areas.onboardingGate());
-  }
-
-  get chats() {
-    return new RpcPromise(this.#areas.chats());
-  }
-
-  get boardReport() {
-    return new RpcPromise(this.#areas.boardReport());
-  }
-
-  get apps() {
-    return new RpcPromise(this.#areas.apps());
-  }
-
-  get brain() {
-    return new RpcPromise(this.#areas.brain());
-  }
-
-  get brainSources() {
-    return new RpcPromise(this.#areas.brainSources());
-  }
-
-  get skills() {
-    return new RpcPromise(this.#areas.skills());
-  }
-
-  get brainMemories() {
-    return new RpcPromise(this.#areas.brainMemories());
-  }
-
-  get opportunities() {
-    return new RpcPromise(this.#areas.opportunities());
-  }
-
-  get instructions() {
-    return new RpcPromise(this.#areas.instructions());
-  }
-
-  get permissions() {
-    return new RpcPromise(this.#areas.permissions());
-  }
-
-  get resourceBindings() {
-    return new RpcPromise(this.#areas.resourceBindings());
-  }
-
-  get connections() {
-    return new RpcPromise(this.#areas.connections());
-  }
-
-  get drafts() {
-    return new RpcPromise(this.#areas.drafts());
-  }
-
-  get versions() {
-    return new RpcPromise(this.#areas.versions());
-  }
-
-  get workflows() {
-    return new RpcPromise(this.#areas.workflows());
-  }
-
-  get workflowResources() {
-    return new RpcPromise(this.#areas.workflowResources());
-  }
-
-  get decisions() {
-    return new RpcPromise(this.#areas.decisions());
-  }
-
-  get dependencies() {
-    return new RpcPromise(this.#areas.dependencies());
-  }
-
-  get pages() {
-    return new RpcPromise(this.#areas.pages());
-  }
-
-  get dataPolicy() {
-    return new RpcPromise(this.#areas.dataPolicy());
-  }
-
-  get members() {
-    return new RpcPromise(this.#areas.members());
-  }
-
-  get directoryGroups() {
-    return new RpcPromise(this.#areas.directoryGroups());
-  }
-
-  get organization() {
-    return new RpcPromise(this.#areas.organization());
-  }
-
-  get orgSettings() {
-    return new RpcPromise(this.#areas.orgSettings());
-  }
-
-  get stephenRequests() {
-    return new RpcPromise(this.#areas.stephenRequests());
-  }
-
-  get audit() {
-    return new RpcPromise(this.#areas.audit());
-  }
-
-  get models() {
-    return new RpcPromise(this.#areas.models());
-  }
-
-  get aiProviders() {
-    return new RpcPromise(this.#areas.aiProviders());
-  }
-
-  get pendingActions() {
-    return new RpcPromise(this.#areas.pendingActions());
-  }
-
-  get unknownOutcomes() {
-    return new RpcPromise(this.#areas.unknownOutcomes());
-  }
-
-  get signals() {
-    return new RpcPromise(this.#areas.signals());
   }
 
   async whoami(): Promise<Identity> {

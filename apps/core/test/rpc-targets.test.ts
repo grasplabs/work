@@ -7,8 +7,12 @@ import { connectionSession } from "../src/guest-access.ts";
 import { CoreRpcTarget } from "../src/rpc-target.ts";
 import { browserApi } from "../src/rpc.ts";
 import type { CoreRpc } from "../src/rpc.ts";
-import { sessionAreas, SessionRpc } from "../src/session-rpc.ts";
-import type { SessionArea, SessionAreas } from "../src/session-rpc.ts";
+import {
+  sessionAreaNames,
+  sessionAreas,
+  SessionRpc,
+} from "../src/session-rpc.ts";
+import type { SessionArea, SessionAreaName } from "../src/session-rpc.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -108,12 +112,16 @@ type Member<T> = Exclude<keyof T, keyof RpcTarget> & string;
  * What `T`'s member `K` hands out, as the check follows it: a session's
  * area as its class, as the one list of them builds it (`sessionAreas`),
  * whose getter hands out Cap'n Web's promise of it; anything else as it is
- * declared. A getter of a promise no area is named after stays a promise,
- * which the check can't look into ({@link Unfollowable}).
+ * declared: the getter's own declared type must be Cap'n Web's promise of
+ * its area, or it stays as it is declared. A getter of a promise no area
+ * is named after stays a promise, which the check can't look into
+ * ({@link Unfollowable}).
  */
 type Handed<T, K extends keyof T> = T extends SessionRpc
-  ? K extends keyof SessionAreas
-    ? SessionArea<K>
+  ? K extends SessionAreaName
+    ? [T[K]] extends [RpcPromise<SessionArea<K>>]
+      ? SessionArea<K>
+      : T[K]
     : T[K]
   : T[K];
 
@@ -435,10 +443,17 @@ const walk = async (root: CoreRpc, fixture: Fixture): Promise<Walked> => {
     [name, property]: [string, PropertyDescriptor]
   ): Promise<void> => {
     if (property.get !== undefined) {
-      const value: unknown = Reflect.get(target, name);
+      // A session's area isn't read through its getter, which is made from
+      // the one list of them and hands out nothing else (session-rpc.ts):
+      // reading it would start loading the area for nothing. Any other
+      // getter is read, and a promise it hands out is one the walk can't
+      // look into.
+      const isArea =
+        target instanceof SessionRpc &&
+        sessionAreaNames.some((listed) => listed === name);
       await visit(
         at,
-        value instanceof RpcPromise ? await area(at, target, name) : value
+        isArea ? await area(at, target, name) : Reflect.get(target, name)
       );
       return;
     }

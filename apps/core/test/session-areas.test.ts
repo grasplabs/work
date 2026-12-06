@@ -5,7 +5,11 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { coreRpcAccounting, CoreRpcTarget } from "../src/rpc-target.ts";
-import { serveRpc, sessionEndedCloseCode } from "../src/rpc.ts";
+import {
+  serveRpc,
+  sessionEndedCloseCode,
+  sessionExpiredCloseCode,
+} from "../src/rpc.ts";
 import { sessionAreas, SessionRpc } from "../src/session-rpc.ts";
 import { mockIdp } from "./idp.ts";
 import { closeWhenTestEnds } from "./open-sockets.ts";
@@ -38,6 +42,8 @@ import {
 //   (rpc-targets, call-checks, staff-audit) would not see it.
 
 const idp = mockIdp();
+
+const hour = 60 * 60 * 1000;
 
 /** A check no call here gets to: nothing is called. */
 const neverAsked = async (): Promise<never> =>
@@ -98,6 +104,87 @@ describe("an area of a session, loaded at the first call into it", () => {
       first: "auth.unauthenticated",
       after: "auth.unauthenticated",
       closed: [sessionEndedCloseCode, sessionEndedCloseCode],
+    });
+  });
+
+  it("is handed out to nobody once the connection closed, also when its code was still loading as it closed: what was waiting on it is refused and opens nothing", async () => {
+    // A connection closes (its session ended, or the page went) while an
+    // area a call is waiting on still loads: on a new copy of core that
+    // takes its code's loading, here the turn the getter starts it in, so
+    // the session is served here as rpc.ts serves it, without a socket.
+    const ending = new AbortController();
+    const session = new SessionRpc(
+      env,
+      neverAsked,
+      crypto.randomUUID(),
+      ending.signal
+    );
+    // Called for before the close, each starts loading its area.
+    const { apps } = session;
+    const watch = session.chats.watchList(() => {});
+    ending.abort();
+    // Called for after it.
+    const after = session.drafts;
+
+    expect({
+      apps: await outcome(apps),
+      watch: await outcome(watch),
+      after: await outcome(after),
+    }).toStrictEqual({
+      apps: "auth.unauthenticated",
+      watch: "auth.unauthenticated",
+      after: "auth.unauthenticated",
+    });
+  });
+
+  it("refuses a call queued on it as the session's own time runs out, and the call changes nothing and opens nothing", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Kept" });
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    let answered: { removed: string; watched: string; closed: number };
+    try {
+      const { core, closed } = await openRpc(builder.session);
+      using session = core.authenticate();
+      // Two seconds before the session's time runs out, a reading of it,
+      // which the calls below could use for a while yet.
+      await vi.advanceTimersByTimeAsync(12 * hour - 2000);
+      await session.whoami();
+      // Its time runs out, which core's timer for it notices at once, as
+      // it closes the connection: the calls below are made in the same
+      // turn, before the page has heard of the close, into areas this
+      // connection never loaded.
+      vi.advanceTimersByTime(2000);
+      const removed = outcome(session.apps.remove(app));
+      const watched = outcome(session.chats.watchList(() => {}));
+      answered = {
+        removed: await removed,
+        watched: await watched,
+        closed: await closed,
+      };
+    } finally {
+      vi.useRealTimers();
+    }
+    const kept = await env.DB.prepare(
+      "SELECT removed_at AS removedAt FROM apps WHERE id = ?"
+    )
+      .bind(app)
+      .first<{ removedAt: number | null }>();
+
+    // Neither call is answered as done: refused, or never answered as the
+    // connection closed under it.
+    expect({
+      removed: answered.removed === "ok",
+      watched: answered.watched === "ok",
+      closed: answered.closed,
+      removedAt: kept?.removedAt,
+    }).toStrictEqual({
+      removed: false,
+      watched: false,
+      closed: sessionExpiredCloseCode,
+      removedAt: null,
     });
   });
 
@@ -184,10 +271,12 @@ describe("an area of a session, loaded at the first call into it", () => {
       area: { list: () => Promise<string[]>; read: () => Promise<string> };
     }>(client);
 
-    const refused = await Promise.all([
+    const waited = await Promise.all([
       refusal(page.area.list()),
       refusal(page.area.read()),
     ]);
+    // And one made once those were answered.
+    const refused = [...waited, await refusal(page.area.list())];
 
     expect(
       refused.map((error) => ({
@@ -195,6 +284,7 @@ describe("an area of a session, loaded at the first call into it", () => {
         named: String(error).includes("chunk-area"),
       }))
     ).toStrictEqual([
+      { code: "internal.unexpected", named: false },
       { code: "internal.unexpected", named: false },
       { code: "internal.unexpected", named: false },
     ]);

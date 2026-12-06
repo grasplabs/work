@@ -235,6 +235,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
 
   async directory(): Promise<OnboardingDirectory | null> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { onboardingDirectory } = await import("./directory.ts");
       return await onboardingDirectory(this.#env, person);
     });
@@ -242,6 +243,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
 
   async directoryAccounts(): Promise<OnboardingDirectoryAccount[]> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { onboardingDirectoryAccounts } = await import("./directory.ts");
       return await onboardingDirectoryAccounts(this.#env, person);
     });
@@ -253,6 +255,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     returnTo: string
   ): Promise<{ url: string }> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { connectOtherDirectory } = await import("./directory.ts");
       return await connectOtherDirectory(this.#env, person, {
         suite,
@@ -264,6 +267,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
 
   async readDirectoryAccount(connectionId: unknown): Promise<DirectoryPeople> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { readDirectoryAccount } = await import("./directory.ts");
       return await readDirectoryAccount(this.#env, person, connectionId);
     });
@@ -274,6 +278,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     returnTo: string
   ): Promise<{ url: string }> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { connectDirectory } = await import("./directory.ts");
       return await connectDirectory(this.#env, person, suite, returnTo);
     });
@@ -281,6 +286,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
 
   async readDirectory(): Promise<DirectoryPeople> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { readOnboardingDirectory } = await import("./directory.ts");
       return await readOnboardingDirectory(this.#env, person);
     });
@@ -288,6 +294,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
 
   async documentPlaces(): Promise<OnboardingPlaces | null> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { onboardingPlaces } = await import("./document-places.ts");
       return await onboardingPlaces(this.#env, person);
     });
@@ -298,6 +305,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     returnTo: string
   ): Promise<{ url: string }> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { connectPlaces } = await import("./document-places.ts");
       return await connectPlaces(this.#env, person, suite, returnTo);
     });
@@ -305,6 +313,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
 
   async listDocumentPlaces(): Promise<DocumentPlace[]> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { listPlaces } = await import("./document-places.ts");
       return await listPlaces(this.#env, person);
     });
@@ -314,6 +323,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     input: PlaceItemsInput
   ): Promise<{ items: PlaceItem[]; next: string | null }> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { placeItems } = await import("./document-places.ts");
       return await placeItems(this.#env, person, input);
     });
@@ -323,6 +333,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     input: SharePlaceFileInput
   ): Promise<OnboardingDocument> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { sharePlaceFile } = await import("./document-places.ts");
       return await sharePlaceFile(this.#env, person, input);
     });
@@ -330,6 +341,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
 
   async hrPlatform(): Promise<OnboardingHr | null> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { onboardingHr } = await import("./hr.ts");
       return await onboardingHr(this.#env, person);
     });
@@ -340,6 +352,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     credentials: HrCredentials
   ): Promise<OnboardingHr> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { connectHr } = await import("./hr.ts");
       return await connectHr(this.#env, person, platform, credentials);
     });
@@ -347,6 +360,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
 
   async readHrPlatform(): Promise<HrPeople> {
     return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
       const { readOnboardingHr } = await import("./hr.ts");
       return await readOnboardingHr(this.#env, person);
     });

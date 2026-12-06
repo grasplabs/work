@@ -233,10 +233,18 @@ const sessionApi = async (
    * that finds it gone), and as ended before its time otherwise. Its time
    * is core's own clock against the session's own end, so no skew.
    */
+  // What the connection follows ends with it (drafts-rpc.ts), and with
+  // its session: nothing more is handed out for it (session-rpc.ts).
+  const ending = new AbortController();
   const close = (): void => {
     if (!openHere()) {
       return;
     }
+    // Ended now, not once the browser has answered the close: a call
+    // still waiting reads the session again, and no area is handed out.
+    ending.abort();
+    // oxlint-disable-next-line no-use-before-define -- made below; close only runs once both are
+    check.forget();
     if (Date.now() >= expiresAt.getTime()) {
       server.close(sessionExpiredCloseCode, "Session expired");
     } else {
@@ -377,13 +385,12 @@ const sessionApi = async (
     }
   };
   void follow();
-  // What the connection follows ends with it (drafts-rpc.ts).
-  const ending = new AbortController();
   const end = (): void => {
     closed = true;
     expiry.stop();
     following?.[Symbol.dispose]();
     ending.abort();
+    check.forget();
   };
   server.addEventListener("close", end);
   server.addEventListener("error", end);
