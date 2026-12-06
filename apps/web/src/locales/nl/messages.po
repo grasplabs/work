@@ -2112,10 +2112,6 @@ msgstr "Een SKILL.md: een naam van kleine letters, cijfers en koppeltekens, en e
 msgid "A staff list as a CSV or Excel file, a row per person"
 msgstr "Een personeelslijst als CSV- of Excel-bestand, een rij per persoon"
 
-#: src/workflows/workflow-flow.tsx
-msgid "A step is a JSON object."
-msgstr "Een stap is een JSON-object."
-
 #: src/error-words.ts
 msgid "A step of this workflow failed."
 msgstr "Een stap van deze workflow is mislukt."
@@ -4344,10 +4340,6 @@ msgstr "Iets wijzigen"
 msgid "Change something about the plan"
 msgstr "Iets aan het plan veranderen"
 
-#: src/workflows/workflow-diagram.tsx
-msgid "Change step {id}"
-msgstr "Stap {id} wijzigen"
-
 #: src/settings/stephen-settings.tsx
 msgid "Change the company's"
 msgstr "Wat van het bedrijf is wijzigen"
@@ -4626,15 +4618,6 @@ msgctxt "inbox item kind"
 msgid "Check a workflow"
 msgstr "Workflow controleren"
 
-#: src/workflows/definition-editor.tsx
-msgid "Check again"
-msgstr "Opnieuw controleren"
-
-#: src/workflows/definition-editor.tsx
-#: src/workflows/workflow-flow.tsx
-msgid "Check and save"
-msgstr "Controleren en opslaan"
-
 #: src/settings/audit-chain.tsx
 msgid "Check now"
 msgstr "Nu controleren"
@@ -4679,11 +4662,6 @@ msgstr "De App wordt gecontroleerd…"
 #: src/frame/page-states.tsx
 msgid "Checking whether Grasp can be reached"
 msgstr "Controleren of Grasp bereikbaar is"
-
-#: src/workflows/definition-editor.tsx
-#: src/workflows/workflow-flow.tsx
-msgid "Checking…"
-msgstr "Bezig met controleren…"
 
 #: src/drafts/draft-history.tsx
 msgid "Checkpoints"
@@ -5964,15 +5942,6 @@ msgstr "Standaard"
 msgid "Default model"
 msgstr "Standaardmodel"
 
-#: src/workflows/definition-editor.tsx
-msgid "Definition"
-msgstr "Definitie"
-
-#: src/workflows/workflow-settings.tsx
-msgctxt "a workflow's settings section"
-msgid "Definition"
-msgstr "Definitie"
-
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Definition"
@@ -6851,10 +6820,6 @@ msgstr "Factuurgegevens bewerken"
 #: src/agents/agent-overview.tsx
 msgid "Edit instructions"
 msgstr "Instructies bewerken"
-
-#: src/workflows/workflow-flow.tsx
-msgid "Edit JSON"
-msgstr "JSON bewerken"
 
 #: src/agents/agent-overview.tsx
 msgid "Edit schedule"
@@ -9676,10 +9641,6 @@ msgstr "Het is niet gebeurd: {who}"
 msgid "It didn't run on {when}"
 msgstr "Niet gedraaid op {when}"
 
-#: src/workflows/definition-editor.tsx
-msgid "It doesn't pass yet: what to fix is below."
-msgstr "Het doorstaat de controle nog niet: wat je moet oplossen, staat hieronder."
-
 #: src/inbox/item-detail.tsx
 msgid "It happened"
 msgstr "Het is gebeurd"
@@ -9769,10 +9730,6 @@ msgstr "Hij leest alleen. Wat hij wil veranderen, wacht in de chat van die perso
 #: src/drafts/sharing.tsx
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Het opent voor het lid dat het maakte, de beheerders en iedereen met wie het gedeeld is."
-
-#: src/workflows/definition-editor.tsx
-msgid "It passes its checks."
-msgstr "Het doorstaat de controles."
 
 #: src/agents/new-agent.tsx
 msgid "It reads, and what it wants to change waits for you"
@@ -9969,8 +9926,8 @@ msgid "Its models are ready to use."
 msgstr "De modellen zijn klaar voor gebruik."
 
 #: src/routes/_shell.workflows.$workflow.tsx
-msgid "Its name, who it's shared with, its parameters and its definition."
-msgstr "De naam, met wie hij gedeeld is, de parameters en de definitie."
+msgid "Its name, who it's shared with and its parameters."
+msgstr "De naam, met wie hij gedeeld is en de parameters."
 
 #: src/apps/draft-changes.tsx
 msgid "Its pages and server code may hand files people can read to the workflows it binds."
@@ -10116,10 +10073,6 @@ msgstr "Houd het bij één pagina."
 #: src/interview/closed.tsx
 msgid "Keep my interview"
 msgstr "Mijn interview bewaren"
-
-#: src/workflows/definition-editor.tsx
-msgid "Keep my text"
-msgstr "Mijn tekst houden"
 
 #: src/make/examples.ts
 msgid "Keep the compliance checks"
@@ -14514,10 +14467,6 @@ msgstr "Gelezen uit een gedeelde verbinding, versie {version}"
 msgid "Read how knowledge is used"
 msgstr "Gelezen hoe kennis wordt gebruikt"
 
-#: src/workflows/workflow-flow.tsx
-msgid "Read it again"
-msgstr "Opnieuw lezen"
-
 #: src/agents/setup/words.ts
 msgid "Read mail, calendars and files"
 msgstr "Mail, agenda's en bestanden lezen"
@@ -15811,18 +15760,6 @@ msgstr "De teamgroepen van het bedrijf opgeslagen"
 msgid "Saved to memory"
 msgstr "Opgeslagen in het geheugen"
 
-#: src/workflows/workflow-flow.tsx
-msgid "Saved, but it doesn't pass yet: Definition says what to fix."
-msgstr "Bewaard, maar het doorstaat de controle nog niet: onder Definitie staat wat je moet oplossen."
-
-#: src/workflows/definition-editor.tsx
-msgid "Saved."
-msgstr "Opgeslagen."
-
-#: src/workflows/definition-editor.tsx
-msgid "Saved. It couldn't be checked just now: check again in a moment."
-msgstr "Opgeslagen. Het kon nu even niet worden gecontroleerd: controleer het zo opnieuw."
-
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
 #: src/frame/ui-words.tsx
@@ -16971,14 +16908,6 @@ msgstr "Iemand heeft het intussen gewijzigd. Bekijk de geschiedenis nog eens en 
 msgid "Someone changed this data at the same time. Try again."
 msgstr "Iemand heeft deze gegevens tegelijk gewijzigd. Probeer het opnieuw."
 
-#: src/workflows/workflow-flow.tsx
-msgid "Someone changed this draft since you read it. Read it again, then change the step."
-msgstr "Iemand heeft dit concept gewijzigd sinds je het las. Lees het opnieuw en wijzig dan de stap."
-
-#: src/workflows/definition-editor.tsx
-msgid "Someone changed this draft since you read it. Your text is still here: read their revision, then save again, or take theirs instead."
-msgstr "Iemand heeft dit concept gewijzigd sinds je het las. Je tekst staat er nog: lees hun revisie en sla opnieuw op, of neem die van hen over."
-
 #: src/workflows/activity-words.ts
 msgid "Someone else"
 msgstr "Iemand anders"
@@ -17701,10 +17630,6 @@ msgstr "Uit {name} halen"
 #: src/agents/agent-share.tsx
 msgid "Take on"
 msgstr "Overnemen"
-
-#: src/workflows/definition-editor.tsx
-msgid "Take theirs"
-msgstr "Die van hen overnemen"
 
 #: src/agents/agent-apps-card.tsx
 msgid "Taken off"
@@ -18524,8 +18449,8 @@ msgid "The documents couldn't be loaded. Reload the page."
 msgstr "De documenten konden niet worden geladen. Laad de pagina opnieuw."
 
 #: src/workflows/workflow-flow.tsx
-msgid "The draft doesn't pass yet: fix it under Definition to change steps here. The Flow shows it as it last passed."
-msgstr "Het concept doorstaat de controle nog niet: los het op onder Definitie om hier stappen te wijzigen. De Flow toont het zoals het het laatst slaagde."
+msgid "The draft doesn't pass yet: ask Grasp in the chat to fix it. The Flow shows it as it last passed."
+msgstr "Het concept doorstaat de controle nog niet: vraag Grasp in de chat om het op te lossen. De Flow toont het zoals het het laatst slaagde."
 
 #: src/pages/frame-failure.tsx
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
@@ -18855,10 +18780,6 @@ msgstr "De bronbestanden van versie {sourceVersion}"
 #: src/error-words.ts
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "De stap heeft zijn werk gedaan en is daarna mislukt. Wat hij al heeft gedaan, blijft gedaan."
-
-#: src/workflows/workflow-flow.tsx
-msgid "The step, as JSON"
-msgstr "De stap, als JSON"
 
 #: src/settings/stephen-settings.tsx
 msgid "The systems he acts in, with each person's own sign-in, and how his actions there went."
@@ -20107,10 +20028,6 @@ msgid "This step failed too many times, so the run stopped."
 msgstr "Deze stap is te vaak mislukt, dus de run is gestopt."
 
 #: src/error-words.ts
-msgid "This step no longer exists. Reload the page, then try again."
-msgstr "Deze stap bestaat niet meer. Laad de pagina opnieuw en probeer het dan nog eens."
-
-#: src/error-words.ts
 msgid "This step waited too long because too many other workflow steps were running, so it stopped. Try again later."
 msgstr "Deze stap wachtte te lang omdat er te veel andere workflowstappen liepen, dus hij is gestopt. Probeer het later opnieuw."
 
@@ -20283,10 +20200,6 @@ msgstr "Deze workflow kon niet voorbereid worden, dus hij is niet gepubliceerd. 
 #: src/error-words.ts
 msgid "This workflow has a problem in its code and was stopped. Ask Grasp in the chat to fix it."
 msgstr "Deze workflow heeft een probleem in zijn code en is gestopt. Vraag Grasp in de chat om het te verbeteren."
-
-#: src/error-words.ts
-msgid "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first."
-msgstr "De tekst van deze workflow bevat fouten, dus hij kan hier niet bewerkt worden. Verbeter ze eerst onder Definitie."
 
 #: src/error-words.ts
 msgid "This workflow has errors. Ask Grasp in the chat to fix them, then publish."
@@ -20878,10 +20791,6 @@ msgstr "Ongelezen"
 #: src/activity/audit-log.tsx
 msgid "Unreadable event"
 msgstr "Onleesbare gebeurtenis"
-
-#: src/workflows/definition-editor.tsx
-msgid "Unsaved changes"
-msgstr "Niet-opgeslagen wijzigingen"
 
 #: src/onboarding/leads-step.tsx
 msgid "Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first."
@@ -22018,10 +21927,6 @@ msgstr "Wat hem elke keer gevraagd wordt"
 msgid "What to deliver"
 msgstr "Wat je oplevert"
 
-#: src/workflows/definition-editor.tsx
-msgid "What to fix"
-msgstr "Wat er te verbeteren is"
-
 #: src/agents/agent-brief.ts
 msgid "What to look at"
 msgstr "Waar je naar kijkt"
@@ -22589,10 +22494,6 @@ msgstr "Details van workflowruns"
 msgctxt "inbox item kind"
 msgid "Workflow start"
 msgstr "Workflowstart"
-
-#: src/workflows/definition-editor.tsx
-msgid "workflow.json"
-msgstr "workflow.json"
 
 #: src/brain/goals-editor.tsx
 #: src/brain/sources-page.tsx

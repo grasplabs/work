@@ -6,13 +6,11 @@ import type {
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
 import { Badge } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
 } from "@grasp-os/ui/components/empty";
-import { Icon, PencilIcon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   duration,
@@ -34,8 +32,7 @@ import type { ReactNode } from "react";
 // A run's trace, when given, marks the tasks that run's journal reached.
 // Showing it runs nothing. Steps are named by their titles, so the
 // drawing has no parts of its own. On the Flow canvas (`workflow-flow.tsx`) the same drawing reads left to right or top
-// to bottom, its own tasks cards joined by dotted lines, and a builder
-// opens one of them to change it (`onStep`). Its marks, buttons and empty
+// to bottom, its own tasks cards joined by dotted lines. Its marks and empty
 // state are Damsko's; its cards, lines and lists are laid out here.
 
 const styles = stylex.create({
@@ -166,8 +163,6 @@ interface Marks {
   attempts: ReadonlyMap<string, number>;
   /** Drawn on the canvas: cards that lift off its dotted ground. */
   canvas: boolean;
-  /** Opens a task to change it, where its builder may. */
-  onStep: ((task: DiagramTask) => void) | undefined;
 }
 
 /** How the drawing reads: one under the other, or side by side. */
@@ -215,36 +210,14 @@ const TaskList = ({
 
 /**
  * Its name: its title where the definition gives one, else its ID in the
- * quiet mono look, so an ID reads as one; a button that opens it to change
- * it, where it may be changed.
+ * quiet mono look, so an ID reads as one.
  */
-const TaskId = ({ task, marks }: { task: DiagramTask; marks: Marks }) => {
-  const { t } = useLingui();
-  const { onStep } = marks;
-  const { id, label } = task;
-  const shown =
-    label === null ? (
-      <code {...stylex.props(styles.code)}>{id}</code>
-    ) : (
-      <span {...stylex.props(styles.name)}>{label}</span>
-    );
-  if (onStep === undefined) {
-    return shown;
-  }
-  return (
-    <Button
-      aria-label={t`Change step ${id}`}
-      onClick={() => {
-        onStep(task);
-      }}
-      size="xs"
-      variant="ghost"
-    >
-      {shown}
-      <Icon icon={PencilIcon} />
-    </Button>
+const TaskId = ({ task }: { task: DiagramTask }) =>
+  task.label === null ? (
+    <code {...stylex.props(styles.code)}>{task.id}</code>
+  ) : (
+    <span {...stylex.props(styles.name)}>{task.label}</span>
   );
-};
 
 const TaskItem = ({
   task,
@@ -277,7 +250,7 @@ const TaskItem = ({
         )}
       >
         <div {...stylex.props(styles.line)}>
-          <TaskId marks={marks} task={task} />
+          <TaskId task={task} />
           <Badge size="sm">{task.kind}</Badge>
           {task.detail === null ? null : (
             <code {...stylex.props(styles.code)}>{task.detail}</code>
@@ -324,8 +297,6 @@ interface CanvasOptions {
   start: ReactNode;
   /** After its last: where it ends. */
   end: ReactNode;
-  /** Opens a task to change it; none where it may not be changed. */
-  onStep: ((task: DiagramTask) => void) | undefined;
 }
 
 /**
@@ -380,7 +351,6 @@ export const WorkflowDiagramView = ({
     states,
     attempts,
     canvas: canvas !== undefined,
-    onStep: canvas?.onStep,
   };
   return (
     <section aria-label={label} {...stylex.props(styles.view)}>

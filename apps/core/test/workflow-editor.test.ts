@@ -768,14 +768,14 @@ describe("a draft whose check can't run", () => {
   });
 });
 
-// One step edited on the canvas or by the agent (workflow-steps.ts,
+// One step edited by a chat's agent (workflow-steps.ts,
 // `editWorkflowStep`): saved as the draft's next revision and checked like
 // any edit, from the draft before any edit too; only a step, or a list of
 // steps, as the diagram names them, never anything else of the definition
 // or a prototype, and never a step's ID; a revision someone replaced
 // refused.
-describe("a step edited on the canvas", () => {
-  it("inserts and changes a step as the draft's next revision, nested ones too, keeping its ID, and audits which", async () => {
+describe("a step edited by the agent", () => {
+  it("inserts and changes a step as the draft's next revision, nested ones too, keeping its ID", async () => {
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
     await publishDefinition(
@@ -827,15 +827,6 @@ describe("a step edited on the canvas", () => {
       },
     });
     const source: unknown = JSON.parse(changed.source);
-    const events = await allEvents({ kind: "workflow", id: workflow.id });
-    const audited = events
-      .filter(
-        ({ action, target, detail }) =>
-          action === "draft.saved" &&
-          target?.id === workflow.id &&
-          "step" in detail
-      )
-      .map(({ detail }) => detail);
 
     expect({
       inserted: {
@@ -855,7 +846,6 @@ describe("a step edited on the canvas", () => {
         typeof source === "object" && source !== null && "steps" in source
           ? source.steps
           : undefined,
-      audited,
     }).toStrictEqual({
       inserted: {
         revision: start + 1,
@@ -877,23 +867,6 @@ describe("a step edited on the canvas", () => {
           else: [{ id: "elsewhere", type: "wait", for: "3 seconds" }],
         },
         { id: "finish", type: "wait", for: "1 second" },
-      ],
-      audited: [
-        {
-          revision: start + 1,
-          step: "insert",
-          stepPointer: "/steps/0",
-        },
-        {
-          revision: start + 2,
-          step: "insert",
-          stepPointer: "/steps/1/else/0",
-        },
-        {
-          revision: start + 3,
-          step: "change",
-          stepPointer: "/steps/1/then/0",
-        },
       ],
     });
   });

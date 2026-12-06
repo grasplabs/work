@@ -198,7 +198,7 @@ export const workflowResourceErrors = defineErrorFamily({
   "workflow.step_not_found":
     "This step no longer exists. Reload the page, then try again.",
   "workflow.draft_not_json":
-    "This workflow has errors in its text, so it can't be edited here. Fix them under Definition first.",
+    "This workflow has errors in its text, so one step can't be changed on its own. Fix the whole workflow first.",
   "workflow.candidate_unfixtured":
     "This test run needs a sample answer for every App or service it calls. Add the missing ones, then start it again.",
   "workflow.test_unfixtured":
@@ -919,8 +919,8 @@ const stepPointerSchema = z.string().startsWith("/").max(4096);
 const stepFieldsSchema = z.record(z.string(), z.json());
 
 /**
- * One step of a draft edited on the canvas (`define`) or by the agent,
- * as the next revision over `revision`, the one read: `change` replaces the
+ * One step of a draft edited by a chat's agent, as the next revision over
+ * `revision`, the one read: `change` replaces the
  * fields of the step at `pointer`, keeping its ID (a rename is a new
  * `title`); `insert` puts step `id` with `step`'s fields at `index` of the
  * list of steps at `list`. The draft is saved checked, as any edit,
@@ -1210,11 +1210,6 @@ export interface WorkflowResourcesApi {
    * read. For builders.
    */
   edit: (id: string, input: unknown) => Promise<WorkflowDraft>;
-  /**
-   * Inserts or changes one step of its draft (`workflowStepEditSchema`),
-   * saved as `edit` saves it. Publishing it is `drafts.publish`.
-   */
-  define: (id: string, input: unknown) => Promise<WorkflowDraft>;
   /**
    * One version's portable source: its definition and the code generated
    * from it, read back from what was sealed; for builders.

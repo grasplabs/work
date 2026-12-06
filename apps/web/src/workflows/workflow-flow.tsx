@@ -1,8 +1,4 @@
-import { draftErrors } from "@grasp-os/shared/drafts";
-import type {
-  DiagramTask,
-  WorkflowDiagram,
-} from "@grasp-os/shared/workflow-diagrams";
+import type { WorkflowDiagram } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
 import { Button } from "@grasp-os/ui/components/button";
 import {
@@ -10,20 +6,9 @@ import {
   EmptyDescription,
   EmptyHeader,
 } from "@grasp-os/ui/components/empty";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
-import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@grasp-os/ui/components/sheet";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
   CheckIcon,
-  CodeIcon,
   Icon,
   PlayIcon,
   ScanIcon,
@@ -43,11 +28,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
-import { stepFieldsAt } from "./step-body.ts";
 import { WorkflowDiagramView } from "./workflow-diagram.tsx";
 import type { Layout } from "./workflow-diagram.tsx";
 
@@ -55,18 +35,13 @@ import type { Layout } from "./workflow-diagram.tsx";
 // as the prototype's workflow canvas has it. On a dotted ground, with
 // fit, zoom and layout at its top left, it reads from where it starts,
 // through its steps (the diagram core drew from the draft, while it has
-// no problems, `workflow-diagram.tsx`), to where it ends. Its builders open a step to
-// change it (core's `define`, GRA-514), saved as the draft's next
-// revision and checked like any edit; the JSON behind it stays one click
-// away, in its Settings' Definition. Its toolbar, its sheet and its empty
-// state are Damsko's; its dotted ground, its zoom and its nodes'
+// no problems, `workflow-diagram.tsx`), to where it ends. People don't
+// change it by hand: Grasp's chat beside it does. Its toolbar and its
+// empty state are Damsko's; its dotted ground, its zoom and its nodes'
 // cards are laid out here, on Damsko's tokens.
 
-/** How many lines a step's field shows before its text scrolls. */
-const STEP_ROWS = 16;
-
 const styles = stylex.create({
-  // The toolbar over the canvas, at its top left, and Edit JSON at its top right.
+  // The toolbar over the canvas, at its top left.
   controls: {
     position: "absolute",
     insetBlockStart: space["3"],
@@ -81,23 +56,7 @@ const styles = stylex.create({
     backgroundColor: colors.card,
     boxShadow: shadow.sm,
   },
-  // Edit JSON, at the canvas's top right: a Button takes its layout from
-  // what holds it.
-  json: {
-    position: "absolute",
-    insetBlockStart: space["3"],
-    insetInlineEnd: space["3"],
-    zIndex: 1,
-  },
   empty: { margin: "auto", maxWidth: size.emptyMeasure },
-  form: { display: "flex", flexDirection: "column", gap: space["4"] },
-  conflict: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space["2"],
-  },
-  attention: { margin: 0, color: colors.warning },
   caption: {
     margin: 0,
     paddingInline: space["4"],
@@ -253,198 +212,6 @@ const Done = () => {
   );
 };
 
-/** What the last change of a step came to, when it didn't simply pass. */
-type Outcome =
-  | { kind: "conflict" }
-  | { kind: "failing" }
-  | { kind: "failed"; reason: string };
-
-/** A step's fields as JSON, changed and saved as the draft's next revision. */
-const StepForm = ({
-  workflow,
-  draft,
-  task,
-  fields,
-  onDraft,
-  onDone,
-}: {
-  workflow: string;
-  draft: WorkflowDraft;
-  task: DiagramTask;
-  fields: Record<string, unknown>;
-  onDraft: (draft: WorkflowDraft) => void;
-  onDone: () => void;
-}) => {
-  const core = useCore();
-  const { t } = useLingui();
-  const [text, setText] = useState(() => JSON.stringify(fields, null, 2));
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>();
-
-  const save = async (): Promise<void> => {
-    let changed: unknown;
-    try {
-      changed = JSON.parse(text);
-    } catch {
-      changed = undefined;
-    }
-    if (
-      typeof changed !== "object" ||
-      changed === null ||
-      Array.isArray(changed)
-    ) {
-      setOutcome({ kind: "failed", reason: t`A step is a JSON object.` });
-      return;
-    }
-    setBusy(true);
-    setOutcome(undefined);
-    let saved: WorkflowDraft;
-    try {
-      saved = await core.withSession(
-        async (session) =>
-          await session.workflowResources.define(workflow, {
-            revision: draft.revision,
-            edit: { kind: "change", pointer: task.pointer, step: changed },
-          })
-      );
-    } catch (error) {
-      setOutcome(
-        draftErrors.codeOf(error) === "draft.conflict"
-          ? { kind: "conflict" }
-          : { kind: "failed", reason: changeFailureText(error) }
-      );
-      setBusy(false);
-      return;
-    }
-    setBusy(false);
-    onDraft(saved);
-    if (saved.diagram === null) {
-      setOutcome({ kind: "failing" });
-    } else {
-      onDone();
-    }
-  };
-
-  // Someone saved the draft since it was read: read it again, and the
-  // step is opened afresh on what they saved.
-  const reload = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      const latest = await core.withSession(
-        async (session) => await session.workflowResources.draft(workflow),
-        undefined,
-        { repeatable: true }
-      );
-      onDraft(latest);
-      onDone();
-    } catch (error) {
-      setOutcome({ kind: "failed", reason: failureText(error) });
-    }
-    setBusy(false);
-  };
-
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-      {...stylex.props(styles.form)}
-    >
-      <Field>
-        <FieldLabel>{t`The step, as JSON`}</FieldLabel>
-        <Textarea
-          autoResize={false}
-          onValueChange={setText}
-          rows={STEP_ROWS}
-          spellCheck={false}
-          value={text}
-        />
-      </Field>
-      <div>
-        <Button disabled={busy} type="submit">
-          {busy ? t`Checking…` : t`Check and save`}
-        </Button>
-      </div>
-      {/* Saved, and it doesn't pass: the sheet stays open. */}
-      {outcome?.kind === "failing" ? (
-        <p {...stylex.props(styles.attention)}>
-          {t`Saved, but it doesn't pass yet: Definition says what to fix.`}
-        </p>
-      ) : null}
-      {outcome?.kind === "conflict" ? (
-        <div {...stylex.props(styles.conflict)}>
-          <ErrorText>
-            {t`Someone changed this draft since you read it. Read it again, then change the step.`}
-          </ErrorText>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void reload();
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t`Read it again`}
-          </Button>
-        </div>
-      ) : null}
-      <ErrorText>
-        {outcome?.kind === "failed" ? outcome.reason : undefined}
-      </ErrorText>
-    </form>
-  );
-};
-
-/** The step opened from the canvas, beside it. */
-const StepSheet = ({
-  workflow,
-  draft,
-  task,
-  onDraft,
-  onClose,
-}: {
-  workflow: string;
-  draft: WorkflowDraft;
-  task: DiagramTask | null;
-  onDraft: (draft: WorkflowDraft) => void;
-  onClose: () => void;
-}) => {
-  const fields =
-    task === null ? undefined : stepFieldsAt(draft.source, task.pointer);
-  return (
-    <Sheet
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      open={task !== null}
-    >
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle>{task?.id ?? ""}</SheetTitle>
-          <SheetDescription>{task?.label ?? task?.kind ?? ""}</SheetDescription>
-        </SheetHeader>
-        <SheetBody>
-          {task === null || fields === undefined ? null : (
-            <StepForm
-              draft={draft}
-              fields={fields}
-              // Each step, and each revision of it, opens afresh.
-              key={`${task.pointer} ${draft.revision}`}
-              onDone={onClose}
-              onDraft={onDraft}
-              task={task}
-              workflow={workflow}
-            />
-          )}
-        </SheetBody>
-      </SheetContent>
-    </Sheet>
-  );
-};
-
 /** Fit, zoom and how it reads, at the canvas's top left. */
 const Controls = ({
   zoom,
@@ -527,7 +294,7 @@ const Caption = () => {
   const { t } = useLingui();
   return (
     <p {...stylex.props(styles.caption)}>
-      {t`The draft doesn't pass yet: fix it under Definition to change steps here. The Flow shows it as it last passed.`}
+      {t`The draft doesn't pass yet: ask Grasp in the chat to fix it. The Flow shows it as it last passed.`}
     </p>
   );
 };
@@ -544,35 +311,23 @@ const useDrawn = (draft: WorkflowDraft): WorkflowDiagram | null => {
   return draft.diagram ?? drawn;
 };
 
-/**
- * The Flow of a workflow, drawn from its draft, for its builders:
- * `onDraft` takes each draft a change here saves.
- */
+/** The Flow of a workflow, drawn from its draft, for its builders. */
 export const WorkflowFlow = ({
-  workflow,
   draft,
-  onDraft,
-  onDefinition,
   onTriggers,
 }: {
-  workflow: string;
   draft: WorkflowDraft;
-  onDraft: (draft: WorkflowDraft) => void;
-  /** Shows the JSON behind it, in its Settings' Definition. */
-  onDefinition: () => void;
   /** Shows what starts it, in its Settings' Triggers. */
   onTriggers: () => void;
 }) => {
   const { t } = useLingui();
   const [zoom, setZoom] = useState(unzoomed);
   const [layout, setLayout] = useState<Layout>("side");
-  const [step, setStep] = useState<DiagramTask | null>(null);
   const room = useRef<HTMLDivElement>(null);
   const drawing = useRef<HTMLDivElement>(null);
   const diagram = useDrawn(draft);
-  // A step is changed on the draft it was drawn from: while the draft
-  // doesn't pass, the drawing is of an earlier one, and stays as it is.
-  const changeable = draft.diagram !== null;
+  // While the draft doesn't pass, the drawing is of an earlier one.
+  const passes = draft.diagram !== null;
 
   const fit = (): void => {
     setZoom(fitting(drawing.current, room.current));
@@ -596,12 +351,6 @@ export const WorkflowFlow = ({
           onZoom={setZoom}
           zoom={zoom}
         />
-        <div {...stylex.props(styles.json)}>
-          <Button onClick={onDefinition} size="sm" variant="outline">
-            <Icon icon={CodeIcon} />
-            {t`Edit JSON`}
-          </Button>
-        </div>
         <div {...stylex.props(styles.ground)} data-ground="" ref={room}>
           {diagram === null ? (
             // Nothing passed yet, as a new workflow starts: its builders
@@ -620,7 +369,6 @@ export const WorkflowFlow = ({
                   layout,
                   start: <Starts onTriggers={onTriggers} />,
                   end: <Done />,
-                  onStep: changeable ? setStep : undefined,
                 }}
                 diagram={diagram}
                 label={t`Diagram`}
@@ -629,16 +377,7 @@ export const WorkflowFlow = ({
           )}
         </div>
       </div>
-      {changeable ? null : <Caption />}
-      <StepSheet
-        draft={draft}
-        onClose={() => {
-          setStep(null);
-        }}
-        onDraft={onDraft}
-        task={step}
-        workflow={workflow}
-      />
+      {passes ? null : <Caption />}
     </div>
   );
 };
