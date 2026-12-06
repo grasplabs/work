@@ -385,13 +385,16 @@ describe("chat agent", () => {
     expect(result?.text).toMatch(/Looking\.[\s\S]*Error: No such invoice/u);
   });
 
-  it("stops the turn when the person leaves during it", async () => {
-    // The model is still answering, with code to run, when they leave.
+  it("stops the turn when the person leaves during it, before its next request, though its step read nothing", async () => {
+    // The model is still answering, with code to run, when they leave: a
+    // step of pure computation, which reads nothing, so no revocation of
+    // what it read stops the turn; only the turn's guard, read before the
+    // next request, does.
     const { reply, release } = pausedReply(
       { ...codeStep("return 'done';"), text: "Running." },
       1
     );
-    const { personId, provider, ask } = await newChat(
+    const { stub, chat, personId, provider, ask } = await newChat(
       reply,
       says("Never asked.")
     );
@@ -409,8 +412,23 @@ describe("chat agent", () => {
     release();
 
     await expect(turn).resolves.toBe("permission.person_inactive");
-    // No request for them after they left.
-    expect(provider.requests).toHaveLength(1);
+    const results = await codeResults(stub, chat.id);
+    const sources = await runInDurableObject(
+      chatObjectOf(stub, chat.id),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ sources: number }>(
+            "SELECT count(*) AS sources FROM run_sources"
+          )
+          .one().sources
+    );
+    expect({
+      // Its step ran, and read nothing.
+      steps: results.length,
+      sources,
+      // No request for them after they left.
+      requests: provider.requests.length,
+    }).toStrictEqual({ steps: 1, sources: 0, requests: 1 });
   });
 });
 
