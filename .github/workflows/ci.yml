@@ -328,12 +328,11 @@ jobs:
       # its groups one after another started each group's pools after the
       # one before had ended, up to two minutes a group. Six shards took
       # 14 to 16 minutes (October 2026, GRA-1094). No shard's time can be
-      # shorter than its longest file's, so split a file that sets it
-      # rather than adding shards. A file of 120 s or more runs on a shard
-      # of its own (scripts/test-shards.ts, `aloneSeconds`): packed beside
-      # others, the new Brain's leak test slowed to six minutes and its
-      # shard ran out of this step (November 2026). Refresh the durations
-      # from the shards' test-progress artifacts when the split drifts
+      # shorter than its longest file's, so split a file that sets it by
+      # topic into files of its own rather than adding shards, as core's
+      # files of 150 s or more were (December 2026); every file shares its
+      # shard with others. Refresh the durations from the shards'
+      # test-progress artifacts when the split drifts
       # (scripts/test-durations.ts): durations a day old put that test at
       # a third of what it took.
       # A failed test is tried once more: a third of pull request runs
