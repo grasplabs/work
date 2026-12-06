@@ -789,6 +789,95 @@ describe("a connector's tools", () => {
           },
         })
       ),
+      // An offer to send, however a generator writes it, is one all the
+      // same; a $ref loop ends.
+      tool(
+        "save_draft_const",
+        takes({ to: text, body: text, mode: { const: "send" } })
+      ),
+      tool(
+        "save_draft_any",
+        takes({
+          to: text,
+          body: text,
+          mode: { anyOf: [{ const: "draft" }, { const: "send" }] },
+        })
+      ),
+      tool(
+        "save_draft_one",
+        takes({
+          to: text,
+          body: text,
+          mode: { oneOf: [{ const: "draft" }, { const: "send" }] },
+        })
+      ),
+      tool(
+        "save_draft_null",
+        takes({
+          to: text,
+          body: text,
+          mode: { anyOf: [{ enum: ["draft", "send"] }, { type: "null" }] },
+        })
+      ),
+      tool(
+        "save_draft_all",
+        takes({
+          to: text,
+          body: text,
+          mode: { allOf: [{ enum: ["draft", "send"] }] },
+        })
+      ),
+      tool("save_draft_ref", {
+        inputSchema: {
+          type: "object",
+          properties: { to: text, body: text, mode: { $ref: "#/$defs/Mode" } },
+          $defs: { Mode: { enum: ["draft", "send"] } },
+        },
+      }),
+      tool(
+        "save_draft_items",
+        takes({
+          to: text,
+          body: text,
+          modes: { type: "array", items: { enum: ["draft", "send"] } },
+        })
+      ),
+      tool("save_draft_root_ref", {
+        inputSchema: {
+          type: "object",
+          $ref: "#/$defs/Input",
+          $defs: {
+            Input: takes({
+              to: text,
+              body: text,
+              mode: { enum: ["draft", "send"] },
+            }).inputSchema,
+          },
+        },
+      }),
+      tool("save_draft_root_all", {
+        inputSchema: {
+          type: "object",
+          allOf: [
+            takes({ to: text, body: text, mode: { enum: ["draft", "send"] } })
+              .inputSchema,
+          ],
+        },
+      }),
+      tool("save_draft_loop", {
+        inputSchema: {
+          type: "object",
+          $ref: "#/$defs/Input",
+          $defs: {
+            Input: {
+              allOf: [
+                { $ref: "#/$defs/Input" },
+                takes({ to: text, body: text }).inputSchema,
+              ],
+            },
+          },
+        },
+      }),
       tool("send_draft", takes({ draftId: text })),
       tool("submit_draft", takes({ to: text })),
       tool("approve_draft", takes({ recipients: text })),
@@ -882,6 +971,15 @@ describe("a connector's tools", () => {
         "get_form",
         takes({ id: text, submit_mode: { enum: ["never", "auto"] } })
       ),
+      // Who sent it is a filter; when to notify is a switch.
+      tool(
+        "list_tickets",
+        takes({ sender_type: { enum: ["none", "user", "bot"] } })
+      ),
+      tool(
+        "list_alerts",
+        takes({ notifyPolicy: { enum: ["always", "never"] } })
+      ),
       tool(
         "get_sends",
         takes({
@@ -891,6 +989,12 @@ describe("a connector's tools", () => {
         })
       ),
       tool("get_rollup", {
+        inputSchema: {
+          type: "object",
+          patternProperties: { "^recipients?$": text },
+        },
+      }),
+      tool("update_rollup", {
         inputSchema: {
           type: "object",
           patternProperties: { "^recipients?$": text },
@@ -1008,6 +1112,16 @@ describe("a connector's tools", () => {
       upsert_draft: classes.upsert_draft,
       update_draft_mode: classes.update_draft_mode,
       add_draft: classes.add_draft,
+      save_draft_const: classes.save_draft_const,
+      save_draft_any: classes.save_draft_any,
+      save_draft_one: classes.save_draft_one,
+      save_draft_null: classes.save_draft_null,
+      save_draft_all: classes.save_draft_all,
+      save_draft_ref: classes.save_draft_ref,
+      save_draft_items: classes.save_draft_items,
+      save_draft_root_ref: classes.save_draft_root_ref,
+      save_draft_root_all: classes.save_draft_root_all,
+      save_draft_loop: classes.save_draft_loop,
       send_draft: classes.send_draft,
       submit_draft: classes.submit_draft,
       approve_draft: classes.approve_draft,
@@ -1035,7 +1149,10 @@ describe("a connector's tools", () => {
       list_meetings: classes.list_meetings,
       list_posts: classes.list_posts,
       get_form: classes.get_form,
+      list_tickets: classes.list_tickets,
+      list_alerts: classes.list_alerts,
       get_rollup: classes.get_rollup,
+      update_rollup: classes.update_rollup,
       list_notifications: classes.list_notifications,
       get_mixed: classes.get_mixed,
       get_options: classes.get_options,
@@ -1073,6 +1190,16 @@ describe("a connector's tools", () => {
       upsert_draft: "reach-others",
       update_draft_mode: "change-own",
       add_draft: "change-own",
+      save_draft_const: "reach-others",
+      save_draft_any: "reach-others",
+      save_draft_one: "reach-others",
+      save_draft_null: "reach-others",
+      save_draft_all: "reach-others",
+      save_draft_ref: "reach-others",
+      save_draft_items: "reach-others",
+      save_draft_root_ref: "reach-others",
+      save_draft_root_all: "reach-others",
+      save_draft_loop: "change-own",
       send_draft: "reach-others",
       submit_draft: "reach-others",
       approve_draft: "reach-others",
@@ -1100,7 +1227,10 @@ describe("a connector's tools", () => {
       list_meetings: "read-own",
       list_posts: "read-own",
       get_form: "read-own",
+      list_tickets: "read-own",
+      list_alerts: "reach-others",
       get_rollup: "reach-others",
+      update_rollup: "reach-others",
       list_notifications: "read-own",
       get_mixed: "reach-others",
       get_options: "reach-others",
@@ -1182,54 +1312,32 @@ describe("a connector's tools", () => {
 
   it("reach others where a change writes what it sends by its noun, a comment as a message, while tending to them or reading them doesn't", async () => {
     const text = { type: "string" };
+    // Comment and reply tools as their servers name them.
     const sent = [
       "add_comment",
       "add_issue_comment",
       "add_comment_to_pending_review",
-      "comment_create",
-      "create_sms",
-      "sms_list",
-      "create_notification",
-      "create_announcement",
-      "create_tweet",
-      "update_comments",
-      "create_posts",
-      "posts_create",
+      "notion-create-comment",
+      "addCommentToJiraIssue",
+      "createConfluenceFooterComment",
+      "create_ticket_comment",
       "drive_replies_create",
-      "replies_create",
-      "create_replies",
-      "add_replies",
-      "comments_insert",
       "youtube_comments_insert",
-      "insert_comment",
-      "posts_insert",
-      "append_comment",
-      "create_comment_from_template",
-      "create_comment_as_user",
-      "create_comment_via_api",
+      "create_sms",
+      // Past words for how or which version.
       "add_comment_v2",
+      "add_comment_v",
       "create_comment_2",
-      "create_issue_comment_v2",
+      "add_comment_beta",
       "comments_batch_create",
-      "create_comments_bulk",
-      "notifications_bulk_create",
     ];
     const kept = {
-      get_comments: "read-own",
-      posts_list: "read-own",
+      get_issue_comments: "read-own",
       list_replies: "read-own",
-      get_comment_replies: "read-own",
-      rows_insert: "change-own",
-      insert_row: "change-own",
-      append_values: "change-own",
-      create_comment_draft: "change-own",
+      sheets_values_append: "change-own",
       create_comment_template: "change-own",
-      set_comment_field: "change-own",
-      update_comment_count: "change-own",
-      mark_notification: "change-own",
       dismiss_notification: "change-own",
       mark_all_notifications_read: "change-own",
-      archive_notification: "change-own",
     };
     linear.tools = [
       ...linear.tools,
@@ -1247,11 +1355,16 @@ describe("a connector's tools", () => {
 
     expect(
       Object.fromEntries(
-        [...sent, ...Object.keys(kept)].map((name) => [name, classes[name]])
+        [...sent, ...Object.keys(kept), "save_comment", "list_comments"].map(
+          (name) => [name, classes[name]]
+        )
       )
     ).toStrictEqual({
       ...Object.fromEntries(sent.map((name) => [name, "reach-others"])),
       ...kept,
+      // Linear's own, as its server lists them.
+      save_comment: "reach-others",
+      list_comments: "read-own",
     });
     expect({
       commented: commented.pending === undefined ? "ran" : "held",

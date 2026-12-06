@@ -761,9 +761,9 @@ describe("a spec as tools", () => {
     const answer = ok({ type: "object", properties: {} });
     const { source, spec } = await generateConnector(
       specText({
-        "/chats/{id}/pins": {
+        "/chats/{id}/topics": {
           parameters: [idParameter],
-          post: { operationId: "chats.pins", responses: answer },
+          post: { operationId: "chats.topics", responses: answer },
         },
         "/conversations/{id}/snapshot": {
           parameters: [idParameter],
@@ -788,7 +788,7 @@ describe("a spec as tools", () => {
       reachingOthers: source.match(/reach: "others"/gu)?.length,
     }).toStrictEqual({
       tools: [
-        "chats.pins.create",
+        "chats.topics.create",
         "conversations.snapshot.create",
         "chats.messages.search.create",
         "channels.messages",

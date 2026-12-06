@@ -753,6 +753,30 @@ describe("a connector's definition", () => {
       ["notes.save", "POST /v1/docs/{d}/comments/batch"],
       ["notes.save", "POST /v1/docs/{d}/comments/bulk"],
       ["notes.save", "POST /v1/chats/{c}/messages_v2"],
+      ["notes.save", "POST /chats/{c}/messages2"],
+      ["notes.save", "POST /chats/{c}/messages_latest"],
+      ["notes.save", "POST /chats/{c}/messages_new"],
+      ["notes.save", "POST /chats/{c}/messages_beta"],
+      // A verb that adds, ending its segment or its path.
+      ["notes.save", "POST /issues/{i}/comments/create"],
+      ["notes.save", "POST /issues/{i}/comments/new"],
+      ["notes.save", "POST /api/comments.add"],
+      ["notes.save", "POST /api/files.comments.add"],
+      ["notes.save", "POST /api/comments.create"],
+      ["notes.save", "POST /comments_create"],
+      ["notes.save", "POST /chats/{c}/messages/add"],
+      ["notes.save", "POST /messages/create"],
+      ["notes.save", "POST /messages/new"],
+      // A custom method that reads and changes too.
+      ["notes.save", "POST /chats/{c}/messages:getOrCreate"],
+      ["notes.save", "POST /chats/{c}/messages:searchAndCreate"],
+      ["notes.save", "POST /chats/{c}/messages:findOrCreate"],
+      ["notes.save", "POST /chats/{c}/messages:get_and_create"],
+      ["notes.save", "POST /chats/{c}/messages:fetchAndPin"],
+      // A reaction anywhere, a pin in a chat.
+      ["notes.save", "POST /chats/{c}/messages/{m}/reactions"],
+      ["notes.save", "POST /api/reactions.add"],
+      ["notes.save", "POST /chats/{c}/pins"],
       ["notes.createDraft", "POST /v1.0/chats/{c}/MESSAGES"],
     ] as const) {
       expect(named(name, declared({ ...write, routes: [route] }))).toThrow(
@@ -781,6 +805,12 @@ describe("a connector's definition", () => {
       ["notes.save", "POST /v1/messages:batchGet"],
       ["notes.save", "POST /v1/messages:bulkGet"],
       ["notes.save", "POST /v1/docs/{d}/comments:batchSearch"],
+      // Syncing them reads them in; a pin outside a chat is a bookmark;
+      // a verb that edits what is there adds nothing.
+      ["notes.save", "POST /chats/{c}/messages_sync"],
+      ["notes.save", "POST /maps/{m}/pins"],
+      ["notes.save", "POST /v1/boxes/{b}/messages/batchModify"],
+      ["notes.save", "POST /v1/messages/{id}/create"],
     ] as const) {
       expect(
         named(name, declared({ ...write, routes: [route] }))
@@ -1202,22 +1232,29 @@ describe("a connector's definition", () => {
     ).toThrow("scopes");
   });
 
-  it("refuses a native sync's manifest whose path delivers to people, as it would on every run", () => {
-    expect(
+  it("refuses a native sync's manifest whose path delivers to people, as it would on every run, but not one that reads an invitation's word as a noun", () => {
+    const syncing = (path: string) =>
       connectorManifestSchema
         .safeParse({
           ...stock.manifest,
           syncs: {
-            products: {
-              kind: "file",
-              routes: [{ method: "GET", host, path: "/api/chat.postMessage" }],
-            },
+            products: { kind: "file", routes: [{ method: "GET", host, path }] },
           },
         })
-        .error?.issues.map(({ message }) => message)
-    ).toStrictEqual([
-      "A sync runs on its own, so its paths may not deliver to people",
-    ]);
+        .error?.issues.map(({ message }) => message) ?? [];
+    expect({
+      postMessage: syncing("/api/chat.postMessage"),
+      declineReasons: syncing("/v1/orders/{id}/decline-reasons"),
+      acceptLanguages: syncing("/v1/accept-languages"),
+      acceptUrl: syncing("/quotes/{id}/accept_url"),
+    }).toStrictEqual({
+      postMessage: [
+        "A sync runs on its own, so its paths may not deliver to people",
+      ],
+      declineReasons: [],
+      acceptLanguages: [],
+      acceptUrl: [],
+    });
   });
 
   it("makes the manifest connect decides by: its sign-in, routes, recovery and resource, and what each tool says it does", () => {

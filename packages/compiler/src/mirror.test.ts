@@ -711,7 +711,7 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
 
   it("keeps a create's name where the vendor's would class its tool lower", () => {
     const creates = new Map([
-      ["POST /chats/{id}/pins", "chat.chats.pins"],
+      ["POST /chats/{id}/topics", "chat.chats.topics"],
       ["POST /conversations/{id}/snapshot", "conversations.snapshot"],
       ["POST /chats/{id}/messages/search", "chats.messages.search"],
       // Its path posts to what people said: it reaches others by that,
@@ -721,7 +721,7 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
     expect({
       plain: named(
         [
-          tool("chats.pins.create", "POST /chats/{id}/pins"),
+          tool("chats.topics.create", "POST /chats/{id}/topics"),
           tool(
             "conversations.snapshot.create",
             "POST /conversations/{id}/snapshot"
@@ -736,7 +736,7 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
       ),
       vendors: named(
         [
-          tool("chats.pins", "POST /chats/{id}/pins"),
+          tool("chats.topics", "POST /chats/{id}/topics"),
           tool("conversations.snapshot", "POST /conversations/{id}/snapshot"),
           tool("chats.messages.search", "POST /chats/{id}/messages/search"),
           tool("channels.messages", "POST /channels/{id}/messages"),
@@ -748,7 +748,7 @@ describe("a tool named by the vendor's operation names, derived from its spec", 
         "channels.messages.create: POST /channels/{id}/messages is named channels.messages.",
       ],
       vendors: [
-        "chats.pins: POST /chats/{id}/pins is named chats.pins.create.",
+        "chats.topics: POST /chats/{id}/topics is named chats.topics.create.",
         "conversations.snapshot: POST /conversations/{id}/snapshot is named conversations.snapshot.create.",
         "chats.messages.search: POST /chats/{id}/messages/search is named chats.messages.search.create.",
       ],
