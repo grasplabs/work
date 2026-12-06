@@ -154,7 +154,8 @@ test("someone it is shared with uses the live App and moves between its pages; i
     workspace.getByRole("region", { name: "Changes only you see" })
   ).toHaveCount(0);
   // The bar names the page the preview shows: a link in the App moves it
-  // there, and Open in a new tab opens that route.
+  // there, and Open in a new tab opens that route of the builder's own
+  // version.
   const controls = workspace.getByRole("group", { name: "Preview" });
   const inApp = preview.frameLocator("iframe");
   const pages = async (shown: string) => {
@@ -166,7 +167,7 @@ test("someone it is shared with uses the live App and moves between its pages; i
   await inApp.getByRole("link", { name: "Go to /list" }).click();
   await expect(
     controls.getByRole("link", { name: "Open in a new tab" })
-  ).toHaveAttribute("href", `/apps/${app}/full/list`);
+  ).toHaveAttribute("href", `/apps/${app}/draft/list`);
   // A page picked in the bar moves the App.
   let field = await pages("List");
   await workspace.getByRole("option", { name: /^Home/u }).click();
@@ -190,6 +191,20 @@ test("someone it is shared with uses the live App and moves between its pages; i
     workspace.getByRole("option", { name: /^Cards.*\/cards\/7/u })
   ).toBeVisible();
   await workspace.keyboard.press("Escape");
+  // What the team sees, from "…": Open in a new tab then opens the route
+  // of the team's version, where the preview is; and the way back.
+  await workspace.getByRole("button", { name: "More", exact: true }).click();
+  await workspace
+    .getByRole("menuitem", { name: "See what your team sees" })
+    .click();
+  await expect(
+    workspace.getByRole("region", { name: `${name}, as your team sees it` })
+  ).toBeVisible();
+  await expect(
+    controls.getByRole("link", { name: "Open in a new tab" })
+  ).toHaveAttribute("href", `/apps/${app}/full/list`);
+  await workspace.getByRole("link", { name: "Back to your version" }).click();
+  await expect(preview).toBeVisible();
   const chat = workspace.getByRole("region", { name: "Chat" });
   await expect(
     chat.getByRole("textbox", { name: "Ask for a change" })

@@ -31,6 +31,8 @@ import {
   ArchiveIcon,
   EllipsisIcon,
   Icon,
+  Maximize2Icon,
+  RefreshCwIcon,
   SparklesIcon,
   UsersIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -61,6 +63,7 @@ import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { pageHref } from "../pages/app-address.ts";
 import { takeCardPicture } from "../pages/card-picture.ts";
 import { FrameCover } from "../pages/frame-cover.tsx";
 import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
@@ -215,13 +218,47 @@ const styles = stylex.create({
   },
   strip: { flexShrink: 0 },
   padded: { padding: space[4] },
+  // "Test data" gives way to the App's name before the name is cut: beside
+  // the preview's controls, "…" and Share, the name keeps its words in a
+  // bar this wide (the docked chat's beside it at 1440).
+  state: {
+    display: {
+      default: "inline-flex",
+      "@container bar (width < 56rem)": "none",
+    },
+  },
+  // "…" for what the team sees, from where the preview's controls stand
+  // in the bar (preview-controls.tsx); on a phone's bar, which hides them,
+  // the one that holds Reload and the full page too.
+  wideBar: {
+    display: {
+      default: "inline-flex",
+      "@container bar (width < 30rem)": "none",
+    },
+  },
+  phoneBar: {
+    display: {
+      default: "none",
+      "@container bar (width < 30rem)": "inline-flex",
+    },
+  },
 });
 
 /**
- * "…", while the team has a version: what the team sees, in every view,
- * as the builders' own version runs on their test data.
+ * "…": what the team sees (`team`), where nothing else on the page leads
+ * there; and where the bar is a phone's, which has no room for the
+ * preview's own controls, Reload and the open page at full size
+ * (`preview`).
  */
-const MoreMenu = ({ app }: { app: string }) => {
+const MoreMenu = ({
+  app,
+  team,
+  preview,
+}: {
+  app: string;
+  team: boolean;
+  preview?: PreviewControlsProps | undefined;
+}) => {
   const { t } = useLingui();
   return (
     <DropdownMenu>
@@ -231,25 +268,78 @@ const MoreMenu = ({ app }: { app: string }) => {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem asChild icon={UsersIcon}>
-          <Link
-            from="/apps/$app"
-            params={{ app }}
-            replace
-            search={(held) => ({
-              view: held.view,
-              width: held.width,
-              env: "live",
-            })}
-            to="/apps/$app"
+        {preview === undefined ? null : (
+          <DropdownMenuItem
+            icon={RefreshCwIcon}
+            onSelect={() => {
+              preview.onReload();
+            }}
           >
-            {t`See what your team sees`}
-          </Link>
-        </DropdownMenuItem>
+            {t`Reload`}
+          </DropdownMenuItem>
+        )}
+        {preview === undefined ? null : (
+          <DropdownMenuItem asChild icon={Maximize2Icon}>
+            {/* Outside the shell: a document of its own. */}
+            <a
+              href={pageHref(
+                { root: preview.opens, sub: preview.opens },
+                preview.at ?? "/"
+              )}
+            >
+              {t`Open full page`}
+            </a>
+          </DropdownMenuItem>
+        )}
+        {team ? (
+          <DropdownMenuItem asChild icon={UsersIcon}>
+            <Link
+              from="/apps/$app"
+              params={{ app }}
+              replace
+              search={(held) => ({
+                view: held.view,
+                width: held.width,
+                env: "live",
+              })}
+              to="/apps/$app"
+            >
+              {t`See what your team sees`}
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 };
+
+/**
+ * The bar's "…": for what the team sees where the preview's controls
+ * stand; on a phone's bar, which hides them, with Reload and the full page
+ * too.
+ */
+const BarMenus = ({
+  app,
+  team,
+  preview,
+}: {
+  app: string;
+  team: boolean;
+  preview: PreviewControlsProps | undefined;
+}) => (
+  <>
+    {team ? (
+      <span {...stylex.props(styles.wideBar)}>
+        <MoreMenu app={app} team />
+      </span>
+    ) : null}
+    {team || preview !== undefined ? (
+      <span {...stylex.props(styles.phoneBar)}>
+        <MoreMenu app={app} preview={preview} team={team} />
+      </span>
+    ) : null}
+  </>
+);
 
 /** The workspace's bar: the App's one bar, with the preview's controls, Share and Publish. */
 const WorkspaceBar = ({
@@ -265,12 +355,15 @@ const WorkspaceBar = ({
   preview,
   status,
   testData = false,
+  team = false,
 }: {
   app: ViewedApp;
   back: Crumb;
   view: WorkspaceView;
   /** Whether the preview shows the builders' version, on its test data: marked so beside its name. */
   testData?: boolean;
+  /** Whether "…" leads to what the team sees: nothing else on the page does. */
+  team?: boolean;
   /** The preview's own controls, beside the views while it shows. */
   preview?: PreviewControlsProps | undefined;
   /** What the preview's frame is doing besides showing the App. */
@@ -298,9 +391,11 @@ const WorkspaceBar = ({
     <ItemBar
       actions={
         <>
-          {app.currentVersion === null || app.archived ? null : (
-            <MoreMenu app={app.id} />
-          )}
+          <BarMenus
+            app={app.id}
+            preview={previewing ? preview : undefined}
+            team={team}
+          />
           {shares ? (
             <ShareWithTeam
               app={app}
@@ -326,19 +421,22 @@ const WorkspaceBar = ({
       name={app.name}
       // Which version the preview shows, where it stands beside the name:
       // the builders', on its test data.
+      // It gives way to the name where the bar is narrow.
       state={
         previewing && testData ? (
-          <Badge
-            size="sm"
-            tooltip={
-              app.currentVersion === null
-                ? t`Your version runs on test data that only its builders see.`
-                : t`Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data.`
-            }
-            variant="secondary"
-          >
-            {t`Test data`}
-          </Badge>
+          <span {...stylex.props(styles.state)}>
+            <Badge
+              size="sm"
+              tooltip={
+                team
+                  ? t`Your version runs on test data that only its builders see. What your team sees, under More, runs on the App's real data.`
+                  : t`Your version runs on test data that only its builders see.`
+              }
+              variant="secondary"
+            >
+              {t`Test data`}
+            </Badge>
+          </span>
         ) : undefined
       }
       // What the preview is doing, after its controls, never over the App:
@@ -1271,6 +1369,14 @@ const Building = ({
           settingUp={settingUp}
           status={status}
           testData={!theirs && shown === undefined}
+          // Only where it leads somewhere else, and only once: the line of
+          // changes holds it while there are changes.
+          team={
+            app.currentVersion !== null &&
+            !app.archived &&
+            !theirs &&
+            !changesLine
+          }
           // While the team has a version and no line of changes holds the
           // way to it.
           view={view}

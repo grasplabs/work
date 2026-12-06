@@ -1243,11 +1243,9 @@ export const AppData = ({
     );
   }
   return (
-    // The App's tables as tabs, each with how many records it holds;
-    // the one chosen, its records.
-    // The App's tables as tabs at the start of the records' bar, each
-    // with how many records it holds; the records under it are the
-    // chosen one's.
+    // The App's tables as tabs, each with how many records it holds, over
+    // the panels; the chosen one's panel holds its records. The tabs stay
+    // put as another is chosen, so focus stays on them.
     <Tabs
       onValueChange={(value) => {
         if (value !== null) {
@@ -1257,37 +1255,37 @@ export const AppData = ({
       style={styles.tabs}
       value={table.name}
     >
-      <TabsContent style={styles.tabs} value={table.name}>
-        <TableRecords
-          app={app}
-          // Its own state for each App and table: nothing read of one is
-          // shown, or kept, for another.
-          key={`${app}/${version}/${table.name}`}
-          columns={table.fields.map(({ name, kind }) => ({
-            field: name,
-            header: name,
-            number: kind === "number",
-          }))}
-          label={table.name}
-          source={{ kind: "live", version }}
-          table={table}
-          toolbar={
-            <TabsList aria-label={t`Tables`} variant="line">
-              {tables.map(({ name, records }) => (
-                <TabsTrigger key={name} value={name}>
-                  {name}
-                  {records === null ? null : " "}
-                  {records === null ? null : (
-                    <Text as="span" size="sm" color="muted">
-                      {formatNumber(records)}
-                    </Text>
-                  )}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          }
-        />
-      </TabsContent>
+      <TabsList aria-label={t`Tables`} variant="line">
+        {tables.map(({ name, records }) => (
+          <TabsTrigger key={name} value={name}>
+            {name}
+            {records === null ? null : " "}
+            {records === null ? null : (
+              <Text as="span" size="sm" color="muted">
+                {formatNumber(records)}
+              </Text>
+            )}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {tables.map((each) => (
+        <TabsContent key={each.name} style={styles.tabs} value={each.name}>
+          <TableRecords
+            app={app}
+            // Its own state for each App and table: nothing read of one is
+            // shown, or kept, for another.
+            key={`${app}/${version}/${each.name}`}
+            columns={each.fields.map(({ name, kind }) => ({
+              field: name,
+              header: name,
+              number: kind === "number",
+            }))}
+            label={each.name}
+            source={{ kind: "live", version }}
+            table={each}
+          />
+        </TabsContent>
+      ))}
     </Tabs>
   );
 };

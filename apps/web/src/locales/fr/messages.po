@@ -13382,6 +13382,7 @@ msgid "Open Files and apps"
 msgstr "Ouvrir Fichiers et applications"
 
 #: src/apps/app-page.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 msgid "Open full page"
 msgstr "Ouvrir en pleine page"
@@ -13464,10 +13465,14 @@ msgstr "Ouvrir la version {version}"
 msgid "OpenAI-compatible endpoint"
 msgstr "Point de terminaison compatible OpenAI"
 
-#: src/apps/preview-controls.tsx
 #: src/frame/sign-in/sign-in.tsx
 msgid "Opened"
 msgstr "Ouvert"
+
+#: src/apps/preview-controls.tsx
+msgctxt "a group of an App's pages, the ones the preview went to"
+msgid "Opened"
+msgstr "Ouvertes"
 
 #: src/activity/audit-words.ts
 msgid "Opened Grasp to the whole company"
@@ -14796,6 +14801,7 @@ msgstr "Libérer l’adresse…"
 
 #: src/apps/app-data.tsx
 #: src/apps/app-page.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Recharger"

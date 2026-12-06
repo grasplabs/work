@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { pageAt, pageName, pagesOf, pathOfRoute } from "./preview-controls.tsx";
+import {
+  pageFinder,
+  pageName,
+  pagesOf,
+  pathOfRoute,
+} from "./preview-controls.tsx";
 
 describe("an App's pages, from its route files", () => {
   it("names each page by the path its file serves", () => {
@@ -46,7 +51,7 @@ describe("an App's pages, from its route files", () => {
         "/files/a/b.pdf",
         "/files",
         "/nowhere",
-      ].map((path) => pageAt(pages, path)),
+      ].map(pageFinder(pages)),
     }).toStrictEqual({
       pages: [
         "/",
@@ -61,10 +66,52 @@ describe("an App's pages, from its route files", () => {
         "/orders/$orderId",
         "/orders/$orderId/edit",
         "/files/$",
-        undefined,
+        // The rest may be nothing, as the App's router has it.
+        "/files/$",
         undefined,
       ],
     });
+  });
+
+  it("finds the page of an address as the App's router ranks its routes", () => {
+    const pages = pagesOf([
+      "src/routes/index.tsx",
+      "src/routes/orders.tsx",
+      "src/routes/orders/new.tsx",
+      "src/routes/orders/$orderId.tsx",
+      "src/routes/files/$.tsx",
+      "src/routes/{-$lang}/about.tsx",
+      "src/routes/café.tsx",
+    ]);
+
+    expect(
+      [
+        // Its search and hash are no part of where it is.
+        "/orders?tab=open#top",
+        // Nor a slash at its end.
+        "/orders/",
+        // A route of its own before a parameter, a parameter before the rest.
+        "/orders/new",
+        "/orders/12",
+        "/files/a/b.pdf",
+        // An optional parameter, given or not.
+        "/about",
+        "/nl/about",
+        // An address as the browser writes it.
+        "/caf%C3%A9",
+        "/orders/12/more",
+      ].map(pageFinder(pages))
+    ).toStrictEqual([
+      "/orders",
+      "/orders",
+      "/orders/new",
+      "/orders/$orderId",
+      "/files/$",
+      "/{-$lang}/about",
+      "/{-$lang}/about",
+      "/café",
+      undefined,
+    ]);
   });
 
   it("names a page in words, from its last segment that is no parameter", () => {

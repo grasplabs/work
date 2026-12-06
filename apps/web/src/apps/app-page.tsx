@@ -20,15 +20,15 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
+import { PageLoading } from "../frame/page-states.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { pageHref, useAppAddress } from "../pages/app-address.ts";
 import { FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameStatus } from "../pages/page-frame.tsx";
 import { buildsApp } from "./app-role.ts";
-import { AppWorkspace } from "./app-workspace.tsx";
 import type {
   ReadOnlyShown,
   WorkspaceEnv,
@@ -223,6 +223,13 @@ const LiveApp = ({
   );
 };
 
+// The workspace's code loads only for one who builds the App, behind the
+// page's own loading view: one who uses it loads the live App alone.
+const AppWorkspace = lazy(async () => {
+  const { AppWorkspace: workspace } = await import("./app-workspace.tsx");
+  return { default: workspace };
+});
+
 /**
  * An App, opened at its address: its workspace for one who builds it
  * (`buildsApp`), with Grasp's chat about it beside; the live App, with
@@ -249,13 +256,15 @@ export const OpenedApp = ({
   section: AppSettingsSection | undefined;
 }) =>
   buildsApp(app) ? (
-    <AppWorkspace
-      app={app}
-      back={back}
-      handedOver={handedOver}
-      identity={identity}
-      {...at}
-    />
+    <Suspense fallback={<PageLoading />}>
+      <AppWorkspace
+        app={app}
+        back={back}
+        handedOver={handedOver}
+        identity={identity}
+        {...at}
+      />
+    </Suspense>
   ) : (
     <LiveApp app={app} back={back} pages={pages} />
   );

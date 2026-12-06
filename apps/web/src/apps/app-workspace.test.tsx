@@ -750,8 +750,8 @@ const placeholder = (): string | null | undefined =>
 const changesLine = (): HTMLElement | null =>
   document.querySelector('section[aria-label="Changes only you see"]');
 
-/** Where "See what your team sees" leads, if offered: on the line of changes, or under "…". */
-const teamViewLink = async (): Promise<string | null | undefined> => {
+/** Where each "See what your team sees" leads: on the line of changes, and under "…" opened. */
+const teamViewLinks = async (): Promise<(string | null)[]> => {
   const more = [...document.querySelectorAll("button")].find(
     (each) => nameOf(each) === "More"
   );
@@ -759,8 +759,14 @@ const teamViewLink = async (): Promise<string | null | undefined> => {
     await press(more);
   }
   return [...document.querySelectorAll("a")]
-    .find((each) => each.textContent?.trim() === "See what your team sees")
-    ?.getAttribute("href");
+    .filter((each) => each.textContent?.trim() === "See what your team sees")
+    .map((each) => each.getAttribute("href"));
+};
+
+/** Where "See what your team sees" leads, if offered. */
+const teamViewLink = async (): Promise<string | null | undefined> => {
+  const [first] = await teamViewLinks();
+  return first;
 };
 
 /** The button named `name` the person can reach: none under what covers it (`inert`). */
@@ -1295,17 +1301,20 @@ describe(AppWorkspace, () => {
 
   it("shows its builder their own version whether or not anything is only theirs, so the chat's first change comes into its frame, and offers what the team sees whenever the team has a version", async () => {
     const seen: Record<string, unknown> = {};
-    for (const [state, changed, definitionChanged] of [
-      ["nothingOnlyTheirs", [], false],
-      ["changes", ["src/routes/index.tsx"], false],
+    for (const [state, changed, definitionChanged, shared] of [
+      ["nothingOnlyTheirs", [], false, false],
+      ["changes", ["src/routes/index.tsx"], false, false],
       // Its data model changed, and no file: changes all the same.
-      ["definitionOnly", [], true],
+      ["definitionOnly", [], true, false],
+      // Shared, the line of its changes holds the way there.
+      ["changesShared", ["src/routes/index.tsx"], false, true],
     ] as const) {
       const core = new PreviewingCore();
       socketsTo(core);
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await opened(
-        fakeApps().apps,
+        fakeApps(shared ? { sharedWith: [memberOf("team", "t-fin")] } : {})
+          .apps,
         builder,
         undefined,
         undefined,
@@ -1318,22 +1327,41 @@ describe(AppWorkspace, () => {
       );
       // oxlint-disable-next-line no-await-in-loop -- one page at a time
       await settled();
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      const links = await teamViewLinks();
       seen[state] = {
         teams:
           document.querySelector(
             '[aria-label="Invoices, as your team sees it"]'
           ) !== null,
         previews: core.asked.length,
-        // oxlint-disable-next-line no-await-in-loop -- one page at a time
-        offered: (await teamViewLink()) !== undefined,
+        // Offered once, wherever it stands.
+        offered: links.length,
       };
       takenDown();
     }
+    // Not where the team's version already shows.
+    await opened(
+      fakeApps().apps,
+      builder,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "live"
+    );
+    await settled();
+    const theirs = await teamViewLinks();
+    seen.theirs = theirs.length;
 
     expect(seen).toStrictEqual({
-      nothingOnlyTheirs: { teams: false, previews: 1, offered: true },
-      changes: { teams: false, previews: 1, offered: true },
-      definitionOnly: { teams: false, previews: 1, offered: true },
+      nothingOnlyTheirs: { teams: false, previews: 1, offered: 1 },
+      changes: { teams: false, previews: 1, offered: 1 },
+      definitionOnly: { teams: false, previews: 1, offered: 1 },
+      changesShared: { teams: false, previews: 1, offered: 1 },
+      theirs: 0,
     });
   });
 

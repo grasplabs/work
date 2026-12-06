@@ -13382,6 +13382,7 @@ msgid "Open Files and apps"
 msgstr "Open Files and apps"
 
 #: src/apps/app-page.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 msgid "Open full page"
 msgstr "Open full page"
@@ -13464,8 +13465,12 @@ msgstr "Open version {version}"
 msgid "OpenAI-compatible endpoint"
 msgstr "OpenAI-compatible endpoint"
 
-#: src/apps/preview-controls.tsx
 #: src/frame/sign-in/sign-in.tsx
+msgid "Opened"
+msgstr "Opened"
+
+#: src/apps/preview-controls.tsx
+msgctxt "a group of an App's pages, the ones the preview went to"
 msgid "Opened"
 msgstr "Opened"
 
@@ -14796,6 +14801,7 @@ msgstr "Release address…"
 
 #: src/apps/app-data.tsx
 #: src/apps/app-page.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Reload"

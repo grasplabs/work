@@ -36,7 +36,14 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import { useState } from "react";
 
 import { pageHref } from "../pages/app-address.ts";
@@ -115,33 +122,35 @@ const decoded = (segment: string): string => {
   }
 };
 
-/** Whether page `page` serves the path `path` (without search or hash). */
-const serves = (page: string, path: string): boolean => {
-  const want = page.split("/");
-  const have = path.split("/");
-  for (const [at, segment] of want.entries()) {
-    // The splat takes the rest, at least one segment of it.
-    if (segment === "$") {
-      return have.length > at && (have[at] ?? "") !== "";
-    }
-    const part = have[at];
-    if (part === undefined) {
-      return false;
-    }
-    if (!(isParameter(segment) ? part !== "" : segment === decoded(part))) {
-      return false;
-    }
-  }
-  return want.length === have.length;
+/**
+ * Finds the page of an address of the App, as the App's own router does:
+ * TanStack Router over a route of each page, so a route of its own comes
+ * before a parameter, a parameter before the rest (`$`), an optional
+ * parameter matches with or without its value, and the address is read
+ * as the router reads the browser's (`parseLocation`: its search and hash
+ * apart, its path decoded). None where the router finds no page for all
+ * of it (`getMatchedRoutes` leaves some of the path over, `**`).
+ */
+export const pageFinder = (
+  pages: readonly string[]
+): ((href: string) => string | undefined) => {
+  const root = createRootRoute();
+  const routes = pages.map((page) =>
+    createRoute({ getParentRoute: () => root, path: page })
+  );
+  const router = createRouter({
+    routeTree: root.addChildren(routes),
+    history: createMemoryHistory(),
+  });
+  return (href) => {
+    const { pathname } = router.parseLocation(
+      createMemoryHistory({ initialEntries: [href] }).location
+    );
+    const [, rest, found] = router.getMatchedRoutes(pathname);
+    const index = routes.findIndex((route) => route.id === found?.id);
+    return index === -1 || rest["**"] !== undefined ? undefined : pages[index];
+  };
 };
-
-/** Of `pages`, the one that serves `path`: itself before one with a parameter. */
-export const pageAt = (
-  pages: readonly string[],
-  path: string
-): string | undefined =>
-  pages.find((page) => page === path) ??
-  pages.find((page) => takesValue(page) && serves(page, path));
 
 /**
  * Page `page` named in words, from its last segment that is no parameter
@@ -396,15 +405,19 @@ const PICK = "pick:";
 /**
  * The places of the App the preview went to that take a value
  * (`/cards/7`), newest first, while the workspace is open: each, after it
- * went there, a row of its own to go back to.
+ * went there, a row of its own to go back to, while a page of the App
+ * still serves it.
  */
-const useOpened = (pages: readonly string[], path: string): string[] => {
+const useOpened = (
+  pageOf: (href: string) => string | undefined,
+  path: string
+): string[] => {
   const [opened, setOpened] = useState<string[]>([]);
-  const page = pageAt(pages, path);
+  const page = pageOf(path);
   if (page !== undefined && takesValue(page) && opened[0] !== path) {
     setOpened([path, ...opened.filter((each) => each !== path)]);
   }
-  return opened;
+  return opened.filter((each) => pageOf(each) !== undefined);
 };
 
 /**
@@ -424,22 +437,24 @@ const PageChoice = ({
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const path = pathOf(at);
-  const opened = useOpened(pages, path);
+  const pageOf = pageFinder(pages);
+  const opened = useOpened(pageOf, path);
   const nameOf = (page: string): string =>
     pageName(page) ?? t({ message: "Home", context: "an App's first page" });
-  const name = nameOf(pageAt(pages, path) ?? path);
+  const here = pageOf(path);
+  const name = nameOf(here ?? path);
   const search = typed.trim().toLowerCase();
   const shows = (label: string, where: string): boolean =>
     search === "" ||
     label.toLowerCase().includes(search) ||
     where.toLowerCase().includes(search);
   const address = typedPath(typed);
-  const reached = search === "" ? undefined : pageAt(pages, address);
+  const reached = search === "" ? undefined : pageOf(address);
   const target = reached === undefined ? "" : nameOf(reached);
   const plain = pages.filter((page) => !takesValue(page));
   const valued = pages.filter(takesValue);
   const go =
-    reached === undefined || plain.includes(address) || opened.includes(address)
+    reached === undefined || reached === address || opened.includes(address)
       ? []
       : [
           {
@@ -455,7 +470,7 @@ const PageChoice = ({
         value: `${GO}${page}`,
         label: nameOf(page),
         end: <PathText path={page} />,
-        current: page === path,
+        current: page === here,
       })),
     ...valued
       .filter(
@@ -471,10 +486,10 @@ const PageChoice = ({
       })),
   ];
   const went = opened
-    .filter((each) => shows(nameOf(pageAt(pages, each) ?? each), each))
+    .filter((each) => shows(nameOf(pageOf(each) ?? each), each))
     .map((each) => ({
       value: `${GO}${each}`,
-      label: nameOf(pageAt(pages, each) ?? each),
+      label: nameOf(pageOf(each) ?? each),
       end: <PathText path={each} />,
       current: each === path,
     }));
@@ -483,7 +498,17 @@ const PageChoice = ({
     ...listed,
     ...(went.length === 0
       ? []
-      : [{ type: "group" as const, label: t`Opened`, items: went }]),
+      : [
+          {
+            type: "group" as const,
+            label: t({
+              message: "Opened",
+              context:
+                "a group of an App's pages, the ones the preview went to",
+            }),
+            items: went,
+          },
+        ]),
   ];
   const field = t`Find a page or type its address`;
   return (

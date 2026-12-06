@@ -13382,6 +13382,7 @@ msgid "Open Files and apps"
 msgstr "Dateien und Apps öffnen"
 
 #: src/apps/app-page.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/apps-overview.tsx
 msgid "Open full page"
 msgstr "Als ganze Seite öffnen"
@@ -13464,8 +13465,12 @@ msgstr "Version {version} öffnen"
 msgid "OpenAI-compatible endpoint"
 msgstr "OpenAI-kompatibler Endpunkt"
 
-#: src/apps/preview-controls.tsx
 #: src/frame/sign-in/sign-in.tsx
+msgid "Opened"
+msgstr "Geöffnet"
+
+#: src/apps/preview-controls.tsx
+msgctxt "a group of an App's pages, the ones the preview went to"
 msgid "Opened"
 msgstr "Geöffnet"
 
@@ -14796,6 +14801,7 @@ msgstr "Adresse freigeben…"
 
 #: src/apps/app-data.tsx
 #: src/apps/app-page.tsx
+#: src/apps/app-workspace.tsx
 #: src/apps/preview-controls.tsx
 msgid "Reload"
 msgstr "Neu laden"
