@@ -18,13 +18,14 @@ import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
 import { cleanup } from "./cleanup.ts";
+import { clock } from "./clock-object.ts";
 import { drainAuditOutboxesNoticing } from "./connector-source-notices.ts";
 import { refreshDailySignals } from "./daily-signals.ts";
 import { readDirectories } from "./directory-people.ts";
 import { readReaderGroups } from "./directory-reader-groups.ts";
 import { pausedUserIds } from "./directory-suspensions.ts";
 import { eraseOwedDrafts } from "./draft-erasures.ts";
-import { inJurisdiction, objectEnv } from "./durable-objects.ts";
+import { objectEnv } from "./durable-objects.ts";
 import { warmQuestionEmbedder } from "./embedder.ts";
 import { sweepHeldStartInputs } from "./held-starts.ts";
 import { retryDisconnects } from "./members.ts";
@@ -43,6 +44,7 @@ import {
   readerGroupRequestsPerTick,
 } from "./source-readers.ts";
 import { sweepSpokenLines } from "./speech-cache.ts";
+import { scheduleTriggersTask } from "./trigger-resources.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
 import { pumpConnectorEvents } from "./workflows/connector-events.ts";
 import { sweepConnectorTriggerHolds } from "./workflows/connector-triggers.ts";
@@ -152,10 +154,12 @@ export const clockTasks: readonly ClockTask<Env>[] = [
     run: retryAccessRevocations,
   },
   // Independent schedule triggers' due occurrences
-  // (src/workflows/schedule-triggers.ts).
+  // (src/workflows/schedule-triggers.ts): at the next one, which each run
+  // says and each schedule written wakes (trigger-resources.ts), and at
+  // least each hour.
   {
-    name: "workflows.schedule_triggers",
-    period: "minute",
+    name: scheduleTriggersTask,
+    period: "hour",
     run: startDueScheduleTriggers,
   },
   {
@@ -347,12 +351,6 @@ export class Clock extends ClockObject<Env> {
     await super.alarm();
   }
 }
-
-/** The client's one clock. */
-export const clock = (
-  env: Pick<Env, "CLOCK" | "DURABLE_OBJECT_JURISDICTION">
-): DurableObjectStub<Clock> =>
-  inJurisdiction(env, env.CLOCK).getByName("clock");
 
 /** How core logs a clock it couldn't arm. */
 const ensureFailed = (error: unknown): void => {

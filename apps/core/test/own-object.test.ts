@@ -14,7 +14,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { clock } from "../src/clock.ts";
+import { clock } from "../src/clock-object.ts";
 import {
   appHost,
   inJurisdiction,

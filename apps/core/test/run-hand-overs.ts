@@ -5,7 +5,7 @@ import { expect, vi } from "vite-plus/test";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { readSourceVersionAs, workBrain } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { clock } from "../src/clock.ts";
+import { clock } from "../src/clock-object.ts";
 
 // What the Brain keeps of a workflow run that ended (brain-sources.ts
 // `runOfId`), for the tests that read it back.

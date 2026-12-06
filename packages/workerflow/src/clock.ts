@@ -13,19 +13,35 @@ import { DurableObject } from "cloudflare:workers";
 //
 // When a task is due: at the latest, in the next slot of its period after
 // the run that last started it, whatever that run said; sooner if the run
-// resolved to an earlier time (a cleanup that left more), or if it failed
-// (again after 1, 2, 4, … minutes). The period is the task's safety net:
-// nothing is ever longer than that from being looked at.
+// resolved to an earlier time (a cleanup that left more, a schedule due
+// before then), if it failed (again after 1, 2, 4, … minutes), or if code
+// that stored work for it woke it (`wake`). The period is the task's
+// safety net: nothing is ever longer than that from being looked at.
+//
+// One rule for every task that is woken: the code that stores the work
+// wakes the task once the write has committed, for the time the stored
+// work is due, and each run of the task says when what is stored is next
+// due (a time, or nothing, for its period's next slot). A wake that never
+// came (the writer died between its write and its wake, or the clock
+// couldn't be reached) delays the work by at most the period, never loses
+// it. A wake is kept until a run that starts at or after its time takes
+// it: a run that started earlier, which may have read before the write,
+// leaves the task due at the wake's time again, whatever it said.
+//
+// The alarm is set in one place (`#arm`), after every change of a due
+// time, for the earliest time a task is due, one arming at a time, each
+// worked out from the records as they are when it runs: no arming acts on
+// a time read before another one set its alarm.
 //
 // A task that outlives its lease (`clockLeaseMs`) is taken for dead and
 // may be started again while it still runs: every task must tolerate two
 // runs of itself at once, as they had to when crons could overlap: each
 // claims what it works on, or writes conditionally.
 //
-// Nothing arms the clock but its own alarm and `ensure`: a deployment's
-// first request or mail, its provisioning probe, and (for connect's) core's
-// clock every minute call it, so the clock never depends on already
-// running.
+// Nothing arms the clock but its own alarm, `ensure` and `wake`: a
+// deployment's first request or mail, its provisioning probe, and (for
+// connect's) core's clock every minute call `ensure`, so the clock never
+// depends on already running.
 //
 // Nothing of a task's own work is here: a Worker gives the clock its tasks
 // (`ClockObject.clockTasks`) and how a failure is reported.
@@ -41,6 +57,7 @@ const minuteMs = 60_000;
 export const clockPeriods = {
   minute: minuteMs,
   quarterHour: 15 * minuteMs,
+  hour: 60 * minuteMs,
   day: 24 * 60 * minuteMs,
 } as const;
 
@@ -85,6 +102,8 @@ export interface ClockTaskState {
   failures: number;
   /** When its running activation started it; null when none runs it. */
   runningSince: number | null;
+  /** The earliest wake no run has taken yet; null when there is none. */
+  wakeAt: number | null;
 }
 
 /** A clock as a probe finds it: whether its alarm is armed, and the tasks it runs, by name. */
@@ -100,6 +119,14 @@ interface Row extends Record<string, SqlStorageValue> {
   outcome: "ok" | "failed" | null;
   failures: number;
   running_since: number | null;
+  wake_at: number | null;
+}
+
+/** What the clock reads of a task to claim it and arm its alarm. */
+interface Recorded extends Record<string, SqlStorageValue> {
+  due_at: number;
+  running_since: number | null;
+  wake_at: number | null;
 }
 
 /**
@@ -163,6 +190,39 @@ const startClaimed = <E>(
   }
 };
 
+/**
+ * When the alarm should next run, for tasks as recorded: a second after
+ * the earliest time one is due, and a second from `now` at the earliest;
+ * none with no task. A task still running past its due time is due once
+ * its run's lease is over: not before then, or the alarm would come every
+ * second.
+ */
+const earliestAlarm = (
+  now: number,
+  rows: readonly { due_at: number; running_since: number | null }[]
+): number | undefined => {
+  const times = rows.map(({ due_at: dueAt, running_since: running }) =>
+    running !== null && now - running < clockLeaseMs && dueAt <= now
+      ? running + clockLeaseMs
+      : dueAt
+  );
+  return times.length === 0
+    ? undefined
+    : Math.max(now, Math.min(...times)) + clockSlotOffsetMs;
+};
+
+/**
+ * `promise` once it settled, either way: what the next arming waits for,
+ * whose own caller hears how it ended.
+ */
+const settledOf = async (promise: Promise<void>): Promise<void> => {
+  try {
+    await promise;
+  } catch {
+    // Its own caller is told.
+  }
+};
+
 /** A Worker's clock (see the header comment): it extends this with its tasks. */
 export abstract class ClockObject<E> extends DurableObject<E> {
   /** Every task, in the order each alarm starts the ones due. */
@@ -173,6 +233,7 @@ export abstract class ClockObject<E> extends DurableObject<E> {
 
   constructor(ctx: DurableObjectState, env: E) {
     super(ctx, env);
+    const { sql } = ctx.storage;
     // The record of a clock that ran each task once per slot of its
     // period (`clock_tasks`, by the slot each last ran for) is dropped:
     // what a task owes lives in its own tables, never here, so a clock
@@ -180,30 +241,182 @@ export abstract class ClockObject<E> extends DurableObject<E> {
     // there. The drop is removed in the release that ends the clock's move
     // to due times (no task left polling each minute); a deployment that
     // skipped this one then keeps the old table, unread.
-    ctx.storage.sql.exec("DROP TABLE IF EXISTS clock_tasks");
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS clock_schedule (
+    sql.exec("DROP TABLE IF EXISTS clock_tasks");
+    sql.exec(`CREATE TABLE IF NOT EXISTS clock_schedule (
       name TEXT PRIMARY KEY,
       due_at INTEGER NOT NULL,
       runs INTEGER NOT NULL DEFAULT 0,
       outcome TEXT,
       failures INTEGER NOT NULL DEFAULT 0,
-      running_since INTEGER
+      running_since INTEGER,
+      wake_at INTEGER
     )`);
+    // A clock a release before wakes made has no `wake_at`: added, null,
+    // which is no wake. A release before this one rolled back to reads and
+    // writes the rest as it did, and leaves a wake unread.
+    const columns = sql
+      .exec<{ name: string }>(
+        "SELECT name FROM pragma_table_info('clock_schedule')"
+      )
+      .toArray()
+      .map(({ name }) => name);
+    if (!columns.includes("wake_at")) {
+      sql.exec("ALTER TABLE clock_schedule ADD COLUMN wake_at INTEGER");
+    }
   }
 
   /**
-   * Arms the alarm for the earliest time a task is due, if nothing is
-   * armed or it is armed for later: a new clock, one whose alarm
-   * something cleared, or one a release gave a task it has never run
-   * catches up with what's due straight away. It never moves the alarm
-   * later, so asking often moves nothing.
+   * Each task's record as this activation knows it, by name: read from
+   * storage as the activation starts and at each alarm's claim, and kept
+   * in step by every write to the record, all of which are this object's
+   * own (`#reconcile`, `#claim`, `#settle`, `wake`). What the alarm is
+   * armed from. Undefined until first read.
+   */
+  #records: Map<string, Recorded> | undefined;
+
+  /** The arming in progress or last done (`#arm`); every arming waits for it. */
+  #arming: Promise<void> = Promise.resolve();
+
+  /**
+   * Arms the alarm for the earliest time a task is due (`earliestAlarm`),
+   * worked out from the records once every arming asked for before has
+   * set its alarm: the one place the alarm is set, after every change of a
+   * due time. One arming runs at a time, and each works out its time from
+   * the records as they are when it runs, after any change that asked for
+   * an arming before it, so a later arming never sets a time older than
+   * one an earlier arming set, and the last arming follows the last change.
+   */
+  async #arm(): Promise<void> {
+    const before = this.#arming;
+    const arming = (async () => {
+      await before;
+      const armed = await this.ctx.storage.getAlarm();
+      const next = earliestAlarm(Date.now(), [...this.#known().values()]);
+      if (next !== undefined && next !== armed) {
+        await this.ctx.storage.setAlarm(next);
+      }
+    })();
+    this.#arming = settledOf(arming);
+    await arming;
+  }
+
+  /** The records, read from storage if this activation hasn't yet. */
+  #known(): Map<string, Recorded> {
+    this.#records ??= this.#read();
+    return this.#records;
+  }
+
+  /** Every task's record from storage, by its name: the one read of all of them. */
+  #read(): Map<string, Recorded> {
+    return new Map(
+      this.ctx.storage.sql
+        .exec<Recorded & { name: string }>(
+          "SELECT name, due_at, running_since, wake_at FROM clock_schedule"
+        )
+        .toArray()
+        .map(({ name, ...row }) => [name, row])
+    );
+  }
+
+  /** Whether this activation squared the record with its tasks (`#reconcile`). */
+  #reconciled = false;
+
+  /**
+   * Squares the record with this release's tasks, once per activation (a
+   * release always starts a new one), at `now`: a task it has no record
+   * of is due now, as one never run; the record of a task it no longer
+   * runs is deleted; and a task due later than its period's next slot is
+   * due then, so a period a release shortened, or a rollback to a release
+   * with shorter periods, holds at once, never after a longer wait an
+   * earlier release left. It writes only what differs; whoever calls it
+   * arms next, from the records it leaves.
+   */
+  #reconcile(now: number): void {
+    if (this.#reconciled) {
+      return;
+    }
+    this.#reconciled = true;
+    const { sql } = this.ctx.storage;
+    const records = this.#known();
+    const names = new Set(this.clockTasks.map(({ name }) => name));
+    this.ctx.storage.transactionSync(() => {
+      for (const name of records.keys()) {
+        if (!names.has(name)) {
+          sql.exec("DELETE FROM clock_schedule WHERE name = ?", name);
+          records.delete(name);
+        }
+      }
+      for (const task of this.clockTasks) {
+        const row = records.get(task.name);
+        const latest = nextSlotAfter(task.period, now);
+        if (row === undefined) {
+          sql.exec(
+            "INSERT INTO clock_schedule (name, due_at) VALUES (?, ?)",
+            task.name,
+            now
+          );
+          records.set(task.name, {
+            due_at: now,
+            running_since: null,
+            wake_at: null,
+          });
+        } else if (row.due_at > latest) {
+          sql.exec(
+            "UPDATE clock_schedule SET due_at = ? WHERE name = ?",
+            latest,
+            task.name
+          );
+          records.set(task.name, { ...row, due_at: latest });
+        }
+      }
+    });
+  }
+
+  /**
+   * Tells the clock that task `name` has work due at `at`, which is
+   * already stored (see the header comment): the task runs at `at`, or
+   * at once for a time past, unless it is due sooner anyway. A wake never
+   * moves a task later, and the same wake twice is one. Throws for a task
+   * this clock doesn't run, or a time that isn't one.
+   */
+  async wake(name: string, at: Date): Promise<void> {
+    if (!this.clockTasks.some((task) => task.name === name)) {
+      throw new Error(`No clock task ${name}`);
+    }
+    const wakeAt = at.getTime();
+    if (!Number.isFinite(wakeAt)) {
+      throw new TypeError(`A wake of clock task ${name} needs a time`);
+    }
+    this.#reconcile(Date.now());
+    const records = this.#known();
+    const row = records.get(name);
+    if (row !== undefined) {
+      this.ctx.storage.sql.exec(
+        `UPDATE clock_schedule SET due_at = min(due_at, ?1),
+           wake_at = min(coalesce(wake_at, ?1), ?1)
+         WHERE name = ?2`,
+        wakeAt,
+        name
+      );
+      records.set(name, {
+        ...row,
+        due_at: Math.min(row.due_at, wakeAt),
+        wake_at: row.wake_at === null ? wakeAt : Math.min(row.wake_at, wakeAt),
+      });
+    }
+    await this.#arm();
+  }
+
+  /**
+   * Arms the alarm for the earliest time a task is due, from the record
+   * read anew: a new clock, one whose alarm something cleared, or one a
+   * release gave a task it has never run catches up with what's due
+   * straight away.
    */
   async ensure(): Promise<void> {
-    const armed = await this.ctx.storage.getAlarm();
-    const next = this.#nextAlarm(Date.now());
-    if (armed === null || next < armed) {
-      await this.ctx.storage.setAlarm(next);
-    }
+    this.#records = this.#read();
+    this.#reconcile(Date.now());
+    await this.#arm();
   }
 
   /**
@@ -220,176 +433,136 @@ export abstract class ClockObject<E> extends DurableObject<E> {
 
   /**
    * Starts every task that is due and no live activation runs, each on
-   * its own, then arms the alarm for the earliest task due next. The
-   * watchdog is armed first: an activation that dies, evicted or crashed,
-   * before it arms the next is followed by another once its lease is
-   * over, and that one runs what's due then.
+   * its own, then arms the alarm for the earliest task due next: for a
+   * claimed task, its lease's end at the latest, which is the watchdog.
+   * An activation that dies after its claim and before that arming ends
+   * its alarm unfinished, and the runtime runs the alarm again: its tasks
+   * are then claimed and leased, and the arming is done.
    */
   override async alarm(): Promise<void> {
     const now = Date.now();
-    await this.ctx.storage.setAlarm(now + clockLeaseMs);
-    try {
-      startClaimed(
-        this.env,
-        this.#claim(now),
-        now,
-        async (task, ending) => {
-          this.#settle(task, now, ending);
-          await this.#armEarliest();
-        },
-        this.report,
-        (promise) => {
-          this.ctx.waitUntil(promise);
-        }
-      );
-    } finally {
-      // Armed for the next before any task ends: the claimed ones hold
-      // their leases, so it doesn't run them again meanwhile.
-      await this.#armEarliest();
-    }
-  }
-
-  /**
-   * Arms the alarm for the earliest time a task is due, unless it is
-   * armed for that already: after every change of a due time (a claim, a
-   * run settled), so the one alarm always comes when the first task needs
-   * it, not when an earlier guess of that said. The armed time is read
-   * first and the earliest due time worked out after it, with nothing
-   * awaited in between, so what is set is never older than what another
-   * activation has written since.
-   */
-  async #armEarliest(): Promise<void> {
-    const armed = await this.ctx.storage.getAlarm();
-    const next = this.#nextAlarm(Date.now());
-    if (armed !== next) {
-      await this.ctx.storage.setAlarm(next);
-    }
+    const claimed = this.#claim(now);
+    startClaimed(
+      this.env,
+      claimed,
+      now,
+      async (task, ending) => {
+        this.#settle(task, now, ending);
+        await this.#arm();
+      },
+      this.report,
+      (promise) => {
+        this.ctx.waitUntil(promise);
+      }
+    );
+    await this.#arm();
   }
 
   /** What the clock records of each task, for diagnostics and tests. */
   tasks(): ClockTaskState[] {
-    this.#forgetUnknown();
-    return [...this.#states().values()];
-  }
-
-  /**
-   * Deletes the record of every task this clock no longer runs (a release
-   * removed it), once per activation: nothing reads it, and its tasks
-   * would show it.
-   */
-  #forgetUnknown(): void {
-    if (this.#forgot) {
-      return;
-    }
-    this.#forgot = true;
-    this.ctx.storage.sql.exec(
-      "DELETE FROM clock_schedule WHERE name NOT IN (SELECT value FROM json_each(?))",
-      JSON.stringify(this.clockTasks.map(({ name }) => name))
-    );
-  }
-
-  /** Whether this activation deleted the records of unknown tasks. */
-  #forgot = false;
-
-  #states(): Map<string, ClockTaskState> {
-    const rows = this.ctx.storage.sql
+    this.#reconcile(Date.now());
+    return this.ctx.storage.sql
       .exec<Row>("SELECT * FROM clock_schedule")
-      .toArray();
-    return new Map(
-      rows.map((row) => [
-        row.name,
-        {
-          name: row.name,
-          dueAt: row.due_at,
-          runs: row.runs,
-          outcome: row.outcome,
-          failures: row.failures,
-          runningSince: row.running_since,
-        },
-      ])
-    );
+      .toArray()
+      .map((row) => ({
+        name: row.name,
+        dueAt: row.due_at,
+        runs: row.runs,
+        outcome: row.outcome,
+        failures: row.failures,
+        runningSince: row.running_since,
+        wakeAt: row.wake_at,
+      }));
   }
 
   /**
    * Claims, in one transaction, each task due at `now` that no live
-   * activation runs: one the clock has no record of is due. A claimed
-   * task is due next at its period's next slot, or once its lease is
-   * over if that is sooner, until its run settles and says otherwise: so
-   * the alarm armed meanwhile is for the next slot, and a run that dies
-   * unsettled is taken over at its lease's end, not its period's.
+   * activation runs, from the record read anew. A claimed task is due
+   * next at its period's next slot, or once its lease is over if that is
+   * sooner, until its run settles and says otherwise: so the alarm armed
+   * meanwhile is for the next slot, and a run that dies unsettled is
+   * taken over at its lease's end, not its period's. The claim takes
+   * every wake whose time has come, as the run reads the work they
+   * announced; a wake for later stays, and the task stays due by it.
    */
   #claim(now: number): ClockTask<E>[] {
-    this.#forgetUnknown();
-    return this.ctx.storage.transactionSync(() => {
-      const state = this.#states();
-      return this.clockTasks.filter((task) => {
-        const known = state.get(task.name);
-        const running = known?.runningSince ?? null;
+    this.#records = this.#read();
+    this.#reconcile(now);
+    const records = this.#records;
+    const { sql } = this.ctx.storage;
+    return this.ctx.storage.transactionSync(() =>
+      this.clockTasks.filter((task) => {
+        const row = records.get(task.name);
         if (
-          (known !== undefined && known.dueAt > now) ||
-          (running !== null && now - running < clockLeaseMs)
+          row === undefined ||
+          row.due_at > now ||
+          (row.running_since !== null && now - row.running_since < clockLeaseMs)
         ) {
           return false;
         }
-        this.ctx.storage.sql.exec(
-          `INSERT INTO clock_schedule (name, due_at, running_since) VALUES (?, ?, ?)
-           ON CONFLICT (name) DO UPDATE SET due_at = excluded.due_at, running_since = excluded.running_since`,
-          task.name,
-          Math.min(nextSlotAfter(task.period, now), now + clockLeaseMs),
-          now
+        const held = Math.min(
+          nextSlotAfter(task.period, now),
+          now + clockLeaseMs
         );
+        const wakeAt =
+          row.wake_at !== null && row.wake_at > now ? row.wake_at : null;
+        const dueAt = wakeAt === null ? held : Math.min(held, wakeAt);
+        sql.exec(
+          "UPDATE clock_schedule SET due_at = ?, running_since = ?, wake_at = ? WHERE name = ?",
+          dueAt,
+          now,
+          wakeAt,
+          task.name
+        );
+        records.set(task.name, {
+          due_at: dueAt,
+          running_since: now,
+          wake_at: wakeAt,
+        });
         return true;
-      });
-    });
+      })
+    );
   }
 
   /**
    * Records how a run of `task` claimed at `started` ended, and when it is
    * due next, unless a later claim took it over: the next slot of its
    * period after `started`; sooner when the run said so, or when it failed
-   * (after 1 minute, then 2, 4, … as failures follow in a row).
+   * (after 1 minute, then 2, 4, … as failures follow in a row); and never
+   * later than a wake no run has taken, whatever the run said: one that
+   * came while it ran announced work it may have read too soon.
    */
   #settle(task: ClockTask<E>, started: number, ending: Ending): void {
     const slot = nextSlotAfter(task.period, started);
     const said = ending.failed ? undefined : ending.said;
-    this.ctx.storage.sql.exec(
-      `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1, outcome = ?,
-         due_at = CASE WHEN ? THEN min(?, ? + ? * (1 << min(failures, 20))) ELSE ? END,
-         failures = CASE WHEN ? THEN failures + 1 ELSE 0 END
-       WHERE name = ? AND running_since = ?`,
-      ending.failed ? "failed" : "ok",
-      ending.failed ? 1 : 0,
-      slot,
-      Date.now(),
-      minuteMs,
-      said === undefined ? slot : Math.min(slot, said),
-      ending.failed ? 1 : 0,
-      task.name,
-      started
-    );
-  }
-
-  /**
-   * When the alarm should next run: a second after the earliest time a
-   * task is due, and a second from now at the earliest. A task still
-   * running past its due time is due once its run's lease is over: not
-   * before then, or the alarm would come every second.
-   */
-  #nextAlarm(now: number): number {
-    const state = this.#states();
-    const due = this.clockTasks.map((task) => {
-      const known = state.get(task.name);
-      if (known === undefined) {
-        return now;
-      }
-      const running = known.runningSince;
-      return running !== null &&
-        now - running < clockLeaseMs &&
-        known.dueAt <= now
-        ? running + clockLeaseMs
-        : known.dueAt;
-    });
-    return Math.max(now, Math.min(...due)) + clockSlotOffsetMs;
+    const [settled] = this.ctx.storage.sql
+      .exec<{ due_at: number; wake_at: number | null }>(
+        `UPDATE clock_schedule SET running_since = NULL, runs = runs + 1,
+           outcome = ?1,
+           failures = CASE WHEN ?2 THEN failures + 1 ELSE 0 END,
+           due_at = min(
+             coalesce(wake_at, ?3),
+             CASE WHEN ?2 THEN min(?4, ?5 + ?6 * (1 << min(failures, 20))) ELSE ?3 END
+           )
+         WHERE name = ?7 AND running_since = ?8
+         RETURNING due_at, wake_at`,
+        ending.failed ? "failed" : "ok",
+        ending.failed ? 1 : 0,
+        said === undefined ? slot : Math.min(slot, said),
+        slot,
+        Date.now(),
+        minuteMs,
+        task.name,
+        started
+      )
+      .toArray();
+    if (settled !== undefined) {
+      this.#known().set(task.name, {
+        due_at: settled.due_at,
+        running_since: null,
+        wake_at: settled.wake_at,
+      });
+    }
   }
 }
 
