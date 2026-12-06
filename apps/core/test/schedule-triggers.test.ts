@@ -228,6 +228,33 @@ const failingOnce = (matches: RegExp): Env => {
 };
 
 /**
+ * `env` whose database runs `meanwhile` once, just before its first batch:
+ * another request's change landing between what a change checked and the
+ * batch that writes it.
+ */
+const changedBeforeBatch = (meanwhile: () => Promise<unknown>): Env => {
+  let ran = false;
+  const db = new Proxy(env.DB, {
+    get: (target, property): unknown => {
+      if (property === "batch") {
+        return async (statements: D1PreparedStatement[]) => {
+          if (!ran) {
+            ran = true;
+            await meanwhile();
+          }
+          return await target.batch(statements);
+        };
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+  return { ...env, DB: db };
+};
+
+/**
  * `env` whose database runs `meanwhile` once, just before the first
  * statement `at` matches is run on its own (not in a batch): another
  * request's change landing between what was read and that statement.
@@ -985,6 +1012,7 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
       owner: bob,
       granted: false,
     });
+    const asked = await askedStart(admin, waiting.id);
     const elsewhere = await reporting(admin);
     await shareWorkflowResource(env, admin, elsewhere.id, {
       type: "person",
@@ -1014,8 +1042,13 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
 
     expect({
       deleted: events
-        .filter(({ action }) => action.startsWith("workflow.deleted"))
+        .filter(({ action }) => action === "workflow.deleted")
         .map(({ detail }) => detail.triggers),
+      // Revoked once, as it goes: the request that waited, not the start
+      // revoked before.
+      revokedPermissions: events
+        .filter(({ action }) => action === "permission.revoked")
+        .map(({ target }) => target?.id),
       triggerEvents: events.filter(({ action }) => action === "trigger.deleted")
         .length,
       clock: clock.filter(({ target }) => target?.id === revoked.id).length,
@@ -1031,11 +1064,54 @@ describe("schedule triggers", { timeout: 120_000 }, () => {
     }).toStrictEqual({
       // One event for the deletion, saying how many triggers went with it.
       deleted: [2],
+      revokedPermissions: [asked],
       triggerEvents: 0,
       clock: 0,
       runs: [],
       waiting: [],
       another: "ok",
+    });
+  });
+
+  it("enable nothing, restart no schedule and audit nothing for a trigger its workflow's deletion took as it was enabled", async () => {
+    const admin = await person("admin");
+    const workflow = await reporting(admin);
+    // Disabled, and its schedule stopped: neither keeps the workflow.
+    const trigger = await scheduleTrigger(admin, workflow.id);
+    await setTriggerEnabled(env, admin, trigger.id, false);
+    await dueAt(trigger.id, lastMinute(), maxFailedStarts);
+    await env.DB.prepare(
+      "UPDATE trigger_schedules SET next_at = NULL WHERE trigger_id = ?"
+    )
+      .bind(trigger.id)
+      .run();
+
+    let enabled = "";
+    const events = await auditedDuring(async () => {
+      enabled = await outcome(
+        setTriggerEnabled(
+          // Its check passed; the workflow, and the trigger with it, are
+          // deleted before its write.
+          changedBeforeBatch(async () => {
+            await deleteWorkflowResource(env, admin, workflow.id);
+          }),
+          admin,
+          trigger.id,
+          true
+        )
+      );
+    });
+
+    expect({
+      enabled,
+      audited: events
+        .filter(({ target }) => target?.id === trigger.id)
+        .map(({ action }) => action),
+      schedule: await scheduleOf(trigger.id),
+    }).toStrictEqual({
+      enabled: "workflow.trigger_unavailable",
+      audited: [],
+      schedule: { nextAt: null, failedStarts: maxFailedStarts, attempts: 0 },
     });
   });
 

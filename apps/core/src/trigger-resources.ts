@@ -775,23 +775,36 @@ export const setTriggerEnabled = async (
       ? await scheduleOf(env, trigger.id)
       : undefined;
   const db = drizzle(env.DB);
+  // Each statement only while the trigger is live as it runs: one deleted
+  // since the check above (alone, or with its workflow) is left as it is.
+  const live = and(
+    eq(triggerResources.id, trigger.id),
+    isNull(triggerResources.deletedAt)
+  );
   const toggled = [
     db
       .update(triggerResources)
       .set({ enabled })
-      .where(
-        and(
-          eq(triggerResources.id, trigger.id),
-          eq(triggerResources.enabled, !enabled)
-        )
-      ),
+      .where(and(live, eq(triggerResources.enabled, !enabled))),
     outboxedIfChanged(
       db,
       entry(by, enabled ? "trigger.enabled" : "trigger.disabled", trigger.id)
     ),
   ] as const;
+  /** Refuses as for a trigger that isn't there, once it is gone. */
+  const requireStillLive = async (): Promise<void> => {
+    const now = await db
+      .select({ id: triggerResources.id })
+      .from(triggerResources)
+      .where(live)
+      .get();
+    if (now === undefined) {
+      throw unavailable();
+    }
+  };
   if (schedule === undefined) {
     await auditedBatch(env, db, toggled);
+    await requireStillLive();
     return;
   }
   await auditedBatch(env, db, [
@@ -810,9 +823,9 @@ export const setTriggerEnabled = async (
       .where(
         and(
           eq(triggerSchedules.triggerId, trigger.id),
-          sql`(${triggerSchedules.nextAt} IS NULL OR EXISTS (
-            SELECT 1 FROM trigger_resources
-            WHERE id = ${trigger.id} AND enabled = 0 AND deleted_at IS NULL))`
+          sql`EXISTS (SELECT 1 FROM trigger_resources
+            WHERE id = ${trigger.id} AND deleted_at IS NULL
+              AND (enabled = 0 OR ${triggerSchedules.nextAt} IS NULL))`
         )
       ),
     // Only for one already enabled: enabling a disabled one is audited
@@ -825,6 +838,7 @@ export const setTriggerEnabled = async (
     ),
     ...toggled,
   ]);
+  await requireStillLive();
 };
 
 /**
