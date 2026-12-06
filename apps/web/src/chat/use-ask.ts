@@ -289,7 +289,7 @@ const handedBackSaid = new Set<string>();
  * Puts what chat `chatId`'s last turn handed back unasked (core's
  * `ChatHandedBack`: it ended on a change it held after they were queued) into
  * the box before what is typed, as a stop's dropped questions go, and says
- * why where a refused send says it (`said`). Each question once, by its ID,
+ * why under the box, as kept rather than failed (`said`). Each question once, by its ID,
  * which the draft keeps (`Draft.restored`): core sends them until the next
  * question starts, over a reload and to every tab, and the box may hold the
  * same words typed again.
@@ -382,6 +382,9 @@ export const useAsk = (
   const [fileProblem, setFileProblem] = useState<string>();
   // Why the question the box took back didn't go, until the next is sent.
   const [returnedWhy, setReturnedWhy] = useState<string>();
+  // Why what a turn handed back into the box wasn't sent yet, until the
+  // next is sent: nothing failed.
+  const [keptWhy, setKeptWhy] = useState<string>();
   // The chat what is typed belongs to, and the chat a question asked here
   // made: the box is that one's still once it opens.
   const [draftOf, setDraftOf] = useState(chatId);
@@ -402,6 +405,7 @@ export const useAsk = (
       setFileProblem(undefined);
       setStopped(undefined);
       setReturnedWhy(undefined);
+      setKeptWhy(undefined);
     }
   }
   // A question that failed to send: asked again, it goes with the same
@@ -435,7 +439,7 @@ export const useAsk = (
     }
   }
   // What the chat's last turn handed back unasked, into this box.
-  useHandedBack(chatId, handedBack, draft, changeDraft, setReturnedWhy);
+  useHandedBack(chatId, handedBack, draft, changeDraft, setKeptWhy);
   // Taken back, or core's copy in the thread: it is no longer on its way.
   // Taken back, its key is this box's to send it again with, so core
   // takes it once even if the first try reached it.
@@ -537,6 +541,7 @@ export const useAsk = (
     }
     sending.current = true;
     setReturnedWhy(undefined);
+    setKeptWhy(undefined);
     const named = chatMentionsOf(mentioned);
     // The same question goes with the same key (`questionKeyFor`).
     const askedAs = askedWith({
@@ -768,6 +773,7 @@ export const useAsk = (
       },
       busy: busy || otherOnItsWay,
       failure: fileProblem ?? failure ?? returnedWhy,
+      kept: keptWhy,
       reconnecting,
       files: files.map(({ id, file }) => ({
         id,

@@ -12567,6 +12567,10 @@ msgstr "Nog niet opgeslagen. Nieuwe poging volgt."
 msgid "Not sent"
 msgstr "Niet verstuurd"
 
+#: src/chat/composer.tsx
+msgid "Not sent yet. Your message is kept."
+msgstr "Nog niet verstuurd. Je bericht blijft bewaard."
+
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
 msgstr "Niet bediend"

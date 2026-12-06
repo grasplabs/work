@@ -664,6 +664,38 @@ const noteOf = (said: string | undefined, reconnecting: boolean): ReactNode => {
   return reconnecting ? <Reconnecting /> : undefined;
 };
 
+/**
+ * Under the box: why dictating stopped (`problem`), else why the last
+ * question didn't go (`failed`), else why what it holds wasn't sent yet
+ * (`kept`, headed by `heading` as a plain notice: nothing failed), else that
+ * the connection is coming back. Each send clears the first, so the newest
+ * shows. Notes the box finds among its parts, so never inside a component.
+ */
+const boxNotes = (
+  heading: string,
+  {
+    problem,
+    failed,
+    kept,
+    reconnecting,
+  }: {
+    problem: string | undefined;
+    failed: string | undefined;
+    kept: string | undefined;
+    reconnecting: boolean;
+  }
+): ReactNode => {
+  const note = noteOf(problem ?? failed ?? kept, reconnecting);
+  return (
+    <>
+      {failed === undefined && kept !== undefined ? (
+        <PromptInputNote>{heading}</PromptInputNote>
+      ) : null}
+      {note === undefined ? null : <PromptInputNote>{note}</PromptInputNote>}
+    </>
+  );
+};
+
 /** The box to ask in. Controlled: the page keeps the text and the model. */
 export const Composer = ({
   text,
@@ -681,6 +713,7 @@ export const Composer = ({
   running,
   busy,
   failure,
+  kept,
   reconnecting = false,
   onSend,
   onStop,
@@ -730,6 +763,11 @@ export const Composer = ({
   busy: boolean;
   /** Why the last question didn't go, under the box; its words are kept. */
   failure?: string;
+  /**
+   * Why what the box holds wasn't sent yet, with nothing failed: a turn
+   * handed it back (`ChatHandedBack`). Said under the box, plainly.
+   */
+  kept?: string;
   /** The connection to Grasp is gone and coming back: said under the box. */
   reconnecting?: boolean;
   onSend: () => void;
@@ -776,7 +814,6 @@ export const Composer = ({
     onSend,
   });
   const failed = heldFailure ?? failure;
-  const note = noteOf(dictation.problem ?? failed, reconnecting);
   const typed = text.trim() !== "";
   const canConnect = useAdmin();
   const answerer = (
@@ -821,10 +858,12 @@ export const Composer = ({
       {/* The band above the box: no AI provider yet, else what the
           question is about. */}
       {noProvider ? noProviderBanner(canConnect) : subjectBanner(subject)}
-      {/* Under the box: why dictating stopped, else why the last question
-          didn't go, else that the connection is coming back. Each send
-          clears the first, so the newest shows. */}
-      {note === undefined ? null : <PromptInputNote>{note}</PromptInputNote>}
+      {boxNotes(t`Not sent yet. Your message is kept.`, {
+        problem: dictation.problem,
+        failed,
+        kept,
+        reconnecting,
+      })}
       {files.length === 0 ? null : (
         <PromptInputHeader>
           <BoxFiles busy={busy} files={files} onRemove={onRemoveFile} />

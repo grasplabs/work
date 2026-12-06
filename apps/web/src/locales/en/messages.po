@@ -12567,6 +12567,10 @@ msgstr "Not saved yet. Trying again."
 msgid "Not sent"
 msgstr "Not sent"
 
+#: src/chat/composer.tsx
+msgid "Not sent yet. Your message is kept."
+msgstr "Not sent yet. Your message is kept."
+
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
 msgstr "Not served"
