@@ -3,7 +3,7 @@
 // Chladni figure), its tone changing every few seconds, clear of the words
 // on it, parted by the pointer; dunes, rings and a pixel sand the same way.
 // Loaded only once the backdrop comes into view.
-import { drawn, nothingDrawn } from "./drawing.ts";
+import { nothingDrawn } from "./drawing.ts";
 import type { DrawOptions, Drawing } from "./drawing.ts";
 import type { BackdropSand } from "./look.ts";
 
@@ -498,7 +498,6 @@ export const startSand = async (
   await settle(sand, scene);
   const paint = (): void => {
     sand.draw(ctx, scene, colours());
-    drawn(element);
   };
   const fit = (): void => {
     const box = element.getBoundingClientRect();
