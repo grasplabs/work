@@ -1,7 +1,4 @@
-import {
-  contentItemParameter,
-  manifestMethod,
-} from "@grasp-os/runtime/connector";
+import { contentRowsOf, manifestMethod } from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
   EventManifest,
@@ -289,7 +286,7 @@ const isolateServer = async (
   env: Env,
   connection: Connection,
   connector: NativeConnector,
-  egress: Pick<EgressProps, "callId" | "routes" | "values">,
+  egress: Pick<EgressProps, "callId" | "routes" | "values" | "joint">,
   maxBytes = nativeResponseBytes,
   timeoutMs = callTimeoutMs
 ): Promise<NativeMcpServer> =>
@@ -384,8 +381,10 @@ export const nativeServer = async (
  * `action` carries (declared-events.ts), in a fresh isolate of
  * `connector`, as `nativeServer` opens one for a call of the action: the
  * egress lets through only the action's routes and a sync's own, with the
- * action's resource's path segment bound to `resource` in each, and adds
- * the connection's credential only where a call's would get it. Both
+ * action's resource's path segment bound to `resource` in each that names
+ * it (one that leaves it out, as the runtime's `ownRouteProblem` allows,
+ * is held to the place by the connector's code alone), and adds the
+ * connection's credential only where a call's would get it. Both
  * close after `timeoutMs`, and it reads answers of `maxBytes` at most.
  */
 export const eventServer = async (
@@ -417,9 +416,11 @@ export const eventServer = async (
  * The server for one content read of a sync of Brain items `declared` of
  * `connector`, in a fresh isolate: the egress lets through only what a
  * poll of it may send (`eventServer`) and its content routes, with the
- * read action's resource bound to `resource`, and `{item}` to `ids`
- * alone, the records the source's index holds (declared-syncs.ts
- * `readSyncContent`).
+ * read action's resource bound to `resource`, and each content route's
+ * `{item}` and the parts its shapes split an ID into (`content.itemId`)
+ * bound together, each request to one of `ids` (`contentRowsOf`), the
+ * records the source's index holds (declared-syncs.ts `readSyncContent`);
+ * its free parameter (`content.free`) only last, under those.
  */
 export const contentServer = async (
   env: Env,
@@ -435,16 +436,17 @@ export const contentServer = async (
     connector,
     {
       callId: `content-${crypto.randomUUID()}`,
-      routes: [
-        ...action.routes,
-        ...(declared.routes ?? []),
-        ...(declared.content?.routes ?? []),
-      ],
-      values: {
-        ...(action.resource === null || resource === null
+      routes: [...action.routes, ...(declared.routes ?? [])],
+      values:
+        action.resource === null || resource === null
           ? {}
-          : { [action.resource]: resource }),
-        [contentItemParameter]: [...ids],
+          : { [action.resource]: resource },
+      joint: {
+        routes: declared.content?.routes ?? [],
+        rows: contentRowsOf(declared.content?.itemId ?? [], ids),
+        ...(declared.content?.free === undefined
+          ? {}
+          : { free: declared.content.free }),
       },
     },
     // A page's content (8 MiB of JSON, `syncPageLimits.contentBytes`) with
