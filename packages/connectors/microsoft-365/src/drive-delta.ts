@@ -81,40 +81,74 @@ export const codeOf = (error: unknown): string | undefined =>
   error instanceof ToolError ? error.details?.code : undefined;
 
 /**
- * The token at the end of a delta link's path, as Graph writes it:
- * `delta(token='…')` or `delta(token=…)`, percent-encoded as the link has
- * it.
+ * The delta function a link's last path segment calls, as Graph writes it
+ * (`delta(token=…)`, or namespace-qualified, `microsoft.graph.delta(…)`):
+ * what its parentheses hold, still percent-encoded.
  */
-const pathToken = /\/delta\(token=(?<quote>'?)(?<token>[^')/]+)\k<quote>\)$/u;
+const deltaCall = /^(?:microsoft\.graph\.)?delta\(token=(?<held>.*)\)$/u;
+
+/** A query parameter written as a call, `(token=…)`: what it holds. */
+const tokenCall = /^\(token=(?<held>.*)\)$/u;
+
+/** How a link may write a token's quote: as it is, or percent-encoded. */
+const quoteForms = ["'", "%27"] as const;
+
+/** Whether `text` holds a quote in either form. */
+const holdsQuote = (text: string): boolean =>
+  quoteForms.some((quote) => text.includes(quote));
 
 /**
- * The token a delta link's whole query carries, as Graph writes it:
- * `delta?(token='…')`, the URL's parser having written its quotes as
- * `%27` (as it writes one the token holds); or unquoted, holding no quote,
- * so that two quotes around nothing are never read as a token.
+ * The token `(token=…)` holds, still percent-encoded: between a quote on
+ * each side, holding none of its own but an encoded one, or bare, with no
+ * quote at all; never across a `)`. Null for anything else: quotes around
+ * nothing, one quote alone, a quote on one side.
  */
-const queryToken =
-  /^\?\(token=(?:%27(?<quoted>.+?)%27|(?<bare>(?:(?!%27)[^)])+))\)$/u;
+const tokenHeld = (held: string): string | null => {
+  if (held.includes(")")) {
+    return null;
+  }
+  const open = quoteForms.find((quote) => held.startsWith(quote));
+  const close = quoteForms.find((quote) => held.endsWith(quote));
+  if (open === undefined && close === undefined) {
+    return holdsQuote(held) || held === "" ? null : held;
+  }
+  if (
+    open === undefined ||
+    close === undefined ||
+    held.length <= open.length + close.length
+  ) {
+    return null;
+  }
+  const inner = held.slice(open.length, -close.length);
+  return inner.includes("'") ? null : inner;
+};
 
 /**
  * The delta token of a link Graph handed back, in each form the delta
- * page's examples write it (above) or as `?token=…`; only from Graph, over
- * HTTPS. The link itself is never followed.
+ * page's examples write it, as the native sync reads them: its last path
+ * segment calling `delta(token='…')` (or `delta(token=…)`,
+ * namespace-qualified or not), a query parameter `(token='…')` among any
+ * others, or `?token=…`; only from Graph, over HTTPS. The link itself is
+ * never followed.
  */
 export const tokenOf = (link: string): string => {
   let token: string | null = null;
   try {
     const url = new URL(link);
     if (url.protocol === "https:" && url.hostname === graphHost) {
-      const inQuery = queryToken.exec(url.search)?.groups;
-      const quoted =
-        pathToken.exec(url.pathname)?.groups?.token ??
-        inQuery?.quoted ??
-        inQuery?.bare;
-      token =
-        quoted === undefined
-          ? url.searchParams.get("token")
-          : decodeURIComponent(quoted);
+      const held =
+        deltaCall.exec(url.pathname.split("/").at(-1) ?? "")?.groups?.held ??
+        url.search
+          .slice(1)
+          .split("&")
+          .map((part) => tokenCall.exec(part)?.groups?.held)
+          .find((each) => each !== undefined);
+      if (held === undefined) {
+        token = url.searchParams.get("token");
+      } else {
+        const raw = tokenHeld(held);
+        token = raw === null ? null : decodeURIComponent(raw);
+      }
     }
   } catch {
     throw new ToolError("Graph's delta link can't be read", {
@@ -271,7 +305,7 @@ export const driveContent = async (
   let left = requests;
   let room = maxReadBytes;
   for (const id of ids) {
-    if (Date.now() >= deadline || left < 2) {
+    if (Date.now() >= deadline || !(left >= 2)) {
       break;
     }
     // oxlint-disable-next-line no-await-in-loop -- one file after another, within the read's room
