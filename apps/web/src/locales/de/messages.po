@@ -460,7 +460,7 @@ msgstr "{count, plural, one {# Regel} other {# Regeln}}"
 #: src/workflows/listed-count.tsx
 #: src/workflows/workflow-section.tsx
 msgid "{count, plural, one {# run} other {# runs}}"
-msgstr "{count, plural, one {# Lauf} other {# Läufe}}"
+msgstr "{count, plural, one {# Ausführung} other {# Ausführungen}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# team, with its roles} other {# teams, with their roles}}"
@@ -475,6 +475,7 @@ msgid "{count, plural, one {# test} other {# tests}}"
 msgstr "{count, plural, one {# Test} other {# Tests}}"
 
 #: src/inbox/sidebar-inbox.tsx
+#: src/workflows/runs-panel.tsx
 msgid "{count, plural, one {# thing waiting for you} other {# things waiting for you}}"
 msgstr "{count, plural, one {# Sache wartet auf Sie} other {# Sachen warten auf Sie}}"
 
@@ -976,7 +977,7 @@ msgstr "{more, plural, one {und # weiteres} other {und # weitere}}"
 
 #: src/workflows/runs-panel.tsx
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
-msgstr "{more, plural, one {# weiteren Lauf zeigen} other {# weitere Läufe zeigen}}"
+msgstr "{more, plural, one {# weitere Ausführung zeigen} other {# weitere Ausführungen zeigen}}"
 
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
@@ -1088,6 +1089,10 @@ msgstr "{name} ist jetzt an Stelle {place}."
 msgid "{name} is one file too many."
 msgstr "{name} ist eine Datei zu viel."
 
+#: src/workflows/workflow-status.tsx
+msgid "{name} is paused."
+msgstr "{name} ist pausiert."
+
 #: src/agents/manual-agent.tsx
 msgid "{name} is ready"
 msgstr "{name} ist bereit"
@@ -1099,6 +1104,10 @@ msgstr "{name} wurde entfernt."
 #: src/routes/_shell.settings.members.tsx
 msgid "{name} is removed. {count, plural, one {# personal connection was disconnected.} other {# personal connections were disconnected.}}"
 msgstr "{name} ist entfernt. {count, plural, one {# persönliche Verbindung wurde getrennt.} other {# persönliche Verbindungen wurden getrennt.}}"
+
+#: src/workflows/workflow-status.tsx
+msgid "{name} is running again."
+msgstr "{name} läuft wieder."
 
 #: src/routes/_shell.settings.members.tsx
 msgid "{name} is signed out everywhere."
@@ -1478,7 +1487,7 @@ msgstr "{shown} von {count}"
 #: src/workflows/listed-count.tsx
 #: src/workflows/workflow-section.tsx
 msgid "{shown} runs or more"
-msgstr "{shown} Läufe oder mehr"
+msgstr "{shown} Ausführungen oder mehr"
 
 #: src/onboarding/company-step.tsx
 msgid "{signIn} is connected"
@@ -13292,7 +13301,7 @@ msgstr "Nur die Person, der die App gehört, oder ein Admin kann diese App entfe
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Only the newest {newest} runs show here."
-msgstr "Hier erscheinen nur die neuesten {newest} Läufe."
+msgstr "Hier erscheinen nur die neuesten {newest} Ausführungen."
 
 #: src/routes/decisions.$decision.tsx
 msgid "Only the people this decision is from can answer it."

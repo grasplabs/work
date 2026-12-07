@@ -65,6 +65,7 @@ import {
   useStepLine,
   WorkflowCanvas,
 } from "./canvas/workflow-canvas.tsx";
+import type { RunFace } from "./start-run.tsx";
 import { stepFieldsAt } from "./step-body.ts";
 
 // A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
@@ -434,8 +435,8 @@ export const WorkflowFlow = ({
 }: {
   draft: WorkflowDraft;
   trigger: TriggerKind | null | undefined;
-  /** Run, which starts its live version by hand; none before one is live. */
-  run?: ReactNode;
+  /** Run, which starts its live version by hand, in the face asked for; none before one is live. */
+  run?: (face: RunFace) => ReactNode;
 }) => {
   const { t } = useLingui();
   const diagram = useDrawn(draft);
@@ -445,9 +446,9 @@ export const WorkflowFlow = ({
       {draft.diagram === null ? <Caption drawn={diagram !== null} /> : null}
       {diagram === null ? (
         // Nothing passed yet, as a new workflow starts: its builders
-        // tell Grasp how the work runs, in its chat beside the Flow.
+        // tell Grasp how the work runs, in its chat beside the canvas.
         <Nothing
-          run={run}
+          run={run?.("words")}
           words={t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}
         />
       ) : (
@@ -478,7 +479,7 @@ export const WorkflowFlow = ({
                   onClose: close,
                 }
           }
-          run={run}
+          run={run?.("icon")}
           source={draft.source}
           trigger={trigger}
         />
@@ -497,8 +498,8 @@ export const LiveFlow = ({
   run,
 }: {
   published: WorkflowPublishedDiagram | null;
-  /** Run, which starts it by hand. */
-  run?: ReactNode;
+  /** Run, which starts it by hand, in the face asked for. */
+  run?: (face: RunFace) => ReactNode;
 }) => {
   const { t } = useLingui();
   const { step, open, close } = useOpenStep(published?.diagram ?? null);
@@ -514,7 +515,7 @@ export const LiveFlow = ({
           diagram={published.diagram}
           label={t`Diagram`}
           onStep={open}
-          run={run}
+          run={run?.("icon")}
           panel={
             step === null
               ? undefined

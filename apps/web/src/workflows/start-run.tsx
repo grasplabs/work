@@ -72,19 +72,13 @@ interface Started {
   runId?: string;
 }
 
-/** The width of the workflow's bar under which Run shows its icon alone (frame/item-shell.tsx). */
-const narrowBar = "@container bar (width < 64rem)";
+/**
+ * How Run shows: its icon alone, named in its tooltip (the canvas's
+ * toolbar), or its icon and its word (where nothing is drawn yet).
+ */
+export type RunFace = "icon" | "words";
 
 const styles = stylex.create({
-  // Its words, hidden from the eye where the bar is narrow, still its name.
-  barWords: {
-    position: { default: null, [narrowBar]: "absolute" },
-    width: { default: null, [narrowBar]: 1 },
-    height: { default: null, [narrowBar]: 1 },
-    overflow: { default: null, [narrowBar]: "hidden" },
-    clipPath: { default: null, [narrowBar]: "inset(50%)" },
-    whiteSpace: { default: null, [narrowBar]: "nowrap" },
-  },
   form: { display: "grid", rowGap: space["4"] },
 });
 
@@ -248,6 +242,7 @@ const StartDialog = ({
   start,
   onFiles,
   onOpenRun,
+  face = "words",
 }: {
   /** Opens a run beside the workflow's runs: "Open the run" once one started. */
   onOpenRun?: ((id: string) => void) | undefined;
@@ -260,9 +255,15 @@ const StartDialog = ({
   start: (input: unknown, key: string) => Promise<Started>;
   /** Shows the workflow's Files and apps, where a refused binding is approved. */
   onFiles?: (() => void) | undefined;
+  /** How its button shows. @default "words" */
+  face?: RunFace;
 }) => {
   const { t } = useLingui();
   const ids = useId();
+  const runWord = t({
+    message: "Run",
+    context: "start a workflow's run by hand",
+  });
   const problemText = useProblemText();
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<StartValues>({});
@@ -333,12 +334,16 @@ const StartDialog = ({
       open={open}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline">
-          <Icon icon={PlayIcon} />
-          <span {...stylex.props(styles.barWords)}>
-            {t({ message: "Run", context: "start a workflow's run by hand" })}
-          </span>
-        </Button>
+        {face === "icon" ? (
+          <Button aria-label={runWord} size="icon-sm" variant="outline">
+            <Icon icon={PlayIcon} />
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline">
+            <Icon icon={PlayIcon} />
+            {runWord}
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
@@ -439,13 +444,16 @@ const StartDialog = ({
 
 /**
  * Start for independent workflow `workflow`, once core says how it starts;
- * why it can't when core couldn't say. `onFiles` shows its Files and apps.
+ * why it can't when core couldn't say: in its tooltip, on the icon alone,
+ * so it never stands as words in a toolbar. `onFiles` shows its Files and
+ * apps.
  */
 export const StartIndependentRun = ({
   workflow,
   live,
   onFiles,
   onOpenRun,
+  face = "words",
 }: {
   workflow: string;
   /** The version live now: what Run starts is read again for each, in place, so a Run dialog already open stays open. None live, there is nothing to start. */
@@ -453,6 +461,8 @@ export const StartIndependentRun = ({
   onFiles?: () => void;
   /** Opens a run beside the workflow's runs. */
   onOpenRun?: (id: string) => void;
+  /** How its button shows. @default "words" */
+  face?: RunFace;
 }) => {
   const core = useCore();
   const router = useRouter();
@@ -493,7 +503,25 @@ export const StartIndependentRun = ({
     return null;
   }
   if (unread !== undefined) {
-    return <ErrorText>{t`Run isn't available: ${unread}`}</ErrorText>;
+    const why = t`Run isn't available: ${unread}`;
+    return face === "icon" ? (
+      // Kept in reach, off, its tooltip saying why.
+      <Button
+        aria-label={t({
+          message: "Run",
+          context: "start a workflow's run by hand",
+        })}
+        disabled
+        focusableWhenDisabled
+        size="icon-sm"
+        tooltip={why}
+        variant="outline"
+      >
+        <Icon icon={PlayIcon} />
+      </Button>
+    ) : (
+      <ErrorText>{why}</ErrorText>
+    );
   }
   const version = form?.version ?? null;
   if (version === null) {
@@ -505,6 +533,7 @@ export const StartIndependentRun = ({
       fields={startFieldsOf(form?.args)}
       sketch={inputSketchOf(form?.args)}
       people={form?.people ?? null}
+      face={face}
       onFiles={onFiles}
       onOpenRun={onOpenRun}
       start={async (input, key) => {

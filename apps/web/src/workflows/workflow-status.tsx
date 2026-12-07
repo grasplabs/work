@@ -14,6 +14,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Icon, PauseIcon, PlayIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -201,6 +202,10 @@ export const PauseControl = ({
     );
     if (changed !== undefined) {
       onChange(changed);
+      // Said once it is so: the button that was pressed goes.
+      announce(
+        write === "pause" ? t`${name} is paused.` : t`${name} is running again.`
+      );
     }
   };
 

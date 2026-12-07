@@ -475,6 +475,7 @@ msgid "{count, plural, one {# test} other {# tests}}"
 msgstr "{count, plural, one {# test} other {# tests}}"
 
 #: src/inbox/sidebar-inbox.tsx
+#: src/workflows/runs-panel.tsx
 msgid "{count, plural, one {# thing waiting for you} other {# things waiting for you}}"
 msgstr "{count, plural, one {# ding wacht op je} other {# dingen wachten op je}}"
 
@@ -1088,6 +1089,10 @@ msgstr "{name} staat nu op plek {place}."
 msgid "{name} is one file too many."
 msgstr "{name} is één bestand te veel."
 
+#: src/workflows/workflow-status.tsx
+msgid "{name} is paused."
+msgstr "{name} is gepauzeerd."
+
 #: src/agents/manual-agent.tsx
 msgid "{name} is ready"
 msgstr "{name} is klaar"
@@ -1099,6 +1104,10 @@ msgstr "{name} is verwijderd."
 #: src/routes/_shell.settings.members.tsx
 msgid "{name} is removed. {count, plural, one {# personal connection was disconnected.} other {# personal connections were disconnected.}}"
 msgstr "{name} is verwijderd. {count, plural, one {# persoonlijke verbinding is verbroken.} other {# persoonlijke verbindingen zijn verbroken.}}"
+
+#: src/workflows/workflow-status.tsx
+msgid "{name} is running again."
+msgstr "{name} draait weer."
 
 #: src/routes/_shell.settings.members.tsx
 msgid "{name} is signed out everywhere."

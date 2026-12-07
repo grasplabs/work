@@ -60,13 +60,10 @@ import type { TriggerBlock } from "../workflows/overview.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
 import type { WorkflowView } from "../workflows/page-search.ts";
 import { readWorkflowNames, workflowVersions } from "../workflows/reads.ts";
-import {
-  RunsToggle,
-  useRunsOpen,
-  WorkflowRunsPanel,
-} from "../workflows/runs-panel.tsx";
+import { RunsToggle, WorkflowRunsPanel } from "../workflows/runs-panel.tsx";
 import type { WorkflowSettingsSection } from "../workflows/settings-sections.ts";
 import { StartIndependentRun } from "../workflows/start-run.tsx";
+import type { RunFace } from "../workflows/start-run.tsx";
 import { Traces } from "../workflows/traces.tsx";
 import type { TracesPart } from "../workflows/traces.tsx";
 import { useWorkflowDraft } from "../workflows/use-workflow-draft.ts";
@@ -81,10 +78,10 @@ import { PauseControl, WorkflowStatus } from "../workflows/workflow-status.tsx";
 // (`workflows/use-workflow-draft.ts`); for anyone else it is shared with,
 // its live version, never its draft, which can hold a sensitive default.
 // Run, which starts its live version by hand in a dialog, is on the
-// canvas's bar. Beside the canvas, in the page's panel (`runs-panel.tsx`),
-// what waits on the reader and its runs, each opening its own page
-// (routes/_shell.workflows.$workflow_.runs.$run.tsx); the page's bar shows
-// and hides it. Once it is shared, a line under the bar says it has
+// canvas's toolbar. Beside the canvas, in the page's panel
+// (`runs-panel.tsx`), what waits on the reader and its runs, each opening
+// its own page (routes/_shell.workflows.$workflow_.runs.$run.tsx); the
+// page's bar shows and hides it, and says how many answers wait. Once it is shared, a line under the bar says it has
 // changes only its builders see, with Undo, as an App's does.
 //
 // - Runs and tests, for its builders: every run, a test of the draft on
@@ -141,15 +138,8 @@ const styles = stylex.create({
     paddingBlockStart: `calc(${space["7"]} + ${space["6"]})`,
     paddingInline: space["6"],
   },
-  // Where it stands gives way where the bar is narrow (a phone's), never
-  // beside the docked chat: the bar holds no more than Runs and one
-  // action there, and a paused workflow must be seen where it opens.
+  // In the bar's small words, its "Allow it" too, as #2503's bar draws them.
   state: {
-    display: {
-      default: "inline-flex",
-      "@container bar (width < 40rem)": "none",
-    },
-    // In the bar's small words, its "Allow it" too, as #2503's bar draws them.
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
   },
@@ -371,6 +361,8 @@ const WorkflowBar = ({
         </>
       }
       back={back}
+      // Short, and to be seen where it opens: beside the docked chat too.
+      compactState
       crumbs={crumbs}
       name={label}
       state={
@@ -421,8 +413,8 @@ const BuilderViews = ({
   latest: WorkflowDraft | undefined;
   /** What starts it: its first trigger's kind, null by hand, unset while unread. */
   trigger: TriggerKind | null | undefined;
-  /** Run, on the canvas's bar. */
-  run: ReactNode;
+  /** Run, on the canvas's toolbar, in the face asked for. */
+  run: ((face: RunFace) => ReactNode) | undefined;
   workflow: string;
   runs: Loaded<WorkflowResourceRun[]>;
   activity: Loaded<WorkflowActivity[]>;
@@ -465,17 +457,23 @@ const BuilderViews = ({
   );
 };
 
-/** Its canvas for anyone who doesn't build it: its live version, read only. */
+/**
+ * Its canvas for anyone who doesn't build it: its live version, read
+ * only; kept while Settings shows, so its zoom, place and open step stay.
+ */
 const ReaderFlow = ({
   published,
   run,
+  away,
 }: {
   published: Loaded<WorkflowPublishedDiagram | null> | undefined;
-  /** Run, on the canvas's bar. */
-  run: ReactNode;
+  /** Run, on the canvas's toolbar, in the face asked for. */
+  run: ((face: RunFace) => ReactNode) | undefined;
+  /** Whether another view shows in its place. */
+  away: boolean;
 }) =>
   published === undefined ? null : (
-    <div {...stylex.props(styles.flow)}>
+    <div {...stylex.props(away ? styles.away : styles.flow)}>
       {published.state === "ready" ? (
         <LiveFlow published={published.data} run={run} />
       ) : (
@@ -491,17 +489,25 @@ interface RunWays {
 }
 
 /**
- * Run, which starts its live version by hand from the canvas's bar;
+ * Run, which starts its live version by hand, in the face the canvas asks
+ * for (its icon on the toolbar, with its word where nothing is drawn);
  * nothing to start before a version is live.
  */
 const runOf = (
   workflow: string,
   live: number | null,
   ways: RunWays
-): ReactNode =>
-  live === null ? undefined : (
-    <StartIndependentRun live={live} workflow={workflow} {...ways} />
-  );
+): ((face: RunFace) => ReactNode) | undefined =>
+  live === null
+    ? undefined
+    : (face) => (
+        <StartIndependentRun
+          face={face}
+          live={live}
+          workflow={workflow}
+          {...ways}
+        />
+      );
 
 const WorkflowResourceView = ({
   back,
@@ -538,7 +544,6 @@ const WorkflowResourceView = ({
   // Whom it is shared with, for one who builds it; none for anyone else.
   const members = useMembers(built, shares);
   const { paused, pauses, onChange } = usePaused(resource);
-  const { open: runsOpen, onOpenChange: onRunsOpenChange } = useRunsOpen();
   useEffect(() => {
     if (handedOver === undefined) {
       return;
@@ -615,7 +620,7 @@ const WorkflowResourceView = ({
           resource={resource}
           runs={
             view === undefined ? (
-              <RunsToggle onOpenChange={onRunsOpenChange} open={runsOpen} />
+              <RunsToggle waiting={read.decisions.length} />
             ) : null
           }
           running={chat.busy}
@@ -639,8 +644,6 @@ const WorkflowResourceView = ({
           onAllRuns={() => {
             open({ view: "runs" });
           }}
-          onOpenChange={onRunsOpenChange}
-          open={runsOpen}
           runs={runs}
           workflow={resource.id}
         />
@@ -658,9 +661,13 @@ const WorkflowResourceView = ({
           workflow={resource.id}
         />
       ) : null}
-      {view === undefined && !builder ? (
-        <ReaderFlow published={read.published} run={run} />
-      ) : null}
+      {builder ? null : (
+        <ReaderFlow
+          away={view !== undefined}
+          published={read.published}
+          run={run}
+        />
+      )}
       {view === "settings" ? (
         <WorkflowSettings
           read={{

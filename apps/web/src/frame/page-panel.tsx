@@ -32,6 +32,9 @@ import { createPortal } from "react-dom";
 //     <SidePanel aria-label={t`Details`}>…</SidePanel>
 //   </PagePanel>
 //
+// Or it leaves the state to the frame, and its button reads and sets what
+// shows (`usePagePanelShown`): the panel beside the page, or the sheet.
+//
 // The page draws nothing in its own column for it.
 
 /** What a page asks of the frame for its panel. */
@@ -49,6 +52,10 @@ interface Claim {
 interface Seat {
   host: HTMLElement | null;
   placement: SidePanelPlacement;
+  /** Whether the panel shows: beside the page, or its sheet open. */
+  shown: boolean;
+  /** Shows or hides it, as the person asked: in the sheet where the card is narrow. */
+  show: (shown: boolean) => void;
   claim: (claim?: Claim) => void;
 }
 
@@ -104,16 +111,17 @@ interface Seen {
 }
 
 /**
- * Whether the sheet is open: only once the page asks it open on a narrow
- * card (its `open` turns true there), as the reference's is. A page's first
- * `open`, on a phone's first look or as it comes, and a panel open beside
- * the page when the card narrows, never cover the page with a sheet.
+ * Whether the sheet is open: only once it is asked open on a narrow card,
+ * as the reference's is: by the page, its `open` turning true there, or by
+ * the person (`ask`). A page's first `open`, on a phone's first look or as
+ * it comes, and a panel open beside the page when the card narrows, never
+ * cover the page with a sheet.
  */
 const useAskedOpen = (
   page: string | undefined,
   open: boolean,
   narrow: boolean
-): boolean => {
+): { asked: boolean; ask: (asked: boolean) => void } => {
   const [seen, setSeen] = useState<Seen>({
     page,
     open,
@@ -128,7 +136,12 @@ const useAskedOpen = (
       asked: seen.page === page && open && narrow && !seen.open && seen.narrow,
     });
   }
-  return seen.asked && open && narrow;
+  return {
+    asked: seen.asked && open && narrow,
+    ask: (asked) => {
+      setSeen((before) => ({ ...before, asked }));
+    },
+  };
 };
 
 const styles = stylex.create({
@@ -208,16 +221,26 @@ export const PageWithPanel = ({
   // Unset by the page, open beside a page with room, and never a sheet on
   // its own: it would cover the page.
   const open = claim !== undefined && (claim.open ?? own ?? true);
-  const sheetOpen = useAskedOpen(claim?.page, open, narrow);
+  const { asked: sheetOpen, ask } = useAskedOpen(claim?.page, open, narrow);
   const setOpen = (next: boolean) => {
     setOwn(next);
+    // Where the card is narrow, the person's choice is the sheet.
+    if (narrow) {
+      ask(next);
+    }
     claim?.change(next);
   };
   const seat = <div ref={setHost} {...stylex.props(styles.host)} />;
   return (
     <SeatContext
       // oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled
-      value={{ host, placement: narrow ? "sheet" : "beside", claim: setClaim }}
+      value={{
+        host,
+        placement: narrow ? "sheet" : "beside",
+        shown: narrow ? sheetOpen : open,
+        show: setOpen,
+        claim: setClaim,
+      }}
     >
       <div ref={body} {...stylex.props(styles.body)}>
         <div
@@ -245,12 +268,26 @@ export const PageWithPanel = ({
 };
 
 /**
- * Whether the page's panel stands beside it, rather than in a sheet over
- * it where the card is too narrow: for the page's own button, which shows
- * an open panel beside it as pressed, and opens the sheet only when asked.
+ * Whether the page's panel shows, beside the page or in its sheet, and
+ * how the page's own button shows or hides it: one state, the frame's, so
+ * the button never says the panel is open while it isn't. For a page that
+ * leaves `open` to the frame.
  */
-export const usePanelBeside = (): boolean =>
-  use(SeatContext)?.placement !== "sheet";
+export const usePagePanelShown = (): {
+  shown: boolean;
+  /** Whether it is the sheet over the page, where the card is too narrow. */
+  sheet: boolean;
+  show: (shown: boolean) => void;
+} => {
+  const seat = use(SeatContext);
+  return {
+    shown: seat?.shown ?? false,
+    sheet: seat?.placement === "sheet",
+    show: (shown) => {
+      seat?.show(shown);
+    },
+  };
+};
 
 /**
  * The page's side panel, seated by the frame. `open` is the page's own

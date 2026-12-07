@@ -103,9 +103,12 @@ const outcomeOf = (decision: DecisionView): string => {
 export const DecisionCard = ({
   decision,
   held = false,
+  level = 2,
   onAnswered,
 }: {
   decision: DecisionView;
+  /** Its heading's level in the page's outline: under a panel's section, 4. */
+  level?: 2 | 3 | 4;
   /** Its answers wait a moment: it opened in place of one just answered. */
   held?: boolean;
   /** Called once an answer is recorded, with how it ended: the Inbox lets the item go. */
@@ -232,7 +235,7 @@ export const DecisionCard = ({
         <Card asChild>
           <section>
             <CardHeader>
-              <CardTitle level={2}>{current.description}</CardTitle>
+              <CardTitle level={level}>{current.description}</CardTitle>
             </CardHeader>
             <CardContent>
               <div {...stylex.props(styles.stack)}>

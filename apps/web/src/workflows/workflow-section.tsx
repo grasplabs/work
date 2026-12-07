@@ -114,7 +114,10 @@ export const useWorkflowSection = (): SidebarSection | undefined => {
     ),
     current,
   });
-  const blocked = page?.blocked ?? null;
+  // As the bar and its status say it: only once a version is live, which
+  // its triggers would start.
+  const blocked =
+    resource.currentVersion === null ? null : (page?.blocked ?? null);
   const count = page?.runs.state === "ready" ? page.runs.data.length : 0;
   return {
     id: `workflow/${resource.id}`,
