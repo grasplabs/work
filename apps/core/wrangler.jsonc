@@ -148,6 +148,9 @@
       // One object per workflow's draft, named by its subject: the draft
       // and the pages that follow it (src/draft-watch.ts).
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
+      // One object per client connector's draft, named by its subject: the
+      // draft and the pages that follow it (src/connector-draft.ts).
+      { "name": "CONNECTOR_DRAFTS", "class_name": "ConnectorDraft" },
       { "name": "AUDIT_LOG", "class_name": "AuditLog" },
       // The one object that installs what ships with each release
       // (src/builtins.ts).
@@ -205,6 +208,7 @@
     { "tag": "v14", "new_sqlite_classes": ["AppPreview"] },
     { "tag": "v15", "new_sqlite_classes": ["DraftWatch"] },
     { "tag": "v16", "new_sqlite_classes": ["ChannelConversation"] },
+    { "tag": "v17", "new_sqlite_classes": ["ConnectorDraft"] },
   ],
   // Runs App sandboxes and the App compiler.
   "worker_loaders": [{ "binding": "LOADER" }],

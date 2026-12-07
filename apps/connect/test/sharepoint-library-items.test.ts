@@ -1,3 +1,4 @@
+import { driveContent } from "@grasp-os/connector-microsoft-365/drive-delta";
 import { libraryContent } from "@grasp-os/connector-microsoft-365/library-items";
 import {
   eventsPollMethod,
@@ -322,6 +323,8 @@ const held = async (
     checkpoint: "read",
     hasMore: false,
     leaseEnds: Date.now(),
+    readAt: Date.now(),
+    whole: true,
   });
   if (staged.outcome !== "staged") {
     throw new Error(`Not staged: ${staged.outcome}`);
@@ -824,15 +827,29 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     });
   });
 
-  it("fails a listing page that ends with neither a next link nor a delta link, ending nothing", async () => {
+  it("fails a listing page that ends with neither a next link nor a delta link, or with a delta link that carries no token, ending nothing", async () => {
     const { connectionId } = await sharedConnection();
     sharePoint.feeds[salesDocs.id] = {
       ...sharePoint.feeds[salesDocs.id],
       "": { entries: [fileIn(salesDocs, "only")] },
     };
-    await expect(
-      refusalOf(connectionId, salesDocs.id, "listing", null)
-    ).resolves.toStrictEqual({ code: "failed", retryAfterSeconds: undefined });
+    const cut = await refusalOf(connectionId, salesDocs.id, "listing", null);
+    // Its last page's delta link is `delta?(token='')`.
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": { entries: [fileIn(salesDocs, "only")], end: "" },
+    };
+    const tokenless = await refusalOf(
+      connectionId,
+      salesDocs.id,
+      "listing",
+      null
+    );
+    const failed = { code: "failed", retryAfterSeconds: undefined };
+    expect({ cut, tokenless }).toStrictEqual({
+      cut: failed,
+      tokenless: failed,
+    });
   });
 
   it("fails a page of changes longer than a page takes that ends with neither link, passing none of it on", async () => {
@@ -899,7 +916,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     });
   });
 
-  it("starts a new listing from a delta token Graph no longer knows, whatever its 410 names or without a body, and waits out a rate limit from the same checkpoint", async () => {
+  it("starts a new listing from a delta token Graph no longer knows, whatever its 410 names or without a body, or from an empty one, and waits out a rate limit from the same checkpoint", async () => {
     const { connectionId } = await sharedConnection();
     const kept = fresh();
     await readOn(connectionId, salesDocs.id, kept);
@@ -960,6 +977,13 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       );
     }
     sharePoint.gone = {};
+    // A listing's checkpoint whose token is empty: none Graph handed back.
+    const empty = await refusalOf(
+      connectionId,
+      salesDocs.id,
+      "listing",
+      JSON.stringify({ listing: { token: "", began: "t1", after: null } })
+    );
     const again = fresh();
     await readOn(connectionId, salesDocs.id, again);
 
@@ -968,6 +992,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       throttled,
       waited: waited.hasMore,
       expired,
+      empty,
       again: [...again.items.keys()],
     }).toStrictEqual({
       throttled: { code: "throttled", retryAfterSeconds: 7 },
@@ -975,6 +1000,7 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       expired: Object.fromEntries(
         Object.keys(goneAnswers).map((name) => [name, restart])
       ),
+      empty: restart,
       again: [`${salesDocs.id}-file`],
     });
   });
@@ -1202,6 +1228,60 @@ describe("the picked SharePoint libraries' content", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // As above, a stub: a sync that spent some of its call's requests first
+  // hands the content read only those left.
+  it("reads no more files than the requests a caller has left allow, and refuses a drive with no ID", async () => {
+    const asked: string[] = [];
+    const answer = async (route: string): Promise<unknown> => {
+      asked.push(route);
+      return await Promise.resolve(
+        route.endsWith("/content")
+          ? new TextEncoder().encode("bytes")
+          : {
+              size: 5,
+              file: { mimeType: "text/plain" },
+              parentReference: { driveId: salesDocs.id },
+            }
+      );
+    };
+    // SAFETY: the stub answers an item's read and its download, as Graph does.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    const files = {
+      driveId: salesDocs.id,
+      routes: {
+        item: "/drives/{drive}/items/{item}",
+        content: "/drives/{drive}/items/{item}/content",
+      },
+      path: { drive: salesDocs.id },
+    };
+    const read = await driveContent(api, files, {
+      ids: ["a", "b", "c"],
+      deadline: Number.POSITIVE_INFINITY,
+      requests: 5,
+    });
+    const noId = await driveContent(
+      api,
+      { ...files, driveId: "" },
+      { ids: ["a"], deadline: Number.POSITIVE_INFINITY, requests: 50 }
+    )
+      .then(() => "read")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "?"
+      );
+    expect({
+      read: read.map(({ id }) => id),
+      asked: asked.length,
+      noId,
+    }).toStrictEqual({
+      // Two requests a file: 5 left take two files and stop before a third.
+      read: ["a", "b"],
+      asked: 4,
+      noId: "A drive's content is read by the drive's ID",
+    });
   });
 
   it("answers none, sending no download, for an item Graph says is deleted, in another drive, in no drive, empty or a shortcut, and reads one whose drive it names in other case", async () => {

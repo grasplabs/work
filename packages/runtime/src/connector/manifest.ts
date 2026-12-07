@@ -22,6 +22,9 @@ import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
   connectorIsolateRequests,
   contentItemParameter,
+  freeRouteIssue,
+  itemIdPartNames,
+  itemIdTemplatesIssue,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   httpMethods,
@@ -153,6 +156,16 @@ export const routeSchema = z
     "Only a GET may follow a redirect"
   );
 export type Route = z.infer<typeof routeSchema>;
+
+/**
+ * A route that only reads, a GET or a HEAD: what a content read sends by
+ * its own routes, which connect's egress binds to the items it reads
+ * (its `joint`). Its one-write rule counts no request of them.
+ */
+export const readRouteSchema = routeSchema.refine(
+  ({ method }) => method === "GET" || method === "HEAD",
+  "A content read's own routes are GETs and HEADs"
+);
 
 /** Most requests one action may declare. */
 const maxRoutes = 32;
@@ -504,8 +517,9 @@ export const eventManifestSchema = z
      * A sync of Brain items answers its records' content
      * (`syncContentMethod`), sending its read action's routes, its own,
      * and these: GETs and HEADs, a GET maybe following a redirect, each
-     * naming no path parameter but `{item}`, which connect's egress holds
-     * to the IDs asked for, and the action's resource.
+     * naming no path parameter but `{item}` and an ID's parts, which
+     * connect's egress holds together to one ID asked for, the action's
+     * resource, and its free parameter, last, under bound ones.
      */
     content: z
       .strictObject({
@@ -521,6 +535,22 @@ export const eventManifestSchema = z
               ),
             "Content only reads: its routes are GETs and HEADs, delivering to nobody"
           ),
+        /** The shapes its item IDs come in (event.ts `ContentDeclaration`). */
+        itemId: z
+          .array(z.string().min(1).max(256))
+          .min(1)
+          .optional()
+          .superRefine((templates, context) => {
+            const issue = itemIdTemplatesIssue(templates ?? []);
+            if (issue !== undefined) {
+              context.addIssue({ code: "custom", message: issue });
+            }
+          }),
+        /** Its free parameter (event.ts `ContentDeclaration`). */
+        free: z
+          .string()
+          .regex(/^[A-Za-z_]\w*$/u)
+          .optional(),
       })
       .optional(),
     places: placesManifestSchema.optional(),
@@ -1206,12 +1236,17 @@ export const connectorManifestSchema = z
         const resource = Object.hasOwn(actions, action)
           ? (actions[action]?.resource ?? null)
           : null;
+        const parts = itemIdPartNames(content.itemId ?? []);
+        const { free } = content;
         const bound = new Set([
           contentItemParameter,
+          ...parts,
           ...(resource === null ? [] : [resource]),
+          ...(free === undefined ? [] : [free]),
         ]);
         return (
-          resource !== contentItemParameter &&
+          (resource === null ||
+            ![contentItemParameter, ...parts].includes(resource)) &&
           content.routes.every(({ path }) => {
             const parameters = pathParameters(path);
             return (
@@ -1221,10 +1256,47 @@ export const connectorManifestSchema = z
           })
         );
       }),
-    // The egress binds `{item}` to the IDs a content read asks for, and the
-    // resource to the place: a route with another parameter would reach
-    // anything there, and one of a place without either anything in it.
-    `Content routes name no path parameter but {${contentItemParameter}} and their read action's resource, and one of them where it has a resource`
+    // The egress binds `{item}` and an ID's parts to the IDs a content read
+    // asks for, and the resource to the place: a route with another
+    // parameter would reach anything there, and one of a place without
+    // any of them anything in it.
+    `Content routes name no path parameter but {${contentItemParameter}}, the parts of an item ID, their free parameter and their read action's resource, and one of them where it has a resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, content }) => {
+        const free = content?.free;
+        if (free === undefined) {
+          return true;
+        }
+        const resource = Object.hasOwn(actions, action)
+          ? (actions[action]?.resource ?? null)
+          : null;
+        const parts = itemIdPartNames(content?.itemId ?? []);
+        return (
+          ![contentItemParameter, ...parts, resource].includes(free) &&
+          (content?.routes ?? []).every(
+            ({ path }) => freeRouteIssue(path, free, parts) === undefined
+          )
+        );
+      }),
+    // The egress lets a free parameter take any value, so only where it
+    // names a child of an item read: last, under that item's own bound
+    // parameters (`freeRouteIssue`), never a name they bind.
+    `A content route names its free parameter once, as its last segment, under {${contentItemParameter}} or an item ID's parts alone; and it is none of those, nor the read action's resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [], content }) => {
+        const reads = [...(actions[action]?.routes ?? []), ...routes];
+        return (content?.routes ?? []).every(
+          (route) => !reads.some((read) => routesOverlap(route, read))
+        );
+      }),
+    // Connect's egress tries the read action's routes and the sync's own
+    // first: a request one of them could match goes by it, without the
+    // content route's binding or redirects.
+    "A content route overlaps none of its read action's routes or its sync's own"
   )
   .refine(
     ({ actions }) =>
