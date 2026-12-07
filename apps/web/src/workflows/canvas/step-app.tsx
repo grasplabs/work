@@ -1,3 +1,4 @@
+import { catalogLogoPath } from "@grasp-os/shared/connect";
 import type { CatalogEntry } from "@grasp-os/shared/connect";
 import type {
   DiagramApp,
@@ -8,6 +9,7 @@ import { Icon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { tileEdge } from "@grasp-os/ui/lib/styles";
 import { colors, radius, size } from "@grasp-os/ui/lib/tokens.stylex";
+import { className } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import {
   Avatar as LogoFrame,
@@ -17,8 +19,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { brands, isBrand } from "../../connections/brands.ts";
-import { loadFromCore } from "../../load-from-core.tsx";
-import { useCore } from "../../use-core.ts";
+import type { Loaded } from "../../load-from-core.tsx";
 
 // The app a step acts in, as its card and its panel show it: core says
 // which (`DiagramTask.app`, a connection's catalog entry or an App's
@@ -40,63 +41,72 @@ export interface StepApp {
 /** Each step's app, as `stepAppOf` reads it from the catalog. */
 export type StepAppOf = (task: DiagramTask) => StepApp | undefined;
 
-/** The logo of a catalog entry: the one core serves, else the product's own mark by its ID. */
+/** The catalog's entries, by their source and ID, as `catalogOf` indexes them. */
+export type StepCatalog = ReadonlyMap<string, CatalogEntry>;
+
+/** The key of the entry `id` of `source`. */
+const keyOf = (source: string, id: string): string => `${source}:${id}`;
+
+/** `entries`, the catalog as core lists it to the reader, by source and ID. */
+export const catalogOf = (entries: readonly CatalogEntry[]): StepCatalog =>
+  new Map(entries.map((entry) => [keyOf(entry.source, entry.id), entry]));
+
+/** None yet: every step shows its kind. */
+const noCatalog: StepCatalog = new Map();
+
+/**
+ * The logo of a catalog entry: an image core serves from its own route,
+ * else the product's own mark by its ID, else none.
+ */
 const logoOf = (entry: CatalogEntry): Logo | undefined => {
   // Served: only a Composio toolkit has one (connect's logos.ts).
-  if (entry.logo !== null) {
+  if (entry.logo?.startsWith(`${catalogLogoPath}/`) === true) {
     return { src: entry.logo };
   }
   return isBrand(entry.id) ? { mark: brands[entry.id].logo } : undefined;
 };
 
 /**
- * The app `app` names, as `entries`, the catalog, shows it; none for a
- * connection's entry the catalog doesn't list to this reader, or hasn't
- * yet.
+ * The app `app` names, as `catalog` shows it; none for a connection's
+ * entry the catalog doesn't list to this reader, or hasn't yet.
  */
 export const stepAppOf = (
   app: DiagramApp | null,
-  entries: readonly CatalogEntry[]
+  catalog: StepCatalog
 ): StepApp | undefined => {
   if (app?.kind === "app") {
     return { name: app.title, logo: undefined };
   }
   const entry =
-    app === null
-      ? undefined
-      : entries.find(
-          ({ source, id }) => source === app.source && id === app.id
-        );
+    app === null ? undefined : catalog.get(keyOf(app.source, app.id));
   return entry === undefined
     ? undefined
     : { name: entry.name, logo: logoOf(entry) };
 };
 
 /**
- * The catalog's entries, as Integrations reads them: none until they are
- * read, and none where core can't say, so steps show their kind.
+ * The catalog `read` brings, read beside the page rather than before it:
+ * none until it comes, and none where core can't say, so steps show their
+ * kind until then.
  */
-export const useCatalogEntries = (): readonly CatalogEntry[] => {
-  const core = useCore();
-  const [entries, setEntries] = useState<readonly CatalogEntry[]>([]);
+export const useStepCatalog = (
+  read: Promise<Loaded<StepCatalog>>
+): StepCatalog => {
+  const [catalog, setCatalog] = useState<StepCatalog>(noCatalog);
   useEffect(() => {
-    const left = new AbortController();
-    const readNow = async (): Promise<void> => {
-      const read = await loadFromCore(
-        core,
-        async (session) => await session.connections.catalog(),
-        left.signal
-      );
-      if (read.state === "ready") {
-        setEntries(read.data.entries);
+    let left = false;
+    const settle = async (): Promise<void> => {
+      const loaded = await read;
+      if (!left && loaded.state === "ready") {
+        setCatalog(loaded.data);
       }
     };
-    void readNow();
+    void settle();
     return () => {
-      left.abort();
+      left = true;
     };
-  }, [core]);
-  return entries;
+  }, [read]);
+  return catalog;
 };
 
 const styles = stylex.create({
@@ -109,7 +119,7 @@ const styles = stylex.create({
   }),
   image: { width: "100%", height: "100%", objectFit: "contain" },
   ink: { display: "inline-flex", color: colors.foreground },
-  // At the head of the step's panel: a logo on BrandIcon's tile.
+  // At the head of the step's panel: a served logo on BrandIcon's tile.
   headTile: {
     display: "inline-grid",
     placeItems: "center",
@@ -159,11 +169,12 @@ export const StepMark = ({
   const side = tile === "sm" ? size.avatarSm : size.avatarDefault;
   return (
     <LogoFrame aria-hidden {...stylex.props(styles.logo(side))}>
+      {/* The class only: the UI SDK hides the image with its own style until it has loaded. */}
       <LogoImage
         alt=""
+        className={className(styles.image)}
         decoding="async"
         src={logo.src}
-        {...stylex.props(styles.image)}
       />
       <LogoFallback>
         <Icon icon={icon} />
@@ -173,8 +184,11 @@ export const StepMark = ({
 };
 
 /** The app's logo at the head of its step's panel, on BrandIcon's tile. */
-export const HeadLogo = ({ app, icon }: { app: StepApp; icon: IconData }) => (
-  <span aria-hidden="true" {...stylex.props(styles.headTile, tileEdge)}>
-    <StepMark app={app} icon={icon} tile="default" />
-  </span>
-);
+export const HeadLogo = ({ app, icon }: { app: StepApp; icon: IconData }) =>
+  app.logo !== undefined && "mark" in app.logo ? (
+    <BrandIcon decorative logo={app.logo.mark} name={app.name} />
+  ) : (
+    <span aria-hidden="true" {...stylex.props(styles.headTile, tileEdge)}>
+      <StepMark app={app} icon={icon} tile="default" />
+    </span>
+  );

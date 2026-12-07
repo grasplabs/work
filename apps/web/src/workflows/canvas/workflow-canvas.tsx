@@ -1,4 +1,3 @@
-import type { CatalogEntry } from "@grasp-os/shared/connect";
 import type {
   DiagramScope,
   DiagramTask,
@@ -55,7 +54,7 @@ import { canvasBehaviour } from "./canvas-behaviour.ts";
 import { CARD_H, CARD_W, endsRun, layoutOf } from "./canvas-layout.ts";
 import type { CanvasLayout, LaneLabel, PlacedCard } from "./canvas-layout.ts";
 import { StepMark, stepAppOf } from "./step-app.tsx";
-import type { StepApp, StepAppOf } from "./step-app.tsx";
+import type { StepApp, StepAppOf, StepCatalog } from "./step-app.tsx";
 
 // A workflow's canvas, read only, as the concept canvas draws a saved
 // workflow: what starts it on a card at the top, then each step a card
@@ -885,7 +884,7 @@ export const WorkflowCanvas = ({
 }: {
   diagram: WorkflowDiagram;
   label: string;
-  catalog: readonly CatalogEntry[];
+  catalog: StepCatalog;
   chosen: string | null;
   onStep: (task: DiagramTask) => void;
   trigger?: TriggerKind | null;

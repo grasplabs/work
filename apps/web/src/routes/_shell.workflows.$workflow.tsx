@@ -55,7 +55,8 @@ import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import type { Names } from "../workflows/activity-words.ts";
-import { useCatalogEntries } from "../workflows/canvas/step-app.tsx";
+import { catalogOf, useStepCatalog } from "../workflows/canvas/step-app.tsx";
+import type { StepCatalog } from "../workflows/canvas/step-app.tsx";
 import { workflowBlock } from "../workflows/overview.ts";
 import type { TriggerBlock } from "../workflows/overview.ts";
 import { workflowSearchOf } from "../workflows/page-search.ts";
@@ -264,6 +265,8 @@ interface WorkflowPageRead {
   /** Why its triggers start nothing, if they can't; null where they can or core didn't list them. */
   blocked: TriggerBlock | null;
   names: Names;
+  /** The catalog as it lists to the reader, for the app each step acts in. */
+  catalog: StepCatalog;
   /** Who reads it: what its History offers them. */
   identity: Pick<Identity, "userId" | "role">;
   /** Whether the reader is one of the organization's admins, who approve its bindings. */
@@ -539,6 +542,7 @@ const BuilderViews = ({
   runs,
   activity,
   names,
+  catalog,
 }: {
   view: WorkflowView | undefined;
   draft: Loaded<WorkflowDraft> | undefined;
@@ -550,9 +554,10 @@ const BuilderViews = ({
   runs: Loaded<WorkflowResourceRun[]>;
   activity: Loaded<WorkflowActivity[]>;
   names: Names;
+  /** The catalog, for the app each step acts in. */
+  catalog: StepCatalog;
 }) => {
   const [part, setPart] = useState<TracesPart>("runs");
-  const catalog = useCatalogEntries();
   return (
     <>
       {/* Kept while another view shows: its zoom and layout stay. */}
@@ -596,11 +601,13 @@ const BuilderViews = ({
 /** Its Flow for anyone who doesn't build it: its live version, read only. */
 const ReaderFlow = ({
   published,
+  catalog,
 }: {
   published: Loaded<WorkflowPublishedDiagram | null> | undefined;
-}) => {
-  const catalog = useCatalogEntries();
-  return published === undefined ? null : (
+  /** The catalog, for the app each step acts in. */
+  catalog: StepCatalog;
+}) =>
+  published === undefined ? null : (
     <div {...stylex.props(styles.flow, styles.bleed)}>
       {published.state === "ready" ? (
         <LiveFlow catalog={catalog} published={published.data} />
@@ -609,7 +616,6 @@ const ReaderFlow = ({
       )}
     </div>
   );
-};
 
 const WorkflowResourceView = ({
   back,
@@ -745,6 +751,7 @@ const WorkflowResourceView = ({
       {builder ? (
         <BuilderViews
           activity={activity}
+          catalog={read.catalog}
           draft={draft}
           latest={latest}
           names={names}
@@ -755,7 +762,7 @@ const WorkflowResourceView = ({
         />
       ) : null}
       {view === "flow" && !builder ? (
-        <ReaderFlow published={read.published} />
+        <ReaderFlow catalog={read.catalog} published={read.published} />
       ) : null}
       {view === "settings" ? (
         <WorkflowSettings
@@ -801,8 +808,14 @@ const usePeople = (read: Promise<Loaded<People>>): People => {
 };
 
 const WorkflowResourcePage = () => {
-  const { resource, people: peopleRead, ...read } = Route.useLoaderData();
+  const {
+    resource,
+    people: peopleRead,
+    catalog: catalogRead,
+    ...read
+  } = Route.useLoaderData();
   const people = usePeople(peopleRead);
+  const catalog = useStepCatalog(catalogRead);
   const { identity } = Route.useRouteContext();
   const { view, section, chat } = Route.useSearch();
   const { t } = useLingui();
@@ -825,6 +838,7 @@ const WorkflowResourcePage = () => {
       {...read}
       admin={isAdmin(identity.role)}
       back={back}
+      catalog={catalog}
       handedOver={chat}
       identity={identity}
       names={{ people: people.people, me: identity.userId }}
@@ -863,6 +877,12 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       core,
       async (session): Promise<People> => await readWorkflowNames(session)
     );
+    // The catalog, for the app each step acts in, not waited for either: steps
+    // show their kind until it comes.
+    const catalog = loadFromCore(core, async (session) => {
+      const { entries } = await session.connections.catalog();
+      return catalogOf(entries);
+    });
     // Every read at once, those of its builders and admins too: core
     // refuses a draft or kept state to anyone else, which reads as none
     // (`nullIfRefused`), and the reader's role, which comes with the
@@ -964,6 +984,7 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
       blocked:
         triggers?.state === "ready" ? workflowBlock(triggers.data) : null,
       people,
+      catalog,
     };
   },
   component: WorkflowResourcePage,

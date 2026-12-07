@@ -19,7 +19,7 @@ import type {
 // never shown as a value. Titles are display text. Text that doesn't pass
 // the format draws an empty diagram: only a checkpoint, which passed, or
 // a published version is ever drawn. Which app a `call` step acts in is
-// the reader's to know or not: `stepAppsOf` (workflows/step-apps.ts)
+// the reader's to know or not: `drawnFor` (workflows/step-apps.ts)
 // says, and the diagram only carries it.
 
 /** The app each `call` step acts in, by the alias it names: a connection's, an App's. */

@@ -9,11 +9,12 @@ import { coreStandIn } from "../test-core.ts";
 
 // A workflow's page, its route's loader read through the tab's real
 // connection: every read leaves at once, those of its builders and admins
-// too, and the drawing of its live version beside them. Core refuses a
-// draft and kept state to someone who only uses the workflow; the page
-// reads that as none, never as the person's role changed under it, so the
-// connection doesn't ask core who they are again, and the page shows no
-// failure. They keep the live version's drawing, for its Steps.
+// too, and the drawing of its live version beside them, with the catalog
+// that names each step's app. Core refuses a draft and kept state to
+// someone who only uses the workflow; the page reads that as none, never
+// as the person's role changed under it, so the connection doesn't ask
+// core who they are again, and the page shows no failure. They keep the
+// live version's drawing, for its Steps.
 
 const workflow = "wf-invoices";
 
@@ -33,7 +34,7 @@ const refused = async (): Promise<never> => {
 };
 
 /** How many reads the page sends, besides who is signed in. */
-const pageReads = 13;
+const pageReads = 14;
 
 /** The live version as core draws it for someone who uses it. */
 const live = {
@@ -105,6 +106,12 @@ const coreFor = (open: Promise<boolean>) => {
     },
     members: {
       list: answer("members.list", async () => await Promise.resolve([])),
+    },
+    connections: {
+      catalog: answer(
+        "connections.catalog",
+        async () => await Promise.resolve({ entries: [] })
+      ),
     },
     workflows: {
       overview: answer(
@@ -183,6 +190,7 @@ describe("a workflow's page", () => {
       beforeAnswers: [
         "activity",
         "askable",
+        "connections.catalog",
         "decisions.waiting",
         "draft",
         "get",

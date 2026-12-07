@@ -1,4 +1,3 @@
-import type { CatalogEntry } from "@grasp-os/shared/connect";
 import type {
   DiagramTask,
   WorkflowDiagram,
@@ -58,6 +57,7 @@ import { useState } from "react";
 
 import { formatList } from "../format.ts";
 import { HeadLogo, stepAppOf } from "./canvas/step-app.tsx";
+import type { StepCatalog } from "./canvas/step-app.tsx";
 import {
   stepName,
   useKindWords,
@@ -277,7 +277,7 @@ const StepPanel = ({
 }: {
   task: DiagramTask;
   fields: Record<string, unknown> | undefined;
-  catalog: readonly CatalogEntry[];
+  catalog: StepCatalog;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
@@ -442,7 +442,7 @@ export const WorkflowFlow = ({
 }: {
   draft: WorkflowDraft;
   trigger: TriggerKind | null | undefined;
-  catalog: readonly CatalogEntry[];
+  catalog: StepCatalog;
 }) => {
   const { t } = useLingui();
   const diagram = useDrawn(draft);
@@ -505,7 +505,7 @@ export const LiveFlow = ({
   catalog,
 }: {
   published: WorkflowPublishedDiagram | null;
-  catalog: readonly CatalogEntry[];
+  catalog: StepCatalog;
 }) => {
   const { t } = useLingui();
   const { step, open, close } = useOpenStep(published?.diagram ?? null);

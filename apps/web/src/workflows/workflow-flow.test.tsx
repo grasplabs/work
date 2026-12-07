@@ -17,6 +17,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { catalogOf } from "./canvas/step-app.tsx";
 import { LiveFlow, WorkflowFlow } from "./workflow-flow.tsx";
 
 // A workflow's Flow, read only: its builders' draft drawn on its canvas
@@ -143,7 +144,7 @@ const escapeOn = async (where: Element | null): Promise<boolean> => {
 const greetOpened = async (): Promise<void> => {
   await shown(
     <WorkflowFlow
-      catalog={[]}
+      catalog={new Map()}
       draft={draftOf(2, ["greet", "finished"])}
       trigger={null}
     />
@@ -166,7 +167,7 @@ describe("a workflow's Flow", () => {
   it("draws the draft under what starts it, opens a step in its panel, read only, its fields a tab away, and closes it with Escape back to its card", async () => {
     await shown(
       <WorkflowFlow
-        catalog={[]}
+        catalog={new Map()}
         draft={draftOf(2, ["greet", "finished"])}
         trigger={null}
       />
@@ -284,7 +285,7 @@ describe("a workflow's Flow", () => {
   it("draws nothing while the draft has never passed, and says why, with no word of an earlier drawing", async () => {
     await shown(
       <WorkflowFlow
-        catalog={[]}
+        catalog={new Map()}
         draft={draftOf(2, ["greet"], false)}
         trigger={null}
       />
@@ -299,13 +300,17 @@ describe("a workflow's Flow", () => {
 
   it("keeps drawing the draft as it last passed once it doesn't, and says so", async () => {
     await shown(
-      <WorkflowFlow catalog={[]} draft={draftOf(2, ["greet"])} trigger={null} />
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draftOf(2, ["greet"])}
+        trigger={null}
+      />
     );
     await act$(() => {
       root?.render(
         <I18nProvider i18n={i18n}>
           <WorkflowFlow
-            catalog={[]}
+            catalog={new Map()}
             draft={draftOf(3, ["greet", "later"], false)}
             trigger={null}
           />
@@ -326,7 +331,7 @@ describe("a workflow's Flow", () => {
       version: 3,
       diagram: { tasks: [task("greet", 0), task("finished", 1)] },
     };
-    await shown(<LiveFlow catalog={[]} published={live} />);
+    await shown(<LiveFlow catalog={new Map()} published={live} />);
     await act$(() => {
       card("Finished")?.click();
     });
@@ -362,7 +367,7 @@ describe("a workflow's Flow", () => {
     };
     await shown(
       <LiveFlow
-        catalog={[microsoft]}
+        catalog={catalogOf([microsoft])}
         published={{ version: 1, diagram: { tasks: [send] } }}
       />
     );

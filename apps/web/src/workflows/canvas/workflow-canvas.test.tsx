@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { catalogOf } from "./step-app.tsx";
 import { WorkflowCanvas } from "./workflow-canvas.tsx";
 
 // A workflow's canvas, as a person moves round it: what it does with the
@@ -90,7 +91,7 @@ const drawn = async (
           }}
         >
           <WorkflowCanvas
-            catalog={catalog}
+            catalog={catalogOf(catalog)}
             chosen={null}
             diagram={diagram}
             label="Diagram"
@@ -475,6 +476,11 @@ describe("a workflow's canvas", () => {
             source: "composio",
             id: "trello",
           }),
+          calling("outside", {
+            kind: "connection",
+            source: "composio",
+            id: "asana",
+          }),
           calling("own", {
             kind: "connection",
             source: "native",
@@ -502,6 +508,8 @@ describe("a workflow's canvas", () => {
           "Trello",
           catalogLogoUrl("composio", "trello")
         ),
+        // A logo from anywhere but core's own route is never shown.
+        entry("composio", "asana", "Asana", "https://logos.example/asana.png"),
         entry("native", "microsoft", "Microsoft 365", null),
       ]
     );
@@ -520,6 +528,7 @@ describe("a workflow's canvas", () => {
       loading,
       served: markOf("served"),
       broken: markOf("broken"),
+      outside: markOf("outside"),
       own: markOf("own"),
       unlisted: markOf("unlisted"),
       notes: markOf("notes"),
@@ -547,6 +556,12 @@ describe("a workflow's canvas", () => {
       // One that doesn't load: never a broken image, the kind's icon.
       broken: {
         image: "/api/catalog/logos/composio/trello",
+        imageShown: false,
+        brandMark: false,
+        kindIcon: true,
+      },
+      outside: {
+        image: null,
         imageShown: false,
         brandMark: false,
         kindIcon: true,

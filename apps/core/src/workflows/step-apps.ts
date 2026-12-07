@@ -1,5 +1,6 @@
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type {
   DiagramApp,
   WorkflowDiagram,
@@ -11,6 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { appFor } from "../apps.ts";
 import type { Acting } from "../auth/identity.ts";
+import { connectionOwnersOf, entryKey, hiddenEntries } from "../connections.ts";
 import {
   permissions,
   workflowBindingApprovals,
@@ -26,10 +28,12 @@ import type { StepApps } from "../workflow-diagram.ts";
 //
 // - Telling a reader more than they may read: a connection step says
 //   only its connection's catalog entry (source and ID), never the
-//   connection, its account, its owner or who approved it. Anyone who may
-//   open the workflow learns that much already: Integrations lists the
-//   connections their workflows use (connection-workflows.ts). An App
-//   step says its App's title only to someone who may open that App.
+//   connection, its account, its owner or who approved it; and only an
+//   entry the reader's own catalog lists (`connections.catalog`: one an
+//   admin hid, to admins alone), of a shared connection or their own. A
+//   step on someone else's personal connection names nothing. An App step
+//   says its App's title only to someone who may open that App, as
+//   opening it decides (`appFor`).
 // - Naming an app that doesn't serve the step: a connection is the one an
 //   admin's active approval of the step's declaration names, exactly as
 //   a start reads it (`servesBinding`: alias, contract key and its
@@ -39,7 +43,7 @@ import type { StepApps } from "../workflow-diagram.ts";
 //   none: the card shows its kind. A contract key is the admin's to
 //   choose and names no connector, so nothing is read off it.
 // - A slow or failed read: connect out of reach draws the steps without
-//   their connections' apps, never no diagram.
+//   their connections' apps or the Apps' titles, never no diagram.
 
 const none: StepApps = { connections: new Map(), apps: new Map() };
 
@@ -75,6 +79,7 @@ export const connectionsOfPermissions = async (
  */
 const connectionApps = async (
   env: Env,
+  by: Acting,
   id: string,
   declared: ReadonlyMap<string, string>
 ): Promise<Map<string, DiagramApp>> => {
@@ -128,15 +133,25 @@ const connectionApps = async (
     return new Map();
   }
   let owners;
+  let hidden;
   try {
-    owners = await env.CONNECT.connectionOwners(connectionIds);
+    [owners, hidden] = await Promise.all([
+      connectionOwnersOf(env, connectionIds),
+      // As the catalog reads it for them: hidden to all but admins.
+      isAdmin(by.role) ? new Set<string>() : hiddenEntries(env),
+    ]);
   } catch (error) {
     log.warn("workflow.step_apps_unread", errorFields(error));
     return new Map();
   }
   const entryOf = new Map(
     owners
-      .filter(({ status }) => status !== "disconnected")
+      .filter(
+        ({ status, ownerUserId, source, provider }) =>
+          status !== "disconnected" &&
+          (ownerUserId === null || ownerUserId === by.userId) &&
+          !hidden.has(entryKey(source, provider))
+      )
       .map(({ id: connection, source, provider }) => [
         connection,
         { kind: "connection", source, id: provider } as const,
@@ -154,28 +169,40 @@ const connectionApps = async (
   return apps;
 };
 
-/** The title of each App `document` calls, by alias, that `by` may open. */
+/**
+ * The title of each App `document` calls, by alias, that `by` may open.
+ * Each App is checked once, however many aliases name it, as opening it
+ * checks it (`appFor`): the batched reads that list many Apps at once
+ * (`appsFoundBy`, `appsReadableBy`) leave out a guest's rules.
+ */
 const appTitles = async (
   env: Env,
   by: Acting,
   document: WorkflowDocument
 ): Promise<Map<string, DiagramApp>> => {
-  const titles = new Map<string, DiagramApp>();
+  const called = Object.entries(document.permissions?.apps ?? {});
+  const titleOf = new Map<string, DiagramApp>();
   await Promise.all(
-    Object.entries(document.permissions?.apps ?? {}).map(
-      async ([alias, { app }]) => {
-        try {
-          const { name } = await appFor(env, by, app, "user");
-          titles.set(alias, { kind: "app", title: name });
-        } catch (error) {
-          // One they can't open, or that is gone: not named.
-          if (!isExpectedError(error)) {
-            throw error;
-          }
+    [...new Set(called.map(([, { app }]) => app))].map(async (app) => {
+      try {
+        const { name } = await appFor(env, by, app, "user");
+        titleOf.set(app, { kind: "app", title: name });
+      } catch (error) {
+        // One they can't open, or that is gone, is not named; one not read
+        // is not named either, and the drawing still comes.
+        if (!isExpectedError(error)) {
+          log.warn("workflow.step_app_title_unread", errorFields(error));
         }
       }
-    )
+    })
   );
+  const titles = new Map<string, DiagramApp>();
+  for (const [alias, { app }] of called) {
+    const title = titleOf.get(app);
+    if (title !== undefined) {
+      titles.set(alias, title);
+    }
+  }
   return titles;
 };
 
@@ -199,7 +226,7 @@ export const drawnFor = async (
     )
   );
   const [connections, apps] = await Promise.all([
-    connectionApps(env, id, declared),
+    connectionApps(env, by, id, declared),
     appTitles(env, by, document),
   ]);
   return workflowDiagram(document, { connections, apps });
