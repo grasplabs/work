@@ -183,13 +183,15 @@ const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
 };
 
 /**
- * Whether no change waits for the person, as far as the page knows:
- * what waits read (`waits`, none until core first sends it), and nothing
- * in it waiting (`changeWaitsIn`). Core refuses a new question until a
- * change that waits is decided.
+ * Whether no change waits for the person, as far as the page knows: the
+ * step that holds one read (`waits`, none until core first sends it, and
+ * not refused), and nothing in it waiting (`changeWaitsIn`). Core refuses
+ * a new question until a change that waits is decided.
  */
 const nothingWaits = ({ waits }: Pick<ChatView, "waits">): boolean =>
-  waits !== undefined && !changeWaitsIn(waits);
+  waits !== undefined &&
+  "found" in waitingOf(waits, "step") &&
+  !changeWaitsIn(waits);
 
 /**
  * Whether the question a stop cut short can be asked again now: once no

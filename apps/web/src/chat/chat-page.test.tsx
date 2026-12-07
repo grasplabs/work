@@ -1110,11 +1110,11 @@ describe("a chat's own page", () => {
      * The page on an answer that stopped as `code` says (none: core said
      * nothing, as after a restart), with the step that holds a change as
      * connect's record has its call (none: no step holds one; unread: what
-     * waits not read yet).
+     * waits not read yet; refused: the step couldn't be read).
      */
     const shownFor = async (
       code: string | null,
-      state: "waiting" | "done" | null | "unread"
+      state: "waiting" | "done" | null | "unread" | "refused"
     ) => {
       const { asked } = await opened(
         "chat-a",
@@ -1128,6 +1128,26 @@ describe("a chat's own page", () => {
             const { waits: _read, ...unread } = update;
             if (state === null || state === "unread") {
               onUpdate(state === null ? update : unread);
+              return;
+            }
+            if (state === "refused") {
+              onUpdate({
+                ...update,
+                waits: {
+                  at: 1,
+                  waiting: [],
+                  more: {},
+                  refused: [
+                    {
+                      kind: "step",
+                      stop: {
+                        code: "agent.erasure_unchecked",
+                        message: "Core's English.",
+                      },
+                    },
+                  ],
+                },
+              });
               return;
             }
             onUpdate({
@@ -1193,6 +1213,8 @@ describe("a chat's own page", () => {
       other: await shownFor("agent.turn_unchecked", null),
       // Before core sent what waits: none offered, as one may wait.
       unread: await shownFor("agent.turn_unchecked", "unread"),
+      // The step couldn't be read (connect out of reach): one may wait.
+      refused: await shownFor("agent.turn_unchecked", "refused"),
     }).toStrictEqual({
       unheard: { said: [heldUnheard], ...neither },
       notCancelled: { said: [notCancelled], ...neither },
@@ -1200,6 +1222,7 @@ describe("a chat's own page", () => {
       decided: { said: [heldUnheard], ...both },
       other: { said: [unchecked], ...both },
       unread: { said: [unchecked], ...neither },
+      refused: { said: [unchecked], ...neither },
     });
   });
 
