@@ -7,6 +7,7 @@ import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { chatIdSchema, identifierSchema, workspaceIdSchema } from "./ids.ts";
 import type { Json } from "./json.ts";
+import type { SubscriptionApi } from "./pages.ts";
 import { platformLimits } from "./platform-limits.ts";
 import type { RunFileListing } from "./run-files.ts";
 import { isEventType } from "./sealed-builds.ts";
@@ -1219,6 +1220,13 @@ export type WorkflowActivity =
       change: "started" | "ended";
     };
 
+/**
+ * What a page that follows a run is told (`WorkflowResourcesApi.watchRun`):
+ * that it changed, and nothing of it. The page reads it again, as its
+ * person.
+ */
+export type WorkflowRunTold = Record<string, never>;
+
 export interface WorkflowResourcesApi {
   /**
    * Creates a workflow the caller owns, named `name`; for builders.
@@ -1301,6 +1309,17 @@ export interface WorkflowResourcesApi {
   /** One of its runs, for anyone with a role (`WorkflowResourceRun`). */
   run: (id: string, runId: string) => Promise<WorkflowResourceRun>;
   /**
+   * Follows one of its runs as it goes, for whoever may read it (`run`):
+   * `onTold` hears each time it changed (`WorkflowRunTold`), and once as
+   * it follows, until the hold is released or the person may read it no
+   * more. The page reads it again then.
+   */
+  watchRun: (
+    id: string,
+    runId: string,
+    onTold: (told: WorkflowRunTold) => void
+  ) => Promise<SubscriptionApi>;
+  /**
    * Its runs, newest first, the latest page: every run for its builders,
    * a user's own for a user; never what one returned or why it failed.
    */
@@ -1336,6 +1355,12 @@ export interface WorkflowResourcesApi {
   startCandidateRun: (id: string, input: unknown) => Promise<{ runId: string }>;
   /** One of its test runs, for builders. */
   candidateRun: (id: string, runId: string) => Promise<WorkflowCandidateRun>;
+  /** Follows one of its test runs as it goes, as `watchRun` a run; for builders. */
+  watchCandidateRun: (
+    id: string,
+    runId: string,
+    onTold: (told: WorkflowRunTold) => void
+  ) => Promise<SubscriptionApi>;
   /** Stops one of its test runs that hasn't ended; for builders. */
   terminateCandidateRun: (
     id: string,
