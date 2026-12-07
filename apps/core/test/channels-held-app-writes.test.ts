@@ -1401,6 +1401,88 @@ describe("a held write to an App beside mail in Teams", () => {
   );
 
   it(
+    "declines a held write to an App whose card Teams refuses for what it says, says once that something went wrong, and a later turn's change gets its card",
+    slow,
+    async () => {
+      await mailGranted();
+      const title = `refused-${unique()}`;
+      const { person, app, release } = await notesInTeams(
+        [
+          (notes, released) => writesNote(notes, released, title),
+          () => codeStep(`${replies("LATER-REPLY")} return "held";`),
+        ],
+        "It waits for you to confirm it."
+      );
+      const { conversation } = person.teams;
+      const depot = word();
+      await ownSource(person.userId, `Depot ${depot} opens at seven.`);
+      // Refused for what it says (400), each time it is posted.
+      await failsOnce(conversation, title, 400);
+      await failsOnce(conversation, title, 400);
+      await post(
+        messageFrom(person.teams, {
+          text: `When does depot ${depot} open? Note it.`,
+        })
+      );
+      const { object: ownChat } = await teamsConversationOf(
+        person.userId,
+        { kind: "direct" },
+        conversation
+      );
+      const holds = async () =>
+        await runInDurableObject(ownChat, (_instance, state) =>
+          state.storage.sql
+            .exec<{ status: string }>("SELECT status FROM held_app_calls")
+            .toArray()
+            .map(({ status }) => status)
+        );
+      const { lines } = await reached(conversation);
+      const first = {
+        said: lines.filter((line) => line === say("failed", "en")).length,
+        holds: await holds(),
+      };
+      await post(
+        messageFrom(person.teams, {
+          text: "Reply LATER-REPLY to the depot mail AAMkAD-0042.",
+        })
+      );
+      const cards = await cardsIn(conversation);
+      const later = cards.find(({ shown }) =>
+        shown.facts.some(({ value }) => value.includes("LATER-REPLY"))
+      );
+      expect({
+        first,
+        later: later?.value !== undefined,
+        refusedAgain: cards.some(({ shown }) =>
+          shown.facts.some(({ value }) => value.includes(title))
+        ),
+        titles: await noteTitles(person.userId, app, release),
+      }).toStrictEqual({
+        first: { said: 1, holds: ["declined"] },
+        later: true,
+        refusedAgain: false,
+        titles: [],
+      });
+      // Settled: the reply declined, and the turn goes on to its end.
+      const [reply] = await heldFor(person, "chat_app");
+      await person.api.pendingActions.decline(reply?.id ?? "");
+      await vi.waitFor(
+        async () => {
+          const { activities } = await reached(conversation);
+          expect(
+            activities.filter((activity) =>
+              JSON.stringify(activity).includes(
+                "It waits for you to confirm it."
+              )
+            )
+          ).toHaveLength(2);
+        },
+        { timeout: 30_000, interval: 50 }
+      );
+    }
+  );
+
+  it(
     "declines a mail reply its conversation can't be reached to check once the write to an App before it on the card ran: nothing waits behind the card",
     slow,
     async () => {

@@ -613,8 +613,9 @@ export class ChannelConversation extends ConversationObject {
   /**
    * Posts the cards of the writes the turn holds (the turn of its latest
    * code run, which holds them) that no card of it showed yet, each marked
-   * shown once the platform took it; one it never will stops the turn. A
-   * write still waiting from before is
+   * shown once the platform took it. Of one it never will take, the
+   * writes to an App are declined, and the turn that waits on the change
+   * it shows stops. A write still waiting from before is
    * on the next turn's card again (`heldCards`), so it is never left
    * without one. A card warns of mail its writes were held after
    * (`ChatCodeRuns.mailed`), whichever turn's card it is.
@@ -650,15 +651,23 @@ export class ChannelConversation extends ConversationObject {
     // it, never one started since.
     const held = this.conversation.write.get();
     for (const { card, writes } of cards) {
+      const parked = held !== undefined && writes.includes(held.id);
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-      if (!(await this.#sent(thread, card, locale, false))) {
-        // Never taken, and decided nowhere else: the turn stops, which
-        // declines it, and its end says something went wrong (`#giveUp`).
-        if (held !== undefined) {
+      if (!(await this.#sent(thread, card, locale, !parked))) {
+        // Never taken, the same card refused again, and decided nowhere
+        // else: its writes to an App declined; a change its turn waits on
+        // stops that turn, whose end declines it and says something went
+        // wrong (`#giveUp`).
+        // oxlint-disable-next-line no-await-in-loop -- once a card refused
+        await this.#declineUnshown(
+          where,
+          writes.filter((id) => id !== held?.id)
+        );
+        if (parked) {
           // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
           await this.conversation.abort(held.turnId);
+          return;
         }
-        return;
       }
       this.#write(() => {
         const shown = this.#heldShown(turn.turnId).filter((id) =>
@@ -670,6 +679,37 @@ export class ChannelConversation extends ConversationObject {
         });
         runs.forgetMailed(mailed.filter((id) => !waiting.includes(id)));
       });
+    }
+  }
+
+  /**
+   * Declines the writes to an App `ids` of `where`'s person that no card
+   * can show, as a Cancel would (held-app-calls.ts `declineHeldAppCall`),
+   * each best effort.
+   */
+  async #declineUnshown(where: Row, ids: readonly string[]): Promise<void> {
+    for (const id of ids) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time, each recorded
+        const row = await this.conversation.decideHeldAppCall(
+          { userId: where.userId, staff: false },
+          where.platform,
+          id,
+          { confirm: false },
+          Date.now()
+        );
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await this.conversation.heldAppCallDecided(
+          where.userId,
+          row,
+          "declined"
+        );
+      } catch (error) {
+        log.warn("channel.decline_failed", {
+          channelConversation: this.ctx.id.name,
+          ...errorFields(error),
+        });
+      }
     }
   }
 
