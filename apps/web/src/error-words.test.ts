@@ -126,6 +126,11 @@ const areaCodes: [string, string][] = [
     "connection.connector_exists": true,
     "connection.company_network_unavailable": true,
     "connection.connector_built_in": true,
+    // Only core's calls of a client connector's versions get these, and
+    // no page shows those yet (GRA-1378's later issues give them words).
+    "connection.connector_version_exists": false,
+    "connection.connector_version_stale": false,
+    "connection.client_connectors_unavailable": false,
   }),
   ...personCodes(connectErrors, {
     "connect.invalid": false,

@@ -3,6 +3,7 @@ import {
   actionShowsSchema,
   appProviderSchema,
   catalogGroups,
+  clientConnectorIdSchema,
   connectorKeyHeaderSchema,
   connectorTitleSchema,
   connectorUrlMaxLength,
@@ -21,6 +22,9 @@ import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
   connectorIsolateRequests,
   contentItemParameter,
+  freeRouteIssue,
+  itemIdPartNames,
+  itemIdTemplatesIssue,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   httpMethods,
@@ -30,6 +34,7 @@ import {
   maxEventIdLength,
   maxPollEvents,
   maxProvenanceItems,
+  ownRouteProblem,
   parameterSegment,
   pathParameters,
   readAs,
@@ -151,6 +156,16 @@ export const routeSchema = z
     "Only a GET may follow a redirect"
   );
 export type Route = z.infer<typeof routeSchema>;
+
+/**
+ * A route that only reads, a GET or a HEAD: what a content read sends by
+ * its own routes, which connect's egress binds to the items it reads
+ * (its `joint`). Its one-write rule counts no request of them.
+ */
+export const readRouteSchema = routeSchema.refine(
+  ({ method }) => method === "GET" || method === "HEAD",
+  "A content read's own routes are GETs and HEADs"
+);
 
 /** Most requests one action may declare. */
 const maxRoutes = 32;
@@ -303,12 +318,14 @@ const maxHosts = 16;
 /**
  * A connector's name: its package's, and its app's slug; or the ID of
  * one made from a URL, which the source generated for it names it by
- * (`urlConnectorIdSchema`). A release's connector never takes that form
+ * (`urlConnectorIdSchema`), or of one a client built in Grasp
+ * (`clientConnectorIdSchema`). A release's connector takes neither form
  * (connect's build.ts).
  */
 export const connectorNameSchema = z.union([
   z.string().regex(/^[a-z][a-z0-9-]{0,62}$/u),
   urlConnectorIdSchema,
+  clientConnectorIdSchema,
 ]);
 
 /**
@@ -456,13 +473,19 @@ export type PlacesManifest = z.infer<typeof placesManifestSchema>;
  * at most its place, the action's resource, and its payload is what each
  * record it reads is, which names the record by its required string `id`.
  * It may declare reads of its own (`routes`), GETs and HEADs on the
- * connector's hosts, each naming the action's resource as its only path
- * parameter where the action has one, so connect's egress holds them to
- * the place as it holds the action's: a poll reaches the action's routes
- * and those. Its permission is still its action's. Where the action has
- * no resource, they name no parameter, and nothing ties them to what the
- * action reads: they are any reads on the connector's hosts that this
- * manifest shows whoever reviews or approves the connector. A sync with a
+ * connector's hosts, naming no path parameter but the action's resource
+ * (`ownRouteProblem`): a poll reaches the action's routes and those, and
+ * its permission is still its action's. Where a route of the action names
+ * its resource in the path, each names it too, so connect's egress holds
+ * them to the place as it holds the action's. Where every route of the
+ * action leaves it out (Google Drive takes a shared drive in the query),
+ * one that leaves it out stays on the action's hosts, and the egress ties
+ * it to neither the place nor the action's paths: the sync's own code
+ * holds it to the place, and this manifest is what whoever reviews or
+ * approves the connector relies on. Where the action has no resource,
+ * they name no parameter, and nothing ties them to what the action reads:
+ * they are any reads on the connector's hosts that this manifest shows
+ * whoever reviews or approves the connector. A sync with a
  * place may say how its places are found (`places`), each then read as a
  * source of its own.
  */
@@ -494,8 +517,9 @@ export const eventManifestSchema = z
      * A sync of Brain items answers its records' content
      * (`syncContentMethod`), sending its read action's routes, its own,
      * and these: GETs and HEADs, a GET maybe following a redirect, each
-     * naming no path parameter but `{item}`, which connect's egress holds
-     * to the IDs asked for, and the action's resource.
+     * naming no path parameter but `{item}` and an ID's parts, which
+     * connect's egress holds together to one ID asked for, the action's
+     * resource, and its free parameter, last, under bound ones.
      */
     content: z
       .strictObject({
@@ -511,6 +535,22 @@ export const eventManifestSchema = z
               ),
             "Content only reads: its routes are GETs and HEADs, delivering to nobody"
           ),
+        /** The shapes its item IDs come in (event.ts `ContentDeclaration`). */
+        itemId: z
+          .array(z.string().min(1).max(256))
+          .min(1)
+          .optional()
+          .superRefine((templates, context) => {
+            const issue = itemIdTemplatesIssue(templates ?? []);
+            if (issue !== undefined) {
+              context.addIssue({ code: "custom", message: issue });
+            }
+          }),
+        /** Its free parameter (event.ts `ContentDeclaration`). */
+        free: z
+          .string()
+          .regex(/^[A-Za-z_]\w*$/u)
+          .optional(),
       })
       .optional(),
     places: placesManifestSchema.optional(),
@@ -819,7 +859,11 @@ export const connectorManifestSchema = z
      * Whose token or key a call gets: a connection with this provider's.
      * An app with its own record (a suite's among them: `isSuite`).
      */
-    provider: z.union([appProviderSchema, urlConnectorIdSchema]),
+    provider: z.union([
+      appProviderSchema,
+      urlConnectorIdSchema,
+      clientConnectorIdSchema,
+    ]),
     /**
      * An app's provider record: how a person signs in to it (sign-in.ts).
      * Required for an app; a connector of the old kit may leave it to the
@@ -960,6 +1004,20 @@ export const connectorManifestSchema = z
     // the catalog lists it by its title. A group, categories or products,
     // which a routine is matched to, are a release's to say.
     "A connector made from a URL has no catalog entry of its own"
+  )
+  .refine(
+    ({ name, title, provider, catalog, mcp }) =>
+      (!clientConnectorIdSchema.safeParse(name).success &&
+        !clientConnectorIdSchema.safeParse(provider).success) ||
+      (provider === name &&
+        title !== undefined &&
+        catalog === undefined &&
+        mcp === undefined),
+    // A client's connector goes by the ID the platform made for it, as
+    // its own provider: its connections are to it alone, and no other
+    // connector takes that ID as its name or its provider. It is listed
+    // by its title; a catalog entry is a release's to say.
+    "A connector a client built is its own provider by its ID, with its title, and has no catalog entry or MCP server"
   )
   .refine(
     ({ signIn, scopes }) =>
@@ -1147,21 +1205,25 @@ export const connectorManifestSchema = z
   .refine(
     ({ actions, events = {} }) =>
       Object.values(events).every(({ action, routes = [] }) => {
-        const resource = Object.hasOwn(actions, action)
-          ? (actions[action]?.resource ?? null)
-          : null;
-        return routes.every(({ path }) => {
-          const parameters = pathParameters(path);
-          return resource === null
-            ? parameters.length === 0
-            : parameters.length > 0 &&
-                parameters.every((each) => each === resource);
-        });
+        const read = Object.hasOwn(actions, action)
+          ? actions[action]
+          : undefined;
+        const held = {
+          resource: read?.resource ?? null,
+          routes: read?.routes ?? [],
+        };
+        return routes.every(
+          (route) => ownRouteProblem(held, route) === undefined
+        );
       }),
     // The egress binds that parameter to the place a poll is sent, as it
-    // binds the action's, and nothing else: a route without it, or with
-    // another, would reach anything there.
-    "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource"
+    // binds the action's, and nothing else (`ownRouteProblem`): a route
+    // with another would reach anything there, and one without it, of an
+    // action the egress holds to its resource by the path, would reach
+    // past what the action can. An action that takes its resource
+    // elsewhere (Google Drive's, in the query) is held to it by its own
+    // code, and the sync's routes may leave it out on the action's hosts.
+    "A sync's own routes name no path parameter but its read action's resource, and name it unless every route of that action leaves it out of the path; then they stay on that action's hosts"
   )
   .refine(
     ({ actions, events = {} }) =>
@@ -1174,12 +1236,17 @@ export const connectorManifestSchema = z
         const resource = Object.hasOwn(actions, action)
           ? (actions[action]?.resource ?? null)
           : null;
+        const parts = itemIdPartNames(content.itemId ?? []);
+        const { free } = content;
         const bound = new Set([
           contentItemParameter,
+          ...parts,
           ...(resource === null ? [] : [resource]),
+          ...(free === undefined ? [] : [free]),
         ]);
         return (
-          resource !== contentItemParameter &&
+          (resource === null ||
+            ![contentItemParameter, ...parts].includes(resource)) &&
           content.routes.every(({ path }) => {
             const parameters = pathParameters(path);
             return (
@@ -1189,10 +1256,47 @@ export const connectorManifestSchema = z
           })
         );
       }),
-    // The egress binds `{item}` to the IDs a content read asks for, and the
-    // resource to the place: a route with another parameter would reach
-    // anything there, and one of a place without either anything in it.
-    `Content routes name no path parameter but {${contentItemParameter}} and their read action's resource, and one of them where it has a resource`
+    // The egress binds `{item}` and an ID's parts to the IDs a content read
+    // asks for, and the resource to the place: a route with another
+    // parameter would reach anything there, and one of a place without
+    // any of them anything in it.
+    `Content routes name no path parameter but {${contentItemParameter}}, the parts of an item ID, their free parameter and their read action's resource, and one of them where it has a resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, content }) => {
+        const free = content?.free;
+        if (free === undefined) {
+          return true;
+        }
+        const resource = Object.hasOwn(actions, action)
+          ? (actions[action]?.resource ?? null)
+          : null;
+        const parts = itemIdPartNames(content?.itemId ?? []);
+        return (
+          ![contentItemParameter, ...parts, resource].includes(free) &&
+          (content?.routes ?? []).every(
+            ({ path }) => freeRouteIssue(path, free, parts) === undefined
+          )
+        );
+      }),
+    // The egress lets a free parameter take any value, so only where it
+    // names a child of an item read: last, under that item's own bound
+    // parameters (`freeRouteIssue`), never a name they bind.
+    `A content route names its free parameter once, as its last segment, under {${contentItemParameter}} or an item ID's parts alone; and it is none of those, nor the read action's resource`
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, routes = [], content }) => {
+        const reads = [...(actions[action]?.routes ?? []), ...routes];
+        return (content?.routes ?? []).every(
+          (route) => !reads.some((read) => routesOverlap(route, read))
+        );
+      }),
+    // Connect's egress tries the read action's routes and the sync's own
+    // first: a request one of them could match goes by it, without the
+    // content route's binding or redirects.
+    "A content route overlaps none of its read action's routes or its sync's own"
   )
   .refine(
     ({ actions }) =>
