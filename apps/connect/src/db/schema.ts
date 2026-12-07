@@ -255,7 +255,7 @@ export const connections = sqliteTable(
  * A connector's version: the one ES module core built for it (the
  * compiler's `connector` target), and the manifest connect read by loading
  * that module in an isolate of its own that reaches nothing, never one it
- * was handed. `id` names the build as `nativeRelease` names a release's:
+ * was handed. `id` names the build as `releaseNamed` names a release's:
  * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
  * Never changed once written: migration 0056's triggers refuse an update
  * of its code, manifest, hash, connector or number, a second row of its ID

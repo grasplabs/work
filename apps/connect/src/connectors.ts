@@ -12,9 +12,10 @@ import { exports } from "cloudflare:workers";
 
 import type { NativeConnector } from "./bundled-connectors.ts";
 import { endRun, openRun, writesIn } from "./call-writes.ts";
+import type { VersionRefusal } from "./client-connectors.ts";
 import type { Connection } from "./connections.ts";
 import { connectorEndpoint, loadConnector } from "./connector-isolate.ts";
-import { connectorFor } from "./connector-lookup.ts";
+import { connectorLookup } from "./connector-lookup.ts";
 import type { Connector } from "./connector-lookup.ts";
 import type { EgressProps } from "./egress.ts";
 import { callTimeoutMs, mcpServer, nativeResponseBytes } from "./mcp.ts";
@@ -56,21 +57,40 @@ export interface NativeAction {
 }
 
 /**
+ * Which build of a native connector a call ran, or would have, for its
+ * audit event: set once its connector is found, and why a client
+ * connector's live version isn't run, when it isn't.
+ */
+export interface BuildRan {
+  connectorVersion?: string;
+  versionRefused?: VersionRefusal;
+}
+
+/**
  * The action `action` of the native connector `connection` names, from its
  * manifest alone: nothing is loaded and no token is read. Refuses a
- * connector `connectorFor` doesn't find, one for another provider than the
- * connection's (its token must never go to another provider's hosts), and
- * an action the connector doesn't declare.
+ * connector `connectorLookup` doesn't find or doesn't run, one for another
+ * provider than the connection's (its token must never go to another
+ * provider's hosts), and an action the connector doesn't declare. `ran`
+ * is told which build it found, and why a version isn't run.
  */
 export const nativeAction = async (
   env: Env,
   connection: Connection,
-  action: string
+  action: string,
+  ran: BuildRan = {}
 ): Promise<NativeAction> => {
-  const connector = await connectorFor(env, connection.server);
+  const found = await connectorLookup(env, connection.server);
+  if (found !== undefined && "refused" in found) {
+    ran.connectorVersion = found.version;
+    ran.versionRefused = found.refused;
+  }
+  const connector =
+    found === undefined || "refused" in found ? undefined : found;
   if (connector?.manifest.provider !== connection.provider) {
     throw connectErrors.create("connect.server_unavailable");
   }
+  ran.connectorVersion = connector.release;
   const { actions } = connector.manifest;
   const declared = Object.hasOwn(actions, action) ? actions[action] : undefined;
   if (declared === undefined) {

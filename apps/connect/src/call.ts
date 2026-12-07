@@ -41,6 +41,7 @@ import {
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
 import { nativeAction, nativeServer } from "./connectors.ts";
+import type { BuildRan } from "./connectors.ts";
 import {
   effectKeyOf,
   hashCall,
@@ -239,7 +240,7 @@ const heldAnswer: StoredAnswer = {
  * whether it claimed its key to go out (`claimed`): from then on, an error
  * leaves its outcome unknown.
  */
-export interface CallProgress extends Repeat {
+export interface CallProgress extends Repeat, BuildRan {
   sideEffect?: boolean;
   claimed?: boolean;
   /** Set once a call of unknown outcome was taken up again to recover it. */
@@ -299,7 +300,8 @@ const actionFor = async (
   env: Env,
   connection: Connection,
   claims: CapabilityClaims,
-  action: string
+  action: string,
+  ran: BuildRan
 ): Promise<{
   tool: McpTool;
   recovery: RecoveryMode;
@@ -321,7 +323,7 @@ const actionFor = async (
   const chosenNow = async () =>
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
-    const native = await nativeAction(env, connection, action);
+    const native = await nativeAction(env, connection, action, ran);
     // An admin's block on the suite is the last word, whoever calls.
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
@@ -1132,7 +1134,7 @@ export const carryOut = async (
   }
 
   const { tool, recovery, release, takesFiles, open, openLookup } =
-    await actionFor(env, connection, claims, call.action);
+    await actionFor(env, connection, claims, call.action, progress);
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);
