@@ -49,29 +49,25 @@ const grantSchema = z.strictObject({
 const db = (env: Pick<Env, "DB">) => drizzle(env.DB);
 
 /**
- * How many codes past their minute one open sweeps at most: a burst of
- * old ones is swept over the opens that follow, never all by one.
+ * How many codes past their minute one keep sweeps at most: a burst of
+ * old ones is swept over the keeps that follow, never all by one.
  */
 export const frameCodesSweptPerOpen = 100;
 
 /**
- * Keeps an open's code and its key (each by its hash) for `grant`, and
- * sweeps up to `frameCodesSweptPerOpen` codes past their minute, found by
- * the index on `expires_at`.
+ * Keeps `rows`, and sweeps up to `frameCodesSweptPerOpen` codes past their
+ * minute, found by the index on `expires_at`, in the same batch: every
+ * code kept, whatever its use, sweeps, so none outlives its minute by
+ * more than the keeps that follow it.
  */
-export const keepFrameCodes = async (
+const keepSwept = async (
   env: Pick<Env, "DB">,
-  app: AppId,
-  { code, key }: { code: string; key: string },
-  grant: FrameGrant
+  rows: [
+    typeof appFrameCodes.$inferInsert,
+    ...(typeof appFrameCodes.$inferInsert)[],
+  ]
 ): Promise<void> => {
   const kept = db(env);
-  const shared = {
-    appId: app,
-    userId: grant.userId,
-    grant: JSON.stringify(grant),
-    expiresAt: grant.until,
-  };
   await kept.batch([
     kept
       .delete(appFrameCodes)
@@ -85,10 +81,26 @@ export const keepFrameCodes = async (
             .limit(frameCodesSweptPerOpen)
         )
       ),
-    kept.insert(appFrameCodes).values([
-      { hash: code, use: "open", key, ...shared },
-      { hash: key, use: "enter", ...shared },
-    ]),
+    kept.insert(appFrameCodes).values(rows),
+  ]);
+};
+
+/** Keeps an open's code and its key (each by its hash) for `grant` (`keepSwept`). */
+export const keepFrameCodes = async (
+  env: Pick<Env, "DB">,
+  app: AppId,
+  { code, key }: { code: string; key: string },
+  grant: FrameGrant
+): Promise<void> => {
+  const shared = {
+    appId: app,
+    userId: grant.userId,
+    grant: JSON.stringify(grant),
+    expiresAt: grant.until,
+  };
+  await keepSwept(env, [
+    { hash: code, use: "open", key, ...shared },
+    { hash: key, use: "enter", ...shared },
   ]);
 };
 
@@ -197,9 +209,8 @@ export const keepFrameSeal = async (
   grant: FrameGrant,
   binding: string
 ): Promise<void> => {
-  await db(env)
-    .insert(appFrameCodes)
-    .values({
+  await keepSwept(env, [
+    {
       hash,
       use: "seal",
       appId: app,
@@ -207,13 +218,15 @@ export const keepFrameSeal = async (
       grant: JSON.stringify(grant),
       binding: await sha256Hex(binding),
       expiresAt: grant.until,
-    });
+    },
+  ]);
 };
 
 /**
  * Keeps the renewal key whose hash is `hash` (`renew`), which gives a
  * frame of App `app` at `grant`'s host that entered for its person before
- * the cookie of their session now: once, within its minute.
+ * the cookie of their session now: once, within its minute
+ * (`keepSwept`).
  */
 export const keepFrameRenewal = async (
   env: Pick<Env, "DB">,
@@ -221,16 +234,16 @@ export const keepFrameRenewal = async (
   hash: string,
   grant: FrameGrant
 ): Promise<void> => {
-  await db(env)
-    .insert(appFrameCodes)
-    .values({
+  await keepSwept(env, [
+    {
       hash,
       use: "renew",
       appId: app,
       userId: grant.userId,
       grant: JSON.stringify(grant),
       expiresAt: grant.until,
-    });
+    },
+  ]);
 };
 
 /**

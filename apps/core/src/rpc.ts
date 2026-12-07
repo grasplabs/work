@@ -138,6 +138,11 @@ const signInOptions = (env: Env): SignInOption[] => {
 /** Who a connection signed in as, and how to read whether they still are. */
 export interface ConnectionReading {
   env: Env;
+  /**
+   * Whose connection it is: a tab's own, or an App frame's, which the
+   * person's object keeps apart (person-connections.ts).
+   */
+  kind: "connection" | "frame";
   connectedAs: Identity;
   /** When the session ends. */
   expiresAt: Date;
@@ -235,7 +240,7 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  *   its own session decides.
  */
 export const connectionAuthority = (
-  { env, connectedAs, expiresAt, read }: ConnectionReading,
+  { env, kind, connectedAs, expiresAt, read }: ConnectionReading,
   server: WebSocket
 ): ConnectionAuthority => {
   /**
@@ -425,7 +430,7 @@ export const connectionAuthority = (
         const followed = await followObject({
           open: async () =>
             await workspace(env, personalWorkspaceId(connectedAs.userId)).fetch(
-              "https://person/connection",
+              `https://person/${kind}`,
               {
                 headers: { Upgrade: "websocket" },
               }
@@ -502,6 +507,7 @@ const sessionApi = async (
   const { check, closing, ending, endConnection } = connectionAuthority(
     {
       env,
+      kind: "connection",
       connectedAs,
       expiresAt,
       // A guest's too: each namespace answers them as nobody but for

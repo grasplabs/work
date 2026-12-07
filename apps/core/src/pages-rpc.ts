@@ -1,3 +1,5 @@
+import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
+import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { appErrors } from "@grasp-os/shared/apps";
 import type { App } from "@grasp-os/shared/apps";
 import type {
@@ -43,6 +45,7 @@ import {
 } from "./page-delivery.ts";
 import type { FrameBuild } from "./page-delivery.ts";
 import { stageSealedFrame } from "./page-frame.ts";
+import { pageLink } from "./page-links.ts";
 import {
   QuerySubscriptions,
   hasRoleNow,
@@ -548,6 +551,38 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
           { userId: by.userId, sessionId: this.#sessionId },
           address
         )
+    );
+  }
+
+  async checkLink(
+    app: string,
+    build: PageBuild,
+    resource: string,
+    url: string
+  ): Promise<LinkDecision> {
+    return await this.#forBuild(
+      "pages.checkLink",
+      app,
+      build,
+      "link",
+      async (by, id) => await pageLink(this.#env, by, id, { resource, url })
+    );
+  }
+
+  async openLink(
+    app: string,
+    build: PageBuild,
+    resource: string,
+    url: string,
+    intent: LinkIntent
+  ): Promise<LinkDecision> {
+    return await this.#forBuild(
+      "pages.openLink",
+      app,
+      build,
+      "link",
+      async (by, id) =>
+        await pageLink(this.#env, by, id, { resource, url, intent })
     );
   }
 

@@ -19,7 +19,7 @@ import {
   appFunctionPath,
   artifactSchema,
   pageBuildHeader,
-  pageBuildParameter,
+  pageLiveProtocol,
   pageEnterPath,
   pageEnteredPath,
   pageFrameForgotten,
@@ -30,6 +30,7 @@ import {
   pageProblemsPath,
   pageRenewPath,
   pageSignedOutPath,
+  rateLimited,
   streamCallActions,
 } from "@grasp-os/shared/pages";
 import type { PageFrameOpen, StreamCallAction } from "@grasp-os/shared/pages";
@@ -46,6 +47,7 @@ import { memberFrom, memberReads, sessionPerson } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
 import { apps, sessions, users } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
+import { appHost } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import {
   bindFrameKey,
@@ -585,9 +587,16 @@ export const openFrame = async (
   return { address: address.origin, code, key };
 };
 
+/** What each refusal of `refusal` says. */
+const refusalTexts = {
+  403: "Not allowed",
+  404: "Not found",
+  429: "Too many requests",
+} as const;
+
 /** A plain refusal on an App's address: nothing runs, nothing is kept. */
-const refusal = (status: 403 | 404): Response =>
-  new Response(status === 404 ? "Not found" : "Not allowed", {
+const refusal = (status: 403 | 404 | 429): Response =>
+  new Response(refusalTexts[status], {
     status,
     headers: { "cache-control": "no-store" },
   });
@@ -862,7 +871,8 @@ const forgetResponse = async (
  * A key that gives `by`'s frame at `address`, one of an App's own
  * addresses, the cookie of their session now, in place of one of theirs
  * from before (`renewResponse`): `app.not_found` unless they may use the
- * App there now. Kept a minute, once (frame-codes.ts).
+ * App there now, `page.rate_limited` past their requests of its pages,
+ * counted beside who may. Kept a minute, once (frame-codes.ts).
  */
 export const renewalFor = async (
   env: Env,
@@ -871,14 +881,21 @@ export const renewalFor = async (
 ): Promise<string> => {
   const host = URL.parse(address)?.host ?? "";
   const found = host === "" ? undefined : await appAtHost(env, host);
-  if (
-    found === undefined ||
-    !(await mayUse(env, by, {
-      app: found.app,
-      draft: found.kind !== "published",
-    }))
-  ) {
+  const [may, admitted] =
+    found === undefined
+      ? [false, false]
+      : await Promise.all([
+          mayUse(env, by, {
+            app: found.app,
+            draft: found.kind !== "published",
+          }),
+          appHost(env, found.app).admitRequest(by.userId),
+        ]);
+  if (found === undefined || !may) {
     throw appErrors.create("app.not_found");
+  }
+  if (!admitted) {
+    throw rateLimited();
   }
   const key = frameSecret();
   await keepFrameRenewal(env, found.app, await sha256Hex(key), {
@@ -901,9 +918,10 @@ const renewSchema = z.strictObject({ key: z.string().max(64) });
  * the session that cookie named ended (`pageRenewPath`): its own
  * address's request alone, with the key the page handed it
  * (`renewalFor`), taken once, for the same person the cookie it carries
- * names, who may use the App here now. The address keeps what it kept,
- * as it kept it for that same person: nothing is wiped, so the App goes
- * on as it was. Anyone else needs the entry, which forgets first.
+ * names, who may use the App here now, counted against their requests
+ * of the App's pages before the key is read. The address keeps what it
+ * kept, as it kept it for that same person: nothing is wiped, so the App
+ * goes on as it was. Anyone else needs the entry, which forgets first.
  */
 const renewResponse = async (
   env: Env,
@@ -911,18 +929,24 @@ const renewResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
+  const held = await cookieSession(env, request, url.host);
+  if (held === undefined) {
+    return refusal(403);
+  }
+  if (!(await appHost(env, app).admitRequest(held.userId))) {
+    return refusal(429);
+  }
   const text = await boundedText(request.body, enterBytes);
   const asked = renewSchema.safeParse(
     text === undefined ? undefined : jsonOf(text)
   ).data;
-  const hash = asked === undefined ? undefined : await sha256Hex(asked.key);
-  const [grant, held] = await Promise.all([
-    hash === undefined ? undefined : takeFrameRenewal(env, hash, url.host),
-    cookieSession(env, request, url.host),
-  ]);
+  const grant =
+    asked === undefined
+      ? undefined
+      : await takeFrameRenewal(env, await sha256Hex(asked.key), url.host);
   if (
     grant === undefined ||
-    held?.userId !== grant.userId ||
+    held.userId !== grant.userId ||
     !(await mayUse(env, grant, { app, draft }))
   ) {
     log.info("app_host.renew_refused", { appId: app });
@@ -1004,10 +1028,14 @@ const liveResponse = async (
   url: URL,
   { app, draft, requestId }: { app: AppId; draft: boolean; requestId: string }
 ): Promise<Response> => {
+  const offered = (request.headers.get("sec-websocket-protocol") ?? "")
+    .split(",")
+    .map((protocol) => protocol.trim());
   if (
     request.method !== "GET" ||
     request.headers.get("upgrade")?.toLowerCase() !== "websocket" ||
-    request.headers.get("origin") !== url.origin
+    request.headers.get("origin") !== url.origin ||
+    !offered.includes(pageLiveProtocol)
   ) {
     return refusal(403);
   }
@@ -1016,10 +1044,11 @@ const liveResponse = async (
     frameCaller(env, request, url, {
       app,
       draft,
-      mark: url.searchParams.get(pageBuildParameter),
+      // The mark, offered beside the socket's own subprotocol.
+      mark: offered.find((protocol) => protocol !== pageLiveProtocol) ?? null,
     }),
   ]);
-  return frameLiveResponse(env, caller, draft, requestId);
+  return await frameLiveResponse(env, caller, draft, requestId);
 };
 
 /**
@@ -1131,7 +1160,11 @@ const kitAnswer = async (
     : refusal(403);
 };
 
-/** One of the App's modules, for someone its cookie names who may use it here. */
+/**
+ * One of the App's modules, for someone its cookie names who may use it
+ * here, within the modules their frames may load (`AppHost.admitModule`),
+ * counted beside who may: nothing is read for one refused.
+ */
 const moduleResponse = async (
   env: Env,
   request: Request,
@@ -1139,8 +1172,18 @@ const moduleResponse = async (
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
   const session = await cookieSession(env, request, url.host);
-  if (session === undefined || !(await mayUse(env, session, { app, draft }))) {
+  if (session === undefined) {
     return refusal(403);
+  }
+  const [may, admitted] = await Promise.all([
+    mayUse(env, session, { app, draft }),
+    appHost(env, app).admitModule(session.userId),
+  ]);
+  if (!may) {
+    return refusal(403);
+  }
+  if (!admitted) {
+    return refusal(429);
   }
   return (await pageModuleResponse(env, { app, draft }, url)) ?? refusal(404);
 };

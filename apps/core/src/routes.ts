@@ -41,7 +41,6 @@ import { adminSnapshotResponse } from "./admin-snapshot.ts";
 import { adminSummaryResponse } from "./admin-summary.ts";
 import { aiStatusReportResponse } from "./ai-status-report.ts";
 import { appHostResponse } from "./app-hosts.ts";
-import { appLinkResponse, linkRouteOf } from "./app-link-route.ts";
 import { appPictureResponse } from "./app-pictures.ts";
 import { auditExportResponse } from "./audit-rpc.ts";
 import { authBasePath } from "./auth/auth.ts";
@@ -196,9 +195,9 @@ const connectionRouteResponse = async (
 };
 
 /**
- * A page's link channel request (app-link-route.ts), or a run's finished
- * file; `undefined` for any other path. A frame's own requests of its App
- * go to the App's address (app-hosts.ts).
+ * A run's finished file, downloaded from its run sheet; `undefined` for
+ * any other path. A frame's own requests of its App go to the App's
+ * address (app-hosts.ts).
  */
 const appCallResponse = async (
   pathname: string,
@@ -206,18 +205,6 @@ const appCallResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response | undefined> => {
-  const linkRoute = linkRouteOf(pathname, request.method);
-  if (linkRoute === "not_found") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  if (linkRoute !== undefined) {
-    return await appLinkResponse(request, env, linkRoute, requestId);
-  }
-  // A run's finished file, downloaded from its run sheet.
   const runFile = runFileRouteOf(pathname);
   return runFile === undefined
     ? undefined

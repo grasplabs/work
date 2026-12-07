@@ -1,6 +1,6 @@
 // An App's external links (spec 10.7.7, 32.3): which URL a page may ask
 // the page to open through its App's `permission.links` declaration, decided
-// the same way by core (app-link-route.ts), which alone decides, and by
+// the same way by core (page-links.ts), which alone decides, and by
 // the SDK as a declaration is checked. Apart and with nothing imported:
 // the runtime in every page's frame carries the message types, and
 // can't bring Zod along (app-links.ts has the schemas).
@@ -24,9 +24,6 @@
 //   (`isPrivateHost`); only origins a declaration may list
 //   (`originRefusal`) count, whatever a manifest says.
 // - Nothing is fetched or followed: a redirect is the declared origin's own.
-
-/** Where core's link channel is: `<path>/<app>/<resource alias>/<check|open>`. */
-export const appLinksPath = "/api/app-links";
 
 /** The limits of a link, by what they bound. */
 export const linkLimits = {

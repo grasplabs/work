@@ -1,4 +1,5 @@
 import { isPlainObject } from "./json.ts";
+import { packageLimits } from "./packages.ts";
 import { platformLimits } from "./platform-limits.ts";
 import { valueDepth } from "./value-depth.ts";
 
@@ -71,7 +72,7 @@ export const pageRenewPath = "/_grasp/renew";
  * Where a frame's runtime connects to its App's server, on the App's own
  * address (core's app-frame-rpc.ts): one socket per frame, which its
  * calls and live queries go over, with the build its document runs named
- * by `pageBuildParameter`.
+ * as it opens (`pageLiveProtocol`).
  */
 export const pageLivePath = "/_grasp/live";
 
@@ -105,22 +106,47 @@ export const pageProblemsPath = "/_grasp/problems";
  */
 export const pageBuildHeader = "x-grasp-build";
 
-/** The same, as the query of the frame's socket (`pageLivePath`), which a browser opens with no header of its own. */
-export const pageBuildParameter = "build";
+/**
+ * The subprotocol a frame's socket asks for (`pageLivePath`), which core
+ * answers with. A browser sends no header of its own with a socket, so
+ * the frame's start-up script offers core's mark of its build as a second
+ * subprotocol (core's page-frame.ts), which core reads and never answers
+ * with: the socket's `protocol` says only this one and its address holds
+ * no mark, so nothing of the socket the App's code can reach shows it.
+ */
+export const pageLiveProtocol = "grasp-frame";
 
 /**
  * The codes core closes a frame's socket with (`pageLivePath`) that its
- * runtime acts on: the session its cookie named ended (it renews its
- * cookie, then connects again: core's rpc.ts `sessionEndedCloseCode`);
- * its person may not use the App here; at a draft's address, its build is
- * no draft's (a read-only preview, which calls nothing). Neither of the
- * last two connects again.
+ * runtime acts on: the session its cookie named ended, before its time or
+ * at it (it renews its cookie, then connects again: core's rpc.ts
+ * `sessionEndedCloseCode`, `sessionExpiredCloseCode`); its person may not
+ * use the App here; at a draft's address, its build is no draft's (a
+ * read-only preview, which calls nothing); its person asked the App's
+ * pages more than they may (`pageLimits.requests`), each connection
+ * counted as one request. The last three are refusals
+ * (`frameSocketRefusals`); the first two of them are for good, and the
+ * frame never connects again.
  */
 export const frameSocketClosed = {
   sessionEnded: 4401,
+  sessionExpired: 4410,
   refused: 4403,
   noBuild: 4409,
+  rateLimited: 4429,
 } as const;
+
+/**
+ * The refusal each close of a frame's socket for a refusal stands for
+ * (`frameSocketClosed`), by its code: what the same refusal of one of the
+ * frame's requests answers (core's app-hosts.ts). Its message is the
+ * close's reason.
+ */
+export const frameSocketRefusals: Readonly<Record<number, string>> = {
+  [frameSocketClosed.refused]: "request.forbidden",
+  [frameSocketClosed.noBuild]: "app.preview_outdated",
+  [frameSocketClosed.rateLimited]: "page.rate_limited",
+};
 
 /** Where core serves a page's modules to its frame on the App's address, each by its hash. */
 export const pageModulePath = "/_app";
@@ -243,10 +269,24 @@ export const pageLimits = {
    * frame can't flood the page's history.
    */
   navigations: { burst: 20, perMinute: 120 },
-  /** A person's requests of one App's pages (subscriptions apart). */
+  /**
+   * A person's requests of one App's pages (subscriptions apart): each
+   * call, each request of a frame's own at its App's address, and each
+   * socket a frame opens there.
+   */
   requests: {
     burst: platformLimits.browserRequestBurst,
     perMinute: platformLimits.browserRequestsPerMinute,
+  },
+  /**
+   * The modules a person's frames of one App load from its address: a
+   * page's whole build twice over at once, as a page loaded and a
+   * preview's fresh start right after it ask for every module. Apart from
+   * `requests`, which one page's modules would spend in a moment.
+   */
+  modules: {
+    burst: 2 * packageLimits.buildModules,
+    perMinute: 2 * packageLimits.buildModules,
   },
   /** The problems kept of what one person's pages of an App report. */
   callerReports: { burst: 20, perMinute: 20 },
@@ -298,9 +338,9 @@ export const pageFrameReady = "grasp:page-ready";
 
 /**
  * What the page posts the frame to start the page: `{ type, load,
- * artifact, generation }`, with four ports (its calls, its files, its
- * links, the person's acts), or, for a preview's build started for an
- * App's card picture, five (the fifth that picture's: the web app's
+ * artifact, generation, key }`, with two ports (its bridge to the page,
+ * the person's acts), or, for a preview's build started for an App's
+ * card picture, three (the third that picture's: the web app's
  * page-picture.ts), whose clock then stands at {@link pictureMoment}.
  * The frame's document holds the page's code already (core's
  * page-frame.ts), for the build its address named; it starts only if
@@ -332,6 +372,13 @@ export const pageFramePing = "grasp:page-ping";
 
 /** The frame's answer to `pageFramePing`: `{ type, load }`. */
 export const pageFramePong = "grasp:page-pong";
+
+/**
+ * What the frame's start-up script posts on its acts port (the page's
+ * frame-acts.ts) to ask for a key that renews its cookie: the page
+ * answers the key on the same port, or `""` when it has none.
+ */
+export const pageFrameRenewal = "grasp:page-renewal";
 
 /**
  * What a frame's runtime tells the page, `{ type, load }`, when its own

@@ -1,7 +1,16 @@
-import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
+import { appErrors } from "@grasp-os/shared/apps";
+import {
+  authErrors,
+  isExpectedError,
+  requestErrors,
+} from "@grasp-os/shared/errors";
+import type { CodedError } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import type { AppId } from "@grasp-os/shared/ids";
-import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import {
+  frameSocketClosed,
+  pageLiveProtocol,
+} from "@grasp-os/shared/page-limits";
 import {
   pageErrors,
   pageHrefSchema,
@@ -23,7 +32,7 @@ import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 import { admitted, countedRequest } from "./pages-rpc.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
 import { boundedText, jsonOf } from "./request-body.ts";
-import { coreRpcAccounting, CoreRpcTarget } from "./rpc-target.ts";
+import { CoreRpcTarget, frameRpcAccounting } from "./rpc-target.ts";
 import { connectionAuthority, serveRpc } from "./rpc.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { auditStaffRoute } from "./staff-audit.ts";
@@ -245,14 +254,28 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
 }
 
 /**
- * A socket accepted only to be closed with `code` at once: a browser sees
- * no status of a refused upgrade, only a close's code.
+ * The answer to a frame's upgrade that opens `client`: with the
+ * subprotocol it asked for (`pageLiveProtocol`), as a browser fails a
+ * socket whose answer names none of those it offered.
  */
-const closedSocket = (code: number, reason: string): Response => {
+const upgraded = (client: WebSocket): Response =>
+  new Response(null, {
+    status: 101,
+    webSocket: client,
+    headers: { "sec-websocket-protocol": pageLiveProtocol },
+  });
+
+/**
+ * A socket accepted only to be closed with `code` at once, `why` its
+ * reason: a browser sees no status of a refused upgrade, only a close's
+ * code and reason, which the runtime reads as the refusal it stands for
+ * (`frameSocketRefusals`).
+ */
+const closedSocket = (code: number, why: CodedError): Response => {
   const { 0: client, 1: server } = new WebSocketPair();
   server.accept();
-  server.close(code, reason);
-  return new Response(null, { status: 101, webSocket: client });
+  server.close(code, why.message);
+  return upgraded(client);
 };
 
 /**
@@ -260,31 +283,49 @@ const closedSocket = (code: number, reason: string): Response => {
  * read them (app-hosts.ts `frameCaller`): its calls and live queries as
  * `PageFrameRpc` decides them, over Cap'n Web as a browser's connection
  * is served (rpc.ts `serveRpc`), its session read again as every
- * connection's is, and closed as one is when it ends. Closed at once,
- * with a code the runtime reads, for a session gone (it renews its
+ * connection's is, and closed as one is when it ends, sized as the
+ * frame's port to its page is (`frameRpcAccounting`), and kept by the
+ * person's object apart from Grasp's own connections, so a frame's
+ * sockets never push one of those out (person-connections.ts). Closed at
+ * once, with a code the runtime reads, for a session gone (it renews its
  * cookie, then connects again), someone who may not use the App here,
- * or, at a draft's address (`draft`), no draft's build.
+ * a person past their requests of the App's pages (each connection is
+ * one, `countedRequest`), or, at a draft's address (`draft`), no draft's
+ * build.
  */
-export const frameLiveResponse = (
+export const frameLiveResponse = async (
   env: Env,
   caller: FrameCaller | "signed-out" | "refused",
   draft: boolean,
   requestId: string
-): Response => {
+): Promise<Response> => {
   if (caller === "signed-out") {
-    return closedSocket(frameSocketClosed.sessionEnded, "Session ended");
+    return closedSocket(
+      frameSocketClosed.sessionEnded,
+      authErrors.create("auth.unauthenticated")
+    );
   }
   if (caller === "refused") {
-    return closedSocket(frameSocketClosed.refused, "Not allowed");
+    return closedSocket(
+      frameSocketClosed.refused,
+      requestErrors.create("request.forbidden")
+    );
+  }
+  if (!(await appHost(env, caller.app).admitRequest(caller.person.userId))) {
+    return closedSocket(frameSocketClosed.rateLimited, rateLimited());
   }
   if (draft && caller.run === undefined) {
-    return closedSocket(frameSocketClosed.noBuild, "No build");
+    return closedSocket(
+      frameSocketClosed.noBuild,
+      appErrors.create("app.preview_outdated")
+    );
   }
   const { 0: client, 1: server } = new WebSocketPair();
   server.accept();
   const { check, closing, endConnection } = connectionAuthority(
     {
       env,
+      kind: "frame",
       connectedAs: caller.person,
       expiresAt: caller.expiresAt,
       read: caller.read,
@@ -303,8 +344,8 @@ export const frameLiveResponse = (
   closing.addEventListener("abort", () => {
     frame.close();
   });
-  serveRpc(server, frame, coreRpcAccounting, requestId, endConnection);
-  return new Response(null, { status: 101, webSocket: client });
+  serveRpc(server, frame, frameRpcAccounting, requestId, endConnection);
+  return upgraded(client);
 };
 
 /** The most bytes of a problem's body read: its message and stack, held to size, and where. */
@@ -321,12 +362,14 @@ const problemSchema = z.strictObject({
 
 /**
  * Keeps a problem a frame's page ran into, as `caller` (app-hosts.ts
- * `frameCaller`): a running App's in the App's error log its builders
- * read, at the version its build's mark names, counted against what one
- * person's pages and all of the App's may report before anything of it is
- * read; a draft's preview's for the next check of the draft by any
- * builder's agent (`AppPreview.report`), at the build of the draft it
- * names. Code core didn't serve has no version to report at.
+ * `frameCaller`), counted against what one person's pages and all of the
+ * App's may report before anything of it is read, a draft's preview's as
+ * a running App's: a running App's in the App's error log its builders
+ * read, at the version its build's mark names, only while that build gets
+ * the App's data (a revoked release's frame keeps nothing); a draft's
+ * preview's for the next check of the draft by any builder's agent
+ * (`AppPreview.report`), at the build of the draft it names. Code core
+ * didn't serve has no version to report at.
  */
 export const frameProblemResponse = async (
   request: Request,
@@ -336,6 +379,11 @@ export const frameProblemResponse = async (
 ): Promise<Response> => {
   const { app, run, person } = caller;
   try {
+    // Counted before it is read: a report that says nothing valid, or more
+    // than is kept, costs the App's log one number at most.
+    if (!(await appHost(env, app).admitReport(person.userId))) {
+      throw rateLimited();
+    }
     if (run?.kind === "draft") {
       const told = pageErrors.parse(
         "page.invalid",
@@ -345,11 +393,6 @@ export const frameProblemResponse = async (
       await appPreview(env, app).report(told.at, told.path, told.problem);
       return Response.json({});
     }
-    // Counted before it is read: a report that says nothing valid, or more
-    // than is kept, costs the App's log one number at most.
-    if (!(await appHost(env, app).admitReport(person.userId))) {
-      throw rateLimited();
-    }
     const told = pageErrors.parse(
       "page.invalid",
       problemSchema,
@@ -358,6 +401,10 @@ export const frameProblemResponse = async (
     if (run === undefined) {
       throw pageErrors.create("page.invalid");
     }
+    await requireDelivery(env, person, app, run.build, {
+      operation: "report",
+      stage: "admission",
+    });
     await appHost(env, app).logError({
       at: new Date().toISOString(),
       version: run.build.version,

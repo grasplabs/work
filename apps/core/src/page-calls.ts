@@ -648,7 +648,7 @@ const admittedPageCall = async (
 
 /**
  * A page's call of its App's functions (see the header), as the frame's
- * way to its App on the tab's connection hands it over (pages-rpc.ts,
+ * socket at its App's address hands it over (app-frame-rpc.ts,
  * `PageFrameRpc.call`), once counted: `by` is who the connection's session
  * says calls, the person the frame is for; `rows` what the call is
  * admitted on, read in one batch (call-admission.ts); `run` the frame's;

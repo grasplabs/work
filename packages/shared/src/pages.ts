@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { LinkIntent } from "./app-link-limits.ts";
+import type { LinkDecision } from "./app-links.ts";
 import type {
   DecisionAnswerInput,
   DecisionConfirmation,
@@ -14,9 +16,10 @@ import { pageFrameMounted, pageFrameReady, pageLimits } from "./page-limits.ts";
 // An App's pages run in a sandboxed frame in the frontend (apps/web), at
 // the App's own address (./app-addresses.ts): a document core serves for
 // one build (core's page-frame.ts), which runs that build's modules and
-// nothing else, connected to its App's server through the page and core.
-// Core checks the person's session and role on every call; the frame only
-// ever talks to the page.
+// nothing else, and calls its App's server at that address itself
+// (@grasp-os/runtime's frame-link.ts). Core checks the person's session
+// and role on every call; the frame asks Grasp's page only for what is
+// the page's alone (its bridge).
 
 /**
  * The WebRTC interfaces that open a peer connection: the one way out of a
@@ -83,13 +86,14 @@ export {
   pageFrameForgotten,
   pageFramePing,
   pageFramePong,
+  pageFrameRenewal,
   pageFrameReady,
   pageKitPath,
   pageLanguageOf,
   pageLanguages,
   pageLivePath,
   pageBuildHeader,
-  pageBuildParameter,
+  pageLiveProtocol,
   pageLimits,
   pageModulePath,
   pageEnterPath,
@@ -435,7 +439,7 @@ export interface QuerySnapshotPush {
  * (`PagesApi.watchVersion`): the version current now (null while it
  * has none), read for the person; `recheck` when their access to the App,
  * or a build's delivery (its release revoked), may have dropped, so the page asks each frame's
- * build again (`PageFrameApi.delivery`). A refusal, the person having
+ * build again (`PagesApi.delivery`). A refusal, the person having
  * lost the App or their session, is the last push.
  */
 export type AppVersionPush =
@@ -496,7 +500,7 @@ export interface PageFrameApi {
    * again. One connection follows at most 100 queries at once, and a
    * person 500 of one App (`page.too_many_queries`). Core takes a push as
    * shown once what `onSnapshot` returned settles: the page returns once
-   * its frame holds it (@grasp-os/runtime's own-server.ts).
+   * its frame holds it (@grasp-os/runtime's frame-link.ts).
    */
   watchQuery: (
     request: string,
@@ -573,9 +577,34 @@ export interface PagesApi {
    * A key that gives a frame at `address`, one of the App's own addresses,
    * that entered for this person before, the cookie of their session now
    * (`pageRenewPath`, core's app-hosts.ts): once, within a minute.
-   * Refused unless they may use the App at that address now.
+   * Refused unless they may use the App at that address now; counted
+   * against their requests of its pages.
    */
   renew: (address: string) => Promise<string>;
+  /**
+   * Whether `url` may open through the App's links resource `resource`
+   * (spec 10.7.7), for the page's frame running `build`, before the page
+   * asks the person (core's page-links.ts): the URL to open, its origin,
+   * and whether the person must confirm it.
+   */
+  checkLink: (
+    app: string,
+    build: PageBuild,
+    resource: string,
+    url: string
+  ) => Promise<LinkDecision>;
+  /**
+   * The same, as the person asked for it (`intent`: their click in the
+   * frame, or the page's dialog), recorded in the audit log as opened:
+   * what core answers is what the page opens.
+   */
+  openLink: (
+    app: string,
+    build: PageBuild,
+    resource: string,
+    url: string,
+    intent: LinkIntent
+  ) => Promise<LinkDecision>;
   /**
    * Follows the App's current version for the page (spec 11.5): one
    * subscription per App a tab's frames run, shared by all of them.

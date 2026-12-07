@@ -7,7 +7,7 @@ import type { AppId } from "./ids.ts";
 // An App's own pages run in Grasp's sandboxed frame and get its data
 // whatever this says (core's page-delivery.ts), but `ordinary` also lets
 // them open the links their App declares on a click, without the person
-// confirming each with the whole URL shown (core's app-link-route.ts).
+// confirming each with the whole URL shown (core's page-links.ts).
 
 /**
  * What an App's data is to code Grasp didn't serve:

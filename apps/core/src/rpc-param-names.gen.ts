@@ -395,11 +395,13 @@ export const rpcParamNames: ParamNames = {
     "watchQuery": ["request","onSnapshot"],
   },
   "PagesRpc": {
+    "checkLink": ["app","build","resource","url"],
     "confirmDecision": ["app","build","run","decision","revision","answer"],
     "decide": ["app","build","run","decision","answer","confirmation"],
     "delivery": ["app","build"],
     "errors": ["app"],
     "open": ["app"],
+    "openLink": ["app","build","resource","url","intent"],
     "opensApps": [],
     "renew": ["address"],
     "reviewDecision": ["app","build","run","decision","answer"],

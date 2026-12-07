@@ -162,7 +162,7 @@ export const isDocsPath = (pathname: string): boolean =>
  * connections and resources an admin granted the App
  * (page-delivery.ts). What this policy adds is that the code which runs
  * is the build core opened, and that nothing it writes leaves the frame
- * but through its App (a declared link opens as app-link-route.ts says).
+ * but through its App (a declared link opens as page-links.ts says).
  */
 export const pageFramePolicy = ({
   inline = [],

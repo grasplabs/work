@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { linkLimits } from "./app-link-limits.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { pageBuildSchema } from "./pages.ts";
 
 // An App's external links (spec 10.7.7, 32.3), as core, the page around a
 // page's frame and the SDK say them to each other: the refusals, and the
@@ -37,18 +36,15 @@ export const frameLinkSchema = z.strictObject({
   url: linkUrlSchema,
 });
 
-/**
- * What the page asks core to check before it asks the person: a URL, for
- * the build of the App its frame runs, as the page's own bundle named it.
- */
-export const linkCheckSchema = z.strictObject({
-  build: pageBuildSchema,
-  url: linkUrlSchema,
-});
+/** How the person asked for a link the page opens (`PagesApi.openLink`). */
+export const linkIntentSchema = z.enum(["activation", "confirmation"]);
 
-/** What the page asks core to open: the same, and how the person asked. */
-export const linkOpenSchema = z.strictObject({
-  build: pageBuildSchema,
-  url: linkUrlSchema,
-  intent: z.enum(["activation", "confirmation"]),
-});
+/** What core decided of a link: the URL to open, its origin, the dialog. */
+export interface LinkDecision {
+  /** The URL as core parsed it: the one to open. */
+  readonly url: string;
+  /** Its origin, in ASCII: what the confirmation names. */
+  readonly origin: string;
+  /** Whether the person must confirm it, whatever they clicked. */
+  readonly confirm: boolean;
+}
