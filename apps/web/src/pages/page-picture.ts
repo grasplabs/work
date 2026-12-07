@@ -165,6 +165,8 @@ export const pictureTarget = (
   },
   decide: refused,
   openLink: refuseLinks,
+  // A picture calls nothing at its address: no cookie to renew.
+  renew: refused,
   // A picture's calls are answered here (`sample`): nothing waits on a
   // socket of its own.
   keepAlive: () => ignored,
@@ -239,8 +241,8 @@ export const takePicture = async (
       ports: () => {
         const bridge = new MessageChannel();
         const acts = new MessageChannel();
-        // No act counts and no cookie renews in a picture: nobody is in it.
-        const heard = frameActs(acts.port1, () => performance.now(), refused);
+        // No act counts in a picture: nobody is in it.
+        const heard = frameActs(acts.port1, () => performance.now());
         cleanups.push(
           openBridge(
             bridge.port1,

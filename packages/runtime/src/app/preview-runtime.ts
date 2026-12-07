@@ -1,7 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import type { RpcStub } from "capnweb";
 
-import type { FrameOwn } from "./frame-link.ts";
 import type { PageBridge, PreviewApplied, PreviewLoad } from "./page-bridge.ts";
 import type { PageHooks, PageStart } from "./page-runtime.ts";
 /**
@@ -38,7 +37,7 @@ interface PageRuntime {
     port: MessagePort,
     entry: string,
     start: PageStart,
-    own: FrameOwn,
+    build: string | undefined,
     hooks?: PageHooks
   ) => Promise<void>;
   reportProblem: (kind: "error" | "rejection", value: unknown) => void;
@@ -125,7 +124,7 @@ export const runPage = async (
   port: MessagePort,
   entry: string,
   start: PageStart,
-  own: FrameOwn,
+  build: string | undefined,
   picturePort?: MessagePort
 ): Promise<void> => {
   if (picturePort !== undefined) {
@@ -204,7 +203,7 @@ export const runPage = async (
       return answer;
     });
   };
-  await pages.runPage(port, entry, start, own, {
+  await pages.runPage(port, entry, start, build, {
     preview: true,
     ...(picturePort === undefined ? {} : { pictured: true }),
     loaded: commit,

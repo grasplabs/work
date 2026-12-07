@@ -1,32 +1,57 @@
-import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import {
+  frameSocketClosed,
+  pageLiveProtocol,
+  pageRenewPath,
+} from "@grasp-os/shared/page-limits";
 import type { RpcStub } from "capnweb";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { frameLink, frameTransport } from "../src/app/frame-link.ts";
-import type { FrameOwn } from "../src/app/frame-link.ts";
 import type { PageBridge } from "../src/app/page-bridge.ts";
 
-// A frame's own link to its App (frame-link.ts), over the socket its
-// start-up script opens (`FrameOwn.socket`), as core closes it: a refusal
-// for good is the call's own coded failure and is never asked again; a
-// session that ended, before its time or at it, renews the cookie before
-// the next connection. Core's side is app-host-calls.test.ts's.
+// A frame's own link to its App (frame-link.ts), over a socket core
+// closes as it opens: a refusal for good is the call's own coded failure
+// and is never asked again; a session that ended, before its time or at
+// it, renews the cookie with the page's key before the next connection.
+// The build's mark goes with the socket, as a label. Core's side is
+// app-host-calls.test.ts's.
+
+/** The browser's own socket's states, kept while it stands in for it. */
+const { CONNECTING, OPEN, CLOSING, CLOSED } = WebSocket;
 
 /**
- * A socket core closes as it opens, with `code` and `reason`: what a
- * browser sees of a refused upgrade (core's app-frame-rpc.ts).
+ * What core does with each socket the frame opens: closes it as it opens,
+ * with the code `codes` names for it in turn; and what was asked: each
+ * socket and request, and each socket's protocols.
+ */
+const core: {
+  codes: readonly number[];
+  asked: string[];
+  offered: string[][];
+} = { codes: [], asked: [], offered: [] };
+
+/**
+ * A socket core closes as it opens (`core`): what a browser sees of a
+ * refused upgrade (core's app-frame-rpc.ts).
  */
 class ClosedAtOnce extends EventTarget {
-  readyState: WebSocket["readyState"] = WebSocket.CONNECTING;
+  static readonly CONNECTING = CONNECTING;
+  static readonly OPEN = OPEN;
+  static readonly CLOSING = CLOSING;
+  static readonly CLOSED = CLOSED;
+  readyState: number = CONNECTING;
   binaryType: BinaryType = "blob";
 
-  constructor(code: number, reason: string) {
+  constructor(_address: string, protocols: string[]) {
     super();
+    const code = core.codes[core.offered.length] ?? 1000;
+    core.offered.push(protocols);
+    core.asked.push("socket");
     queueMicrotask(() => {
-      this.readyState = WebSocket.OPEN;
+      this.readyState = OPEN;
       this.dispatchEvent(new Event("open"));
-      this.readyState = WebSocket.CLOSED;
-      this.dispatchEvent(new CloseEvent("close", { code, reason }));
+      this.readyState = CLOSED;
+      this.dispatchEvent(new CloseEvent("close", { code, reason: "Closed." }));
     });
   }
 
@@ -41,57 +66,50 @@ class ClosedAtOnce extends EventTarget {
   }
 }
 
-/** The stand-in as the socket Cap'n Web takes. */
-const closedAtOnce = (code: number, reason: string): WebSocket => {
-  const socket: EventTarget &
-    Pick<WebSocket, "readyState" | "binaryType" | "send" | "close"> =
-    new ClosedAtOnce(code, reason);
-  // SAFETY: Cap'n Web reads a socket's state, binary type, sending,
-  // closing and events alone, all of which the stand-in has.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  return socket as WebSocket;
-};
+/** The mark of the build the frame's document runs, as core hands it out. */
+const mark = "artifact.1.mac";
 
 /**
- * The start-up script's capabilities with sockets core closes as `codes`
- * says, one code for each socket opened in turn: what was opened, and
- * each renewal asked.
+ * The browser's socket and requests, and the page's renewal key, as
+ * `frameLink` meets them, core closing each socket as `codes` says, one
+ * code for each socket opened in turn: what was opened, offering what,
+ * each key the page handed, and each renewal posted with it.
  */
-const ownClosing = (codes: readonly number[]) => {
+const closingSockets = (codes: readonly number[]) => {
   const asked: string[] = [];
-  const own: FrameOwn = {
-    fetch: async () => await Promise.resolve(new Response(null)),
-    socket: () => {
-      const code = codes[asked.filter((what) => what === "socket").length];
-      asked.push("socket");
-      return closedAtOnce(code ?? 1000, "Closed.");
+  const offered: string[][] = [];
+  core.codes = codes;
+  core.asked = asked;
+  core.offered = offered;
+  vi.stubGlobal("WebSocket", ClosedAtOnce);
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    asked.push(`${path} ${typeof init.body === "string" ? init.body : ""}`);
+    return await Promise.resolve(Response.json({}));
+  });
+  let keys = 0;
+  const bridge: Pick<PageBridge, "words" | "keepAlive" | "letGo" | "renew"> = {
+    words: async (_code, message) => await Promise.resolve(message),
+    keepAlive: () => {
+      // Nothing to keep: no call here waits on a socket that stays open.
+    },
+    letGo: () => {
+      // As above.
     },
     renew: async () => {
-      asked.push("renew");
-      await Promise.resolve();
-    },
-    save: async () => {
-      await Promise.resolve();
+      keys += 1;
+      asked.push("key");
+      return await Promise.resolve(`key-${keys}`);
     },
   };
-  return { own, asked };
+  // SAFETY: the link asks the page for these four methods alone.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = (): RpcStub<PageBridge> => bridge as RpcStub<PageBridge>;
+  return {
+    transport: frameTransport(frameLink(mark, page), page),
+    asked,
+    offered,
+  };
 };
-
-/** The bridge's methods the link asks of the page. */
-const bridge: Pick<PageBridge, "words" | "keepAlive" | "letGo"> = {
-  words: async (_code, message) => await Promise.resolve(message),
-  keepAlive: () => {
-    // Nothing to keep: no call here waits on a socket that stays open.
-  },
-  letGo: () => {
-    // As above.
-  },
-};
-
-/** A page that says core's refusals as they came. */
-// SAFETY: the link asks the page for these three methods alone.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-const page = (): RpcStub<PageBridge> => bridge as RpcStub<PageBridge>;
 
 /** How `promise` failed: its code, or "lost" for none. */
 const failure = async (promise: Promise<unknown>): Promise<string> => {
@@ -106,14 +124,17 @@ const failure = async (promise: Promise<unknown>): Promise<string> => {
 };
 
 describe("a frame's own link to its App", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it.each([
     [frameSocketClosed.noBuild, "app.preview_outdated"],
     [frameSocketClosed.refused, "request.forbidden"],
   ])(
     "fails a call core refused the frame for good (%s) with the refusal, and never connects again",
     async (code, refused) => {
-      const { own, asked } = ownClosing([code]);
-      const transport = frameTransport(frameLink(own, page), page);
+      const { transport, asked } = closingSockets([code]);
 
       const first = await failure(transport.call("{}"));
       const second = await failure(transport.call("{}"));
@@ -127,8 +148,9 @@ describe("a frame's own link to its App", () => {
   );
 
   it("fails a call past the person's requests as such, and connects again for the next", async () => {
-    const { own, asked } = ownClosing([frameSocketClosed.rateLimited]);
-    const transport = frameTransport(frameLink(own, page), page);
+    const { transport, asked } = closingSockets([
+      frameSocketClosed.rateLimited,
+    ]);
 
     const first = await failure(transport.call("{}"));
     const second = await failure(transport.call("{}"));
@@ -144,15 +166,25 @@ describe("a frame's own link to its App", () => {
     ["ended", frameSocketClosed.sessionEnded],
     ["expired", frameSocketClosed.sessionExpired],
   ])(
-    "renews the cookie before connecting again once the session %s",
+    "renews the cookie with the page's key before connecting again once the session %s, offering the build's mark each time",
     async (_why, code) => {
-      const { own, asked } = ownClosing([code]);
-      const transport = frameTransport(frameLink(own, page), page);
+      const { transport, asked, offered } = closingSockets([code]);
 
       await failure(transport.call("{}"));
       await failure(transport.call("{}"));
 
-      expect(asked).toStrictEqual(["socket", "renew", "socket"]);
+      expect({ asked, offered }).toStrictEqual({
+        asked: [
+          "socket",
+          "key",
+          `${pageRenewPath} ${JSON.stringify({ key: "key-1" })}`,
+          "socket",
+        ],
+        offered: [
+          [pageLiveProtocol, mark],
+          [pageLiveProtocol, mark],
+        ],
+      });
     }
   );
 });

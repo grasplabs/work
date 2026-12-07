@@ -7,11 +7,6 @@ import {
   unbrotli,
 } from "@grasp-os/compiler";
 import {
-  appFilesPath,
-  fileSavePart,
-  unaskedDownload,
-} from "@grasp-os/shared/app-file-limits";
-import {
   fromBase64Url,
   fromHex,
   sha256Hex,
@@ -32,7 +27,6 @@ import {
   pageFrameForgotten,
   pageFramePing,
   pageFramePong,
-  pageFrameRenewal,
   pictureMoment,
   pageFrameReady,
   pageKitPath,
@@ -41,10 +35,6 @@ import {
   pageNestedDocuments,
   pageNestedInterfaces,
   pagePeerInterfaces,
-  pageBuildHeader,
-  pageLivePath,
-  pageLiveProtocol,
-  pageRenewPath,
 } from "@grasp-os/shared/pages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
@@ -55,7 +45,6 @@ import { heldMark, isHeld } from "./build-cache.ts";
 import type { Swept } from "./cleanup.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { appPreview } from "./durable-objects.ts";
-import { saveLinkMs } from "./frame-codes.ts";
 import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
 import { jsonOf } from "./request-body.ts";
@@ -1538,9 +1527,7 @@ export const pageModuleResponse = async (
 //   follows too, or an event kept inside a shadow root) isn't dispatched,
 //   and `click()` and `dispatchEvent` answer as for a cancelled click, so
 //   a package's "save as file" fails quietly: this guard cancels a
-//   download link's click as any other's, whatever the sandbox allows
-//   (the App's own files save through this script alone: `save`
-//   below, one save for each act of the person's). A link to a part of this document still
+//   download link's click as any other's, whatever the sandbox allows. A link to a part of this document still
 //   scrolls there and moves focus as a browser does (to the part if it
 //   takes focus, else away, with the selection at the part, where
 //   Chromium and Firefox start the next Tab), found as a browser finds
@@ -2042,11 +2029,6 @@ lock(HTMLElement.prototype, "click", {
     return unguarded(this, true, true) ? undefined : apply(click, this, []);
   },
 });
-// Whether the person acted in this frame since the last save
-// (\`reportActs\`), while the browser still counts the frame's activation.
-const activationOf = Object.getOwnPropertyDescriptor(Navigator.prototype, "userActivation")?.get;
-const isActiveOf = typeof UserActivation === "function" ? getter(UserActivation.prototype, "isActive") : undefined;
-let unspent = false;
 const dispatch = EventTarget.prototype.dispatchEvent;
 const typeOf = getter(Event.prototype, "type");
 const cancelableOf = getter(Event.prototype, "cancelable");
@@ -2069,13 +2051,10 @@ const repeatOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repea
 const load = new URLSearchParams(location.search).get("load");
 // What core said of this document, read once and taken out of it, with
 // the value its open handed this script alone (\`binding\`, which the
-// entry shows) and core's mark of its build (\`build\`, which goes with
-// every request and socket of the runtime's, and nowhere else): no code
-// of the page's finds either in the document after.
+// entry shows): no code of the page's finds it in the document after.
 const said = document.getElementById("page");
 const bundle = JSON.parse(said.textContent);
 const binding = bundle.binding;
-const build = bundle.build;
 said.remove();
 // What this tab's last document of the address named its window, which the
 // next one reads: never the last person's.
@@ -2169,188 +2148,19 @@ const entering = (key) =>
       link.remove();
     }
   });
-// What the runtime alone is handed (its \`FrameOwn\`), each made of what
-// was taken here before any of the page's code runs, so nothing on its
-// way is anything the page's code can replace or read: the frame's own
-// requests and socket at its App's address, each with core's mark of its
-// build; its cookie renewed with a key the page hands over the port only
-// this script holds (\`reportActs\`); and the App's own file saved. The
-// page's code can still ask the runtime for each, as the runtime does
-// for it, never for anything else, and never sees the mark or the key.
-const Pledge = Promise;
-const rejected = Promise.reject;
-const construct = Reflect.construct;
-const hasOwn = Object.hasOwn;
-const HeadersOf = Headers;
-const setHeader = Headers.prototype.set;
-const statusOf = getter(Response.prototype, "status");
-const bodyOf = getter(Response.prototype, "body");
-const Stream = ReadableStream;
-const cancelStream = ReadableStream.prototype.cancel;
-const Socket = WebSocket;
-const iteratorKey = Symbol.iterator;
-const startPort = MessagePort.prototype.start;
-const clock = performance;
-const nowOf = Performance.prototype.now;
-const encode = encodeURIComponent;
-const liveAddress = (location.protocol === "http:" ? "ws://" : "wss://") + location.host + "${pageLivePath}";
-// The headers a request of the runtime's goes with, core's mark of the
-// build among them.
-const marked = (headers) => {
-  const sent = construct(HeadersOf, headers === undefined ? [] : [headers]);
-  if (build !== undefined) {
-    apply(setHeader, sent, ["${pageBuildHeader}", build]);
-  }
-  return sent;
-};
-// The port the page answers a renewal's key on (\`reportActs\`), and who
-// waits for the key now.
-let actPort;
-let keyWaiter = null;
-let renewing = null;
-// A new cookie for the person signed in on the page now, once however
-// many ask together: the page hands this script a key, which goes
-// nowhere but the address's renewal (app-hosts.ts \`renewResponse\`).
-const renew = () => {
-  if (renewing === null) {
-    const key = new Pledge((resolve, reject) => {
-      keyWaiter = { __proto__: null, resolve, reject };
-    });
-    apply(post, actPort, ["${pageFrameRenewal}"]);
-    renewing = after(
-      after(key, (given) => posted("${pageRenewPath}", { __proto__: null, key: given })),
-      () => {
-        renewing = null;
-      },
-      (error) => {
-        renewing = null;
-        throw error;
-      }
-    );
-  }
-  return renewing;
-};
-// One request of the runtime's: renewed and sent once more if the session
-// its cookie named ended, unless its body is a stream, which is sent once.
-const ownFetch = (path, init) => {
-  const once = () => apply(send, window, [path, { __proto__: null, ...init, headers: marked(apply(hasOwn, Object, [init, "headers"]) ? init.headers : undefined) }]);
-  return after(once(), (response) => {
-    const body = apply(hasOwn, Object, [init, "body"]) ? init.body : undefined;
-    if (apply(statusOf, response, []) !== 401 || apply(hasInstance, Stream, [body])) {
-      return response;
-    }
-    const unread = apply(bodyOf, response, []);
-    if (unread !== null) {
-      apply(cancelStream, unread, []);
-    }
-    return after(renew(), once);
-  });
-};
-// The frame's socket to its App, its mark offered as a second subprotocol
-// beside core's own (\`pageLiveProtocol\`), which alone core answers
-// with: what the socket says of itself never holds the mark. The list is
-// an array, the type the socket's constructor names, with an iterator of
-// its own: an array's is the page's to replace, and would see the mark.
-const offered = () => {
-  const names = build === undefined ? ["${pageLiveProtocol}"] : ["${pageLiveProtocol}", build];
-  define(names, iteratorKey, {
-    __proto__: null,
-    value: () => {
-      let at = 0;
-      return {
-        __proto__: null,
-        next: () => {
-          at += 1;
-          return at <= names.length
-            ? { __proto__: null, value: names[at - 1], done: false }
-            : { __proto__: null, value: undefined, done: true };
-        },
-      };
-    },
-  });
-  return names;
-};
-const socket = () => construct(Socket, [liveAddress, offered()]);
-// A refusal the runtime reads: core's code and message, or neither (a
-// lost answer).
-const refusalOf = (response) =>
-  after(
-    apply(toJson, response, []),
-    (answer) => {
-      throw { __proto__: null, code: answer?.code, message: answer?.message };
-    },
-    () => {
-      throw { __proto__: null };
-    }
-  );
-// File \`file\` of the App's \`resource\`, saved for the person's act in this
-// frame: one save for each act (\`reportActs\`), taken at once and only
-// while the browser still counts the frame's activation. Core hands this
-// script a link of one use to the file (app-file-route.ts), bound to this
-// file, this session and this host, which it follows at once as the
-// frame's own navigation, cookie and all, which the browser saves rather
-// than shows: core answers it with the file as an attachment, under
-// core's name, or with nothing (app-hosts.ts), so the App's document
-// stays. Within the link's time (\`saveLinkMs\`) or not at all, so no
-// save waits to fire later. The link is made and clicked with the
-// browser's own methods, outside the document, where the guard above
-// never sees it; every other link stays cancelled. (A link with
-// \`download\` would be a download of its own, which Chromium sends
-// without the frame's cookie.)
-const save = (resource, file) => {
-  if (!unspent || activationOf === undefined || isActiveOf === undefined || apply(isActiveOf, apply(activationOf, navigator, []), []) !== true) {
-    return apply(rejected, Pledge, [{ __proto__: null, code: "file.gesture_required", message: ${JSON.stringify(unaskedDownload)} }]);
-  }
-  unspent = false;
-  const until = apply(nowOf, clock, []) + ${saveLinkMs};
-  const path = "${appFilesPath}/" + encode(resource) + "/files/" + encode(file) + "/${fileSavePart}";
-  return after(ownFetch(path, { __proto__: null, method: "POST" }), (response) => {
-    if (apply(okOf, response, []) !== true) {
-      return refusalOf(response);
-    }
-    return after(apply(toJson, response, []), (answer) => {
-      const address = answer?.address;
-      if (typeof address !== "string" || apply(nowOf, clock, []) > until) {
-        throw { __proto__: null };
-      }
-      const link = apply(createElement, document, ["a"]);
-      apply(setAttribute, link, ["href", address]);
-      apply(click, link, []);
-    });
-  });
-};
-// The person's acts in the frame, each told to the page on a port only
-// this script holds (the page's frame-acts.ts), which the page also
-// answers a renewal's key on.
 const reportActs = (port) => {
-  actPort = port;
   const pressed = (event) => {
     if (event.isTrusted === true) {
-      unspent = true;
       apply(post, port, [null]);
     }
   };
   const keyed = (event) => {
     if (event.isTrusted === true && apply(repeatOf, event, []) !== true) {
-      unspent = true;
       apply(post, port, [null]);
     }
   };
   apply(listen, window, ["pointerdown", pressed, true]);
   apply(listen, window, ["keydown", keyed, true]);
-  apply(listen, port, ["message", (event) => {
-    const given = apply(dataOf, event, []);
-    const waiter = keyWaiter;
-    keyWaiter = null;
-    if (waiter !== null) {
-      if (typeof given === "string" && given !== "") {
-        waiter.resolve(given);
-      } else {
-        waiter.reject({ __proto__: null });
-      }
-    }
-  }]);
-  apply(startPort, port, []);
 };
 // A card picture's frame (a preview build with three ports) stands its clock
 // still so the picture is the same each time: best effort, \`Intl\`,
@@ -2405,7 +2215,7 @@ const start = (event) => {
           ports[0],
           bundle.entry,
           { load, artifact: bundle.artifact, generation: data.generation, host: bundle.host },
-          { __proto__: null, fetch: ownFetch, socket, renew, save },
+          bundle.build,
           ...(pictured ? [ports[2]] : [])
         )
       ),

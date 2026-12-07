@@ -539,7 +539,7 @@ const cast = {
   apps: { builder: "builder" },
   appPage: { builder: "builder", user: "user", colleague: "builder" },
   pages: { one: "builder", two: "builder" },
-  pageAttacks: { builder: "builder", user: "user" },
+  pageAttacks: { builder: "builder" },
   pageBoundWorkflow: { builder: "builder", admin: "admin" },
   pageDecisionForm: {
     builder: "builder",

@@ -405,6 +405,19 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
       const theirs = await renew(
         await member.api.pages.renew(opened.frame.address)
       );
+      // The builder's key without the frame's own cookie, or with another
+      // person's frame's cookie at this address: nothing for either.
+      const memberFrame = await enteredFrame(
+        await member.api.pages.open(opened.app)
+      );
+      const withoutCookie = await renew(
+        await pages.renew(opened.frame.address),
+        ""
+      );
+      const anotherPerson = await renew(
+        await pages.renew(opened.frame.address),
+        memberFrame.cookie
+      );
       const key = await pages.renew(opened.frame.address);
       const renewed = await renew(key);
       const again = await renew(key);
@@ -415,6 +428,11 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
         ended,
         signedOut,
         theirs: theirs.status,
+        withoutCookie: withoutCookie.status,
+        anotherPerson: [
+          anotherPerson.status,
+          anotherPerson.headers.get("set-cookie"),
+        ],
         renewed: renewed.status,
         wiped: renewed.headers.get("clear-site-data"),
         again: again.status,
@@ -423,6 +441,8 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
         ended: 4401,
         signedOut: 4401,
         theirs: 403,
+        withoutCookie: 403,
+        anotherPerson: [403, null],
         renewed: 200,
         // What the address kept stays: the same person goes on.
         wiped: null,

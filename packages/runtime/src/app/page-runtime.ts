@@ -35,7 +35,6 @@ import { createRoot } from "react-dom/client";
 import { clientInternals, GraspClient } from "./client-core.ts";
 import { GraspError } from "./client-error.ts";
 import { frameLink, frameTransport } from "./frame-link.ts";
-import type { FrameOwn } from "./frame-link.ts";
 import { bridge, connectBridge } from "./page-bridge.ts";
 import type { PageBridge } from "./page-bridge.ts";
 import {
@@ -210,9 +209,9 @@ const syncLocation = async (
 /**
  * Runs the App's pages from their route tree's module `entry` (a name
  * in the frame's import map), connected to their App at its own address
- * with what the frame's start-up script handed the runtime alone (`own`:
- * core's mark of the build its document runs, and the person's saves,
- * frame-link.ts), and to the page through `port`, at the location the
+ * with core's mark of the build its document runs (`build`, none for a
+ * build that calls nothing: frame-link.ts), and to the page through
+ * `port`, at the location the
  * page carries, and tells the page once they have rendered for the
  * first time, as the `start` the page named. A preview's runtime hooks
  * into it (`hooks`): it registers the pages' components with Fast
@@ -223,11 +222,11 @@ export const runPage = async (
   port: MessagePort,
   entry: string,
   start: PageStart,
-  own: FrameOwn,
+  build: string | undefined,
   hooks: PageHooks = {}
 ): Promise<void> => {
   const page = connectBridge(port);
-  const link = frameLink(own, bridge);
+  const link = frameLink(build, bridge);
   // Where in the App the pages are, which a problem's report names.
   const here = { href: "/" };
   reportTo((problem) => {

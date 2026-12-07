@@ -1,5 +1,3 @@
-import { pageFrameRenewal } from "@grasp-os/shared/pages";
-
 // The person's acts in one start of a page's frame, as the frame's
 // document reports them (core's page-frame.ts, its bootstrap): each
 // click, tap or key the browser itself delivered there, over a port only
@@ -8,12 +6,10 @@ import { pageFrameRenewal } from "@grasp-os/shared/pages";
 // lasts; this is what tells a person acting in this frame from that.
 //
 // Only a message on this port is an act: the page's code can post on
-// its other ports and on the page's window, and none of that counts. An
-// act carries nothing (`null`), and the bootstrap posts one only for an
-// event the browser marks trusted (`isTrusted`), never for one the page's
-// code dispatched. The bootstrap also asks on this port for a key that
-// renews the frame's cookie (`pageFrameRenewal`), which the page answers
-// on it: the key goes to the bootstrap alone, never to the page's code. One act is one new entry of the page's history
+// its other ports and on the page's window, and none of that counts. What
+// a message carries is never read, and the bootstrap posts one only for
+// an event the browser marks trusted (`isTrusted`), never for one the
+// page's code dispatched. One act is one new entry of the page's history
 // (`take`), and it counts only while the browser could still hold its
 // activation (`actLifetimeMs`). Nothing else is checked: a move without
 // an act takes the place of the entry the page is at.
@@ -33,33 +29,11 @@ export interface FrameActs {
   readonly close: () => void;
 }
 
-/**
- * Listens on `port` for the frame's acts, timed by `now` (monotonic, ms),
- * and answers its asks for a key that renews its cookie with `renewal`'s
- * (`""` when there is none).
- */
-export const frameActs = (
-  port: MessagePort,
-  now: () => number,
-  renewal: () => Promise<string>
-): FrameActs => {
+/** Listens on `port` for the frame's acts, timed by `now` (monotonic, ms). */
+export const frameActs = (port: MessagePort, now: () => number): FrameActs => {
   let actedAt: number | undefined;
-  const acted = ({ data }: MessageEvent): void => {
-    if (data === null) {
-      actedAt = now();
-      return;
-    }
-    if (data === pageFrameRenewal) {
-      void (async () => {
-        let key = "";
-        try {
-          key = await renewal();
-        } catch {
-          // No key: the frame's call fails, and is asked again.
-        }
-        port.postMessage(key);
-      })();
-    }
+  const acted = (): void => {
+    actedAt = now();
   };
   port.addEventListener("message", acted);
   port.start();
