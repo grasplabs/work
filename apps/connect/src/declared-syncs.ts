@@ -2,8 +2,16 @@ import {
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   isWhole,
+  syncContentMethod,
+  syncContentResultSchemaOf,
+  syncPageLimits,
 } from "@grasp-os/runtime/connector";
-import type { SyncMode, SyncPollResult } from "@grasp-os/runtime/connector";
+import type {
+  SyncContentResult,
+  SyncMode,
+  SyncPollResult,
+} from "@grasp-os/runtime/connector";
+import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import {
@@ -12,20 +20,34 @@ import {
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
+import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
-import { and, eq, not } from "drizzle-orm";
+import { and, eq, exists, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Connection } from "./connections.ts";
-import { connections } from "./db/schema.ts";
-import { pollDeclaredSync } from "./declared-events.ts";
+import { contentServer } from "./connectors.ts";
+import { connections, eventSources } from "./db/schema.ts";
+import {
+  declaredSyncOf,
+  pollDeclaredSync,
+  reportsDeclared,
+} from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 import { ownerErased } from "./erased-people.ts";
 import { SourceError, maxWaitMs } from "./event-kinds.ts";
 import type { EventSource, ReadEvent, RequestBudget } from "./event-kinds.ts";
+import { McpError } from "./mcp.ts";
 import { recordHash, syncIndex } from "./sync-index.ts";
-import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
+import type {
+  CommitOutcome,
+  DeletionPage,
+  IndexStream,
+  ReadPosition,
+  Refusal,
+} from "./sync-index.ts";
+import { pausedWait } from "./tokens.ts";
 
 // A sync a release's connector declares (runtime/connector's event.ts
 // `sync`), read where a listener names it, as declared events are
@@ -37,6 +59,11 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //
 // One poll of a source, in order:
 //
+// 0. The deletions a finished listing found, if any are left: the next
+//    page of them (`nextDeletions`) is the poll's page, read from no
+//    vendor, kept and committed as any page from step 4 on. The source
+//    reads on only once they all went, so core hears of a record's
+//    deletion before any change read after the listing.
 // 1. Where it reads on from. A listing under way goes on; a source that
 //    lost its place (`lost_at`: a `restart`, or changes that left a
 //    record out) lists from the start; one whose changes have a
@@ -114,12 +141,41 @@ import type { CommitOutcome, IndexStream, Refusal } from "./sync-index.ts";
 //   one batch, and the index commits the page once.
 // - A listing that goes round, its checkpoints coming back: the index
 //   refuses the page (`cycle`), and the source fails at once.
-// - A listing that saw nothing while the index holds records: its last
-//   page has no events (a listing names no deletions), so the poll
-//   commits it, which answers `empty` and changes nothing; this poll
-//   counts it a failed read, and the next reads the listing's last page
-//   again, from the same checkpoint, never deleting everything (GRA-2471
-//   decides more).
+// - A listing whose page keeps failing: once its source failed
+//   `failedLimit` times in a row (events.ts), each failure counted gives
+//   the listing up (`abandonFailedListing`), deleting nothing, and the
+//   source lists from the start again, with a fresh cursor, which helps
+//   when the failure is tied to the listing's cursor. A listing runs only
+//   while the source lost its place or has no changes to read on from,
+//   and giving up changes neither, so its changes stay held back until a
+//   listing finishes. Each page kept counts failures afresh, so giving up
+//   again takes `failedLimit` failures in a row, and that stretch of
+//   failing is told once: the source keeps when it was told
+//   (`failing_told_at`) through the pages read again up to the one that
+//   fails, until a page ends a listing or isn't one of its (events.ts
+//   `toldKept`). A listing that fails for a broken token is
+//   given up so too, and once the token is fixed the whole listing is
+//   read again from the start, not resumed.
+// - A listing that saw nothing: as an outage or a token that lost its
+//   scope answers one, it may be no listing at all. It finishes and
+//   deletes nothing (sync-index.ts), and the changes read on from where
+//   it ends, so what changed between the checkpoint before it and its
+//   start is never read. Staging its last page says so (sync-index.ts
+//   `emptyListing`), and the audit log records it with that page's
+//   keeping, in the same batch, before the commit: never lost, at least
+//   once (events.ts `keepRead`). A page kept whose commit is then refused
+//   may so leave a record of a gap that never was: the accepted price of
+//   recording first.
+// - A listing cut short. A page that failed is never committed, and one
+//   given up deletes nothing; only a listing's own last page, committed,
+//   turns what it didn't see into deletions. One that left out a record
+//   it couldn't name deletes it, and the next listing brings it back.
+// - A page of deletions core never takes, or a commit of it lost: the
+//   index keeps them until a page of them is committed, and the next poll
+//   stages the same again, under the same event IDs (`pageDigest`, with
+//   the page committed last, so a record deleted again after it came back
+//   is another event). Staged only by a read whose lease ends no sooner
+//   than the one that staged the page staged now, as a records page.
 
 /**
  * The most characters of a part's JSON around its records and IDs: the
@@ -175,6 +231,8 @@ const idOf = (record: Record<string, Json>): string => {
 
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
+  /** The stream it was read from, or `deletions` for a page of a listing's deletions. */
+  stream: IndexStream | "deletions";
   /** The page's `records.changed` events: none when nothing changed. */
   events: ReadEvent[];
   /** The IDs of the records it changed and deleted, for the audit log. */
@@ -186,6 +244,11 @@ export interface SyncRead {
   dropped: number;
   /** Whether its changes left out a record, so the source lists again. */
   relist: boolean;
+  /**
+   * For the last page of a listing that saw no record, how many records
+   * the index holds and keeps (sync-index.ts `StageOutcome`).
+   */
+  emptyListing?: number;
   /**
    * Commits the page, once it is kept: only for one with no events, which
    * no ack ever commits (`commitTakenPage`).
@@ -214,27 +277,40 @@ export interface SyncRestart {
  */
 export type NotStaged = Refusal | "erased";
 
+/** The index of `source`. */
+const indexOf = (
+  env: Env,
+  source: Pick<EventSource, "connectionId" | "type" | "resource">
+) =>
+  syncIndex(env, {
+    connectionId: source.connectionId,
+    feed: source.type,
+    place: source.resource,
+  });
+
 /**
- * Where `source` reads on from, as its index and its `lost_at` say:
- * the stream, the checkpoint (null for its start) and the page committed
- * last.
+ * Where a read of `source` begins, as its index and its `lost_at` say:
+ * the stream, the checkpoint it reads from (null for its start) and the
+ * page committed last.
  */
-const positionOf = async (
-  index: ReturnType<typeof syncIndex>,
+export const syncPositionOf = async (
+  env: Env,
   source: EventSource
-): Promise<{
-  stream: IndexStream;
-  checkpoint: string | null;
-  after: string | null;
-}> => {
+): Promise<ReadPosition> => {
+  const index = indexOf(env, source);
   const listing = await index.checkpoint("listing");
+  const listed = {
+    stream: "listing",
+    from: listing.checkpoint,
+    after: listing.after,
+  } as const;
   if (listing.checkpoint !== null || source.lostAt !== null) {
-    return { stream: "listing", ...listing };
+    return listed;
   }
   const changes = await index.checkpoint("changes");
   return changes.checkpoint === null
-    ? { stream: "listing", ...listing }
-    : { stream: "changes", ...changes };
+    ? listed
+    : { stream: "changes", from: changes.checkpoint, after: changes.after };
 };
 
 /**
@@ -290,7 +366,11 @@ const partsOf = (
  */
 interface ReadPage {
   source: Pick<EventSource, "connectionId" | "type" | "resource">;
-  position: { stream: IndexStream; from: string | null; after: string | null };
+  position: {
+    stream: IndexStream | "deletions";
+    from: string | null;
+    after: string | null;
+  };
   records: readonly { id: string; hash: string }[];
   deleted: readonly string[];
   kept: readonly string[];
@@ -323,8 +403,11 @@ interface ReadPage {
  *
  * The SHA-256 (`crypto.subtle`) of the UTF-8 of this JSON array, in this
  * order: the text `grasp.sync-page.v1`; the source's connection, type and
- * part (the empty text for the account's own); the stream; the checkpoint
- * read from and the page committed last, each null for none; an array of
+ * part (the empty text for the account's own); the stream (`changes`,
+ * `listing`, or `deletions` for a page of a listing's deletions, read
+ * from no checkpoint, with no records, IDs left out or checkpoint); the
+ * checkpoint read from and the page committed last, each null for none;
+ * an array of
  * `[id, hash]` for each record in the page's order; the deleted IDs in
  * the page's order; the IDs left out, sorted by UTF-16 code units; the
  * checkpoint it leads to, or null; and whether more follow. Strings,
@@ -367,10 +450,60 @@ const stillReadFor = async (
     .get()) !== undefined;
 
 /**
- * Reads the next page of `sync` at `source` on `connection`, counted
+ * Events `pageId.part` of a page staged as `sequence`, telling core of
+ * `changes`, each ID `digest.part` (`pageDigest`).
+ */
+const eventsOf = (
+  digest: string,
+  pageId: string,
+  sequence: number,
+  changes: Pick<RecordsChanged, "records" | "deleted">
+): ReadEvent[] =>
+  partsOf(sequence, changes).map((payload) => ({
+    id: `${digest}.${payload.part}`,
+    key: `${pageId}.${payload.part}`,
+    payload,
+  }));
+
+/** A page of a finished listing's deletions of `source`, as events.ts keeps it. */
+const deletionsRead = async (
+  env: Env,
+  source: EventSource,
+  page: DeletionPage
+): Promise<SyncRead> => {
+  const digest = await pageDigest({
+    source,
+    position: { stream: "deletions", from: null, after: page.after },
+    records: [],
+    deleted: page.deleted,
+    kept: [],
+    checkpoint: null,
+    hasMore: page.hasMore,
+  });
+  return {
+    stream: "deletions",
+    events: eventsOf(digest, page.pageId, page.sequence, {
+      records: [],
+      deleted: page.deleted,
+    }),
+    provenance: page.deleted,
+    changed: 0,
+    deleted: page.deleted.length,
+    hasMore: page.hasMore,
+    dropped: 0,
+    relist: false,
+    commit: async () => await indexOf(env, source).commit(page.pageId),
+  };
+};
+
+/**
+ * Reads the next page of `sync` at `source` on `connection`, from where
+ * the read began (`began`, as `syncPositionOf` answered), counted
  * against the sync's budget, and stages it in the source's index: what
  * events.ts is to keep of it and how to commit it, or why nothing was
- * staged (`NotStaged`), the source then read again by a later sync. A
+ * staged (`NotStaged`), the source then read again by a later sync. While
+ * a finished listing's deletions are left, the page is the next of them,
+ * read from no vendor. A
  * listing that comes back to a checkpoint it already reached is given up
  * and fails the source (`failsSource`). A `restart` gives up the listing
  * under way, so the source lists from the start, and is answered as a
@@ -388,24 +521,24 @@ export const readSyncPage = async (
   source: EventSource,
   connection: Connection,
   budget: RequestBudget,
-  leaseEnds: number
+  leaseEnds: number,
+  began: ReadPosition
 ): Promise<SyncRead | SyncRestart | { notStaged: NotStaged }> => {
-  const index = syncIndex(env, {
-    connectionId: source.connectionId,
-    feed: source.type,
-    place: source.resource,
-  });
-  const at = await positionOf(index, source);
-  const mode: SyncMode = at.stream;
-  // Where this read began, for the index to change nothing for a read
-  // another has overtaken since.
-  const began = { stream: at.stream, from: at.checkpoint, after: at.after };
+  const index = indexOf(env, source);
+  const deletions = await index.nextDeletions(leaseEnds);
+  if (deletions === "stale") {
+    return { notStaged: "stale" };
+  }
+  if (deletions !== null) {
+    return await deletionsRead(env, source, deletions);
+  }
+  const mode: SyncMode = began.stream;
   let page: SyncPollResult;
   try {
     page = await pollDeclaredSync(
       env,
       sync,
-      { mode, cursor: at.checkpoint, resource: source.resource },
+      { mode, cursor: began.from, resource: source.resource },
       connection,
       budget
     );
@@ -483,23 +616,20 @@ export const readSyncPage = async (
       })
     : "";
   const events = told
-    ? partsOf(staged.sequence, { records, deleted }).map((payload) => ({
-        id: `${read}.${payload.part}`,
-        key: `${staged.pageId}.${payload.part}`,
-        payload,
-      }))
+    ? eventsOf(read, staged.pageId, staged.sequence, { records, deleted })
     : [];
   return {
+    stream: mode,
     events,
     provenance: [...staged.changed, ...staged.deleted],
     changed: staged.changed.length,
     deleted: staged.deleted.length,
     hasMore: page.hasMore,
     dropped: page._meta[droppedEventsMetaKey],
-    // A listing that left out a record it couldn't name deletes nothing
-    // at its end: GRA-2471, with the deletions a listing's end reports.
-    // Until then nothing sends them.
     relist: mode === "changes" && !isWhole(page, mode),
+    ...(staged.emptyListing === undefined
+      ? {}
+      : { emptyListing: staged.emptyListing }),
     commit: async () => await index.commit(staged.pageId),
   };
 };
@@ -513,12 +643,7 @@ export const commitTakenPage = async (
   env: Env,
   source: Pick<EventSource, "connectionId" | "type" | "resource">,
   pageId: string
-): Promise<CommitOutcome> =>
-  await syncIndex(env, {
-    connectionId: source.connectionId,
-    feed: source.type,
-    place: source.resource,
-  }).commit(pageId);
+): Promise<CommitOutcome> => await indexOf(env, source).commit(pageId);
 
 /**
  * Discards the page `pageId` of `source`, which core won't take in full
@@ -530,13 +655,206 @@ export const discardPage = async (
   source: Pick<EventSource, "connectionId" | "type" | "resource">,
   pageId: string
 ): Promise<void> => {
-  await syncIndex(env, {
-    connectionId: source.connectionId,
-    feed: source.type,
-    place: source.resource,
-  }).discard(pageId);
+  await indexOf(env, source).discard(pageId);
+};
+
+/**
+ * Gives up the listing a read of `source` that began at `began` was
+ * reading, once its source failed too often in a row (events.ts): it
+ * deletes nothing, and the source lists from the start again. Gives up
+ * nothing of a newer read's listing (`stale`), nor when none is under
+ * way.
+ */
+export const abandonFailedListing = async (
+  env: Env,
+  source: EventSource,
+  began: ReadPosition
+): Promise<void> => {
+  if (began.stream === "listing") {
+    await indexOf(env, source).abandonListing(began);
+  }
 };
 
 /** The page an event of a sync's page belongs to, by its outbox key's ID (`commitTakenPage`). */
 export const pageOfEvent = (eventId: string): string =>
   eventId.slice(0, eventId.lastIndexOf("."));
+
+// The content of a sync of Brain items' records (runtime/connector's
+// `brainItem`, `ContentDeclaration`), read for core by ID. The ways it can
+// go wrong, which the tests start from:
+//
+// - Content read through a connection for something the Brain never
+//   synced: only IDs the source's index holds are read (`held`), those the
+//   sync listed and core took. Any other is answered as not held
+//   (`notHeld`), never sent: a page core hasn't taken yet, or an item
+//   deleted since, is a race, not a fault.
+// - Content of a place no longer synced: only a source still listened for
+//   is read (its `event_sources` row, in the same read as the connection),
+//   though its index outlives it.
+// - A sync that isn't the release's, or carries no Brain items: only a
+//   release's connector's sync of Brain items with `content`
+//   (`declaredSyncOf`) is read, on a native connection to that connector,
+//   for its provider (`reportsDeclared`), of someone whose erasure hasn't
+//   begun. A connector made from a URL declares none.
+// - A read reaching past the sync: the isolate's egress lets through only
+//   the read action's routes, the sync's own and its content routes, the
+//   read action's resource bound to the place and `{item}` to the IDs
+//   read (`contentServer`).
+// - A read past a page's bounds: at most `syncPageLimits.requests` IDs,
+//   each once, or the request is refused whole; the answer checked again
+//   as outside input (`syncContentResultSchemaOf`: only the IDs read, each
+//   once, content of the shared shape, within a page's content bytes), or
+//   refused whole as a failure.
+
+/**
+ * What a content read answers: the content of the IDs read, as the
+ * connector's server answered and connect checked it (an ID it left out
+ * is the Brain's to ask for again), and the IDs the source's index doesn't
+ * hold, which were not read.
+ */
+export interface SyncContents {
+  contents: SyncContentResult["contents"];
+  notHeld: string[];
+}
+
+/**
+ * What a content read that failed is refused with: the connection's
+ * pause or its end as such, the vendor's or the isolate's failure as
+ * `sync.provider_failed`; anything else as it was.
+ */
+const contentFailure = (error: unknown): unknown => {
+  if (connectErrors.codeOf(error) === "connect.connection_inactive") {
+    return syncErrors.create("sync.inactive");
+  }
+  const paused = pausedWait(error);
+  if (paused !== undefined) {
+    return syncErrors.create("sync.throttled", paused);
+  }
+  if (
+    connectionErrors.codeOf(error) !== undefined ||
+    error instanceof McpError
+  ) {
+    return syncErrors.create("sync.provider_failed");
+  }
+  return error;
+};
+
+/** The server's `answer` for `ids`, checked as outside input, or refused whole. */
+const checkedContents = (
+  ids: readonly string[],
+  answer: unknown
+): SyncContents["contents"] => {
+  let checked: SyncContentResult | undefined;
+  try {
+    checked = syncContentResultSchemaOf(ids).safeParse(answer).data;
+  } catch {
+    // Reading it may throw on one nested deep.
+    checked = undefined;
+  }
+  if (checked === undefined) {
+    throw syncErrors.create("sync.provider_failed");
+  }
+  return checked.contents;
+};
+
+/**
+ * Reads the content of the items `request` names, of a release's sync of
+ * Brain items on a connection, in a fresh isolate of its connector (the
+ * threat model above), those its source's index holds; the others are
+ * answered as not held. Refused (`sync.invalid`) for more IDs than a page
+ * may request, an ID twice, or a place that isn't the sync's kind;
+ * `sync.not_found` for a sync, connection or source still listened for
+ * there is none of to read.
+ */
+export const readSyncContent = async (
+  env: Env,
+  request: unknown
+): Promise<SyncContents> => {
+  const { connectionId, type, place, ids } = syncErrors.parse(
+    "sync.invalid",
+    syncContentRequestSchema,
+    request
+  );
+  if (
+    ids.length > syncPageLimits.requests ||
+    new Set(ids).size !== ids.length
+  ) {
+    throw syncErrors.create("sync.invalid");
+  }
+  const sync = declaredSyncOf(type);
+  if (
+    sync?.declared.record !== "brainItem" ||
+    sync.declared.content === undefined
+  ) {
+    throw syncErrors.create("sync.not_found");
+  }
+  // The place is the read action's resource, and none where it has none.
+  const field = sync.action.resource;
+  if ((field === null) !== (place === "")) {
+    throw syncErrors.create("sync.invalid");
+  }
+  // Only a source still listened for: its index outlives it (events.ts
+  // `reconcile` deletes its row), and a place no longer synced is read
+  // no more.
+  const connection = await drizzle(env.DB)
+    .select()
+    .from(connections)
+    .where(
+      and(
+        eq(connections.id, connectionId),
+        not(ownerErased(connectionId)),
+        exists(
+          drizzle(env.DB)
+            .select({ id: eventSources.id })
+            .from(eventSources)
+            .where(
+              and(
+                eq(eventSources.connectionId, connectionId),
+                eq(eventSources.type, type),
+                eq(eventSources.resource, place)
+              )
+            )
+        )
+      )
+    )
+    .get();
+  if (
+    connection === undefined ||
+    connection.status === "disconnected" ||
+    !reportsDeclared(sync, connection)
+  ) {
+    throw syncErrors.create("sync.not_found");
+  }
+  if (connection.status !== "active") {
+    throw syncErrors.create("sync.inactive");
+  }
+  const held = new Set(
+    await syncIndex(env, { connectionId, feed: type, place }).held(ids)
+  );
+  // One the index doesn't hold (a page core hasn't taken yet, or deleted
+  // since) is answered as such, never read.
+  const asked = ids.filter((id) => held.has(id));
+  const notHeld = ids.filter((id) => !held.has(id));
+  if (asked.length === 0) {
+    return { contents: [], notHeld };
+  }
+  let answer: unknown;
+  try {
+    const server = await contentServer(
+      env,
+      connection,
+      sync.connector,
+      sync,
+      field === null ? null : place,
+      asked
+    );
+    answer = await server.send(syncContentMethod, {
+      name: sync.name,
+      arguments: field === null ? {} : { [field]: place },
+      ids: asked,
+    });
+  } catch (error) {
+    throw contentFailure(error);
+  }
+  return { contents: checkedContents(asked, answer), notHeld };
+};

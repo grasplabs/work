@@ -1,0 +1,57 @@
+import { syncContentSchema } from "@grasp-os/shared/sync";
+import { z } from "zod";
+
+import { maxContentBytes } from "./content.ts";
+import { maxEventIdLength, utf8Bytes } from "./protocol.ts";
+
+// What connect takes as a sync of Brain items' content (brain-item.ts,
+// event.ts `ContentDeclaration`): with Zod, which a connector's isolate
+// never loads, so apart from what the isolate's SDK is built of.
+
+/** A record's ID, as a content read names one. */
+const recordIdSchema = z
+  .string()
+  .min(1)
+  .max(maxEventIdLength)
+  .refine((id) => id.isWellFormed(), "Not well-formed text");
+
+/**
+ * What a connector answers to `syncContentMethod` for `ids`, as connect
+ * takes it, never on the isolate's word: each entry an ID asked for, each
+ * once, with its content (shared/sync.ts `syncContentSchema`) or null, and
+ * their content together at most `maxContentBytes` as JSON, the bound of a
+ * sync's page (sync.ts `syncPageLimits.contentBytes`), the server having
+ * answered one alone past it with none (`fitContents`). IDs not answered
+ * are the Brain's to ask for again.
+ */
+export const syncContentResultSchemaOf = (ids: readonly string[]) =>
+  z
+    .strictObject({
+      resultType: z.literal("complete"),
+      contents: z
+        .array(
+          z.strictObject({
+            id: recordIdSchema,
+            content: syncContentSchema.nullable(),
+          })
+        )
+        .max(ids.length),
+    })
+    .refine(({ contents }) => {
+      const answered = contents.map(({ id }) => id);
+      return (
+        answered.every((id) => ids.includes(id)) &&
+        new Set(answered).size === answered.length
+      );
+    }, "Only the IDs asked for, each once")
+    .refine(
+      ({ contents }) =>
+        // The server weighs each content alone: the brackets and commas
+        // of the list are past its bound.
+        utf8Bytes(JSON.stringify(contents.map(({ content }) => content))) <=
+        maxContentBytes + 2 * contents.length,
+      `Their content together at most ${maxContentBytes} bytes of JSON`
+    );
+export type SyncContentResult = z.infer<
+  ReturnType<typeof syncContentResultSchemaOf>
+>;
