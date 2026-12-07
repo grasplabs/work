@@ -3,11 +3,14 @@
  * on Cloudflare (main.ts, one container per build behind the gateway's
  * `Builder` entrypoint) and as a process on-prem.
  *
- * - `POST /build` `{ lock, target, imports }`: the entries `imports` takes
- *   of the lock, built, as `packageBuildAnswerSchema` says.
- * - `POST /types` `{ lock, types }`: the lock's types for the App's type
- *   check, as one object, at most `typesBytes`.
+ * - `POST /build` `{ contract, lock, target, imports }`: the entries
+ *   `imports` takes of the lock, built, as `packageBuildAnswerSchema` says.
+ * - `POST /types` `{ contract, lock, types }`: the lock's types for the
+ *   App's type check, as one object, at most `typesBytes`.
  * - `GET /health`: 200 once it serves.
+ *
+ * Every request names the contract it speaks (`packageBuilderContract`):
+ * one naming another is refused, as a request that can't be read is.
  *
  * Each request is built by a process of its own (process.ts) in a folder
  * of its own, deleted after the answer: like a build on a person's own

@@ -56,12 +56,14 @@ export const signInErrorSearch = (
  * The page to come back to after signing in, for the sign-in page's
  * `returnTo`: its path and search (a setup step, a deep link's input),
  * less `error`, which a refused sign-in adds and the sign-in page shows
- * itself. The search as the address writes it, encoded, so it holds no
- * space or control character the sign-in page refuses.
+ * itself, and any `error_description`, which it never shows. The search
+ * as the address writes it, encoded, so it holds no space or control
+ * character the sign-in page refuses.
  */
 export const returnPathOf = (pathname: string, searchStr: string): string => {
   const search = new URLSearchParams(searchStr);
   search.delete("error");
+  search.delete("error_description");
   const rest = search.toString();
   return rest === "" ? pathname : `${pathname}?${rest}`;
 };

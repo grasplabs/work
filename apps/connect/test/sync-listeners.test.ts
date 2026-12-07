@@ -310,6 +310,27 @@ describe("which syncs a workflow's listener has connect read", () => {
     });
   });
 
+  it("says it listens for a sync at a place of a connection only until the connection is disconnected", async () => {
+    const personal = await connected("sample-places", "personal");
+    const before = await exports.default.listensOn(
+      personal,
+      "sample-places/folders",
+      "inbox"
+    );
+    await exports.default.disconnect({
+      person: owner,
+      connectionId: personal,
+    });
+    expect({
+      before,
+      after: await exports.default.listensOn(
+        personal,
+        "sample-places/folders",
+        "inbox"
+      ),
+    }).toStrictEqual({ before: true, after: false });
+  });
+
   it("never reads a sync whose read reaches others, on either connection, starting and recording nothing for it", async () => {
     const personal = await connected("sample-places", "personal");
     const shared = await connected("sample-places", "shared");

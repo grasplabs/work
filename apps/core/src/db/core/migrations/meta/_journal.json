@@ -2318,6 +2318,13 @@
       "when": 1796613156617,
       "tag": "0330_client_connectors",
       "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "6",
+      "when": 1796677461575,
+      "tag": "0331_outside_event_origins",
+      "breakpoints": true
     }
   ]
 }

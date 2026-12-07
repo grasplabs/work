@@ -13,6 +13,11 @@ import { providerPattern, signInCallbackPath } from "./sign-in-broker.ts";
 // and each stage's router sends a returning browser on to the client the
 // flow belongs to, at that client's own callback.
 //
+// Core signs in through the sign-in broker on the same host
+// (@grasp-os/shared/sign-in-broker), never through the relay. The relay's
+// sign-in path serves only cores on a release from before that, until
+// every client runs one after it; connections go through the relay.
+//
 // - A deployment behind the relay (its `SIGN_IN` names a `callbackOrigin`)
 //   asks the IdP to return to the relay, and exchanges the code with that
 //   same redirect URI. Without one, nothing changes: the IdP returns to
@@ -35,7 +40,10 @@ import { providerPattern, signInCallbackPath } from "./sign-in-broker.ts";
 //   one-time flow. So a replayed callback reaches only the client that
 //   made it, whose state is already spent.
 
-/** The relay's path for core's sign-in. Registered with Grasp's OAuth apps. */
+/**
+ * The relay's path for the sign-in of a core on a release from before the
+ * sign-in broker. Registered with Grasp's OAuth apps.
+ */
 export const signInRelayPath = "/callback/sign-in";
 
 /** The relay's path for connect's account connections. Registered too. */
