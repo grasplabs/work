@@ -806,7 +806,12 @@ describe("Google Workspace connector events", () => {
             action
           )
         )
-        .map(({ action, detail }) => [action, detail.type, detail.status]),
+        .map(({ action, detail }) => [
+          action,
+          detail.type,
+          detail.status,
+          detail.orgBlocked,
+        ]),
       status: connection?.status,
     }).toStrictEqual({
       // The mailbox reads on; each drive waits an hour, never the day of a
@@ -816,9 +821,11 @@ describe("Google Workspace connector events", () => {
         ["google.file.created", "primed", failedLimit + 1, 60 * 60_000],
         ["google.file.created", "unprimed", failedLimit + 1, 60 * 60_000],
       ],
+      // Each says the company's own settings blocked it, for the inbox to
+      // say whom to ask (core's connector-source-notices.ts).
       recorded: [
-        ["connection.events.failed", "google.file.created", 403],
-        ["connection.events.failed", "google.file.created", 403],
+        ["connection.events.failed", "google.file.created", 403, true],
+        ["connection.events.failed", "google.file.created", 403, true],
       ],
       status: "active",
     });

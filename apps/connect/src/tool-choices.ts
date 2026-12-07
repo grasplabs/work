@@ -62,11 +62,24 @@ import type { McpTool } from "./mcp.ts";
 // read, or its server or release says otherwise now; a tool an admin
 // blocked on its connector runs because its connection's owner chose it;
 // someone other than the admin of a shared connection, or the owner of a
-// personal one, sets a choice; a choice lands for a tool a read of its
-// connection's list dropped between the checks and the write, kept for a
-// tool its server lists again by that name (the write's guard closes this
-// race alone, not a choice made before its tool was dropped); a change,
-// or a refused one, leaves no trace. Core asks the same choice before it
+// personal one, sets a choice; a choice outlives its tool, kept for a tool
+// its server lists again by that name, which may be another tool: every
+// read of its connection's list that is kept, changed or not, clears each
+// choice of a tool it doesn't hold, or the list kept until then didn't
+// (but one emptied by signing in again, which keeps choices by name: one
+// left from before this rule whose tool the first read after lists again
+// stays, held as any Write or checked as any Read is at every call), in
+// the batch that keeps the list
+// and counted in its one `connector.tools.changed` (mcp-connectors.ts
+// `currentList`; an unchanged list is kept alone only while no choice
+// names a tool outside it, checked in that statement), and one
+// landing for a tool dropped between its checks and its write is refused
+// by the write's guard (`listed`); a read that fails, even in part, or
+// one another read kept its list before, clears nothing, as a list cut
+// off drops no tool; a change, or a refused one, leaves no trace. A tool
+// that changes in place under its name keeps its choice: a Read is
+// checked against the tool as listed now at every call, and a Write is
+// always held for its person. Core asks the same choice before it
 // signs a call (tool-classes.ts), and connect asks it again at every
 // call, so a choice changed between the two is held to the one stored
 // now.
