@@ -88,12 +88,17 @@ export const stepStatusOf = ({
   /**
    * While it holds a change for the person (`ChatHeldStep`), how that
    * stands as connect's record says: waiting for them, being sent, or
-   * decided.
+   * decided. Waiting or being sent, it stands so over its result.
    */
   held: HeldStatus | undefined;
 }): StepStatus => {
   if (writing) {
     return "writing";
+  }
+  // Core keeps the step's result as it holds the change: it waits for the
+  // person, or is being sent, whatever it returned, until it is decided.
+  if (held === "waiting" || held === "running") {
+    return held;
   }
   if (result !== undefined) {
     if (!result.failed) {

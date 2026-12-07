@@ -952,6 +952,16 @@ describe("a chat's own page", () => {
             end: "done",
             at: "2026-11-01T08:00:01.000Z",
           },
+          // Core keeps the step's result as it holds the change: the run
+          // waits on in pi's round, on its person's decision.
+          {
+            id: 3,
+            role: "result",
+            callId: "call-1",
+            text: '{"pending":{"id":"held"}}',
+            failed: false,
+            at: "2026-11-01T08:00:09.000Z",
+          },
         ],
         // The call its code held, recorded once, as it was held.
         tools: [
