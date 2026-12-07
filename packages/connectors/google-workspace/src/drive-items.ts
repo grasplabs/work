@@ -665,12 +665,10 @@ const contentOf = async (
   ) {
     return { content: "moved", requests: 3 };
   }
-  const content = contentFrom(found, how, bytes);
-  // Larger than Drive said, or an export: left for a read with room for it.
-  if (sizeOf(content) > room) {
-    return { content: "later", requests: 3 };
-  }
-  return { content, requests: 3 };
+  // Larger than Drive said, or an export, past what is left of the read:
+  // the SDK's server leaves it out for the Brain to ask again
+  // (`fitContents`), with every file after it.
+  return { content: contentFrom(found, how, bytes), requests: 3 };
 };
 
 /**

@@ -579,7 +579,6 @@ describe("the picked shared drives as the Brain's items", () => {
     google.files = [
       fileIn(sales.id, "price-list", { name: "Price list.pdf", version: "4" }),
       agenda("6"),
-      fileIn(sales.id, "forecast", { name: "Forecast", mimeType: sheetType }),
       fileIn(sales.id, "survey", { name: "Survey", mimeType: formType }),
       fileIn(sales.id, "memo", { trashed: true }),
       brief,
@@ -615,6 +614,16 @@ describe("the picked shared drives as the Brain's items", () => {
           ),
           { removed: false, time: "2026-11-17T10:06:00.000Z" },
           changeOf(agenda("6"), "2026-11-17T10:07:00.000Z"),
+          // Edited, then deleted, in the same page: deleted.
+          changeOf(
+            fileIn(sales.id, "forecast", {
+              name: "Forecast",
+              mimeType: sheetType,
+              version: "4",
+            }),
+            "2026-11-17T10:08:00.000Z"
+          ),
+          { fileId: "forecast", removed: true, time: "2026-11-17T10:09:00Z" },
         ],
       },
       [`${sales.id}-2`]: { newStartPageToken: `${sales.id}-2`, changes: [] },
@@ -642,19 +651,18 @@ describe("the picked shared drives as the Brain's items", () => {
       a: after.a.map(({ id, version }) => [id, version]),
       b: after.b.map(({ id }) => id),
       // Gone from the sales drive: deleted, in the bin, moved to the legal
-      // drive (which carries it). Each file once a page: the agenda as its
-      // last change has it.
+      // drive (which carries it), edited then deleted. Each file once a
+      // page, as its last change has it: the agenda at 6, the forecast gone.
       deleted: changesA.flatMap(({ deleted }) => deleted ?? []).toSorted(),
       records: changesA.flatMap(({ records }) => records.map(({ id }) => id)),
     }).toStrictEqual({
       a: [
         ["agenda", "6"],
-        ["forecast", "3"],
         ["price-list", "4"],
         ["survey", "3"],
       ],
       b: ["brief", "nda"],
-      deleted: ["brief", "contract", "memo"],
+      deleted: ["brief", "contract", "forecast", "memo"],
       records: ["price-list", "agenda"],
     });
   });
