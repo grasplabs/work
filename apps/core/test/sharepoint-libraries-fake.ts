@@ -43,10 +43,9 @@ export const sharePointDate = "Tue, 17 Nov 2026 10:00:00 GMT";
 export const sharePointListedAt = "2026-11-17T10:00:00Z";
 
 /**
- * Microsoft Graph as the Microsoft 365 connector's syncs of SharePoint's
- * document libraries read it (packages/connectors/microsoft-365/src
- * library-sync.ts, library-items.ts): the sites a search finds, each
- * site's drives, a drive, its delta feed, an item and its content, which
+ * Microsoft Graph as the Microsoft 365 connector's sync of SharePoint's
+ * document libraries reads it (packages/connectors/microsoft-365/src
+ * library-items.ts): the sites a search finds, each site's drives, a drive, its delta feed, an item and its content, which
  * Graph answers with a redirect to the file on SharePoint's storage. It
  * answers only for an account a test set a world for, by the token
  * connect sends, so every other test's Graph stays as it was.

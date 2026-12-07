@@ -9,6 +9,7 @@ import {
   it,
   vi,
 } from "vite-plus/test";
+import { z } from "zod";
 
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
 import { newTeam } from "./brain-next-leaks-harness.ts";
@@ -24,6 +25,7 @@ import {
   setUpTime,
   sharePointHolds,
   signInShared,
+  syncEvents,
   syncOn,
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
@@ -34,7 +36,7 @@ import type {
   SharePointWorld,
 } from "./sharepoint-libraries-fake.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { connectDb } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
 
@@ -48,7 +50,10 @@ mockIdpWith(idp);
 // connection's audience or anyone once the library deletes it; and under
 // the keys a library's files have always had (a connection, a generation
 // and a hash of the sync and the file's ID), so moving how libraries are
-// read adds nothing again and leaves nothing behind.
+// read adds nothing again and leaves nothing behind. Libraries a
+// deployment synced before connect's declared sync took them over
+// (migration 0330) are as they were after it: nothing added again,
+// nothing erased, and only what the library lost meanwhile taken out.
 
 const feed = "libraries";
 
@@ -102,6 +107,61 @@ const keyOf = async (
   generation: number
 ): Promise<string> =>
   `${connectionId}/${generation}/${await sha256Hex(JSON.stringify([feed, itemId]))}`;
+
+/** What the sync holds of `connectionId`'s files, with the Brain's version and change of each. */
+const versionsOf = async (connectionId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT item_id AS itemId, key, generation, store, version, change, marker FROM brain_sync_items WHERE connection_id = ? ORDER BY item_id"
+  )
+    .bind(connectionId)
+    .all();
+  return results;
+};
+
+/**
+ * Puts the libraries of every connection in the worker back as the native
+ * sync kept them before the cut-over (the migration reads them all): each
+ * place's row a native source of files, with its delta link, no sequence
+ * and no picks of the declared sync's, beside the row of its listing of
+ * places, which keeps the version of the picks last hidden. Connect had
+ * no source of the declared sync, so none is left.
+ */
+const asNativeKeptIt = async (): Promise<void> => {
+  const { results } = await env.DB.prepare(
+    "SELECT name FROM pragma_table_info('brain_sync_sources')"
+  ).all();
+  const columns = results.map((row) => String(row.name));
+  const listingRow: Record<string, string> = {
+    place: "':places'",
+    cursor: "NULL",
+    picks_version: "1",
+  };
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO brain_sync_sources (${columns.join(", ")}) SELECT ${columns.map((column) => listingRow[column] ?? column).join(", ")} FROM brain_sync_sources WHERE feed = ? GROUP BY connection_id`
+    ).bind(feed),
+    env.DB.prepare(
+      "UPDATE brain_sync_sources SET sequence = NULL, kind = 'file', cursor = 'https://graph.microsoft.com/v1.0/drives/' || place || '/root/delta?token=t1', listing_open = 0, due_at = 0, relist_at = 0 WHERE feed = ? AND place <> ':places'"
+    ).bind(feed),
+    env.DB.prepare("DELETE FROM brain_sync_picks WHERE feed = ?").bind(feed),
+  ]);
+  // Connect reads for the Brain only what core names: naming none stops
+  // its sources and erases their indexes, as at the cut-over, where the
+  // declared sync had never read for the Brain.
+  await env.CONNECT.syncBrainSources([]);
+};
+
+/** Runs the statements of core's migration 0330 that move the libraries' rows. */
+const cutOver = async (): Promise<void> => {
+  const migrations = z
+    .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
+    .parse(testBinding("CORE_MIGRATIONS"));
+  const moving = (
+    migrations.find(({ name }) => name.startsWith("0330_"))?.queries ?? []
+  ).filter((query) => query.includes("'libraries'"));
+  expect(moving.length).toBeGreaterThan(0);
+  await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
+};
 
 /** A text file of the library `drive` holding `text`, in its `version`. */
 const fileIn = (
@@ -323,6 +383,114 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
             },
           ],
           seen: { plan: nobody, changed: sellerOnly },
+        },
+      });
+    }
+  );
+
+  it(
+    "keeps a library the native sync kept as it was through the cut-over to connect's sync: nothing added again or erased, and what the library lost meanwhile taken out",
+    setUpTime,
+    async () => {
+      const [admin, seller, outsider] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const sales = await newTeam(seller.userId);
+      const [plan, notes, old] = [markerOf(), markerOf(), markerOf()];
+      const docs = `b!docs-${unique()}`;
+      const [planId, notesId, oldId] = [
+        `plan-${unique()}`,
+        `notes-${unique()}`,
+        `old-${unique()}`,
+      ];
+      const contents = {
+        [planId]: `The plan: ${plan}`,
+        [notesId]: `The notes: ${notes}`,
+        [oldId]: `The old file: ${old}`,
+      };
+      const files = [
+        fileIn(docs, planId, contents[planId] ?? ""),
+        fileIn(docs, notesId, contents[notesId] ?? ""),
+      ];
+      const { connectionId, subject } = await connectSharedLibraries(
+        admin,
+        worldOf(
+          { [docs]: [...files, fileIn(docs, oldId, contents[oldId] ?? "")] },
+          contents
+        )
+      );
+      await chooseAudience(admin.api, connectionId, {
+        kind: "team",
+        teamId: sales,
+      });
+      await pick(admin, connectionId, [docs]);
+      await settle(connectionId);
+      const seen = async () => ({
+        seller: {
+          plan: await finds(seller.userId, plan),
+          notes: await finds(seller.userId, notes),
+          old: await finds(seller.userId, old),
+        },
+        outsider: {
+          plan: await finds(outsider.userId, plan),
+          notes: await finds(outsider.userId, notes),
+          old: await finds(outsider.userId, old),
+        },
+      });
+      const before = {
+        held: await versionsOf(connectionId),
+        seen: await seen(),
+      };
+      const told = await syncEvents(connectionId);
+
+      // The deployment before the cut-over, the old file deleted from the
+      // library after the native sync last read it.
+      await asNativeKeptIt();
+      await sharePointHolds(subject, worldOf({ [docs]: files }, contents));
+      await cutOver();
+      await settle(connectionId);
+
+      const kept = before.held.filter(({ itemId }) => itemId !== oldId);
+      const gone = before.held.find(({ itemId }) => itemId === oldId);
+      const toldSince = await syncEvents(connectionId);
+      expect({
+        before: before.seen,
+        after: {
+          held: await versionsOf(connectionId),
+          seen: await seen(),
+          events: toldSince.slice(told.length),
+        },
+      }).toStrictEqual({
+        before: {
+          seller: { plan: true, notes: true, old: true },
+          outsider: { plan: false, notes: false, old: false },
+        },
+        after: {
+          held: [
+            ...kept.slice(0, 1),
+            {
+              ...gone,
+              key: await keyOf(connectionId, oldId, 2),
+              generation: 2,
+              store: null,
+              version: null,
+              change: null,
+              marker: null,
+            },
+            ...kept.slice(1),
+          ],
+          seen: {
+            seller: { plan: true, notes: true, old: false },
+            outsider: { plan: false, notes: false, old: false },
+          },
+          events: [
+            {
+              action: "brain.sync.applied",
+              detail: { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
+            },
+          ],
         },
       });
     }
