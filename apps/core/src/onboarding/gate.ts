@@ -33,8 +33,8 @@ import { onboardingStore } from "./store-stub.ts";
 // From the threat model (GRA-307, W10), what it can't let happen, and what
 // stops it:
 //
-// - Someone in the company reaching the platform before Grasp's go: while
-//   the gate is closed, a sign-in through the company's IdP is refused
+// - Someone in the company reaching the platform while the gate is
+//   closed: a sign-in through the company's IdP is refused
 //   (`not_open_yet`) unless its email is one of the admins named in
 //   `SIGN_IN`, or one an interview link went to (GRA-1790); no user, no
 //   membership and no session is made for anyone else. Grasp's staff sign
@@ -323,8 +323,7 @@ export const closeGate = async (
 
 /**
  * Why the gate opened: Grasp's `go`; the admin `finished` the last screen
- * of an onboarding that interviews nobody; or the company goes through
- * `no_onboarding` at all.
+ * of an onboarding; or the company goes through `no_onboarding` at all.
  */
 export type GateOpening = "go" | "finished" | "no_onboarding";
 
@@ -397,15 +396,14 @@ export const setGateThreshold = async (
 /**
  * Opens the gate where the company's flow says it opens by itself, as
  * `by`, on what they just did. Staff who `set` the flow open it at once
- * where the company goes through no onboarding, and where nobody is
- * interviewed and its admin already finished every screen the flow has.
- * The admin who `finished` a screen opens it only where nobody is
- * interviewed, every screen is finished, and the gate was never opened
- * before: once it was, by a flow or on Grasp's go, closing it again is
+ * where the company goes through no onboarding, and where its admin
+ * already finished every screen the flow has. The admin who `finished` a
+ * screen opens it once every screen is finished, whether or not its
+ * people are interviewed (they are, inside the platform), and only where
+ * the gate was never opened before: once it was, closing it again is
  * staff's decision, and only staff undo it. Said again after an opening
- * that failed, it opens then. A flow with interviews opens only on
- * Grasp's go. Opening is all it does: a flow never closes the gate, and
- * an open gate is left as it is.
+ * that failed, it opens then. Opening is all it does: a flow never
+ * closes the gate, and an open gate is left as it is.
  */
 export const openAsFlowSays = async (
   env: Env,
@@ -415,7 +413,7 @@ export const openAsFlowSays = async (
   const store = onboardingStore(env);
   const { flow } = await store.flow();
   const opening = flowOpening(flow);
-  if (opening === "go" || (on === "finished" && opening !== "finished")) {
+  if (on === "finished" && opening !== "finished") {
     return;
   }
   const { openedAt } = await stored(env);

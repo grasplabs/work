@@ -9,7 +9,6 @@ import type {
   OnboardingReview,
   OnboardingView,
 } from "@grasp-os/shared/onboarding";
-import type { Campaign } from "@grasp-os/shared/onboarding-campaign";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
 import { flowScreens } from "@grasp-os/shared/onboarding-flow";
@@ -17,7 +16,6 @@ import type {
   OnboardingFlow,
   SetupPlace,
 } from "@grasp-os/shared/onboarding-flow";
-import type { GateView } from "@grasp-os/shared/onboarding-gate";
 import { companyNameOf } from "@grasp-os/shared/organization";
 import type { Organization } from "@grasp-os/shared/organization";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -37,7 +35,6 @@ import { PageError } from "../frame/page-states.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import { CalmFrame } from "../onboarding/calm-frame.tsx";
 import type { Ways } from "../onboarding/calm-frame.tsx";
-import { CampaignFrame } from "../onboarding/campaign/campaign-page.tsx";
 import { poses } from "../onboarding/field/poses.ts";
 import { keptKey, writeKept } from "../onboarding/kept.ts";
 import { todayInUtc } from "../onboarding/send-plan.ts";
@@ -73,11 +70,13 @@ import { useCore } from "../use-core.ts";
 const directorySuites = directorySuiteSchema.options;
 
 /**
- * Where the admin watches the interviews run, the path's last screen where
- * the company's people are interviewed: no step on the way, as nothing on
- * it is theirs to finish.
+ * Whether `step` is a screen no flow has any more, named only so places
+ * kept with it still read.
  */
-const watching: SetupStep = "listening";
+const retired = (
+  step: SetupStep | undefined
+): step is "listening" | "review" | "open" =>
+  step === "listening" || step === "review" || step === "open";
 
 /** Which list of steps a kept place counts in: core keeps the place by the screens' names, this browser only the message and what was settled. */
 const keptSteps = 3;
@@ -241,20 +240,15 @@ const Setup = () => {
   const go = (next: SetupStep) => {
     void turnTo(next);
   };
-  // The screen after this one; past the last on the way, every screen is
-  // finished and the admin is in the platform. The page the interviews are
-  // watched on is where they come back to, never the next step: the story
-  // before it leads into the platform (plan-story.tsx).
+  // The screen after this one; past the last, every screen is finished
+  // and the admin is in the platform.
   const onward = async (): Promise<void> => {
     const next = path[index + 1];
-    if (next !== undefined && next !== watching) {
+    if (next !== undefined) {
       await turnTo(next);
       return;
     }
-    await notePlace(
-      core,
-      path.filter((screen) => screen !== watching)
-    );
+    await notePlace(core, [...path]);
     await navigate({ to: "/" });
   };
 
@@ -265,18 +259,9 @@ const Setup = () => {
   if (path.length === 0) {
     return <Navigate replace to="/" />;
   }
-  // Screens no flow has any more, named only so places kept with them still read: never on the path.
-  if (step === "review" || step === "open") {
+  // Never on the path: narrows the step to a screen that is shown.
+  if (retired(step)) {
     return <Navigate replace to="/" />;
-  }
-  // The interviews, watched: its own frame. Core tells no campaign before
-  // the plan is in; whoever got this far without one finished every screen.
-  if (step === "listening") {
-    return data.campaign === null ? (
-      <Navigate replace to="/" />
-    ) : (
-      <CampaignFrame campaign={data.campaign} />
-    );
   }
   return (
     <CalmFrame
@@ -372,7 +357,6 @@ interface Loaded {
   /** Everyone's own link to send, once it is out. */
   links: LinkToSend[];
   documents: OnboardingDocument[];
-  gate: GateView;
   choices: SetupChoices;
   /** The steps people told two ways and nobody could explain, and how much of the work is mapped. */
   review: OnboardingReview;
@@ -384,8 +368,6 @@ interface Loaded {
   places: OnboardingPlaces | null;
   /** What Grasp's AI has to call; null when core can't say. */
   ai: AiReadiness | null;
-  /** How the interviews are going; null before the plan is in. */
-  campaign: Campaign | null;
 }
 
 export const Route = createFileRoute("/setup")({
@@ -406,7 +388,7 @@ export const Route = createFileRoute("/setup")({
       connectionError: search.connectionError,
     }),
   }),
-  beforeLoad: async ({ context: { core }, location }) => {
+  beforeLoad: async ({ context: { core }, location, search }) => {
     const { connected, identity, signInOptions } = await loadCoreStatus(core);
     if (!connected) {
       // Core out of reach or failing: the page's error says it can't be
@@ -423,7 +405,8 @@ export const Route = createFileRoute("/setup")({
         },
       });
     }
-    if (!isAdmin(identity.role)) {
+    // An address naming a screen no flow has any more goes home.
+    if (!isAdmin(identity.role) || retired(search.step)) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/", replace: true });
     }
@@ -444,7 +427,6 @@ export const Route = createFileRoute("/setup")({
         view,
         links,
         documents,
-        gate,
         choices,
         company,
         directory,
@@ -454,12 +436,10 @@ export const Route = createFileRoute("/setup")({
         ai,
         place,
         flow,
-        campaign,
       ] = await Promise.all([
         session.onboarding.view(),
         session.onboarding.links(),
         session.onboarding.documents(),
-        session.onboardingGate.view(),
         session.onboarding.choices(),
         companyOf(async () => await session.organization.get()),
         session.onboarding.directory(),
@@ -469,13 +449,11 @@ export const Route = createFileRoute("/setup")({
         aiReadinessOf(session),
         session.onboarding.place(),
         session.onboarding.flow(),
-        session.onboarding.campaign(),
       ]);
       return {
         view,
         links,
         documents,
-        gate,
         choices,
         company,
         directory,
@@ -485,7 +463,6 @@ export const Route = createFileRoute("/setup")({
         ai,
         place,
         flow,
-        campaign,
       };
     }),
   component: Setup,

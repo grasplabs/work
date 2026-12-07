@@ -810,10 +810,6 @@ msgstr "{kinds}, hasta {maxSize}"
 msgid "{kinds}. Pick where your company keeps them. I only read what you share."
 msgstr "{kinds}. Elige dónde los guarda tu empresa. Solo leo lo que compartes."
 
-#: src/settings/interviews.tsx
-msgid "{known}%"
-msgstr "{known} %"
-
 #: src/connections/connect-dialog.tsx
 msgid "{label} (optional)"
 msgstr "{label} (opcional)"
@@ -1170,10 +1166,6 @@ msgstr "{name}, posición {position} de {total}."
 #: src/apps/draft-preview.tsx
 msgid "{name}, your version"
 msgstr "{name}, tu versión"
-
-#: src/onboarding/campaign/campaign-week.tsx
-msgid "{name}: {counted}, day by day"
-msgstr "{name}: {counted}, día a día"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{name}: {hours, plural, one {# hour a week} other {# hours a week}}"
@@ -1582,37 +1574,13 @@ msgstr "{taking} de {0}"
 msgid "{talked} of {asked}"
 msgstr "{talked} de {asked}"
 
-#: src/onboarding/campaign/campaign-words.ts
-msgid "{talked} of {invited} have talked."
-msgstr "{talked} de {invited} han hablado."
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "{talked} of {invited} have talked. {quiet, plural, one {One team is still quiet.} other {# teams are still quiet.}}"
-msgstr "{talked} de {invited} han hablado. {quiet, plural, one {Un equipo sigue en silencio.} other {# equipos siguen en silencio.}}"
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "{talked} of {invited} talked"
-msgstr "{talked} de {invited} hablaron"
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "{talked} of {invited} talked. Thank you."
-msgstr "{talked} de {invited} hablaron. Gracias."
-
 #: src/drafts/sharing.tsx
 msgid "{team} (team)"
 msgstr "{team} (equipo)"
 
-#: src/onboarding/campaign/campaign-asks.tsx
-msgid "{team} got your reminder."
-msgstr "{team} recibió tu recordatorio."
-
 #: src/brain/brain.ts
 msgid "{team} interviewed"
 msgstr "Equipo entrevistado: {team}"
-
-#: src/onboarding/campaign/campaign-asks.tsx
-msgid "{team} is quiet. {waiting, plural, one {# person is still to talk.} other {# people are still to talk.}}"
-msgstr "{team} está en silencio. {waiting, plural, one {Falta # persona por hablar.} other {Faltan # personas por hablar.}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{team} says the same"
@@ -4902,7 +4870,6 @@ msgstr "Acantilados"
 #: src/frame/panels/head.tsx
 #: src/frame/top-error.tsx
 #: src/frame/ui-words.tsx
-#: src/onboarding/campaign/campaign-page.tsx
 #: src/settings/erasures.tsx
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-flow.tsx
@@ -5561,7 +5528,6 @@ msgstr "Copiar la URL de {name}"
 msgid "Copying didn't work"
 msgstr "No se ha podido copiar"
 
-#: src/onboarding/campaign/campaign-asks.tsx
 #: src/settings/interview-links.tsx
 msgid "Correct the address"
 msgstr "Corregir la dirección"
@@ -6916,7 +6882,6 @@ msgctxt "a kind of field"
 msgid "Email"
 msgstr "Correo"
 
-#: src/onboarding/campaign/campaign-asks.tsx
 #: src/settings/interview-links.tsx
 msgid "Email address"
 msgstr "Correo electrónico"
@@ -7018,10 +6983,6 @@ msgstr "Termina el flujo de trabajo"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why."
 msgstr "Termina el flujo: al final dice lo que devuelve, en un carril se detiene y dice por qué."
-
-#: src/settings/interviews.tsx
-msgid "Enough for Grasp’s go"
-msgstr "Suficiente para el visto bueno de Grasp"
 
 #: src/error-words.ts
 msgid "Enter a company name of up to 80 characters, on one line."
@@ -7362,8 +7323,8 @@ msgstr "Cada palabra ayuda a {who} a mejorar en esto."
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/app/words.ts
-#: src/onboarding/campaign/campaign-words.ts
 #: src/onboarding/leads-step.tsx
+#: src/settings/interview-rows.ts
 #: src/settings/stephen-audience.tsx
 msgid "Everyone"
 msgstr "Todos"
@@ -8075,10 +8036,6 @@ msgstr "Para cuando el proveedor del modelo predeterminado no responda"
 msgid "For whom"
 msgstr "Para quién"
 
-#: src/onboarding/campaign/campaign-asks.tsx
-msgid "For you"
-msgstr "Para ti"
-
 #: src/onboarding/forget-kickoff.tsx
 msgid "Forget our first conversation"
 msgstr "Borrar nuestra primera conversación"
@@ -8719,10 +8676,6 @@ msgstr "Grasp guarda estos datos de inicio de sesión sellados, los usa solo par
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 msgstr "Grasp guarda lo que le dices a Stephen en una aplicación de chat, para que pueda seguir la conversación y aprender de ella."
 
-#: src/settings/interviews-loading.tsx
-msgid "Grasp knows"
-msgstr "Grasp sabe"
-
 #: src/brain/work-knowledge.tsx
 msgid "Grasp knows nothing about this work in its own words yet."
 msgstr "Grasp aún no sabe nada de este trabajo en sus propias palabras."
@@ -8734,10 +8687,6 @@ msgstr "Grasp permite enviarlo una vez más, exactamente igual que antes, y una 
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
 msgstr "Grasp nunca elimina, comparte ni reenvía, nunca cambia reglas ni ajustes y nunca hace pagos, así que esto no se ha hecho."
-
-#: src/settings/interviews.tsx
-msgid "Grasp opens from {threshold}%"
-msgstr "Grasp se abre a partir del {threshold} %"
 
 #: src/settings/interviews.tsx
 msgid "Grasp paused the interviews: no link opens and none goes out. The links that are due go out once they run again."
@@ -10416,14 +10365,6 @@ msgstr "Responsable"
 msgid "Lead follow-up"
 msgstr "Seguimiento de leads"
 
-#: src/onboarding/campaign/campaign-words.ts
-msgid "Lead not yet"
-msgstr "Responsable aún no"
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "Lead talked"
-msgstr "Responsable habló"
-
 #: src/onboarding/team-step.tsx
 msgid "Leads get their link {when}. Everyone else right after their lead has talked to me."
 msgstr "Los responsables reciben su enlace {when}. Los demás justo después de que su responsable haya hablado conmigo."
@@ -10723,14 +10664,6 @@ msgstr "Escuchando"
 #: src/error-words.ts
 msgid "Listening is busy right now. Type your answer, or try again in a moment."
 msgstr "La escucha está ocupada ahora mismo. Escribe tu respuesta o vuelve a intentarlo en un momento."
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "Listening. The interviews close {day}, {left, plural, one {in # day.} other {in # days.}}"
-msgstr "Escuchando. Las entrevistas cierran el {day}, {left, plural, one {dentro de # día.} other {dentro de # días.}}"
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "Listening. The interviews close tonight."
-msgstr "Escuchando. Las entrevistas cierran esta noche."
 
 #: src/connections/app/words.ts
 msgctxt "a group of an app's tools"
@@ -12281,7 +12214,6 @@ msgstr "No hay nadie más que añadir."
 msgid "Nobody has an agent of their own yet."
 msgstr "Nadie tiene todavía un agente propio."
 
-#: src/onboarding/campaign/campaign-words.ts
 #: src/settings/interview-teams.tsx
 msgid "Nobody has been asked yet."
 msgstr "Todavía no se ha preguntado a nadie."
@@ -12650,7 +12582,6 @@ msgstr "No guardado"
 msgid "Not saved yet. Trying again."
 msgstr "Aún no guardado. Se intenta de nuevo."
 
-#: src/onboarding/campaign/campaign-asks.tsx
 #: src/settings/invitations.tsx
 msgid "Not sent"
 msgstr "No enviado"
@@ -13530,10 +13461,6 @@ msgstr "Tareas pendientes y sus fechas de vencimiento."
 #: src/inbox/item-detail.tsx
 msgid "Open the App"
 msgstr "Abrir la aplicación"
-
-#: src/settings/interviews.tsx
-msgid "Open the campaign page"
-msgstr "Abrir la página de la campaña"
 
 #: src/chat/chat-bar.tsx
 msgid "Open the chat"
@@ -14915,10 +14842,6 @@ msgstr "Liberar dirección…"
 msgid "Reload"
 msgstr "Recargar"
 
-#: src/onboarding/campaign/campaign-asks.tsx
-msgid "Remind {team}"
-msgstr "Recordar a {team}"
-
 #: src/interview/start.tsx
 msgid "Remind me"
 msgstr "Recuérdamelo"
@@ -16271,7 +16194,6 @@ msgstr "¿Enviar ahora los enlaces de {name}?"
 msgid "Send a test event"
 msgstr "Enviar un evento de prueba"
 
-#: src/onboarding/campaign/campaign-asks.tsx
 #: src/settings/interview-links.tsx
 msgid "Send again"
 msgstr "Enviar de nuevo"
@@ -16332,7 +16254,6 @@ msgstr "Sensible"
 
 #: src/inbox/item-detail.tsx
 #: src/inbox/items.ts
-#: src/onboarding/campaign/campaign-asks.tsx
 #: src/settings/interview-links.tsx
 msgid "Sent"
 msgstr "Enviado"
@@ -18717,10 +18638,6 @@ msgstr "Las entrevistas han terminado."
 msgid "The interviews are over. Thank you for your time."
 msgstr "Las entrevistas han terminado. Gracias por tu tiempo."
 
-#: src/onboarding/campaign/campaign-words.ts
-msgid "The interviews are over. We’ll tell you when Grasp opens."
-msgstr "Las entrevistas han terminado. Te avisaremos cuando Grasp abra."
-
 #: src/error-words.ts
 msgid "The interviews are paused for now. Try again a little later."
 msgstr "Las entrevistas están en pausa por ahora. Vuelve a intentarlo un poco más tarde."
@@ -18729,14 +18646,6 @@ msgstr "Las entrevistas están en pausa por ahora. Vuelve a intentarlo un poco m
 #: src/settings/interviews.tsx
 msgid "The interviews at a glance"
 msgstr "Las entrevistas de un vistazo"
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "The interviews run until {day}."
-msgstr "Las entrevistas duran hasta el {day}."
-
-#: src/onboarding/campaign/campaign-asks.tsx
-msgid "The invitation to {address} bounced."
-msgstr "La invitación a {address} fue devuelta."
 
 #: src/connections/connect-dialog.tsx
 msgid "The key its server takes. Grasp keeps it sealed and never shows it again."
@@ -19051,10 +18960,6 @@ msgstr "Las cifras de la semana"
 #: src/connections/connection-list.tsx
 msgid "the whole connection"
 msgstr "toda la conexión"
-
-#: src/onboarding/campaign/campaign-week.tsx
-msgid "The whole picture is on your computer."
-msgstr "El panorama completo está en tu ordenador."
 
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "The workflow as a document"
@@ -21669,25 +21574,9 @@ msgstr "Formas de recopilar"
 msgid "We have no email address to remind you at. This link stays open: come back when it suits you."
 msgstr "No tenemos una dirección de correo para enviarte un recordatorio. Este enlace sigue abierto: vuelve cuando te venga bien."
 
-#: src/onboarding/campaign/campaign-words.ts
-msgid "We have what we need."
-msgstr "Tenemos lo que necesitamos."
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "We know {known}% of how your company works. Grasp opens for everyone from {threshold}%."
-msgstr "Sabemos el {known} % de cómo trabaja tu empresa. Grasp se abre para todos a partir del {threshold} %."
-
 #: src/agents/setup/apps-step.tsx
 msgid "We picked the apps that fit. Add any other."
 msgstr "Hemos elegido las aplicaciones adecuadas. Añade las que quieras."
-
-#: src/onboarding/campaign/campaign-asks.tsx
-msgid "We send the invitation again at once."
-msgstr "Enviamos la invitación de nuevo enseguida."
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "We start {day}."
-msgstr "Empezamos el {day}."
 
 #: src/onboarding/plan-story.tsx
 msgid "We wrap up on {close}, once I’ve heard from almost everyone."
@@ -21724,10 +21613,6 @@ msgstr "Ya casi estamos. Antes de contactar con nadie, ayuda que primero sepan d
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
 msgstr "Ya casi estamos. Antes de contactar con nadie, ayuda que primero sepan de mí por ti. La gente se abre mucho más cuando sabe por qué pregunto. Así que envíales tú este mensaje y luego elige el día en que puedo empezar."
-
-#: src/onboarding/campaign/campaign-words.ts
-msgid "We’ve started."
-msgstr "Hemos empezado."
 
 #: src/brain/sources-page.tsx
 msgctxt "a kind of source of the Brain"

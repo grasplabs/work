@@ -9,8 +9,7 @@ import { z } from "zod";
 
 /**
  * The admin's steps a flow orders and switches. The interviews are one
- * step here: telling the team, Stephen listening, what needs the admin
- * and the way in only make sense together.
+ * step here: telling the team and planning the day go together.
  */
 export const flowSteps = [
   "welcome",
@@ -26,8 +25,9 @@ export type FlowStep = (typeof flowSteps)[number];
 
 /**
  * The screens the admin's onboarding has, in the order they come while
- * nobody set another. The interviews' four come with the flow's one
- * `interviews` step.
+ * nobody set another. The interviews' screen comes with the flow's one
+ * `interviews` step. `listening`, `review` and `open` are no longer
+ * shown: their names stay so places kept with them still read.
  */
 export const setupSteps = [
   "welcome",
@@ -225,26 +225,17 @@ export const startingFlowOf = (named: unknown): OnboardingFlow | null => {
 
 /**
  * The screen that comes with the flow's `interviews` step: telling the
- * team and planning the day. The screens after Stephen listening (what
- * needs the admin, the way in) are no longer shown; their names stay in
- * `setupSteps` so places kept with them still read.
+ * team and planning the day. The screens that came after it (`listening`,
+ * `review`, `open`) are no longer shown; their names stay in `setupSteps`
+ * so places kept with them still read.
  */
 const interviewScreens: readonly SetupStepId[] = ["team"];
-
-/**
- * Where the admin watches the interviews run, the flow's last screen
- * wherever it has the `interviews` step. Nothing on it is the admin's to
- * finish: it stands until Grasp's go, and holds nobody (`heldBy`).
- */
-const watching: SetupStepId = "listening";
 
 /**
  * The screens the admin goes through in this flow, in order; none where
  * there is no onboarding. The interviews' screens come after the others
  * wherever the flow has the step, then the story of what happens next
  * (`about`), wherever staff put it: it tells what the admin just chose.
- * Last of all, where its people are interviewed, the page the admin
- * watches the interviews on.
  */
 export const flowScreens = (flow: OnboardingFlow): SetupStepId[] => {
   if (!flow.on) {
@@ -257,25 +248,17 @@ export const flowScreens = (flow: OnboardingFlow): SetupStepId[] => {
     ),
     ...(on.includes("interviews") ? interviewScreens : []),
     ...(on.includes("about") ? (["about"] as const) : []),
-    ...(on.includes("interviews") ? [watching] : []),
   ];
 };
 
 /**
- * The screens of this flow the admin has to finish before going on into
- * the platform: all but the one they only watch the interviews on.
- */
-const heldBy = (flow: OnboardingFlow): SetupStepId[] =>
-  flowScreens(flow).filter((screen) => screen !== watching);
-
-/**
  * Whether the company has its onboarding behind it, by its flow: at once
- * where it has no screens; once its admins finished every screen it has;
- * and where its people are interviewed, for everyone else only once
- * Grasp gave its go (`open`). So an admin who told the team goes on into
- * the platform while the interviews run, the page they watch them on
- * holding nobody, and everyone else waits for the go, as the sign-in gate
- * keeps them out until then anyway.
+ * where it has no screens; for everyone once the gate is open, which the
+ * admin finishing every screen opens (core's onboarding/gate.ts); and
+ * while it is closed, only for an admin who finished every screen. So a
+ * member never passes a closed gate, and an admin who finished stays
+ * through, should staff close it again. The interviews run on inside the
+ * platform, so nobody waits for them.
  */
 export const onboardingBehind = ({
   flow,
@@ -290,28 +273,17 @@ export const onboardingBehind = ({
   /** Whether it is asked for one of the company's admins, who did the screens. */
   admin?: boolean;
 }): boolean => {
-  const screens = heldBy(flow);
+  const screens = flowScreens(flow);
   if (screens.length === 0) {
     return true;
   }
-  const finished = screens.every((screen) => done.includes(screen));
-  if (!flowInterviews(flow)) {
-    return finished;
-  }
-  return open || (admin && finished);
+  return open || (admin && screens.every((screen) => done.includes(screen)));
 };
 
 /**
- * How the platform opens to the company in this flow: on Grasp's `go`
- * once the interviews told enough; once the admin `finished` the last
- * screen, where nobody is interviewed; or `at_once`, where there is
- * nothing to go through.
+ * How the platform opens to the company in this flow: once the admin
+ * `finished` the last screen, whether or not its people are interviewed;
+ * or `at_once`, where there is nothing to go through.
  */
-export const flowOpening = (
-  flow: OnboardingFlow
-): "go" | "finished" | "at_once" => {
-  if (flowInterviews(flow)) {
-    return "go";
-  }
-  return flowScreens(flow).length > 0 ? "finished" : "at_once";
-};
+export const flowOpening = (flow: OnboardingFlow): "finished" | "at_once" =>
+  flowScreens(flow).length > 0 ? "finished" : "at_once";
