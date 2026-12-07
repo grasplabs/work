@@ -15,6 +15,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
+import { isTransient } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { codeText, failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
@@ -55,25 +56,29 @@ const styles = stylex.create({
 const ended = (run: WorkflowResourceRun): boolean => run.endedAt !== null;
 
 /**
- * Why the run's last read failed, and a press that reads it again, as a
- * chat that didn't load is tried again: what shows is what was read
- * before, and this says so. Nothing when the last read came back.
+ * Why the run's last read failed, and, where reading again may help, a
+ * press that reads it again, as a chat that didn't load is tried again:
+ * what shows is what was read before, and this says so. Nothing when the
+ * last read came back.
  */
 export const RunReadFailed = ({
   failure,
   retry,
 }: {
   failure: string | undefined;
-  retry: () => void;
+  /** Reads again: none where reading again can't help. */
+  retry?: () => void;
 }) => {
   const { t } = useLingui();
   return failure === undefined ? null : (
     <div {...stylex.props(styles.readFailed)}>
       <ErrorText>{failure}</ErrorText>
-      <Button onClick={retry} size="sm" variant="outline">
-        <Icon icon={RefreshCwIcon} />
-        {t`Try again`}
-      </Button>
+      {retry === undefined ? null : (
+        <Button onClick={retry} size="sm" variant="outline">
+          <Icon icon={RefreshCwIcon} />
+          {t`Try again`}
+        </Button>
+      )}
     </div>
   );
 };
@@ -165,13 +170,24 @@ export const RunResultView = ({
   );
 };
 
+/** A run's steps as its page shows them. */
+interface ShownSteps {
+  trace?: WorkflowRunTrace;
+  /** Why its steps' last read failed. */
+  failure?: string;
+  /** Whether that failure may pass, so reading again may help. */
+  passing?: boolean;
+}
+
 /**
  * Run `opened`, read again each time it changed until it ended; whether
  * the reader builds the workflow, and so may stop it; and the stop. While
  * the page shows its steps (`steps`) to a builder, what it did step by
- * step (`trace`) is read after each read of the run, as a read of its own:
- * a steps read that fails never fails the run's, and says why in their
- * place (`stepsFailure`), with `retrySteps`.
+ * step (`trace`) is read as they open and after each read of the run, as
+ * a read of its own, one at a time: a steps read that fails never fails
+ * the run's, and says why in their place (`stepsFailure`). A failure that
+ * may pass keeps what was read before, with `retrySteps`; one that won't
+ * (a refusal) shows alone, what was read before gone with it.
  */
 export const useFollowedRun = (
   workflow: string,
@@ -181,11 +197,7 @@ export const useFollowedRun = (
   const core = useCore();
   const [run, setRun] = useState(opened);
   const [failure, setFailure] = useState<string>();
-  const [shownSteps, setShownSteps] = useState<{
-    trace?: WorkflowRunTrace;
-    /** Why its steps' last read failed: what shows was read before. */
-    failure?: string;
-  }>({});
+  const [shownSteps, setShownSteps] = useState<ShownSteps>({});
   const retry = useRef<() => void>(() => {
     // Nothing read yet.
   });
@@ -198,17 +210,24 @@ export const useFollowedRun = (
   const [builder, setBuilder] = useState(false);
   const withSteps = steps && builder;
   useEffect(() => {
-    let stopped = false;
-    /** The last steps read started: only its answer shows. */
-    let latest = 0;
-    const readStepsNow = (): void => {
-      if (!withSteps) {
+    // Closed, or not theirs to see: nothing is read.
+    let stopped = !withSteps;
+    // One read at a time; what asks while one is on its way reads once
+    // more after it, as `followRunReads` reads the run.
+    let reading = false;
+    let again = false;
+    const readNow = (): void => {
+      if (stopped) {
         return;
       }
-      latest += 1;
-      const mine = latest;
+      if (reading) {
+        again = true;
+        return;
+      }
+      reading = true;
+      again = false;
       void (async () => {
-        let next: typeof shownSteps;
+        let next: ShownSteps;
         try {
           next = {
             trace: await core.withSession(
@@ -219,14 +238,32 @@ export const useFollowedRun = (
             ),
           };
         } catch (error) {
-          next = { failure: failureText(error) };
+          next = { failure: failureText(error), passing: isTransient(error) };
         }
-        if (!stopped && mine === latest) {
-          setShownSteps((last) => ({ trace: last.trace, ...next }));
+        reading = false;
+        if (stopped) {
+          return;
+        }
+        setShownSteps((last) =>
+          next.passing === true ? { ...next, trace: last.trace } : next
+        );
+        if (again) {
+          readNow();
         }
       })();
     };
-    readSteps.current = readStepsNow;
+    readSteps.current = readNow;
+    readNow();
+    return () => {
+      // Closed: a read on its way shows nothing.
+      stopped = true;
+      readSteps.current = () => {
+        // Not shown.
+      };
+    };
+  }, [core, opened.id, workflow, withSteps]);
+
+  useEffect(() => {
     const watch: RunWatch = async (session, onTold) =>
       await session.workflowResources.watchRun(workflow, opened.id, onTold);
     const following = followRunReads(
@@ -239,16 +276,13 @@ export const useFollowedRun = (
         setRun(next);
         setFailure(undefined);
         // Read after the run, its steps are as far as it got.
-        readStepsNow();
+        readSteps.current();
       },
       setFailure
     );
     retry.current = following.retry;
-    return () => {
-      stopped = true;
-      following.stop();
-    };
-  }, [core, opened.id, workflow, withSteps]);
+    return following.stop;
+  }, [core, opened.id, workflow]);
 
   useEffect(() => {
     let stopped = false;
@@ -289,9 +323,13 @@ export const useFollowedRun = (
     retry: () => {
       retry.current();
     },
-    retrySteps: () => {
-      readSteps.current();
-    },
+    // Only where reading again may help.
+    retrySteps:
+      shownSteps.passing === true
+        ? () => {
+            readSteps.current();
+          }
+        : undefined,
     builder,
     stop,
   };

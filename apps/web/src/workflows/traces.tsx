@@ -179,7 +179,7 @@ export const RunTraceDetail = ({
 }: {
   trace: WorkflowRunTrace | undefined;
   failure: string | undefined;
-  retry: () => void;
+  retry: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
   const failed = <RunReadFailed failure={failure} retry={retry} />;

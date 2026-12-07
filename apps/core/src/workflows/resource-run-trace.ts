@@ -1,4 +1,4 @@
-import { isExpectedCode } from "@grasp-os/shared/errors";
+import { isExpectedCode, isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type {
   DiagramTask,
@@ -436,8 +436,13 @@ export const tracedSteps = async (
   try {
     sealed = sealedStepsOf(await build());
   } catch (error) {
-    // Logged where it loads (workflow-builds.ts): with no table to place
-    // its steps by, it shows none.
+    // A fault on the way (storage) fails the read, to be read again.
+    if (!isExpectedError(error)) {
+      throw error;
+    }
+    // Refused as it loads (workflow-builds.ts: a version from before a
+    // format change, damaged or gone): with no table to place its steps
+    // by, it shows none.
     log.error("workflow.trace_build_unreadable", {
       runId: id,
       ...errorFields(error),
@@ -517,9 +522,13 @@ const raiseThatEnded = async (
   let build: LoadedBuild;
   try {
     build = await built();
-  } catch {
-    // Logged where its steps were read (`tracedSteps`): with no build to
-    // seal it, no raise is known, and its steps show as they are.
+  } catch (error) {
+    // As where its steps were read (`tracedSteps`), the same load: a
+    // fault fails the read; refused, no raise is known, and its steps
+    // show as they are.
+    if (!isExpectedError(error)) {
+      throw error;
+    }
     return undefined;
   }
   const raises = build.tasks.filter(
@@ -571,11 +580,10 @@ export const resourceRunTrace = async (
       detailsRemoved: true,
     };
   }
-  let build: LoadedBuild | undefined;
-  const builtOnce = async (): Promise<LoadedBuild> => {
-    build ??= await loadWorkflowBuild(env, workflow.id, run.version);
-    return build;
-  };
+  // Loaded once for the steps and the raise alike: both see one outcome.
+  let build: Promise<LoadedBuild> | undefined;
+  const builtOnce = async (): Promise<LoadedBuild> =>
+    await (build ??= loadWorkflowBuild(env, workflow.id, run.version));
   const { steps, truncated } = await tracedSteps(env, run.id, builtOnce);
   // A task's steps together: the most telling of their states, the most
   // attempts any made.

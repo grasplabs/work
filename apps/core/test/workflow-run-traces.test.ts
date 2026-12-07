@@ -143,6 +143,39 @@ const ranFor = async (
   return runId;
 };
 
+/**
+ * `env`, its database counting each load of a version's build (its
+ * manifest and seal, workflow-builds.ts), and failing each with `fault`
+ * if given, as storage that faltered.
+ */
+const countingBuildLoads = (fault?: Error) => {
+  let loads = 0;
+  const db = new Proxy(env.DB, {
+    get: (target, key): unknown => {
+      if (key === "prepare") {
+        return (sql: string) => {
+          if (sql.includes('"seal_id"') && sql.includes('"manifest_hash"')) {
+            loads += 1;
+            if (fault !== undefined) {
+              throw fault;
+            }
+          }
+          return target.prepare(sql);
+        };
+      }
+      const member: unknown = Reflect.get(target, key);
+      return typeof member === "function" ? member.bind(target) : member;
+    },
+  });
+  return {
+    env: new Proxy(env, {
+      get: (target, key): unknown =>
+        key === "DB" ? db : Reflect.get(target, key),
+    }),
+    loads: () => loads,
+  };
+};
+
 /** A trace's steps: each one's task, state and failure's code. */
 const shown = (trace: WorkflowRunTrace) =>
   trace.steps.map(({ task, state, errorCode }) => ({ task, state, errorCode }));
@@ -299,7 +332,38 @@ describe("a run's trace", () => {
     });
   });
 
-  it("still comes back for a failed run of a version an earlier platform release built, its raise not placed", async () => {
+  it("fails, to be read again, when storage faltered loading the build of a failed run, the load tried once", async () => {
+    const by = await person();
+    const workflow = await createWorkflowResource(
+      env,
+      by,
+      `traced-${unique()}`
+    );
+    await publishDefinition(
+      env,
+      by,
+      workflow.id,
+      definitionOf([raising("refuse")])
+    );
+    const failed = await ranFor(by, workflow.id, 1, "Ada");
+    const faltering = countingBuildLoads(new Error("D1_ERROR: storage busy"));
+
+    const traced = await resourceRunTrace(
+      faltering.env,
+      by,
+      workflow.id,
+      failed
+    )
+      .then(() => "traced")
+      .catch((error: unknown) => (error instanceof Error ? error.message : ""));
+
+    expect({ traced, loads: faltering.loads() }).toStrictEqual({
+      traced: "D1_ERROR: storage busy",
+      loads: 1,
+    });
+  });
+
+  it("still comes back for a failed run of a version an earlier platform release built, its raise not placed, its build loaded once", async () => {
     const by = await person();
     const workflow = await createWorkflowResource(
       env,
@@ -337,12 +401,18 @@ describe("a run's trace", () => {
         "CREATE TRIGGER workflow_resource_versions_immutable_update BEFORE UPDATE OF workflow_resource_id, version, definition_version, definition, definition_json_hash, profile_version, contract, contract_hash, manifest, manifest_hash, author_id, created_at, seal_id ON workflow_resource_versions BEGIN SELECT RAISE(ABORT, 'workflow_resource_versions are immutable'); END"
       ),
     ]);
-    expect(
-      pathOf(await resourceRunTrace(env, by, workflow.id, failed))
-    ).toStrictEqual({
-      status: "failed",
-      declared: ["refuse"],
-      reached: [],
+    const counting = countingBuildLoads();
+
+    const traced = await resourceRunTrace(
+      counting.env,
+      by,
+      workflow.id,
+      failed
+    );
+
+    expect({ path: pathOf(traced), loads: counting.loads() }).toStrictEqual({
+      path: { status: "failed", declared: ["refuse"], reached: [] },
+      loads: 1,
     });
   });
 

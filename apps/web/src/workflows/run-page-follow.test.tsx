@@ -18,7 +18,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { coreStandIn } from "../test-core.ts";
@@ -78,6 +78,10 @@ const readers = new Set<{
   resolve: () => void;
 }>();
 let gate: PromiseWithResolvers<true> | undefined;
+
+/** How many reads of its steps the page began; one held until let go. */
+let stepsBegun = 0;
+let stepsGate: PromiseWithResolvers<true> | undefined;
 
 /** One read of `of` ended: whoever waited for it is let go. */
 const endOne = (of: keyof typeof ends): void => {
@@ -155,7 +159,8 @@ const session = {
       return nowAt.get(call) ?? now;
     },
     runTrace: async (): Promise<WorkflowRunTrace> => {
-      await Promise.resolve();
+      stepsBegun += 1;
+      await (stepsGate?.promise ?? Promise.resolve());
       endOne("steps");
       if (stepsRefusal !== undefined) {
         throw stepsRefusal;
@@ -205,7 +210,8 @@ let core: object = fakeCore;
 /**
  * The tab's own connection to a stand-in core whose signed-in API is the
  * fake session, its socket broken as `breakSocket` says, and connected
- * again at once: the tab stays in front.
+ * again after the reconnect's pause (`reconnectDelay`), which the test
+ * runs on its own clock; the tab stays in front.
  */
 const tabConnection = (): CoreConnection =>
   new CoreConnection({
@@ -270,10 +276,16 @@ const saidInSteps = (sentence: string): boolean => {
   );
 };
 
+/** Opens or closes the run's steps (opened: once their read had ended). */
+const toggleSteps = async (): Promise<void> => {
+  await act(async () => {
+    buttonNamed("Open its steps")?.click();
+    await Promise.resolve();
+  });
+};
+
 /** Opens the run's steps, once their first read had ended. */
 const openSteps = async (): Promise<void> => {
-  // Read after the run from now on, on its follow opened anew.
-  tell = Promise.withResolvers();
   const read = ends.steps + 1;
   await act(async () => {
     buttonNamed("Open its steps")?.click();
@@ -331,6 +343,11 @@ describe("a run's page, following its run", () => {
     root = undefined;
     gate?.resolve(true);
     gate = undefined;
+    stepsGate?.resolve(true);
+    stepsGate = undefined;
+    stepsBegun = 0;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     now = running;
     nowAt.clear();
     tell = Promise.withResolvers();
@@ -467,21 +484,81 @@ describe("a run's page, following its run", () => {
     });
   });
 
-  it("shows the run's end though its steps are refused, and says so where they show", async () => {
+  it("reads the steps one at a time: what asks while one is on its way reads once more after it", async () => {
     role = "builder";
-    stepsRefusal = roleErrors.create("role.forbidden");
     await opened(running);
     await openSteps();
+    // The next read of its steps held on its way, while the run is told
+    // three times, each read and each asking for its steps.
+    stepsGate = Promise.withResolvers();
+    await changed(running);
+    await changed(running);
+    await changed(running);
+    const whileHeld = stepsBegun;
+    await act(async () => {
+      stepsGate?.resolve(true);
+      stepsGate = undefined;
+      await endedTimes("steps", 3);
+    });
 
-    await changed(ended);
-
-    expect({
-      done: pageText().includes("Done"),
-      refused: saidInSteps("You don't have permission to do this."),
-    }).toStrictEqual({ done: true, refused: true });
+    expect({ whileHeld, begun: stepsBegun, reads }).toStrictEqual({
+      // On opening, then the one on its way.
+      whileHeld: 2,
+      // And one more for all that asked meanwhile.
+      begun: 3,
+      reads: 4,
+    });
   });
 
-  it("shows an ended run as ended and follows nothing when its steps can never be read, says so where they show, and reads them again as the person tries again", async () => {
+  it("opens and closes the steps without reading the run again or following it anew", async () => {
+    role = "builder";
+    await opened(running);
+    const before = { reads, follows };
+
+    await openSteps();
+    await toggleSteps();
+    await openSteps();
+
+    expect({
+      before,
+      after: { reads, follows },
+      steps: stepsBegun,
+    }).toStrictEqual({
+      before: { reads: 1, follows: 1 },
+      after: { reads: 1, follows: 1 },
+      steps: 2,
+    });
+  });
+
+  it("shows the run's end though its steps are refused, says so where they show with no Try again, and no longer shows the steps read before", async () => {
+    role = "builder";
+    await opened(running);
+    await openSteps();
+    const before = pageText().includes("The details of this run were removed");
+    // No longer a builder of it.
+    stepsRefusal = roleErrors.create("role.forbidden");
+
+    await changed(ended);
+    await act(async () => {
+      await endedTimes("steps", 2);
+    });
+
+    expect({
+      before,
+      done: pageText().includes("Done"),
+      refused: saidInSteps("You don't have permission to do this."),
+      steps: pageText().includes("The details of this run were removed"),
+      tryAgains: tryAgains(),
+    }).toStrictEqual({
+      before: true,
+      done: true,
+      refused: true,
+      steps: false,
+      tryAgains: 0,
+    });
+  });
+
+  it("shows an ended run as ended and reads only its steps as they open, follows nothing, and says where they show that they can't be read, with no Try again", async () => {
     role = "builder";
     now = ended;
     // As a failed run of a version from before a format change.
@@ -489,56 +566,52 @@ describe("a run's page, following its run", () => {
     await opened(ended);
 
     await openSteps();
-    const refused = {
+
+    expect({
       reads,
       follows,
       done: pageText().includes("Done"),
       said: saidInSteps("has to be published again after a Grasp update"),
       tryAgains: tryAgains(),
-    };
-    stepsRefusal = undefined;
-    await act(async () => {
-      buttonNamed("Try again")?.click();
-      await endedTimes("steps", 2);
-    });
-
-    expect({
-      refused,
-      tried: {
-        reads,
-        said: pageText().includes("has to be published again"),
-        steps: pageText().includes("The details of this run were removed"),
-        tryAgains: tryAgains(),
-      },
     }).toStrictEqual({
-      // Its read with the steps opened came back: ended, so let be.
-      refused: { reads: 2, follows: 0, done: true, said: true, tryAgains: 1 },
-      // Only its steps read again.
-      tried: { reads: 2, said: false, steps: true, tryAgains: 0 },
+      reads: 1,
+      follows: 0,
+      done: true,
+      said: true,
+      tryAgains: 0,
     });
   });
 
-  it("says plainly where its steps show that Grasp can't be reached when the connection dropped under their read and again on the next, leaves the run as read, and reads them again as the person tries again", async () => {
+  it("says plainly where its steps show that Grasp can't be reached when the connection dropped under their read and again on the next, keeping the steps read before, leaves the run as read, and reads them again as the person tries again", async () => {
+    // The reconnect's pause (`reconnectDelay`), pinned at half its first
+    // ceiling of a second, run here when the test says.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const pause = 500;
     role = "builder";
     core = tabConnection();
     await opened(running);
     await openSteps();
     // Its socket breaks under the read of its steps, and under the one
-    // more it is safe to make.
+    // more it is safe to make, on the next connection.
     failingSteps = 2;
 
     await changed(ended);
     await act(async () => {
+      await endedTimes("steps", 2);
+      await vi.advanceTimersByTimeAsync(pause);
       await endedTimes("steps", 3);
     });
     const failed = {
       done: pageText().includes("Done"),
       said: saidInSteps(unreachable),
       socketWords: pageText().includes("Peer closed"),
+      steps: pageText().includes("The details of this run were removed"),
       tryAgains: tryAgains(),
     };
     await act(async () => {
       buttonNamed("Try again")?.click();
+      await vi.advanceTimersByTimeAsync(pause);
       await endedTimes("steps", 4);
     });
 
@@ -552,7 +625,13 @@ describe("a run's page, following its run", () => {
         stepsReads: ends.steps,
       },
     }).toStrictEqual({
-      failed: { done: true, said: true, socketWords: false, tryAgains: 1 },
+      failed: {
+        done: true,
+        said: true,
+        socketWords: false,
+        steps: true,
+        tryAgains: 1,
+      },
       // Read on opening, twice as the socket broke, once as tried again.
       tried: {
         done: true,
