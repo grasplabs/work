@@ -112,11 +112,11 @@ export interface Library {
 /**
  * One token's page of a drive's delta feed: its entries, and either the
  * token of its next page (`next`, Graph's `@odata.nextLink`) or the one
- * its delta link carries (`end`).
+ * its delta link carries (`end`); with neither, a page cut short.
  */
 export interface FeedPage {
   entries: Entry[];
-  end: string;
+  end?: string;
   next?: string;
 }
 
@@ -140,7 +140,7 @@ export interface SharePoint {
   contents: Record<string, string>;
   /** A file's size where Graph says another than its bytes', by ID. */
   sizes: Record<string, number>;
-  /** IDs whose item and download Graph refuses (403). */
+  /** IDs of drives, or of items and their downloads, Graph refuses (403). */
   refused: Set<string>;
   /** IDs whose download alone Graph refuses (403): a file blocked from download. */
   blocked: Set<string>;
@@ -303,8 +303,11 @@ const deltaPage = (driveId: string, url: URL): Response => {
     {
       value: at.entries,
       ...(at.next === undefined
-        ? { "@odata.deltaLink": `${base}/delta?(token='${at.end}')` }
+        ? {}
         : { "@odata.nextLink": `${base}/delta?token=${at.next}` }),
+      ...(at.next === undefined && at.end !== undefined
+        ? { "@odata.deltaLink": `${base}/delta?(token='${at.end}')` }
+        : {}),
     },
     { headers: { date: graphDate } }
   );
@@ -370,6 +373,9 @@ const itemCall = (library: Library, item: string, url: URL): Response => {
 /** A drive's own calls: the drive, its delta, an item, an item's content. */
 const driveCall = (library: Library, rest: string, url: URL): Response => {
   if (rest === "") {
+    if (sharePoint.refused.has(library.id)) {
+      return accessDenied();
+    }
     return selectsOnly(url, driveProperties)
       ? Response.json({ id: library.id, driveType: library.driveType })
       : invalid();

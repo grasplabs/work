@@ -8,9 +8,9 @@ import type { Api } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
@@ -290,6 +290,20 @@ const held = async (
       updatedAt: now,
     })
     .onConflictDoNothing();
+  const source = await drizzle(env.DB)
+    .select({ id: eventSources.id })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, connectionId),
+        eq(eventSources.type, declaredType),
+        eq(eventSources.resource, place)
+      )
+    )
+    .get();
+  if (source === undefined) {
+    throw new Error("No source listened for");
+  }
   const index = syncIndex(env, {
     connectionId,
     feed: declaredType,
@@ -297,6 +311,7 @@ const held = async (
   });
   const at = await index.checkpoint("listing");
   const staged = await index.stage({
+    source: source.id,
     stream: "listing",
     from: at.checkpoint,
     after: at.after,
@@ -390,6 +405,36 @@ const declaredView = async (
   return [...kept.items.values()]
     .map((record) => ({ ...record, content: contents.get(record.id) }))
     .toSorted((one, other) => one.id.localeCompare(other.id));
+};
+
+/**
+ * The declared sync's choices on `connectionId`, read by `admin` from the
+ * start, each read from the last one's cursor, until none is left: every
+ * place listed, and the requests each read sent Graph.
+ */
+const choicesRead = async (
+  admin: ReturnType<typeof someone>,
+  connectionId: string
+) => {
+  const listed: string[] = [];
+  const perRead: number[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const before = sentToGraph().length;
+    // oxlint-disable-next-line no-await-in-loop -- one read after another, each from the last one's cursor
+    const answer = await exports.default.syncPlaceChoices({
+      person: admin,
+      connectionId,
+      feed: declared,
+      cursor,
+    });
+    perRead.push(sentToGraph().length - before);
+    listed.push(...(answer?.choices ?? []).map(({ place }) => place));
+    cursor = answer?.cursor ?? null;
+    if (cursor === null || perRead.length > 10) {
+      return { listed, perRead };
+    }
+  }
 };
 
 /** A folder of `library`, with its own ID. */
@@ -592,43 +637,76 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     ]);
   });
 
-  it("lists a tenant of more sites than one read can take over several reads, every library once, no read past its requests", async () => {
+  it("lists a tenant of more sites than one read can take over several reads, every library once, no read past its requests, skipping a site no path can name", async () => {
     const { admin, connectionId } = await sharedConnection();
+    // IDs past Latin-1, which the cursor carries.
     const sites = Array.from({ length: 60 }, (_, at) => ({
-      id: `acme.sharepoint.com,site-${at},web`,
+      id: `acme.sharepoint.com,東京-${at},web`,
       displayName: `Site ${at}`,
     }));
-    sharePoint.sitePages = [sites];
+    // A site whose ID the egress would refuse as a path segment.
+    const unnamable = { id: "acme.sharepoint.com,50%,web", displayName: "Odd" };
+    sharePoint.sitePages = [[unnamable, ...sites]];
     sharePoint.drives = Object.fromEntries(
       sites.map(({ id }, at) => [
         id,
         [{ id: `b!s${at}`, name: "Documents", driveType: "documentLibrary" }],
       ])
     );
-    const listed: string[] = [];
-    const perRead: number[] = [];
-    let cursor: string | null = null;
-    for (;;) {
-      const before = sentToGraph().length;
-      // oxlint-disable-next-line no-await-in-loop -- one read after another, each from the last one's cursor
-      const answer = await exports.default.syncPlaceChoices({
+    const read = await choicesRead(admin, connectionId);
+    expect(read).toStrictEqual({
+      listed: sites.map((_, at) => `b!s${at}`),
+      // A page of sites and 49 sites' libraries; then the page again and
+      // the 11 left. The odd site takes none.
+      perRead: [50, 12],
+    });
+  });
+
+  it("goes on inside a site whose libraries take more than one read, from Graph's position in them", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    const sites = ["a", "b"].map((name) => ({
+      id: `acme.sharepoint.com,${name},web`,
+      displayName: name,
+    }));
+    sharePoint.sitePages = [sites];
+    // 60 pages of 10 libraries each, in each site.
+    sharePoint.drivesPerPage = 10;
+    sharePoint.drives = Object.fromEntries(
+      sites.map(({ id }, site) => [
+        id,
+        Array.from({ length: 600 }, (_, at) => ({
+          id: `b!${site}-${at}`,
+          name: `Library ${at}`,
+          driveType: "documentLibrary",
+        })),
+      ])
+    );
+    const read = await choicesRead(admin, connectionId);
+    expect(read).toStrictEqual({
+      listed: [0, 1].flatMap((site) =>
+        Array.from({ length: 600 }, (_, at) => `b!${site}-${at}`)
+      ),
+      // The sites and 49 of a's pages; the sites, a's 11 left and 38 of
+      // b's; the sites and b's 22 left.
+      perRead: [50, 50, 23],
+    });
+  });
+
+  it("has a cursor it didn't write listed again from the start", async () => {
+    const { admin, connectionId } = await sharedConnection();
+    const refused = await exports.default
+      .syncPlaceChoices({
         person: admin,
         connectionId,
         feed: declared,
-        cursor,
-      });
-      perRead.push(sentToGraph().length - before);
-      listed.push(...(answer?.choices ?? []).map(({ place }) => place));
-      cursor = answer?.cursor ?? null;
-      if (cursor === null || perRead.length > 10) {
-        break;
-      }
-    }
-    expect({ listed, perRead }).toStrictEqual({
-      listed: sites.map((_, at) => `b!s${at}`),
-      // A page of sites and 49 sites' libraries; then the page again and
-      // the 11 left.
-      perRead: [50, 12],
+        cursor: "not-one-of-ours",
+      })
+      .then(() => "listed")
+      .catch((error: unknown) => syncErrors.codeOf(error));
+    const again = await choicesRead(admin, connectionId);
+    expect({ refused, again: again.listed }).toStrictEqual({
+      refused: "sync.restart",
+      again: ["b!sales-docs", "b!sales-contracts", "b!legal-docs"],
     });
   });
 
@@ -672,6 +750,62 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       kept: 151,
       changed: [["f7", '"{f7},2"']],
       f7: '"{f7},2"',
+    });
+  });
+
+  it("goes on from where it split Graph's page when an entry there repeats an earlier one, passing each entry once", async () => {
+    const { connectionId } = await sharedConnection();
+    const many = Array.from({ length: 150 }, (_, at) =>
+      fileIn(salesDocs, `f${at}`)
+    );
+    // The entry a page splits after, the 100th, says f10 again, as Graph
+    // may say an item more than once.
+    many[99] = fileIn(salesDocs, "f10");
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": { entries: many, end: "t1" },
+    };
+    const kept = fresh();
+    const listing = await readOn(connectionId, salesDocs.id, kept);
+    expect({
+      passed: listing.map(({ records }) => records.length),
+      kept: kept.items.size,
+    }).toStrictEqual({
+      // f10 once in the first page, which says it twice.
+      passed: [99, 50],
+      kept: 149,
+    });
+  });
+
+  it("fails a listing page that ends with neither a next link nor a delta link, ending nothing", async () => {
+    const { connectionId } = await sharedConnection();
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": { entries: [fileIn(salesDocs, "only")] },
+    };
+    await expect(
+      refusalOf(connectionId, salesDocs.id, "listing", null)
+    ).resolves.toStrictEqual({ code: "failed", retryAfterSeconds: undefined });
+  });
+
+  it("passes Graph's refusal of a library on as a refusal, and fails one Graph doesn't have", async () => {
+    const { connectionId } = await sharedConnection();
+    sharePoint.refused.add(salesDocs.id);
+    const refused = await refusalOf(
+      connectionId,
+      salesDocs.id,
+      "listing",
+      null
+    );
+    const missing = await refusalOf(
+      connectionId,
+      "b!no-such-library",
+      "listing",
+      null
+    );
+    expect({ refused, missing }).toStrictEqual({
+      refused: { code: "access_denied", retryAfterSeconds: undefined },
+      missing: { code: "failed", retryAfterSeconds: undefined },
     });
   });
 
@@ -941,5 +1075,151 @@ describe("the picked SharePoint libraries' content", () => {
       api
     );
     expect({ read, asked }).toStrictEqual({ read: [], asked: [] });
+  });
+
+  // As above, a stub: the deadline passes while the item is read.
+  it("leaves a file for later when the deadline passes between its item and its download", async () => {
+    const deadline = Date.parse("2026-12-07T10:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(deadline - 1000);
+    const asked: string[] = [];
+    const answer = async (route: string): Promise<unknown> => {
+      asked.push(route);
+      vi.setSystemTime(deadline);
+      return await Promise.resolve({
+        id: "a",
+        size: 8,
+        file: { mimeType: "application/pdf" },
+        parentReference: { driveId: salesDocs.id },
+      });
+    };
+    // SAFETY: the stub answers only the item's read, as Graph does.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    try {
+      const read = await libraryContent(
+        { ids: ["a", "b"], args: { place: salesDocs.id }, deadline },
+        api
+      );
+      expect({ read, asked }).toStrictEqual({
+        read: [],
+        asked: ["/drives/{drive}/items/{item}"],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("answers none, sending no download, for an item Graph says is in another drive, names in no drive, is empty or is a shortcut", async () => {
+    const { connectionId } = await sharedConnection();
+    const files = ["mine", "moved", "unplaced", "empty", "shortcut"];
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": {
+        entries: [
+          fileIn(salesDocs, "mine"),
+          // Moved to the legal library under the same ID, new bytes there,
+          // before the sales library's delta says so.
+          fileIn(legalDocs, "moved"),
+          { ...fileIn(salesDocs, "unplaced"), parentReference: undefined },
+          fileIn(salesDocs, "empty"),
+          fileIn(salesDocs, "shortcut", { remoteItem: { id: "elsewhere" } }),
+        ],
+        end: "t1",
+      },
+    };
+    for (const id of files) {
+      sharePoint.contents[id] = `bytes of ${id}`;
+    }
+    sharePoint.contents.empty = "";
+    await held(connectionId, salesDocs.id, files);
+    const before = internet.sent.length;
+
+    const read = await contentsOf(connectionId, salesDocs.id, files);
+    expect({
+      read: Object.fromEntries(read),
+      downloads: internet.sent
+        .slice(before)
+        .filter(({ path }) => path.endsWith("/content"))
+        .map(({ path }) => path.split("/").at(-2)),
+    }).toStrictEqual({
+      read: {
+        mine: {
+          type: "file",
+          contentType: "application/pdf",
+          base64: btoa("bytes of mine"),
+        },
+        moved: null,
+        unplaced: null,
+        empty: null,
+        shortcut: null,
+      },
+      downloads: ["mine"],
+    });
+  });
+
+  it("answers none for an ID no path can carry, sending nothing for it, and reads the files around it", async () => {
+    const { connectionId } = await sharedConnection();
+    const odd = ["$batch", "batch", "..", "a:b", "50%"];
+    const files = ["first", ...odd, "last"];
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": { entries: files.map((id) => fileIn(salesDocs, id)), end: "t1" },
+    };
+    for (const id of files) {
+      sharePoint.contents[id] = `bytes of ${id}`;
+    }
+    await held(connectionId, salesDocs.id, files);
+    const before = internet.sent.length;
+
+    const read = await contentsOf(connectionId, salesDocs.id, files);
+    expect({
+      read: Object.fromEntries(read),
+      sent: internet.sent.slice(before).length,
+    }).toStrictEqual({
+      read: {
+        first: {
+          type: "file",
+          contentType: "application/pdf",
+          base64: btoa("bytes of first"),
+        },
+        ...Object.fromEntries(odd.map((id) => [id, null])),
+        last: {
+          type: "file",
+          contentType: "application/pdf",
+          base64: btoa("bytes of last"),
+        },
+      },
+      // Each of the two: its item, its download and the redirect's.
+      sent: 6,
+    });
+  });
+
+  it("answers none for a download larger than connect reads, Graph having said less, and reads the files around it", async () => {
+    const { connectionId } = await sharedConnection();
+    const files = ["first", "giant", "last"];
+    sharePoint.feeds[salesDocs.id] = {
+      ...sharePoint.feeds[salesDocs.id],
+      "": { entries: files.map((id) => fileIn(salesDocs, id)), end: "t1" },
+    };
+    sharePoint.contents.first = "bytes of first";
+    sharePoint.contents.last = "bytes of last";
+    // 11 MiB, past the 10 MiB connect's egress reads, said to be 8 bytes.
+    sharePoint.contents.giant = "x".repeat(11 * 1024 * 1024);
+    sharePoint.sizes.giant = 8;
+    await held(connectionId, salesDocs.id, files);
+
+    const read = await contentsOf(connectionId, salesDocs.id, files);
+    expect(
+      [...read].map(([id, content]) => [
+        id,
+        content === null ? null : "content",
+      ])
+    ).toStrictEqual([
+      ["first", "content"],
+      ["giant", null],
+      ["last", "content"],
+    ]);
   });
 });
