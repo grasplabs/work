@@ -11,9 +11,8 @@ import type {
   DraftWatchOptions,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
-import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { pageErrors } from "@grasp-os/shared/pages";
 import { roleErrors } from "@grasp-os/shared/roles";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { z } from "zod";
@@ -29,7 +28,7 @@ import {
   filesOfObject,
   restoreInObject,
 } from "./object-drafts.ts";
-import { callbackFor, isStub } from "./page-callbacks.ts";
+import { PageFollows } from "./page-follows.ts";
 import {
   check as checkDraft,
   kinds,
@@ -41,9 +40,7 @@ import {
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { watchEnds } from "./socket-watchers.ts";
-import { Subscription } from "./subscription.ts";
-import { followObject } from "./upstream.ts";
+import type { Subscription } from "./subscription.ts";
 
 // A signed-in person's `drafts` (GRA-1665): each App's and workflow's one
 // draft (drafts.ts), which every builder of it and their chats' agents
@@ -119,22 +116,15 @@ const liveOutdated = async (
 export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
-  /** This connection's follows of drafts, each until it's released. */
-  readonly #watches = new Set<Disposable>();
-  /** Aborted once the connection closes. */
-  readonly #closed: AbortSignal;
+  /** This connection's follows of drafts, each until it's let go of. */
+  readonly #follows: PageFollows;
 
   /** `closed`: aborted once the connection closes, which lets go of every follow of it. */
   constructor(env: Env, check: SessionCheck, closed: AbortSignal) {
     super();
     this.#env = env;
     this.#check = check;
-    this.#closed = closed;
-    closed.addEventListener("abort", () => {
-      for (const watch of this.#watches) {
-        watch[Symbol.dispose]();
-      }
-    });
+    this.#follows = new PageFollows(closed, maxWatches);
   }
 
   /**
@@ -297,91 +287,27 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
         kind,
         id: await kinds[kind].readable(this.#env, by, id),
       };
-      if (!isStub(onTold)) {
-        throw pageErrors.create("page.invalid");
-      }
-      if (this.#watches.size >= maxWatches) {
-        throw agentErrors.create("agent.too_many_watches");
-      }
-      let following: Disposable | undefined;
-      const page = callbackFor(
-        onTold,
-        async () => await this.#mayNow("readable", found),
+      /** The last telling the page took (draft-followers.ts): where a socket opened again starts. */
+      let after = 0;
+      return await this.#follows.follow(onTold, {
+        stillOpen: async () => await this.#mayNow("readable", found),
         refusals,
-        () => {
-          this.#watches.delete(page);
-          following?.[Symbol.dispose]();
-        }
-      );
-      // A watch that passed its check and waited meanwhile: the connection
-      // closed, and let go of every watch it had.
-      if (this.#closed.aborted) {
-        page[Symbol.dispose]();
-        throw authErrors.create("auth.unauthenticated");
-      }
-      this.#watches.add(page);
-      /** Why core let go of it by itself, once it did. */
-      const ended: { by: "displaced" | null } = { by: null };
-      try {
-        following = await this.#follow(by.userId, found, page, ended, builds);
-      } catch (error) {
-        page[Symbol.dispose]();
-        throw error;
-      }
-      // Let go of while it opened: what it opened goes with it.
-      if (!this.#watches.has(page)) {
-        following[Symbol.dispose]();
-      }
-      return new Subscription(
-        async () => {
-          page[Symbol.dispose]();
-          await Promise.resolve();
-        },
-        () => ended.by
-      );
-    });
-  }
-
-  /**
-   * Has `page` hear `found`'s draft for person `userId`, over a socket to
-   * the object that holds the draft (draft-followers.ts). Answers what
-   * stops it.
-   */
-  async #follow(
-    userId: string,
-    found: Subject,
-    page: ((told: unknown) => Promise<void>) & Disposable,
-    /** Told why core let go of the follow by itself (`Subscription.endedBy`). */
-    ended: { by: "displaced" | null },
-    /** Whether the page takes the builds of an App's preview. */
-    builds: boolean
-  ): Promise<Disposable> {
-    /** The last telling the page took (draft-followers.ts): where a socket opened again starts. */
-    let after = 0;
-    return await followObject({
-      open: async () =>
-        await draftFollowed(this.#env, found).fetch(
-          `https://draft-followers/?${new URLSearchParams({ person: userId, after: String(after) }).toString()}`,
-          { headers: { Upgrade: "websocket" } }
-        ),
-      parse: (frame) => draftToldSchema.parse(frame),
-      deliver: async ({ seq, revision, preview }) => {
-        await page(
+        open: async () =>
+          await draftFollowed(this.#env, found).fetch(
+            `https://draft-followers/?${new URLSearchParams({ person: by.userId, after: String(after) }).toString()}`,
+            { headers: { Upgrade: "websocket" } }
+          ),
+        parse: (frame) => draftToldSchema.parse(frame),
+        shown: async ({ revision, preview }) =>
           preview === undefined || !builds
             ? { revision }
-            : { revision, ...(await this.#previewOf(found, preview)) }
-        );
-        after = seq;
-      },
-      maxQueued: maxQueuedTellings,
-      ended: (code) => {
-        // The page's callback ends with it, which the page hears, and
-        // follows again (follow-chat.ts `follow`): only on its next look
-        // when it was displaced.
-        ended.by = code === watchEnds.displaced ? "displaced" : null;
-        page[Symbol.dispose]();
-      },
-      logged: { ...found },
+            : { revision, ...(await this.#previewOf(found, preview)) },
+        taken: ({ seq }) => {
+          after = seq;
+        },
+        maxQueued: maxQueuedTellings,
+        logged: { ...found },
+      });
     });
   }
 

@@ -39,6 +39,21 @@ globalThis.__zod_globalConfig = { jitless: true };
     document.documentElement.dataset.night = "";
   }
 
+  // The pages drawn outside the app's frame show their own ground until
+  // they draw; every other shows the frame, empty (index.html's #outline,
+  // styles.css), as it will stand once the app has drawn it. By the address
+  // alone, as the route tree places each page (routes/; checked by
+  // src/outline/frameless.test.ts): the sign-in, the setup and the wait,
+  // an interview, a guest's page, a chat link, an App's own full page and
+  // its draft.
+  if (
+    /^\/(?:sign-in|setup|waiting|interview|guest|chat-link)$|^\/apps\/[^/]+\/(?:full|draft)(?:\/|$)/u.test(
+      path
+    )
+  ) {
+    document.documentElement.dataset.frameless = "";
+  }
+
   // It also opens the tab's connection to core, here, while the page's code
   // is still on its way: the app takes this socket over as its first
   // connection (src/core.ts `connectCore`), so the round trip that opens it
