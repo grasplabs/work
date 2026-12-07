@@ -54,6 +54,14 @@ guardNetwork();
 
 const slow = { timeout: 60_000 };
 
+/**
+ * How each call of the step the page shows stands, as connect's record
+ * says: a decided one shows until the person's next question. None for
+ * no step.
+ */
+const statesOf = (step: ChatHeldStep | null) =>
+  step?.calls.map(({ state }) => state) ?? null;
+
 /** What the page shows waiting in the chat, once a step waits on one call. */
 const waitingCall = async (
   chats: Chats,
@@ -181,7 +189,7 @@ describe("a call held for its person", slow, () => {
       ),
       told: sentText(provider.requests.slice(asked)).includes("message-1"),
       inbox: await inboxHeld(ann),
-      waitingNow: await heldStepOf(chats, chatId),
+      waitingNow: statesOf(await heldStepOf(chats, chatId)),
     }).toStrictEqual({
       waiting: {
         // Its turn ended with the change waiting: nothing runs meanwhile.
@@ -195,7 +203,7 @@ describe("a call held for its person", slow, () => {
       toldBefore: false,
       told: true,
       inbox: [],
-      waitingNow: null,
+      waitingNow: ["done"],
     });
   });
 
@@ -228,13 +236,13 @@ describe("a call held for its person", slow, () => {
       // The server got the send once, never again, however it ended.
       calls,
       inbox: await inboxHeld(ann),
-      waiting: await heldStepOf(ann.api.chats, chatId),
+      waiting: statesOf(await heldStepOf(ann.api.chats, chatId)),
     }).toStrictEqual({
       decided: ["decided"],
       said: { role: "assistant", text: "Done.", end: "done" },
       calls: 1,
       inbox: [],
-      waiting: null,
+      waiting: ["done"],
     });
   });
 
@@ -278,7 +286,7 @@ describe("a call held for its person", slow, () => {
     const after = {
       sent: await mail.did(),
       inbox: await inboxHeld(ann),
-      waiting: await heldStepOf(ann.api.chats, chatId),
+      waiting: statesOf(await heldStepOf(ann.api.chats, chatId)),
     };
     // The model's one reply left is for the next question.
     await ask(ann.api.chats, chatId, "Anything new?");
@@ -291,7 +299,12 @@ describe("a call held for its person", slow, () => {
       added: added.length,
       carries: sentText(added).includes("Anything new?"),
     }).toStrictEqual({
-      after: { sent: { calls: 0, sent: [] }, inbox: [], waiting: null },
+      after: {
+        sent: { calls: 0, sent: [] },
+        inbox: [],
+        // Shown as declined until the next question.
+        waiting: ["declined"],
+      },
       said: { role: "assistant", text: "Done.", end: "done" },
       added: 1,
       carries: true,

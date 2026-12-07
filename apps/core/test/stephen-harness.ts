@@ -918,7 +918,12 @@ const settled = async (
   await vi.waitFor(
     async () => {
       const step = await heldStepIn(object, personId);
-      if (step !== null && !decided.has(step.step)) {
+      // A decided step shows until the next question: only one that waits.
+      if (
+        step !== null &&
+        !decided.has(step.step) &&
+        step.calls.some(({ state }) => state === "waiting")
+      ) {
         decided.add(step.step);
         await declinedByPerson(
           personId,

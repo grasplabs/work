@@ -361,7 +361,14 @@ export const askIn = async (
       }
       // A stub of its own each time: one that saw the object restart is
       // broken for good.
-      if ((await heldStepIn(chatObjectOf(stub, chatId), personId)) !== null) {
+      // A step whose change still waits: a decided one shows until the
+      // next question, and the turn that read it went on.
+      const held = await heldStepIn(chatObjectOf(stub, chatId), personId);
+      if (
+        held?.calls.some(
+          ({ state }) => state === "waiting" || state === "sending"
+        ) === true
+      ) {
         return "waiting" as const;
       }
       throw new Error("The turn is still under way");
@@ -462,7 +469,12 @@ export const waitingStep = async (
   const waits = await waitsOf(
     person.api.chats,
     chatId,
-    (now) => stepIn(now)?.calls.length === count
+    // A decided step shows until the next question: one that waits.
+    (now) =>
+      stepIn(now)?.calls.length === count &&
+      stepIn(now)?.calls.some(
+        ({ state }) => state === "waiting" || state === "sending"
+      ) === true
   );
   const found = stepIn(waits);
   const listed = actionsIn(waits);
