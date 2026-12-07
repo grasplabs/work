@@ -11,6 +11,7 @@ import { connections, connectionTokens } from "../src/db/schema.ts";
 import {
   addConnection,
   agentFor,
+  auditEvents,
   authorizationRequest,
   callAs,
   clientOrigin,
@@ -348,6 +349,8 @@ const providerCases: DirectoryProvider[] = [
 ];
 
 describe("the directory's connection", () => {
+  const audit = auditEvents();
+
   it.each(providerCases)(
     "EG1, EG3, EG4, EG5: of %s is the organization's alone, through the directory's own app, asking for the directory and nothing of mail",
     async (provider) => {
@@ -631,9 +634,11 @@ describe("the directory's connection", () => {
     });
   });
 
-  it("of Microsoft for any organization is the directory's alone: Microsoft 365's declared sign-in and the documents' stay held to the company's tenant, and every flow to Entra's issuer for the tenant, its own client and an account homed there", async () => {
+  it("of Microsoft for any organization is the directory's alone: Microsoft 365's declared sign-in and the documents' stay held to the company's tenant, and every flow to Entra's issuer for the tenant, its own client and an account homed there, never Entra's tenant of personal accounts", async () => {
     const admin = someone("admin");
     const other = guid();
+    // No organization's: a personal Microsoft account's ID token names it.
+    const personal = "9188040d-6c67-4c5b-b112-36a304b66dad";
     const open = {
       provider: "microsoft-directory",
       scope: "shared",
@@ -653,6 +658,44 @@ describe("the directory's connection", () => {
       ...directoryAccount(admin, "microsoft-directory"),
       tenant: other,
     };
+    const ofPersonal: Account = { ...elsewhere, tenant: personal };
+    const personalAny = await outcome(
+      connectAccount(providers, admin, ofPersonal, open)
+    );
+    const personalPinned = await outcome(
+      connectAccount(providers, admin, ofPersonal, {
+        ...pinned,
+        tenant: personal,
+      })
+    );
+    const events = await audit.events();
+    expect({
+      any: personalAny,
+      pinned: personalPinned,
+      audited: events.map(({ action, detail }) => ({
+        action,
+        provider: detail.provider,
+        outcome: detail.outcome,
+        reason: detail.reason,
+      })),
+      stored: await drizzle(env.DB)
+        .select({ id: connections.id })
+        .from(connections)
+        .where(eq(connections.tenant, personal)),
+    }).toStrictEqual({
+      any: "connection.wrong_account",
+      // Refused before any flow starts: nothing is signed in to audit.
+      pinned: "connection.provider_unavailable",
+      audited: [
+        {
+          action: "connection.connect",
+          provider: "microsoft-directory",
+          outcome: "refused",
+          reason: "connection.wrong_account",
+        },
+      ],
+      stored: [],
+    });
     const [anyUrl, pinnedUrl, suiteUrl] = await Promise.all([
       startAs(admin, open),
       startAs(admin, pinned),
