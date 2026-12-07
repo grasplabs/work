@@ -1314,6 +1314,11 @@ const contentRoutesOf = (
   content: ContentDeclaration<PlaceSchema | undefined>
 ): Route[] => {
   const { resource } = connector.read;
+  if (content.itemId?.length === 0) {
+    throw new Error(
+      `${name}: its itemId declares no shape of item ID: leave it out where an ID is read whole`
+    );
+  }
   const shapesIssue = itemIdTemplatesIssue(content.itemId ?? []);
   if (shapesIssue !== undefined) {
     throw new Error(`${name}: ${shapesIssue}`);
@@ -1337,12 +1342,12 @@ const contentRoutesOf = (
       `${name}: its free parameter is {${free}}, which isn't a parameter's name or is bound already`
     );
   }
-  const bound = [
+  const held = [
     contentItemParameter,
     ...parts,
     ...(resource === undefined ? [] : [resource]),
-    ...(free === undefined ? [] : [free]),
   ];
+  const bound = new Set([...held, ...(free === undefined ? [] : [free])]);
   const texts: readonly string[] = content.routes ?? [];
   const redirects = content.redirects ?? {};
   for (const text of Object.keys(redirects)) {
@@ -1367,11 +1372,11 @@ const contentRoutesOf = (
     }
     const parameters = pathParameters(path);
     if (
-      parameters.some((each) => !bound.includes(each)) ||
+      parameters.some((each) => !bound.has(each)) ||
       (resource !== undefined && parameters.length === 0)
     ) {
       throw new Error(
-        `${name}: connect's egress holds a content route's {${bound.join("} and {")}} alone, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
+        `${name}: connect's egress holds a content route's {${held.join("} and {")}} alone${free === undefined ? "" : `, with its free parameter {${free}} last under them`}, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
       );
     }
     const freeIssue =
@@ -1384,6 +1389,28 @@ const contentRoutesOf = (
     const hosts = Object.hasOwn(redirects, text) ? redirects[text] : undefined;
     return hosts === undefined ? route : { ...route, redirects: [...hosts] };
   });
+};
+
+/**
+ * Throws where one of `routes`, a content read's own, overlaps one of
+ * `reads`, its read action's or its sync's: connect's egress tries those
+ * first, so a request both could match goes by theirs, without the
+ * content route's redirects. A content read can send such a request
+ * anyway: its read action's route allows it.
+ */
+const refuseShadowed = (
+  name: string,
+  routes: readonly Route[],
+  reads: readonly Route[]
+): void => {
+  for (const route of routes) {
+    const shadow = reads.find((read) => routesOverlap(route, read));
+    if (shadow !== undefined) {
+      throw new Error(
+        `${name}: its content route ${route.method} ${route.path} overlaps ${shadow.method} ${shadow.path}, a route of its read action or its own, which connect's egress would take in its place, without its redirects`
+      );
+    }
+  }
 };
 
 /**
@@ -1543,12 +1570,14 @@ const builtSync = <
     ids,
     fit: carriesItems ? fitBrainItem : (each) => each,
   };
-  const listing = listingOf(connector, name, declaration, [
+  const readRoutes = [
     ...connector.read.routes.map((text) =>
       routeOf(text, connector.hosts, connector.base)
     ),
     ...own,
-  ]);
+  ];
+  refuseShadowed(name, contentRoutes, readRoutes);
+  const listing = listingOf(connector, name, declaration, readRoutes);
   return builtDeclared(connector, name, {
     kind: "sync",
     answers: "record",

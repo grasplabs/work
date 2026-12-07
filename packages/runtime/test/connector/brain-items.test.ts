@@ -379,6 +379,19 @@ describe("a sync of Brain items' definition", () => {
       [["{doc}/{doc}"], "names a part twice"],
       [["{doc}/{attachment}", "{a}/{b}"], "splits the same IDs as another"],
       [["{folder}/{doc}"], "its read action's resource is named {folder}"],
+      [[], "its itemId declares no shape of item ID"],
+      [
+        [`{${"d".repeat(255)}}`],
+        "A shape of item ID is at most 256 characters",
+      ],
+      [
+        Array.from({ length: 9 }, (_, index) =>
+          Array.from({ length: index + 1 }, (__, part) => `{p${part}}`).join(
+            ":"
+          )
+        ),
+        "At most 8 shapes of item ID",
+      ],
     ] as const) {
       expect(() => withShapes(shapes)).toThrow(refused);
     }
@@ -391,6 +404,30 @@ describe("a sync of Brain items' definition", () => {
       content.itemId = ["{doc}/{doc}"];
     }
     expect(connectorManifestSchema.safeParse(manifest).success).toBeFalsy();
+  });
+
+  it("keeps its content routes off its read action's and its own, which the egress would take in their place", () => {
+    for (const route of [
+      "GET /folders/{folder}/docs",
+      "GET /folders/{folder}/{item}",
+    ]) {
+      expect(() => withRoutes([route])).toThrow(
+        "a route of its read action or its own, which connect's egress would take in its place, without its redirects"
+      );
+    }
+    const manifest = structuredClone(store.manifest);
+    manifest.events?.docs?.content?.routes.push({
+      method: "GET",
+      host,
+      path: "/folders/{folder}/docs",
+    });
+    expect(
+      connectorManifestSchema
+        .safeParse(manifest)
+        .error?.issues.map(({ message: said }) => said)
+    ).toContain(
+      "A content route overlaps none of its read action's routes or its sync's own"
+    );
   });
 
   it("lets a content route name its free parameter once, last, under an item's parts alone", () => {
