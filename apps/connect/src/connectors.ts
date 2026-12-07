@@ -411,8 +411,11 @@ export const eventServer = async (
 /**
  * The server for one read of a declared sync's places (sync.ts), in a
  * fresh isolate of `connector`: the egress lets through only the routes
- * its listing declares (`PlacesManifest.routes`), which name no path
- * parameter, so it reaches no place's own reads, whatever its code sends.
+ * its listing declares (`PlacesManifest.routes`), each path parameter
+ * unbound and one segment, whatever its code sends. None of them can
+ * match a declared request of the sync or its action (the manifest's
+ * `routesOverlap` rule); what else they reach is held by review of the
+ * release's connectors, the only ones that list places.
  */
 export const placesServer = async (
   env: Env,

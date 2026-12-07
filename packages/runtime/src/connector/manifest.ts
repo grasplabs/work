@@ -1002,7 +1002,7 @@ export const connectorManifestSchema = z
     // Nothing binds a listing's path parameters, so connect's egress lets
     // each take any one segment: one that could match a request the sync
     // reads a place with would read inside any place.
-    "A listing of places reads no place: none of its routes reaches a request its sync reads with, its read action's or its own"
+    "A listing of places stays off what its sync reads with: none of its routes may reach a request its read action or the sync itself declares"
   )
   .refine(
     ({ syncs = {}, events = {} }) =>

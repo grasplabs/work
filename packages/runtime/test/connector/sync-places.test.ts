@@ -369,7 +369,7 @@ describe("a sync's places", () => {
     });
   });
 
-  it("gives each read the room of one call: no request after its deadline, and at most the requests one call may send", async () => {
+  it("hands each read its room: a deadline 15 seconds on, and the requests one call may send", async () => {
     const handed: unknown[] = [];
     const recording = shelves({
       items: shelfSync({
@@ -525,6 +525,18 @@ describe("a sync's places, as declared", () => {
           }),
         })
       ),
+      anyCase: refusalOf(() =>
+        shelves({
+          items: shelfSync({ places: listing(["GET /Shelves/{shelf}/ITEMS"]) }),
+        })
+      ),
+      headOfIt: refusalOf(() =>
+        shelves({
+          items: shelfSync({
+            places: listing(["HEAD /shelves/{shelf}/items"]),
+          }),
+        })
+      ),
       oneSegment: refusalOf(() =>
         shelves({
           items: shelfSync({
@@ -545,11 +557,15 @@ describe("a sync's places, as declared", () => {
       placeless:
         "items: a sync lists places only where it takes one, as its place",
       actionRoute:
-        "items: a listing of places reads no place, so none of its routes reaches a request the sync reads with, as GET /shelves/{shelf}/items reaches GET /shelves/{shelf}/items",
+        "items: a listing of places stays off what the sync reads with, so none of its routes may reach a request the sync or its action declares, as GET /shelves/{shelf}/items reaches GET /shelves/{shelf}/items",
       oneOfThem:
-        "items: a listing of places reads no place, so none of its routes reaches a request the sync reads with, as GET /shelves/back/items reaches GET /shelves/{shelf}/items",
+        "items: a listing of places stays off what the sync reads with, so none of its routes may reach a request the sync or its action declares, as GET /shelves/back/items reaches GET /shelves/{shelf}/items",
       ownRoute:
-        "items: a listing of places reads no place, so none of its routes reaches a request the sync reads with, as GET /shelves/{id}/changes reaches GET /shelves/{shelf}/changes",
+        "items: a listing of places stays off what the sync reads with, so none of its routes may reach a request the sync or its action declares, as GET /shelves/{id}/changes reaches GET /shelves/{shelf}/changes",
+      anyCase:
+        "items: a listing of places stays off what the sync reads with, so none of its routes may reach a request the sync or its action declares, as GET /Shelves/{shelf}/ITEMS reaches GET /shelves/{shelf}/items",
+      headOfIt:
+        "items: a listing of places stays off what the sync reads with, so none of its routes may reach a request the sync or its action declares, as HEAD /shelves/{shelf}/items reaches GET /shelves/{shelf}/items",
       oneSegment: "built",
       delivering:
         "items: a sync runs on its own, so its listing's routes may not deliver to people, as GET /chat.postMessage does",
@@ -566,10 +582,22 @@ describe("a sync's places, as declared", () => {
     const withPlaces = (places: Record<string, unknown>, name = "items") => ({
       events: { [name]: { ...items, places } },
     });
+    const overlap =
+      "A listing of places stays off what its sync reads with: none of its routes may reach a request its read action or the sync itself declares";
+    /** A listing of the action's own path on `listedHost`, one of the hosts. */
+    const onHost = (listedHost: string) => ({
+      hosts: [host, listedHost],
+      ...withPlaces(listedOn("/shelves/{shelf}/items", "GET", listedHost)),
+    });
     const cases: [Record<string, unknown>, string][] = [
+      // A template that can be filled with the action's host is that host.
+      [onHost("{tenant}.shelves.test"), overlap],
+      [onHost("{site}"), overlap],
+      [withPlaces(listedOn("/SHELVES/{shelf}/Items")), overlap],
+      [withPlaces(listedOn("/shelves/{shelf}/items", "HEAD")), overlap],
       [
         withPlaces(listedOn("/shelves/{shelf}/items")),
-        "A listing of places reads no place: none of its routes reaches a request its sync reads with, its read action's or its own",
+        "A listing of places stays off what its sync reads with: none of its routes may reach a request its read action or the sync itself declares",
       ],
       [
         {
@@ -583,7 +611,7 @@ describe("a sync's places, as declared", () => {
             },
           },
         },
-        "A listing of places reads no place: none of its routes reaches a request its sync reads with, its read action's or its own",
+        "A listing of places stays off what its sync reads with: none of its routes may reach a request its read action or the sync itself declares",
       ],
       [
         withPlaces(listedOn("/shelves", "POST")),
@@ -649,6 +677,8 @@ describe("a sync's places, as declared", () => {
     expect({
       unchanged: refusalsOf({}),
       oneSegment: refusalsOf(withPlaces(listedOn("/shelves/{shelf}"))),
-    }).toStrictEqual({ unchanged: [], oneSegment: [] });
+      // A template no fill of which is the action's host.
+      elsewhere: refusalsOf(onHost("{tenant}.other.test")).includes(overlap),
+    }).toStrictEqual({ unchanged: [], oneSegment: [], elsewhere: false });
   });
 });

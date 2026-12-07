@@ -833,8 +833,9 @@ export interface PlaceListing<Answer> {
    * The only requests a listing sends, `"GET /path"` on the connector's
    * hosts: GETs and HEADs, never one that delivers to people. A path
    * parameter takes any one segment, as nothing binds it, so no route may
-   * match a request the action's routes or the sync's own could: a
-   * listing reads no place.
+   * match a request the action's routes or the sync's own could
+   * (`routesOverlap`). That keeps a listing off what the sync reads
+   * with, not off everything inside a place: declare only what it needs.
    */
   routes: readonly (`GET ${string}` | `HEAD ${string}`)[];
   /**
@@ -1078,7 +1079,7 @@ const listingOf = <
     const read = reads.find((each) => routesOverlap(route, each));
     if (read !== undefined) {
       throw new Error(
-        `${name}: a listing of places reads no place, so none of its routes reaches a request the sync reads with, as ${text} reaches ${read.method} ${read.path}`
+        `${name}: a listing of places stays off what the sync reads with, so none of its routes may reach a request the sync or its action declares, as ${text} reaches ${read.method} ${read.path}`
       );
     }
     return route;

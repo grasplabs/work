@@ -106,9 +106,12 @@ const failedSchema = z.object({ failure: syncFailureSchema });
 // are read where a listener names them (declared-syncs.ts), never through
 // `readSyncPage` or `listSyncSources`, which are the native syncs'. Its
 // listing runs in a fresh isolate whose egress lets through only the
-// listing's own routes, unbound, each parameter one segment, and none of
-// them can match a request the sync reads a place with (the connector's
-// manifest refuses one that could), so it reaches nothing inside a place;
+// listing's own declared routes, each parameter unbound and one segment;
+// the connector's manifest refuses a listing route that could match a
+// declared request of the sync or its action (`routesOverlap`). That
+// keeps a listing off the sync's own reads, not off every read inside a
+// place: what else a listing route and its query reach is held by review
+// of the connectors shipped with Grasp, the only ones that list places;
 // its answer is checked by the connector's own server and again here
 // (`syncPlacesSchema`, `syncChoicesSchema`), refused whole if one place
 // isn't one; a JSON-RPC failure is taken by its code alone.

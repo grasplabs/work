@@ -141,7 +141,7 @@ describe("a declared sync's own places", () => {
     });
   });
 
-  it("lists more places than one read has room for over several reads, each within what one call may send", async () => {
+  it("finishes a listing that keeps to its room over several reads, each within the requests one call may send", async () => {
     // A request a team: 60 teams and their list are more than one call's 50.
     app.teams = Array.from({ length: 60 }, (_, index) => `team-${index + 1}`);
     const connectionId = await connected(someone(), "personal");
