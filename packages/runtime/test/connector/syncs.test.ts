@@ -298,7 +298,7 @@ const addItem = tool({
     }),
 });
 
-/** A shelves connector with `events`, besides its six tools. */
+/** A shelves connector with `events`, besides its seven tools. */
 const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
   defineConnector({
     name: "shelves",
