@@ -29,6 +29,7 @@ import type {
   NativeOperation,
   ConnectApi,
   ConnectCall,
+  ProposedConnectorVersion,
   ConnectionOwner,
   ConnectorToolView,
   ConnectionToolChoice,
@@ -117,6 +118,11 @@ import { keptChange } from "./changes.ts";
 import { channelSigningKeys } from "./channel-keys.ts";
 import { channelFetch } from "./channels.ts";
 import { requireClassRights } from "./class-rights.ts";
+import {
+  approveConnectorVersion,
+  proposeConnectorVersion,
+  withdrawConnectorVersion,
+} from "./client-connectors.ts";
 import { clock } from "./clock.ts";
 import {
   finishToolkitFlow,
@@ -652,6 +658,24 @@ export default class Connect
     return await addConnector(this.env, request);
   }
 
+  // A client's connectors (src/client-connectors.ts, GRA-2455): versions
+  // core proposes from a draft, numbered here, each live only once an
+  // admin approves it. Nothing runs them yet.
+
+  async proposeConnectorVersion(
+    request: unknown
+  ): Promise<ProposedConnectorVersion> {
+    return await proposeConnectorVersion(this.env, request);
+  }
+
+  async approveConnectorVersion(request: unknown): Promise<void> {
+    await approveConnectorVersion(this.env, request);
+  }
+
+  async withdrawConnectorVersion(request: unknown): Promise<void> {
+    await withdrawConnectorVersion(this.env, request);
+  }
+
   async webhookPost(post: unknown): Promise<WebhookOutcome> {
     return await webhookPost(this.env, post);
   }
@@ -1144,6 +1168,7 @@ export default class Connect
         replayed: progress.replayed,
         recovery: progress.recovery,
         pendingActionId: held?.id,
+        mailbox: progress.mailbox,
       });
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
@@ -1167,6 +1192,7 @@ export default class Connect
       provenance: done.result.provenance,
       provider: progress.provider,
       pendingActionId: done.pending?.id ?? held?.id,
+      mailbox: progress.mailbox,
     };
     try {
       const kept = await keptChange(this.env, claims, call, done.change);

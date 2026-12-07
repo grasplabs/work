@@ -5,6 +5,7 @@ import {
   deliveredConnectorEventSchema,
   recordsChangedSchema,
 } from "@grasp-os/shared/workflows";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import {
   afterEach,
@@ -354,9 +355,75 @@ const dealRequests = (): string[] =>
     .filter(({ path }) => path.startsWith("/api/v2/deals"))
     .map(({ path }) => path);
 
-/** The index of connection `id`'s deals sync. */
-const indexOf = (id: string) =>
-  syncIndex(env, { connectionId: id, feed: type, place: "" });
+/** The index of connection `id`'s deals sync, or of its sync `feed`. */
+const indexOf = (id: string, feed = type) =>
+  syncIndex(env, { connectionId: id, feed, place: "" });
+
+/**
+ * The tables of connection `id`'s index (of its sync `feed`) that hold a
+ * row: all but its counters (`state`), the sources erased there
+ * (`erased_sources`) and its migrations, which say nothing of any record.
+ */
+const heldIn = async (id: string, feed = type): Promise<string[]> =>
+  await runInDurableObject(indexOf(id, feed), (_instance, state) =>
+    state.storage.sql
+      .exec<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name NOT IN ('state', 'erased_sources', '__drizzle_migrations') ORDER BY name"
+      )
+      .toArray()
+      .map(({ name }) => name)
+      .filter(
+        (name) =>
+          state.storage.sql.exec(`SELECT 1 FROM "${name}" LIMIT 1`).toArray()
+            .length > 0
+      )
+  );
+
+/** How many events of connection `id` wait in the outbox. */
+const waitingOf = async (id: string): Promise<number> => {
+  const row = await env.DB.prepare(
+    "SELECT count(*) AS waiting FROM connector_events WHERE connection_id = ?"
+  )
+    .bind(id)
+    .first<{ waiting: number }>();
+  return row?.waiting ?? 0;
+};
+
+/** The IDs of connection `id`'s sources, as connect keeps them. */
+const sourceIdsOf = async (id: string): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT id FROM event_sources WHERE connection_id = ? ORDER BY id"
+  )
+    .bind(id)
+    .all<{ id: string }>();
+  return results.map((row) => row.id);
+};
+
+/** What is left of connection `id`'s sync, and how many sources it has. */
+const listedOf = async (id: string) => {
+  const sources = await sourceIdsOf(id);
+  return {
+    held: await heldIn(id),
+    waiting: await waitingOf(id),
+    sources: sources.length,
+  };
+};
+
+/** What is left of connection `id`'s sync: its index's rows and its events waiting. */
+const leftOf = async (id: string) => ({
+  held: await heldIn(id),
+  waiting: await waitingOf(id),
+});
+
+/** The audit events of a source stopping, and of a person's erasure. */
+const ended = async () => {
+  const events = await audit.events();
+  return events
+    .filter(({ action }) =>
+      ["connection.events.stopped", "connection.person_erased"].includes(action)
+    )
+    .map(({ action, detail }) => [action, detail]);
+};
 
 /**
  * Moves `stream` of connection `id`'s index on to `checkpoint`, through
@@ -370,7 +437,9 @@ const moveTo = async (
 ): Promise<void> => {
   const index = indexOf(id);
   const at = await index.checkpoint(stream);
+  const [source = ""] = await sourceIdsOf(id);
   const staged = await index.stage({
+    source,
     stream,
     from: at.checkpoint,
     after: at.after,
@@ -564,6 +633,146 @@ const heldDb = (
       return typeof own === "function" ? own.bind(target) : own;
     },
   });
+};
+
+type Connected = Awaited<ReturnType<typeof connected>>;
+
+/** How a source's right to exist ends, each as core or a person causes it. */
+type End = (connection: Connected) => Promise<void>;
+
+/** Its trigger gone, or listening at another place: core lists it no more. */
+const unpicked: End = async () => {
+  await sync([]);
+};
+
+/** Its connection disconnected, then core's clock: its trigger still listens. */
+const disconnected: End = async ({ id, person, listener }) => {
+  await exports.default.disconnect({ person, connectionId: id });
+  await sync([listener]);
+};
+
+/** Its owner erased. */
+const erased: End = async ({ person }) => {
+  await exports.default.erasePersonal({ ownerUserId: person.userId });
+};
+
+/**
+ * A personal connection whose listing's first page core took, its second
+ * due: the page a read in flight reads.
+ */
+const midListing = async (): Promise<Connected> => {
+  const connection = await connected("personal");
+  putEach(1, 150);
+  await sync([connection.listener]);
+  await delivered();
+  return connection;
+};
+
+/** What is left once `end` came while the source's next page was read from Pipedrive. */
+const endedWhileRead = async (end: End) => {
+  const connection = await midListing();
+  instead = async (url) => {
+    await end(connection);
+    return dealsPage(url.searchParams);
+  };
+  await sync([connection.listener]);
+  return {
+    ...(await leftOf(connection.id)),
+    told: told(await delivered()),
+  };
+};
+
+/** What is left once `end` came after the source's next page was staged, before it was kept. */
+const endedOnceStaged = async (end: End) => {
+  const connection = await midListing();
+  const ending = steeredIndexes({
+    stage: async (own, args) => {
+      const staged = await own(...args);
+      await end(connection);
+      return staged;
+    },
+  });
+  await sync([connection.listener], ending);
+  return {
+    ...(await leftOf(connection.id)),
+    told: told(await delivered()),
+  };
+};
+
+/**
+ * What is left once `end` came while the source's next page waited for
+ * core, which took it before and acks it after.
+ */
+const endedWhileTaken = async (end: End) => {
+  const connection = await midListing();
+  await sync([connection.listener]);
+  const taken = await exports.default.takeConnectorEvents();
+  await end(connection);
+  await exports.default.ackConnectorEvents({
+    done: taken.map(({ id }) => id),
+    failed: [],
+  });
+  return {
+    ...(await leftOf(connection.id)),
+    told: told(await delivered()),
+  };
+};
+
+/** Nothing of a source left: no row of its index, no event waiting, nothing told. */
+const nothingLeft = { held: [], waiting: 0, told: [] };
+
+/** A declared event of this release's: a deal won, polled, never a sync. */
+const declaredEvent = "sample-deals/deal.won";
+
+/**
+ * What is left of a source whose type an earlier release declared as a
+ * sync, and that wrote its index then, once this release, which declares
+ * the name as a plain event, sees `end` come: its index's rows, and
+ * whether its row is still there.
+ */
+const redeclaredLeft = async (end: End) => {
+  const connection = await connected("personal");
+  const source = crypto.randomUUID();
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT INTO event_sources (id, connection_id, type, resource, poll_at, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?, ?)"
+  )
+    .bind(source, connection.id, declaredEvent, now, now, now)
+    .run();
+  // A page of changes it read then, through the index's own stage and
+  // commit.
+  const index = indexOf(connection.id, declaredEvent);
+  const at = await index.checkpoint("changes");
+  const staged = await index.stage({
+    source,
+    stream: "changes",
+    from: at.checkpoint,
+    after: at.after,
+    records: [{ id: "7", hash: "a".repeat(64) }],
+    deleted: [],
+    checkpoint: "its checkpoint",
+    hasMore: false,
+    leaseEnds: now,
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+  const before = await heldIn(connection.id, declaredEvent);
+  await end(connection);
+  const sources = await sourceIdsOf(connection.id);
+  return {
+    before,
+    held: await heldIn(connection.id, declaredEvent),
+    listed: sources.includes(source),
+  };
+};
+
+/** Its index held what the sync wrote; nothing of it is left. */
+const redeclaredGone = {
+  before: ["checkpoints", "records"],
+  held: [],
+  listed: false,
 };
 
 /** How many bytes `text` takes as UTF-8. */
@@ -969,8 +1178,23 @@ describe("a sync connect reads where a listener names it", () => {
     const { id, listener } = await connected();
     putEach(1, 150);
     await sync([listener]);
-    // The index erased while core holds the page: its commit is refused.
-    await indexOf(id).erase();
+    // Another read's empty listing committed while core holds the page:
+    // its commit is refused.
+    const index = indexOf(id);
+    const at = await index.checkpoint("listing");
+    const [source = ""] = await sourceIdsOf(id);
+    const staged = await index.stage({
+      source,
+      stream: "listing",
+      from: null,
+      after: at.after,
+      records: [],
+      deleted: [],
+      checkpoint: null,
+      hasMore: false,
+      leaseEnds: Date.now() + leaseOutrun,
+    });
+    await index.commit(staged.outcome === "staged" ? staged.pageId : "");
     const refused = await delivered();
     later();
     await sync([listener]);
@@ -1427,29 +1651,6 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("gives a page other event IDs once its index was erased, though read again from the start with the same records", async () => {
-    const { id, listener } = await connected();
-    putEach(1, 150);
-    await sync([listener]);
-    const first = await delivered(stoppedBeforeCommit());
-    later();
-    await sync([listener]);
-    const unchanged = await delivered(stoppedBeforeCommit());
-    await indexOf(id).erase();
-    later();
-    await sync([listener]);
-    const erased = await delivered(stoppedBeforeCommit());
-    expect({
-      unchanged: sameKeys(unchanged, first),
-      erased: sharedKeys(erased, first),
-      told: told(erased),
-    }).toStrictEqual({
-      unchanged: true,
-      erased: [],
-      told: [{ records: ids(1, 100), deleted: [] }],
-    });
-  });
-
   it("gives every part of a page read again from the same place, unchanged, its same event ID", async () => {
     const { listener } = await connected();
     for (let dealId = 1; dealId <= 100; dealId += 1) {
@@ -1779,6 +1980,255 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("erases a source's index and drops its waiting page once its trigger stops listening there, and a place picked again lists from the start, numbered on, under other event IDs", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    const first = await delivered();
+    // The listing's second page waits for core as the trigger goes.
+    await sync([listener]);
+    await sync([]);
+    const left = await leftOf(id);
+    const recorded = await ended();
+    await sync([listener]);
+    const again = await delivered();
+    expect({
+      left,
+      recorded,
+      told: told(again),
+      sequences: again.map(({ payload }) => payload.sequence),
+      shared: sharedKeys(again, first),
+    }).toStrictEqual({
+      left: { held: [], waiting: 0 },
+      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+      // Nothing inherited: the listing starts over, after the pages before.
+      told: [{ records: ids(1, 100), deleted: [] }],
+      sequences: [3],
+      shared: [],
+    });
+  });
+
+  it("leaves nothing of a source unpicked while its page is read from Pipedrive", async () => {
+    await expect(endedWhileRead(unpicked)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source unpicked once its page was staged, before it was kept", async () => {
+    await expect(endedOnceStaged(unpicked)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source unpicked while its page waits for core, and core's ack after commits nothing", async () => {
+    await expect(endedWhileTaken(unpicked)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source whose connection is disconnected while its page is read from Pipedrive", async () => {
+    await expect(endedWhileRead(disconnected)).resolves.toStrictEqual(
+      nothingLeft
+    );
+  });
+
+  it("leaves nothing of a source whose connection is disconnected once its page was staged, before it was kept", async () => {
+    await expect(endedOnceStaged(disconnected)).resolves.toStrictEqual(
+      nothingLeft
+    );
+  });
+
+  it("leaves nothing of a source whose connection is disconnected while its page waits for core, and core's ack after commits nothing", async () => {
+    await expect(endedWhileTaken(disconnected)).resolves.toStrictEqual(
+      nothingLeft
+    );
+  });
+
+  it("leaves nothing of a source whose owner is erased while its page is read from Pipedrive", async () => {
+    await expect(endedWhileRead(erased)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source whose owner is erased once its page was staged, before it was kept", async () => {
+    await expect(endedOnceStaged(erased)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("leaves nothing of a source whose owner is erased while its page waits for core, and core's ack after commits nothing", async () => {
+    await expect(endedWhileTaken(erased)).resolves.toStrictEqual(nothingLeft);
+  });
+
+  it("stops nothing and drops nothing of a source whose index can't be erased, and stops it on the next sync, recorded once", async () => {
+    const { id, listener } = await midListing();
+    await sync([listener]);
+    await sync(
+      [],
+      steeredIndexes({
+        erase: () => {
+          throw new Error("The index can't be reached");
+        },
+      })
+    );
+    const kept = { ...(await listedOf(id)), recorded: await ended() };
+    await sync([]);
+    expect({
+      kept,
+      left: await listedOf(id),
+      recorded: await ended(),
+    }).toStrictEqual({
+      kept: {
+        held: [
+          "checkpoints",
+          "listing_checkpoints",
+          "records",
+          "staged",
+          "staged_records",
+        ],
+        waiting: 1,
+        sources: 1,
+        recorded: [],
+      },
+      left: { held: [], waiting: 0, sources: 0 },
+      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+    });
+  });
+
+  it("finishes stopping a source on the next sync when connect stopped after erasing its index, before dropping its page, recorded once", async () => {
+    const { id, listener } = await midListing();
+    await sync([listener]);
+    await sync(
+      [],
+      steeredIndexes({
+        erase: async (own, args) => {
+          await own(...args);
+          throw new Error("Connect stopped after the erase");
+        },
+      })
+    );
+    const kept = { ...(await listedOf(id)), recorded: await ended() };
+    await sync([]);
+    expect({
+      kept,
+      left: await listedOf(id),
+      recorded: await ended(),
+    }).toStrictEqual({
+      // The source still listed, for the next sync to stop: its index
+      // erased already.
+      kept: { held: [], waiting: 1, sources: 1, recorded: [] },
+      left: { held: [], waiting: 0, sources: 0 },
+      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+    });
+  });
+
+  it("erases the index a source wrote under a sync once its trigger stops listening, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(unpicked)).resolves.toStrictEqual(
+      redeclaredGone
+    );
+  });
+
+  it("erases the index a source wrote under a sync once its connection is disconnected, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(disconnected)).resolves.toStrictEqual(
+      redeclaredGone
+    );
+  });
+
+  it("erases the index a source wrote under a sync with its owner, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(erased)).resolves.toStrictEqual(redeclaredGone);
+  });
+
+  it("keeps nothing of a read whose source's stop died after the erase, before removing it", async () => {
+    const connection = await midListing();
+    const dyingStop = steeredIndexes({
+      erase: async (own, args) => {
+        await own(...args);
+        throw new Error("Connect stopped after the erase");
+      },
+    });
+    const ending = steeredIndexes({
+      stage: async (own, args) => {
+        const staged = await own(...args);
+        await sync([], dyingStop);
+        return staged;
+      },
+    });
+    await sync([connection.listener], ending);
+    const left = await listedOf(connection.id);
+    expect({ ...left, told: told(await delivered()) }).toStrictEqual({
+      // The source still listed, for the next sync to stop: the read's
+      // lease taken from it, its page kept nowhere.
+      held: [],
+      waiting: 0,
+      sources: 1,
+      told: [],
+    });
+  });
+
+  it("stops a source whose index was erased for it while its trigger still listened, and starts it afresh from the start", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 150);
+    await sync([listener]);
+    await delivered();
+    const [before = ""] = await sourceIdsOf(id);
+    // Erased by a sync that stopped before it removed the source, while
+    // another sync still listed it.
+    await indexOf(id).erase(before);
+    await sync([listener]);
+    const stopped = { told: told(await delivered()), recorded: await ended() };
+    await sync([listener]);
+    const [after] = await sourceIdsOf(id);
+    expect({
+      stopped,
+      fresh: after !== undefined && after !== before,
+      told: told(await delivered()),
+    }).toStrictEqual({
+      stopped: {
+        told: [],
+        recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+      },
+      fresh: true,
+      told: [{ records: ids(1, 100), deleted: [] }],
+    });
+  });
+
+  it("keeps a person's erasure pending, losing nothing, while an index of theirs can't be erased, and completes it on the next try, recorded once", async () => {
+    const { id, person, listener } = await midListing();
+    await sync([listener]);
+    const unreachable = steeredIndexes({
+      erase: () => {
+        throw new Error("The index can't be reached");
+      },
+    });
+    const first = await unreachable
+      .erasePersonal({ ownerUserId: person.userId })
+      .then(() => "erased")
+      .catch(() => "pending");
+    const kept = { ...(await listedOf(id)), recorded: await ended() };
+    const next = await exports.default.erasePersonal({
+      ownerUserId: person.userId,
+    });
+    expect({
+      first,
+      kept,
+      next,
+      left: await listedOf(id),
+      recorded: await ended(),
+    }).toStrictEqual({
+      first: "pending",
+      kept: {
+        held: [
+          "checkpoints",
+          "listing_checkpoints",
+          "records",
+          "staged",
+          "staged_records",
+        ],
+        waiting: 1,
+        sources: 1,
+        recorded: [],
+      },
+      next: { connections: 1 },
+      left: { held: [], waiting: 0, sources: 0 },
+      recorded: [
+        [
+          "connection.person_erased",
+          { ownerUserId: person.userId, connections: 1, syncIndexes: 1 },
+        ],
+      ],
+    });
+  });
+
   it("waits as Pipedrive asks while it is unavailable, then reads on", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
@@ -1872,7 +2322,9 @@ describe("a sync connect reads where a listener names it", () => {
       failures: 10,
       // Abandoned: the next try lists from the start.
       listing: null,
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 
@@ -1914,7 +2366,9 @@ describe("a sync connect reads where a listener names it", () => {
       // Each listing read again keeps its pages, and each restart after
       // it fails once more, waiting the hour, recording nothing new.
       after: [1, 60 * 60_000],
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 
@@ -1958,7 +2412,9 @@ describe("a sync connect reads where a listener names it", () => {
     const failedEvents = await audited();
     expect(
       failedEvents.filter(([action]) => action === "connection.events.failed")
-    ).toStrictEqual([["connection.events.failed", { type, failures: 10 }]]);
+    ).toStrictEqual([
+      ["connection.events.failed", { type, failures: 10, failsSource: true }],
+    ]);
   });
 
   it("lists from the start once, failing nothing, when a healthy sync's first restart loses its lease before counting it", async () => {
@@ -2511,7 +2967,9 @@ describe("a sync connect reads where a listener names it", () => {
       wait: 60 * 60_000,
       failures: 10,
       listing: null,
-      audited: [["connection.events.failed", { type, failures: 10 }]],
+      audited: [
+        ["connection.events.failed", { type, failures: 10, failsSource: true }],
+      ],
     });
   });
 

@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import { auditOutbox } from "./db/schema.ts";
 import { effectKeyHashOf, scopeOf } from "./idempotency.ts";
+import type { CallMailbox } from "./mailboxes.ts";
 
 /**
  * Records events: stored in the outbox, in one batch with `alongside` (the
@@ -59,8 +60,15 @@ export interface GuardedChange {
   entry: AuditEntry;
   from: SQLiteTable | SQL;
   where: SQL;
-  /** The change: statements the same condition guards. */
-  writes: readonly BatchItem<"sqlite">[];
+  /**
+   * The change: statements the same condition guards. Or, as a function,
+   * statements given `recorded`, which holds exactly when this event was
+   * recorded, for a write whose own check the change's earlier writes
+   * would alter (the condition is read once, as the event is written).
+   */
+  writes:
+    | readonly BatchItem<"sqlite">[]
+    | ((recorded: SQL) => readonly BatchItem<"sqlite">[]);
   /**
    * Entries of the event's detail counted as it is written, before the
    * change: each a SQL expression (a COUNT subquery over the rows `writes`
@@ -94,11 +102,10 @@ const eventText = (
  */
 const guardedEvent = (
   db: ReturnType<typeof drizzle>,
-  entry: AuditEntry,
+  event: ReturnType<typeof createAuditEvent>,
   { from, where, counted }: Pick<GuardedChange, "from" | "where" | "counted">
-) => {
-  const event = createAuditEvent(entry, "connect");
-  return db
+) =>
+  db
     .insert(auditOutbox)
     .select(
       db
@@ -112,7 +119,6 @@ const guardedEvent = (
         .limit(1)
     )
     .returning({ id: auditOutbox.id });
-};
 
 /**
  * Records each change's event only if a row of its `from` matches its
@@ -126,22 +132,24 @@ export const recordEventsIf = async (
   changes: readonly [GuardedChange, ...GuardedChange[]]
 ): Promise<boolean[]> => {
   const db = drizzle(env.DB);
-  const statements = changes.flatMap(
-    ({ entry, from, where, writes, counted }) => [
-      guardedEvent(db, entry, { from, where, counted }),
-      ...writes,
-    ]
-  );
-  const [first, ...rest] = statements;
+  const guarded = changes.map(({ entry, from, where, writes, counted }) => {
+    const event = createAuditEvent(entry, "connect");
+    const recorded = sql`EXISTS (SELECT 1 FROM ${auditOutbox} WHERE ${auditOutbox.id} = ${event.id})`;
+    return [
+      guardedEvent(db, event, { from, where, counted }),
+      ...(typeof writes === "function" ? writes(recorded) : writes),
+    ];
+  });
+  const [first, ...rest] = guarded.flat();
   if (first === undefined) {
     return [];
   }
   const results = await db.batch([first, ...rest]);
   // Each change's event insert comes first among its statements.
   let at = 0;
-  return changes.map(({ writes }) => {
+  return guarded.map((statements) => {
     const inserted: unknown = results[at];
-    at += 1 + writes.length;
+    at += statements.length;
     return Array.isArray(inserted) && inserted.length > 0;
   });
 };
@@ -170,7 +178,11 @@ export const recordEventWith = async (
   }
 ): Promise<{ recorded: boolean; written: unknown[] }> => {
   const db = drizzle(env.DB);
-  const event = guardedEvent(db, entry, { from, where, counted });
+  const event = guardedEvent(db, createAuditEvent(entry, "connect"), {
+    from,
+    where,
+    counted,
+  });
   if (read === "before") {
     const [inserted, ...written]: unknown[] = await db.batch([
       event,
@@ -198,7 +210,7 @@ export const recordEventIf = async (
   env: Env,
   entry: AuditEntry,
   { from, where, counted }: Pick<GuardedChange, "from" | "where" | "counted">,
-  writes: readonly BatchItem<"sqlite">[]
+  writes: GuardedChange["writes"]
 ): Promise<boolean> => {
   const [recorded = false] = await recordEventsIf(env, [
     { entry, from, where, writes, counted },
@@ -251,6 +263,12 @@ export interface CallRecord {
   provider?: string;
   /** The held action it made, or the one its person confirmed. */
   pendingActionId?: string;
+  /**
+   * The mailbox a native mail tool's call named (mailboxes.ts
+   * `mailboxOfCall`): the one it reached when the outcome is ok, the one it
+   * asked for otherwise.
+   */
+  mailbox?: CallMailbox;
   /**
    * The SHA-256 of the old and new values it changed, as connect keeps
    * them (`call_changes`), for a write that said what it changed.
@@ -331,9 +349,10 @@ const receiptOf = async ({
 /**
  * Records one call: who made it (the platform, while its capability isn't
  * verified), on which connection, what it did and read, and how it ended.
- * Identifiers only, never the input or the output. A call that read more
- * than one event holds continues in `connection.call.provenance` events
- * with the same request ID. `alongside` is the call's stored answer, for a
+ * Identifiers only, never the input or the output: of the input, only the
+ * address of the mailbox a mail tool's call named, or its hash. A call
+ * that read more than one event holds continues in
+ * `connection.call.provenance` events with the same request ID. `alongside` is the call's stored answer, for a
  * side effect: it is never kept without its events.
  */
 export const auditCall = async (
@@ -360,6 +379,19 @@ export const auditCall = async (
   add("action", call?.action);
   add("provider", record.provider);
   add("resource", call?.resource);
+  // The mailbox the call named: the one it reached when the outcome is ok,
+  // the one it asked for otherwise. In plain only where it is a mailbox for
+  // certain: the connection's own, one pointed at for its person, or one
+  // the call reached, whose provider answered from it. Any other is text
+  // the caller chose, so the log gets a hash, as of a key below.
+  const address = record.mailbox?.address;
+  if (address !== undefined) {
+    if (record.mailbox?.known === true || outcome === "ok") {
+      add("mailbox", address);
+    } else {
+      add("mailboxHash", await sha256Hex(address));
+    }
+  }
   // App code chooses keys, so the log gets a hash, never the key itself.
   add(
     "idempotencyKeyHash",
