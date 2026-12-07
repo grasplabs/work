@@ -530,6 +530,25 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         "core"
       ),
     ]);
+    // Nor does connect's record of a source the Brain reads at the same
+    // place (events.ts `consumerOf`), a trigger listening there or not.
+    await noticeSources(env, [
+      createAuditEvent(
+        {
+          actor: { type: "system" },
+          action: "connection.events.refused",
+          target: { type: "connection", id: shared },
+          detail: {
+            type: "m365.mail.received",
+            resource: "mailbox-ben",
+            consumer: "brain",
+            status: 403,
+            failures: 10,
+          },
+        },
+        "connect"
+      ),
+    ]);
 
     const logged = await allEvents();
     const told = await stopsToldTo(admin);

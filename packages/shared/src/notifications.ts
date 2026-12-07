@@ -128,6 +128,12 @@ export interface EventsStoppedNotification {
 export const sourceEventDetailSchema = z.object({
   type: z.string(),
   resource: z.string().optional(),
+  /**
+   * Whose source it is: the Brain's, or, absent, the workflows', as every
+   * event before connect named it. No trigger's owner is told of the
+   * Brain's (core's connector-source-notices.ts).
+   */
+  consumer: z.enum(["workflows", "brain"]).optional(),
   droppingSince: z.number().optional(),
   serviceOff: z.literal(true).optional(),
   orgBlocked: z.literal(true).optional(),

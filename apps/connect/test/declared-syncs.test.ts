@@ -14,6 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
+import type { SourceConsumer } from "../src/db/schema.ts";
 import { eraseIndexOf } from "../src/declared-syncs.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
@@ -640,15 +641,16 @@ describe("a vendor's answer that something is gone", () => {
 const notes = "sample-deals/pipeline.notes";
 
 /**
- * Has connection `id`'s notes of pipeline `place` read for the Brain, as
- * a source of the Brain's, and its index hold `ids`
+ * Has connection `id`'s notes of pipeline `place` read, as a source of
+ * `consumer`'s (the Brain's, unless said), and its index hold `ids`
  * for that source, through its own stage and commit, as the listing's one
  * page read there would, once core took it. The source's ID.
  */
 const listed = async (
   id: string,
   place: string,
-  ids: readonly string[]
+  ids: readonly string[],
+  consumer: SourceConsumer = "brain"
 ): Promise<string> => {
   const now = new Date();
   await drizzle(env.DB)
@@ -658,7 +660,7 @@ const listed = async (
       connectionId: id,
       type: notes,
       resource: place,
-      consumer: "brain",
+      consumer,
       pollAt: now,
       createdAt: now,
       updatedAt: now,
@@ -799,14 +801,16 @@ describe("a sync of Brain items' content", () => {
     });
   });
 
-  it("refuses another pipeline, none, or one no longer synced, sending nothing", async () => {
+  it("refuses another pipeline, none, one a workflow's source reads, or one no longer synced, sending nothing", async () => {
     const id = await crmConnected();
     await listed(id, "7", ["a"]);
     await listed(id, "8", ["a"]);
+    await listed(id, "6", ["a"], "workflows");
     const before = noteRequests().length;
     const refused = {
       elsewhere: await contentOf(id, ["a"], { place: "9" }),
       noPlace: await contentOf(id, ["a"], { place: "" }),
+      readForWorkflows: await contentOf(id, ["a"], { place: "6" }),
     };
     // The Brain no longer reads the connection: connect stops its sources.
     await exports.default.syncBrainSources([]);
@@ -817,6 +821,7 @@ describe("a sync of Brain items' content", () => {
     }).toStrictEqual({
       elsewhere: "sync.not_found",
       noPlace: "sync.invalid",
+      readForWorkflows: "sync.not_found",
       dropped: "sync.not_found",
       sent: [],
     });

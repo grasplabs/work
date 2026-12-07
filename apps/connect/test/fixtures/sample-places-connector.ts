@@ -11,7 +11,9 @@
  * account's read, and `receipts`, whose read reaches others. And three of
  * the Brain's items for test/brain-sources.test.ts: `brain-notes`, the
  * account's notes, a page of the app's at a time; `brain-sites`, at the
- * sites an admin picked; and `brain-receipts`, whose read reaches others.
+ * sites an admin picked; and `brain-receipts`, whose read reaches others;
+ * beside them `notes-pages`, the same notes read the same way, but none
+ * of the Brain's items.
  * Its listings are naive on purpose: from the cursor `probe` the folders'
  * listing fetches a folder, which its route `GET /folders/{folder}`
  * allows, and then the folder's own items, past the SDK's `api`, as code
@@ -250,6 +252,22 @@ export default defineConnector({
       action: "receipts.list",
       record: Item,
       read: nothing,
+    }),
+    "notes-pages": sync({
+      description: "The account's notes, a page of the app's at a time",
+      action: "notes.list",
+      record: Item,
+      read: async ({ checkpoint }, api) => {
+        const { notes, next } = await api.get("/notes", {
+          query: { from: checkpoint ?? undefined },
+          returns: NotePage,
+        });
+        return {
+          records: notes.map(({ id, title }) => ({ id, title })),
+          checkpoint: next ?? "end",
+          hasMore: next !== null,
+        };
+      },
     }),
     "brain-notes": sync({
       description: "The account's notes, as the Brain's items",

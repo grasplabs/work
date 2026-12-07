@@ -5,8 +5,9 @@ import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { maxDeliveryAttempts, outboxMax } from "../src/events.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
-import { auditEvents, heldPicks, someone } from "./connect.ts";
+import { addConnection, auditEvents, heldPicks, someone } from "./connect.ts";
 import { samplePlacesHost } from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -27,7 +28,14 @@ import { fakeProviders } from "./oauth-provider.ts";
 //   the workflows' last page, never the items read before.
 // - A page counted as the Brain's before core has it: taken and never
 //   acked, acked twice, or acked once its source stopped.
-// - A person erased whose Brain sources' indexes live on.
+// - One consumer's full lane of the outbox holding the other's reads back,
+//   or one's drop of a disconnected connection's events taking the
+//   other's, or recorded twice.
+// - A person erased whose Brain sources' indexes live on, or whose
+//   sources go on reading, or hand over what they read, once their
+//   erasure began.
+// - A connection the Brain reads that connect's own rules refuse: a
+//   client's connector named as a release's, or one disconnected.
 
 // Registered first: the internet hands sign-in's own requests on to them.
 fakeProviders();
@@ -69,6 +77,9 @@ const { sent } = fakeInternet((_request, url) => {
 const audit = auditEvents();
 
 const notes = "sample-places/brain-notes";
+
+/** The same notes as `notes`, read the same way, but none of the Brain's items. */
+const notesPages = "sample-places/notes-pages";
 
 /** A connection to the sample app, `scope`, made by `person`. */
 const connected = async (
@@ -166,10 +177,10 @@ const noteReads = (): string[] =>
     .filter(({ path }) => path.startsWith("/v1/notes"))
     .map(({ path }) => path);
 
-/** The tables of `connection`'s index of the Brain's notes that hold a row. */
-const heldIn = async (connection: string): Promise<string[]> =>
+/** The tables of `connection`'s index of `feed` (the Brain's notes, unless said) that hold a row. */
+const heldIn = async (connection: string, feed = notes): Promise<string[]> =>
   await runInDurableObject(
-    syncIndex(env, { connectionId: connection, feed: notes, place: "" }),
+    syncIndex(env, { connectionId: connection, feed, place: "" }),
     (_instance, state) =>
       state.storage.sql
         .exec<{ name: string }>(
@@ -195,6 +206,71 @@ const noteRecord = (id: string) => ({
   changedBy: null,
   partOf: null,
 });
+
+/**
+ * A source of `consumer`'s on `connection`'s `feed`, as a release
+ * before this one had it, its index holding the notes `ids` as read, its
+ * page committed. Its ID.
+ */
+const readBefore = async (
+  consumer: "workflows" | "brain",
+  connection: string,
+  feed: string,
+  ids: readonly string[]
+): Promise<string> => {
+  const source = crypto.randomUUID();
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT INTO event_sources (id, connection_id, type, resource, poll_at, created_at, updated_at, consumer) VALUES (?, ?, ?, '', ?, ?, ?, ?)"
+  )
+    .bind(source, connection, feed, now, now, now, consumer)
+    .run();
+  const index = syncIndex(env, { connectionId: connection, feed, place: "" });
+  const at = await index.checkpoint("listing");
+  const staged = await index.stage({
+    source,
+    stream: "listing",
+    from: at.checkpoint,
+    after: at.after,
+    records: await Promise.all(
+      ids.map(async (id) => ({ id, hash: await recordHash(noteRecord(id)) }))
+    ),
+    deleted: [],
+    checkpoint: "2",
+    hasMore: true,
+    leaseEnds: Date.now() + 60_000,
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+  return source;
+};
+
+/** Puts `count` events in the outbox for `connection`, as read by `source`. */
+const fillOutbox = async (
+  connection: string,
+  source: string,
+  count: number
+): Promise<void> => {
+  await env.DB.prepare(
+    "INSERT INTO connector_events (id, key, connection_id, event, retry_at, created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT 'filler-' || i, json_array(?, i), ?, '{}', 0, 0 FROM n"
+  )
+    .bind(count, source, connection)
+    .run();
+};
+
+/** The IDs of the events in the outbox, whoever's. */
+const outboxed = async (): Promise<string[]> => {
+  const { results } = await env.DB.prepare(
+    "SELECT id FROM connector_events ORDER BY id"
+  ).all<{ id: string }>();
+  return results.map(({ id }) => id);
+};
+
+/** The types the events `taken` are of, in order. */
+const typesOf = (taken: readonly { event: string }[]): string[] =>
+  taken.map(({ event }) => pageEventSchema.parse(JSON.parse(event)).type);
 
 describe("the Brain's sources", () => {
   beforeEach(async () => {
@@ -251,12 +327,27 @@ describe("the Brain's sources", () => {
     ]);
     const forWorkflows = await exports.default.takeConnectorEvents();
     const forBrain = await exports.default.takeBrainPages();
-    // Each acks the other's events as done.
-    await exports.default.ackConnectorEvents({
-      done: forBrain.map(({ id }) => id),
-      failed: [],
-    });
-    await exports.default.ackBrainPages({ done: [workflowEvent], failed: [] });
+    // Each acks the other's events as failed, as never to be taken, and as
+    // done, the last try of each counted already.
+    await env.DB.prepare("UPDATE connector_events SET attempts = ?")
+      .bind(maxDeliveryAttempts - 1)
+      .run();
+    const brainIds = forBrain.map(({ id }) => id);
+    const crossed = async (as: "done" | "failed" | "rejected") => {
+      await exports.default.ackConnectorEvents({
+        done: [],
+        failed: [],
+        [as]: brainIds,
+      });
+      await exports.default.ackBrainPages({
+        done: [],
+        failed: [],
+        [as]: [workflowEvent],
+      });
+    };
+    await crossed("failed");
+    await crossed("rejected");
+    await crossed("done");
     const workflowsAgain = await exports.default.takeConnectorEvents();
     const afterAcks = {
       forWorkflows: workflowsAgain.map(({ id }) => id),
@@ -283,39 +374,7 @@ describe("the Brain's sources", () => {
     const personal = await connected("personal");
     // Read for the workflows under an earlier release, which declared the
     // sync as a plain one: its index holds the two notes as read.
-    const workflows = crypto.randomUUID();
-    const now = Date.now();
-    await env.DB.prepare(
-      "INSERT INTO event_sources (id, connection_id, type, resource, poll_at, created_at, updated_at, consumer) VALUES (?, ?, ?, '', ?, ?, ?, 'workflows')"
-    )
-      .bind(workflows, personal, notes, now, now, now)
-      .run();
-    const index = syncIndex(env, {
-      connectionId: personal,
-      feed: notes,
-      place: "",
-    });
-    const at = await index.checkpoint("listing");
-    const staged = await index.stage({
-      source: workflows,
-      stream: "listing",
-      from: at.checkpoint,
-      after: at.after,
-      records: await Promise.all(
-        ["n1", "n2"].map(async (id) => ({
-          id,
-          hash: await recordHash(noteRecord(id)),
-        }))
-      ),
-      deleted: [],
-      checkpoint: "2",
-      hasMore: true,
-      leaseEnds: Date.now() + 60_000,
-    });
-    if (staged.outcome !== "staged") {
-      throw new Error(`Not staged: ${staged.outcome}`);
-    }
-    await index.commit(staged.pageId);
+    await readBefore("workflows", personal, notes, ["n1", "n2"]);
     await exports.default.syncBrainSources([personal]);
     const whileHeld = await sources();
     // The workflows' reconcile stops it: no listener may read the Brain's
@@ -330,6 +389,132 @@ describe("the Brain's sources", () => {
       whileHeld: [`workflows ${personal}:${notes}:`],
       read: ["n1", "n2"],
       reads: ["/v1/notes"],
+    });
+  });
+
+  it("hands a sync's place back to the workflows only once the Brain's source stopped, its index erased, and lists it from the start", async () => {
+    const personal = await connected("personal");
+    // Read for the Brain under an earlier release, which declared the
+    // sync as one of Brain items.
+    await readBefore("brain", personal, notesPages, ["n1", "n2"]);
+    const pages = listener(personal, notesPages, "notes.list");
+    await exports.default.syncEventSources([pages]);
+    const whileHeld = await sources();
+    // The Brain's reconcile stops it: it reads no sync of plain items.
+    await exports.default.syncBrainSources([personal]);
+    const indexLeft = await heldIn(personal, notesPages);
+    await exports.default.syncEventSources([pages]);
+    expect({
+      whileHeld,
+      indexLeft,
+      forWorkflows: recordsOf(await exports.default.takeConnectorEvents()),
+      forBrain: typesOf(await exports.default.takeBrainPages()),
+      left: await sources(),
+    }).toStrictEqual({
+      whileHeld: [`brain ${personal}:${notesPages}:`],
+      indexLeft: [],
+      forWorkflows: ["n1", "n2"],
+      forBrain: [notes],
+      left: [
+        `brain ${personal}:${notes}:`,
+        `workflows ${personal}:${notesPages}:`,
+      ],
+    });
+  });
+
+  it("gives each consumer its own room in the outbox: a full lane holds back only its own consumer's reads", async () => {
+    const personal = await connected("personal");
+    // The workflows' lane full: events of a source that ended since.
+    await fillOutbox(personal, "ended-source", outboxMax);
+    await exports.default.syncBrainSources([personal]);
+    const forBrain = recordsOf(await exports.default.takeBrainPages());
+    // Then the Brain's lane full instead.
+    await env.DB.prepare(
+      "DELETE FROM connector_events WHERE id GLOB 'filler-*'"
+    ).run();
+    const ids = await sourceIds();
+    await fillOutbox(
+      personal,
+      ids[`brain ${personal}:${notes}:`] ?? "",
+      outboxMax
+    );
+    await exports.default.syncEventSources([
+      listener(personal, notesPages, "notes.list"),
+    ]);
+    expect({
+      forBrain,
+      forWorkflows: recordsOf(await exports.default.takeConnectorEvents()),
+    }).toStrictEqual({ forBrain: ["n1", "n2"], forWorkflows: ["n1", "n2"] });
+  });
+
+  it("drops a disconnected connection's events lane by lane, the workflows' recorded once with what went, the Brain's as its source stops", async () => {
+    const personal = await connected("personal");
+    await exports.default.syncBrainSources([personal]);
+    const [page] = await exports.default.takeBrainPages();
+    // A workflow's event of a source that ended since.
+    await fillOutbox(personal, "ended-source", 1);
+    await exports.default.disconnect({ person: owner, connectionId: personal });
+    // Two of the workflows' syncs at once.
+    await Promise.all([
+      exports.default.syncEventSources([]),
+      exports.default.syncEventSources([]),
+    ]);
+    const afterWorkflows = await outboxed();
+    await exports.default.syncBrainSources([personal]);
+    const events = await audit.events();
+    expect({
+      afterWorkflows,
+      left: await outboxed(),
+      recorded: events
+        .filter(({ action }) =>
+          ["connection.events.dropped", "connection.events.stopped"].includes(
+            action
+          )
+        )
+        .map(({ action, detail }) => [action, detail]),
+    }).toStrictEqual({
+      afterWorkflows: [page?.id],
+      left: [],
+      recorded: [
+        ["connection.events.dropped", { reason: "disconnected", count: 1 }],
+        [
+          "connection.events.stopped",
+          { type: notes, consumer: "brain", dropped: 1 },
+        ],
+      ],
+    });
+  });
+
+  it("starts nothing on a client's connector named as a release's, a disconnected connection, or a person's whose erasure began, and hands over nothing they read", async () => {
+    const erasing = someone("admin");
+    const theirs = await connected("personal", erasing);
+    const gone = await connected("personal");
+    const client = await addConnection({
+      provider: "sample-places",
+      serverKind: "connector",
+      server: "sample-places",
+    });
+    await exports.default.syncBrainSources([theirs, gone]);
+    const read = await sources();
+    // A workflow's event of theirs, of a source that ended since.
+    await fillOutbox(theirs, "ended-source", 1);
+    await exports.default.disconnect({ person: owner, connectionId: gone });
+    await exports.default.beginErasure({ ownerUserId: erasing.userId });
+    const taken = {
+      forBrain: await exports.default.takeBrainPages(),
+      forWorkflows: await exports.default.takeConnectorEvents(),
+    };
+    await exports.default.syncBrainSources([theirs, gone, client]);
+    expect({
+      read,
+      taken,
+      left: await sources(),
+      index: await heldIn(theirs),
+    }).toStrictEqual({
+      read: [`brain ${theirs}:${notes}:`, `brain ${gone}:${notes}:`].toSorted(),
+      taken: { forBrain: [], forWorkflows: [] },
+      left: [],
+      index: [],
     });
   });
 
@@ -384,10 +569,14 @@ describe("the Brain's sources", () => {
       stopped: [],
       relisted: ["n1", "n2"],
       reads: ["/v1/notes", "/v1/notes"],
+      // Each the Brain's, for core to tell no trigger's owner of it.
       recorded: [
-        ["connection.events.started", { type: notes }],
-        ["connection.events.stopped", { type: notes, dropped: 1 }],
-        ["connection.events.started", { type: notes }],
+        ["connection.events.started", { type: notes, consumer: "brain" }],
+        [
+          "connection.events.stopped",
+          { type: notes, consumer: "brain", dropped: 1 },
+        ],
+        ["connection.events.started", { type: notes, consumer: "brain" }],
       ],
     });
   });

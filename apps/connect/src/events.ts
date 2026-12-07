@@ -24,6 +24,7 @@ import {
   inArray,
   isNull,
   lte,
+  ne,
   not,
   notExists,
   or,
@@ -39,7 +40,6 @@ import {
   oneRow,
   provenanceGroups,
   recordEventIf,
-  recordEvents,
   recordEventsIf,
   recordEventWith,
 } from "./audit.ts";
@@ -74,7 +74,7 @@ import {
 } from "./declared-syncs.ts";
 import type { NotStaged, SyncRead } from "./declared-syncs.ts";
 import { declaredTypeSeparator } from "./declared-types.ts";
-import { ownerErased } from "./erased-people.ts";
+import { connectionOwnerErased, ownerErased } from "./erased-people.ts";
 import {
   SourceError,
   backoffMs,
@@ -616,7 +616,11 @@ const mayListen = (
 const among = (column: SQLiteColumn, ids: readonly string[]): SQL =>
   sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
 
-/** The connections `ids` name. */
+/**
+ * The connections `ids` name, but for one whose owner's erasure began:
+ * connect listens on none of theirs, for a workflow or for the Brain, from
+ * the moment it begins, not only once their connection is disconnected.
+ */
 const connectionsOf = async (
   db: D1Database,
   ids: readonly string[]
@@ -624,7 +628,7 @@ const connectionsOf = async (
   const rows = await drizzle(db)
     .select()
     .from(connections)
-    .where(among(connections.id, ids));
+    .where(and(among(connections.id, ids), not(connectionOwnerErased())));
   return new Map(rows.map((row) => [row.id, row]));
 };
 
@@ -699,7 +703,19 @@ export const connectionEvents = async (
 
 type SourceKey = Pick<EventSource, "connectionId" | "type" | "resource">;
 
-/** What the audit log says of a source: its connection, type and resource. */
+/**
+ * Whose source an audit event is of, as core reads it
+ * (`SourceEventDetail.consumer`): named only for the Brain's, so an event
+ * without it is a workflows' source's, as every one recorded before.
+ * Core tells no trigger's owner of a source of the Brain's.
+ */
+const consumerOf = (consumer: SourceConsumer): { consumer?: "brain" } =>
+  consumer === "brain" ? { consumer } : {};
+
+/**
+ * What the audit log says of a source: its connection, type and resource,
+ * and whose it is (`consumerOf`).
+ */
 const sourceEntry = (
   action:
     | "connection.events.started"
@@ -709,7 +725,12 @@ const sourceEntry = (
     | "connection.events.primed_late"
     | "connection.events.truncated"
     | "connection.events.dropped",
-  { connectionId, type, resource }: SourceKey,
+  {
+    connectionId,
+    type,
+    resource,
+    consumer,
+  }: SourceKey & Pick<EventSource, "consumer">,
   detail: Record<string, number | string | boolean> = {}
 ): AuditEntry => ({
   actor: { type: "system" },
@@ -720,6 +741,7 @@ const sourceEntry = (
     ...({
       type,
       ...(resource === "" ? {} : { resource }),
+      ...consumerOf(consumer),
     } satisfies SourceEventDetail),
     ...detail,
   },
@@ -984,25 +1006,27 @@ const reconcile = async (
         connectionId: source.connectionId,
         type: source.type,
         resource: source.resource,
+        consumer,
       }),
       {
         from: connections,
-        // Nowhere for a connection whose owner's erasure began, nor at a
-        // place unpicked since the picks were read.
+        // Nowhere for a connection disconnected or whose owner's erasure
+        // began, nor at a place unpicked since the picks were read.
         where:
           and(
             eq(connections.id, source.connectionId),
+            ne(connections.status, "disconnected"),
             notExists(db.select().from(eventSources).where(same)),
             sql`NOT ${ownerErased(source.connectionId)}`,
             stillPickedSql(source.pick)
           ) ?? sql`0`,
       },
       // Under the same condition in its own statement: the event's
-      // condition gates only the event, and a connection whose owner's
-      // erasure began starts listening nowhere (person-erasure.ts), nor a
-      // sync of picked places at a place no longer picked: the pick is
-      // read in the statement that starts the source, never only before
-      // it.
+      // condition gates only the event, and a connection disconnected
+      // since it was read, or whose owner's erasure began
+      // (person-erasure.ts), starts listening nowhere, nor a sync of picked
+      // places at a place no longer picked: each is read in the statement
+      // that starts the source, never only before it.
       [
         db
           .insert(eventSources)
@@ -1011,7 +1035,12 @@ const reconcile = async (
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
               NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL,
               ${consumer}
-              WHERE NOT ${ownerErased(source.connectionId)}
+              WHERE EXISTS (
+                  SELECT 1 FROM ${connections}
+                  WHERE ${connections.id} = ${source.connectionId}
+                    AND ${connections.status} != 'disconnected'
+                )
+                AND NOT ${ownerErased(source.connectionId)}
                 AND ${stillPickedSql(source.pick)}
                 AND NOT EXISTS (
                   SELECT 1 FROM ${eventSources}
@@ -1403,6 +1432,7 @@ const keepRead = async (
   const where = {
     type: source.type,
     ...(source.resource === "" ? {} : { resource: source.resource }),
+    ...consumerOf(source.consumer),
   };
   const writes = [...inserts, update];
   // Every event's condition is read before the update moves the cursor:
@@ -2084,6 +2114,7 @@ const dueSources = async (
         and(
           eq(eventSources.consumer, consumer),
           lte(eventSources.pollAt, new Date()),
+          not(connectionOwnerErased()),
           eligible,
           where
         )
@@ -2221,40 +2252,56 @@ const pollDue = async (
 };
 
 /**
- * Drops the events of connections that were disconnected (or no longer
- * exist) before core took them, recorded in the audit log, one event per
- * connection. Core never gets them meanwhile (`takeConnectorEvents`).
+ * Drops the events of `consumer`'s lane (`laneOf`) of connections that
+ * were disconnected (or no longer exist) before its consumer took them,
+ * recorded in the audit log, one event per connection. Its consumer never
+ * gets them meanwhile (`takeEvents`). Each connection's events go in one
+ * batch with their event, which is recorded only if any are still there
+ * and counts them in the same transaction: of two drops at once, one
+ * records it, with the count it removed.
  */
-const dropDisconnected = async (env: Env): Promise<void> => {
+const dropDisconnected = async (
+  env: Env,
+  consumer: SourceConsumer
+): Promise<void> => {
   const db = drizzle(env.DB);
-  const gone = await db
-    .select({
-      connectionId: connectorEvents.connectionId,
-      count: sql<number>`count(*)`,
-    })
+  const lane = laneOf(consumer);
+  const candidates = await db
+    .selectDistinct({ connectionId: connectorEvents.connectionId })
     .from(connectorEvents)
     .leftJoin(connections, eq(connections.id, connectorEvents.connectionId))
     .where(
-      sql`${connections.id} IS NULL OR ${connections.status} = 'disconnected'`
-    )
-    .groupBy(connectorEvents.connectionId);
-  for (const { connectionId, count } of gone) {
+      and(
+        sql`(${connections.id} IS NULL OR ${connections.status} = 'disconnected')`,
+        lane
+      )
+    );
+  for (const { connectionId } of candidates) {
+    const gone =
+      and(
+        eq(connectorEvents.connectionId, connectionId),
+        lane,
+        sql`NOT EXISTS (SELECT 1 FROM ${connections}
+        WHERE ${connections.id} = ${connectionId}
+          AND ${connections.status} != 'disconnected')`
+      ) ?? sql`0`;
     // oxlint-disable-next-line no-await-in-loop -- one connection at a time, each audited
-    await recordEvents(
+    await recordEventIf(
       env,
-      [
-        {
-          actor: { type: "system" },
-          action: "connection.events.dropped",
-          target: { type: "connection", id: connectionId },
-          detail: { reason: "disconnected", count },
+      {
+        actor: { type: "system" },
+        action: "connection.events.dropped",
+        target: { type: "connection", id: connectionId },
+        detail: { reason: "disconnected" },
+      },
+      {
+        from: connectorEvents,
+        where: gone,
+        counted: {
+          count: sql`SELECT count(*) FROM ${connectorEvents} WHERE ${gone}`,
         },
-      ],
-      [
-        db
-          .delete(connectorEvents)
-          .where(eq(connectorEvents.connectionId, connectionId)),
-      ]
+      },
+      [db.delete(connectorEvents).where(gone)]
     );
   }
 };
@@ -2274,7 +2321,7 @@ export const syncEventSources = async (
     "workflows",
     await listenedFor(env, listeners)
   );
-  await dropDisconnected(env);
+  await dropDisconnected(env, "workflows");
   const budget = requestBudget(requestsPerSync);
   await pollDue(env, "workflows", budget, Date.now() + syncTimeMs, unstopped);
 };
@@ -2301,15 +2348,15 @@ export const syncBrainSources = async (
     "brain",
     await brainSourcesOf(env, ids)
   );
-  await dropDisconnected(env);
+  await dropDisconnected(env, "brain");
   const budget = requestBudget(requestsPerSync);
   await pollDue(env, "brain", budget, Date.now() + syncTimeMs, unstopped);
 };
 
 /**
  * The oldest events of `consumer`'s lane due (`laneOf`), in order, of
- * active connections only: a disconnected connection's events never start
- * a run, nor reach the Brain.
+ * active connections only, none whose owner's erasure began: such a
+ * connection's events never start a run, nor reach the Brain.
  */
 const takeEvents = async (
   env: Env,
@@ -2323,6 +2370,7 @@ const takeEvents = async (
       and(
         lte(connectorEvents.retryAt, new Date()),
         eq(connections.status, "active"),
+        not(connectionOwnerErased()),
         laneOf(consumer)
       )
     )
