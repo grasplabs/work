@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import deckFixture from "../../admin/test/opportunity-deck.fixture.json";
 import { deckSourcesFor } from "../src/onboarding/opportunity-deck.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, keepStaffOut, routed, signedInApi } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";

@@ -192,6 +192,8 @@ const startChunks: Rolldown.CodeSplittingOptions = {
   groups: [
     {
       tags: ["$initial"],
+      // `name` is a function: the bundler's timing report names the group by this.
+      debugName: "start-chunks",
       name: (id, context) => {
         const scope = runsOutsideApp(id, context) ? "start" : "app";
         return installed.test(id) ? `${scope}-installed` : scope;

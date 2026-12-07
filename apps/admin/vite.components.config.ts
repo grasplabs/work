@@ -14,6 +14,8 @@ export default defineProject({
     react({ compiler: { panicThreshold: "all_errors" } }),
   ],
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     name: "admin-components",
     include: ["src/**/*.test.tsx"],
     // Every page stands in the frame, whose parts are Damsko's: the first

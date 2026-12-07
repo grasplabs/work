@@ -6,12 +6,12 @@ import {
 } from "@grasp-os/shared/interview-links";
 import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import type { Roster } from "@grasp-os/shared/onboarding";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { expect, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { platformMistralKey } from "./connect-providers.ts";
 import { createIdp } from "./fake-idp.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -375,6 +375,18 @@ export const holdAlarmOf = async (
   }
 };
 
+/**
+ * Runs the deployment's store's alarm as its timer would, its hold lifted
+ * first: whether one was set.
+ */
+export const runHeldAlarm = async (): Promise<boolean> => {
+  const store = onboardingStore(env);
+  await runInDurableObject(store, (instance) => {
+    vi.spyOn(instance, "alarm").mockRestore();
+  });
+  return await runDurableObjectAlarm(store);
+};
+
 /** Holds the deployment's store's alarm (`holdAlarmOf`). */
 export const holdAlarm = async (): Promise<void> => {
   await holdAlarmOf(onboardingStore(env));
@@ -431,5 +443,33 @@ export const aloneInTheStore = async (): Promise<void> => {
   }
   await runInDurableObject(store, (_instance, state) => {
     state.storage.sql.exec("DELETE FROM draw_failures WHERE item = 'opinions'");
+    // A proposal's back-off an alarm between two tests left, asked with
+    // no model answering: it would set this test's alarm.
+    state.storage.sql.exec(
+      "DELETE FROM draw_failures WHERE item LIKE 'propose:%'"
+    );
   });
+};
+
+/**
+ * Deletes the alarm a test left set, while the store's own alarm is still
+ * held (`aloneInTheStore`): in an `afterEach` of the test's own suite,
+ * which runs before the file's (`mockIdp`) lifts the hold with the test's
+ * spies. Left set, it went off between two tests, with no model
+ * answering, and left a proposal's back-off for the next.
+ */
+const noAlarmLeft = async (): Promise<void> => {
+  await runInDurableObject(onboardingStore(env), async (_instance, state) => {
+    await state.storage.deleteAlarm();
+  });
+};
+
+/**
+ * Each test of the suite it is called in alone in the store
+ * (`aloneInTheStore`), and no alarm one left set going off after it
+ * (`noAlarmLeft`).
+ */
+export const eachAloneInTheStore = (): void => {
+  beforeEach(aloneInTheStore);
+  afterEach(noAlarmLeft);
 };

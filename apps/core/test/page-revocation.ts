@@ -588,7 +588,7 @@ export const holdNextSocket = async (
   object: DurableObjectStub,
   name: string
 ) => {
-  const gate = { armed: true, held: false, released: false };
+  const gate = { armed: true, held: false, released: false, answered: false };
   let undo = nothingToUndo;
   await runInDurableObject(object, (instance) => {
     // SAFETY: an object's prototype holds its methods.
@@ -614,6 +614,11 @@ export const holdNextSocket = async (
           // oxlint-disable-next-line no-await-in-loop -- until the test lets it
           await scheduler.wait(20);
         }
+        try {
+          return await Promise.resolve(original.apply(this, args));
+        } finally {
+          gate.answered = true;
+        }
       }
       return await Promise.resolve(original.apply(this, args));
     };
@@ -623,6 +628,8 @@ export const holdNextSocket = async (
   });
   return {
     held: () => gate.held,
+    /** Whether the socket held was answered, once let go. */
+    answered: () => gate.answered,
     release: () => {
       gate.released = true;
     },

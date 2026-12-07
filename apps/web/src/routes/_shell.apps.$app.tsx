@@ -5,6 +5,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { OpenedApp } from "../apps/app-page.tsx";
 import { buildsApp } from "../apps/app-role.ts";
+import { loadAppWorkspace } from "../apps/app-workspace-load.ts";
 import type { ReadOnlyShown, WorkspaceView } from "../apps/app-workspace.tsx";
 import type { PreviewWidth } from "../apps/preview-controls.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
@@ -175,12 +176,24 @@ export const Route = createFileRoute("/_shell/apps/$app")({
   shouldReload: ({ cause }) => (cause === "enter" ? undefined : false),
   onEnter: enterWorkspace,
   onStay: stayInWorkspace,
-  loader: async ({ context: { core }, params }) =>
-    await loadFromCore(core, async (session) => {
+  loader: async ({ context: { core }, params }) => {
+    const loaded = await loadFromCore(core, async (session) => {
       const [app, contents] = await Promise.all([
         session.apps.get(params.app),
         session.apps.contents(params.app),
       ]);
       return { app, contents };
-    }),
+    });
+    // The workspace's code with the App, for one who builds it, so the
+    // workspace shows as the route does; one who uses it loads none
+    // (app-workspace-load.ts).
+    if (loaded.state === "ready" && buildsApp(loaded.data.app)) {
+      try {
+        await loadAppWorkspace();
+      } catch {
+        // The page loads it again as it shows, and says so if it can't.
+      }
+    }
+    return loaded;
+  },
 });

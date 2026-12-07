@@ -410,15 +410,21 @@ export const teamCounts = sqliteTable(
  * company's admin, or Grasp itself. Ids and counts only, never anyone's
  * words.
  */
-export const events = sqliteTable("events", {
-  seq: integer().primaryKey({ autoIncrement: true }),
-  at: text().notNull(),
-  by: text().notNull(),
-  what: text().notNull(),
-  about: text(),
-  /** Whom it names besides: the colleague someone named for work that isn't theirs. */
-  named: text(),
-});
+export const events = sqliteTable(
+  "events",
+  {
+    seq: integer().primaryKey({ autoIncrement: true }),
+    at: text().notNull(),
+    by: text().notNull(),
+    what: text().notNull(),
+    about: text(),
+    /** Whom it names besides: the colleague someone named for work that isn't theirs. */
+    named: text(),
+  },
+  // It grows with every interview and is read by kind on every alarm and
+  // campaign view (the teams opened by hand, the staff list's last save).
+  (table) => [index("events_what").on(table.what, table.seq)]
+);
 
 /**
  * The kickoff, one row: Grasp's first conversation with the sponsor, as
@@ -612,6 +618,12 @@ export const erasedAddresses = sqliteTable("erased_addresses", {
   hash: text().primaryKey(),
   userId: text("user_id").notNull(),
   released: integer({ mode: "boolean" }).notNull().default(false),
+  /**
+   * Whether their erasure found an entry on the list by this address
+   * (`matchedBefore`): a later attempt of it finds none, as that one
+   * closed it.
+   */
+  matched: integer({ mode: "boolean" }).notNull().default(false),
 });
 
 /**
@@ -699,6 +711,13 @@ export const voiceConversations = sqliteTable(
      * typed one ElevenLabs named none for, which is never given back.
      */
     conversation: text(),
+    /**
+     * When ElevenLabs first reported it no longer live (ISO 8601): ended
+     * at the page, still `processing` there or over. It no longer holds
+     * one of the deployment's conversations, though what it held of the
+     * day stays held until it is settled (store `settleListening`).
+     */
+    endedAt: text("ended_at"),
   },
   (table) => [index("voice_conversations_who").on(table.who)]
 );
@@ -773,7 +792,11 @@ export const mailOutbox = sqliteTable(
     reason: text(),
     messageId: text("message_id"),
   },
-  (table) => [index("mail_outbox_due").on(table.state, table.nextAt)]
+  (table) => [
+    index("mail_outbox_due").on(table.state, table.nextAt),
+    // Someone's mails, read per person by Settings › Interviews and staff.
+    index("mail_outbox_about").on(table.about),
+  ]
 );
 
 /**

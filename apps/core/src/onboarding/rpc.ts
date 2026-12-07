@@ -57,6 +57,8 @@ import type {
   ShareDocumentInput,
 } from "@grasp-os/shared/onboarding-documents";
 import {
+  flowOpening,
+  flowScreens,
   onboardingBehind,
   setupPlaceSchema,
 } from "@grasp-os/shared/onboarding-flow";
@@ -70,7 +72,6 @@ import { uploadMaxBytes } from "@grasp-os/shared/uploads";
 import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
-import { readDirectoriesNow } from "../directory-people.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
@@ -82,31 +83,9 @@ import {
   reportWindow,
   todayUtc,
 } from "./cadence.ts";
-import {
-  connectDirectory,
-  connectOtherDirectory,
-  onboardingDirectoryAccounts,
-  readDirectoryAccount,
-  onboardingDirectory,
-  readOnboardingDirectory,
-} from "./directory.ts";
-import {
-  connectPlaces,
-  listPlaces,
-  onboardingPlaces,
-  placeItems,
-  sharePlaceFile,
-} from "./document-places.ts";
-import { removeDocument, shareDocument } from "./documents.ts";
 import { gateOpen, gateView, openAsFlowSays } from "./gate.ts";
-import { connectHr, onboardingHr, readOnboardingHr } from "./hr.ts";
-import {
-  eraseOwedClaimsQuietly,
-  eraseOwedKickoffs,
-  eraseOwedRosters,
-} from "./new-brain.ts";
 import { mondayOf } from "./rules.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import { summaryOf } from "./summary.ts";
 
 // The onboarding over `/rpc`. The company's admin (and Grasp's staff,
@@ -166,8 +145,25 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         store.place(),
         gateOpen(this.#env),
       ]);
-      // An admin who finished the screens goes on into the platform; everyone else waits for the go.
       const admin = isAdmin(person.role);
+      // Every screen finished and the gate still closed: the opening the
+      // last screen made (`finishSteps`) may have failed. Made again here,
+      // as it would have been; a gate opened before, and closed again by
+      // staff, stays closed (`openAsFlowSays`). It holds nobody up: failing
+      // again, it is made the next time this is asked.
+      if (
+        !open &&
+        admin &&
+        flowOpening(flow) === "finished" &&
+        flowScreens(flow).every((screen) => place.done.includes(screen))
+      ) {
+        try {
+          await openAsFlowSays(this.#env, actorOf(person), "finished");
+        } catch {
+          // Made the next time this is asked.
+        }
+      }
+      // Everyone goes on once the gate is open; while it is closed, an admin who finished every screen.
       return onboardingBehind({ flow, done: place.done, open, admin });
     });
   }
@@ -223,6 +219,8 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   ): Promise<OnboardingView> {
     return await withPerson(this.#check, async (person) => {
       requireAdmin(person);
+      const { readDirectoriesNow } = await import("../directory-people.ts");
+      const { eraseOwedClaimsQuietly } = await import("./new-brain.ts");
       const parsed = onboardingErrors.parse(
         "onboarding.invalid",
         rosterSchema,
@@ -255,17 +253,19 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   }
 
   async directory(): Promise<OnboardingDirectory | null> {
-    return await withPerson(
-      this.#check,
-      async (person) => await onboardingDirectory(this.#env, person)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { onboardingDirectory } = await import("./directory.ts");
+      return await onboardingDirectory(this.#env, person);
+    });
   }
 
   async directoryAccounts(): Promise<OnboardingDirectoryAccount[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await onboardingDirectoryAccounts(this.#env, person)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { onboardingDirectoryAccounts } = await import("./directory.ts");
+      return await onboardingDirectoryAccounts(this.#env, person);
+    });
   }
 
   async connectOtherDirectory(
@@ -273,108 +273,116 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     domain: string | null,
     returnTo: string
   ): Promise<{ url: string }> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await connectOtherDirectory(this.#env, person, {
-          suite,
-          domain,
-          returnTo,
-        })
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { connectOtherDirectory } = await import("./directory.ts");
+      return await connectOtherDirectory(this.#env, person, {
+        suite,
+        domain,
+        returnTo,
+      });
+    });
   }
 
   async readDirectoryAccount(connectionId: unknown): Promise<DirectoryPeople> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await readDirectoryAccount(this.#env, person, connectionId)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { readDirectoryAccount } = await import("./directory.ts");
+      return await readDirectoryAccount(this.#env, person, connectionId);
+    });
   }
 
   async connectDirectory(
     suite: DirectorySuite,
     returnTo: string
   ): Promise<{ url: string }> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await connectDirectory(this.#env, person, suite, returnTo)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { connectDirectory } = await import("./directory.ts");
+      return await connectDirectory(this.#env, person, suite, returnTo);
+    });
   }
 
   async readDirectory(): Promise<DirectoryPeople> {
-    return await withPerson(
-      this.#check,
-      async (person) => await readOnboardingDirectory(this.#env, person)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { readOnboardingDirectory } = await import("./directory.ts");
+      return await readOnboardingDirectory(this.#env, person);
+    });
   }
 
   async documentPlaces(): Promise<OnboardingPlaces | null> {
-    return await withPerson(
-      this.#check,
-      async (person) => await onboardingPlaces(this.#env, person)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { onboardingPlaces } = await import("./document-places.ts");
+      return await onboardingPlaces(this.#env, person);
+    });
   }
 
   async connectDocumentPlaces(
     suite: PlacesSuite,
     returnTo: string
   ): Promise<{ url: string }> {
-    return await withPerson(
-      this.#check,
-      async (person) => await connectPlaces(this.#env, person, suite, returnTo)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { connectPlaces } = await import("./document-places.ts");
+      return await connectPlaces(this.#env, person, suite, returnTo);
+    });
   }
 
   async listDocumentPlaces(): Promise<DocumentPlace[]> {
-    return await withPerson(
-      this.#check,
-      async (person) => await listPlaces(this.#env, person)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { listPlaces } = await import("./document-places.ts");
+      return await listPlaces(this.#env, person);
+    });
   }
 
   async placeItems(
     input: PlaceItemsInput
   ): Promise<{ items: PlaceItem[]; next: string | null }> {
-    return await withPerson(
-      this.#check,
-      async (person) => await placeItems(this.#env, person, input)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { placeItems } = await import("./document-places.ts");
+      return await placeItems(this.#env, person, input);
+    });
   }
 
   async sharePlaceFile(
     input: SharePlaceFileInput
   ): Promise<OnboardingDocument> {
-    return await withPerson(
-      this.#check,
-      async (person) => await sharePlaceFile(this.#env, person, input)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { sharePlaceFile } = await import("./document-places.ts");
+      return await sharePlaceFile(this.#env, person, input);
+    });
   }
 
   async hrPlatform(): Promise<OnboardingHr | null> {
-    return await withPerson(
-      this.#check,
-      async (person) => await onboardingHr(this.#env, person)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { onboardingHr } = await import("./hr.ts");
+      return await onboardingHr(this.#env, person);
+    });
   }
 
   async connectHrPlatform(
     platform: HrPlatform,
     credentials: HrCredentials
   ): Promise<OnboardingHr> {
-    return await withPerson(
-      this.#check,
-      async (person) =>
-        await connectHr(this.#env, person, platform, credentials)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { connectHr } = await import("./hr.ts");
+      return await connectHr(this.#env, person, platform, credentials);
+    });
   }
 
   async readHrPlatform(): Promise<HrPeople> {
-    return await withPerson(
-      this.#check,
-      async (person) => await readOnboardingHr(this.#env, person)
-    );
+    return await withPerson(this.#check, async (person) => {
+      requireAdmin(person);
+      const { readOnboardingHr } = await import("./hr.ts");
+      return await readOnboardingHr(this.#env, person);
+    });
   }
 
   async savePlan(plan: PlanInput): Promise<OnboardingView> {
@@ -526,6 +534,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   async deleteKickoff(): Promise<void> {
     await withPerson(this.#check, async (person) => {
       requireAdmin(person);
+      const { eraseOwedKickoffs } = await import("./new-brain.ts");
       await onboardingStore(this.#env).deleteKickoff(actorOf(person));
       // Its source in the new Brain goes now; whatever fails is core's
       // clock's, and the admin may ask again.
@@ -538,6 +547,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   async eraseTeamsFromBrain(): Promise<void> {
     await withPerson(this.#check, async (person) => {
       requireAdmin(person);
+      const { eraseOwedRosters } = await import("./new-brain.ts");
       await onboardingStore(this.#env).eraseTeamsFromBrain(actorOf(person));
       // What the Brain kept goes now; whatever fails is core's clock's, and
       // the admin may ask again.
@@ -596,8 +606,8 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         parsed.done,
         actorOf(person)
       );
-      // The last screen of an onboarding that interviews nobody opens the
-      // company's Grasp, as its admin, where it was never opened before.
+      // The last screen of an onboarding opens the company's Grasp, as its
+      // admin, where it was never opened before.
       await openAsFlowSays(this.#env, actorOf(person), "finished");
       return place;
     });
@@ -613,6 +623,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   async shareDocument(input: ShareDocumentInput): Promise<OnboardingDocument> {
     return await withPerson(this.#check, async (person) => {
       requireAdmin(person);
+      const { shareDocument } = await import("./documents.ts");
       // Its own reason, before the schema's refusal says only "invalid".
       if (
         input.bytes instanceof Uint8Array &&
@@ -632,6 +643,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   async removeDocument(id: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
       requireAdmin(person);
+      const { removeDocument } = await import("./documents.ts");
       const parsed = documentErrors.parse("document.invalid", z.string(), id);
       await removeDocument(this.#env, person, parsed);
     });

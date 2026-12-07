@@ -22,8 +22,8 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useBlocker } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import type { DraftHeard } from "../drafts/use-draft.ts";
@@ -110,14 +110,14 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
+  // What failed takes the whole canvas, its backdrop edge to edge, as a
+  // page that failed takes the card (frame/page-states.tsx).
   failure: {
     display: "flex",
+    flexDirection: "column",
     flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
     minHeight: 0,
     overflowY: "auto",
-    padding: space[6],
   },
   frame: { flexGrow: 1, width: "100%", borderWidth: 0 },
   hidden: { display: "none" },
@@ -520,6 +520,68 @@ type Update = "none" | "asking" | "saving";
  */
 type FrameBar = { kind: "chrome"; label?: string } | { kind: "bare" };
 
+/**
+ * What a page around a frame does that would drop it, as Reload does by
+ * starting it afresh: `drop` runs `go` at once, or, while the frame's page
+ * holds unsaved edits or a change it hasn't heard back about, once the
+ * person confirms in the dialog leaving the page asks with
+ * (`LeaveConfirmDialog`). Staying keeps the frame as it is.
+ */
+export interface FrameGuard {
+  drop: (go: () => void) => void;
+}
+
+/** Runs `go`, which drops the frame `guard` holds, as its guard lets it (`FrameGuard`); at once with no frame. */
+export const dropFrame = (guard: FrameGuard | null, go: () => void): void => {
+  if (guard === null) {
+    go();
+    return;
+  }
+  guard.drop(go);
+};
+
+/**
+ * The one dialog that asks before a frame holding edits goes: leaving the
+ * page (`leaving`, the router's blocker), or the page around it dropping
+ * the frame (`ref`'s `drop`, its Reload), which runs what it was given
+ * once the person leaves, and nothing if they stay.
+ */
+const useLeaveDialog = (
+  ref: Ref<FrameGuard> | undefined,
+  holdsEdits: boolean,
+  leaving: {
+    status: string;
+    proceed?: (() => void) | undefined;
+    reset?: (() => void) | undefined;
+  }
+): { open: boolean; onLeave: () => void; onStay: () => void } => {
+  const [dropping, setDropping] = useState<() => void>();
+  useImperativeHandle(ref, () => ({
+    drop: (go) => {
+      if (holdsEdits) {
+        setDropping(() => go);
+        return;
+      }
+      go();
+    },
+  }));
+  return {
+    open: leaving.status === "blocked" || dropping !== undefined,
+    onLeave: () => {
+      if (dropping === undefined) {
+        leaving.proceed?.();
+        return;
+      }
+      setDropping(undefined);
+      dropping();
+    },
+    onStay: () => {
+      setDropping(undefined);
+      leaving.reset?.();
+    },
+  };
+};
+
 /** Fix with Grasp for the frame `ended` at `path`, when it is offered. */
 const fixOf = (
   onFix: FrameFix | undefined,
@@ -601,6 +663,7 @@ const FramedPage = ({
   onFix,
   onStatus,
   name,
+  ref,
 }: {
   source: FrameSource;
   /** The App's name where the page knows it already (`PageFrameProps`). */
@@ -634,6 +697,8 @@ const FramedPage = ({
   onFix?: FrameFix;
   /** Told what the page is doing besides showing itself, and of none once the frame goes. */
   onStatus?: (status?: FrameStatus) => void;
+  /** What a page around it does that would drop the frame (`FrameGuard`). */
+  ref?: Ref<FrameGuard> | undefined;
 }) => {
   const revision = told?.revision;
   const [state, setState] = useState<PageState>({ status: "loading" });
@@ -688,12 +753,16 @@ const FramedPage = ({
   const updateWhy = useRef<PreviewStartReason>("version");
   // A failed or signed-out page is emptied: nothing of it is left to lose.
   const holdsEdits = guarded && (runs(state) || state.status === "updated");
-  const leaving = useBlocker({
-    shouldBlockFn: ({ next }) =>
-      holdsEdits && ownPath?.(next.pathname) !== true,
-    enableBeforeUnload: () => holdsEdits,
-    withResolver: true,
-  });
+  const leaveDialog = useLeaveDialog(
+    ref,
+    holdsEdits,
+    useBlocker({
+      shouldBlockFn: ({ next }) =>
+        holdsEdits && ownPath?.(next.pathname) !== true,
+      enableBeforeUnload: () => holdsEdits,
+      withResolver: true,
+    })
+  );
   // Where in the App the frame is: kept for the frame's whole life, so
   // drawing the page again restarts nothing, and a fresh start opens
   // where the last one was.
@@ -836,15 +905,7 @@ const FramedPage = ({
         }}
         open={update === "asking" && state.status === "updated"}
       />
-      <LeaveConfirmDialog
-        onLeave={() => {
-          leaving.proceed?.();
-        }}
-        onStay={() => {
-          leaving.reset?.();
-        }}
-        open={leaving.status === "blocked"}
-      />
+      <LeaveConfirmDialog {...leaveDialog} />
       {/* Never the blank frame: covered from the first moment until its
           page runs, or what failed shows in its place. */}
       <FrameCover cover={startingCover(state, source.preview === true)}>
@@ -911,6 +972,8 @@ interface PageFrameProps {
   onEnded?: PageEnded;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
+  /** What the page around it does that would drop it (`FrameGuard`). */
+  ref?: Ref<FrameGuard> | undefined;
 }
 
 /** How a frame ended: it failed, and why, or its person signed out. */
@@ -936,10 +999,12 @@ export const PageFrame = ({
   onReload,
   onEnded,
   onStatus,
+  ref,
 }: PageFrameProps) => {
   const { t } = useLingui();
   return (
     <FramedPage
+      ref={ref}
       bar={bare ? { kind: "bare" } : { kind: "chrome" }}
       embedded={embedded}
       source={{ app }}
@@ -985,6 +1050,7 @@ export const PreviewFrame = ({
   onStatus,
   startWhy = "opened",
   onCalled,
+  ref,
 }: {
   app: string;
   point?: number | undefined;
@@ -1005,11 +1071,14 @@ export const PreviewFrame = ({
   startWhy?: PreviewStartReason;
   /** Told of each call of its page answered, which may have written its test data. */
   onCalled?: () => void;
+  /** What the page around it does that would drop it (`FrameGuard`). */
+  ref?: Ref<FrameGuard> | undefined;
 }) => {
   const { t } = useLingui();
   const latest = point === undefined && version === undefined;
   return (
     <FramedPage
+      ref={ref}
       bar={
         bare
           ? { kind: "bare" }

@@ -16,12 +16,21 @@ export {
   toolContractOf,
   withNativeSyncs,
 } from "./define.ts";
-export { event, sync } from "./event.ts";
+export { brainItem } from "./brain-item.ts";
+export { syncContentResultSchemaOf } from "./brain-content.ts";
+export type { BrainContent } from "./brain-item.ts";
+export type { SyncContentResult } from "./brain-content.ts";
+export { event, sync, syncPageLimits } from "./event.ts";
 export type {
   ConnectorEvent,
   EventDeclaration,
   EventOccurrence,
   EventPoll,
+  ContentDeclaration,
+  ListedPlaces,
+  PlaceChoice,
+  PlaceChoices,
+  PlaceListing,
   SyncArgs,
   SyncDeclaration,
   SyncMode,
@@ -36,10 +45,12 @@ export type {
   ConnectorDeclaration,
   ConnectorTool,
   DefinedConnector,
+  ExtraGrantDeclaration,
   IdTokenDeclaration,
   LoginDeclaration,
   McpDeclaration,
   OAuth2Declaration,
+  OwnReader,
   RightsDeclaration,
   ToolArgs,
   ToolCall,
@@ -99,7 +110,6 @@ export type {
   ToolResult,
 } from "./server.ts";
 export {
-  connectorIsolateRequests,
   connectorManifestSchema,
   connectorNameSchema,
   eventManifestSchema,
@@ -116,6 +126,7 @@ export {
   recordlessConnectors,
   recoveryModes,
   redirectHostMatches,
+  readRouteSchema,
   routeSchema,
   shadowingConnectors,
   sharedMcpServers,
@@ -134,6 +145,7 @@ export type {
   EventManifest,
   EventPollResult,
   McpManifest,
+  PlacesManifest,
   RecoveryMode,
   Route,
   SyncManifest,
@@ -152,6 +164,7 @@ export {
   effectAbsentMetaKey,
   effectKeyMetaKey,
   effectKeyPattern,
+  connectorIsolateRequests,
   egressHeader,
   eventActionMetaKey,
   eventErrorCodes,
@@ -163,6 +176,7 @@ export {
   findMetaKey,
   httpMethods,
   isEventTimestamp,
+  isTooLarge,
   manifestMethod,
   maxChangeBytes,
   maxEventCursorBytes,
@@ -175,6 +189,7 @@ export {
   notPerformedMetaKey,
   outcomeUnknownMetaKey,
   pathMatches,
+  placesMethod,
   provenanceMetaKey,
   providerReasonIn,
   resourceMetaKey,
@@ -184,6 +199,10 @@ export {
   syncEventMetaKey,
   syncMethod,
   syncModeMetaKey,
+  contentItemParameter,
+  contentRowsOf,
+  pathParameters,
+  syncContentMethod,
   syncModes,
   syncPlacesMethod,
 } from "./protocol.ts";
@@ -216,6 +235,7 @@ export {
 export type {
   AccountLookup,
   DeclaredRights,
+  ExtraGrantName,
   IdTokenCheck,
   LoginSignIn,
   SignIn,
@@ -256,11 +276,9 @@ export {
   fromCursorPart,
   fromInPagePart,
   inPagePart,
-  isTooLarge,
   mayRequest,
   startOfPage,
   syncFailureSchema,
-  syncPageLimits,
   syncPlacesResultSchema,
   syncResultSchema,
   syncRoom,

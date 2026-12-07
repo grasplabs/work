@@ -15,11 +15,13 @@ const styles = stylex.create({
   line: {
     position: "absolute",
     inset: 0,
-    // Above the page's own bar and the dock (shell-page-layer), under a folded sidebar's peek and the
-    // buttons that float over the card (shell-layer).
+    // Above the page's own bar and the dock (shell-page-layer), under the buttons that float over
+    // the card (shell-layer).
     zIndex: `calc(${SHELL_LAYER} + 1)`,
     boxSizing: "border-box",
+    // The card's corner and its shape (the squircle), so the line follows the card's edge all round.
     borderRadius: "inherit",
+    cornerShape: "inherit",
     borderWidth: cardLine.width,
     borderStyle: "solid",
     borderColor: {

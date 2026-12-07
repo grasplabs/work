@@ -18,7 +18,7 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { builtins, fingerprintOf, thisRelease } from "../src/builtins.ts";
+import { builtins, fingerprintOf, thisRelease } from "../src/builtins-start.ts";
 import worker from "../src/index.ts";
 
 /** Evaluated once per runtime, as this module is. */

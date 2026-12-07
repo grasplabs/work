@@ -6,7 +6,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
-import { minutesAt, ticked } from "./progress.ts";
+import { budgetMinutes, minutesAt, ticked } from "./progress.ts";
 
 // The interview's countdown, its one delight: the minutes and seconds left
 // of the one budget (20 minutes), counting down from 20:00 in the body's
@@ -22,8 +22,6 @@ import { minutesAt, ticked } from "./progress.ts";
 // the marks (5 minutes, 1 minute, time's up) are said through the page's
 // live region, never every second.
 
-/** The interview's one budget, in minutes, said the same everywhere. */
-export const budgetMinutes = 20;
 const budgetSeconds = budgetMinutes * 60;
 /** From this many seconds left the countdown shows the end is near. */
 const nearSeconds = 5 * 60;
@@ -32,13 +30,21 @@ const nearSeconds = 5 * 60;
  * Seconds left at `at`: the budget less the minutes the interview has
  * taken, as Stephen is told them (`minutesAt`), the time away since their
  * last turn already left out, so someone back the next day is where they
- * stopped, not at the end of the clock.
+ * stopped, not at the end of the clock. Never read at a moment before the
+ * interview was last seen at: the screen's clock stands still while the
+ * conversation is held or paused, and the time away added meanwhile would
+ * otherwise turn the countdown back.
  */
-export const secondsLeft = (progress: InterviewProgress, at: number): number =>
-  Math.max(
+export const secondsLeft = (
+  progress: InterviewProgress,
+  at: number
+): number => {
+  const from = Math.max(at, progress.seenAt ?? at);
+  return Math.max(
     0,
-    Math.round(budgetSeconds - minutesAt(ticked(progress, at), at) * 60)
+    Math.round(budgetSeconds - minutesAt(ticked(progress, from), from) * 60)
   );
+};
 
 /** Runs `then` once a second until stopped. */
 const everySecond = (then: () => void): (() => void) => {

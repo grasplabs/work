@@ -356,7 +356,10 @@ const styles = stylex.create({
   // A row beside what is read, laid out always at its own size: it is small, so skipping it saves
   // nothing, and drawn at its own size only once in view, instead of a row's estimate, it moved what
   // is read where nothing can hold it (at the very top).
-  aside: { contentVisibility: "visible" },
+  // Never the row the browser keeps in place as rows come in above: that is the row being read's
+  // to be, which the follower holds; anchored to a day line, the browser would push the read row
+  // down.
+  aside: { contentVisibility: "visible", overflowAnchor: "none" },
   arriving: {
     animationName: { default: arrive, [REDUCED]: "none" },
     animationDuration: duration.ui,

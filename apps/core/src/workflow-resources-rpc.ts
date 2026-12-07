@@ -13,6 +13,7 @@ import type {
   WorkflowBindingApproval,
   WorkflowCandidateRun,
   WorkflowDraft,
+  WorkflowPublishedDiagram,
   WorkflowFile,
   WorkflowItemTest,
   WorkflowParams,
@@ -45,11 +46,7 @@ import {
   catalogContracts,
   publishCatalogContract,
 } from "./workflow-catalog.ts";
-import {
-  editWorkflowDraft,
-  editWorkflowStep,
-  workflowDraft,
-} from "./workflow-editor.ts";
+import { editWorkflowDraft, workflowDraft } from "./workflow-editor.ts";
 import { WorkflowMembersRpc } from "./workflow-members.ts";
 import { workflowActivity, workflowFiles } from "./workflow-own.ts";
 import { setWorkflowParams, workflowParams } from "./workflow-params.ts";
@@ -64,6 +61,7 @@ import {
   setWorkflowProcess,
   setWorkflowTitle,
   workflowAskable,
+  publishedDiagram,
   workflowSource,
 } from "./workflow-resources.ts";
 import { workflowStartForm } from "./workflow-start-form.ts";
@@ -167,17 +165,17 @@ export class WorkflowResourcesRpc
     );
   }
 
+  async published(id: string): Promise<WorkflowPublishedDiagram | null> {
+    return await withPerson(
+      this.#check,
+      async (person) => await publishedDiagram(this.#env, person, id)
+    );
+  }
+
   async edit(id: string, input: unknown): Promise<WorkflowDraft> {
     return await withPerson(
       this.#check,
       async (person) => await editWorkflowDraft(this.#env, person, id, input)
-    );
-  }
-
-  async define(id: string, input: unknown): Promise<WorkflowDraft> {
-    return await withPerson(
-      this.#check,
-      async (person) => await editWorkflowStep(this.#env, person, id, input)
     );
   }
 

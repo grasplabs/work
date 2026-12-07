@@ -73,6 +73,25 @@ const styles = stylex.create({
     paddingBlockEnd: space[10],
   },
   question: { textAlign: "center" },
+  // Its own controls in the middle of the room the bar has free, between
+  // the name and the actions; what it is doing after them, at the end.
+  middle: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
+    alignItems: "center",
+    columnGap: space[3],
+    flexGrow: 1,
+    // The controls keep their room; the name before them is cut first.
+    flexShrink: 0,
+  },
+  // What it is doing takes only the room left over, never the name's:
+  // it counts for nothing as the row is measured.
+  middleEnd: {
+    display: "flex",
+    justifyContent: "flex-end",
+    minWidth: 0,
+    contain: "inline-size",
+  },
 });
 
 /** The item's one bar: back, its name and where it stands; its views and actions. */
@@ -83,6 +102,7 @@ export const ItemBar = ({
   headed = false,
   state,
   status,
+  middle,
   actions,
 }: {
   back: Crumb;
@@ -98,6 +118,11 @@ export const ItemBar = ({
    * free, up against its actions, never taking the name's.
    */
   status?: ReactNode;
+  /**
+   * The thing's own controls (an App's preview's), in the middle of the
+   * room the bar has free; `status` then stands after them.
+   */
+  middle?: ReactNode;
   /** Share, then the page's one lime action, in that order. */
   actions?: ReactNode;
 }) => (
@@ -113,7 +138,15 @@ export const ItemBar = ({
           {state === undefined ? null : (
             <span {...stylex.props(styles.state)}>{state}</span>
           )}
-          {status}
+          {middle === undefined ? (
+            status
+          ) : (
+            <div {...stylex.props(styles.middle)}>
+              <span />
+              {middle}
+              <div {...stylex.props(styles.middleEnd)}>{status}</div>
+            </div>
+          )}
         </>
       }
     />

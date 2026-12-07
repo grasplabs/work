@@ -1,7 +1,7 @@
 import {
   defaultFlow,
+  flowScreens,
   onboardingBehind,
-  setupSteps,
 } from "@grasp-os/shared/onboarding-flow";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -59,7 +59,7 @@ const flowWithout = (off: readonly string[], on = true) => ({
   })),
 });
 
-describe("an admin's onboarding being behind them", () => {
+describe("the onboarding being behind the company", () => {
   it("is so at once where the company goes through no onboarding, or one with every step off", () => {
     expect([
       onboardingBehind({ flow: flowWithout([], false), done: [], open: false }),
@@ -71,44 +71,51 @@ describe("an admin's onboarding being behind them", () => {
     ]).toStrictEqual([true, true]);
   });
 
-  it("waits for Grasp's go where its people are interviewed, for everyone but an admin who finished every screen but the one the interviews are watched on", () => {
-    const done = setupSteps.filter((step) => step !== "listening");
+  it("is so for everyone once the gate is open, and while it is closed only for an admin who finished every screen, though its people are interviewed", () => {
+    const screens = flowScreens(defaultFlow);
+    const closed = { flow: defaultFlow, open: false };
     expect({
-      member: onboardingBehind({ flow: defaultFlow, done, open: false }),
-      go: onboardingBehind({ flow: defaultFlow, done: [], open: true }),
-      adminDone: onboardingBehind({
-        flow: defaultFlow,
-        done,
-        open: false,
-        admin: true,
-      }),
+      screens: screens.includes("listening"),
       adminHalfWay: onboardingBehind({
-        flow: defaultFlow,
+        ...closed,
         done: ["welcome", "ai", "company"],
-        open: false,
         admin: true,
       }),
+      adminDone: onboardingBehind({ ...closed, done: screens, admin: true }),
+      member: onboardingBehind({ ...closed, done: screens }),
+      open: onboardingBehind({ flow: defaultFlow, done: [], open: true }),
     }).toStrictEqual({
-      member: false,
-      go: true,
-      adminDone: true,
+      screens: false,
       adminHalfWay: false,
+      adminDone: true,
+      member: false,
+      open: true,
     });
   });
 
-  it("is so once they finished every screen where nobody is interviewed, open or not", () => {
+  it("is so once the gate is open where nobody is interviewed, or for an admin who finished every screen", () => {
     const flow = flowWithout(["about", "leads", "interviews"]);
+    const finished = [
+      "welcome",
+      "ai",
+      "company",
+      "sources",
+      "documents",
+    ] as const;
     expect([
+      onboardingBehind({
+        flow,
+        done: ["welcome", "ai", "company", "sources"],
+        open: false,
+        admin: true,
+      }),
       onboardingBehind({
         flow,
         done: ["welcome", "ai", "company", "sources"],
         open: true,
       }),
-      onboardingBehind({
-        flow,
-        done: ["welcome", "ai", "company", "sources", "documents"],
-        open: false,
-      }),
-    ]).toStrictEqual([false, true]);
+      onboardingBehind({ flow, done: finished, open: false, admin: true }),
+      onboardingBehind({ flow, done: finished, open: false }),
+    ]).toStrictEqual([false, true, true, false]);
   });
 });

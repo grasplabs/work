@@ -174,9 +174,8 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
 
   it("hands one build at a time, then only the newest pushed meanwhile, an older push never overriding a newer one", async () => {
     const rendering = Promise.withResolvers<PreviewApplied>();
-    const { updates, seen, toFrame, pushed } = following(
-      async ({ revision }) =>
-        revision === 2 ? await rendering.promise : "applied"
+    const { updates, seen, toFrame, pushed } = following(async ({ revision }) =>
+      revision === 2 ? await rendering.promise : "applied"
     );
     updates.follow(toFrame);
     pushed(refreshAt(2));
@@ -237,9 +236,8 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
 
   it("hands a build pushed again while the frame still loads it once, counting what it takes once", async () => {
     const rendering = Promise.withResolvers<PreviewApplied>();
-    const { updates, seen, toFrame, pushed } = following(
-      async ({ revision }) =>
-        revision === 2 ? await rendering.promise : "applied"
+    const { updates, seen, toFrame, pushed } = following(async ({ revision }) =>
+      revision === 2 ? await rendering.promise : "applied"
     );
     updates.follow(toFrame);
     pushed(refreshAt(2));
