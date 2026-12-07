@@ -239,10 +239,8 @@ const renewsInPlace = (
  * and have no personal presence in the company: a connection of theirs
  * would bring their own accounts in, and nobody would ever take it away.
  */
-const mayManage = (
-  person: ConnectionPerson,
-  scope: ConnectionScope
-): boolean => (scope === "personal" ? !person.staff : isAdmin(person.role));
+const mayManage = (person: ConnectionPerson, scope: ConnectionScope): boolean =>
+  scope === "personal" ? !person.staff : isAdmin(person.role);
 
 /**
  * Whether `person` may start a connection of `scope`, with the client

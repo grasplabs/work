@@ -299,9 +299,9 @@ const type = async (label: string, text: string): Promise<void> => {
   const box = [...document.querySelectorAll("textarea, input")].find(
     (each) => each.id !== "" && each.id === field?.htmlFor
   );
-  if (
-    !(box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement)
-  ) {
+  if (!(
+    box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement
+  )) {
     throw new TypeError(`No field ${label}`);
   }
   const prototype =

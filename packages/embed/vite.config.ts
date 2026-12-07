@@ -5,6 +5,8 @@ import { defaultExclude, defineProject } from "vite-plus";
 // the object's real boundary, on the tiny model in test/fixtures.
 export default defineProject({
   test: {
+    // No module cache on disk: the root vite.config.ts says why.
+    fsModuleCache: false,
     // Fails the suite when it isn't running in workerd.
     setupFiles: ["../../scripts/assert-workerd.ts"],
     // Pure logic runs in Node (the root config's `scripts`).

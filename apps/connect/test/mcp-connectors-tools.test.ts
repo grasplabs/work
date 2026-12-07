@@ -400,9 +400,12 @@ describe("a connector's tools", () => {
       changedAsRead: "connect.tool_not_read_only",
       changed: "held",
       list_issues: "reach-others",
-      removed: "connect.action_not_found",
+      // The read that no longer kept them, one dropped and one listed
+      // twice, cleared their choices: refused as unchosen, before anything
+      // goes out.
+      removed: "connect.tool_off",
       getIssueSent: 0,
-      twice: "connect.action_not_found",
+      twice: "connect.tool_off",
       list_teams: undefined,
       contractChanged: true,
       contractHasRemoved: false,

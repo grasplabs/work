@@ -18995,6 +18995,10 @@ msgstr "L’expéditeur doit signer avec le nouveau secret, que vous ne voyez qu
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "Le service a changé sa façon de communiquer avec Grasp, rien n’a donc été fait. Réessayez."
 
+#: src/inbox/items.ts
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "Le service n'a pas pu indiquer de façon fiable à Grasp ce qui a changé, vos déclencheurs n'y lancent donc plus rien de nouveau pour l'instant. Grasp réessaie toutes les heures. Le reconnecter n'y changera rien. Si cela ne revient pas, contactez le support Grasp."
+
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "Le service n’a pas pu accepter cela, rien n’a donc été fait. Réessayez plus tard, et contactez le support Grasp si cela continue."
@@ -23487,6 +23491,7 @@ msgid "Your company’s name"
 msgstr "Le nom de votre entreprise"
 
 #: src/error-words.ts
+#: src/inbox/items.ts
 msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
 msgstr "Les paramètres de votre entreprise pour ce service n’autorisent pas Grasp à le lire. Le reconnecter n’y changera rien. Demandez à la personne qui le gère dans votre entreprise d’autoriser Grasp."
 

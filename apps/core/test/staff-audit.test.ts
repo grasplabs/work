@@ -16,7 +16,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PageFrameRpc } from "../src/pages-rpc.ts";
-import { SessionRpc } from "../src/session-rpc.ts";
 import { staffAudited } from "../src/staff-audit.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -34,7 +33,7 @@ import {
   staffPerson,
   whoami,
 } from "./sign-in.ts";
-import { callWaitMs, targetMethods } from "./target-methods.ts";
+import { callWaitMs, sessionMethods, targetMethods } from "./target-methods.ts";
 
 // Every view and action of Grasp's staff is in the client's audit log
 // (GRA-1087, its threat model): each ask, over `/rpc` or a route, writes
@@ -481,22 +480,16 @@ describe("Grasp staff's views, audited", () => {
     // Each call on a connection of its own: a namespace that reads
     // through others (`waiting.list`) records their views too, so on one
     // connection a later call of theirs would be a repeat, written once.
-    const connection = () =>
-      targetMethods(
-        new SessionRpc(
-          env,
-          async () => await Promise.resolve(staff),
-          crypto.randomUUID(),
-          new AbortController().signal
-        ),
-        "session"
-      );
-    const calls = connection();
+    const connection = async () =>
+      await sessionMethods(async () => await Promise.resolve(staff));
+    const calls = await connection();
     const unaudited: string[] = [];
     const naming: string[] = [];
     let onboarding = 0;
     for (const { name, arity } of calls) {
-      const call = connection().find((method) => method.name === name)?.call;
+      // oxlint-disable-next-line no-await-in-loop -- one connection, then its call
+      const connected = await connection();
+      const call = connected.find((method) => method.name === name)?.call;
       if (call === undefined) {
         throw new Error(`${name} isn't on a new connection`);
       }
@@ -551,9 +544,8 @@ describe("Grasp staff's views, audited", () => {
     });
     // Closing lets go of what the frame follows: it reads and changes
     // nothing of the client's.
-    const calls = targetMethods(frame, "frame").filter(
-      ({ name }) => name !== "frame.close"
-    );
+    const methods = await targetMethods(frame, "frame");
+    const calls = methods.filter(({ name }) => name !== "frame.close");
     const unaudited: string[] = [];
     for (const { name, call } of calls) {
       // oxlint-disable-next-line no-await-in-loop -- one call, then its entry

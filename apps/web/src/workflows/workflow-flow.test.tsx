@@ -123,6 +123,30 @@ const tab = (name: string): HTMLElement | undefined =>
     (each) => each.textContent.trim() === name
   );
 
+/** Escape pressed on `where`, as a key press lands; whether it was used. */
+const escapeOn = async (where: Element | null): Promise<boolean> => {
+  const press = new KeyboardEvent("keydown", {
+    key: "Escape",
+    bubbles: true,
+    cancelable: true,
+  });
+  await act$(() => {
+    where?.dispatchEvent(press);
+  });
+  return press.defaultPrevented;
+};
+
+/** Opens step Greet in its panel, from its focused card. */
+const greetOpened = async (): Promise<void> => {
+  await shown(
+    <WorkflowFlow draft={draftOf(2, ["greet", "finished"])} trigger={null} />
+  );
+  await act$(() => {
+    card("Greet")?.focus();
+    card("Greet")?.click();
+  });
+};
+
 describe("a workflow's Flow", () => {
   afterEach(() => {
     act(() => {
@@ -188,34 +212,8 @@ describe("a workflow's Flow", () => {
   });
 
   describe("Escape, with a step's panel open", () => {
-    /** Escape pressed on `where`, as a key press lands; whether it was used. */
-    const escapeOn = async (where: Element | null): Promise<boolean> => {
-      const press = new KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-      });
-      await act$(() => {
-        where?.dispatchEvent(press);
-      });
-      return press.defaultPrevented;
-    };
-    /** Opens step Greet in its panel, from its focused card. */
-    const opened = async (): Promise<void> => {
-      await shown(
-        <WorkflowFlow
-          draft={draftOf(2, ["greet", "finished"])}
-          trigger={null}
-        />
-      );
-      await act$(() => {
-        card("Greet")?.focus();
-        card("Greet")?.click();
-      });
-    };
-
     it("pressed in the panel closes it and gives focus back to its step", async () => {
-      await opened();
+      await greetOpened();
       await act$(() => {
         tab("Setup")?.focus();
       });
@@ -230,7 +228,7 @@ describe("a workflow's Flow", () => {
     });
 
     it("pressed on the open step's card closes it, focus staying on the step", async () => {
-      await opened();
+      await greetOpened();
       await escapeOn(card("Greet"));
 
       expect({
@@ -240,7 +238,7 @@ describe("a workflow's Flow", () => {
     });
 
     it("pressed on the document's button closes only its popover", async () => {
-      await opened();
+      await greetOpened();
       const documentButton = document.querySelector<HTMLButtonElement>(
         "button[aria-label='The workflow as a document']"
       );
@@ -259,7 +257,7 @@ describe("a workflow's Flow", () => {
     });
 
     it("pressed outside the canvas stays that place's: not taken, the panel open", async () => {
-      await opened();
+      await greetOpened();
       const elsewhere = document.createElement("input");
       document.body.append(elsewhere);
       elsewhere.focus();
