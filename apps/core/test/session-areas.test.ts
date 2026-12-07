@@ -624,10 +624,14 @@ describe("an area of a session, loaded at the first call into it", () => {
           { key, title: "Both at once" }
         )
       ),
-      api.chats.summary(id).then(
-        (summary) => summary.title,
-        (error: unknown) => refusalCode(error)
-      ),
+      (async () => {
+        try {
+          const summary = await api.chats.summary(id);
+          return summary.title;
+        } catch (error) {
+          return refusalCode(error);
+        }
+      })(),
     ]);
 
     expect({ started, title }).toStrictEqual({

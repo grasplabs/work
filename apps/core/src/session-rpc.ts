@@ -373,9 +373,10 @@ type SessionAreaGetters = {
 
 // The getters the static block below defines on the class, declared for
 // its type: a class and an interface of one name merge (TypeScript).
-// oxlint-disable-next-line no-redeclare, typescript/no-empty-interface, typescript/no-empty-object-type, typescript/no-unsafe-declaration-merging -- see above
+// oxlint-disable-next-line typescript/no-empty-interface, typescript/no-empty-object-type, typescript/no-unsafe-declaration-merging -- see above
 export interface SessionRpc extends SessionAreaGetters {}
 
+// oxlint-disable-next-line typescript/no-unsafe-declaration-merging -- the interface above declares the getters the static block defines
 export class SessionRpc extends CoreRpcTarget implements SessionApi {
   readonly #env: Env;
   readonly #whoami: SessionCheck;
