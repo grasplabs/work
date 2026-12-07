@@ -218,15 +218,24 @@ const withShapes = (
   itemId: readonly string[],
   routes: readonly `GET ${string}`[] = [
     "GET /folders/{folder}/docs/{doc}/attachments/{attachment}",
-  ]
+  ],
+  free?: string
 ) =>
   folders({
     docs: docsSync({
       routes,
       itemId,
+      ...(free === undefined ? {} : { free }),
       read: async () => await Promise.resolve([]),
     }),
   });
+
+/** A message's shapes and its part's routes: looked up through it, downloaded by `{download}`. */
+const partShapes = ["{doc}", "{doc}:{part}"];
+const partRoutes = [
+  "GET /docs/{doc}/parts/{part}",
+  "GET /docs/{doc}/downloads/{download}",
+] as const;
 
 describe("a sync of Brain items' definition", () => {
   withVendor();
@@ -382,6 +391,104 @@ describe("a sync of Brain items' definition", () => {
       content.itemId = ["{doc}/{doc}"];
     }
     expect(connectorManifestSchema.safeParse(manifest).success).toBeFalsy();
+  });
+
+  it("lets a content route name its free parameter once, last, under an item's parts alone", () => {
+    const parts = withShapes(partShapes, partRoutes, "download");
+    expect(parts.manifest.events?.docs?.content).toMatchObject({
+      itemId: partShapes,
+      free: "download",
+      routes: [
+        { method: "GET", host, path: "/docs/{doc}/parts/{part}" },
+        { method: "GET", host, path: "/docs/{doc}/downloads/{download}" },
+      ],
+    });
+    expect(
+      connectorManifestSchema.safeParse(parts.manifest).error
+    ).toBeUndefined();
+    for (const [route, refused] of [
+      [
+        "GET /docs/{doc}/downloads/{download}/raw",
+        "names {download} other than once, as its last segment",
+      ],
+      [
+        "GET /docs/{doc}/{download}/{download}",
+        "names {download} other than once, as its last segment",
+      ],
+      [
+        "GET /folders/{folder}/downloads/{download}",
+        "names {download} under a parameter that isn't an item ID or its part",
+      ],
+      [
+        "GET /downloads/{download}",
+        "names {download} under a parameter that isn't an item ID or its part",
+      ],
+      [
+        "GET /docs/{doc}/{other}/{download}",
+        "which GET /docs/{doc}/{other}/{download} doesn't",
+      ],
+    ] as const) {
+      expect(() =>
+        withShapes(partShapes, [partRoutes[0], route], "download")
+      ).toThrow(refused);
+    }
+    for (const named of ["doc", "item", "folder", "a-b"]) {
+      expect(() => withShapes(partShapes, partRoutes, named)).toThrow(
+        `its free parameter is {${named}}, which isn't a parameter's name or is bound already`
+      );
+    }
+    // Only a content route names it: the sync's own are held to the place.
+    expect(() =>
+      folders({
+        docs: sync({
+          description: "A folder's documents",
+          action: "docs.list",
+          place: v.string(),
+          record: brainItem,
+          routes: ["GET /folders/{folder}/downloads/{download}"],
+          content: {
+            routes: [...partRoutes],
+            itemId: partShapes,
+            free: "download",
+            read: async () => await Promise.resolve([]),
+          },
+          read: async () =>
+            await Promise.resolve({
+              records: [],
+              checkpoint: "c",
+              hasMore: false,
+            }),
+        }),
+      })
+    ).toThrow("which GET /folders/{folder}/downloads/{download} doesn't");
+    const refusalsOf = (
+      edit: (content: { routes: unknown[]; free?: string }) => void
+    ) => {
+      const manifest = structuredClone(parts.manifest);
+      const content = manifest.events?.docs?.content;
+      if (content !== undefined) {
+        edit(content);
+      }
+      return connectorManifestSchema
+        .safeParse(manifest)
+        .error?.issues.map(({ message: said }) => said);
+    };
+    const freeRule =
+      "A content route names its free parameter once, as its last segment, under {item} or an item ID's parts alone; and it is none of those, nor the read action's resource";
+    expect(
+      refusalsOf((content) => {
+        content.routes.push({
+          method: "GET",
+          host,
+          path: "/docs/{doc}/downloads/{download}/raw",
+        });
+      })
+    ).toContain(freeRule);
+    expect(
+      refusalsOf((content) => {
+        content.free = "doc";
+      })
+    ).toContain(freeRule);
   });
 
   it("is refused on a connector made from a URL, and on one whose sign-in can't name its own account among the readers", () => {

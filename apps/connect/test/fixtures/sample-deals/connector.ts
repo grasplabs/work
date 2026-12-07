@@ -225,6 +225,9 @@ const Probes = v.object({ probe: v.array(v.string()) });
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
 
+/** A note's part, as the app answers it: the ID it is downloaded by now. */
+const NotePart = v.object({ download: v.string() });
+
 /**
  * The text of the note or attachment `id` in pipeline `place`, read as the
  * notes sync's content reads it, `asked` the IDs read with it (above).
@@ -235,6 +238,25 @@ const noteText = async (
   id: string,
   asked: readonly string[]
 ) => {
+  if (id === "odd;one") {
+    return await api.get("/notes/{note}/attachments/{attachment}", {
+      path: { note: "n1", attachment: "a1" },
+      returns: NoteText,
+    });
+  }
+  const [inNote = "", part] = id.split(":");
+  if (part !== undefined) {
+    // Gmail's way: the part's attachment ID changes on every read, so it
+    // is looked up through its note, then downloaded by it.
+    const { download } = await api.get("/notes/{note}/parts/{part}", {
+      path: { note: inNote, part },
+      returns: NotePart,
+    });
+    return await api.get("/notes/{note}/downloads/{download}", {
+      path: { note: part === "elsewhere" ? "n9" : inNote, download },
+      returns: NoteText,
+    });
+  }
   const [note = "", attachment] = id.split("/");
   if (attachment !== undefined) {
     const next = asked[asked.indexOf(id) + 1]?.split("/")[1];
@@ -398,7 +420,10 @@ export default defineConnector({
     // which connect's egress holds (test/declared-syncs.test.ts): `sneak`
     // reads the note `secret`, `astray` its own note in another pipeline,
     // and an attachment `crossed`, under its own note, the attachment the
-    // next ID asked for names.
+    // next ID asked for names. A note's part, `<note>:<part>`, is
+    // downloaded by the ID its note gives it on that read (`download`, the
+    // free parameter), `elsewhere` under a note nobody asked for; and
+    // `odd;one`, an ID no shape splits, reads an attachment of note n1.
     "pipeline.notes": sync({
       description: "A pipeline's notes",
       action: "pipelines.deals.list",
@@ -415,9 +440,12 @@ export default defineConnector({
           "GET /pipelines/{pipeline}/notes/{item}",
           "GET /notes/{item}/file",
           "GET /notes/{note}/attachments/{attachment}",
+          "GET /notes/{note}/parts/{part}",
+          "GET /notes/{note}/downloads/{download}",
         ],
         redirects: { "GET /notes/{item}/file": ["*.files.sample-deals.test"] },
-        itemId: ["{note}", "{note}/{attachment}"],
+        itemId: ["{note}", "{note}/{attachment}", "{note}:{part}"],
+        free: "download",
         read: async ({ ids, args: { place } }, api) =>
           await Promise.all(
             ids.map(async (id) => {
