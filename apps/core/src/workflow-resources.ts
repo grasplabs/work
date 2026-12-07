@@ -115,8 +115,8 @@ import {
 import type { CompiledBuild, SealedBuild } from "./workflow-builds.ts";
 import { resolveCatalogKeys } from "./workflow-catalog.ts";
 import type { ResolvedCatalogContract } from "./workflow-catalog.ts";
-import { workflowDiagram } from "./workflow-diagram.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
+import { drawnFor } from "./workflows/step-apps.ts";
 
 // Independent workflows (platform specification 3, 13.2, 15, 16 and 24):
 // each a resource of its own, with its own owner, members and immutable
@@ -2128,7 +2128,10 @@ export const publishedDiagram = async (
     return null;
   }
   const definition = await publishedDefinition(env, workflow.id, version);
-  return { version, diagram: workflowDiagram(definition) };
+  return {
+    version,
+    diagram: await drawnFor(env, by, workflow.id, definition),
+  };
 };
 
 /**

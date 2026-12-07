@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { isFileGone, isPageFault, reportError } from "./error-reports.ts";
 import { failureText } from "./error-words.ts";
+import { firstInTab } from "./first-in-tab.ts";
 
 // Why a page failed, in words, apart from how a page under the shell shows
 // it (route-error.tsx): the interview, which loads without the shell
@@ -17,17 +18,14 @@ import { failureText } from "./error-words.ts";
  * says so, and trying again loads Grasp anew.
  */
 const reloadOnce = (error: unknown): void => {
-  const key = `tanstack_router_reload:${error instanceof Error ? error.message : String(error)}`;
-  try {
-    if (sessionStorage.getItem(key) !== null) {
-      return;
-    }
-    sessionStorage.setItem(key, "1");
-  } catch {
-    // Storage blocked: no way to tell a second time, so the page says so.
-    return;
+  // Storage blocked: no way to tell a second time, so the page says so.
+  if (
+    firstInTab(
+      `tanstack_router_reload:${error instanceof Error ? error.message : String(error)}`
+    )
+  ) {
+    window.location.reload();
   }
-  window.location.reload();
 };
 
 /**

@@ -38,7 +38,7 @@ const event = `${events}/{eventId}`;
 const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId}`;
 
 /** A calendar's ID: one address (`checkAddressed`), never Google's alias `primary`. */
-const calendarArg = v.string().min(3).max(256).segment();
+export const calendarArg = v.string().min(3).max(256).segment();
 
 const time = v.object({
   dateTime: v.string().optional(),

@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { personOf } from "../src/connections.ts";
 import { drainAuditOutboxesNoticing } from "../src/connector-source-notices.ts";
+import { classesOn } from "../src/tool-classes.ts";
 import {
   deliverConnectorEvent,
   listenersOf,
@@ -200,7 +201,10 @@ const outboxed = async (connectionId: string) => {
  * events of it outboxed for core: no delivery yet.
  */
 const readByConnect = async (connectionId: string) => {
-  await env.CONNECT.syncEventSources(await listenersOf(env));
+  await env.CONNECT.syncEventSources({
+    listeners: await listenersOf(env),
+    classesOn: await classesOn(env),
+  });
   return await outboxed(connectionId);
 };
 
@@ -541,7 +545,10 @@ describe("connector triggers on a connector's declared events", () => {
     await runMinuteTasks();
     await setDeals(at.key, [won(4)]);
     await aMinuteLater();
-    await env.CONNECT.syncEventSources(await listenersOf(env));
+    await env.CONNECT.syncEventSources({
+      listeners: await listenersOf(env),
+      classesOn: await classesOn(env),
+    });
     const taken = await env.CONNECT.takeConnectorEvents();
     const read = await outboxed(at.connectionId);
     const ours = read.map(({ id }) => id);

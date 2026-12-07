@@ -98,7 +98,7 @@ export type DraftWriter = { by: Acting } & (
  */
 export const nextLabel = async (
   env: Env,
-  { kind, id }: Subject,
+  { kind, id }: Subject & { kind: "app" | "workflow" },
   at: Date
 ): Promise<string> => {
   const month = `${releaseMonthPrefix(at)}%`;

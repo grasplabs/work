@@ -254,10 +254,12 @@ export class SourceError extends Error {
    */
   readonly serviceOff: boolean;
   /**
-   * The source failed outright, not once more in a row: the audit log
-   * says it is failing at once, as after `failedLimit` failures
-   * (events.ts), unless it said so already. A sync's second `restart`
-   * before it read changes since its first (declared-syncs.ts).
+   * The source failed outright, not once more in a row: a sync's source,
+   * the only kind that fails so, is told failing and read only daily at
+   * once, as after `syncFailedLimit` failures (events.ts `failSyncRead`).
+   * A sync's second `restart` before it read changes since its first, and
+   * each after it, or a listing that comes back to a checkpoint it
+   * already reached (declared-syncs.ts).
    */
   readonly failsSource: boolean;
   /**
@@ -267,6 +269,14 @@ export class SourceError extends Error {
    * switched on is (`serviceOff`), and only the words differ.
    */
   readonly orgBlocked: boolean;
+  /**
+   * The vendor refused the connection's access, as a declared poll's
+   * Forbidden says (declared-events.ts): its own mark, never read from a
+   * status, which a rate limit or a pause may share. Such a refusal marks
+   * the connection for connecting again where its grant lacks the poll's
+   * rights (events.ts `markIfRefusedForRights`).
+   */
+  readonly accessDenied: boolean;
 
   constructor(
     message: string,
@@ -280,6 +290,7 @@ export class SourceError extends Error {
       serviceOff?: boolean;
       failsSource?: boolean;
       orgBlocked?: boolean;
+      accessDenied?: boolean;
     } = {}
   ) {
     super(message);
@@ -293,6 +304,7 @@ export class SourceError extends Error {
     this.serviceOff = options.serviceOff ?? false;
     this.failsSource = options.failsSource ?? false;
     this.orgBlocked = options.orgBlocked ?? false;
+    this.accessDenied = options.accessDenied ?? false;
   }
 
   /**

@@ -95,7 +95,10 @@ import { McpError } from "./mcp.ts";
 //   to an hour, and counts as a failure, as connect's own types' 429s do;
 //   its refusal of the connection's access is a failure, read daily only
 //   after `failedLimit` in a row, as connect's own types' are; any other
-//   failure backs off.
+//   failure backs off. A sync's are held otherwise (events.ts
+//   `failSyncRead`): its rate limit counts no failure, and it is told
+//   failing and read only daily after `syncFailedLimit` failures in a
+//   row, refusals among them.
 
 /** A connector's declared event, as connect listens for it. */
 export interface DeclaredEvent {
@@ -227,7 +230,9 @@ export const rateLimitWait = (data: unknown): number => {
  * limit (SEP-3415's ResourceExhausted) as a throttled read, which waits as
  * long as it asks, held to a minute to an hour, and counts, as a 429 of
  * connect's own types does; its refusal of the connection's access
- * (Forbidden) as a refused read, which counts; a sync's checkpoint it
+ * (Forbidden) as a refused read, which counts, and which says so
+ * (`accessDenied`) for its connection to be weighed as a refused call's
+ * is (events.ts `markIfRefusedForRights`); a sync's checkpoint it
  * can't go on from (`restart`) as one the source has lost, which lists
  * again from the start (declared-syncs.ts); a host that is unavailable
  * and says for how long (`unavailable`, which a rate limit from a host the
@@ -254,6 +259,7 @@ const pollFailure = (error: unknown): unknown => {
   if (code === eventErrorCodes.forbidden) {
     return new SourceError("The vendor refused the connection's access", {
       status: 403,
+      accessDenied: true,
     });
   }
   const named = isRecord(data) ? data.code : undefined;

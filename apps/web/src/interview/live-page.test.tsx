@@ -660,10 +660,12 @@ describe("the interview page in its live conversation", () => {
 
     it("tells him nothing once the minutes have run out, even in the moment before the page says so", async () => {
       // Almost 20 minutes passed before this conversation: his first line, past 15, is a check-in's.
-      await opened({ ...underWay, startedAt: now - 20 * minute + 2300 });
+      // The countdown ticks a whole second after the conversation opened: at his line it still has
+      // most of a second left.
+      await opened({ ...underWay, startedAt: now - 20 * minute + 2700 });
       const before = checkIns().length;
-      // Half a second on, the 20 minutes are over; the countdown says so at its next second.
-      await after(500);
+      // Eight tenths of a second on, the 20 minutes are over; the countdown says so at its next second.
+      await after(800);
       await calls(partFunction, { part: "you" });
       expect({ before, after: checkIns().length }).toStrictEqual({
         before: 1,

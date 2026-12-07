@@ -33,7 +33,7 @@ import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { useCoreAction } from "../use-core-action.ts";
@@ -195,11 +195,51 @@ const readDirectoryRoster = async (
  * sign-in and comes back here. Why it could not start, if it couldn't:
  * a domain no account answers for, or a failure of the moment.
  */
+/**
+ * Where this tab keeps which suite's directory sign-in it went away to:
+ * one that comes back refused names that suite, and Try again starts that
+ * one, not the company's first (a Google sign-in from a Microsoft company
+ * came back as Microsoft's). Forgotten once back.
+ */
+const directoryTried = "grasp.setup.directory-sign-in";
+
+/** Keeps `suite` as the directory sign-in this tab goes away to. */
+const keepTried = (suite: DirectorySuite): void => {
+  try {
+    sessionStorage.setItem(directoryTried, suite);
+  } catch {
+    // Storage refused: one coming back refused names the company's own suite.
+  }
+};
+
+/** The directory sign-in this tab went away to, if it kept one. */
+const triedSuite = (): DirectorySuite | null => {
+  try {
+    const kept = directorySuiteSchema.safeParse(
+      sessionStorage.getItem(directoryTried)
+    );
+    return kept.success ? kept.data : null;
+  } catch {
+    // Storage refused: nothing was kept.
+    return null;
+  }
+};
+
+/** Forgets the directory sign-in this tab went away to. */
+const forgetTried = (): void => {
+  try {
+    sessionStorage.removeItem(directoryTried);
+  } catch {
+    // Storage refused: nothing was kept.
+  }
+};
+
 const startDirectory = async (
   core: ReturnType<typeof useCore>,
   suite: DirectorySuite,
   way: SignInWay
 ): Promise<boolean> => {
+  keepTried(suite);
   try {
     const { url } = await core.withSession(async (session) =>
       way === "own"
@@ -213,6 +253,7 @@ const startDirectory = async (
     window.location.assign(url);
     return true;
   } catch {
+    forgetTried();
     return false;
   }
 };
@@ -517,25 +558,31 @@ export const staffStepReturn = (code: string, i18n: I18n): string => {
     : returned.said;
 };
 
+/** A directory sign-in that didn't connect: its suite, when known, and why. */
+interface NotConnected {
+  /** Null when the step can't tell which sign-in it was: said, with no Try again. */
+  suite: DirectorySuite | null;
+  why: string;
+}
+
 /** A directory sign-in that didn't connect, and why: one that came back refused (`useConnectionReturn`), or one the step couldn't start. */
 const useNotConnected = (suites: readonly DirectorySuite[]) => {
   const { i18n } = useLingui();
   const returned = useConnectionReturn();
   const returnedWhy =
     returned === null ? null : staffStepReturn(returned.code, i18n);
-  const [notConnected, setNotConnected] = useState<{
-    suite: DirectorySuite;
-    why: string;
-  } | null>(null);
+  const [notConnected, setNotConnected] = useState<NotConnected | null>(null);
   const [returnSeen, setReturnSeen] = useState<string | null>(null);
-  const [suite] = suites;
-  if (
-    returnedWhy !== null &&
-    returnedWhy !== returnSeen &&
-    suite !== undefined
-  ) {
+  // The sign-in this tab went away to, as the step opened: the one that came back. Else the
+  // company's own suite, where it has one; else none named. Read once, then forgotten whether one
+  // came back or not: a sign-in left with the browser's Back names nothing later.
+  const tried = useMemo(() => triedSuite(), []);
+  useEffect(() => {
+    forgetTried();
+  }, []);
+  if (returnedWhy !== null && returnedWhy !== returnSeen) {
     setReturnSeen(returnedWhy);
-    setNotConnected({ suite, why: returnedWhy });
+    setNotConnected({ suite: tried ?? suites[0] ?? null, why: returnedWhy });
   }
   return [notConnected, setNotConnected] as const;
 };
@@ -547,30 +594,34 @@ const CompanyError = ({
   connect,
   onClose,
 }: {
-  notConnected: { suite: DirectorySuite; why: string } | null;
+  notConnected: NotConnected | null;
   problem: string | null;
   connect: (suite: DirectorySuite) => Promise<void>;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
+  const suite = notConnected?.suite ?? null;
+  let title: string | undefined;
+  if (notConnected !== null) {
+    title =
+      suite === null
+        ? t`The sign-in didn’t connect`
+        : t`${suiteNames[suite]} didn't connect`;
+  }
   return (
     <TopError
       action={
-        notConnected === null
+        suite === null
           ? undefined
           : {
               label: t`Try again`,
               run: () => {
-                void connect(notConnected.suite);
+                void connect(suite);
               },
             }
       }
       onClose={onClose}
-      title={
-        notConnected === null
-          ? undefined
-          : t`${suiteNames[notConnected.suite]} didn't connect`
-      }
+      title={title}
     >
       {notConnected?.why ?? problem}
     </TopError>
@@ -776,6 +827,7 @@ export const CompanyStep = (props: StepProps) => {
   // when it can't be, the step stays, says why, and the address forgets the connection.
   const readOnReturn = async () => {
     setCameBack(true);
+    forgetTried();
     // The account whose sign-in came back: the connection in the address, one of several.
     const connectionId =
       returnedSchema.safeParse(search).data?.connection ?? null;
@@ -841,25 +893,28 @@ export const CompanyStep = (props: StepProps) => {
         <CompanyName onSaved={refresh} />
       ) : null}
       <div {...stylex.props(kept === null ? styles.stack : styles.gone)}>
+        {/* "Or" only after a sign-in to choose instead: without one, the staff list is the way. */}
         {suites.length > 0 || accounts.length > 0 ? (
-          <SignIns
-            accounts={accounts}
-            onConnect={(suite, way) => {
-              if (reading === null) {
-                void connect(suite, way);
-              }
-            }}
-            reading={reading}
-            suites={suites}
-          />
+          <>
+            <SignIns
+              accounts={accounts}
+              onConnect={(suite, way) => {
+                if (reading === null) {
+                  void connect(suite, way);
+                }
+              }}
+              reading={reading}
+              suites={suites}
+            />
+            <div {...stylex.props(styles.or)}>
+              <Separator decorative style={styles.orLine} />
+              <Text color="muted" size="sm">
+                {t`Or use a staff list`}
+              </Text>
+              <Separator decorative style={styles.orLine} />
+            </div>
+          </>
         ) : null}
-        <div {...stylex.props(styles.or)}>
-          <Separator decorative style={styles.orLine} />
-          <Text color="muted" size="sm">
-            {t`Or use a staff list`}
-          </Text>
-          <Separator decorative style={styles.orLine} />
-        </div>
         <StaffListDrop
           disabled={reading !== null && reading !== "list"}
           known={roster !== null}

@@ -31,7 +31,7 @@ import { readOrganization } from "../organization.ts";
 import { platformAi } from "../platform-ai.ts";
 import { usualHostsOf } from "../platform-hosts.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
-import { interviewCaller } from "./interview-caller.ts";
+import { interviewCaller, isNoCaller, linkHolder } from "./interview-caller.ts";
 import { linkHeaders, linkRefusal, noCallerRefusal } from "./links.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { ListeningRefusal, TurnContext } from "./store.ts";
@@ -563,9 +563,11 @@ export const interviewVoiceResponse = async (
     );
   }
   // Who asks, before anything they sent is read (interview-caller.ts).
-  const caller = await interviewCaller(env, request.headers);
-  if (typeof caller === "string") {
-    return noCallerRefusal(caller, requestId);
+  const asking = await interviewCaller(env, request.headers, {
+    allowLinkOpen: true,
+  });
+  if (isNoCaller(asking)) {
+    return noCallerRefusal(asking, requestId);
   }
   const length = Number(request.headers.get("content-length") ?? 0);
   const raw =
@@ -580,6 +582,7 @@ export const interviewVoiceResponse = async (
   }
   const asked = parsed.data;
   const secretMark = await sha256Hex(asked.secret);
+  const caller = linkHolder(asking, secretMark);
   // A close is taken on its pass alone, signed for this link and this
   // account: also once they withdrew or the interviews were paused. The
   // page ended the conversation at ElevenLabs itself; what it didn't use

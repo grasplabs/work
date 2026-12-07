@@ -26,7 +26,7 @@ import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -1227,16 +1227,19 @@ export class AgentConversation {
    * pages see, once it lands (`draftWritten`).
    * Only while the run is open, as its write is admitted only then: a run
    * its stopped turn left never moves a subject off a later turn that
-   * wrote it. Nulls for a run that isn't there.
+   * wrote it. Without `subject`, for the draft of what no chat lists as
+   * its work (a client connector's), only the turn and step. Nulls for a
+   * run that isn't there.
    */
   async codeRunOf(
     personId: string,
     runId: string,
-    subject: Subject
+    subject?: ChatSubject
   ): Promise<{ turnId: string | null; callId: string | null }> {
     await this.ownedBy(personId);
     const run = this.runs.codeRunOf(runId);
     if (
+      subject !== undefined &&
       this.runs.admit(runId).call === "open" &&
       this.#worked.settingOut(subject, run)
     ) {
@@ -1253,7 +1256,7 @@ export class AgentConversation {
    */
   async keepMade(
     personId: string,
-    subject: Subject,
+    subject: ChatSubject,
     callId: string
   ): Promise<void> {
     await this.ownedBy(personId);
@@ -1269,7 +1272,7 @@ export class AgentConversation {
   }
 
   /** What the chat's turn `turnId` worked on (agent-builds.ts `turnCheck`). */
-  async turnWorked(personId: string, turnId: string): Promise<Subject[]> {
+  async turnWorked(personId: string, turnId: string): Promise<ChatSubject[]> {
     await this.ownedBy(personId);
     return this.#worked.ofTurn(turnId);
   }
@@ -3227,7 +3230,7 @@ export class AgentConversation {
   async draftWritten(
     personId: string,
     runId: string,
-    subject: Subject
+    subject: ChatSubject
   ): Promise<void> {
     await this.ownedBy(personId);
     if (this.runs.admit(runId).call === "open") {

@@ -28,6 +28,7 @@ import {
 } from "../src/events.ts";
 import {
   auditEvents,
+  classesNow,
   connectAccount,
   connectWith,
   ownAccount,
@@ -209,7 +210,10 @@ const listener = (
 });
 
 const sync = async (listeners: EventListener[]): Promise<void> => {
-  await exports.default.syncEventSources(listeners);
+  await exports.default.syncEventSources({
+    listeners,
+    classesOn: classesNow.classes,
+  });
 };
 
 const sourcesSchema = z.array(
@@ -1145,7 +1149,10 @@ describe("events a connector declares", () => {
     vi.setSystemTime(now);
     relayAnswers = [answered({ events: [occurrence("late@a")] })];
     relayHold.held = 1;
-    const polling = connectWith({}).syncEventSources(listeners);
+    const polling = connectWith({}).syncEventSources({
+      listeners,
+      classesOn: classesNow.classes,
+    });
     while (relayPolls.length === 0) {
       // oxlint-disable-next-line no-await-in-loop -- waiting on the poll
       await scheduler.wait(5);

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { onItsWay } from "../newer-build.ts";
+
 // Changes to the organization's teams, as an admin makes them: through
 // Better Auth's organization routes, which core serves under `/api/auth`
 // (auth/routes.ts), checks the role on (only admins may) and audits
@@ -34,13 +36,20 @@ const codeOf = async (response: Response): Promise<string | undefined> => {
 
 /** Sends one change to Better Auth; throws when it didn't go through. */
 const change = async (path: string, body: unknown): Promise<void> => {
-  const response = await fetch(`/api/auth/organization/${path}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    throw new TeamChangeError(path, response.status, await codeOf(response));
+  // On its way until it is answered: no navigation loads the page anew
+  // meanwhile (newer-build.ts).
+  const arrived = onItsWay();
+  try {
+    const response = await fetch(`/api/auth/organization/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      throw new TeamChangeError(path, response.status, await codeOf(response));
+    }
+  } finally {
+    arrived();
   }
 };
 
