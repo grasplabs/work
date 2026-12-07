@@ -2,7 +2,7 @@ import { frontendAssets } from "@grasp-os/shared/content-security-policy";
 import { entryBuild } from "@grasp-os/shared/error-reports";
 import type { RouterHistory } from "@tanstack/react-router";
 
-import { firstInTab } from "./first-in-tab.ts";
+import { notYetInTab, rememberInTab } from "./first-in-tab.ts";
 
 // A page open across a release of Grasp: the rule, in this one place.
 //
@@ -31,9 +31,12 @@ import { firstInTab } from "./first-in-tab.ts";
 //   live build it loaded anew for, and never does so again for that
 //   build. So a page whose load doesn't bring the live build (an old
 //   copy of Grasp's page somewhere on the way, a release still rolling
-//   out) loads anew at most once, and goes on client-side after. Where
-//   the tab keeps no storage, it never loads anew: it can't tell a second
-//   time from a first.
+//   out) loads anew at most once, and goes on client-side after. Only a
+//   load that happened counts: it is remembered as the page goes
+//   (`pagehide`), so a person who stays when the browser asks before
+//   leaving leaves it all as it was, and their next navigation loads
+//   anew. Where the tab keeps no storage, it never loads anew: it can't
+//   tell a second time from a first.
 // - Not while something is on its way (`onItsWay`): every call to core
 //   the page has waiting (`CoreConnection.withSession`: a change, a file
 //   going up, a read), a question before its first call goes and until
@@ -54,6 +57,12 @@ let live: string | undefined;
 
 /** How many things the person sent or records are on their way (`onItsWay`). */
 let underWay = 0;
+
+/** The live build this page last set out to load anew for, remembered as it goes. */
+let leavingFor: string | undefined;
+
+/** The tab's note of a load anew for live build `build`. */
+const loadedFor = (build: string): string => `grasp_loaded_anew:${build}`;
 
 /**
  * Tells the page which build it is: `entry`, the URL of its entry module
@@ -102,6 +111,13 @@ export const onItsWay = (): (() => void) => {
  * where a page holds something.
  */
 export const loadAnewOnNavigation = (history: RouterHistory): void => {
+  // Whatever ends the page after it set out to load anew (that load, or
+  // another the person started) brings a fresh load or none.
+  window.addEventListener("pagehide", () => {
+    if (leavingFor !== undefined) {
+      rememberInTab(loadedFor(leavingFor));
+    }
+  });
   history.block({
     blockerFn: ({ action, currentLocation, nextLocation }) => {
       if (
@@ -111,10 +127,11 @@ export const loadAnewOnNavigation = (history: RouterHistory): void => {
         live === undefined ||
         live === ownBuild ||
         underWay > 0 ||
-        !firstInTab(`grasp_loaded_anew:${live}`)
+        !notYetInTab(loadedFor(live))
       ) {
         return false;
       }
+      leavingFor = live;
       if (action === "REPLACE") {
         window.location.replace(nextLocation.href);
       } else {

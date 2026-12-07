@@ -40,9 +40,11 @@ const person: Identity = {
 /**
  * A tab whose page runs `ownEntry`, on a core that serves `served`: a page
  * of its own, which knows nothing of the tab's pages before it but what
- * the tab's storage keeps.
+ * the tab's storage keeps. A load anew goes through (the page goes, as
+ * `pagehide` says) unless `staying`: the person stays when the browser
+ * asks before leaving.
  */
-const tab = async (served: string) => {
+const tab = async (served: string, { staying = false } = {}) => {
   vi.resetModules();
   const { runsEntry, loadAnewOnNavigation } = await import("./newer-build.ts");
   const { CoreConnection } = await import("./core-connection.ts");
@@ -65,11 +67,16 @@ const tab = async (served: string) => {
   const next = { loaded: Promise.withResolvers<string>() };
   const loadsBy = (way: "assign" | "replace") => (href: string | URL) => {
     loads.push(`${way} ${String(href)}`);
+    if (!staying) {
+      window.dispatchEvent(new Event("pagehide"));
+    }
     next.loaded.resolve(String(href));
     next.loaded = Promise.withResolvers<string>();
   };
   vi.spyOn(window.location, "assign").mockImplementation(loadsBy("assign"));
   vi.spyOn(window.location, "replace").mockImplementation(loadsBy("replace"));
+  // What core says it serves, which the test waits for as the page does.
+  const build = Promise.resolve(served);
   const core = new CoreConnection({
     onSessionEnded: () => {
       // Ended by the test as it closes the tab: nothing to load again.
@@ -80,7 +87,8 @@ const tab = async (served: string) => {
           await Promise.resolve({
             whoami: async () => await Promise.resolve(person),
           }),
-        frontendBuild: async () => await Promise.resolve(served),
+        // oxlint-disable-next-line typescript/promise-function-async -- the one answer the test awaits too
+        frontendBuild: () => build,
       }).api,
   });
   /** Where navigation `move` ended up, and whether it stayed in the page. */
@@ -96,9 +104,13 @@ const tab = async (served: string) => {
     router,
     core,
     loads,
-    /** Opens the tab's connection, which hears the build core serves. */
+    /**
+     * Opens the tab's connection, and waits for core's answer of which
+     * build it serves, which the page heard first: it asked first.
+     */
     connect: async () => {
       await core.api();
+      await build;
     },
     /** Goes to `to` on the page, as a link does. */
     go: async (
@@ -232,6 +244,24 @@ describe("a page open across a release of Grasp", () => {
       });
     } finally {
       later.close();
+    }
+  });
+
+  it("counts no load the person stayed through when the browser asked before leaving: the next navigation loads anew", async () => {
+    const page = await tab(nextBuild, { staying: true });
+    let stayed: unknown;
+    try {
+      await page.connect();
+      stayed = await page.go("/b");
+      const again = await page.go("/c");
+
+      expect({ stayed, again, loads: page.loads }).toStrictEqual({
+        stayed: { how: "loaded anew", at: "/" },
+        again: { how: "loaded anew", at: "/" },
+        loads: ["assign /b", "assign /c"],
+      });
+    } finally {
+      page.close();
     }
   });
 

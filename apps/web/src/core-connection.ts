@@ -212,28 +212,30 @@ const signedIn = async (
  * `api` once it has said who is signed in on it, which is the first thing
  * every connection is asked. Core out of reach or failing rejects; nobody
  * signed in is an answer. Which build of the frontend core serves goes in
- * the same round trip, and is known to the page (newer-build.ts) by the
- * time the connection is: a release drops every connection, so a page open
- * across it hears of the newer one as it connects again. Core failing to
- * say keeps what the page knew.
+ * the same round trip, as `behind` does in `signedIn`: told to the page
+ * (newer-build.ts) whenever it comes, never waited for, and nothing if it
+ * fails. A release drops every connection, so a page open across it hears
+ * of the newer one as it connects again.
  */
 const answered = async (
   api: RpcStub<CoreApi>,
   withBehind: boolean
 ): Promise<Connected> => {
-  const learned = (async () => {
-    liveBuild(await unlessFailed(api.frontendBuild()));
+  void (async () => {
+    try {
+      liveBuild(await api.frontendBuild());
+    } catch {
+      // Not said: the page keeps what it knew.
+    }
   })();
-  const [connected] = await withTimeout(
-    Promise.allSettled([signedIn(api, withBehind), learned])
-  );
-  if (connected.status === "fulfilled") {
-    return connected.value;
+  try {
+    return await withTimeout(signedIn(api, withBehind));
+  } catch (error) {
+    if (authErrors.codeOf(error) === "auth.unauthenticated") {
+      return { api };
+    }
+    throw error;
   }
-  if (authErrors.codeOf(connected.reason) === "auth.unauthenticated") {
-    return { api };
-  }
-  throw connected.reason;
 };
 
 /**
