@@ -106,13 +106,17 @@
 
 /*
  * A page arrives softly (navigation.ts `defaultViewTransition`): the
- * browser's own cross-fade of the window, on Damsko's motion, opacity
- * alone: no part grows or glides into place. What stands alike before and
+ * browser's own cross-fade of the window, as quick as a control's words
+ * swapping in place (Damsko's swap, on its drawer ease), opacity alone: no
+ * part grows or glides into place, and the window takes no press or
+ * scroll while it fades, so it is kept short. What stands alike before and
  * after, the frame, the sidebar and the chat's bar from page to page,
  * shows no change; what changes is the page. On the first page (`arrive`)
  * the window fades from the empty frame index.html drew, which stands as
  * the app's does, so what fades in is what that frame had not drawn: the
- * sidebar's rows and the page. From page to page the sidebar's levels keep
+ * sidebar's rows, its chats, the person and the page, all in the one fade,
+ * as the shell waits for what it reads on entry (routes/_shell.tsx). From
+ * page to page the sidebar's levels keep
  * their own motion (the row that marks the page, an area's level coming
  * in) and take no part: shown live, never faded.
  */
@@ -138,6 +142,6 @@
 
 ::view-transition-old(*),
 ::view-transition-new(*) {
-  animation-duration: var(--damsko-duration-mark);
+  animation-duration: var(--damsko-duration-swap);
   animation-timing-function: var(--damsko-ease-drawer);
 }
