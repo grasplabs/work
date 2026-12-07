@@ -646,13 +646,18 @@ export class ChannelConversation extends ConversationObject {
       turn.since,
       this.#heldShown(turn.turnId)
     );
+    // Read before any card goes: a refusal stops the turn that waits on
+    // it, never one started since.
+    const held = this.conversation.write.get();
     for (const { card, writes } of cards) {
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
       if (!(await this.#sent(thread, card, locale, false))) {
         // Never taken, and decided nowhere else: the turn stops, which
         // declines it, and its end says something went wrong (`#giveUp`).
-        // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
-        await this.conversation.abort();
+        if (held !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
+          await this.conversation.abort(held.turnId);
+        }
         return;
       }
       this.#write(() => {
@@ -802,7 +807,7 @@ export class ChannelConversation extends ConversationObject {
     const unposted = await this.#unposted();
     const held = this.conversation.write.get();
     if (held !== undefined && !this.#heldShown(held.turnId).includes(held.id)) {
-      await this.conversation.abort();
+      await this.conversation.abort(held.turnId);
     } else if (this.#posted().part !== undefined || unposted.said) {
       await this.#failedLine(unposted.locale);
     }

@@ -27,6 +27,7 @@ import { signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
   handOver,
+  holdsBack,
   member,
   memberAnsweredBy,
   messageFrom,
@@ -1617,6 +1618,47 @@ describe(
   }
 );
 
+/**
+ * A member in Teams whose agent may send mail, and search it, through one
+ * shared connection, whose first turn holds a send to Ben with `subject`,
+ * then says `after`; whose second searches the mail with a search the
+ * server holds until the test lets it go, then says `found`.
+ */
+const sendThenSearch = async (
+  subject: string,
+  after: string,
+  found: string
+) => {
+  const admin = await signedInApi(idp, "admin");
+  const mail = await mailConnection(
+    [],
+    ["MAIL_SEND", { name: "mail.search", read: true }],
+    { audience: "everyone" }
+  );
+  const binding = `MAIL${unique()}`.toUpperCase();
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND", "mail.search"],
+    binding,
+  });
+  const person = await memberAnsweredBy(
+    idp,
+    await fakeProvider(
+      saying(
+        "It waits for you.",
+        `await ${call(binding, "MAIL_SEND", { to: "ben@acme.test", subject })}; return "held";`
+      ),
+      says(after),
+      codeStep(
+        `return await ${call(binding, "mail.search", { query: "hold-1" })};`
+      ),
+      says(found)
+    )
+  );
+  return { person, mail };
+};
+
 describe(
   "a Teams card of a change its step waits on that Teams never takes",
   setUpTime,
@@ -1664,6 +1706,69 @@ describe(
         waiting: 0,
         sent: 0,
       });
+    });
+
+    it("never stops a later turn when Teams refuses the card of a change decided while it was on its way", async () => {
+      const subject = `Invoice ${unique()}`;
+      const found = `Found it, ${unique()}.`;
+      const { person, mail } = await sendThenSearch(
+        subject,
+        "The mail was not sent.",
+        found
+      );
+      const { conversation } = person.teams;
+      // Teams holds the card back, then refuses it for what it says.
+      await failsOnce(conversation, subject, 400);
+      const teams = await holdsBack(conversation, subject);
+      await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      await vi.waitFor(
+        async () => {
+          const { held: back } = await reached(conversation);
+          expect(back).toStrictEqual([subject]);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // Declined in the Inbox while its card is on its way: its turn ends.
+      const [write] = await heldFor(person, "chat_app");
+      await person.api.pendingActions.decline(write?.id ?? "");
+      const object = await conversationObject(person);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("settled");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // A turn of its own, held at the mail server as Teams refuses the card.
+      await handOver(messageFrom(person.teams, { text: "Find the invoice." }));
+      await vi.waitFor(
+        async () => {
+          await expect(mail.holding()).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      await teams.letGo();
+      await refusedIn(conversation, subject);
+      await mail.release();
+      await vi.waitFor(
+        async () => {
+          await expect(postedWith(conversation, found)).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        decided: await postedWith(conversation, "The mail was not sent."),
+        shown: await postedWith(conversation, subject),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ decided: true, shown: false, waiting: 0, sent: 0 });
     });
   }
 );
