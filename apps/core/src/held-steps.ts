@@ -160,23 +160,35 @@ const askAgain = (now: number): HeldHeard => ({
 
 /**
  * The answer of the held call `id` that ended as connect says (`state`,
- * or, connect out of reach, as it `told` the chat) but whose answer
- * can't be read now (its permission gone, connect out of reach): declined
- * or expired as connect says, else of unknown outcome; asked again later
- * while neither connect nor its word says it ended.
+ * with why one that failed did, `reason`; or, connect out of reach, as it
+ * `told` the chat) but whose answer can't be read now (its permission or
+ * connection gone, connect out of reach): declined, expired or dropped
+ * unsent as connect says, else of unknown outcome; asked again later while
+ * neither connect nor its word says it ended.
  */
 const unreadAnswer = (
   id: string,
   action: string,
   state: HeldCall["state"] | undefined,
   told: HeldOutcome | undefined,
-  now: number
+  now: number,
+  reason?: string
 ): HeldHeard => {
   if (state === undefined || state === "waiting" || state === "sending") {
     return askAgain(now);
   }
   if (state === "declined") {
     return { answer: declined(id, action, told === "skipped") };
+  }
+  // Dropped before it went out (its connection disconnected, its tool
+  // taken away), as connect says why (pending.ts `declinedAs`): only one
+  // that ran failed as `connect.action_failed`.
+  if (
+    state === "failed" &&
+    reason !== undefined &&
+    reason !== "connect.action_failed"
+  ) {
+    return { answer: { id, action, error: reason, output: null } };
   }
   return {
     answer:
@@ -261,7 +273,7 @@ export const connectionAnswer = async (
   try {
     read = await heldReadOf(env, scope, held);
   } catch {
-    return unreadAnswer(id, held.action, held.state, told, now);
+    return unreadAnswer(id, held.action, held.state, told, now, held.reason);
   }
   const { outcome, connectionId, action } = read;
   if (outcome.state === "waiting" || outcome.state === "sending") {

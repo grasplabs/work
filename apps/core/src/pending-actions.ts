@@ -238,24 +238,21 @@ const heldIn = (held: PendingAction, inChat: ChatRef | undefined): boolean =>
     held.context.chatId === inChat.chatId);
 
 /**
- * Asks the conversation the held action `held` came from after it, as
- * its person decided it (`ConversationObject.askAfterHeld`): its word from
- * connect (`tellChat`) may have been lost. A failure is logged: the
- * decision stands, and the chat asks again as it opens and as its person
+ * Asks conversation `ref` after the held action it waits on, as its
+ * person decided it or found it gone (`ConversationObject.askAfterHeld`):
+ * connect's word of it (`tellChat`) may have been lost, or never sent. A
+ * failure is logged: the chat asks again as it opens and as its person
  * writes.
  */
 export const askChatAfter = async (
   env: Env,
-  held: PendingAction,
+  ref: ChatRef,
   userId: string
 ): Promise<void> => {
-  if (held.context.type !== "chat") {
-    return;
-  }
-  const { workspaceId, chatId } = held.context;
+  const { workspaceId, chatId } = ref;
   try {
     await callObject(async () => {
-      await conversation(env, { workspaceId, chatId }).askAfterHeld(userId);
+      await conversation(env, ref).askAfterHeld(userId);
     });
   } catch (error) {
     log.warn("chat.held_unhealed", {

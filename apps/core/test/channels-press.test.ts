@@ -741,6 +741,52 @@ describe("the person's own press", setUpTime, () => {
     });
   });
 
+  it("runs nothing on a card whose write's tool an admin took away, which dropped it: the press says so and asks its conversation after it, whose turn hears it and goes on", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const turn = await heldTurn(idp);
+    const [write] = await heldFor(turn.person, "chat_app");
+    // The account every Composio connection has, which the tests' own
+    // connection leaves out, as a change of its tools needs one.
+    await connectDb()
+      .prepare("UPDATE connections SET account_id = ? WHERE id = ?")
+      .bind(`ca_${turn.mail.id}`, turn.mail.id)
+      .run();
+    await admin.api.connections.changeTools({
+      connectionId: turn.mail.id,
+      tools: [{ name: "MAIL_SEARCH", read: true }],
+      expected: ["MAIL_SEND"],
+    });
+    const status = await post(pressOn(turn.person.teams, turn));
+    const carried = await carriedOn(
+      turn.person.teams.conversation,
+      turn.cardId,
+      carriedOnWith
+    );
+
+    expect({
+      status,
+      carried: carried !== "",
+      said: await linesAfterCard(turn),
+      mail: await mailOf(turn.mail),
+      waiting: await waitingOf(turn.person),
+      heard: decidedHeld(turn.person.provider),
+    }).toStrictEqual({
+      status: 200,
+      carried: true,
+      said: [say("changedSince", "en")],
+      mail: { calls: 0, to: [] },
+      waiting: [],
+      heard: [
+        {
+          id: write?.id,
+          action: "MAIL_SEND",
+          error: "connection.tools_changed",
+          output: null,
+        },
+      ],
+    });
+  });
+
   it("waits out a paused connection: the card says when to confirm again, and a new card for its write, warning of what the turn read, runs it after the pause", async () => {
     const turn = await heldMail();
     await pause(turn.mail.id, Date.now() + 90_000);

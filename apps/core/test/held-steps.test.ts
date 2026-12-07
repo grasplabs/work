@@ -25,6 +25,7 @@ import {
   decidedTurnEnded,
   model,
   readResult,
+  refusingCallsOf,
   restartObject,
   says,
   serverHolds,
@@ -1127,44 +1128,77 @@ describe("a step that held calls", setUpTime, () => {
     await expect(endOf(chat, asked)).resolves.toBe("Not sent.");
   });
 
-  it("refuses an Approve once its connection was disconnected while it waited, sending nothing, and still waits on it until declined", async () => {
+  it("goes on once its page reads it after an admin disconnected its connection, which dropped the change: the agent hears it wasn't sent, and the next message is a turn of its own", async () => {
+    const { person, admin, mail, chat } = await setUp(
+      sendStep(mails.slice(0, 1)),
+      says("Not sent."),
+      says("Answered.")
+    );
+    const asked = await chat.ask("Send Ben the mail.");
+    const held = await waitingOne(person, chat.chat.id);
+    await admin.api.connections.disconnect(mail.id);
+    // Its person opens the chat: nothing pressed, no object restarted.
+    const step = await heldStepOf(person.api.chats, chat.chat.id);
+    const answer = await endOf(chat, asked);
+    const next = await chat.ask("And now?");
+
+    expect({
+      shown: step?.calls.map(({ id, state }) => ({ id, state })),
+      answer,
+      held: decidedHeld(chat.provider),
+      notes: decidedNotes(chat.provider).length,
+      next: [next.outcome, next.answer],
+      waiting: await inboxHeld(person),
+      sent: await sentCalls(mail),
+    }).toStrictEqual({
+      shown: [{ id: held.id, state: "failed" }],
+      answer: "Not sent.",
+      held: [
+        {
+          id: held.id,
+          action: "mail.send",
+          error: "connection.disconnected",
+          output: null,
+        },
+      ],
+      notes: 1,
+      next: ["answered", "Answered."],
+      waiting: [],
+      sent: 0,
+    });
+  });
+
+  it("goes on once its page reads it after its person declined it in the Inbox, connect's word of it to the chat lost on its way", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Not sent.")
     );
     const asked = await chat.ask("Send Ben the mail.");
     const held = await waitingOne(person, chat.chat.id);
-    await connectDb()
-      .prepare("UPDATE connections SET status = 'disconnected' WHERE id = ?")
-      .bind(mail.id)
-      .run();
-    const pressed = await person.api.chats.decide(chat.chat.id, [
-      approve(held),
-    ]);
+    // The word to the chat's Workspace is lost, this once.
+    const { WORKSPACES: workspaces } = env;
+    Reflect.set(env, "WORKSPACES", refusingCallsOf(workspaces, "heldDecided"));
+    try {
+      await person.api.pendingActions.decline(held.id);
+    } finally {
+      Reflect.set(env, "WORKSPACES", workspaces);
+    }
     const step = await heldStepOf(person.api.chats, chat.chat.id);
-    const still = step?.calls.map(({ id, state }) => ({ id, state }));
-    await person.api.chats.decide(chat.chat.id, [decline(held)]);
     const answer = await endOf(chat, asked);
 
     expect({
-      pressed: pressed.decided,
-      still,
+      shown: step?.calls.map(({ id, state }) => ({ id, state })),
       answer,
       held: decidedHeld(chat.provider),
+      notes: decidedNotes(chat.provider).length,
       sent: await sentCalls(mail),
     }).toStrictEqual({
-      pressed: [
-        {
-          id: held.id,
-          outcome: "refused",
-          reason: "connect.connection_inactive",
-        },
-      ],
-      still: [{ id: held.id, state: "waiting" }],
+      shown: [{ id: held.id, state: "declined" }],
       answer: "Not sent.",
       held: [
         { id: held.id, action: "mail.send", notRun: "the person declined it" },
       ],
+      notes: 1,
       sent: 0,
     });
   });

@@ -34,6 +34,7 @@ import {
   serverHolds,
   setObjectEnv,
   transcript,
+  turnEnded,
   waitingOne,
   waitingStep,
 } from "./agent-chat.ts";
@@ -1948,6 +1949,63 @@ describe(
         });
       }
     );
+
+    it("is a turn of its own after a Stop connect couldn't take, once an admin disconnected the change's connection, which dropped it: the chat asks connect first, and the agent reads it wasn't sent", async () => {
+      const question = "Did Ben get it?";
+      const { person, mail, chat } = await setUp(
+        [],
+        sendStep,
+        says("Answered.")
+      );
+      const admin = await signedInApi(idp, "admin");
+      const { held } = await heldOnHost(person, chat);
+      // Its person's Stop: the run stops, but connect can't decline it.
+      const connect = connectFailing("declineUnwaited", 1);
+      const stop = await hostedOn(
+        chat,
+        { env: { CONNECT: connect.CONNECT } },
+        async (hosted) => {
+          const refused = await settledOutcome(hosted.harness().abort());
+          await hosted.settled();
+          return { refused, waits: waitsOn(hosted) };
+        }
+      );
+      await admin.api.connections.disconnect(mail.id);
+      // Sent as its page sends it, with no page reading the chat.
+      const before = chat.provider.requests.length;
+      const asked = await settledOutcome(
+        person.api.chats.send(chat.chat.id, { text: question, model })
+      );
+      const answer = await turnEnded(chat);
+
+      expect({
+        stop,
+        asked,
+        answer,
+        requests: chat.provider.requests.length - before,
+        held: decidedHeld(chat.provider),
+        waits: await runInDurableObject(
+          chatObjectOf(chat.stub, chat.chat.id),
+          (instance) => conversationIn(instance).write.get() ?? null
+        ),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        stop: { refused: "agent.held_not_cancelled", waits: held.id },
+        asked: "ok",
+        answer: "Answered.",
+        requests: 1,
+        held: [
+          {
+            id: held.id,
+            action: "mail.send",
+            error: "connection.disconnected",
+            output: null,
+          },
+        ],
+        waits: null,
+        sent: 0,
+      });
+    });
 
     it.each(waysOut)(
       "is refused after pi ended the task that waited on it and the turn stopped, nothing asked, the change waiting on its card; then its person %s, and the same message is answered",

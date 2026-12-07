@@ -442,7 +442,11 @@ const decide = async (
   } finally {
     // Its chat asks connect after it, as the chat's card in Grasp has it
     // do: connect's word to it may have been lost.
-    await askChatAfter(env, write.held, identity.userId);
+    const { context } = write.held;
+    if (context.type === "chat") {
+      const { workspaceId, chatId } = context;
+      await askChatAfter(env, { workspaceId, chatId }, identity.userId);
+    }
   }
 };
 
@@ -563,7 +567,11 @@ const theirsToRun = async (
         });
   if (named === null) {
     // Gone: lapsed and declined by connect's clock, or decided or changed;
-    // or not theirs to press.
+    // or not theirs to press. Its conversation asks connect after what it
+    // waits on, should it have heard nothing of it (a drop, a word lost).
+    if (here !== undefined) {
+      await askChatAfter(env, here, userId);
+    }
     const why = expired ? "expired" : "changedSince";
     log.info("channel.press_refused", { platform, reason: why });
     await sayThere(event, why, locale);

@@ -2991,15 +2991,24 @@ export class AgentConversation {
       return null;
     }
     const scope = this.#scope();
-    return {
-      step: held.step,
-      calls: await Promise.all(
-        held.calls.map(async ({ id }) => ({
-          id,
-          ...(await heldStateOf(this.#env, scope, id)),
-        }))
-      ),
-    };
+    const calls = await Promise.all(
+      held.calls.map(async ({ id }) => ({
+        id,
+        ...(await heldStateOf(this.#env, scope, id)),
+      }))
+    );
+    // Connect ended the write it waits on, but no word of it came (a
+    // disconnect dropped it, or the word was lost): the chat asks after it
+    // (`ChatHarness.askAfterHeld`), so the run parked on it hears it.
+    if (
+      waits !== null &&
+      calls.some(({ state }) => state !== "waiting" && state !== "sending")
+    ) {
+      await this.work(async (harness) => {
+        await harness.askAfterHeld();
+      });
+    }
+    return { step: held.step, calls };
   }
 
   /**
@@ -3109,10 +3118,16 @@ export class AgentConversation {
           if ((await this.activeTurn()) !== undefined) {
             throw agentErrors.create("agent.busy");
           }
-          // A change a run that ended held still waits: its person decides
-          // it on its card first, as nothing goes on before their decision.
+          // A change a run that ended held still waits, as connect says
+          // once asked (`ChatHarness.askAfterHeld`): its person decides it
+          // on its card first, as nothing goes on before their decision.
           if (!continues && this.write.get() !== undefined) {
-            throw agentErrors.create("agent.change_waiting");
+            await this.work(async (harness) => {
+              await harness.askAfterHeld();
+            });
+            if (this.write.get() !== undefined) {
+              throw agentErrors.create("agent.change_waiting");
+            }
           }
           if (
             continues &&
