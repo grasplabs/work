@@ -14,13 +14,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { clock } from "../src/clock.ts";
+import { clock } from "../src/clock-start.ts";
 import {
   appHost,
   inJurisdiction,
   withOwnObject,
 } from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { objectIn } from "./loaded-object.ts";
 
 /** The words an object's env refuses a stub of the object itself with. */

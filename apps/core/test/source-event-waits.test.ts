@@ -1151,10 +1151,9 @@ describe(
         waiting(),
         inboxEngine(runId),
         failingAt(/from "kept_event_takes" inner join/u)
-      ).then(
-        (outcome) => outcome,
-        () => ({ ended: "killed", tampered: [] })
-      );
+      )
+        .then((outcome) => outcome)
+        .catch(() => ({ ended: "killed", tampered: [] }));
       // The engine tries its step again, on a fresh core.
       const again = await ranAs(runId, waiting());
 

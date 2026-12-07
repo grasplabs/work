@@ -19,7 +19,7 @@ import {
 import { notesFiles } from "./notes-client-app.ts";
 import { calledAs } from "./sealed-apps.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // The data model of a chat's draft of an App, changed by its person from
 // the App's workspace (`chats.dataModel`, `chats.defineDraft`), with the
@@ -468,14 +468,14 @@ describe("a workflow bound from a draft", { timeout: 120_000 }, () => {
     const flow = await builder.api.workflowResources.create(
       `bound-${unique()}`
     );
-    await publishOverRpc(builder.api, flow.id, jobWaitingOf(contract));
+    await publishAs(builder, flow.id, jobWaitingOf(contract));
     // Another workflow, live at a version that waits for another event
     // too, in a task of its own.
     const later = await builder.api.workflowResources.create(
       `later-${unique()}`
     );
-    await publishOverRpc(
-      builder.api,
+    await publishAs(
+      builder,
       later.id,
       jobWaitingOf(contract, { more: ["laterEvents"] })
     );

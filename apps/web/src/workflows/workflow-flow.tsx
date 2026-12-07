@@ -1,111 +1,89 @@
-import { draftErrors } from "@grasp-os/shared/drafts";
 import type {
   DiagramTask,
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
-import type { WorkflowDraft } from "@grasp-os/shared/workflow-resources";
+import type {
+  WorkflowDraft,
+  WorkflowPublishedDiagram,
+} from "@grasp-os/shared/workflow-resources";
+import type { TriggerKind } from "@grasp-os/shared/workflow-triggers";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
   EmptyDescription,
   EmptyHeader,
+  EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import {
-  Sheet,
-  SheetBody,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@grasp-os/ui/components/sheet";
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
+import { KeyValueList } from "@grasp-os/ui/components/key-value";
+import type { KeyValueItem } from "@grasp-os/ui/components/key-value";
+import {
+  SidePanel,
+  SidePanelContent,
+} from "@grasp-os/ui/components/side-panel";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
-  CheckIcon,
-  CodeIcon,
+  ArrowRightIcon,
+  CircleHelpIcon,
+  ClockIcon,
+  HistoryIcon,
   Icon,
-  PlayIcon,
-  ScanIcon,
-  SplitIcon,
-  TableIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
+  RepeatIcon,
+  SparklesIcon,
+  UsersIcon,
+  XIcon,
 } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  radius,
-  shadow,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
-import { changeFailureText } from "../core-dropped-error.ts";
-import { ErrorText } from "../error-text.tsx";
-import { failureText } from "../error-words.ts";
-import { useCore } from "../use-core.ts";
+import { formatList } from "../format.ts";
+import {
+  stepName,
+  useKindWords,
+  useScopeWords,
+  useStepLine,
+  WorkflowCanvas,
+} from "./canvas/workflow-canvas.tsx";
 import { stepFieldsAt } from "./step-body.ts";
-import { WorkflowDiagramView } from "./workflow-diagram.tsx";
-import type { Layout } from "./workflow-diagram.tsx";
 
-// A workflow's Flow (GRA-1402): the page opens on its definition drawn,
-// as the prototype's workflow canvas has it. On a dotted ground, with
-// fit, zoom and layout at its top left, it reads from where it starts,
-// through its steps (the diagram core drew from the draft, while it has
-// no problems, `workflow-diagram.tsx`), to where it ends. Its builders open a step to
-// change it (core's `define`, GRA-514), saved as the draft's next
-// revision and checked like any edit; the JSON behind it stays one click
-// away, in its Settings' Definition. Its toolbar, its sheet and its empty
-// state are Damsko's; its dotted ground, its zoom and its nodes'
-// cards are laid out here, on Damsko's tokens.
-
-/** How many lines a step's field shows before its text scrolls. */
-const STEP_ROWS = 16;
+// A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
+// zooms (canvas/workflow-canvas.tsx), from what starts it through its
+// steps, as core drew them. Its builders see the draft (the diagram core
+// drew from it, while it has no problems); anyone else it is shared with
+// sees the live version (`LiveFlow`), never the draft. A step pressed
+// opens its panel, docked at the canvas's end edge, as the concept canvas
+// has it, read only: what it is and where it goes, and, for its builders,
+// its own fields as the draft holds them. People don't change it by hand:
+// Grasp's chat beside it does.
 
 const styles = stylex.create({
-  // The toolbar over the canvas, at its top left, and Edit JSON at its top right.
-  controls: {
-    position: "absolute",
-    insetBlockStart: space["3"],
-    insetInlineStart: space["3"],
-    zIndex: 1,
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-    padding: space["1"],
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
-    backgroundColor: colors.card,
-    boxShadow: shadow.sm,
-  },
-  // Edit JSON, at the canvas's top right: a Button takes its layout from
-  // what holds it.
-  json: {
-    position: "absolute",
-    insetBlockStart: space["3"],
-    insetInlineEnd: space["3"],
-    zIndex: 1,
-  },
   empty: { margin: "auto", maxWidth: size.emptyMeasure },
-  form: { display: "flex", flexDirection: "column", gap: space["4"] },
-  conflict: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space["2"],
-  },
-  attention: { margin: 0, color: colors.warning },
   caption: {
     margin: 0,
     paddingInline: space["4"],
-    paddingBlockEnd: space["3"],
+    paddingBlock: space["3"],
     color: colors.warning,
   },
-  muted: { color: colors.mutedForeground },
-  // It fills the room the page gives it; the canvas's controls stand over it.
+  // It fills the room the page gives it.
   flow: {
     display: "flex",
     flexDirection: "column",
@@ -114,423 +92,292 @@ const styles = stylex.create({
     flexBasis: 0,
     minHeight: 0,
   },
-  over: { position: "relative" },
-  done: { color: colors.success },
-  // The dotted ground the steps lie on: a fine grid of dots in the page's
-  // own hairline ink, on its soft surface.
-  ground: {
+  // Nothing drawn yet: its words in the middle of the room.
+  nothing: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 0,
     minHeight: "24rem",
-    overflow: "auto",
-    paddingInline: space["8"],
-    paddingBlockStart: space["20"],
-    paddingBlockEnd: space["12"],
     backgroundColor: colors.muted,
-    backgroundImage: `radial-gradient(circle at center, ${colors.border} 1px, transparent 1.4px)`,
-    backgroundSize: `${space["4"]} ${space["4"]}`,
   },
-  // In the middle of the ground while it fits; from its start once larger.
-  drawing: { margin: "auto", width: "max-content" },
-  // A node: a small sheet lifted off the dotted ground.
-  node: {
+  // A step's head in one row: its mark, its name over one line, its state, and close.
+  head: {
     display: "flex",
-    flexShrink: 0,
-    backgroundColor: colors.card,
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
-    boxShadow: shadow.sm,
-  },
-  starts: {
-    width: "14rem",
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: space["3"],
-    padding: space["3"],
+    minWidth: 0,
   },
-  startsText: {
+  headWords: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "flex-start",
-    gap: space["1"],
+    flexGrow: 1,
+    minWidth: 0,
   },
-  ends: {
-    alignItems: "center",
-    gap: space["2"],
-    paddingInline: space["3"],
-    paddingBlock: space["2"],
+  // Its name, the panel's heading, set as the words beside it are.
+  name: {
+    display: "flex",
+    margin: 0,
+    minWidth: 0,
+    fontSize: "inherit",
+    fontWeight: "inherit",
   },
-  // CSS zoom, not a transform: the drawing takes the room it shows at, so
-  // it centres and scrolls as it is seen.
-  zoom50: { zoom: 0.5 },
-  zoom75: { zoom: 0.75 },
-  zoom90: { zoom: 0.9 },
-  zoom100: { zoom: 1 },
-  zoom110: { zoom: 1.1 },
-  zoom125: { zoom: 1.25 },
-  zoom150: { zoom: 1.5 },
+  // The state keeps its words on one line, however long the name.
+  state: { display: "flex", flexShrink: 0 },
+  view: { display: "contents" },
 });
 
-/** The zooms the canvas steps through, each a scale of its own. */
-const zooms = [
-  { scale: 0.5, style: styles.zoom50 },
-  { scale: 0.75, style: styles.zoom75 },
-  { scale: 0.9, style: styles.zoom90 },
-  { scale: 1, style: styles.zoom100 },
-  { scale: 1.1, style: styles.zoom110 },
-  { scale: 1.25, style: styles.zoom125 },
-  { scale: 1.5, style: styles.zoom150 },
-] as const;
+/** A step's mark at the head of its panel, as the concept's panel draws it. */
+const panelMarks: Record<string, IconData> = {
+  generate: SparklesIcon,
+  decide: UsersIcon,
+  if: CircleHelpIcon,
+  forEach: RepeatIcon,
+  wait: ClockIcon,
+  waitForEvent: ClockIcon,
+  raise: HistoryIcon,
+};
 
-/** Where the canvas starts: as drawn, unzoomed. */
-const unzoomed = 3;
+const panelMarkOf = (kind: string): IconData =>
+  panelMarks[kind] ?? ArrowRightIcon;
 
-/** The room the canvas keeps around the drawing, in pixels, each way. */
-const margin = 96;
+/** Fields that place a step, not set it: drawn on the canvas, never listed. */
+const placing = new Set(["id", "type", "title", "then", "else", "do", "try"]);
+
+/** Fields read as how a step behaves, not what it does: its Settings. */
+const behaving = new Set(["timeout", "state", "catch", "while", "if"]);
+
+/** Each field's name, as a person reads it. */
+const fieldNames: Record<string, MessageDescriptor> = {
+  condition: msg`Condition`,
+  instructions: msg`Instructions`,
+  input: msg`Input`,
+  returns: msg`Returns`,
+  prompt: msg`Question`,
+  recipients: msg`Who decides`,
+  decision: msg`Decision`,
+  connection: msg`Connection`,
+  action: msg`Action`,
+  files: msg`Files`,
+  brain: msg`Brain`,
+  app: msg`App`,
+  function: msg`Function`,
+  args: msg`Arguments`,
+  items: msg`Items`,
+  for: msg`Waits for`,
+  until: msg`Waits until`,
+  events: msg`Events`,
+  eventType: msg`Event`,
+  match: msg`Matches`,
+  error: msg`Stops with`,
+  timeout: msg`Gives up after`,
+  state: msg`Keeps`,
+  catch: msg`When it fails`,
+  while: msg`While`,
+  if: msg`Only when`,
+};
+
+/** A field's value as text: an expression as written, text as it is, the rest as compact JSON. */
+const textOf = (value: unknown): string => {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "$expr" in value &&
+    typeof value.$expr === "string"
+  ) {
+    return value.$expr;
+  }
+  if (Array.isArray(value) && value.every((each) => typeof each === "string")) {
+    return value.join(", ");
+  }
+  return JSON.stringify(value) ?? "";
+};
+
+/** A step's own fields, each its name over its value; nothing to set says so. */
+const FieldList = ({ fields }: { fields: [string, unknown][] }) => {
+  const { t, i18n } = useLingui();
+  if (fields.length === 0) {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>{t`Nothing to set here`}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+  return (
+    <ItemGroup>
+      {fields.map(([key, value]) => {
+        const name = fieldNames[key];
+        return (
+          <Item key={key} size="sm">
+            <ItemContent>
+              <ItemTitle>{name === undefined ? key : i18n._(name)}</ItemTitle>
+              <ItemDescription>{textOf(value)}</ItemDescription>
+            </ItemContent>
+          </Item>
+        );
+      })}
+    </ItemGroup>
+  );
+};
 
 /**
- * The largest zoom at which `drawing`, as drawn, fits in `room`, never
- * above as drawn; the smallest when none fits. Unzoomed while either
- * isn't there.
+ * What a step is, as core drew it: what it does, when it runs, what its
+ * ways hold. The same for anyone who reads the workflow. As the concept's
+ * panel, no row of where it goes next: the canvas draws that.
  */
-const fitting = (
-  drawing: HTMLElement | null,
-  room: HTMLElement | null
-): number => {
-  if (drawing === null || room === null) {
-    return unzoomed;
-  }
-  // As drawn: an element's offset size leaves its zoom out.
-  const width = drawing.offsetWidth;
-  const height = drawing.offsetHeight;
-  const ratio = Math.min(
-    width === 0 ? 1 : (room.clientWidth - margin) / width,
-    height === 0 ? 1 : (room.clientHeight - margin) / height
-  );
-  let chosen = 0;
-  for (const [index, zoom] of zooms.entries()) {
-    if (zoom.scale <= Math.min(ratio, 1)) {
-      chosen = index;
-    }
-  }
-  return chosen;
-};
-
-/** Where it starts, at the head of the drawing: its triggers, or by hand. */
-const Starts = ({ onTriggers }: { onTriggers: () => void }) => {
+const StepFacts = ({ task }: { task: DiagramTask }) => {
   const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.node, styles.starts)}>
-      <span {...stylex.props(styles.muted)}>
-        <Icon icon={PlayIcon} />
-      </span>
-      <div {...stylex.props(styles.startsText)}>
-        <Text as="span" color="muted" size="xs">
-          {t({ message: "Starts", context: "where a workflow starts" })}
-        </Text>
-        <Button onClick={onTriggers} size="xs" variant="ghost">
-          {t`See what starts it`}
-        </Button>
-      </div>
-    </div>
-  );
+  const lineOf = useStepLine();
+  const scopeOf = useScopeWords();
+  const items: KeyValueItem[] = [
+    {
+      id: "does",
+      label: t({ message: "What it does", context: "a workflow step" }),
+      value: task.detail ?? lineOf(task),
+    },
+  ];
+  if (task.guarded) {
+    items.push({
+      id: "when",
+      label: t({ message: "When", context: "a workflow step" }),
+      value: t`Only if its condition holds`,
+    });
+  }
+  for (const scope of task.scopes) {
+    items.push({
+      id: `${scope.kind} ${scope.name ?? ""}`,
+      label: scopeOf(scope),
+      value:
+        scope.tasks.length === 0
+          ? t`No steps`
+          : formatList(scope.tasks.map((inner) => stepName(inner))),
+    });
+  }
+  return <KeyValueList items={items} />;
 };
 
-/** Where it ends, at the foot of the drawing. */
-const Done = () => {
-  const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.node, styles.ends)}>
-      <span {...stylex.props(styles.done)}>
-        <Icon icon={CheckIcon} />
-      </span>
-      <Text as="span" size="sm" weight="medium">
-        {t({ message: "Done", context: "where a workflow ends" })}
-      </Text>
-    </div>
-  );
-};
-
-/** What the last change of a step came to, when it didn't simply pass. */
-type Outcome =
-  | { kind: "conflict" }
-  | { kind: "failing" }
-  | { kind: "failed"; reason: string };
-
-/** A step's fields as JSON, changed and saved as the draft's next revision. */
-const StepForm = ({
-  workflow,
-  draft,
+/**
+ * The panel of the step open on the canvas, read only: its mark, name and
+ * kind in one row with its state and close; what it is and where it goes;
+ * and, where its fields are known (its builders, from the draft), how it
+ * is set up and how it behaves, a tab each.
+ */
+const StepPanel = ({
   task,
   fields,
-  onDraft,
-  onDone,
-}: {
-  workflow: string;
-  draft: WorkflowDraft;
-  task: DiagramTask;
-  fields: Record<string, unknown>;
-  onDraft: (draft: WorkflowDraft) => void;
-  onDone: () => void;
-}) => {
-  const core = useCore();
-  const { t } = useLingui();
-  const [text, setText] = useState(() => JSON.stringify(fields, null, 2));
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>();
-
-  const save = async (): Promise<void> => {
-    let changed: unknown;
-    try {
-      changed = JSON.parse(text);
-    } catch {
-      changed = undefined;
-    }
-    if (
-      typeof changed !== "object" ||
-      changed === null ||
-      Array.isArray(changed)
-    ) {
-      setOutcome({ kind: "failed", reason: t`A step is a JSON object.` });
-      return;
-    }
-    setBusy(true);
-    setOutcome(undefined);
-    let saved: WorkflowDraft;
-    try {
-      saved = await core.withSession(
-        async (session) =>
-          await session.workflowResources.define(workflow, {
-            revision: draft.revision,
-            edit: { kind: "change", pointer: task.pointer, step: changed },
-          })
-      );
-    } catch (error) {
-      setOutcome(
-        draftErrors.codeOf(error) === "draft.conflict"
-          ? { kind: "conflict" }
-          : { kind: "failed", reason: changeFailureText(error) }
-      );
-      setBusy(false);
-      return;
-    }
-    setBusy(false);
-    onDraft(saved);
-    if (saved.diagram === null) {
-      setOutcome({ kind: "failing" });
-    } else {
-      onDone();
-    }
-  };
-
-  // Someone saved the draft since it was read: read it again, and the
-  // step is opened afresh on what they saved.
-  const reload = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      const latest = await core.withSession(
-        async (session) => await session.workflowResources.draft(workflow),
-        undefined,
-        { repeatable: true }
-      );
-      onDraft(latest);
-      onDone();
-    } catch (error) {
-      setOutcome({ kind: "failed", reason: failureText(error) });
-    }
-    setBusy(false);
-  };
-
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-      {...stylex.props(styles.form)}
-    >
-      <Field>
-        <FieldLabel>{t`The step, as JSON`}</FieldLabel>
-        <Textarea
-          autoResize={false}
-          onValueChange={setText}
-          rows={STEP_ROWS}
-          spellCheck={false}
-          value={text}
-        />
-      </Field>
-      <div>
-        <Button disabled={busy} type="submit">
-          {busy ? t`Checking…` : t`Check and save`}
-        </Button>
-      </div>
-      {/* Saved, and it doesn't pass: the sheet stays open. */}
-      {outcome?.kind === "failing" ? (
-        <p {...stylex.props(styles.attention)}>
-          {t`Saved, but it doesn't pass yet: Definition says what to fix.`}
-        </p>
-      ) : null}
-      {outcome?.kind === "conflict" ? (
-        <div {...stylex.props(styles.conflict)}>
-          <ErrorText>
-            {t`Someone changed this draft since you read it. Read it again, then change the step.`}
-          </ErrorText>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void reload();
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t`Read it again`}
-          </Button>
-        </div>
-      ) : null}
-      <ErrorText>
-        {outcome?.kind === "failed" ? outcome.reason : undefined}
-      </ErrorText>
-    </form>
-  );
-};
-
-/** The step opened from the canvas, beside it. */
-const StepSheet = ({
-  workflow,
-  draft,
-  task,
-  onDraft,
   onClose,
 }: {
-  workflow: string;
-  draft: WorkflowDraft;
-  task: DiagramTask | null;
-  onDraft: (draft: WorkflowDraft) => void;
+  task: DiagramTask;
+  fields: Record<string, unknown> | undefined;
   onClose: () => void;
 }) => {
-  const fields =
-    task === null ? undefined : stepFieldsAt(draft.source, task.pointer);
-  return (
-    <Sheet
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      open={task !== null}
-    >
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle>{task?.id ?? ""}</SheetTitle>
-          <SheetDescription>{task?.label ?? task?.kind ?? ""}</SheetDescription>
-        </SheetHeader>
-        <SheetBody>
-          {task === null || fields === undefined ? null : (
-            <StepForm
-              draft={draft}
-              fields={fields}
-              // Each step, and each revision of it, opens afresh.
-              key={`${task.pointer} ${draft.revision}`}
-              onDone={onClose}
-              onDraft={onDraft}
-              task={task}
-              workflow={workflow}
-            />
-          )}
-        </SheetBody>
-      </SheetContent>
-    </Sheet>
-  );
-};
-
-/** Fit, zoom and how it reads, at the canvas's top left. */
-const Controls = ({
-  zoom,
-  layout,
-  onFit,
-  onZoom,
-  onLayout,
-}: {
-  zoom: number;
-  layout: Layout;
-  onFit: () => void;
-  onZoom: (next: number) => void;
-  onLayout: (next: Layout) => void;
-}) => {
   const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.controls)}>
+  const kindOf = useKindWords();
+  const own =
+    fields === undefined
+      ? undefined
+      : Object.entries(fields).filter(([key]) => !placing.has(key));
+  const head = (
+    <div {...stylex.props(styles.head)}>
+      <IconTile icon={panelMarkOf(task.kind)} />
+      <div {...stylex.props(styles.headWords)}>
+        <h2 {...stylex.props(styles.name)}>
+          <Text as="span" truncate weight="medium">
+            {stepName(task)}
+          </Text>
+        </h2>
+        <Text as="div" color="muted" size="sm" truncate>
+          {kindOf(task.kind).kind}
+        </Text>
+      </div>
+      <span {...stylex.props(styles.state)}>
+        <Badge size="sm" variant="secondary">
+          {t`Read only`}
+        </Badge>
+      </span>
       <Button
-        aria-label={t`Fit to view`}
-        onClick={onFit}
+        aria-label={t`Close`}
+        onClick={onClose}
         size="icon-sm"
         variant="ghost"
       >
-        <Icon icon={ScanIcon} />
+        <Icon icon={XIcon} />
       </Button>
-      <Button
-        aria-label={t`Zoom out`}
-        disabled={zoom === 0}
-        onClick={() => {
-          onZoom(zoom - 1);
-        }}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <Icon icon={ZoomOutIcon} />
-      </Button>
-      <Button
-        aria-label={t`Zoom in`}
-        disabled={zoom === zooms.length - 1}
-        onClick={() => {
-          onZoom(zoom + 1);
-        }}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <Icon icon={ZoomInIcon} />
-      </Button>
-      {layout === "side" ? (
-        <Button
-          aria-label={t`Lay it out top to bottom`}
-          onClick={() => {
-            onLayout("stacked");
-          }}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={TableIcon} />
-        </Button>
-      ) : (
-        <Button
-          aria-label={t`Lay it out left to right`}
-          onClick={() => {
-            onLayout("side");
-          }}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={SplitIcon} />
-        </Button>
-      )}
     </div>
+  );
+  // Where its fields aren't known (someone who uses it: core sends them
+  // the drawing alone), what it is and where it goes, with no tabs.
+  if (own === undefined) {
+    return (
+      <SidePanel aria-label={t`Step`} framed>
+        <SidePanelContent>
+          {head}
+          <StepFacts task={task} />
+        </SidePanelContent>
+      </SidePanel>
+    );
+  }
+  return (
+    <SidePanel aria-label={t`Step`} framed>
+      <Tabs defaultValue="overview">
+        <SidePanelContent>
+          {head}
+          <TabsList
+            aria-label={t({
+              message: "What the step shows",
+              context: "a workflow step's tabs",
+            })}
+            fullWidth
+          >
+            <TabsTrigger value="overview">{t`Overview`}</TabsTrigger>
+            <TabsTrigger value="setup">{t`Setup`}</TabsTrigger>
+            <TabsTrigger value="settings">
+              {t({ message: "Settings", context: "a workflow step's tab" })}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent style={styles.view} value="overview">
+            <StepFacts task={task} />
+          </TabsContent>
+          <TabsContent style={styles.view} value="setup">
+            <FieldList fields={own.filter(([key]) => !behaving.has(key))} />
+          </TabsContent>
+          <TabsContent style={styles.view} value="settings">
+            <FieldList fields={own.filter(([key]) => behaving.has(key))} />
+          </TabsContent>
+        </SidePanelContent>
+      </Tabs>
+    </SidePanel>
   );
 };
 
 /**
- * Why a step can't be changed, while the draft doesn't pass: the Flow
- * then still draws it as it last passed here.
+ * Why the drawing may be behind, while the draft doesn't pass: the Flow
+ * then still draws it as it last passed here, when it has (`drawn`).
  */
-const Caption = () => {
+const Caption = ({ drawn }: { drawn: boolean }) => {
   const { t } = useLingui();
   return (
     <p {...stylex.props(styles.caption)}>
-      {t`The draft doesn't pass yet: fix it under Definition to change steps here. The Flow shows it as it last passed.`}
+      {t`The draft doesn't pass yet: ask Grasp in the chat to fix it.`}
+      {drawn ? ` ${t`Its steps show as they last passed.`}` : null}
     </p>
   );
 };
+
+/** Nothing to draw: `words`, in the middle of the room the canvas would take. */
+const Nothing = ({ words }: { words: string }) => (
+  <div {...stylex.props(styles.nothing)}>
+    <Empty size="sm" style={styles.empty}>
+      <EmptyHeader>
+        <EmptyDescription>{words}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  </div>
+);
 
 /**
  * The diagram to draw: the draft's, or, while it has problems and none,
@@ -544,101 +391,134 @@ const useDrawn = (draft: WorkflowDraft): WorkflowDiagram | null => {
   return draft.diagram ?? drawn;
 };
 
+/** The step open on the canvas, kept by its ID so a new drawing finds it again. */
+const useOpenStep = (diagram: WorkflowDiagram | null) => {
+  const [open, setOpen] = useState<string | null>(null);
+  const find = (tasks: readonly DiagramTask[]): DiagramTask | null => {
+    for (const task of tasks) {
+      if (task.id === open) {
+        return task;
+      }
+      for (const scope of task.scopes) {
+        const inner = find(scope.tasks);
+        if (inner !== null) {
+          return inner;
+        }
+      }
+    }
+    return null;
+  };
+  return {
+    step: diagram === null ? null : find(diagram.tasks),
+    open: (task: DiagramTask) => {
+      setOpen(task.id);
+    },
+    close: () => {
+      setOpen(null);
+    },
+  };
+};
+
 /**
- * The Flow of a workflow, drawn from its draft, for its builders:
- * `onDraft` takes each draft a change here saves.
+ * The Flow of a workflow, drawn from its draft, for its builders, with
+ * `trigger`, the kind of its first trigger (null: by hand).
  */
 export const WorkflowFlow = ({
-  workflow,
   draft,
-  onDraft,
-  onDefinition,
-  onTriggers,
+  trigger,
 }: {
-  workflow: string;
   draft: WorkflowDraft;
-  onDraft: (draft: WorkflowDraft) => void;
-  /** Shows the JSON behind it, in its Settings' Definition. */
-  onDefinition: () => void;
-  /** Shows what starts it, in its Settings' Triggers. */
-  onTriggers: () => void;
+  trigger: TriggerKind | null | undefined;
 }) => {
   const { t } = useLingui();
-  const [zoom, setZoom] = useState(unzoomed);
-  const [layout, setLayout] = useState<Layout>("side");
-  const [step, setStep] = useState<DiagramTask | null>(null);
-  const room = useRef<HTMLDivElement>(null);
-  const drawing = useRef<HTMLDivElement>(null);
   const diagram = useDrawn(draft);
-  // A step is changed on the draft it was drawn from: while the draft
-  // doesn't pass, the drawing is of an earlier one, and stays as it is.
-  const changeable = draft.diagram !== null;
-
-  const fit = (): void => {
-    setZoom(fitting(drawing.current, room.current));
-    room.current?.scrollTo({ left: 0, top: 0 });
-  };
-  // As the prototype's canvas opens: the whole of it in view.
-  useEffect(() => {
-    setZoom(fitting(drawing.current, room.current));
-  }, []);
-
-  const { style: scale } = zooms[zoom] ?? zooms[unzoomed];
-  // It fills the room the page gives it, edge to edge, the ground taking
-  // what its caption leaves.
+  const { step, open, close } = useOpenStep(diagram);
   return (
     <div {...stylex.props(styles.flow)}>
-      <div {...stylex.props(styles.flow, styles.over)}>
-        <Controls
-          layout={layout}
-          onFit={fit}
-          onLayout={setLayout}
-          onZoom={setZoom}
-          zoom={zoom}
+      {draft.diagram === null ? <Caption drawn={diagram !== null} /> : null}
+      {diagram === null ? (
+        // Nothing passed yet, as a new workflow starts: its builders
+        // tell Grasp how the work runs, in its chat beside the Flow.
+        <Nothing
+          words={t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}
         />
-        <div {...stylex.props(styles.json)}>
-          <Button onClick={onDefinition} size="sm" variant="outline">
-            <Icon icon={CodeIcon} />
-            {t`Edit JSON`}
-          </Button>
-        </div>
-        <div {...stylex.props(styles.ground)} data-ground="" ref={room}>
-          {diagram === null ? (
-            // Nothing passed yet, as a new workflow starts: its builders
-            // tell Grasp how the work runs, in its chat beside the Flow.
-            <Empty size="sm" style={styles.empty}>
-              <EmptyHeader>
-                <EmptyDescription>{t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            // In the middle of the ground while it fits; from its start
-            // once it is larger, so all of it scrolls into view.
-            <div {...stylex.props(styles.drawing, scale)} ref={drawing}>
-              <WorkflowDiagramView
-                canvas={{
-                  layout,
-                  start: <Starts onTriggers={onTriggers} />,
-                  end: <Done />,
-                  onStep: changeable ? setStep : undefined,
-                }}
-                diagram={diagram}
-                label={t`Diagram`}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-      {changeable ? null : <Caption />}
-      <StepSheet
-        draft={draft}
-        onClose={() => {
-          setStep(null);
-        }}
-        onDraft={onDraft}
-        task={step}
-        workflow={workflow}
-      />
+      ) : (
+        <WorkflowCanvas
+          chosen={step?.id ?? null}
+          diagram={diagram}
+          label={t`Diagram`}
+          onStep={open}
+          panel={
+            step === null
+              ? undefined
+              : {
+                  content: (
+                    <StepPanel
+                      // From the text the drawing came from: while the
+                      // draft doesn't pass, the drawing is an earlier one.
+                      fields={
+                        draft.diagram === null
+                          ? undefined
+                          : stepFieldsAt(draft.source, step.pointer)
+                      }
+                      // Each step opens afresh.
+                      key={step.pointer}
+                      onClose={close}
+                      task={step}
+                    />
+                  ),
+                  onClose: close,
+                }
+          }
+          source={draft.source}
+          trigger={trigger}
+        />
+      )}
+    </div>
+  );
+};
+
+/**
+ * The Flow of a workflow's live version, for anyone it is shared with who
+ * doesn't build it: read only, as core drew what runs (never the draft,
+ * nor its steps' fields, which can hold a sensitive default).
+ */
+export const LiveFlow = ({
+  published,
+}: {
+  published: WorkflowPublishedDiagram | null;
+}) => {
+  const { t } = useLingui();
+  const { step, open, close } = useOpenStep(published?.diagram ?? null);
+  return (
+    <div {...stylex.props(styles.flow)}>
+      {published === null ? (
+        <Nothing
+          words={t`This workflow isn't live yet. Its steps show here once it's published.`}
+        />
+      ) : (
+        <WorkflowCanvas
+          chosen={step?.id ?? null}
+          diagram={published.diagram}
+          label={t`Diagram`}
+          onStep={open}
+          panel={
+            step === null
+              ? undefined
+              : {
+                  content: (
+                    <StepPanel
+                      fields={undefined}
+                      key={step.pointer}
+                      onClose={close}
+                      task={step}
+                    />
+                  ),
+                  onClose: close,
+                }
+          }
+        />
+      )}
     </div>
   );
 };

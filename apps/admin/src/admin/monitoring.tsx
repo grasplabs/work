@@ -390,13 +390,7 @@ const Figures = ({
 );
 
 /** A count over time: an area by the hour, where bars would stand as a comb; bars by the day. */
-const Volume = ({
-  read,
-  dataKey,
-}: {
-  read: MonitoringRead;
-  dataKey: string;
-}) =>
+const Volume = ({ read, dataKey }: { read: MonitoringRead; dataKey: string }) =>
   read.bucket === "hour" ? (
     <ChartArea dataKey={dataKey} />
   ) : (

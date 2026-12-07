@@ -21,7 +21,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
-import { onboardingStore } from "./onboarding/store.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 
 // What Grasp knows about a piece of work, for its Knowledge tab
 // (GRA-1253): the brain's own sentences about it, each with what it rests

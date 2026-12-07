@@ -19,6 +19,7 @@ import {
 } from "../src/db/schema.ts";
 import {
   declineChatActions,
+  declineUnwaited,
   expireHeldActions,
   heldFor as heldRowFor,
   take,
@@ -664,6 +665,175 @@ describe("a side effect from chat", () => {
       declined,
       declined,
     ]);
+  });
+
+  it("nothing of core's waits on any more is declined for its person once, however often core asks, and one never held is no refusal", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    await hold(inChat(anna), mail(connectionId));
+    const held = await heldFor(anna);
+    const neverHeld = crypto.randomUUID();
+    // Core asks again after a crash, not knowing the first one landed.
+    const first = await exports.default.declineUnwaited({
+      person: anna,
+      id: held.id,
+    });
+    const again = await exports.default.declineUnwaited({
+      person: anna,
+      id: held.id,
+    });
+    const unknown = await exports.default.declineUnwaited({
+      person: anna,
+      id: neverHeld,
+    });
+    const events = await audit.events();
+    expect({
+      first,
+      again,
+      unknown,
+      ran: server.ran,
+      left: await leftFor(connectionId),
+      aboutUnknown: events.filter(
+        ({ detail }) => detail.pendingActionId === neverHeld
+      ),
+    }).toStrictEqual({
+      first: true,
+      again: false,
+      unknown: false,
+      ran: [],
+      left: { held: [], answers: [] },
+      aboutUnknown: [],
+    });
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.action.declined", actor: "person", outcome: null },
+    ]);
+    // The one decline, whole: by Anna, of her held action.
+    const made: unknown = expect.any(String);
+    expect(
+      events.filter(({ action }) => action === "connection.action.declined")
+    ).toStrictEqual([
+      {
+        id: made,
+        at: made,
+        source: "connect",
+        actor: { type: "person", userId: anna.userId },
+        action: "connection.action.declined",
+        target: { type: "connection", id: connectionId },
+        provenance: [],
+        detail: {
+          pendingActionId: held.id,
+          action: "mail.send",
+          resource: null,
+          subjectType: "agent",
+          subjectId: "agent-chat",
+          onBehalfOf: anna.userId,
+          mode: "interactive",
+          inputHash: held.inputHash,
+        },
+      },
+    ]);
+  });
+
+  it("nothing of core's waits on any more, and that its person decides as core declines it, stays as they decided it, recorded as theirs alone", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const calls = [
+      mail(connectionId, "ben@acme.test"),
+      mail(connectionId, "cleo@acme.test"),
+    ];
+    for (const call of calls) {
+      // oxlint-disable-next-line no-await-in-loop -- held one after the other
+      await hold(inChat(anna), call);
+    }
+    const waiting = await waitingFor(anna);
+    const confirmedHeld = waiting.find(
+      ({ idempotencyKey }) => idempotencyKey === calls[0]?.idempotencyKey
+    );
+    const declinedHeld = waiting.find(
+      ({ idempotencyKey }) => idempotencyKey === calls[1]?.idempotencyKey
+    );
+    if (confirmedHeld === undefined || declinedHeld === undefined) {
+      throw new Error("Expected held actions");
+    }
+    // Anna presses each card once core's decline found the action, before
+    // it takes it: Confirm on one, Decline on the other.
+    const declinedAs = async (
+      held: PendingAction,
+      press: () => Promise<unknown>
+    ): Promise<boolean> => {
+      let pressed: Promise<unknown> | undefined;
+      return await declineUnwaited(
+        {
+          ...env,
+          DB: racingDb(async () => {
+            pressed ??= press();
+            await pressed;
+          }),
+        },
+        { person: anna, id: held.id }
+      );
+    };
+    const afterConfirm = await declinedAs(
+      confirmedHeld,
+      async () => await confirm(anna, confirmedHeld)
+    );
+    const afterDecline = await declinedAs(declinedHeld, async () => {
+      await decline(anna, declinedHeld);
+    });
+    expect({
+      afterConfirm,
+      afterDecline,
+      ran: server.ran,
+      waiting: await waitingFor(anna),
+    }).toStrictEqual({
+      afterConfirm: false,
+      afterDecline: false,
+      ran: [{ tool: "mail.send", input: calls[0]?.input }],
+      waiting: [],
+    });
+    // Anna's own decisions, and no refusal: nobody was refused anything.
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      { action: "connection.action.confirmed", actor: "person", outcome: null },
+      { action: "connection.call", actor: "agent", outcome: "ok" },
+      { action: "connection.action.declined", actor: "person", outcome: null },
+    ]);
+  });
+
+  it("is declined as nothing waits on it any more only for its own person: another's is refused as not found, and recorded as refused", async () => {
+    const anna = someone();
+    const ben = someone();
+    const connectionId = await addConnection();
+    await hold(inChat(anna), mail(connectionId));
+    const held = await heldFor(anna);
+    const byBen = await outcome(
+      exports.default.declineUnwaited({ person: ben, id: held.id })
+    );
+    const events = await audit.events();
+    const stillWaiting = await waitingFor(anna);
+    expect({
+      byBen,
+      stillWaiting: stillWaiting.map(({ id }) => id),
+      refused: events
+        .filter(({ action }) => action === "connection.action.decline_refused")
+        .map(({ actor, detail }) => ({
+          actor,
+          pendingActionId: detail.pendingActionId,
+          reason: detail.reason,
+        })),
+    }).toStrictEqual({
+      byBen: "connect.pending_not_found",
+      stillWaiting: [held.id],
+      refused: [
+        {
+          actor: { type: "person", userId: ben.userId },
+          pendingActionId: held.id,
+          reason: "connect.pending_not_found",
+        },
+      ],
+    });
   });
 
   it("without a key of its caller's is held under one connect makes, once however often it is asked while it waits, and runs once when confirmed", async () => {
@@ -1443,10 +1613,8 @@ describe("a side effect from chat", () => {
       ).length,
       refusesNonsense: await exports.default
         .dropForRemovedApp({ appId: removed, more: true })
-        .then(
-          () => "ok",
-          (error: unknown) => connectErrors.codeOf(error)
-        ),
+        .then(() => "ok")
+        .catch((error: unknown) => connectErrors.codeOf(error)),
     }).toStrictEqual({
       waiting: [appOrigin.context],
       expired: 1,
@@ -1578,27 +1746,27 @@ const later = (ms: number) => {
   vi.setSystemTime(Date.now() + ms);
 };
 
+/**
+ * Holds a mail from a Teams chat, as core signs it there: ending at
+ * `heldUntil`, the company's midnight. Without a key of its own, as the
+ * chat's agent calls, so connect makes one that carries the chat.
+ */
+const holdFromTeams = async (
+  person: ConnectionPerson,
+  connectionId: string,
+  heldUntil: number
+): Promise<PendingAction> => {
+  const { idempotencyKey: _key, ...call } = mail(connectionId);
+  await hold(inChat(person), call, { heldUntil });
+  return await heldFor(person);
+};
+
 describe("a write held from a chat platform", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
   const hourMs = 60 * 60 * 1000;
-
-  /**
-   * Holds a mail from a Teams chat, as core signs it there: ending at
-   * `heldUntil`, the company's midnight. Without a key of its own, as the
-   * chat's agent calls, so connect makes one that carries the chat.
-   */
-  const holdFromTeams = async (
-    person: ConnectionPerson,
-    connectionId: string,
-    heldUntil: number
-  ): Promise<PendingAction> => {
-    const { idempotencyKey: _key, ...call } = mail(connectionId);
-    await hold(inChat(person), call, { heldUntil });
-    return await heldFor(person);
-  };
 
   it("runs when pressed the same day, and says when it ends", async () => {
     const anna = someone();
@@ -1742,6 +1910,38 @@ describe("a write held from a chat platform", () => {
         outcome: "expired",
       },
       { action: "connection.action.declined", actor: "person", outcome: null },
+    ]);
+  });
+
+  it("whose day ends as core declines it, nothing of core's waiting on it any more, is expired by the clock alone", async () => {
+    const anna = someone();
+    const connectionId = await addConnection();
+    const midnight = Date.now() + hourMs;
+    const held = await holdFromTeams(anna, connectionId, midnight);
+    // Connect's clock passes midnight once core's decline found the
+    // action, before it takes it.
+    let expired: Promise<void> | undefined;
+    const declined = await declineUnwaited(
+      {
+        ...env,
+        DB: racingDb(async () => {
+          expired ??= expireHeldActions(env, new Date(midnight));
+          await expired;
+        }),
+      },
+      { person: anna, id: held.id }
+    );
+    expect({ declined, waiting: await waitingFor(anna) }).toStrictEqual({
+      declined: false,
+      waiting: [],
+    });
+    await expect(eventsFor(connectionId)).resolves.toStrictEqual([
+      { action: "connection.call", actor: "agent", outcome: "held" },
+      {
+        action: "connection.action.expired",
+        actor: "system",
+        outcome: "expired",
+      },
     ]);
   });
 

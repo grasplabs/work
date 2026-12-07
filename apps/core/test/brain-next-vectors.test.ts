@@ -341,9 +341,9 @@ const restart = async (): Promise<void> => {
   await runInDurableObject(store(), (_instance, state) => {
     state.abort("Restarted by the test");
   }).catch((error: unknown) => {
-    if (
-      !(error instanceof Error && /Restarted by the test/u.test(error.message))
-    ) {
+    if (!(
+      error instanceof Error && /Restarted by the test/u.test(error.message)
+    )) {
       throw error;
     }
   });

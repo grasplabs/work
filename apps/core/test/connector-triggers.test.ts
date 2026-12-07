@@ -476,33 +476,47 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       },
       "connect"
     );
-    // Its reads kept failing: the service isn't switched on for Grasp,
-    // as connect's own tests show it records that (google-events.test.ts,
-    // declared-events.test.ts), or for a cause that says nothing more.
-    const failed = (serviceOff: boolean) => {
+    // Its reads kept failing, as connect's own tests show it records each
+    // cause (google-events.test.ts, declared-events.test.ts,
+    // sync-reads.test.ts): the service isn't switched on for Grasp; the
+    // company's own settings block it; the source itself fails; or a
+    // cause that says nothing more.
+    const failed = (
+      cause: Pick<
+        SourceEventDetail,
+        "serviceOff" | "orgBlocked" | "failsSource"
+      >,
+      status?: number
+    ) => {
       const source: SourceEventDetail = {
         type: "m365.mail.received",
         resource: "mailbox-ben",
-        ...(serviceOff ? { serviceOff: true } : {}),
+        ...cause,
       };
       return createAuditEvent(
         {
           actor: { type: "system" },
           action: "connection.events.failed",
           target: { type: "connection", id: shared },
-          detail: { ...source, status: 403, failures: 10 },
+          detail: {
+            ...source,
+            ...(status === undefined ? {} : { status }),
+            failures: 10,
+          },
         },
         "connect"
       );
     };
-    const serviceOff = failed(true);
-    const otherwise = failed(false);
-    await inConnectOutbox(stopped);
-    await inConnectOutbox(serviceOff);
-    await inConnectOutbox(otherwise);
+    const failures = [
+      failed({ serviceOff: true }, 403),
+      failed({ orgBlocked: true }, 403),
+      failed({ failsSource: true }),
+      failed({}, 500),
+    ];
+    await Promise.all([stopped, ...failures].map(inConnectOutbox));
     await drainAuditOutboxesNoticing(env);
     // A drain cut short hands the same events over again.
-    await noticeSources(env, [stopped, serviceOff, otherwise]);
+    await noticeSources(env, [stopped, ...failures]);
     // The same action recorded by anyone but connect tells nobody.
     await noticeSources(env, [
       createAuditEvent(
@@ -528,17 +542,19 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       read: false,
     };
     expect({
-      inLog: [stopped, serviceOff, otherwise].map(({ id }) =>
+      inLog: [stopped, ...failures].map(({ id }) =>
         logged.some((event) => event.id === id)
       ),
       owner: told.toSorted((a, b) => a.reason.localeCompare(b.reason)),
       other: await stopsToldTo(other),
     }).toStrictEqual({
-      inLog: [true, true, true],
+      inLog: [true, true, true, true, true],
       owner: [
         { ...notice, reason: "failed" },
+        { ...notice, reason: "org_blocked" },
         { ...notice, reason: "refused" },
         { ...notice, reason: "service_off" },
+        { ...notice, reason: "source_failed" },
       ],
       other: [],
     });

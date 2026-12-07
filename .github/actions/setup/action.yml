@@ -78,8 +78,11 @@ runs:
         package-manager-cache: false
     # pnpm by Corepack (part of Node.js 24), which runs only the download
     # whose SHA-512 package.json's packageManager pins; Renovate updates
-    # the pin with the version. Vite+ is then the lockfile's (on PATH
-    # below), checked by its integrity as every package is. Not by Vite+'s
+    # the pin with the version. Its `pnpm` on PATH (`corepack enable`) is
+    # the one every later step runs, Vite+ too: with no global `vp`, Vite+
+    # runs the package manager on PATH and downloads none of its own. Vite+
+    # is then the lockfile's (on PATH below), checked by its integrity as
+    # every package is. Not by Vite+'s
     # own installer, as before: that ran a script fetched by a git tag,
     # which can be moved; the script downloaded the vp binary unchecked,
     # and the binary installed its own dependencies with no lockfile and
@@ -88,9 +91,8 @@ runs:
     # the hash again. Each try bounded, as the installer's were after its
     # downloads went quiet for minutes on 3 December 2026: 30 s (`-k 5`: a
     # child that ignores the end is killed 5 s later), then another, 2 s
-    # on, three at most: 1 minute 49 s at worst. With vp's own download
-    # below (about 2 minutes at worst), inside the tightest job that sets
-    # up (review-tier.yml, 5 minutes).
+    # on, three at most: 1 minute 49 s at worst, inside the tightest job
+    # that sets up (review-tier.yml, 5 minutes).
     - shell: bash
       run: |
         export COREPACK_HOME="$RUNNER_TEMP/corepack"
@@ -107,6 +109,7 @@ runs:
           echo "::warning::pnpm didn't install (exit $status, try $try of 3); trying again in 2 s."
           sleep 2
         done
+        corepack enable pnpm
     # node_modules are keyed by what the install reads, not by whole
     # package.json files: hashing those, a pull request that only edited a
     # script missed the cache and installed again, 6 of 10 merge-queue runs
@@ -126,7 +129,7 @@ runs:
       if: inputs.secrets != 'true' && (inputs.cache != 'false' || inputs.save == 'true')
       shell: bash
       run: |
-        echo "store-path=$(corepack pnpm store path)" >> "$GITHUB_OUTPUT"
+        echo "store-path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
         echo "store=pnpm-store-$RUNNER_OS-$RUNNER_ARCH-$LOCKFILE_HASH" >> "$GITHUB_OUTPUT"
         manifests=$(jq -S -c '{file: input_filename} + ({name, version, bin, directories, dependencies, devDependencies, peerDependencies, peerDependenciesMeta, optionalDependencies, bundleDependencies, bundledDependencies, dependenciesMeta, engines, packageManager, devEngines, pnpm, overrides, resolutions, workspaces} | with_entries(select(.value != null))) + {scripts: ((.scripts // {}) | with_entries(select(.key | test("^(pre|post)?(install|prepare)$"))))}' package.json apps/*/package.json packages/*/package.json packages/connectors/*/package.json)
         modules_hash=$( (echo "$manifests"; cat .node-version pnpm-lock.yaml pnpm-workspace.yaml) | sha256sum | cut -d ' ' -f 1)
@@ -171,22 +174,13 @@ runs:
         SECRETS: ${{ inputs.secrets }}
       run: |
         if [ "$SECRETS" = true ]; then
-          corepack pnpm install --frozen-lockfile --ignore-scripts
+          pnpm install --frozen-lockfile --ignore-scripts
         else
-          corepack pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile
         fi
     # The workspace's tools (cf, wrangler, vp) on PATH for every later step.
     - shell: bash
       run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
-    # The lockfile's Vite+ (`vp`). It runs pnpm from its own copy, which it
-    # downloads on its first command and checks against packageManager's
-    # SHA-512 too (it can't take Corepack's): fetched here, each of vp's
-    # four tries bounded to 30 s (its default is 10 minutes).
-    - if: inputs.secrets != 'true'
-      shell: bash
-      run: |
-        echo "VP_DOWNLOAD_TIMEOUT=30" >> "$GITHUB_ENV"
-        VP_DOWNLOAD_TIMEOUT=30 node_modules/.bin/vp pm cache dir > /dev/null
     # The store first: node_modules saved without it are what broke before.
     - if: inputs.secrets != 'true' && steps.modules.outputs.cache-hit != 'true' && steps.store-first.outputs.cache-hit != 'true' && steps.store-late.outputs.cache-hit != 'true' && inputs.save == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

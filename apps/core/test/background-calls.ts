@@ -48,13 +48,14 @@ export const countBackgroundCalls = (): void => {
   if (Reflect.get(original, counted) === true) {
     return;
   }
-  const wrapped = async (specifier: string): Promise<unknown> => {
+  // Every argument passed on: Vitest 5's runner imports a setup file again
+  // before each test file with `{ invalidate: true }`, which, dropped, ran
+  // start-each-file.ts for a worker's first file alone.
+  const wrapped = async (...args: unknown[]): Promise<unknown> => {
     calls.started += 1;
     calls.out += 1;
     try {
-      const imported: unknown = await Reflect.apply(original, runner, [
-        specifier,
-      ]);
+      const imported: unknown = await Reflect.apply(original, runner, args);
       return imported;
     } finally {
       calls.out -= 1;

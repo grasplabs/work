@@ -258,6 +258,34 @@ const twoVersions = async (
   };
 };
 
+/**
+ * A document of three versions, each marked fully extracted as
+ * extraction marks its last piece: the first with a memory; the second's
+ * mark for `secondFor`'s readers. The third, as `reader` sees its change.
+ */
+const threeMarkedVersions = async (
+  group: string,
+  secondFor: string,
+  reader: Reader
+) => {
+  const source = unique("doc");
+  const text = "Acme renews in March.";
+  const first = await addVersion(source, text, audience(group));
+  await remember(
+    audience(group),
+    [customer("c", "Acme")],
+    [drawn("c", first, "Acme renews in March", "Acme renews in March")]
+  );
+  const second = await addVersion(source, `${text} Second.`, audience(group));
+  await markExtracted(second, secondFor);
+  const third = await addVersion(source, `${text} Third.`, audience(group));
+  await markExtracted(third, group);
+  return {
+    second: await changeOf(second, reader),
+    third: await changeOf(third, reader),
+  };
+};
+
 describe("what a version changed", () => {
   // Threat 3, 4, 5: the second version's change: what it added, the
   // earlier memory it replaced, the fact it made contested and with what,
@@ -390,38 +418,14 @@ describe("what a version changed", () => {
     ]);
   });
 
-  /**
-   * A document of three versions, each marked fully extracted as
-   * extraction marks its last piece: the first with a memory; the second's
-   * mark for `secondFor`'s readers. The third, as `reader` sees its change.
-   */
-  const marked = async (group: string, secondFor: string, reader: Reader) => {
-    const source = unique("doc");
-    const text = "Acme renews in March.";
-    const first = await addVersion(source, text, audience(group));
-    await remember(
-      audience(group),
-      [customer("c", "Acme")],
-      [drawn("c", first, "Acme renews in March", "Acme renews in March")]
-    );
-    const second = await addVersion(source, `${text} Second.`, audience(group));
-    await markExtracted(second, secondFor);
-    const third = await addVersion(source, `${text} Third.`, audience(group));
-    await markExtracted(third, group);
-    return {
-      second: await changeOf(second, reader),
-      third: await changeOf(third, reader),
-    };
-  };
-
   // A mark ends every earlier memory; the first mark the reader may read
   // that did is the one credited, and one they may not read is as absent.
   it("credits an earlier memory to the first mark the reader sees that ended it", async () => {
     const group = unique("group");
     const reader = readerOf(unique("reader"), group);
     const [seen, hidden] = await Promise.all([
-      marked(group, group, reader),
-      marked(group, unique("hidden"), reader),
+      threeMarkedVersions(group, group, reader),
+      threeMarkedVersions(group, unique("hidden"), reader),
     ]);
 
     expect({
@@ -543,6 +547,80 @@ describe("what a version changed", () => {
   });
 });
 
+/**
+ * A document whose first version says Acme is active, and whose version
+ * `endsIn` says Acme is churning, which replaces it; each text keeps
+ * every quote, so nothing leaves the text. With `hidden`, a memory only
+ * that group may read says Acme is gone first: in a middle version only
+ * it may read (`"middle"`), or in the same version, learned before the
+ * churn (`"same"`). The version that replaces it, as `reader` sees its
+ * change.
+ */
+const replacedWith = async (
+  group: string,
+  hidden: { group: string; where: "middle" | "same" } | undefined,
+  reader: Reader
+) => {
+  const source = unique("doc");
+  const first = await addVersion(source, "Acme is Active.", audience(group));
+  const { entities } = await remember(
+    audience(group),
+    [customer("c", "Acme")],
+    [
+      drawn("c", first, "Acme is Active", "Acme is active", {
+        attribute: "status",
+        value: "Active",
+      }),
+    ]
+  );
+  const acme = entities.c ?? "";
+  const gone = async (doc: { source: string; version: number }) => {
+    if (hidden === undefined) {
+      return;
+    }
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: audience(hidden.group),
+      reader: readerOf(unique("writer"), hidden.group, group),
+      entities: [customer("c", "Acme", { id: acme })],
+      memories: [
+        drawn("c", doc, "Acme is Gone", "Acme is gone", {
+          attribute: "status",
+          value: "Gone",
+        }),
+      ],
+    });
+  };
+  if (hidden?.where === "middle") {
+    await gone(
+      await addVersion(
+        source,
+        "Acme is Active. Acme is Gone.",
+        audience(hidden.group)
+      )
+    );
+  }
+  const last = await addVersion(
+    source,
+    "Acme is Active. Acme is Gone. Acme is Churning.",
+    audience(group)
+  );
+  if (hidden?.where === "same") {
+    await gone(last);
+  }
+  await remember(
+    audience(group),
+    [customer("c", "Acme", { id: acme })],
+    [
+      drawn("c", last, "Acme is Churning", "Acme is churning", {
+        attribute: "status",
+        value: "Churning",
+      }),
+    ]
+  );
+  return { seen: await changeOf(last, reader), acme };
+};
+
 describe("who reads what a version changed", () => {
   // Threat 1: a version they may not read answers as one nobody added.
   it("answers a version the reader may not read as one nobody added", async () => {
@@ -650,80 +728,6 @@ describe("who reads what a version changed", () => {
     expect(whole?.added).toContain("Acme is gone");
     expect(whole?.entities[globexName]).toBeFalsy();
   });
-
-  /**
-   * A document whose first version says Acme is active, and whose version
-   * `endsIn` says Acme is churning, which replaces it; each text keeps
-   * every quote, so nothing leaves the text. With `hidden`, a memory only
-   * that group may read says Acme is gone first: in a middle version only
-   * it may read (`"middle"`), or in the same version, learned before the
-   * churn (`"same"`). The version that replaces it, as `reader` sees its
-   * change.
-   */
-  const replacedWith = async (
-    group: string,
-    hidden: { group: string; where: "middle" | "same" } | undefined,
-    reader: Reader
-  ) => {
-    const source = unique("doc");
-    const first = await addVersion(source, "Acme is Active.", audience(group));
-    const { entities } = await remember(
-      audience(group),
-      [customer("c", "Acme")],
-      [
-        drawn("c", first, "Acme is Active", "Acme is active", {
-          attribute: "status",
-          value: "Active",
-        }),
-      ]
-    );
-    const acme = entities.c ?? "";
-    const gone = async (doc: { source: string; version: number }) => {
-      if (hidden === undefined) {
-        return;
-      }
-      await shared().addMemories({
-        change: crypto.randomUUID(),
-        access: audience(hidden.group),
-        reader: readerOf(unique("writer"), hidden.group, group),
-        entities: [customer("c", "Acme", { id: acme })],
-        memories: [
-          drawn("c", doc, "Acme is Gone", "Acme is gone", {
-            attribute: "status",
-            value: "Gone",
-          }),
-        ],
-      });
-    };
-    if (hidden?.where === "middle") {
-      await gone(
-        await addVersion(
-          source,
-          "Acme is Active. Acme is Gone.",
-          audience(hidden.group)
-        )
-      );
-    }
-    const last = await addVersion(
-      source,
-      "Acme is Active. Acme is Gone. Acme is Churning.",
-      audience(group)
-    );
-    if (hidden?.where === "same") {
-      await gone(last);
-    }
-    await remember(
-      audience(group),
-      [customer("c", "Acme", { id: acme })],
-      [
-        drawn("c", last, "Acme is Churning", "Acme is churning", {
-          attribute: "status",
-          value: "Churning",
-        }),
-      ]
-    );
-    return { seen: await changeOf(last, reader), acme };
-  };
 
   // Threat 3: what ended a memory first, and what the reader may not read,
   // decide nothing: a hidden memory that ended it earlier, of a version

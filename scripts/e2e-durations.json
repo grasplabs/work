@@ -86,8 +86,6 @@
   "[chromium] › web.e2e.ts › invites someone with a role, says what each role may do, and withdraws the invitation": 6.9,
   "[chromium] › web.e2e.ts › lets an admin rename the workspace and set its time zone, and shows them to everyone": 7,
   "[chromium] › workflow-drawn-decides.e2e.ts › a builder draws an approval with Grasp, an admin names who answers it, the run ends with the approver's answer, and a signed webhook starts another": 29,
-  "[chromium] › workflow-editor.e2e.ts › a builder changes one step on the Flow, saved as the draft's next change, which the JSON then holds": 8,
-  "[chromium] › workflow-editor.e2e.ts › a builder sees every declared branch of the checked definition, a test run marks only the tasks it reached, and they pause it and roll it back": 19.4,
-  "[chromium] › workflow-editor.e2e.ts › a builder writes a workflow's definition, fixes what core finds, shares it, and keeps their text when someone saved first": 12.7,
+  "[chromium] › workflow-runs.e2e.ts › a builder sees every declared branch of the checked definition, a test run marks only the tasks it reached, and they pause it and roll it back": 19.4,
   "[chromium] › writer-app.e2e.ts › a person watches a draft stream in, then cancels a slow one": 5.8
 }

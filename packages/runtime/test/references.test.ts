@@ -390,35 +390,35 @@ const unsealed = (generated: Readonly<Record<string, string>>) =>
     )
   );
 
+/**
+ * The fixture's generated modules, with the versions the host resolved
+ * its workflow bindings to, `bound`, and its declarations of
+ * `summarizeNote` and `archiveNotes` changed by `declared`, if given.
+ */
+const generatedWith = async (
+  bound: readonly WorkflowBindingExtras[],
+  declared: {
+    readonly summarizeNote?: DeclaredChange;
+    readonly archiveNotes?: DeclaredChange;
+  } = {}
+) => {
+  const manifest = notesManifest();
+  return await generateModules(
+    {
+      ...manifest,
+      permissions: {
+        ...manifest.permissions,
+        summarizeNote: { ...summarizeNote, ...declared.summarizeNote },
+        archiveNotes: { ...archiveNotes, ...declared.archiveNotes },
+      },
+    },
+    notesFunctions,
+    bound
+  );
+};
+
 describe("workflow references", () => {
   const workflowId = "workflow-1";
-
-  /**
-   * The fixture's generated modules, with the versions the host resolved
-   * its workflow bindings to, `bound`, and its declarations of
-   * `summarizeNote` and `archiveNotes` changed by `declared`, if given.
-   */
-  const generatedWith = async (
-    bound: readonly WorkflowBindingExtras[],
-    declared: {
-      readonly summarizeNote?: DeclaredChange;
-      readonly archiveNotes?: DeclaredChange;
-    } = {}
-  ) => {
-    const manifest = notesManifest();
-    return await generateModules(
-      {
-        ...manifest,
-        permissions: {
-          ...manifest.permissions,
-          summarizeNote: { ...summarizeNote, ...declared.summarizeNote },
-          archiveNotes: { ...archiveNotes, ...declared.archiveNotes },
-        },
-      },
-      notesFunctions,
-      bound
-    );
-  };
 
   test("seal the workflow version each was resolved from, never into a reference or a page", async () => {
     const [unbound, files] = await Promise.all([

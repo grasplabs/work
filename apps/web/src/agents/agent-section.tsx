@@ -2,7 +2,7 @@ import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-
 import { CalendarIcon, LockIcon, StickyNoteIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useMatch } from "@tanstack/react-router";
+import { Link, useLocation, useMatch } from "@tanstack/react-router";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { wakesOn } from "./agent-facts.tsx";
@@ -26,7 +26,10 @@ export const useAgentSection = (): SidebarSection | undefined => {
     from: "/_shell/agents/$agent",
     shouldThrow: false,
   });
-  if (match === undefined) {
+  const { pathname } = useLocation();
+  // Only while this agent's page is being opened or shows: leaving it, the
+  // sidebar's own list marks the page being opened (current-page.ts).
+  if (match === undefined || pathname !== match.pathname) {
     return undefined;
   }
   const page = match.loaderData;
@@ -65,6 +68,7 @@ export const useAgentSection = (): SidebarSection | undefined => {
     // Its name opens its overview: no Overview row of its own.
     home: (lead, title) => (
       <Link
+        activeOptions={{ exact: true }}
         params={{ agent: agent.id }}
         replace
         search={{}}
@@ -76,7 +80,10 @@ export const useAgentSection = (): SidebarSection | undefined => {
     ),
     // A tab its own agent hasn't is its overview, as its page shows it.
     homeCurrent: tab === "overview" || (own && tab !== "instructions"),
-    back: { label: t`Back`, link: <Link to="/agents" /> },
+    back: {
+      label: t`Back`,
+      link: <Link activeOptions={{ exact: true }} to="/agents" />,
+    },
     groups: [
       {
         id: "pages",

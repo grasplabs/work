@@ -233,6 +233,20 @@ const pending = async (signal: AbortSignal): Promise<string> => {
   return "aborted";
 };
 
+/**
+ * workerd's log as a task that can't reach connect fails while the check waits.
+ * @yields {string} Its lines: the install done, then the task's failure.
+ */
+const failingLog = async function* failingLog() {
+  yield await Promise.resolve(
+    logged("info", "{ event: 'builtins.installed', outcome: 'complete' }")
+  );
+  yield logged(
+    "error",
+    "{ event: 'clock.task_failed', task: 'connect.clock', errorName: 'TypeError' }"
+  );
+};
+
 describe("the workerd smoke run's checks after the install", () => {
   it("passes with what the check found, while nothing fails", async () => {
     await expect(
@@ -248,19 +262,10 @@ describe("the workerd smoke run's checks after the install", () => {
   });
 
   it("fails on a failure logged while the check waits, as a task that can't reach connect logs it", async () => {
-    const lines = (async function* failing() {
-      yield await Promise.resolve(
-        logged("info", "{ event: 'builtins.installed', outcome: 'complete' }")
-      );
-      yield logged(
-        "error",
-        "{ event: 'clock.task_failed', task: 'connect.clock', errorName: 'TypeError' }"
-      );
-    })();
     await expect(
       checkedOnWorkerd(
         new FakeWorkerd(),
-        lines,
+        failingLog(),
         [],
         "connect reached",
         pending,

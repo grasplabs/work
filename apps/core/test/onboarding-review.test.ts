@@ -7,15 +7,15 @@ import type { FactTag } from "@grasp-os/shared/interview-turn";
 import type { Roster } from "@grasp-os/shared/onboarding";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  aloneInTheStore,
   answering,
   answeringWith,
   approveAgreed,
+  eachAloneInTheStore,
   onLink,
   openLinkAs,
   participate,
@@ -273,8 +273,21 @@ const onLinkOf = async (person: string, action: string) => {
   await onLink({ action, ...(await deviceOf(person)) });
 };
 
+// Between the intake's read and its write: while it checks who told
+// what, the first of them withdraws, or deletes their interview.
+const erasedWhileChecked = async (action: "withdraw" | "delete") => {
+  const ids = await team();
+  let erasing: Promise<void> | undefined;
+  const { tickets } = await drawn(ids, () => {
+    erasing ??= onLinkOf(ids.doers[0] ?? "", action);
+    return true;
+  });
+  await erasing;
+  return await checkedOf(tickets);
+};
+
 describe("what needs the admin", { timeout: 120_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("is a step told two ways that nobody could explain, each checked to be told, never who told which or anyone's name, and keeps how the admin settled it", async () => {
     const ids = await team();
@@ -386,18 +399,6 @@ describe("what needs the admin", { timeout: 120_000 }, () => {
   });
 
   it("writes no checked difference's words once someone it rests on withdraws or deletes their interview while it is checked", async () => {
-    // Between the intake's read and its write: while it checks who told
-    // what, the first of them withdraws, or deletes their interview.
-    const erasedWhileChecked = async (action: "withdraw" | "delete") => {
-      const ids = await team();
-      let erasing: Promise<void> | undefined;
-      const { tickets } = await drawn(ids, () => {
-        erasing ??= onLinkOf(ids.doers[0] ?? "", action);
-        return true;
-      });
-      await erasing;
-      return await checkedOf(tickets);
-    };
     expect({
       withdrawn: await erasedWhileChecked("withdraw"),
       deleted: await erasedWhileChecked("delete"),

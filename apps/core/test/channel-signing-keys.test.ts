@@ -113,10 +113,7 @@ describe("a channel's signing keys", () => {
     const failing = keyFor(source.fetch, keys, "rotated");
     await fetchesReach(source, 2);
     source.fail(1);
-    const failed = await failing.then(
-      () => "answered",
-      () => "refused"
-    );
+    const failed = await failing.then(() => "answered").catch(() => "refused");
     const withinMinute = await keyFor(source.fetch, keys, "rotated");
     const held = await keyFor(source.fetch, keys, "one");
 

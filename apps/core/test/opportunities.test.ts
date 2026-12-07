@@ -1,26 +1,20 @@
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { recordEvents } from "../src/brain-next.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/new-brain.ts";
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import { proposerOf } from "../src/opportunities.ts";
 import { consentCode } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import {
-  aloneInTheStore,
   answering,
   answeringWith,
+  eachAloneInTheStore,
   noRegionsOwed,
   onLink,
 } from "./interview-link.ts";
@@ -301,7 +295,7 @@ const proposeClaimPastMs = 5 * 60_000 + 1000;
 const pastFirstRetryMs = 61_000;
 
 describe("opportunities", { timeout: 120_000 }, () => {
-  beforeEach(aloneInTheStore);
+  eachAloneInTheStore();
 
   it("give an admin each routine with its figures and the form proposed, asked once when the routine is noted and held to what the model was given, and never asked by the list", async () => {
     const { ids } = await drawnTeam();

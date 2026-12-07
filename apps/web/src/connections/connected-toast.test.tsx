@@ -157,22 +157,22 @@ describe("what a connection ends on", () => {
   });
 });
 
-describe("whether a connection connected its app again", () => {
-  const shared = (
-    id: string,
-    status: ListedConnection["status"],
-    accountName: string | null,
-    change: Partial<ListedConnection> = {}
-  ): ListedConnection =>
-    connection({
-      id,
-      status,
-      accountName,
-      scope: "shared",
-      ownerUserId: null,
-      ...change,
-    });
+const shared = (
+  id: string,
+  status: ListedConnection["status"],
+  accountName: string | null,
+  change: Partial<ListedConnection> = {}
+): ListedConnection =>
+  connection({
+    id,
+    status,
+    accountName,
+    scope: "shared",
+    ownerUserId: null,
+    ...change,
+  });
 
+describe("whether a connection connected its app again", () => {
   it("is again only beside a stopped connection of the same account, or of a toolkit that names none", () => {
     const made = shared("new", "active", "ada@example.com");
     const toolkit = { source: "composio", provider: "hubspot" } as const;

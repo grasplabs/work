@@ -1,9 +1,11 @@
 import {
   eventsPollMethod,
   syncModeMetaKey,
+  syncPageLimits,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
+import { syncErrors } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -11,8 +13,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections } from "../src/db/schema.ts";
+import { connections, eventSources } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync-index.ts";
 import { someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
@@ -98,17 +101,36 @@ const dealsPage = (query: URLSearchParams): Response => {
   });
 };
 
+/** Where the sample CRM keeps its notes' files, which it redirects to. */
+const notesStorage = "dl.files.sample-deals.test";
+
 // Registered first: the internet hands sign-in's own requests on to them.
 fakeProviders();
 const { sent } = fakeInternet((_request, url) => {
   // The sample CRM (fixtures/sample-deals): its account lookup, and
   // whatever its pipeline sync reads.
   if (url.hostname === sampleDealsHost) {
+    // A note's text, and a note's file, which the app redirects to its
+    // storage for.
+    const note = /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)$/u.exec(
+      url.pathname
+    )?.groups?.id;
+    if (note !== undefined) {
+      return Response.json({ text: `Note ${note}` });
+    }
+    const file = /^\/api\/v2\/notes\/(?<id>[^/]+)\/file$/u.exec(url.pathname)
+      ?.groups?.id;
+    if (file !== undefined) {
+      return Response.redirect(`https://${notesStorage}/${file}`, 302);
+    }
     return Response.json(
       url.pathname === "/api/v2/users/me"
         ? { data: { id: `crm-${(accounts += 1)}` } }
         : {}
     );
+  }
+  if (url.hostname === notesStorage) {
+    return Response.json({ text: `Stored ${url.pathname.slice(1)}` });
   }
   if (url.hostname !== host) {
     return new Response("Taken");
@@ -386,5 +408,191 @@ describe("a declared sync", () => {
     const { id } = await connected();
     const offered = await exports.default.connectionEvents(id);
     expect(offered.map(({ type }) => type)).toStrictEqual([]);
+  });
+});
+
+// A sync of Brain items' content (declared-syncs.ts `readSyncContent`),
+// read for core by ID: the sample CRM's notes of a pipeline. The ways it
+// can go wrong first: content read for a note the sync never listed, or
+// listed in another pipeline, or in one no longer synced; a read reaching
+// a note it wasn't asked for, or another pipeline, past the egress; a sync
+// that carries no Brain items, or isn't the release's; more IDs than a
+// page may request.
+
+const notes = "sample-deals/pipeline.notes";
+
+/**
+ * Has connection `id`'s notes of pipeline `place` listened for, as a
+ * trigger's listener has core make its source, and its index hold `ids`,
+ * through its own stage and commit, as the listing's one page read there
+ * would, once core took it.
+ */
+const listed = async (
+  id: string,
+  place: string,
+  ids: readonly string[]
+): Promise<void> => {
+  const now = new Date();
+  await drizzle(env.DB)
+    .insert(eventSources)
+    .values({
+      id: crypto.randomUUID(),
+      connectionId: id,
+      type: notes,
+      resource: place,
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+  const index = syncIndex(env, { connectionId: id, feed: notes, place });
+  const at = await index.checkpoint("listing");
+  const staged = await index.stage({
+    stream: "listing",
+    from: at.checkpoint,
+    after: at.after,
+    records: await Promise.all(
+      ids.map(async (each) => ({ id: each, hash: await recordHash({ each }) }))
+    ),
+    deleted: [],
+    checkpoint: "read",
+    hasMore: false,
+    leaseEnds: Date.now(),
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+};
+
+/** What connect answers core's read of `ids` of `type` in `place`, or the code it refused with. */
+const contentOf = async (
+  connectionId: string,
+  ids: readonly string[],
+  { type = notes, place = "7" }: { type?: string; place?: string } = {}
+) => {
+  try {
+    return await exports.default.readSyncContent({
+      connectionId,
+      type,
+      place,
+      ids: [...ids],
+    });
+  } catch (error) {
+    return syncErrors.codeOf(error) ?? String(error);
+  }
+};
+
+/** The requests for notes that left connect, as sent. */
+const noteRequests = (): string[] =>
+  sent
+    .filter(
+      ({ host: to, path }) => to === notesStorage || path.includes("/notes")
+    )
+    .map(({ host: to, path }) => `${to}${path}`);
+
+describe("a sync of Brain items' content", () => {
+  it("reads the notes the sync listed, by item in their pipeline, and a file through its redirect to the app's storage", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["a", "file-1"]);
+    const before = sent.length;
+    await expect(contentOf(id, ["a", "file-1"])).resolves.toStrictEqual({
+      contents: [
+        { id: "a", content: { type: "text", text: "Note a" } },
+        { id: "file-1", content: { type: "text", text: "Stored file-1" } },
+      ],
+      notHeld: [],
+    });
+    expect(
+      sent.slice(before).map(({ host: to, path }) => `${to}${path}`)
+    ).toStrictEqual([
+      `${sampleDealsHost}/api/v2/pipelines/7/notes/a`,
+      `${sampleDealsHost}/api/v2/notes/file-1/file`,
+      `${notesStorage}/file-1`,
+    ]);
+  });
+
+  it("answers a note the sync never listed as not held, unread, beside the listed ones it reads", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["a"]);
+    const before = noteRequests().length;
+    expect({
+      mixed: await contentOf(id, ["b", "a"]),
+      none: await contentOf(id, ["b", "c"]),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      mixed: {
+        contents: [{ id: "a", content: { type: "text", text: "Note a" } }],
+        notHeld: ["b"],
+      },
+      none: { contents: [], notHeld: ["b", "c"] },
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/a`],
+    });
+  });
+
+  it("refuses another pipeline, none, or one no longer synced, sending nothing", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["a"]);
+    await listed(id, "8", ["a"]);
+    const before = noteRequests().length;
+    const refused = {
+      elsewhere: await contentOf(id, ["a"], { place: "9" }),
+      noPlace: await contentOf(id, ["a"], { place: "" }),
+    };
+    // No trigger listens for the notes any more: core drops their sources.
+    await exports.default.syncEventSources([]);
+    expect({
+      ...refused,
+      dropped: await contentOf(id, ["a"], { place: "8" }),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      elsewhere: "sync.not_found",
+      noPlace: "sync.invalid",
+      dropped: "sync.not_found",
+      sent: [],
+    });
+  });
+
+  it("holds the item and the pipeline at the egress to those asked for, whatever the sync's code reads", async () => {
+    const id = await crmConnected();
+    // All listed: `sneak` reads `secret`, which it wasn't asked for, and
+    // `astray` reads its own note in another pipeline.
+    await listed(id, "7", ["sneak", "secret", "astray"]);
+    const before = noteRequests().length;
+    expect({
+      sneak: await contentOf(id, ["sneak"]),
+      astray: await contentOf(id, ["astray"]),
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      sneak: "sync.provider_failed",
+      astray: "sync.provider_failed",
+      sent: [],
+    });
+  });
+
+  it("reads only a release's sync that carries Brain items, and no more notes than a page may request, each once", async () => {
+    const id = await crmConnected();
+    const many = Array.from(
+      { length: syncPageLimits.requests + 1 },
+      (_, at) => `note-${at}`
+    );
+    await listed(id, "7", many);
+    expect({
+      deals: await contentOf(id, ["a"], {
+        type: "sample-deals/pipeline.deals",
+      }),
+      fromUrl: await contentOf(id, ["a"], {
+        type: `mcp_${"0".repeat(32)}/pipeline.notes`,
+      }),
+      other: await contentOf(id, ["a"], { type: "pipedrive/deals", place: "" }),
+      tooMany: await contentOf(id, many),
+      twice: await contentOf(id, ["note-1", "note-1"]),
+    }).toStrictEqual({
+      deals: "sync.not_found",
+      fromUrl: "sync.not_found",
+      other: "sync.not_found",
+      tooMany: "sync.invalid",
+      twice: "sync.invalid",
+    });
   });
 });

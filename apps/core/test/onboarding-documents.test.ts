@@ -8,7 +8,7 @@ import { recallAs } from "../src/brain-next.ts";
 import { deleteBrainUpload } from "../src/brain-uploads.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { removeDocument, shareDocument } from "../src/onboarding/documents.ts";
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { allEvents } from "./audit-events.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";
@@ -915,34 +915,31 @@ describe("a document whose sharer is erased", { timeout: 60_000 }, () => {
   });
 });
 
-describe("a document whose share fails part-way", { timeout: 60_000 }, () => {
-  /** Where `marker` is left after `share` ran with the provider answering `replies`, and why it failed. */
-  const failing = async (
-    marker: string,
-    replies: ProviderReply[],
-    share: (admin: Awaited<ReturnType<typeof signedInApi>>) => Promise<unknown>
-  ) => {
-    const admin = await signedInApi(idp, "admin");
-    const before = await bucketsNow();
-    const uploads = await uploadsNow();
-    const { result: refused } = await answering(
-      replies,
-      async () => await outcome(share(admin))
-    );
-    const recalled = await recalls(
-      admin.userId,
-      `ledger code ${marker}`,
-      marker
-    );
-    // A file that was written and erased leaves the bucket with the sweep.
-    await sweepOwnStore(admin.userId);
-    return {
-      refused,
-      uploads: (await uploadsNow()) - uploads,
-      recalled,
-      kept: await keptOf(marker, before),
-    };
+/** Where `marker` is left after `share` ran with the provider answering `replies`, and why it failed. */
+const failing = async (
+  marker: string,
+  replies: ProviderReply[],
+  share: (admin: Awaited<ReturnType<typeof signedInApi>>) => Promise<unknown>
+) => {
+  const admin = await signedInApi(idp, "admin");
+  const before = await bucketsNow();
+  const uploads = await uploadsNow();
+  const { result: refused } = await answering(
+    replies,
+    async () => await outcome(share(admin))
+  );
+  const recalled = await recalls(admin.userId, `ledger code ${marker}`, marker);
+  // A file that was written and erased leaves the bucket with the sweep.
+  await sweepOwnStore(admin.userId);
+  return {
+    refused,
+    uploads: (await uploadsNow()) - uploads,
+    recalled,
+    kept: await keptOf(marker, before),
   };
+};
+
+describe("a document whose share fails part-way", { timeout: 60_000 }, () => {
   const nothing = { uploads: 0, recalled: false, kept: keptNowhere };
 
   it("keeps nothing when the provider fails the reading", async () => {

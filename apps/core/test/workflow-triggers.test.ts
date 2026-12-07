@@ -18,7 +18,7 @@ import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // An independent workflow's triggers over the session's `/rpc`
 // (`workflowResources.triggers`), from trigger-resources.ts's threat model:
@@ -63,8 +63,8 @@ const reporting = async (builder: Person): Promise<string> => {
   const { id } = await builder.api.workflowResources.create(
     `report-${unique()}`
   );
-  await publishOverRpc(builder.api, id, definitionOf("1"));
-  await publishOverRpc(builder.api, id, definitionOf("1.1"));
+  await publishAs(builder, id, definitionOf("1"));
+  await publishAs(builder, id, definitionOf("1.1"));
   return id;
 };
 
@@ -397,9 +397,9 @@ describe("an independent workflow's triggers over /rpc", () => {
     });
     const subject = { kind: "workflow", id: workflow } as const;
 
-    await publishOverRpc(owner.api, workflow, definitionOf("2"));
+    await publishAs(owner, workflow, definitionOf("2"));
     const toldOfOwn = await changedFor(owner);
-    await publishOverRpc(coBuilder.api, workflow, definitionOf("3"));
+    await publishAs(coBuilder, workflow, definitionOf("3"));
     const { revision } = await coBuilder.api.drafts.get(subject);
     const restored = await coBuilder.api.versions.restore(subject, 2, revision);
     await coBuilder.api.drafts.publish(subject, restored.revision);

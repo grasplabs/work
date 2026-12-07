@@ -241,19 +241,30 @@ describe("who may ask whether something was erased", () => {
     const body = bodyOf({ kind: "person", id: crypto.randomUUID() });
     const statuses: number[] = [];
     const events = await auditedDuring(async () => {
+      const [
+        brainReportSignature,
+        brainActionSignature,
+        bodySignature,
+        allLookupSignature,
+      ] = await Promise.all([
+        signatureOf(body, brainReportPurpose),
+        signatureOf(body, brainActionPurpose),
+        signatureOf(body),
+        signatureOf(
+          JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } })
+        ),
+      ]);
       const responses = await Promise.all([
         post(body),
         post(body, { signature: "0".repeat(64) }),
         post(body, { cookie: member.session }),
         // The admin's keys for the report and the actions sign no lookup.
-        post(body, { signature: await signatureOf(body, brainReportPurpose) }),
-        post(body, { signature: await signatureOf(body, brainActionPurpose) }),
-        post(body, { signature: await signatureOf(body), method: "GET" }),
+        post(body, { signature: brainReportSignature }),
+        post(body, { signature: brainActionSignature }),
+        post(body, { signature: bodySignature, method: "GET" }),
         // Signed, but asking for a list rather than naming one thing.
         post(JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } }), {
-          signature: await signatureOf(
-            JSON.stringify({ ...JSON.parse(body), lookup: { kind: "all" } })
-          ),
+          signature: allLookupSignature,
         }),
       ]);
       statuses.push(...responses.map(({ status }) => status));

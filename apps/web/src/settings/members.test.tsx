@@ -283,22 +283,22 @@ describe("Settings › Members and roles", () => {
     });
   });
 
-  it("shows Grasp's staff the members and the people removed, and the way to erase them, as an admin sees them", async () => {
-    const seen = async (staff: boolean) => {
-      await shown({ staff });
-      const text = document.body.textContent;
-      const view = {
-        ada: text.includes("ada@acme.test"),
-        bo: text.includes("Bo"),
-        erases:
-          document.querySelector(
-            '[aria-label="Actions for Bo (bo@acme.test)"]'
-          ) !== null,
-      };
-      unmounted();
-      return view;
+  const seen = async (staff: boolean) => {
+    await shown({ staff });
+    const text = document.body.textContent;
+    const view = {
+      ada: text.includes("ada@acme.test"),
+      bo: text.includes("Bo"),
+      erases:
+        document.querySelector(
+          '[aria-label="Actions for Bo (bo@acme.test)"]'
+        ) !== null,
     };
+    unmounted();
+    return view;
+  };
 
+  it("shows Grasp's staff the members and the people removed, and the way to erase them, as an admin sees them", async () => {
     expect({ admin: await seen(false), staff: await seen(true) }).toStrictEqual(
       {
         admin: { ada: true, bo: true, erases: true },

@@ -219,10 +219,8 @@ const runner: Runner = async (path, args, channel: FunctionChannel) => {
         "sendEvent",
         [asked.event, asked.runId, JSON.parse(asked.data)]
       )
-      .then(
-        () => "staged",
-        (error: unknown) => codeOf(error)
-      );
+      .then(() => "staged")
+      .catch((error: unknown) => codeOf(error));
   }
   return await runFunction(jobsApp, path, args, channel);
 };

@@ -510,31 +510,31 @@ describe("a client's resources", () => {
   });
 });
 
-describe("rendering a client's Worker", () => {
-  // Two clients in one destination, each with the real release's resources.
-  const setUp = async () => {
-    const destinationId = await destination();
-    const a = await placedClient(destinationId);
-    const b = await placedClient(destinationId);
-    const allocate = async (clientId: string) =>
-      await observeDatabases(
-        await allocateClientResources(db, staff, {
-          clientId,
-          manifest: realRelease,
-          operationId: "op",
-        })
-      );
-    const { core } = realRelease.workers;
-    if (core === undefined) {
-      throw new Error("The real release has no core");
-    }
-    return {
-      core,
-      a: { ...a, inventory: await allocate(a.clientId) },
-      b: { ...b, inventory: await allocate(b.clientId) },
-    };
+// Two clients in one destination, each with the real release's resources.
+const setUp = async () => {
+  const destinationId = await destination();
+  const a = await placedClient(destinationId);
+  const b = await placedClient(destinationId);
+  const allocate = async (clientId: string) =>
+    await observeDatabases(
+      await allocateClientResources(db, staff, {
+        clientId,
+        manifest: realRelease,
+        operationId: "op",
+      })
+    );
+  const { core } = realRelease.workers;
+  if (core === undefined) {
+    throw new Error("The real release has no core");
+  }
+  return {
+    core,
+    a: { ...a, inventory: await allocate(a.clientId) },
+    b: { ...b, inventory: await allocate(b.clientId) },
   };
+};
 
+describe("rendering a client's Worker", () => {
   it("refuses another client's resource, swapped in however", async () => {
     const { core, a, b } = await setUp();
     const swapped = (role: string) =>

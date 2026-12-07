@@ -415,6 +415,16 @@ const keysOf = async (sha256: string): Promise<number> => {
   return listed.objects.length;
 };
 
+const holdsKitCode = async (app: AppId): Promise<boolean> => {
+  const object = await env.FILES.get(await sealedPagesKey(app));
+  const sealed: unknown = JSON.parse((await object?.text()) ?? "{}");
+  return (
+    typeof sealed === "object" &&
+    sealed !== null &&
+    Object.hasOwn(sealed, "kitCode")
+  );
+};
+
 describe("pages sealed with their release", { timeout: 120_000 }, () => {
   it("opens a published page from its sealed bytes, without a build", async () => {
     const { builder, app, id } = await published();
@@ -680,15 +690,6 @@ export const Route = createFileRoute("/")({ component: Desk });
   it("seals a version's pages without the kit's code, each kit file it loads an artifact stored once for every App, and opens them", async () => {
     const one = await published(own("one of two"));
     const two = await published(own("two of two"));
-    const holdsKitCode = async (app: AppId): Promise<boolean> => {
-      const object = await env.FILES.get(await sealedPagesKey(app));
-      const sealed: unknown = JSON.parse((await object?.text()) ?? "{}");
-      return (
-        typeof sealed === "object" &&
-        sealed !== null &&
-        Object.hasOwn(sealed, "kitCode")
-      );
-    };
     const [kitOne, kitTwo] = await Promise.all([
       sealedKitFiles(one.id),
       sealedKitFiles(two.id),
