@@ -1545,7 +1545,10 @@ export interface HeldAppCall {
 /**
  * The code step whose write to an outside system the chat waits on its
  * person's decision on: its call, which connect holds
- * (`ChatWaitingKinds.action`), decided through `ChatsApi.decide`.
+ * (`ChatWaitingKinds.action`), decided through `ChatsApi.decide`. Once
+ * the chat's agent read the decision, the step stays, as connect decided
+ * it, until its person's next question starts: its card says what became
+ * of it, and why one failed, for as long as it shows.
  */
 export interface ChatHeldStep {
   /** The step's tool call. */

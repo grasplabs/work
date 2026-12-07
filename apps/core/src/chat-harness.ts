@@ -222,6 +222,12 @@ export interface ChatHost {
    * the chat's followers read it again (`ChatWaits.step`).
    */
   heldChanged: () => void;
+  /**
+   * The chat's agent read what became of write `held` (`#heard`), or
+   * won't, its run stopped with it declined: its step still shows as
+   * connect decided it, until its person's next question.
+   */
+  heard: (held: PendingWriteRow) => void;
   /** What the chat keeps of its own beside pi (`ChatOwn`). */
   own: ChatOwn;
   /** Awaited as turn `turnId` settles, before its commit: a test's hold. */
@@ -3159,8 +3165,15 @@ export class ChatHarness {
     this.#heard(id);
   }
 
-  /** The chat waits on write `id` no more: its agent read what became of it. */
+  /**
+   * The chat waits on write `id` no more: its agent read what became of
+   * it. Its step shows as decided until the next question (`heard`).
+   */
   #heard(id: string): void {
+    const held = this.#write.get();
+    if (held?.id === id) {
+      this.#host.heard(held);
+    }
     this.#write.clear(id);
     this.#showParked();
   }

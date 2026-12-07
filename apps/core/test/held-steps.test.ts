@@ -1,7 +1,11 @@
 import type { Message } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { waitingOf } from "@grasp-os/shared/chat";
-import type { ChatUpdate, ChatWaits } from "@grasp-os/shared/chat";
+import type {
+  ChatHeldStep,
+  ChatUpdate,
+  ChatWaits,
+} from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
@@ -183,9 +187,23 @@ const endOf = async (
 };
 
 /**
- * The calls of the step each read of the chat's pages was sent
- * (`ChatWaits.step`), as a page following the chat hears it: none for no
- * step.
+ * The calls of `step` that wait for its person, as connect's record says
+ * (`ChatHeldStep`): none for none. A decided one stays in the step, as
+ * decided, until the person's next question.
+ */
+const waitingCalls = (
+  step: ChatHeldStep | null | undefined
+): string[] | null => {
+  const ids =
+    step?.calls.flatMap(({ id, state }) => (state === "waiting" ? [id] : [])) ??
+    [];
+  return ids.length === 0 ? null : ids;
+};
+
+/**
+ * The calls of the step that wait for the person, as each read of the
+ * chat's pages was sent them (`ChatWaits.step`, `waitingCalls`), as a page
+ * following the chat hears it.
  */
 const stepsTold = async (
   person: Awaited<ReturnType<typeof setUp>>["person"],
@@ -195,15 +213,14 @@ const stepsTold = async (
   await person.api.chats.watch(chatId, null, ({ waits }: ChatUpdate) => {
     const read = waits && waitingOf(waits, "step");
     if (read !== undefined && "found" in read) {
-      told.push(read.found[0]?.calls.map(({ id }) => id) ?? null);
+      told.push(waitingCalls(read.found[0]));
     }
   });
   return () => told;
 };
 
-/** The calls of the step that waits in `waits`; none for no step. */
-const callsIn = (waits: ChatWaits) =>
-  stepIn(waits)?.calls.map(({ id }) => id) ?? null;
+/** The calls of the step in `waits` that wait for the person (`waitingCalls`). */
+const callsIn = (waits: ChatWaits) => waitingCalls(stepIn(waits));
 
 /** Waits until the last step `told` says stands as `now`. */
 const toldNow = async (
@@ -383,7 +400,7 @@ describe("a step that held calls", setUpTime, () => {
     }).toStrictEqual({ waiting: [one?.id], answer: "Sent.", told: 1 });
   });
 
-  it("sends the chat's pages its waiting step each time it changes: it waits, and is gone once decided", async () => {
+  it("sends the chat's pages its waiting step each time it changes: it waits, and is decided as connect's record says once decided", async () => {
     const { person, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
       says("Sent.")
@@ -398,7 +415,11 @@ describe("a step that held calls", setUpTime, () => {
 
     await expect(
       heldStepOf(person.api.chats, chat.chat.id)
-    ).resolves.toBeNull();
+    ).resolves.toStrictEqual(
+      expect.objectContaining({
+        calls: [expect.objectContaining({ id: one.id, state: "done" })],
+      })
+    );
   });
 
   it("refuses an Approve once a permission it rests on was revoked, with why, and still waits on it, on its card and in the Inbox, until declined there", async () => {

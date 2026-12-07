@@ -1786,6 +1786,59 @@ describe("a step's held calls", () => {
     }
   );
 
+  it.each([
+    ["Send", "done", "Approved", undefined],
+    ["Decline", "declined", "Declined", undefined],
+    ["Send", "failed", "Not done", "This action didn't work."],
+    [
+      "Send",
+      "unknown",
+      "Outcome unknown",
+      "This change may or may not have been made. Check before you ask for it again.",
+    ],
+  ] as const)(
+    "say what became of a call pressed %s here as connect's record says it is %s, its reason with it, for as long as the card shows: as the same run answers, once it ended, and in the next turn after the step went on",
+    async (choice, state, words, reason) => {
+      // Core keeps the step among what waits, as connect decided it, until
+      // the person's next question (agent-conversation.ts `decidedKey`).
+      const page = await shown([email], {
+        running: false,
+        answer: async (decisions) => {
+          await Promise.resolve();
+          page.stand(email.id, state);
+          return decisions.map(({ id }) => ({ id, outcome: "decided" }));
+        },
+      });
+      await press(`${choice}: Send an email`);
+      const seen = () => ({
+        statuses: statuses(),
+        reason: reason !== undefined && pageText().includes(reason),
+      });
+      const parked = seen();
+      // The same run goes on, and ends.
+      await page.run(true);
+      const answering = seen();
+      await page.run(false);
+      const answered = seen();
+      // The person's next question: the step goes on.
+      page.end();
+      await page.run(true);
+      await page.changed();
+      const next = seen();
+
+      const shows = {
+        statuses: [`Send an email: ${words}`],
+        reason: reason !== undefined,
+      };
+      expect({ parked, answering, answered, next }).toStrictEqual({
+        parked: shows,
+        answering: shows,
+        answered: shows,
+        next: shows,
+      });
+    }
+  );
+
   it("draw a call connect's record says waits with its answers, nothing pressed here", async () => {
     await shown([issue], { states: { [issue.id]: "waiting" } });
 

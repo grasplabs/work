@@ -229,6 +229,9 @@ export const withHostedHarness = async <T>(
       settling: async (turnId) => {
         await gates.settling?.(turnId);
       },
+      heard: (held) => {
+        conversation.heard(held);
+      },
       heldChanged: () => {
         // As a page following the chat reads it again.
         if (opened !== undefined) {

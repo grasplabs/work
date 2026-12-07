@@ -115,6 +115,7 @@ import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { PendingWrite } from "./pending-write.ts";
+import type { PendingWriteRow } from "./pending-write.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
 import { recordTurn } from "./turn-records.ts";
@@ -225,6 +226,19 @@ const cutOffKey = "cutOff";
 
 /** How often what waits changed (`ChatState.held`), kept so it never goes back. */
 const heldKey = "held";
+
+/**
+ * The write the chat's agent last read the decision of (chat-harness.ts
+ * `#heard`), with the turn that held it: its step still shows as connect
+ * decided it (`heldStep`) until its person's next question starts, so its
+ * card says what was decided, and why one failed, for as long as it shows.
+ */
+const decidedKey = "decided";
+const decidedSchema = z.strictObject({
+  turnId: z.string(),
+  step: z.string(),
+  id: z.string(),
+});
 
 /**
  * Kept once its person's object marked the chat deleted (`markDeleting`),
@@ -583,6 +597,9 @@ export class AgentConversation {
       },
       parked: (step) => {
         this.#surface.parked?.(step);
+      },
+      heard: (held) => {
+        this.heard(held);
       },
       heldChanged: () => {
         this.#bump("held");
@@ -2580,9 +2597,16 @@ export class AgentConversation {
     if ((await this.factsOrNone()) === undefined) {
       throw agentErrors.create("agent.chat_not_found");
     }
-    // The next question starts: why the last one stopped is shown no more.
+    // The next question starts: why the last one stopped is shown no more,
+    // nor the step whose decision the last one read.
     this.shown.stopped = null;
-    this.#surface.changed();
+    const decided = this.#decided();
+    if (decided !== undefined && decided.turnId !== request.turnId) {
+      this.#ctx.storage.kv.delete(decidedKey);
+      this.#bump("held");
+    } else {
+      this.#surface.changed();
+    }
     for (let failures = 0; ; failures += 1) {
       let used: ChatHarness | undefined;
       try {
@@ -2945,17 +2969,24 @@ export class AgentConversation {
 
   /**
    * The code step of `personId`'s own chat that waits on its held calls
-   * (`ChatHarness.heldStep`), each as connect's record of it says it
-   * stands now, with what that names it by (`heldStateOf`): what waits
-   * reads it (`ChatWaits.step`).
+   * (`ChatHarness.heldStep`), else the one whose decision its agent read
+   * last, until the next question (`decidedKey`), each as connect's record
+   * of it says it stands now, with what that names it by (`heldStateOf`):
+   * what waits reads it (`ChatWaits.step`).
    */
   async heldStep(personId: string): Promise<ChatHeldStep | null> {
     await this.ownChat(personId);
     // Nothing waits: read from the chat's own record, pi left closed.
-    if (this.write.get() === undefined) {
-      return null;
-    }
-    const held = await this.work((harness) => harness.heldStep());
+    const waits =
+      this.write.get() === undefined
+        ? null
+        : await this.work((harness) => harness.heldStep());
+    const decided = this.#decided();
+    const held =
+      waits ??
+      (decided === undefined
+        ? null
+        : { step: decided.step, calls: [{ id: decided.id }] });
     if (held === null) {
       return null;
     }
@@ -2969,6 +3000,20 @@ export class AgentConversation {
         }))
       ),
     };
+  }
+
+  /**
+   * The chat's agent read what became of write `held`, or won't (chat-
+   * harness.ts `#heard`): its step shows as decided until the next
+   * question (`decidedKey`).
+   */
+  heard({ turnId, step, id }: PendingWriteRow): void {
+    this.#ctx.storage.kv.put(decidedKey, { turnId, step, id });
+  }
+
+  /** The write whose decision the chat's agent last read, while it shows (`decidedKey`). */
+  #decided(): z.infer<typeof decidedSchema> | undefined {
+    return decidedSchema.safeParse(this.#ctx.storage.kv.get(decidedKey)).data;
   }
 
   /**

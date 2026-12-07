@@ -499,14 +499,15 @@ const recordedReason = ({ state, reason }: StepCall): string | undefined => {
 };
 
 /**
- * How a call of the step stands: while core holds it (`holds`), as
- * connect's record of it says (`StepCall.state`), so every tab and a
- * reload draw it alike; the person's press here over one the record says
- * waits, until a read shows core's answer to it. Once the step went on,
- * by what was pressed here, else decided (here or elsewhere, by a stop or
- * a message), past its end expired, and not done when a press of it here
- * didn't go through (`failed`). `all`: every call of the step is pressed
- * here.
+ * How a call of the step stands: as connect's record of it last said
+ * (`StepCall.state`) once that says it no longer waits, so every tab and
+ * a reload draw it alike, as long as the card shows it, the step gone on
+ * too (but for one the last read said was being sent); the person's press
+ * here over one the record says waits, until a read shows core's answer
+ * to it. Once the step went on with no such word, by what was pressed
+ * here, else decided (here or elsewhere, by a stop or a message), past
+ * its end expired, and not done when a press of it here didn't go through
+ * (`failed`). `all`: every call of the step is pressed here.
  */
 const stepState = (
   call: StepCall,
@@ -514,7 +515,11 @@ const stepState = (
   choice: Choice | undefined,
   { all, failed }: { all: boolean; failed: boolean }
 ): CallState => {
-  if (holds && call.state !== undefined && call.state !== "waiting") {
+  if (
+    call.state !== undefined &&
+    call.state !== "waiting" &&
+    (holds || call.state !== "sending")
+  ) {
     return recordedStates[call.state];
   }
   if (choice === "unknown") {
@@ -824,9 +829,11 @@ const stepCardOf = (
       isPast(call.kept?.endsAt)
         ? { is: "expired" }
         : standing;
+    // Connect's reason for a call of the step stays while the card shows
+    // it, the step gone on too, until dismissed.
     const failure =
       failures.get(call.id)?.reason ??
-      (holding(call) && !dismissed.has(call.id)
+      (call.step === group.step && !dismissed.has(call.id)
         ? recordedReason(call)
         : undefined);
     return call.action === undefined

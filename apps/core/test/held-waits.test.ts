@@ -1,7 +1,8 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { StorageWrite } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import type { ChatStop } from "@grasp-os/shared/chat";
+import { waitingOf } from "@grasp-os/shared/chat";
+import type { ChatMessage, ChatStop, ChatWaits } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -33,6 +34,7 @@ import {
 } from "./agent-chat.ts";
 import { runRecords } from "./agent-code-runs.ts";
 import { requestGranted } from "./apps.ts";
+import { waitsOf } from "./chat-follow.ts";
 import { submitsUnder, withHostedHarness } from "./chat-harness-host.ts";
 import type { HostGates, HostedHarness } from "./chat-harness-host.ts";
 import { inboxHeld } from "./held-in-connect.ts";
@@ -115,6 +117,39 @@ const followed = async (person: SetUp["person"], chatId: string) => {
     shown.cutOff = update.cutOff;
   });
   return shown;
+};
+
+/** The step that holds a change, by each of its calls' state as connect's record says it. */
+interface StepStates {
+  step: string;
+  states: (string | undefined)[];
+}
+
+/** The step `waits` holds, by its calls' states (`StepStates`); none for none. */
+const stepStatesOf = (waits: ChatWaits): StepStates | null => {
+  const read = waitingOf(waits, "step");
+  const [step] = "found" in read ? read.found : [];
+  return step === undefined
+    ? null
+    : { step: step.step, states: step.calls.map(({ state }) => state) };
+};
+
+/**
+ * The chat's person's page as it follows it: every message it was sent,
+ * and the step its last read of what waits held, by each call's state.
+ */
+const pageOf = async (person: SetUp["person"], chatId: string) => {
+  const page: {
+    messages: ChatMessage[];
+    step: StepStates | null;
+  } = { messages: [], step: null };
+  await person.api.chats.watch(chatId, null, (update) => {
+    page.messages.push(...update.messages);
+    if (update.waits !== undefined) {
+      page.step = stepStatesOf(update.waits);
+    }
+  });
+  return page;
 };
 
 /** Whether `chatId`'s person's list shows it working (workspace.ts `running:<chat>`). */
@@ -380,6 +415,10 @@ describe(
         })(),
       ]);
       const answer = await decidedTurnEnded(chat);
+      const shownStep = await heldStepIn(
+        chatObjectOf(chat.stub, chat.chat.id),
+        chat.personId
+      );
       const pressed = card.decided.map(({ outcome }) => outcome);
 
       expect({
@@ -391,10 +430,7 @@ describe(
         notes: decidedNotes(chat.provider).length,
         sent: await sentCalls(mail),
         waiting: await inboxHeld(person),
-        step: await heldStepIn(
-          chatObjectOf(chat.stub, chat.chat.id),
-          chat.personId
-        ),
+        step: shownStep?.calls.map(({ id, state }) => ({ id, state })),
       }).toStrictEqual({
         outcome: "waiting",
         took: 1,
@@ -403,7 +439,8 @@ describe(
         notes: 1,
         sent: 1,
         waiting: [],
-        step: null,
+        // Shown as decided until its person's next question.
+        step: [{ id: held.id, state: "done" }],
       });
     });
 
@@ -574,6 +611,69 @@ describe(
         turns: turns.length,
       }).toStrictEqual({ answer: "Sent.", notes: 1, sent: 1, turns: 1 });
     });
+
+    it.each([
+      ["approves it and it is sent", "approve", ["sent"], "done"],
+      [
+        "approves it and its outcome is unknown",
+        "approve",
+        ["lost"],
+        "unknown",
+      ],
+      ["declines it", "decline", [], "declined"],
+    ] as const)(
+      "shows its person's page the step that holds it as waiting for the whole wait, the step's result kept as it was held; once its person %s, as connect's record says, until their next question",
+      async (_, decision, plan, state) => {
+        const { person, chat } = await setUp(
+          [...plan],
+          sendStep,
+          says("Done."),
+          says("You're welcome.")
+        );
+        const page = await pageOf(person, chat.chat.id);
+        await chat.ask("Send Ben the mail.");
+        const held = await waitingOne(person, chat.chat.id);
+        await vi.waitFor(() => {
+          expect(page.step?.states).toStrictEqual(["waiting"]);
+        });
+        const step = page.step?.step;
+        const waiting = {
+          step: page.step,
+          result: page.messages.some(
+            (message) => message.role === "result" && message.callId === step
+          ),
+        };
+        await person.api.chats.decide(chat.chat.id, [
+          decision === "approve"
+            ? { id: held.id, decision, inputHash: held.inputHash }
+            : { id: held.id, decision },
+        ]);
+        await decidedTurnEnded(chat);
+        // As a page opened now reads it, and the page that pressed once
+        // it hears the same.
+        const reloaded = stepStatesOf(
+          await waitsOf(person.api.chats, chat.chat.id)
+        );
+        await vi.waitFor(
+          () => {
+            expect(page.step).toStrictEqual(reloaded);
+          },
+          { timeout: 10_000, interval: 20 }
+        );
+        await chat.ask("Thanks!");
+        await vi.waitFor(
+          () => {
+            expect(page.step).toBeNull();
+          },
+          { timeout: 10_000, interval: 20 }
+        );
+
+        expect({ waiting, reloaded }).toStrictEqual({
+          waiting: { step: { step, states: ["waiting"] }, result: true },
+          reloaded: { step, states: [state] },
+        });
+      }
+    );
   }
 );
 
@@ -1080,7 +1180,10 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     await vi.waitFor(
       async () => {
         await expect(
-          heldStepIn(chatObjectOf(chat.stub, chat.chat.id), chat.personId)
+          runInDurableObject(
+            chatObjectOf(chat.stub, chat.chat.id),
+            (instance) => conversationIn(instance).write.get() ?? null
+          )
         ).resolves.toBeNull();
       },
       { timeout: 20_000, interval: 50 }
