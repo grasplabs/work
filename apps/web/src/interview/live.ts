@@ -13,6 +13,7 @@ import type {
 
 import { closeVoice, isRefused, openVoice } from "./api.ts";
 import type { Refused } from "./api.ts";
+import { beforeLeave } from "./kept.ts";
 
 // The interview held as one live conversation with Grasp's ElevenLabs
 // agent (core's onboarding/voice.ts), as core opens it. ElevenLabs's own
@@ -815,23 +816,28 @@ export const joinLive = async (
   // so the page that comes back isn't told it is open in another window.
   // The loop is told too, as of one that dropped: its clock holds from
   // now, and a page brought back by Back (the back/forward cache) opens
-  // it again rather than look joined. Told first, as a capturing listener
-  // (which goes before every other on the window): what it keeps of the
-  // conversation as it leaves (their last words, his line cut off) is in
-  // the page's farewell (kept.ts `leave`).
+  // it again rather than look joined. Asked by what keeps the interview
+  // before its farewell (kept.ts `beforeLeave`), so what the loop keeps
+  // of the conversation as it ends (their last words, his line cut off)
+  // goes in it; and on the page's own `pagehide` too, where nothing keeps
+  // the interview. Once, whichever asks first.
+  let gone = false;
   const onPageHide = (): void => {
+    if (gone) {
+      return;
+    }
+    gone = true;
     void live.close();
     void tellClosed();
     on.ended();
   };
-  window.addEventListener("pagehide", onPageHide, {
-    once: true,
-    capture: true,
-  });
+  const unhook = beforeLeave(onPageHide);
+  window.addEventListener("pagehide", onPageHide, { once: true });
   return {
     ...live,
     close: async () => {
-      window.removeEventListener("pagehide", onPageHide, { capture: true });
+      unhook();
+      window.removeEventListener("pagehide", onPageHide);
       await live.close();
       await tellClosed();
     },

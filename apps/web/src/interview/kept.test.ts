@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
-import { factRevision } from "@grasp-os/shared/interview-links";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -209,10 +208,29 @@ const sentCount = async (
   });
 };
 
-/** Until the page's own hashing of `facts`, started before, has surely ended: the same hashing, after it. */
-const hashed = async (facts: InterviewProgress["facts"]): Promise<void> => {
-  await Promise.all(facts.map(async (fact) => await factRevision(fact)));
-  await vi.advanceTimersByTimeAsync(0);
+/**
+ * The browser's hashing (`crypto.subtle.digest`, what an approval hashes
+ * its facts with) held until the test lets it go: then every hash it
+ * holds answers at once, in the test's own time. Undone with the test's
+ * spies.
+ */
+const hashingHeld = () => {
+  const gate = Promise.withResolvers<boolean>();
+  vi.spyOn(crypto.subtle, "digest").mockImplementation(async () => {
+    await gate.promise;
+    return new ArrayBuffer(32);
+  });
+  return {
+    goes: async (): Promise<void> => {
+      gate.resolve(true);
+      await vi.advanceTimersByTimeAsync(0);
+    },
+  };
+};
+
+/** The browser's hashing answering at once, in the test's own time. */
+const hashingAtOnce = (): void => {
+  vi.spyOn(crypto.subtle, "digest").mockResolvedValue(new ArrayBuffer(32));
 };
 
 /** What the page asked core to do, in order. */
@@ -676,10 +694,11 @@ describe("what the interview page keeps", () => {
       version: 3,
       progress: agreed,
     });
+    const hashing = hashingHeld();
     approveWhenKept();
     // Gone before the hashing ended: what waits goes in the farewell.
     pageHides();
-    await hashed(agreed.facts);
+    await hashing.goes();
     await vi.advanceTimersByTimeAsync(5000);
     expect(actions(sent)).toStrictEqual(["save"]);
   });
@@ -693,9 +712,10 @@ describe("what the interview page keeps", () => {
       version: 3,
       progress: agreed,
     });
+    const hashing = hashingHeld();
     approveWhenKept();
     forgetInterview();
-    await hashed(agreed.facts);
+    await hashing.goes();
     await vi.advanceTimersByTimeAsync(5000);
     expect(actions(sent)).toStrictEqual([]);
   });
@@ -730,6 +750,7 @@ describe("what the interview page keeps", () => {
       version: 3,
       progress: agreed,
     });
+    hashingAtOnce();
     approveWhenKept();
     await sentCount(sent, 1);
     update((now) => ({ ...now, phase: "result" }));
@@ -753,6 +774,7 @@ describe("what the interview page keeps", () => {
       version: 3,
       progress: agreed,
     });
+    hashingAtOnce();
     approveWhenKept();
     await sentCount(sent, 1);
     update((now) => ({ ...now, phase: "result" }));
@@ -774,6 +796,7 @@ describe("what the interview page keeps", () => {
     });
     const shown = saveStateShown();
     update((now) => ({ ...now, phase: "result" }));
+    hashingAtOnce();
     approveWhenKept();
     await sentCount(sent, 1);
     otherTab({ ...agreed, phase: "steps" });
@@ -797,6 +820,7 @@ describe("what the interview page keeps", () => {
       progress: agreed,
     });
     const shown = saveStateShown();
+    hashingAtOnce();
     approveWhenKept();
     await sentCount(sent, 1);
     sent.at(0)?.land(new Response(null, { status: 503 }));
@@ -828,6 +852,7 @@ describe("what the interview page keeps", () => {
       version: 3,
       progress: agreed,
     });
+    hashingAtOnce();
     approveWhenKept();
     await sentCount(sent, 1);
     // Gone while core is asked: the farewell goes, the approval's answer is not taken.
@@ -981,5 +1006,264 @@ describe("what the interview page keeps", () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(shown()).toBe("saved");
+  });
+
+  it("approves nothing once another tab's copy took this one's place as core answered an approval, though another was asked for meanwhile", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, agreed);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: agreed,
+    });
+    const shown = saveStateShown();
+    hashingAtOnce();
+    approveWhenKept();
+    await sentCount(sent, 1);
+    // A second agreement while core is asked: it waits for the first.
+    approveWhenKept();
+    sent.at(0)?.land(
+      Response.json(
+        {
+          approved: false,
+          version: 4,
+          progress: { ...agreed, phase: "steps" },
+        },
+        { status: 409 }
+      )
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect({
+      actions: actions(sent),
+      shown: shown(),
+      phase: progressNow().phase,
+    }).toStrictEqual({
+      actions: ["approve"],
+      shown: "elsewhere",
+      phase: "steps",
+    });
+  });
+
+  it("saves nothing over another tab's copy that took this one's place as core answered an approval, though something changed meanwhile", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, agreed);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: agreed,
+    });
+    const shown = saveStateShown();
+    hashingAtOnce();
+    approveWhenKept();
+    await sentCount(sent, 1);
+    update((now) => ({ ...now, phase: "result" }));
+    sent.at(0)?.land(
+      Response.json(
+        {
+          approved: false,
+          version: 4,
+          progress: { ...agreed, phase: "steps" },
+        },
+        { status: 409 }
+      )
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect({ actions: actions(sent), shown: shown() }).toStrictEqual({
+      actions: ["approve"],
+      shown: "elsewhere",
+    });
+  });
+
+  it("asks again at once for an approval that waits for its retry, as the page is hidden", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, agreed);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: agreed,
+    });
+    hashingAtOnce();
+    approveWhenKept();
+    await sentCount(sent, 1);
+    sent.at(0)?.land(new Response(null, { status: 503 }));
+    await vi.advanceTimersByTimeAsync(0);
+    shownAs("hidden");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(actions(sent)).toStrictEqual(["approve", "approve"]);
+  });
+
+  it("shows no save under way for a change made after the page went", async () => {
+    vi.useFakeTimers();
+    fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    const shown = saveStateShown();
+    update((now) => withoutLine(now, 1));
+    pageHides();
+    update((now) => ({ ...now, phase: "readback" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(shown()).toBe("saved");
+  });
+
+  it("keeps its copy on top when core kept nothing to go on from", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    await vi.advanceTimersByTimeAsync(1000);
+    sent
+      .at(0)
+      ?.land(
+        Response.json(
+          { saved: false, version: 7, progress: null },
+          { status: 409 }
+        )
+      );
+    await vi.advanceTimersByTimeAsync(1000);
+    expect({
+      sends: sent.length,
+      again: sent.at(1)?.body.version,
+      removed: JSON.stringify(sent.at(1)?.body.progress).includes(
+        '"removed":true'
+      ),
+    }).toStrictEqual({ sends: 2, again: 7, removed: true });
+  });
+
+  it("tries again after the first back-off once brought back, however often it failed before it went", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    await vi.advanceTimersByTimeAsync(1000);
+    sent.at(0)?.land(new Response(null, { status: 503 }));
+    await vi.advanceTimersByTimeAsync(2000);
+    sent.at(1)?.land(new Response(null, { status: 503 }));
+    await vi.advanceTimersByTimeAsync(0);
+    pageHides();
+    pageShows();
+    await vi.advanceTimersByTimeAsync(0);
+    // The save once back fails too: tried again after a second, not four.
+    sent.at(3)?.land(new Response(null, { status: 503 }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(sent.map(({ keepalive }) => keepalive)).toStrictEqual([
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("keeps saving one at a time once back, though the answer to a save from before it went comes meanwhile", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    await vi.advanceTimersByTimeAsync(1000);
+    pageHides();
+    pageShows();
+    await vi.advanceTimersByTimeAsync(0);
+    // The save from before it went answers while the one once back is on its way.
+    sent.at(0)?.land();
+    await vi.advanceTimersByTimeAsync(0);
+    update((now) => ({ ...now, phase: "readback" }));
+    await vi.advanceTimersByTimeAsync(1000);
+    const whileOnItsWay = sent.length;
+    sent.at(2)?.land();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect({ whileOnItsWay, after: sent.length }).toStrictEqual({
+      whileOnItsWay: 3,
+      after: 4,
+    });
+  });
+
+  it("sends a farewell each time the page goes, after each time it is brought back", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, said);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: said,
+    });
+    update((now) => withoutLine(now, 1));
+    pageHides();
+    pageShows();
+    await vi.advanceTimersByTimeAsync(0);
+    update((now) => ({ ...now, phase: "readback" }));
+    pageHides();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      sent.map(({ keepalive, body }) => ({ keepalive, page: body.page }))
+    ).toStrictEqual([
+      { keepalive: true, page: { id: pageOf(sent.at(0)), save: 1 } },
+      { keepalive: false, page: { id: pageOf(sent.at(0)), save: 2 } },
+      { keepalive: true, page: { id: pageOf(sent.at(0)), save: 3 } },
+    ]);
+  });
+
+  it("holds an approval core refused for a changed notice across the page going and coming back, and approves once they agree again", async () => {
+    vi.useFakeTimers();
+    const { sent } = fakeCore(3, agreed);
+    holdInterview({
+      secret: "s".repeat(43),
+      kind: "own",
+      version: 3,
+      progress: agreed,
+    });
+    hashingAtOnce();
+    approveWhenKept();
+    await sentCount(sent, 1);
+    sent.at(0)?.land(
+      Response.json(
+        {
+          error: "The notice changed.",
+          status: 409,
+          code: "interview.notice_changed",
+        },
+        { status: 409 }
+      )
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    pageHides();
+    pageShows();
+    await vi.advanceTimersByTimeAsync(5000);
+    const held = actions(sent);
+    update((now) => ({ ...now, told: true }));
+    await vi.advanceTimersByTimeAsync(1000);
+    sent.at(1)?.land();
+    await sentCount(sent, 3);
+    expect({ held, after: actions(sent) }).toStrictEqual({
+      held: ["approve"],
+      after: ["approve", "save", "approve"],
+    });
   });
 });
