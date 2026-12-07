@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
+import { onItsWay } from "../newer-build.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
 import { activeChat, setActiveChat } from "./active-chat.ts";
@@ -549,6 +550,9 @@ export const useAsk = (
     // Checked for as long as it is on its way, whatever box shows it then:
     // Chat's start goes as the chat's page opens.
     const letGo = holdAlive();
+    // Only in this page until core took it: no way elsewhere loads the
+    // page anew meanwhile (newer-build.ts).
+    const arrived = onItsWay();
     // Asked once more on the next connection when the one it went on
     // broke: with the same keys, core takes the question, its chat and its
     // files once either way. A file the browser couldn't read (moved since
@@ -566,6 +570,7 @@ export const useAsk = (
       { repeatable: true }
     );
     letGo();
+    arrived();
     sending.current = false;
     if (sent === undefined) {
       // From the box, the question leaves the thread and goes back into a

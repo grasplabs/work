@@ -23,6 +23,7 @@ import {
 } from "./core.ts";
 import type { Session } from "./core.ts";
 import { forgetKeptWhileSigningIn } from "./interview/signing-in.ts";
+import { liveBuild } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
 import { forgetChatLink } from "./settings/chat-link.ts";
@@ -210,12 +211,18 @@ const signedIn = async (
 /**
  * `api` once it has said who is signed in on it, which is the first thing
  * every connection is asked. Core out of reach or failing rejects; nobody
- * signed in is an answer.
+ * signed in is an answer. Which build of the frontend core serves goes in
+ * the same round trip, not waited for: a release drops every connection,
+ * so a page open across it hears of the newer one as it connects again
+ * (newer-build.ts).
  */
 const answered = async (
   api: RpcStub<CoreApi>,
   withBehind: boolean
 ): Promise<Connected> => {
+  void (async () => {
+    liveBuild(await unlessFailed(api.frontendBuild()));
+  })();
   try {
     return await withTimeout(signedIn(api, withBehind));
   } catch (error) {

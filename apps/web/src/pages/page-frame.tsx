@@ -32,6 +32,7 @@ import { DecisionConfirmDialog } from "../inbox/decision-confirmation.tsx";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { LinkConfirmDialog } from "../link-confirmation.tsx";
 import type { PendingLink } from "../link-confirmation.tsx";
+import { loadsAnew } from "../newer-build.ts";
 import { useCore } from "../use-core.ts";
 import { FrameCover, FrameLoading } from "./frame-cover.tsx";
 import { FrameFailure } from "./frame-failure.tsx";
@@ -411,45 +412,50 @@ const Frame = ({
       heard.listener?.(told.built);
     }
   }, [told]);
-  useEffect(
-    () =>
-      frame
-        ? startAsking(
-            frame,
-            core,
-            {
-              app,
-              ...(preview === undefined ? {} : { preview }),
-              ...(point === undefined ? {} : { point }),
-              ...(version === undefined ? {} : { version }),
-            },
-            onState,
-            onOpened,
-            onAsk,
-            location.current,
-            onGuard,
-            tellings.current,
-            why,
-            () => {
-              calledTo.current?.();
-            }
-          )
-        : undefined,
-    [
-      why,
-      frame,
-      core,
-      app,
-      preview,
-      point,
-      version,
-      onState,
-      onOpened,
-      onAsk,
-      location,
-      onGuard,
-    ]
-  );
+  useEffect(() => {
+    // Opened from a page a newer build of Grasp is live for: the page
+    // loads anew first, and the App opens on the newer one
+    // (newer-build.ts). Never as it starts again for a new version.
+    const anew = frame !== null && why === "opened" && loadsAnew();
+    if (anew) {
+      window.location.reload();
+    }
+    return frame === null || anew
+      ? undefined
+      : startAsking(
+          frame,
+          core,
+          {
+            app,
+            ...(preview === undefined ? {} : { preview }),
+            ...(point === undefined ? {} : { point }),
+            ...(version === undefined ? {} : { version }),
+          },
+          onState,
+          onOpened,
+          onAsk,
+          location.current,
+          onGuard,
+          tellings.current,
+          why,
+          () => {
+            calledTo.current?.();
+          }
+        );
+  }, [
+    why,
+    frame,
+    core,
+    app,
+    preview,
+    point,
+    version,
+    onState,
+    onOpened,
+    onAsk,
+    location,
+    onGuard,
+  ]);
   return (
     <iframe
       {...stylex.props(hidden ? styles.hidden : styles.frame)}

@@ -12,6 +12,7 @@ import { bootOf } from "./boot-path.ts";
 import { reportError, reportUncaughtErrors } from "./error-reports.ts";
 import { startI18n } from "./i18n.ts";
 import { partAt } from "./lean-pages.ts";
+import { runsEntry } from "./newer-build.ts";
 import { loadStartStyles } from "./page-parts.ts";
 
 // The one file every page loads: it asks for the page's routes at once,
@@ -25,8 +26,10 @@ import { loadStartStyles } from "./page-parts.ts";
 // What the page throws and never catches, reported with the route's
 // pattern once the routes are in, never its URL, and the build: this
 // module's file, the frontend's entry, not the chunk of routes it loads.
+// The same build is what a newer one live is told from (newer-build.ts).
 let routePattern: (() => string | undefined) | undefined;
 reportUncaughtErrors(() => routePattern?.(), import.meta.url);
+runsEntry(import.meta.url);
 
 const loadRoutes = async () => {
   try {
