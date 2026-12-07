@@ -4107,6 +4107,11 @@ msgstr "Crea Apps y flujos de trabajo, y pide los permisos que necesita."
 msgid "Built approved packages"
 msgstr "Compiló paquetes aprobados"
 
+#: src/connections/app-of.tsx
+#: src/connections/integration-item.tsx
+msgid "Built by your company"
+msgstr "Creado por tu empresa"
+
 #: src/workflows/workflow-settings.tsx
 msgid "Business process"
 msgstr "Proceso de negocio"
@@ -5350,6 +5355,10 @@ msgstr "Conectores"
 #: src/apps/app-integrations.tsx
 msgid "Connectors it needs"
 msgstr "Conectores que necesita"
+
+#: src/error-words.ts
+msgid "Connectors your company builds in Grasp can't be used in this installation yet. Contact Grasp support."
+msgstr "Los conectores que tu empresa crea en Grasp todavía no se pueden usar en esta instalación. Contacta con el soporte de Grasp."
 
 #: src/connections/integration-item.tsx
 msgid "Connects with a key"
@@ -8482,6 +8491,10 @@ msgid "Grasp can't find this person. Reload the page."
 msgstr "Grasp no encuentra a esta persona. Vuelve a cargar la página."
 
 #: src/error-words.ts
+msgid "Grasp can't open this address. Use a public web address that starts with https://, with no IP address, user name or password in it."
+msgstr "Grasp no puede abrir esta dirección. Usa una dirección web pública que empiece por https://, sin dirección IP, nombre de usuario ni contraseña."
+
+#: src/error-words.ts
 msgid "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
 msgstr "Grasp todavía no puede llegar a la red de tu empresa, así que esto no se puede conectar. Contacta con el soporte de Grasp."
 
@@ -8566,6 +8579,10 @@ msgstr "Grasp no ha podido comprobar tu acceso ahora mismo, así que la respuest
 msgid "Grasp couldn't do this just now. Try again in a moment."
 msgstr "Grasp no ha podido hacer esto ahora mismo. Vuelve a intentarlo en un momento."
 
+#: src/error-words.ts
+msgid "Grasp couldn't fetch a spec from this address. Check that it opens without signing in, and that it is a JSON or YAML file."
+msgstr "Grasp no pudo obtener una especificación de esta dirección. Comprueba que se abre sin iniciar sesión y que es un archivo JSON o YAML."
+
 #: src/frame/setting-up.tsx
 msgid "Grasp couldn't finish setting it up this time."
 msgstr "Grasp no pudo terminar de prepararlo esta vez."
@@ -8581,6 +8598,10 @@ msgstr "Grasp no ha podido terminar esto porque se rechazó su propio acceso, as
 #: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
 msgstr "Grasp no ha podido obtener una respuesta del modelo de IA. Vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Grasp couldn't reach the server at this address. Check the address, then try again."
+msgstr "Grasp no pudo llegar al servidor de esta dirección. Revisa la dirección y vuelve a intentarlo."
 
 #: src/error-words.ts
 msgid "Grasp couldn't reach this chat for a while, so the answer stopped."
@@ -18672,6 +18693,10 @@ msgid "The fastest way is to use our built-in setup; it’s ready right away. If
 msgstr "Lo más rápido es usar nuestro sistema integrado, que ya está listo. Si tu empresa prefiere su propio proveedor, puedes introducir aquí tu clave API."
 
 #: src/error-words.ts
+msgid "The file at this address isn't readable text. Use the address of the spec's JSON or YAML file."
+msgstr "El archivo de esta dirección no es texto legible. Usa la dirección del archivo JSON o YAML de la especificación."
+
+#: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
 msgstr "No se ha podido leer el texto del archivo ahora mismo. Vuelve a adjuntarlo en un momento."
 
@@ -18935,6 +18960,14 @@ msgstr "El secreto está revocado: nada de lo que envía esta fuente inicia un f
 #: src/settings/event-sources.tsx
 msgid "The sender must sign with the new secret, which you see only once."
 msgstr "Quien envía debe firmar con el secreto nuevo, que solo ves una vez."
+
+#: src/error-words.ts
+msgid "The server at this address took too long to answer. Try again in a moment."
+msgstr "El servidor de esta dirección tardó demasiado en responder. Vuelve a intentarlo en un momento."
+
+#: src/error-words.ts
+msgid "The server didn't give a spec at this address. Check that the address opens the spec without signing in."
+msgstr "El servidor no devolvió una especificación en esta dirección. Comprueba que la dirección abre la especificación sin iniciar sesión."
 
 #: src/error-words.ts
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
@@ -19347,6 +19380,14 @@ msgid "This address can't be used. Use a public address that starts with https:/
 msgstr "Esta dirección no se puede usar. Usa una dirección pública que empiece por https://."
 
 #: src/error-words.ts
+msgid "This address forwards to another one, which Grasp doesn't follow. Open it in your browser and use the address it ends up at."
+msgstr "Esta dirección redirige a otra, y Grasp no la sigue. Ábrela en tu navegador y usa la dirección a la que llegas."
+
+#: src/error-words.ts
+msgid "This address gives a web page, not a spec. Use the address of the JSON or YAML file itself."
+msgstr "Esta dirección devuelve una página web, no una especificación. Usa la dirección del propio archivo JSON o YAML."
+
+#: src/error-words.ts
 msgid "This agent isn't shared with your company."
 msgstr "Este agente no está compartido con tu empresa."
 
@@ -19610,6 +19651,10 @@ msgid "This chat read private data: this may send it out"
 msgstr "Este chat leyó datos privados: esto puede enviarlos fuera"
 
 #: src/error-words.ts
+msgid "This code is already one of this connector's versions, so it wasn't proposed again. Look for it among the connector's versions."
+msgstr "Este código ya es una de las versiones de este conector, así que no se ha vuelto a proponer. Búscalo entre las versiones del conector."
+
+#: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."
 msgstr "Este paquete de código no existe. Pide a Grasp en el chat que use otro."
 
@@ -19660,6 +19705,10 @@ msgstr "Esta conexión usa ahora una cuenta distinta de la que usaba cuando se p
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
 msgstr "Esta conexión ha dejado de funcionar y hay que volver a conectarla."
+
+#: src/error-words.ts
+msgid "This connector changed since you opened it. Look at its versions again, then decide."
+msgstr "Este conector ha cambiado desde que lo abriste. Vuelve a mirar sus versiones y luego decide."
 
 #: src/error-words.ts
 msgid "This connector isn't available."
@@ -20234,6 +20283,10 @@ msgstr "Esta fuente no se puede añadir. Revisa su nombre y vuelve a intentarlo.
 #: src/error-words.ts
 msgid "This source no longer exists."
 msgstr "Esta fuente ya no existe."
+
+#: src/error-words.ts
+msgid "This spec is larger than {limit}, so Grasp can't use it. Use a smaller spec, such as one for only the part of the API you need."
+msgstr "Esta especificación ocupa más de {limit}, así que Grasp no puede usarla. Usa una especificación más pequeña, por ejemplo una solo para la parte de la API que necesitas."
 
 #: src/error-words.ts
 msgid "This start is no longer waiting for you: it was confirmed, declined or expired."
@@ -23373,6 +23426,10 @@ msgstr "tu empresa"
 #: src/routes/setup.tsx
 msgid "Your company"
 msgstr "Tu empresa"
+
+#: src/connections/descriptions.ts
+msgid "Your company built this connector in Grasp."
+msgstr "Tu empresa creó este conector en Grasp."
 
 #: src/error-words.ts
 msgid "Your company directory didn't respond. Try again in a few minutes."

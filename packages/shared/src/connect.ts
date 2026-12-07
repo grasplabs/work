@@ -3667,33 +3667,33 @@ export const connectionErrors = defineErrorFamily({
    * version's number is in the details (`number`).
    */
   "connection.connector_version_exists":
-    "This code is already a version of this connector, so it isn't proposed again. Look for that version among the connector's versions instead.",
+    "This code is already one of this connector's versions, so it wasn't proposed again. Look for it among the connector's versions.",
   /**
    * The version asked about isn't there as the page showed it: no version
    * of that number has that code, or the connector was approved or
    * withdrawn from since the page was loaded (its revision moved on).
    */
   "connection.connector_version_stale":
-    "This connector changed since the page was loaded. Look at its versions again, then decide.",
+    "This connector changed since you opened it. Look at its versions again, then decide.",
   /**
    * Client connectors run only where the runtime enforces their isolate's
    * limits (Cloudflare), not on plain workerd until GRA-2352.
    */
   "connection.client_connectors_unavailable":
-    "Connectors built in Grasp can't be used in this installation yet. Contact Grasp support.",
+    "Connectors your company builds in Grasp can't be used in this installation yet. Contact Grasp support.",
   /**
    * A spec's address must be an https URL with a name, not an IP address,
    * that leads only to public internet addresses, and carry no sign-in.
    */
   "connection.spec_address_refused":
-    "Grasp can't fetch a spec from this address. Use a public web address that starts with https://, not an IP address, with no user name or password in it.",
+    "Grasp can't open this address. Use a public web address that starts with https://, with no IP address, user name or password in it.",
   /**
    * The spec's server didn't give it: its details say why (`reason`:
    * `unreachable`, `timeout`, `redirect`, `status`, `content_type`,
    * `too_large` or `unreadable`).
    */
   "connection.spec_unavailable":
-    "Grasp couldn't fetch a spec from this address. Check that it opens without signing in and without redirecting, and that it is a JSON or YAML file of at most 15 MiB.",
+    "Grasp couldn't fetch a spec from this address. Check that it opens without signing in, and that it is a JSON or YAML file.",
 });
 
 /** Which App's held actions of which binding to drop. */

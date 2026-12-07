@@ -4107,6 +4107,11 @@ msgstr "Builds Apps and workflows, and asks for the permissions they need."
 msgid "Built approved packages"
 msgstr "Built approved packages"
 
+#: src/connections/app-of.tsx
+#: src/connections/integration-item.tsx
+msgid "Built by your company"
+msgstr "Built by your company"
+
 #: src/workflows/workflow-settings.tsx
 msgid "Business process"
 msgstr "Business process"
@@ -5350,6 +5355,10 @@ msgstr "Connectors"
 #: src/apps/app-integrations.tsx
 msgid "Connectors it needs"
 msgstr "Connectors it needs"
+
+#: src/error-words.ts
+msgid "Connectors your company builds in Grasp can't be used in this installation yet. Contact Grasp support."
+msgstr "Connectors your company builds in Grasp can't be used in this installation yet. Contact Grasp support."
 
 #: src/connections/integration-item.tsx
 msgid "Connects with a key"
@@ -8482,6 +8491,10 @@ msgid "Grasp can't find this person. Reload the page."
 msgstr "Grasp can't find this person. Reload the page."
 
 #: src/error-words.ts
+msgid "Grasp can't open this address. Use a public web address that starts with https://, with no IP address, user name or password in it."
+msgstr "Grasp can't open this address. Use a public web address that starts with https://, with no IP address, user name or password in it."
+
+#: src/error-words.ts
 msgid "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
 msgstr "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support."
 
@@ -8566,6 +8579,10 @@ msgstr "Grasp couldn't check your access just now, so the answer stopped."
 msgid "Grasp couldn't do this just now. Try again in a moment."
 msgstr "Grasp couldn't do this just now. Try again in a moment."
 
+#: src/error-words.ts
+msgid "Grasp couldn't fetch a spec from this address. Check that it opens without signing in, and that it is a JSON or YAML file."
+msgstr "Grasp couldn't fetch a spec from this address. Check that it opens without signing in, and that it is a JSON or YAML file."
+
 #: src/frame/setting-up.tsx
 msgid "Grasp couldn't finish setting it up this time."
 msgstr "Grasp couldn't finish setting it up this time."
@@ -8581,6 +8598,10 @@ msgstr "Grasp couldn't finish this because its own access was refused, so nothin
 #: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
 msgstr "Grasp couldn't get an answer from the AI model. Try again."
+
+#: src/error-words.ts
+msgid "Grasp couldn't reach the server at this address. Check the address, then try again."
+msgstr "Grasp couldn't reach the server at this address. Check the address, then try again."
 
 #: src/error-words.ts
 msgid "Grasp couldn't reach this chat for a while, so the answer stopped."
@@ -18672,6 +18693,10 @@ msgid "The fastest way is to use our built-in setup; it’s ready right away. If
 msgstr "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
 
 #: src/error-words.ts
+msgid "The file at this address isn't readable text. Use the address of the spec's JSON or YAML file."
+msgstr "The file at this address isn't readable text. Use the address of the spec's JSON or YAML file."
+
+#: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
 msgstr "The file's text couldn't be read just now. Attach it again in a moment."
 
@@ -18935,6 +18960,14 @@ msgstr "The secret is revoked: nothing this source sends starts a workflow until
 #: src/settings/event-sources.tsx
 msgid "The sender must sign with the new secret, which you see only once."
 msgstr "The sender must sign with the new secret, which you see only once."
+
+#: src/error-words.ts
+msgid "The server at this address took too long to answer. Try again in a moment."
+msgstr "The server at this address took too long to answer. Try again in a moment."
+
+#: src/error-words.ts
+msgid "The server didn't give a spec at this address. Check that the address opens the spec without signing in."
+msgstr "The server didn't give a spec at this address. Check that the address opens the spec without signing in."
 
 #: src/error-words.ts
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
@@ -19347,6 +19380,14 @@ msgid "This address can't be used. Use a public address that starts with https:/
 msgstr "This address can't be used. Use a public address that starts with https://."
 
 #: src/error-words.ts
+msgid "This address forwards to another one, which Grasp doesn't follow. Open it in your browser and use the address it ends up at."
+msgstr "This address forwards to another one, which Grasp doesn't follow. Open it in your browser and use the address it ends up at."
+
+#: src/error-words.ts
+msgid "This address gives a web page, not a spec. Use the address of the JSON or YAML file itself."
+msgstr "This address gives a web page, not a spec. Use the address of the JSON or YAML file itself."
+
+#: src/error-words.ts
 msgid "This agent isn't shared with your company."
 msgstr "This agent isn't shared with your company."
 
@@ -19610,6 +19651,10 @@ msgid "This chat read private data: this may send it out"
 msgstr "This chat read private data: this may send it out"
 
 #: src/error-words.ts
+msgid "This code is already one of this connector's versions, so it wasn't proposed again. Look for it among the connector's versions."
+msgstr "This code is already one of this connector's versions, so it wasn't proposed again. Look for it among the connector's versions."
+
+#: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."
 msgstr "This code package doesn't exist. Ask Grasp in the chat to use another."
 
@@ -19660,6 +19705,10 @@ msgstr "This connection now uses a different account than when this was asked, s
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
 msgstr "This connection stopped working and needs to be connected again."
+
+#: src/error-words.ts
+msgid "This connector changed since you opened it. Look at its versions again, then decide."
+msgstr "This connector changed since you opened it. Look at its versions again, then decide."
 
 #: src/error-words.ts
 msgid "This connector isn't available."
@@ -20234,6 +20283,10 @@ msgstr "This source can't be added. Check its name and try again."
 #: src/error-words.ts
 msgid "This source no longer exists."
 msgstr "This source no longer exists."
+
+#: src/error-words.ts
+msgid "This spec is larger than {limit}, so Grasp can't use it. Use a smaller spec, such as one for only the part of the API you need."
+msgstr "This spec is larger than {limit}, so Grasp can't use it. Use a smaller spec, such as one for only the part of the API you need."
 
 #: src/error-words.ts
 msgid "This start is no longer waiting for you: it was confirmed, declined or expired."
@@ -23373,6 +23426,10 @@ msgstr "your company"
 #: src/routes/setup.tsx
 msgid "Your company"
 msgstr "Your company"
+
+#: src/connections/descriptions.ts
+msgid "Your company built this connector in Grasp."
+msgstr "Your company built this connector in Grasp."
 
 #: src/error-words.ts
 msgid "Your company directory didn't respond. Try again in a few minutes."

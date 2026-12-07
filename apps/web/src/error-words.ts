@@ -6,6 +6,7 @@ import {
   chatPictureMaxBytes,
   chatPictureMaxPixels,
 } from "@grasp-os/shared/chat";
+import { connectorSpecMaxBytes } from "@grasp-os/shared/connect";
 import {
   internalErrors,
   requestIdOf,
@@ -24,6 +25,8 @@ import { uploadMaxBytes } from "@grasp-os/shared/uploads";
 import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+
+import { formatBytes } from "./format.ts";
 
 // What a person reads when core refuses with a code: the page's words for
 // it, in every locale, keyed by the code. Core's own message stays
@@ -354,6 +357,11 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.connector_exists": msg`This server was already added.`,
   "connection.company_network_unavailable": msg`Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.`,
   "connection.connector_built_in": msg`Grasp already has a connector for this server. Connect it from Connectors.`,
+  "connection.connector_version_exists": msg`This code is already one of this connector's versions, so it wasn't proposed again. Look for it among the connector's versions.`,
+  "connection.connector_version_stale": msg`This connector changed since you opened it. Look at its versions again, then decide.`,
+  "connection.client_connectors_unavailable": msg`Connectors your company builds in Grasp can't be used in this installation yet. Contact Grasp support.`,
+  "connection.spec_address_refused": msg`Grasp can't open this address. Use a public web address that starts with https://, with no IP address, user name or password in it.`,
+  "connection.spec_unavailable": msg`Grasp couldn't fetch a spec from this address. Check that it opens without signing in, and that it is a JSON or YAML file.`,
   "connect.connection_not_found": msg`This connection no longer exists, or it can't be used here.`,
   "connect.connection_inactive": msg`This connection stopped working and needs to be connected again.`,
   "connect.outcome_not_kept": msg`What was sent is no longer kept, so you can only confirm that it happened.`,
@@ -557,6 +565,34 @@ const ownWords: Readonly<Record<string, MessageDescriptor>> = {
   "permission.person_inactive": msg`You no longer have access to Grasp.`,
 };
 
+/**
+ * The words for a code whose details say why (`details.reason`), by code,
+ * then reason; a reason not here reads the code's own words. Each is made
+ * when it is read, so a size follows the page's language.
+ */
+const reasonWords: Readonly<
+  Record<string, Readonly<Record<string, () => MessageDescriptor>>>
+> = {
+  "connection.spec_unavailable": {
+    unreachable: () =>
+      msg`Grasp couldn't reach the server at this address. Check the address, then try again.`,
+    timeout: () =>
+      msg`The server at this address took too long to answer. Try again in a moment.`,
+    redirect: () =>
+      msg`This address forwards to another one, which Grasp doesn't follow. Open it in your browser and use the address it ends up at.`,
+    status: () =>
+      msg`The server didn't give a spec at this address. Check that the address opens the spec without signing in.`,
+    content_type: () =>
+      msg`This address gives a web page, not a spec. Use the address of the JSON or YAML file itself.`,
+    too_large: () => {
+      const limit = formatBytes(connectorSpecMaxBytes);
+      return msg`This spec is larger than ${limit}, so Grasp can't use it. Use a smaller spec, such as one for only the part of the API you need.`;
+    },
+    unreadable: () =>
+      msg`The file at this address isn't readable text. Use the address of the spec's JSON or YAML file.`,
+  },
+};
+
 /** What `error` holds under `key`, if it is an object that holds it. */
 const fieldOf = (error: unknown, key: string): unknown =>
   typeof error === "object" && error !== null
@@ -592,6 +628,23 @@ export const codeText = (
   return known === undefined ? fallback : i18n._(known);
 };
 
+/** The page's words for why `error` was refused, where its code has words for its reason. */
+const reasonText = (error: unknown): string | undefined => {
+  const code = codeOf(error);
+  const reason = fieldOf(fieldOf(error, "details"), "reason");
+  const ofCode =
+    code !== undefined && Object.hasOwn(reasonWords, code)
+      ? reasonWords[code]
+      : undefined;
+  const wordsOf =
+    ofCode !== undefined &&
+    typeof reason === "string" &&
+    Object.hasOwn(ofCode, reason)
+      ? ofCode[reason]
+      : undefined;
+  return wordsOf === undefined ? undefined : i18n._(wordsOf());
+};
+
 /**
  * Whether `sentence` is what a failure nobody planned for says
  * (`internal.unexpected`), in the page's words or core's English: it says
@@ -621,19 +674,21 @@ const serviceWordsIn = (error: unknown): string | undefined => {
 
 /**
  * What a person reads of `error`, an `Error` or a refusal as data
- * (`{ code, message }`): the page's words for its code, or its message;
- * for a tool that failed, then what its service said.
+ * (`{ code, message }`): the page's words for its reason or its code, or
+ * its message; for a tool that failed, then what its service said.
  */
 export const errorMessage = (
   error: unknown,
   reader: Reader = "any"
 ): string => {
   const message = fieldOf(error, "message");
-  const text = codeText(
-    codeOf(error),
-    typeof message === "string" ? message : String(error),
-    reader
-  );
+  const text =
+    reasonText(error) ??
+    codeText(
+      codeOf(error),
+      typeof message === "string" ? message : String(error),
+      reader
+    );
   const said = serviceWordsIn(error);
   return said === undefined
     ? text

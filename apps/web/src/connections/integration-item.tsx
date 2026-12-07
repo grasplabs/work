@@ -24,7 +24,7 @@ import type { ConnectionUses } from "./workflows-using.tsx";
 
 // One app in a list of apps, as a row of Damsko's Item: the
 // provider's mark, its name (which opens its page), what kind of app it
-// is and how many workflows use it, where it stands as a Badge, and the
+// is (or that the company built it) and how many workflows use it, where it stands as a Badge, and the
 // one thing this person can do about it now: Connect, Sign in again, or
 // Manage. Its sentence on what it does shows when its name is pointed at.
 
@@ -126,37 +126,43 @@ export const IntegrationItem = ({
   identity: Identity;
   /** Which workflows use each connection; left out where the page doesn't say. */
   uses?: ConnectionUses;
-}) => (
-  <Item size="sm">
-    <ItemMedia align="center">
-      <ProviderMark
-        id={integration.id}
-        logo={integration.logo}
-        name={integration.name}
-      />
-    </ItemMedia>
-    <ItemContent>
-      <ItemTitle>
-        <TextLink asChild>
-          <Link
-            params={{ integration: integration.key }}
-            title={descriptionOf(integration) ?? undefined}
-            to="/connectors/$integration"
-          >
-            {integration.name}
-          </Link>
-        </TextLink>
-      </ItemTitle>
-      <ItemDescription>
-        {kindOf(integration)}
-        {uses === undefined ? null : (
-          <UsedBy integration={integration} uses={uses} />
-        )}
-      </ItemDescription>
-    </ItemContent>
-    <ItemActions>
-      <StateBadge integration={integration} />
-      <ItemAction identity={identity} integration={integration} />
-    </ItemActions>
-  </Item>
-);
+}) => {
+  const { t } = useLingui();
+  return (
+    <Item size="sm">
+      <ItemMedia align="center">
+        <ProviderMark
+          id={integration.id}
+          logo={integration.logo}
+          name={integration.name}
+        />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>
+          <TextLink asChild>
+            <Link
+              params={{ integration: integration.key }}
+              title={descriptionOf(integration) ?? undefined}
+              to="/connectors/$integration"
+            >
+              {integration.name}
+            </Link>
+          </TextLink>
+        </ItemTitle>
+        <ItemDescription>
+          {/* One the company built has no kind: it declares none. */}
+          {integration.companyBuilt === true
+            ? t`Built by your company`
+            : kindOf(integration)}
+          {uses === undefined ? null : (
+            <UsedBy integration={integration} uses={uses} />
+          )}
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <StateBadge integration={integration} />
+        <ItemAction identity={identity} integration={integration} />
+      </ItemActions>
+    </Item>
+  );
+};

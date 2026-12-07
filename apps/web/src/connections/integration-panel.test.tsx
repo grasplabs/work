@@ -87,6 +87,21 @@ const entry = (
   ...more,
 });
 
+/** A connector the company's builders made in Grasp, as connect lists it once approved. */
+const companyBuilt: OfferedCatalog["entries"][number] = {
+  source: "native",
+  id: `cc_${"a".repeat(32)}`,
+  name: "Acme Billing",
+  companyBuilt: true,
+  categories: [],
+  toolCount: tools.length,
+  logo: null,
+  description: null,
+  group: "Other",
+  auth: "key",
+  offered: true,
+};
+
 const person = (change: Partial<Identity> = {}): Identity => ({
   userId: "u1",
   email: "ada@example.com",
@@ -172,6 +187,7 @@ const opened = async (
       entry("native", "microsoft", "Microsoft 365", {
         signInHost: "login.microsoftonline.com",
       }),
+      companyBuilt,
     ],
     connections
   ).find((each) => each.id === id);
@@ -565,6 +581,21 @@ describe("an app's panel", () => {
         },
       ],
     });
+  });
+
+  it("says a connector the company built is theirs, in its letter's tile, and counts its tools", async () => {
+    await opened(companyBuilt.id, []);
+    const panel = document.querySelector('[role="dialog"]');
+    const mark = panel?.querySelector('[data-slot="brand-icon"]');
+
+    expect({
+      said: panel?.textContent.includes(
+        "Your company built this connector in Grasp."
+      ),
+      letter: mark?.textContent,
+      pictures: mark?.querySelectorAll("img").length,
+      tools: panel?.querySelectorAll('a[aria-label="All 2 tools"]').length,
+    }).toStrictEqual({ said: true, letter: "A", pictures: 0, tools: 1 });
   });
 
   it("gives members nothing to connect a toolkit with", async () => {

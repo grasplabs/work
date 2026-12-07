@@ -108,10 +108,26 @@ const Tiles = ({
   );
 };
 
+/** A connector the company's builders made in Grasp, as connect lists it once approved. */
+const companyBuilt: Entry = {
+  source: "native",
+  id: `cc_${"b".repeat(32)}`,
+  name: "Billing",
+  companyBuilt: true,
+  categories: [],
+  toolCount: 4,
+  logo: null,
+  description: null,
+  group: "Other",
+  auth: "key",
+  offered: true,
+};
+
 const opened = async (
   connections: ListedConnection[],
   identity: { role: "admin" | "user"; userId: string } = admin,
-  known: Known = nothingKnown
+  known: Known = nothingKnown,
+  more: Entry[] = []
 ) => {
   const integrations = integrationsOf(
     [
@@ -119,6 +135,7 @@ const opened = async (
       entry("google", "Google Workspace"),
       entry("acme-crm", "Acme CRM", "composio"),
       entry("ledger", "Ledger", "composio"),
+      ...more,
     ],
     connections
   );
@@ -286,6 +303,57 @@ describe("the Connectors overview", () => {
     await expect(
       appAfter(router, tiles[2]?.querySelector("button"))
     ).resolves.toBe("composio:acme-crm");
+  });
+
+  it("says a connector the company built is theirs until it is connected, then where it stands", async () => {
+    const unconnected = await opened([], admin, nothingKnown, [companyBuilt]);
+    const tileOf = (host: HTMLElement) =>
+      [...host.querySelectorAll<HTMLElement>('ul[aria-label="Apps"] li')].find(
+        (each) => heard(each).startsWith("Billing")
+      );
+    const before = tileOf(unconnected.host);
+    const mark = before?.querySelector('[data-slot="brand-icon"]');
+    const shown = {
+      tile: before === undefined ? "" : heard(before),
+      letter: mark?.textContent,
+      pictures: mark?.querySelectorAll("img").length,
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const connected = await opened(
+      [
+        // Its own provider, no suite's.
+        {
+          id: "c-billing",
+          source: "native",
+          provider: companyBuilt.id,
+          name: "Billing",
+          scope: "shared",
+          status: "active",
+          ownerUserId: null,
+          connectedBy: "u1",
+          connectedByName: "Sanne",
+          accountName: null,
+          createdAt: "2026-10-01T08:00:00.000Z",
+        },
+      ],
+      admin,
+      nothingKnown,
+      [companyBuilt]
+    );
+    const after = tileOf(connected.host);
+
+    expect({
+      ...shown,
+      connected: after === undefined ? "" : heard(after),
+    }).toStrictEqual({
+      tile: "BillingBuilt by your company",
+      letter: "B",
+      pictures: 0,
+      connected: "BillingConnected",
+    });
   });
 
   it("says an app needs someone when a spare account ran out, and how to fix the one relied on", async () => {

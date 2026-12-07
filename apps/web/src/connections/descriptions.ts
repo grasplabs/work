@@ -9,7 +9,8 @@ import { msg } from "@lingui/core/macro";
 // the connector's id, as the catalog names it: a Composio toolkit with the
 // same slug is another entry, whose description is its provider's and
 // stays as connect sends it. A connector made from a URL has an id no
-// release takes, and so none.
+// release takes, and so none. A connector the company's builders made in
+// Grasp (`companyBuilt`) declares no description: it is said to be theirs.
 
 /** A description of Grasp's own: shown in the page's language, matched in English too. */
 interface OwnDescription {
@@ -54,15 +55,29 @@ const ownDescriptions: Readonly<
   },
 };
 
+/** What a connector the company's builders made in Grasp is. */
+const companyBuilt: OwnDescription = {
+  words: msg`Your company built this connector in Grasp.`,
+  english: "Your company built this connector in Grasp.",
+};
+
 /** A catalog entry, as far as what it is for goes. */
 interface Described {
   source: string;
   id: string;
   description: string | null;
+  companyBuilt?: true;
 }
 
-/** The web's description of one of Grasp's own entries, if it has one. */
-const ownOf = ({ source, id }: Described): OwnDescription | undefined => {
+/** The web's description of an entry it words: one of Grasp's own, or one the company built. */
+const ownOf = ({
+  source,
+  id,
+  companyBuilt: built,
+}: Described): OwnDescription | undefined => {
+  if (built === true) {
+    return companyBuilt;
+  }
   const ofSource = Object.hasOwn(ownDescriptions, source)
     ? ownDescriptions[source]
     : undefined;

@@ -197,7 +197,8 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
 
 /**
  * A tile's own words, where its one fact says more than the part's: a
- * hidden app is not offered; one without a tool count is of its kind; a
+ * hidden app is not offered; one the company built says so, its tools
+ * counted where it opens; one without a tool count is of its kind; a
  * Composio app says how many of its tools its admin allowed; and an app
  * that stopped working which this person can't connect again waits for an
  * admin.
@@ -213,6 +214,9 @@ export const useTileWords = (identity: Pick<Identity, "role">) => {
     if (primary === undefined) {
       if (integration.listed && !integration.offered) {
         return { tools: () => t`Not offered` };
+      }
+      if (integration.companyBuilt === true) {
+        return { tools: () => t`Built by your company` };
       }
       return integration.toolCount === undefined
         ? { tools: () => i18n._(groupLabel[integration.group]) }

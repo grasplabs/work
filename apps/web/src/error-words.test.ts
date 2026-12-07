@@ -126,14 +126,11 @@ const areaCodes: [string, string][] = [
     "connection.connector_exists": true,
     "connection.company_network_unavailable": true,
     "connection.connector_built_in": true,
-    // Only core's calls of a client connector's versions and its draft's
-    // spec get these, and no page shows those yet (GRA-1378's later issues
-    // give them words).
-    "connection.connector_version_exists": false,
-    "connection.connector_version_stale": false,
-    "connection.client_connectors_unavailable": false,
-    "connection.spec_address_refused": false,
-    "connection.spec_unavailable": false,
+    "connection.connector_version_exists": true,
+    "connection.connector_version_stale": true,
+    "connection.client_connectors_unavailable": true,
+    "connection.spec_address_refused": true,
+    "connection.spec_unavailable": true,
   }),
   ...personCodes(connectErrors, {
     "connect.invalid": false,
@@ -510,6 +507,16 @@ const refusal = (code: string, message: string): Error =>
 // What a person reads when core refuses with a code: the page's words for
 // it in their language, with core's reference; core's English for a code
 // the page has no words for.
+/** A spec core couldn't fetch, refused with `reason` in its details, or none. */
+const unavailable = (reason?: unknown): Error =>
+  Object.assign(new Error("Core's words."), {
+    code: "connection.spec_unavailable",
+    details: {
+      requestId: "r-1",
+      ...(reason === undefined ? {} : { reason }),
+    },
+  });
+
 describe("a refusal's text", () => {
   afterEach(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -540,6 +547,58 @@ describe("a refusal's text", () => {
       "Core's words. Reference: r-1",
       "Core's words.",
     ]);
+  });
+
+  it("says why a spec wasn't fetched, by the reason core gives, else as its code says, in the reader's language", () => {
+    const reasons = [
+      "unreachable",
+      "timeout",
+      "redirect",
+      "status",
+      "content_type",
+      "too_large",
+      "unreadable",
+    ];
+    const said = () =>
+      [
+        ...reasons.map(unavailable),
+        unavailable("new_reason"),
+        unavailable(7),
+        unavailable(),
+      ].map((error) => failureText(error));
+
+    const english = said();
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    const inDutch = said();
+
+    expect({ english, inDutch }).toStrictEqual({
+      english: [
+        "Grasp couldn't reach the server at this address. Check the address, then try again.",
+        "The server at this address took too long to answer. Try again in a moment.",
+        "This address forwards to another one, which Grasp doesn't follow. Open it in your browser and use the address it ends up at.",
+        "The server didn't give a spec at this address. Check that the address opens the spec without signing in.",
+        "This address gives a web page, not a spec. Use the address of the JSON or YAML file itself.",
+        "This spec is larger than 15 MB, so Grasp can't use it. Use a smaller spec, such as one for only the part of the API you need.",
+        "The file at this address isn't readable text. Use the address of the spec's JSON or YAML file.",
+        ...[1, 2, 3].map(
+          () =>
+            "Grasp couldn't fetch a spec from this address. Check that it opens without signing in, and that it is a JSON or YAML file."
+        ),
+      ].map((text) => `${text} Reference: r-1`),
+      inDutch: [
+        "Grasp kon de server op dit adres niet bereiken. Controleer het adres en probeer het dan opnieuw.",
+        "De server op dit adres deed er te lang over om te antwoorden. Probeer het zo opnieuw.",
+        "Dit adres stuurt door naar een ander adres, en dat volgt Grasp niet. Open het in je browser en gebruik het adres waar je uitkomt.",
+        "De server gaf op dit adres geen specificatie. Controleer of het adres de specificatie opent zonder in te loggen.",
+        "Dit adres geeft een webpagina, geen specificatie. Gebruik het adres van het JSON- of YAML-bestand zelf.",
+        "Deze specificatie is groter dan 15 MB, dus Grasp kan die niet gebruiken. Gebruik een kleinere specificatie, bijvoorbeeld een voor alleen het deel van de API dat je nodig hebt.",
+        "Het bestand op dit adres is geen leesbare tekst. Gebruik het adres van het JSON- of YAML-bestand van de specificatie.",
+        ...[1, 2, 3].map(
+          () =>
+            "Grasp kon geen specificatie ophalen van dit adres. Controleer of het opent zonder in te loggen, en of het een JSON- of YAML-bestand is."
+        ),
+      ].map((text) => `${text} Reference: r-1`),
+    });
   });
 
   it("says, after a failed tool's words, what its service said, cut", () => {

@@ -814,3 +814,42 @@ describe("choosing what Grasp may do in a toolkit", () => {
     expect(button("Allow and sign in")?.disabled).toBeTruthy();
   });
 });
+
+describe("a connector the company built", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  it("is listed as the company's own, in its letter's tile, connecting with a key", async () => {
+    const [built] = integrationsOf(
+      [
+        {
+          ...entry("native", `cc_${"c".repeat(32)}`, "Billing"),
+          categories: [],
+          companyBuilt: true as const,
+          auth: "key" as const,
+        },
+      ],
+      []
+    );
+    await opened(built, {}, admin, "row");
+    const mark = document.querySelector('[data-slot="brand-icon"]');
+
+    expect({
+      description: document.querySelector('[data-slot="item-description"]')
+        ?.textContent,
+      letter: mark?.textContent,
+      pictures: mark?.querySelectorAll("img").length,
+      state: document.querySelector('[data-slot="badge"]')?.textContent,
+    }).toStrictEqual({
+      description: "Built by your company",
+      letter: "B",
+      pictures: 0,
+      state: "Connects with a key",
+    });
+  });
+});
