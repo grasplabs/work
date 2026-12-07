@@ -1103,16 +1103,22 @@ const nextPollOf = (
 /**
  * What a kept read sets of its source's quiet polls: a sync's page with
  * changes (`told` events) ends them, written only if there were any. A
- * relist's page leaves them as they were: what it finds came with no
- * signal from the vendor, and says nothing of how often the source
- * changes.
+ * relist's page, and a page of the deletions a finished relist found,
+ * leave them as they were: what they tell came with no signal from the
+ * vendor, and says nothing of how often the source changes. A page of
+ * deletions meets quiet polls only after a relist: a listing's pages all
+ * end them (`nextQuietPoll`, this) before its deletions are read.
  */
 const quietEnded = (
   source: EventSource,
   sync: KeptPage | undefined,
   told: number
 ): { quiet?: number } =>
-  sync !== undefined && sync.stream !== "relist" && told > 0 && source.quiet > 0
+  sync !== undefined &&
+  sync.stream !== "relist" &&
+  sync.stream !== "deletions" &&
+  told > 0 &&
+  source.quiet > 0
     ? { quiet: 0 }
     : {};
 
@@ -1572,7 +1578,8 @@ const waitedOutLimit = async (
 
 /**
  * A failed read of the daily relist (`began`, at `now`): the source is
- * due again after the poll interval, its failures, wait, told mark and
+ * due again after the poll interval, or as long as the vendor asked
+ * (`retryAfterMs`) if longer, its failures, wait, told mark and
  * quiet polls untouched, as they are its changes' (declared-syncs.ts
  * `syncPositionOf`), and the failure is counted against the relist alone
  * (declared-syncs.ts `countRelistFailure`). Only while the read holds its
@@ -1590,10 +1597,12 @@ const failRelistRead = async (
     type: source.type,
     ...errorFields(error),
   });
+  const retryAfterMs =
+    error instanceof SourceError ? (error.retryAfterMs ?? 0) : 0;
   const held = await drizzle(env.DB)
     .update(eventSources)
     .set({
-      pollAt: new Date(Date.now() + pollIntervalMs),
+      pollAt: new Date(Date.now() + Math.max(pollIntervalMs, retryAfterMs)),
       updatedAt: new Date(),
     })
     .where(leased)

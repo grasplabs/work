@@ -1009,17 +1009,73 @@ const duePollsOf = async (
 };
 
 /**
- * A poll of a relist under way, of a source that backed off to its sixth
- * quiet poll and doesn't fail, as `step` sees it: what it read, and how
- * long the source then waits.
+ * Connection `id`'s next poll, once its source is due: what it read of
+ * Pipedrive (`kindsOf`) and told core (`sent`), core taking it, and as it
+ * left the source: how long it waits, its quiet polls, failures and told
+ * mark.
  */
-const relistPoll = (wait: number, read: string) => ({
-  read: [read],
+const dueStep = async (id: string, listener: EventListener) => {
+  vi.setSystemTime(Math.max(Date.now(), await pollAtOf(id)));
+  const asked = dealRequests().length;
+  await sync([listener]);
+  const read = kindsOf(dealRequests().slice(asked));
+  const toCore = told(await delivered());
+  const source = await theSource(id);
+  return {
+    read,
+    sent: toCore,
+    wait: source.poll_at - Date.now(),
+    quiet: source.quiet,
+    failures: source.failures,
+    told: source.failing_told_at,
+  };
+};
+
+/**
+ * A poll of a relist under way, of a source that backed off to its sixth
+ * quiet poll and doesn't fail, as `dueStep` sees it: what it read and
+ * told core, and how long the source then waits.
+ */
+const relistPoll = (
+  wait: number,
+  read: string[],
+  toCore: { records: string[]; deleted: string[] }[] = []
+) => ({
+  read,
+  sent: toCore,
   wait,
   quiet: 6,
   failures: 0,
   told: null,
 });
+
+/**
+ * A shared connection whose deals 1 to `count` were listed in full, the
+ * listing begun an hour past its time of day, then polled quietly, each
+ * poll once due, until its quiet wait reached its longest, and once more
+ * ten minutes before its relist is due: the clock when that poll has it
+ * due again, which its wait would pass (`capped`, 0 when it waits no
+ * longer than to the relist).
+ */
+const quietToItsRelist = async (count: number) => {
+  const connection = await connected();
+  const { id, listener } = connection;
+  await hourPastItsTime(id);
+  putEach(1, count);
+  for (let page = 0; page < Math.ceil(count / 100); page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- a page a sync
+    await sync([listener]);
+    // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+    await delivered();
+  }
+  const backedOff = await duePollsOf(id, listener, 5);
+  const due = await relistTime(id);
+  vi.setSystemTime(due - 10 * 60_000);
+  const [before] = await pollsOf(listener, 1);
+  const pollAt = await pollAtOf(id);
+  vi.setSystemTime(pollAt);
+  return { ...connection, due, backedOff, before, capped: pollAt - due };
+};
 
 /** A poll that read `read` and told core nothing. */
 const quiet = (...read: string[]) => ({ read, told: [] });
@@ -4663,51 +4719,24 @@ describe("a sync connect reads where a listener names it", () => {
   });
 
   it("[relist] relists a quiet source backed off to 15 minutes on time, its pages, a failed one and the changes read while it goes on no quiet polls, and backs off on from where it was once it finished", async () => {
-    const { id, listener } = await connected();
-    await hourPastItsTime(id);
-    putEach(1, 150);
-    for (let page = 0; page < 2; page += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- a page a sync
-      await sync([listener]);
-      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
-      await delivered();
-    }
-    // Quiet polls, each once due, to the longest wait.
-    const backedOff = await duePollsOf(id, listener, 5);
-    const due = await relistTime(id);
-    // Ten minutes before the relist is due: its quiet wait ends then.
-    vi.setSystemTime(due - 10 * 60_000);
-    const [before] = await pollsOf(listener, 1);
-    const waiting = await theSource(id);
-    vi.setSystemTime(waiting.poll_at);
-    /** The next poll, once due, as it left the source. */
-    const step = async () => {
-      vi.setSystemTime(Math.max(Date.now(), await pollAtOf(id)));
-      const asked = dealRequests().length;
-      await sync([listener]);
-      const read = kindsOf(dealRequests().slice(asked));
-      await delivered();
-      const source = await theSource(id);
-      return {
-        read,
-        wait: source.poll_at - Date.now(),
-        quiet: source.quiet,
-        failures: source.failures,
-        told: source.failing_told_at,
-      };
-    };
-    const relisted = [await step(), await step()];
+    const { id, listener, due, backedOff, before, capped } =
+      await quietToItsRelist(150);
+    const relisted = [await dueStep(id, listener), await dueStep(id, listener)];
     // The relist's last page fails once.
     listingDown = true;
-    relisted.push(await step());
+    relisted.push(await dueStep(id, listener));
     listingDown = false;
-    relisted.push(await step(), await step(), await step());
+    relisted.push(
+      await dueStep(id, listener),
+      await dueStep(id, listener),
+      await dueStep(id, listener)
+    );
     const finished = await relistOf(id);
     const [afterIt] = await duePollsOf(id, listener, 1);
     expect({
       backedOff,
       before,
-      capped: waiting.poll_at - due,
+      capped,
       relisted,
       listed: finished.listedAt === due,
       afterIt,
@@ -4717,17 +4746,125 @@ describe("a sync connect reads where a listener names it", () => {
       // Its sixth quiet poll would wait 15 minutes: it waits to the relist.
       capped: 0,
       relisted: [
-        relistPoll(0, "listing"),
+        relistPoll(0, ["listing"]),
         // The relist under way: the changes read on, caught up, at once.
-        relistPoll(0, "changes"),
-        relistPoll(pollIntervalMs, "listing"),
-        relistPoll(0, "changes"),
-        relistPoll(0, "listing"),
+        relistPoll(0, ["changes"]),
+        relistPoll(pollIntervalMs, ["listing"]),
+        relistPoll(0, ["changes"]),
+        relistPoll(0, ["listing"]),
         // The relist finished: the seventh quiet poll waits 15 minutes.
-        { ...relistPoll(15 * 60_000, "changes"), quiet: 7 },
+        { ...relistPoll(15 * 60_000, ["changes"]), quiet: 7 },
       ],
       listed: true,
       afterIt: quiet("changes"),
+    });
+  });
+
+  it("[relist] leaves a quiet source's quiet polls as they were when its relist tells core of a change and a deletion Pipedrive never reported, backing off on once it finished", async () => {
+    const { id, listener } = await quietToItsRelist(150);
+    quietly(20, { title: "Renamed quietly" });
+    purge(150);
+    const relisted = [];
+    for (let poll = 0; poll < 5; poll += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one poll after another
+      relisted.push(await dueStep(id, listener));
+    }
+    expect(relisted).toStrictEqual([
+      // Core takes the page with the change, more of the relist to read.
+      relistPoll(0, ["listing"], [{ records: ["20"], deleted: [] }]),
+      relistPoll(0, ["changes"]),
+      relistPoll(0, ["listing"]),
+      // What the relist didn't see, from the index alone, a minute on.
+      relistPoll(pollIntervalMs, [], [{ records: [], deleted: ["150"] }]),
+      // The seventh quiet poll waits 15 minutes.
+      { ...relistPoll(15 * 60_000, ["changes"]), quiet: 7 },
+    ]);
+  });
+
+  it("[failures] waits as long as Pipedrive asks when it rate limits a relist's page, counting it against the relist alone, its changes read next", async () => {
+    const { id, listener } = await listedThenDue(150);
+    const { quiet: quietPolls } = await theSource(id);
+    // The relist's page rate limited, what its listing asks before it not.
+    const limiting = (url: URL) => {
+      if (url.searchParams.get("sort_by") !== "id") {
+        instead = limiting;
+        return dealsPage(url.searchParams);
+      }
+      return Response.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "retry-after": "300" } }
+      );
+    };
+    instead = limiting;
+    const limited = await dueStep(id, listener);
+    vi.setSystemTime(Date.now() + 300_000 - 1000);
+    const asked = dealRequests().length;
+    await sync([listener]);
+    const early = dealRequests().length - asked;
+    const [next] = await duePollsOf(id, listener, 1);
+    expect({ limited, early, next }).toStrictEqual({
+      limited: {
+        read: ["listing"],
+        sent: [],
+        wait: 300_000,
+        quiet: quietPolls,
+        failures: 0,
+        told: null,
+      },
+      early: 0,
+      next: quiet("changes"),
+    });
+  });
+
+  it("[failures] reads the overdue relist first, its changes next, once someone signs in again to a connection whose source's changes failed past its time", async () => {
+    const { id, person, listener } = await connected();
+    await hourPastItsTime(id);
+    putEach(1, 150);
+    for (let page = 0; page < 2; page += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a page a sync
+      await sync([listener]);
+      // oxlint-disable-next-line no-await-in-loop -- core takes each in turn
+      await delivered();
+    }
+    // A page of changes: the relist's turn next, once it is due.
+    later();
+    await pollsOf(listener, 1);
+    const due = await relistTime(id);
+    changesDown = true;
+    for (let poll = 0; poll < syncFailedLimit; poll += 1) {
+      later(60 * 60_000);
+      // oxlint-disable-next-line no-await-in-loop -- one read a sync
+      await sync([listener]);
+    }
+    const failing = await theSource(id);
+    changesDown = false;
+    sameAccount = true;
+    await exports.default.connectWithKey({
+      person,
+      provider: "pipedrive",
+      scope: "shared",
+      key: "a-pipedrive-key-again",
+    });
+    const signedIn = await theSource(id);
+    const back = await pollsOf(listener, 2);
+    expect({
+      overdue: Date.now() > due,
+      failing: [failing.failures, failing.failing_told_at === null],
+      signedIn: [
+        signedIn.failures,
+        signedIn.failing_told_at,
+        signedIn.poll_at <= Date.now(),
+      ],
+      back,
+      told: await failedAudited(),
+    }).toStrictEqual({
+      overdue: true,
+      failing: [syncFailedLimit, false],
+      signedIn: [0, null, true],
+      // The relist's turn, which the page of changes before the stretch
+      // gave it, then the changes'.
+      back: [quiet("listing"), quiet("changes")],
+      told: [["connection.events.failed", { type, failures: syncFailedLimit }]],
     });
   });
 
