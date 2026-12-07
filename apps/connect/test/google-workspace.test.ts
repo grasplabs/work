@@ -1,5 +1,7 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import { signCapability } from "@grasp-os/shared/capability";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -11,8 +13,11 @@ import { connections, connectionTokens } from "../src/db/schema.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   agentFor,
+  appFor,
   auditEvents,
   callAs,
+  chatOrigin,
+  classesNow,
   connectAccount,
   mailboxAccount,
   outcome,
@@ -314,6 +319,172 @@ describe("the Google Workspace connector's scoping", () => {
     });
     expect(paths().some((path) => path.startsWith(mailboxPath))).toBeFalsy();
     await expect(company(invoices, [invoices])).resolves.toBe("ok");
+  });
+
+  it("audits each mail call on a company connection with the mailbox it named, as connect compared it", async () => {
+    const admin = someone("admin");
+    const account = mailboxAccount("google");
+    const id = await connectAccount(providers, admin, account, {
+      scope: "shared",
+    });
+    const member = someone();
+    const company = async (userId: string) =>
+      await labelsAs(member.userId, id, userId, [invoices]);
+    const further = `further-${crypto.randomUUID()}@acme.test`;
+    const labels = { connectionId: id, action: "gmail.users.labels.list" };
+    const ends = [
+      // Its own, in another case: the same mailbox, audited as compared.
+      await company(account.email.toUpperCase()),
+      await company(invoices),
+      // Text the caller chose, refused: only its hash is kept.
+      await company(further),
+      await company("me"),
+      // Several KB that are no address, and an address too long to be one.
+      await company("x".repeat(8192)),
+      await company(`${"a".repeat(300)}@acme.test`),
+      // A pointed mailbox, refused for another reason: a mailbox for
+      // certain, so in plain.
+      await outcome(
+        callAs(
+          agentFor(member.userId),
+          { ...labels, input: { userId: invoices }, resource: ceo },
+          { mailboxes: [invoices] }
+        )
+      ),
+      // A caller its grant holds to one mailbox, which core signs no
+      // pointed mailboxes for.
+      await outcome(
+        call(
+          { id, person: member },
+          "gmail.users.labels.list",
+          { userId: invoices },
+          { resource: invoices }
+        )
+      ),
+      // An App's call under a grant for the whole connection, of a mailbox
+      // neither its own nor pointed: in plain once the call reached it.
+      await outcome(
+        callAs(appFor(member.userId), { ...labels, input: { userId: further } })
+      ),
+    ];
+    const recorded = new Set([
+      "outcome",
+      "reason",
+      "resource",
+      "mailbox",
+      "mailboxHash",
+    ]);
+    const events = await audit.events();
+    const audited = events
+      .filter(({ action }) => action === "connection.call")
+      .map(({ target, detail }) => ({
+        connection: target?.id,
+        ...Object.fromEntries(
+          Object.entries(detail).filter(([key]) => recorded.has(key))
+        ),
+      }));
+    const refused = (reason: string) => ({
+      connection: id,
+      outcome: "refused",
+      reason,
+    });
+    expect({ ends, audited }).toStrictEqual({
+      ends: [
+        "ok",
+        "ok",
+        "connect.mailbox_not_pointed",
+        "connect.mailbox_not_address",
+        "connect.mailbox_not_address",
+        "connect.mailbox_not_address",
+        "connect.resource_out_of_scope",
+        "ok",
+        "ok",
+      ],
+      audited: [
+        // A chat's agent calls with no grant, so with no resource: the
+        // mailbox alone tells its own from a pointed one.
+        { connection: id, outcome: "ok", mailbox: account.email },
+        { connection: id, outcome: "ok", mailbox: invoices },
+        {
+          ...refused("connect.mailbox_not_pointed"),
+          mailboxHash: await sha256Hex(further),
+        },
+        refused("connect.mailbox_not_address"),
+        refused("connect.mailbox_not_address"),
+        refused("connect.mailbox_not_address"),
+        {
+          ...refused("connect.resource_out_of_scope"),
+          resource: ceo,
+          mailbox: invoices,
+        },
+        {
+          connection: id,
+          outcome: "ok",
+          resource: invoices,
+          mailbox: invoices,
+        },
+        { connection: id, outcome: "ok", mailbox: further },
+      ],
+    });
+  });
+
+  it("audits a held mail write, and the confirmed one, with the mailbox it names", async () => {
+    const account = mailboxAccount("google");
+    const id = await connectAccount(providers, someone("admin"), account, {
+      scope: "shared",
+    });
+    const member = someone();
+    const inChat = agentFor(member.userId, "agent-chat", "interactive");
+    const modify = { connectionId: id, action: "gmail.users.messages.modify" };
+    const pointed = { mailboxes: [invoices] };
+    const asked = await callAs(
+      inChat,
+      {
+        ...modify,
+        input: {
+          userId: invoices,
+          id: messageId(invoices, 1),
+          addLabelIds: ["Label_7"],
+        },
+        idempotencyKey: `chat-1:${crypto.randomUUID()}`,
+      },
+      pointed
+    );
+    const [waiting] = await exports.default.listPendingActions(member, "grasp");
+    const pendingActionId = waiting?.id ?? "";
+    // As core confirms it: signed again for the person, with the mailboxes
+    // pointed at for them now.
+    const confirmed = await outcome(
+      exports.default.confirmAction({
+        person: member,
+        id: pendingActionId,
+        inputHash: waiting?.inputHash ?? "",
+        capability: await signCapability(env.CAPABILITY_SIGNING_KEY, inChat, {
+          ...modify,
+          idempotencyKey: waiting?.idempotencyKey,
+          origin: chatOrigin,
+          classesOn: classesNow.classes,
+          decision: { kind: "confirm", pendingActionId },
+          ...pointed,
+        }),
+      })
+    );
+    const events = await audit.events();
+    const audited = events
+      .filter(({ action }) => action === "connection.call")
+      .map(({ detail }) => ({
+        outcome: detail.outcome,
+        pendingActionId: detail.pendingActionId,
+        mailbox: detail.mailbox,
+      }));
+    expect({ held: asked.pending?.id, confirmed, audited }).toStrictEqual({
+      held: pendingActionId,
+      confirmed: "ok",
+      audited: [
+        { outcome: "held", pendingActionId, mailbox: invoices },
+        { outcome: "ok", pendingActionId, mailbox: invoices },
+      ],
+    });
   });
 
   it("keeps a call for one calendar out of every other", async () => {
