@@ -1,0 +1,375 @@
+import { brainItem, sync, ToolError, v } from "@grasp-os/sdk/connector";
+import type {
+  Api,
+  BrainContent,
+  Infer,
+  SyncPage,
+} from "@grasp-os/sdk/connector";
+
+import { apisHost } from "./google.ts";
+
+// A person's own calendar as the Brain's items (GRA-2311), on the declared
+// sync: every event in it, then what changed and what was cancelled, each
+// event's text read by its ID when the Brain asks for it. It replaces
+// calendar-sync.ts, the native sync of the same name, which stays until
+// the cutover moves core onto this one and deletes it, with the copy of
+// its event text below (`textOf`). Until then connect's tests hold both to
+// the same items and text (google-calendar-declared-sync.test.ts).
+//
+// Which calendar: the place, the calendar's ID, is the person's address,
+// as their listener names it. Every page first reads that calendar's
+// entry in the person's own calendar list and goes no further unless
+// Google says it is their primary one: a calendar shared with them by a
+// colleague or a group is its owner's to sync. Its one reader is its
+// owner, as that entry names them: attendees aren't readers, as core
+// keeps the events in the owner's own store.
+//
+// How it reads (Calendar's "Synchronize resources efficiently",
+// https://developers.google.com/workspace/calendar/api/guides/sync): a
+// listing, page by page, whose last page gives a sync token; from then on,
+// only what changed since that token, cancelled events included, which
+// are the page's deleted IDs. A listing names none: a cancelled occurrence
+// of a repeating event it lists is left out. A token Google no longer
+// takes is a restart (`isTokenGone`). A repeating event is one item, its
+// rule in its text; an exception to it is an item of its own.
+
+const events = `${apisHost}/calendar/v3/calendars/{calendarId}/events`;
+const event = `${events}/{item}`;
+
+/**
+ * The person's own entry for the calendar: whose it is, and whether it is
+ * their primary one. calendarList.get needs only
+ * `calendar.calendarlist.readonly`, which a personal connection holds.
+ * https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/get
+ */
+const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId}`;
+
+/**
+ * Events asked of Google per page: at most what a sync's page answers, so
+ * one of Google's pages is one page of the sync.
+ */
+const calendarPageSize = 100;
+
+/** Every request one call of the connector may send. */
+const requestsPerCall = 50;
+
+const CalendarEntry = v.object({
+  id: v.string(),
+  primary: v.boolean().nullable().optional(),
+});
+
+/**
+ * When an event starts or ends (Calendar's Events resource): a time with
+ * its offset, or a whole day, and the IANA zone it is kept in.
+ */
+const Time = v
+  .object({
+    dateTime: v.string().nullable().optional(),
+    date: v.string().nullable().optional(),
+    timeZone: v.string().nullable().optional(),
+  })
+  .nullable()
+  .optional();
+
+const Person = v.object({
+  email: v.string().nullable().optional(),
+  displayName: v.string().nullable().optional(),
+});
+
+const EventSchema = v.object({
+  id: v.string(),
+  status: v.string().nullable().optional(),
+  etag: v.string().nullable().optional(),
+  updated: v.string().nullable().optional(),
+  summary: v.string().nullable().optional(),
+  description: v.string().nullable().optional(),
+  location: v.string().nullable().optional(),
+  start: Time,
+  end: Time,
+  recurrence: v.array(v.string()).nullable().optional(),
+  organizer: Person.nullable().optional(),
+  attendees: v.array(Person.nullable()).nullable().optional(),
+});
+type CalendarEvent = Infer<typeof EventSchema>;
+
+const EventsPage = v.object({
+  items: v.array(EventSchema).nullable().optional(),
+  nextPageToken: v.string().nullable().optional(),
+  nextSyncToken: v.string().nullable().optional(),
+});
+
+/**
+ * Where a read goes on from: the listing's next page, or the sync token
+ * its changes go on from and, while they go over pages, their next page.
+ * Each is one mode's whole checkpoint; an empty or mixed one is neither.
+ */
+const PositionSchema = v.union(
+  v.object({ listing: v.object({ page: v.string() }) }),
+  v.object({
+    changes: v.object({ sync: v.string(), page: v.string().optional() }),
+  })
+);
+type Position = Infer<typeof PositionSchema>;
+
+/** The position `checkpoint` names; one it can't read starts over. */
+const positionOf = (checkpoint: string): Position => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(checkpoint);
+  } catch {
+    parsed = undefined;
+  }
+  const checked = PositionSchema["~standard"].validate(parsed);
+  if (checked instanceof Promise || checked.issues !== undefined) {
+    throw new ToolError("Not a checkpoint of this sync", { code: "restart" });
+  }
+  return checked.value;
+};
+
+/**
+ * The reasons Google gives a 410 for a sync token it no longer takes
+ * (https://developers.google.com/workspace/calendar/api/guides/errors):
+ * `fullSyncRequired`. `updatedMinTooLongAgo` is the answer to an
+ * `updatedMin`, which this sync never sends. Any other failure fails the
+ * page. The SDK's `api` gives the vendor's reason, not the status.
+ */
+const tokenGoneReasons: ReadonlySet<string> = new Set(["fullSyncRequired"]);
+
+const isTokenGone = (error: unknown): boolean =>
+  error instanceof ToolError &&
+  error.reason !== undefined &&
+  tokenGoneReasons.has(error.reason);
+
+/** When an event is, as its text says it, in its zone when Google names one. */
+const whenOf = (time: Infer<typeof Time>): string => {
+  const when = time?.dateTime ?? time?.date ?? "";
+  const zone = time?.timeZone ?? "";
+  return zone === "" ? when : `${when} (${zone})`;
+};
+
+/** A person as an event names them. */
+const personOf = (person: Infer<typeof Person> | null): string => {
+  const name = person?.displayName ?? "";
+  const email = person?.email ?? "";
+  return name === "" ? email : `${name} <${email}>`;
+};
+
+/** A line of an event's text: none for an empty value. */
+const line = (label: string, value: string | null | undefined): string[] =>
+  value === null || value === undefined || value === ""
+    ? []
+    : [`${label}: ${value}`];
+
+/**
+ * An event's text: what people read of it in their calendar. A copy of
+ * calendar-sync.ts's, the Brain's text of an event today, which the
+ * cutover deletes with that file.
+ */
+const textOf = (each: CalendarEvent): string =>
+  [
+    `Title: ${each.summary ?? ""}`,
+    `Start: ${whenOf(each.start)}`,
+    `End: ${whenOf(each.end)}`,
+    ...(each.recurrence ?? []).flatMap((rule) => line("Repeats", rule)),
+    ...line("Location", each.location),
+    ...line(
+      "Organizer",
+      each.organizer === null || each.organizer === undefined
+        ? null
+        : personOf(each.organizer)
+    ),
+    ...line("Attendees", (each.attendees ?? []).map(personOf).join(", ")),
+    "",
+    each.description ?? "",
+  ].join("\n");
+
+/**
+ * The owner of `calendarId`, as its readers name them: its ID, in lower
+ * case, once Google says it is the person's own primary calendar.
+ */
+const ownerOf = async (api: Api, calendarId: string): Promise<string> => {
+  const entry = await api.get(calendarEntry, {
+    path: { calendarId },
+    returns: CalendarEntry,
+  });
+  const owner = entry.id.toLowerCase();
+  if (entry.primary !== true || owner !== calendarId.toLowerCase()) {
+    throw new ToolError("This sync reads the person's own calendar only", {
+      code: "failed",
+    });
+  }
+  return owner;
+};
+
+/** One event as the Brain's item, its owner its one reader. */
+const itemOf = (owner: string, each: CalendarEvent) => {
+  const updated = each.updated ?? "";
+  return {
+    id: each.id,
+    kind: "event" as const,
+    // Moves with every change of the event.
+    version: each.etag ?? updated,
+    changedAt: updated,
+    title: each.summary ?? "",
+    readers: [{ kind: "account" as const, id: owner }],
+    changedBy: null,
+    partOf: null,
+  };
+};
+
+/**
+ * One page of the listing (no sync token) or of the changes since `sync`,
+ * from Google's page `page`, and where the next read goes on from.
+ */
+const eventsPage = async (
+  api: Api,
+  calendarId: string,
+  { sync: since, page }: { sync: string | null; page: string | null }
+): Promise<SyncPage<typeof brainItem>> => {
+  const owner = await ownerOf(api, calendarId);
+  let read: Infer<typeof EventsPage>;
+  try {
+    read = await api.get(events, {
+      path: { calendarId },
+      query: {
+        maxResults: calendarPageSize,
+        syncToken: since ?? undefined,
+        pageToken: page ?? undefined,
+      },
+      returns: EventsPage,
+    });
+  } catch (error) {
+    if (isTokenGone(error)) {
+      throw new ToolError("Calendar no longer has the changes from there", {
+        code: "restart",
+      });
+    }
+    throw error;
+  }
+  // One entry per event, as it last stood: changed and then cancelled is
+  // cancelled.
+  const latest = new Map((read.items ?? []).map((each) => [each.id, each]));
+  const standing = [...latest.values()];
+  const records = standing
+    .filter(({ status }) => status !== "cancelled")
+    .map((each) => itemOf(owner, each));
+  const deleted =
+    since === null
+      ? []
+      : standing
+          .filter(({ status }) => status === "cancelled")
+          .map(({ id }) => id);
+  const next = read.nextPageToken ?? "";
+  if (next !== "") {
+    return {
+      records,
+      deleted,
+      checkpoint: JSON.stringify(
+        since === null
+          ? { listing: { page: next } }
+          : { changes: { sync: since, page: next } }
+      ),
+      hasMore: true,
+    };
+  }
+  const token = read.nextSyncToken ?? "";
+  if (token === "") {
+    throw new ToolError("Calendar's last page has no sync token", {
+      code: "failed",
+    });
+  }
+  return {
+    records,
+    deleted,
+    checkpoint: JSON.stringify({ changes: { sync: token } }),
+    hasMore: false,
+  };
+};
+
+/**
+ * An event's content: its text, or none once it is cancelled or gone
+ * (Google answers 404, or 410 `deleted`, for an event deleted for good).
+ */
+const contentOf = async (
+  api: Api,
+  calendarId: string,
+  id: string
+): Promise<BrainContent> => {
+  try {
+    const read = await api.get(event, {
+      path: { calendarId, item: id },
+      returns: EventSchema,
+    });
+    return {
+      id,
+      content:
+        read.status === "cancelled"
+          ? null
+          : { type: "text", text: textOf(read) },
+    };
+  } catch (error) {
+    if (
+      error instanceof ToolError &&
+      (error.details?.code === "not_found" || error.reason === "deleted")
+    ) {
+      return { id, content: null };
+    }
+    throw error;
+  }
+};
+
+/**
+ * The content of `ids`, one event at a time, in order, until `deadline`
+ * (ms since the epoch): an event takes one request. The IDs left out are
+ * the Brain's to ask for again.
+ */
+const contentsOf = async (
+  api: Api,
+  calendarId: string,
+  ids: readonly string[],
+  deadline: number
+): Promise<BrainContent[]> => {
+  const [id, ...rest] = ids;
+  if (id === undefined || Date.now() >= deadline) {
+    return [];
+  }
+  const read = await contentOf(api, calendarId, id);
+  return [read, ...(await contentsOf(api, calendarId, rest, deadline))];
+};
+
+/**
+ * The person's own calendar: every event, its changes and cancellations,
+ * read through `calendar.calendars.events.list`, held to the calendar.
+ */
+export const calendarItems = sync({
+  description: "The events of a person's own calendar, for the Brain",
+  action: "calendar.calendars.events.list",
+  place: v.string().segment(),
+  routes: [`GET ${calendarEntry}`],
+  record: brainItem,
+  read: async ({ checkpoint, mode, args: { place } }, api) => {
+    const position = checkpoint === null ? null : positionOf(checkpoint);
+    if (mode === "listing") {
+      // A checkpoint of changes, read as a listing's: the caller asked wrong.
+      if (position !== null && !("listing" in position)) {
+        throw new Error("Not a listing's checkpoint");
+      }
+      return await eventsPage(api, place, {
+        sync: null,
+        page: position?.listing.page ?? null,
+      });
+    }
+    if (position === null || !("changes" in position)) {
+      throw new Error("Not a checkpoint of changes");
+    }
+    return await eventsPage(api, place, {
+      sync: position.changes.sync,
+      page: position.changes.page ?? null,
+    });
+  },
+  content: {
+    routes: [`GET ${event}`],
+    read: async ({ ids, args: { place }, deadline }, api) =>
+      await contentsOf(api, place, ids.slice(0, requestsPerCall), deadline),
+  },
+});

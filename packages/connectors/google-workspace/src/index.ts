@@ -1,6 +1,7 @@
 import { withNativeSyncs } from "@grasp-os/runtime/connector";
 import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 
+import { calendarItems } from "./calendar-items.ts";
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { draftTools } from "./drafts.ts";
@@ -98,6 +99,9 @@ const googleAuth = auth.oauth2({
     },
   },
   grant: "account",
+  // Its Brain items name the account by the address its verified sign-in
+  // gives, as core names people in the reader lists it copies.
+  ownReader: "address",
   tenant: "domain",
   params: { access_type: "offline", prompt: "consent", hd: "{tenant}" },
   idToken: {
@@ -209,6 +213,9 @@ export default withNativeSyncs(
       ...sheetsTools,
       ...draftTools,
     },
+    // The person's own calendar on the declared sync, beside its native
+    // sync of the same name until the cutover (calendar-items.ts).
+    events: { calendar: calendarItems },
   }),
   [driveSync, gmailSync, calendarSync, sharedDriveSync]
 );

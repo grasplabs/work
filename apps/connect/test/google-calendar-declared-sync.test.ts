@@ -1,0 +1,729 @@
+import {
+  eventsPollMethod,
+  syncModeMetaKey,
+  syncPollResultSchemaOf,
+} from "@grasp-os/runtime/connector";
+import type { SyncItem } from "@grasp-os/shared/sync";
+import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { describe, expect, it } from "vite-plus/test";
+
+import { nativeConnector } from "../src/bundled-connectors.ts";
+import { eventServer } from "../src/connectors.ts";
+import { connections, eventSources } from "../src/db/schema.ts";
+import { McpError } from "../src/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { connectAccount, ownAccount, someone } from "./connect.ts";
+import { scopeRefusal, syncGrant } from "./google-scopes.ts";
+import { fakeInternet } from "./internet.ts";
+import { fakeProviders } from "./oauth-provider.ts";
+
+// Google Workspace's calendar as the Brain's items on the declared sync
+// (calendar-items.ts), beside the native sync it replaces
+// (calendar-sync.ts), both read through connect against one Calendar
+// mocked at its host: the native one through connect's sync read, the
+// declared one through a poll in a fresh isolate of the connector and the
+// egress, with each event's content read by ID as core reads it. The
+// cutover moves core from one to the other without adding the Brain's
+// items again, so the ways it can go wrong come first: an item, a version,
+// a reader or a text that differs from the native sync's; a cancelled
+// event that stays; a lost sync token taken for a failure, or a failure
+// taken for a lost token; a calendar other than the person's own primary
+// one read.
+//
+// The grant is a personal connection's today (`syncGrant`): the classes
+// on by default, whose `calendar.events` and
+// `calendar.calendarlist.readonly` are what Calendar takes for each of the
+// three reads (google-scopes.ts).
+
+const providers = fakeProviders();
+
+const apisHost = "www.googleapis.com";
+const declaredType = "google-workspace/calendar";
+
+/** One page of events.list, as far as the tests set it. */
+interface CalendarPage {
+  items?: Record<string, unknown>[];
+  nextPageToken?: string;
+  nextSyncToken?: string;
+}
+
+/**
+ * The Calendar of the test's person, for each test to set: its owner's ID
+ * as Google writes it, its pages by sync token and page token ("" for
+ * none), each event as `events.get` answers it now, and what it answers
+ * the next listing of events instead, once.
+ */
+const calendar: {
+  owner: string;
+  pages: Record<string, CalendarPage>;
+  events: Map<string, Record<string, unknown>>;
+  answer: (() => Response) | undefined;
+} = { owner: "", pages: {}, events: new Map(), answer: undefined };
+
+/** A calendar shared with the person by a colleague: not their own. */
+const colleague = "colleague@acme.test";
+
+/** Calendar's 410 for a sync token it no longer takes, as its guide shows it. */
+const tokenGone = (): Response =>
+  Response.json(
+    {
+      error: {
+        errors: [
+          {
+            domain: "calendar",
+            reason: "fullSyncRequired",
+            message: "Sync token is no longer valid, a full sync is required.",
+            locationType: "parameter",
+            location: "syncToken",
+          },
+        ],
+        code: 410,
+        message: "Sync token is no longer valid, a full sync is required.",
+      },
+    },
+    { status: 410 }
+  );
+
+/** Whether `id` names the person's own calendar: `primary`, or its ID in any case. */
+const isOwn = (id: string): boolean =>
+  id === "primary" || id.toLowerCase() === calendar.owner.toLowerCase();
+
+const { sent } = fakeInternet((request, url) => {
+  // Google answers only what the connection's grant allows.
+  const refused = scopeRefusal(providers, request, url);
+  if (refused !== undefined) {
+    return refused;
+  }
+  if (url.hostname !== apisHost) {
+    return new Response(null, { status: 404 });
+  }
+  const entry = /^\/calendar\/v3\/users\/me\/calendarList\/(?<id>[^/]+)$/u.exec(
+    url.pathname
+  )?.groups?.id;
+  if (entry !== undefined) {
+    const id = decodeURIComponent(entry);
+    if (isOwn(id)) {
+      return Response.json({ id: calendar.owner, primary: true });
+    }
+    return id === colleague
+      ? Response.json({ id: colleague })
+      : Response.json({ error: { code: 404 } }, { status: 404 });
+  }
+  const read =
+    /^\/calendar\/v3\/calendars\/(?<id>[^/]+)\/events(?:\/(?<item>[^/]+))?$/u.exec(
+      url.pathname
+    )?.groups;
+  if (read?.id === undefined || !isOwn(decodeURIComponent(read.id))) {
+    return Response.json({ items: [{ id: "not-theirs" }] });
+  }
+  if (read.item !== undefined) {
+    const found = calendar.events.get(decodeURIComponent(read.item));
+    return found === undefined
+      ? Response.json({ error: { code: 404 } }, { status: 404 })
+      : Response.json(found);
+  }
+  const { answer } = calendar;
+  if (answer !== undefined) {
+    calendar.answer = undefined;
+    return answer();
+  }
+  const page =
+    calendar.pages[
+      `${url.searchParams.get("syncToken") ?? ""}/${url.searchParams.get("pageToken") ?? ""}`
+    ];
+  return page === undefined ? tokenGone() : Response.json(page);
+});
+
+/**
+ * Calendar's pages from now on, by sync token and page token: each event
+ * they hold is as `events.get` then answers it, the last page's word on
+ * it winning.
+ */
+const publish = (pages: Record<string, CalendarPage>): void => {
+  calendar.pages = pages;
+  for (const page of Object.values(pages)) {
+    for (const each of page.items ?? []) {
+      calendar.events.set(String(each.id), each);
+    }
+  }
+};
+
+/** Someone's own Google account, connected: its ID and their address. */
+const connected = async () => {
+  const person = someone();
+  calendar.pages = {};
+  calendar.events = new Map();
+  calendar.answer = undefined;
+  // Google writes the owner's ID in its own case.
+  calendar.owner = person.email.replace(/^p/u, "P").replace("acme", "Acme");
+  const connectionId = await connectAccount(providers, person, {
+    ...ownAccount(person, "google"),
+    granted: syncGrant,
+  });
+  return { connectionId, address: person.email };
+};
+
+/** A page of the native sync, as core reads it today. */
+const nativePage = async (connectionId: string, cursor: string | null) =>
+  await exports.default.readSyncPage({
+    connectionId,
+    feed: "calendar",
+    place: "own",
+    cursor,
+  });
+
+/**
+ * What the declared sync on `connectionId` answers a poll in `mode` from
+ * `checkpoint`, unchecked: through a fresh isolate and the egress, as
+ * connect polls it, held to the calendar `place`.
+ */
+const poll = async (
+  connectionId: string,
+  place: string,
+  mode: "listing" | "changes",
+  checkpoint: string | null
+) => {
+  const [connection] = await drizzle(env.DB)
+    .select()
+    .from(connections)
+    .where(eq(connections.id, connectionId));
+  const connector = nativeConnector("google-workspace");
+  const declared = connector?.manifest.events?.calendar;
+  const action =
+    declared === undefined
+      ? undefined
+      : connector?.manifest.actions[declared.action];
+  if (
+    connection === undefined ||
+    connector === undefined ||
+    declared === undefined ||
+    action === undefined
+  ) {
+    throw new Error(`No ${declaredType} to poll on ${connectionId}`);
+  }
+  const server = await eventServer(
+    env,
+    connection,
+    connector,
+    { action, declared },
+    place,
+    2 * 1024 * 1024,
+    10_000
+  );
+  return await server.send(eventsPollMethod, {
+    name: "calendar",
+    arguments: { calendarId: place },
+    cursor: checkpoint,
+    _meta: { [syncModeMetaKey]: mode },
+  });
+};
+
+/** One page of the declared sync, as connect takes it. */
+const declaredPage = async (
+  connectionId: string,
+  place: string,
+  mode: "listing" | "changes",
+  checkpoint: string | null
+) =>
+  syncPollResultSchemaOf({ mode, cursor: checkpoint }).parse(
+    await poll(connectionId, place, mode, checkpoint)
+  );
+
+/** How a poll of the declared sync was refused: its JSON-RPC code and data. */
+const refusalOf = async (
+  connectionId: string,
+  place: string,
+  mode: "listing" | "changes",
+  checkpoint: string | null
+) => {
+  try {
+    await poll(connectionId, place, mode, checkpoint);
+  } catch (error) {
+    if (error instanceof McpError) {
+      return error.refusal;
+    }
+    throw error;
+  }
+  throw new Error("The poll was answered");
+};
+
+/**
+ * Has the declared sync's source for `place` listened for, as core's
+ * listener makes it, and its index hold `ids`, as a page of them core
+ * took would: only what the index holds has its content read.
+ */
+const held = async (
+  connectionId: string,
+  place: string,
+  ids: readonly string[]
+): Promise<void> => {
+  const now = new Date();
+  await drizzle(env.DB)
+    .insert(eventSources)
+    .values({
+      id: crypto.randomUUID(),
+      connectionId,
+      type: declaredType,
+      resource: place,
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+  const index = syncIndex(env, { connectionId, feed: declaredType, place });
+  const at = await index.checkpoint("listing");
+  const staged = await index.stage({
+    stream: "listing",
+    from: at.checkpoint,
+    after: at.after,
+    records: await Promise.all(
+      ids.map(async (each) => ({ id: each, hash: await recordHash({ each }) }))
+    ),
+    deleted: [],
+    checkpoint: "held",
+    hasMore: false,
+    leaseEnds: Date.now(),
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+};
+
+/** The content of `ids` the declared sync reads for core, by ID. */
+const contentOf = async (
+  connectionId: string,
+  place: string,
+  ids: readonly string[]
+) =>
+  await exports.default.readSyncContent({
+    connectionId,
+    type: declaredType,
+    place,
+    ids: [...ids],
+  });
+
+/**
+ * What the native sync's pages leave the Brain holding of each event they
+ * name, by ID: the last word of the pages on it, its item without its
+ * content and `gone`, or gone; and the content it gave each.
+ */
+const nativeWords = (items: readonly SyncItem[]) => {
+  const records = new Map<string, Record<string, unknown> | "gone">();
+  const contents = new Map<string, unknown>();
+  for (const item of items) {
+    if (item.gone) {
+      records.set(item.id, "gone");
+      contents.delete(item.id);
+    } else {
+      const { gone: _gone, content, ...record } = item;
+      records.set(item.id, record);
+      contents.set(item.id, content);
+    }
+  }
+  return { records, contents };
+};
+
+/**
+ * Both syncs' word on each event, side by side: the native sync's pages,
+ * and the declared sync's records, deleted IDs and content read by ID.
+ */
+const compared = async (
+  connectionId: string,
+  address: string,
+  native: readonly SyncItem[],
+  declared: readonly {
+    records: Record<string, unknown>[];
+    deleted: string[];
+  }[]
+) => {
+  const { records, contents } = nativeWords(native);
+  const kept = [...records].flatMap(([, record]) =>
+    record === "gone" ? [] : [record]
+  );
+  const ids = kept.map(({ id }) => String(id));
+  await held(connectionId, address, ids);
+  const read = await contentOf(connectionId, address, ids);
+  return {
+    native: {
+      records: kept,
+      gone: [...records].flatMap(([id, record]) =>
+        record === "gone" ? [id] : []
+      ),
+      contents: ids.map((id) => ({ id, content: contents.get(id) })),
+    },
+    declared: {
+      records: declared.flatMap((page) => page.records),
+      gone: declared.flatMap((page) => page.deleted),
+      contents: read.contents,
+    },
+  };
+};
+
+const review = {
+  id: "review",
+  status: "confirmed",
+  etag: '"3181161784712000"',
+  updated: "2026-11-10T09:00:00.000Z",
+  summary: "Price review",
+  description: "Coffee goes to 3.40",
+  location: "Room 2",
+  start: {
+    dateTime: "2026-10-19T09:00:00+02:00",
+    timeZone: "Europe/Amsterdam",
+  },
+  end: { dateTime: "2026-10-19T10:00:00+02:00", timeZone: "Europe/Amsterdam" },
+  recurrence: ["RRULE:FREQ=MONTHLY"],
+  organizer: { email: "owner@acme.test" },
+  attendees: [
+    { email: "sales@acme.test", displayName: "Sales" },
+    { email: "buyer@supplier.test" },
+  ],
+};
+
+/** An exception to the monthly review: an occurrence moved, an item of its own. */
+const moved = {
+  ...review,
+  id: "review_20261119T070000Z",
+  etag: '"3181161784712100"',
+  summary: "Price review, moved",
+  recurringEventId: "review",
+  originalStartTime: { dateTime: "2026-11-19T09:00:00+01:00" },
+  start: {
+    dateTime: "2026-11-20T09:00:00+01:00",
+    timeZone: "Europe/Amsterdam",
+  },
+  end: { dateTime: "2026-11-20T10:00:00+01:00", timeZone: "Europe/Amsterdam" },
+  recurrence: undefined,
+};
+
+/**
+ * An occurrence of the review cancelled: a listing still lists it, as
+ * Calendar lists cancelled occurrences without `showDeleted`.
+ */
+const skipped = {
+  id: "review_20261217T080000Z",
+  status: "cancelled",
+  recurringEventId: "review",
+  originalStartTime: { dateTime: "2026-12-17T09:00:00+01:00" },
+};
+
+/** An event whose attendee list Calendar left out: only the person is in it. */
+const allHands = {
+  id: "all-hands",
+  status: "confirmed",
+  etag: '"3181161784712200"',
+  updated: "2026-11-12T08:00:00.000Z",
+  summary: "All hands",
+  start: { date: "2026-12-01" },
+  end: { date: "2026-12-02" },
+  organizer: { email: "ceo@acme.test", displayName: "CEO" },
+  attendeesOmitted: true,
+  attendees: [{ email: "owner@acme.test", self: true }],
+};
+
+const standup = {
+  ...review,
+  id: "standup",
+  etag: '"3181161784712300"',
+  summary: "Standup",
+  description: undefined,
+  location: undefined,
+  recurrence: ["RRULE:FREQ=DAILY"],
+  attendees: undefined,
+};
+
+describe("the person's own calendar, declared as the native sync is", () => {
+  it("lists every event as the native sync does, page by page, with the same items, readers and text", async () => {
+    const { connectionId, address } = await connected();
+    publish({
+      "/": { items: [review, moved, allHands], nextPageToken: "p2" },
+      "/p2": { items: [standup, skipped], nextSyncToken: "sync-1" },
+    });
+    const native1 = await nativePage(connectionId, null);
+    const native2 = await nativePage(connectionId, native1.cursor);
+    const first = await declaredPage(connectionId, address, "listing", null);
+    const last = await declaredPage(
+      connectionId,
+      address,
+      "listing",
+      first.cursor
+    );
+    const both = await compared(
+      connectionId,
+      address,
+      [...native1.items, ...native2.items],
+      [first, last]
+    );
+    expect({
+      ...both.declared,
+      // A listing names no deletions: the cancelled occurrence is left out.
+      gone: [...both.declared.gone, skipped.id],
+    }).toStrictEqual(both.native);
+    expect(both.native.records.map(({ id }) => id)).toStrictEqual([
+      "review",
+      moved.id,
+      "all-hands",
+      "standup",
+    ]);
+    expect({
+      pages: [first.hasMore, last.hasMore, native2.more],
+      readers: both.declared.records.map(({ readers }) => readers),
+    }).toStrictEqual({
+      pages: [true, false, false],
+      // The owner as Google names their calendar, in lower case:
+      // attendees aren't readers.
+      readers: Array.from({ length: 4 }, () => [
+        { kind: "account", id: address },
+      ]),
+    });
+  });
+
+  it("then follows the changes as the native sync does: an event changed, one cancelled, one changed and cancelled in the same page", async () => {
+    const { connectionId, address } = await connected();
+    const lunch = { ...standup, id: "lunch", summary: "Lunch" };
+    publish({
+      "/": { items: [review, standup, lunch], nextSyncToken: "sync-1" },
+    });
+    const nativeListed = await nativePage(connectionId, null);
+    const listed = await declaredPage(connectionId, address, "listing", null);
+    publish({
+      "sync-1/": {
+        items: [
+          {
+            ...review,
+            etag: '"3181161784712001"',
+            updated: "2026-11-17T09:00:00.000Z",
+            summary: "Price review, an hour later",
+          },
+          { id: "standup", status: "cancelled" },
+          { ...lunch, etag: '"3181161784712301"', summary: "Lunch, moved" },
+          { id: "lunch", status: "cancelled" },
+        ],
+        nextSyncToken: "sync-2",
+      },
+      "sync-2/": { items: [], nextSyncToken: "sync-2" },
+    });
+    const nativeChanges = await nativePage(connectionId, nativeListed.cursor);
+    const changes = await declaredPage(
+      connectionId,
+      address,
+      "changes",
+      listed.cursor
+    );
+    const both = await compared(connectionId, address, nativeChanges.items, [
+      changes,
+    ]);
+    expect(both.declared).toStrictEqual(both.native);
+    expect({
+      records: both.declared.records.map(({ id, version, title }) => ({
+        id,
+        version,
+        title,
+      })),
+      gone: both.declared.gone,
+    }).toStrictEqual({
+      records: [
+        {
+          id: "review",
+          version: '"3181161784712001"',
+          title: "Price review, an hour later",
+        },
+      ],
+      gone: ["standup", "lunch"],
+    });
+    const quiet = await declaredPage(
+      connectionId,
+      address,
+      "changes",
+      changes.cursor
+    );
+    expect(quiet).toMatchObject({ records: [], deleted: [], hasMore: false });
+  });
+
+  it("reads the changes over Google's pages before it goes on from their sync token", async () => {
+    const { connectionId, address } = await connected();
+    publish({ "/": { items: [], nextSyncToken: "sync-1" } });
+    const listed = await declaredPage(connectionId, address, "listing", null);
+    publish({
+      "sync-1/": { items: [review], nextPageToken: "c2" },
+      "sync-1/c2": {
+        items: [{ id: "standup", status: "cancelled" }],
+        nextSyncToken: "sync-2",
+      },
+      "sync-2/": { items: [standup], nextSyncToken: "sync-3" },
+    });
+    const first = await declaredPage(
+      connectionId,
+      address,
+      "changes",
+      listed.cursor
+    );
+    const second = await declaredPage(
+      connectionId,
+      address,
+      "changes",
+      first.cursor
+    );
+    const third = await declaredPage(
+      connectionId,
+      address,
+      "changes",
+      second.cursor
+    );
+    expect(
+      [first, second, third].map(({ records, deleted, hasMore }) => ({
+        ids: records.map(({ id }) => id),
+        deleted,
+        hasMore,
+      }))
+    ).toStrictEqual([
+      { ids: ["review"], deleted: [], hasMore: true },
+      { ids: [], deleted: ["standup"], hasMore: false },
+      { ids: ["standup"], deleted: [], hasMore: false },
+    ]);
+    // Never more events a page than a sync's page holds.
+    expect(
+      sent
+        .filter(({ path }) => /\/events\?/u.test(path))
+        .every(({ path }) => path.includes("maxResults=100"))
+    ).toBeTruthy();
+  });
+
+  it("starts over when Calendar no longer takes its sync token, or it can't read its checkpoint, and fails any other way", async () => {
+    const { connectionId, address } = await connected();
+    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
+    const listed = await declaredPage(connectionId, address, "listing", null);
+    const expired = JSON.stringify({ changes: { sync: "sync-0" } });
+    expect({
+      expired: await refusalOf(connectionId, address, "changes", expired),
+      unread: await refusalOf(connectionId, address, "changes", "sync-1"),
+      mixed: await refusalOf(
+        connectionId,
+        address,
+        "changes",
+        JSON.stringify({ listing: { page: "p" }, changes: { sync: "s" } })
+      ),
+      // A checkpoint of the other mode: whoever asked asked wrong.
+      otherMode: await refusalOf(
+        connectionId,
+        address,
+        "listing",
+        listed.cursor
+      ),
+    }).toStrictEqual({
+      expired: { code: -32_603, data: { code: "restart" } },
+      unread: { code: -32_603, data: { code: "restart" } },
+      mixed: { code: -32_603, data: { code: "restart" } },
+      otherMode: { code: -32_603, data: undefined },
+    });
+  });
+});
+
+describe("what the declared calendar sync refuses", () => {
+  it("fails a page on a 410 that doesn't say its sync token is gone, and on a rate limit, and reads it again from the same checkpoint", async () => {
+    const { connectionId, address } = await connected();
+    publish({ "/": { items: [], nextSyncToken: "sync-1" } });
+    const listed = await declaredPage(connectionId, address, "listing", null);
+    publish({ "sync-1/": { items: [review], nextSyncToken: "sync-2" } });
+    calendar.answer = () =>
+      Response.json(
+        {
+          error: {
+            errors: [{ domain: "global", reason: "deleted" }],
+            code: 410,
+            message: "Resource has been deleted",
+          },
+        },
+        { status: 410 }
+      );
+    const gone = await refusalOf(
+      connectionId,
+      address,
+      "changes",
+      listed.cursor
+    );
+    calendar.answer = () =>
+      Response.json(
+        {
+          error: {
+            errors: [{ domain: "usageLimits", reason: "rateLimitExceeded" }],
+            code: 403,
+            message: "Rate Limit Exceeded",
+          },
+        },
+        { status: 403 }
+      );
+    const limited = await refusalOf(
+      connectionId,
+      address,
+      "changes",
+      listed.cursor
+    );
+    const after = await declaredPage(
+      connectionId,
+      address,
+      "changes",
+      listed.cursor
+    );
+    expect({
+      gone,
+      limited,
+      after: after.records.map(({ id }) => id),
+    }).toMatchObject({
+      gone: { code: -32_603, data: { code: "failed" } },
+      limited: { data: { code: "throttled" } },
+      after: ["review"],
+    });
+  });
+
+  it("reads no event of a calendar that isn't the person's own primary one", async () => {
+    const { connectionId } = await connected();
+    publish({ "/": { items: [review], nextSyncToken: "sync-1" } });
+    const refused = await refusalOf(connectionId, colleague, "listing", null);
+    expect({
+      refused,
+      read: sent
+        .filter(({ path }) => path.includes("/events"))
+        .map(({ path }) => path),
+    }).toStrictEqual({
+      refused: { code: -32_603, data: { code: "failed" } },
+      read: [],
+    });
+  });
+
+  it("reads an event's content only of the person's calendar, by its ID, none for one cancelled or gone since", async () => {
+    const { connectionId, address } = await connected();
+    publish({
+      "/": {
+        items: [review, standup, { ...allHands, id: "gone-since" }],
+        nextSyncToken: "sync-1",
+      },
+    });
+    calendar.events.set("standup", { id: "standup", status: "cancelled" });
+    calendar.events.delete("gone-since");
+    const ids = ["review", "standup", "gone-since"];
+    await held(connectionId, address, ids);
+    const before = sent.length;
+    const read = await contentOf(connectionId, address, ids);
+    expect({
+      contents: read.contents.map(({ id, content }) => ({
+        id,
+        content: content === null ? null : content.type,
+      })),
+      sent: sent.slice(before).map(({ host, path }) => `${host}${path}`),
+    }).toStrictEqual({
+      contents: [
+        { id: "review", content: "text" },
+        { id: "standup", content: null },
+        { id: "gone-since", content: null },
+      ],
+      sent: ids.map(
+        (id) =>
+          `${apisHost}/calendar/v3/calendars/${encodeURIComponent(address)}/events/${id}`
+      ),
+    });
+  });
+});
