@@ -1,4 +1,5 @@
 import {
+  contentItemParameter,
   egressHeader,
   egressKind,
   egressTooLargeMessage,
@@ -6,8 +7,10 @@ import {
   httpMethods,
   isWriteMethod,
   pathMatches,
+  pathParameters,
   redirectHostMatches,
   requestHost,
+  readRouteSchema,
   routeSchema,
 } from "@grasp-os/runtime/connector";
 import type { EgressKind, Route } from "@grasp-os/runtime/connector";
@@ -211,11 +214,22 @@ const egressPropsSchema = z.strictObject({
   routes: z.array(routeSchema),
   /**
    * Path parameters bound to one value: the action's resource property, to
-   * the resource the call's capability names; or to one of several: a
-   * sync of Brain items' `{item}`, to the IDs a content read asks for
-   * (declared-syncs.ts `readSyncContent`).
+   * the resource the call's capability names.
    */
-  values: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
+  values: z.record(z.string(), z.string()),
+  /**
+   * A content read's own routes (declared-syncs.ts `readSyncContent`),
+   * each request bound to `values` and the rest of its path parameters to
+   * one of `rows` together, or `free` (`pathMatches`): one row per ID the
+   * read asks for, its `{item}` and its parts.
+   */
+  joint: z
+    .strictObject({
+      routes: z.array(readRouteSchema),
+      rows: z.array(z.record(z.string(), z.string())).min(1),
+      free: z.string().min(1).optional(),
+    })
+    .optional(),
   /**
    * The connection's credential, for this call only: its access token as
    * a bearer token, or an app's API key in the header its record names.
@@ -282,19 +296,50 @@ const refuse = (
   );
 };
 
-/** The route the request is for, on `host` as declared, if the call declares it. */
-const routeFor = (
-  { routes, values }: Pick<EgressProps, "routes" | "values">,
+/**
+ * The route the request is for, on `host` as declared, if the call
+ * declares it. In a content or details read (`joint`), `{item}` in the
+ * call's other routes (its read action's and its sync's own) is bound
+ * too, to one of the items read: a route that names it reaches only the
+ * items read (none where no row has one), one that doesn't is matched by
+ * `values` alone, and their other parameters take any value their action
+ * allows. Nothing matches where `values` binds `{item}` itself beside
+ * `joint`: the place's value and an item's would clash.
+ */
+export const routeFor = (
+  { routes, values, joint }: Pick<EgressProps, "routes" | "values" | "joint">,
   method: string,
   host: string,
   url: URL
-): Route | undefined =>
-  routes.find(
-    (route) =>
-      route.method === method &&
-      route.host === host &&
-      pathMatches(route.path, url.pathname, values)
+): Route | undefined => {
+  if (joint !== undefined && Object.hasOwn(values, contentItemParameter)) {
+    return undefined;
+  }
+  const on = (route: Route) => route.method === method && route.host === host;
+  const items = joint?.rows.flatMap((row) => {
+    const item = Object.hasOwn(row, contentItemParameter)
+      ? row[contentItemParameter]
+      : undefined;
+    return item === undefined ? [] : [item];
+  });
+  const matches = (route: Route): boolean =>
+    items === undefined ||
+    !pathParameters(route.path).includes(contentItemParameter)
+      ? pathMatches(route.path, url.pathname, values)
+      : items.some((item) =>
+          pathMatches(route.path, url.pathname, {
+            ...values,
+            [contentItemParameter]: item,
+          })
+        );
+  return (
+    routes.find((route) => on(route) && matches(route)) ??
+    joint?.routes.find(
+      (route) =>
+        on(route) && pathMatches(route.path, url.pathname, values, joint)
+    )
   );
+};
 
 /** Redirects a route's `redirects` hosts may be followed for. */
 const followedStatuses: ReadonlySet<number> = new Set([

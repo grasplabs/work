@@ -6,7 +6,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
-import { minutesAt, ticked } from "./progress.ts";
+import { budgetMinutes, minutesAt, ticked } from "./progress.ts";
 
 // The interview's countdown, its one delight: the minutes and seconds left
 // of the one budget (20 minutes), counting down from 20:00 in the body's
@@ -22,8 +22,6 @@ import { minutesAt, ticked } from "./progress.ts";
 // the marks (5 minutes, 1 minute, time's up) are said through the page's
 // live region, never every second.
 
-/** The interview's one budget, in minutes, said the same everywhere. */
-export const budgetMinutes = 20;
 const budgetSeconds = budgetMinutes * 60;
 /** From this many seconds left the countdown shows the end is near. */
 const nearSeconds = 5 * 60;

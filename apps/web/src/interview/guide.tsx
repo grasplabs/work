@@ -32,7 +32,8 @@ import { prepare, say, soundIsOn, stopSpeaking, useSaying } from "./speech.ts";
 // The guide before the first question: a quick walk round for whoever has
 // never talked to an AI, once, after they agreed and before Stephen asks
 // anything. Nothing to press: it plays by itself. Each real control in turn
-// lights up where it is, with an even dotted outline (guide-light.ts),
+// lights up where it is, the rest of the window dimmed round it and an
+// even dotted outline on it (guide-light.ts),
 // while he says what it is for: the answer box, "type instead", the
 // language, the transcript and the pause. Nothing travels across the
 // window (the owner's ask, 2026-11-27). On the stage stands his orb, as in
@@ -80,7 +81,7 @@ const pressReady = (): void => {
 };
 
 const styles = stylex.create({
-  // The outline over the whole window: seen, never pressed, never read out.
+  // The spotlight over the whole window: seen, never pressed, never read out.
   light: {
     position: "fixed",
     inset: 0,
@@ -197,8 +198,13 @@ const styles = stylex.create({
     animationIterationCount: 1,
     animationTimingFunction: duration.ease,
   },
-  // Where the outline's colour is read from: the system's mint, as it stands in light or dark.
-  paint: { display: "none", color: colors.mint },
+  // Where the light's colours are read from, as they stand in light or dark: the outline in the
+  // system's mint, and the rest of the window dimmed with its shade behind a dialog.
+  paint: {
+    display: "none",
+    color: colors.mint,
+    backgroundColor: colors.dialogScrim,
+  },
   guide: {
     display: "flex",
     flexDirection: "column",
@@ -221,8 +227,15 @@ const styles = stylex.create({
     transitionDuration: duration.open,
   },
   stepOn: { backgroundColor: colors.mint },
-  // Typed: what he says at this step, under the steps, to be read (nobody hears it).
-  read: { maxWidth: "36rem", textAlign: "center", textWrap: "pretty" },
+  // Typed: what he says at this step, under the steps, to be read (nobody hears it). Over the
+  // light's dim, in the default text colour: on the dimmed page it still reads well above 4.5:1.
+  read: {
+    position: "relative",
+    zIndex: 4,
+    maxWidth: "36rem",
+    textAlign: "center",
+    textWrap: "pretty",
+  },
 });
 
 // ---- Once ----------------------------------------------------------------------------------
@@ -316,13 +329,15 @@ const useGuideWords = (
       shown: t`Just talk, as you would to a colleague.`,
       spoken: `${hello} ${t`First, let me quickly show you how everything works. You can just talk to me like you would to a colleague.`}`,
     },
+    // Where on the screen, said out loud: a lit button alone didn't draw the eye (the owner's test,
+    // 2026-12-05).
     type: {
       shown: t`Rather type? Press here.`,
-      spoken: t`Rather type? Press this button, and you can write your answers instead. Both work just as well.`,
+      spoken: t`Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well.`,
     },
     mute: {
       shown: t`Mute your microphone for a moment.`,
-      spoken: t`And with this one, you mute your microphone for a moment, whenever you need to.`,
+      spoken: t`And with the button right next to it, you mute your microphone for a moment, whenever you need to.`,
     },
     language: {
       shown: t`Switch languages anytime.`,
@@ -441,8 +456,13 @@ const Walk = ({
     const { signal } = stopper;
     const light = startLight(
       drawn,
-      () =>
-        paint.current === null ? "" : getComputedStyle(paint.current).color,
+      () => {
+        if (paint.current === null) {
+          return { mark: "", shade: "" };
+        }
+        const { color, backgroundColor } = getComputedStyle(paint.current);
+        return { mark: color, shade: backgroundColor };
+      },
       isStill()
     );
     const voicing = { speaker, tone: "warm, relaxed" } as const;
@@ -460,8 +480,10 @@ const Walk = ({
         }
         onMoved(place);
         setAt(place);
-        if (spot === "ready") {
-          // His orb is what to press: no outline goes round it.
+        if (spot === "answer" || spot === "ready") {
+          // His welcome lights nothing: the spotlight starts at typing instead, the first
+          // control he names (the owner's test, 2026-12-05). His orb is what to press at the
+          // end: no outline goes round it.
           target = null;
         }
         const { spoken } = wordsNow.current[spot];
@@ -701,7 +723,7 @@ export const Guide = ({
       {/* Typed, nobody hears him: what he says at this step stands here, "press me" included. */}
       {mode === "talk" ? null : (
         <div key={`read-${spot}`} {...stylex.props(styles.read, fadeIn)}>
-          <Text>{words[spot].spoken}</Text>
+          <Text color="default">{words[spot].spoken}</Text>
         </div>
       )}
     </div>
