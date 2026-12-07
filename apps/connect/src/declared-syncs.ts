@@ -2,8 +2,16 @@ import {
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   isWhole,
+  syncContentMethod,
+  syncContentResultSchemaOf,
+  syncPageLimits,
 } from "@grasp-os/runtime/connector";
-import type { SyncMode, SyncPollResult } from "@grasp-os/runtime/connector";
+import type {
+  SyncContentResult,
+  SyncMode,
+  SyncPollResult,
+} from "@grasp-os/runtime/connector";
+import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import {
@@ -12,18 +20,25 @@ import {
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
+import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
-import { and, eq, not } from "drizzle-orm";
+import { and, eq, exists, not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import type { Connection } from "./connections.ts";
-import { connections } from "./db/schema.ts";
-import { pollDeclaredSync } from "./declared-events.ts";
+import { contentServer } from "./connectors.ts";
+import { connections, eventSources } from "./db/schema.ts";
+import {
+  declaredSyncOf,
+  pollDeclaredSync,
+  reportsDeclared,
+} from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 import { ownerErased } from "./erased-people.ts";
 import { SourceError, maxWaitMs } from "./event-kinds.ts";
 import type { EventSource, ReadEvent, RequestBudget } from "./event-kinds.ts";
+import { McpError } from "./mcp.ts";
 import { recordHash, syncIndex } from "./sync-index.ts";
 import type {
   CommitOutcome,
@@ -32,6 +47,7 @@ import type {
   ReadPosition,
   Refusal,
 } from "./sync-index.ts";
+import { pausedWait } from "./tokens.ts";
 
 // A sync a release's connector declares (runtime/connector's event.ts
 // `sync`), read where a listener names it, as declared events are
@@ -662,3 +678,183 @@ export const abandonFailedListing = async (
 /** The page an event of a sync's page belongs to, by its outbox key's ID (`commitTakenPage`). */
 export const pageOfEvent = (eventId: string): string =>
   eventId.slice(0, eventId.lastIndexOf("."));
+
+// The content of a sync of Brain items' records (runtime/connector's
+// `brainItem`, `ContentDeclaration`), read for core by ID. The ways it can
+// go wrong, which the tests start from:
+//
+// - Content read through a connection for something the Brain never
+//   synced: only IDs the source's index holds are read (`held`), those the
+//   sync listed and core took. Any other is answered as not held
+//   (`notHeld`), never sent: a page core hasn't taken yet, or an item
+//   deleted since, is a race, not a fault.
+// - Content of a place no longer synced: only a source still listened for
+//   is read (its `event_sources` row, in the same read as the connection),
+//   though its index outlives it.
+// - A sync that isn't the release's, or carries no Brain items: only a
+//   release's connector's sync of Brain items with `content`
+//   (`declaredSyncOf`) is read, on a native connection to that connector,
+//   for its provider (`reportsDeclared`), of someone whose erasure hasn't
+//   begun. A connector made from a URL declares none.
+// - A read reaching past the sync: the isolate's egress lets through only
+//   the read action's routes, the sync's own and its content routes, the
+//   read action's resource bound to the place and `{item}` to the IDs
+//   read (`contentServer`).
+// - A read past a page's bounds: at most `syncPageLimits.requests` IDs,
+//   each once, or the request is refused whole; the answer checked again
+//   as outside input (`syncContentResultSchemaOf`: only the IDs read, each
+//   once, content of the shared shape, within a page's content bytes), or
+//   refused whole as a failure.
+
+/**
+ * What a content read answers: the content of the IDs read, as the
+ * connector's server answered and connect checked it (an ID it left out
+ * is the Brain's to ask for again), and the IDs the source's index doesn't
+ * hold, which were not read.
+ */
+export interface SyncContents {
+  contents: SyncContentResult["contents"];
+  notHeld: string[];
+}
+
+/**
+ * What a content read that failed is refused with: the connection's
+ * pause or its end as such, the vendor's or the isolate's failure as
+ * `sync.provider_failed`; anything else as it was.
+ */
+const contentFailure = (error: unknown): unknown => {
+  if (connectErrors.codeOf(error) === "connect.connection_inactive") {
+    return syncErrors.create("sync.inactive");
+  }
+  const paused = pausedWait(error);
+  if (paused !== undefined) {
+    return syncErrors.create("sync.throttled", paused);
+  }
+  if (
+    connectionErrors.codeOf(error) !== undefined ||
+    error instanceof McpError
+  ) {
+    return syncErrors.create("sync.provider_failed");
+  }
+  return error;
+};
+
+/** The server's `answer` for `ids`, checked as outside input, or refused whole. */
+const checkedContents = (
+  ids: readonly string[],
+  answer: unknown
+): SyncContents["contents"] => {
+  let checked: SyncContentResult | undefined;
+  try {
+    checked = syncContentResultSchemaOf(ids).safeParse(answer).data;
+  } catch {
+    // Reading it may throw on one nested deep.
+    checked = undefined;
+  }
+  if (checked === undefined) {
+    throw syncErrors.create("sync.provider_failed");
+  }
+  return checked.contents;
+};
+
+/**
+ * Reads the content of the items `request` names, of a release's sync of
+ * Brain items on a connection, in a fresh isolate of its connector (the
+ * threat model above), those its source's index holds; the others are
+ * answered as not held. Refused (`sync.invalid`) for more IDs than a page
+ * may request, an ID twice, or a place that isn't the sync's kind;
+ * `sync.not_found` for a sync, connection or source still listened for
+ * there is none of to read.
+ */
+export const readSyncContent = async (
+  env: Env,
+  request: unknown
+): Promise<SyncContents> => {
+  const { connectionId, type, place, ids } = syncErrors.parse(
+    "sync.invalid",
+    syncContentRequestSchema,
+    request
+  );
+  if (
+    ids.length > syncPageLimits.requests ||
+    new Set(ids).size !== ids.length
+  ) {
+    throw syncErrors.create("sync.invalid");
+  }
+  const sync = declaredSyncOf(type);
+  if (
+    sync?.declared.record !== "brainItem" ||
+    sync.declared.content === undefined
+  ) {
+    throw syncErrors.create("sync.not_found");
+  }
+  // The place is the read action's resource, and none where it has none.
+  const field = sync.action.resource;
+  if ((field === null) !== (place === "")) {
+    throw syncErrors.create("sync.invalid");
+  }
+  // Only a source still listened for: its index outlives it (events.ts
+  // `reconcile` deletes its row), and a place no longer synced is read
+  // no more.
+  const connection = await drizzle(env.DB)
+    .select()
+    .from(connections)
+    .where(
+      and(
+        eq(connections.id, connectionId),
+        not(ownerErased(connectionId)),
+        exists(
+          drizzle(env.DB)
+            .select({ id: eventSources.id })
+            .from(eventSources)
+            .where(
+              and(
+                eq(eventSources.connectionId, connectionId),
+                eq(eventSources.type, type),
+                eq(eventSources.resource, place)
+              )
+            )
+        )
+      )
+    )
+    .get();
+  if (
+    connection === undefined ||
+    connection.status === "disconnected" ||
+    !reportsDeclared(sync, connection)
+  ) {
+    throw syncErrors.create("sync.not_found");
+  }
+  if (connection.status !== "active") {
+    throw syncErrors.create("sync.inactive");
+  }
+  const held = new Set(
+    await syncIndex(env, { connectionId, feed: type, place }).held(ids)
+  );
+  // One the index doesn't hold (a page core hasn't taken yet, or deleted
+  // since) is answered as such, never read.
+  const asked = ids.filter((id) => held.has(id));
+  const notHeld = ids.filter((id) => !held.has(id));
+  if (asked.length === 0) {
+    return { contents: [], notHeld };
+  }
+  let answer: unknown;
+  try {
+    const server = await contentServer(
+      env,
+      connection,
+      sync.connector,
+      sync,
+      field === null ? null : place,
+      asked
+    );
+    answer = await server.send(syncContentMethod, {
+      name: sync.name,
+      arguments: field === null ? {} : { [field]: place },
+      ids: asked,
+    });
+  } catch (error) {
+    throw contentFailure(error);
+  }
+  return { contents: checkedContents(asked, answer), notHeld };
+};
