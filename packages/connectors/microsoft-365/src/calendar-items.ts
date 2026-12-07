@@ -604,10 +604,21 @@ const repeatsOfSeries = async (api: Api, master: string): Promise<string> => {
   }
 };
 
-/** A content read's state: requests left, and each series' line read so far. */
+/**
+ * The content one read answers together, as JSON (`syncPageLimits
+ * .contentBytes`): an event that would take it past this is left for the
+ * Brain to ask for again.
+ */
+const maxReadBytes = 8 * 1024 * 1024;
+
+/**
+ * A content read's state: requests left, bytes of content left to answer
+ * (`maxReadBytes`), and each series' line read so far.
+ */
 interface ContentRead {
   api: Api;
   left: number;
+  room: number;
   repeats: Map<string, string>;
 }
 
@@ -625,7 +636,8 @@ const isPathSegment = (id: string): boolean => {
 
 /**
  * An event's content: its text, or none once it is cancelled or gone
- * (404). An event whose ID no path can carry (Graph documents no
+ * (404), or past what connect's egress reads of one answer, which no
+ * retry mends. An event whose ID no path can carry (Graph documents no
  * character set for its IDs) has none either, unasked: refused, it would
  * fail the whole read, every time it is asked for.
  */
@@ -646,7 +658,11 @@ const contentOf = async (
       returns: EventSchema,
     });
   } catch (error) {
-    if (error instanceof ToolError && error.details?.code === "not_found") {
+    if (
+      error instanceof ToolError &&
+      (error.details?.code === "not_found" ||
+        error.details?.code === "too_large")
+    ) {
       return { id, content: null };
     }
     throw error;
@@ -664,10 +680,16 @@ const contentOf = async (
   return { id, content: { type: "text", text: textOf(found, repeats) } };
 };
 
+/** What `content` takes of a read's answer: its bytes as JSON. */
+const bytesOf = (content: BrainContent["content"]): number =>
+  new TextEncoder().encode(JSON.stringify(content)).byteLength;
+
 /**
  * The content of `ids`, one event at a time, in order, while two requests
- * (the event's, and its series' once a read) and time are left. The IDs
- * left out are the Brain's to ask for again.
+ * (the event's, and its series' once a read), time and the read's room
+ * are left. One that doesn't fit what is left ends the read, unless it is
+ * the first, which alone takes more than a read answers and so has none.
+ * The IDs left out are the Brain's to ask for again.
  */
 const contentsOf = async (
   read: ContentRead,
@@ -678,7 +700,14 @@ const contentsOf = async (
   if (id === undefined || read.left < 2 || Date.now() >= deadline) {
     return [];
   }
+  // Nothing answered yet: every answer, none's too, takes bytes.
+  const first = read.room === maxReadBytes;
   const each = await contentOf(read, id);
+  const size = bytesOf(each.content);
+  if (size > read.room) {
+    return first ? [{ id, content: null }] : [];
+  }
+  read.room -= size;
   return [each, ...(await contentsOf(read, rest, deadline))];
 };
 
@@ -718,7 +747,7 @@ export const calendarItems = sync({
     routes: [`GET ${event}`],
     read: async ({ ids, deadline }, api) =>
       await contentsOf(
-        { api, left: isolateRequests, repeats: new Map() },
+        { api, left: isolateRequests, room: maxReadBytes, repeats: new Map() },
         ids,
         deadline
       ),

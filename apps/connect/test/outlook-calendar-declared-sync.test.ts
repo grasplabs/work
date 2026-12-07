@@ -801,6 +801,9 @@ describe("when the declared calendar sync starts over", () => {
 describe("reading the calendar's content for the Brain", () => {
   it("reads each event by its ID, a series' line once a read, and none for one cancelled, gone, or with an ID no path takes", async () => {
     const { connectionId } = await connected();
+    // IDs no path takes: Graph documents no character set for its IDs, and
+    // a batch endpoint's name.
+    const unpathed = ["a/b", "batch", "a?b", "a#b", "..", "ab"];
     const nextWeek = event("standup-1130b", {
       type: "occurrence",
       seriesMasterId: weekly.id,
@@ -817,8 +820,7 @@ describe("reading the calendar's content for the Brain", () => {
       nextWeek.id,
       offsite.id,
       "gone",
-      "a/b",
-      "batch",
+      ...unpathed,
     ];
     await held(connectionId, ids);
     const before = sent.length;
@@ -833,14 +835,14 @@ describe("reading the calendar's content for the Brain", () => {
         .slice(before)
         .map(({ path }) => decodeURIComponent(path.split("?")[0] ?? "")),
     }).toStrictEqual({
-      none: [offsite.id, "gone", "a/b", "batch"],
+      none: [offsite.id, "gone", ...unpathed],
       repeats: Array.from(
         { length: 2 },
         () =>
           "Repeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)"
       ),
-      // The series' master looked up once; "a/b" and "batch" (a batch
-      // endpoint's name) never sent, the rest read beside them.
+      // The series' master looked up once; none of the IDs no path takes
+      // sent, the rest read beside them.
       sent: [
         `${eventsPath}/${review.id}`,
         `${eventsPath}/${standup.id}`,

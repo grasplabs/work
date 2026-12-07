@@ -20,8 +20,11 @@ import {
 // Connect's egress and the source's index aren't part of it: those are
 // outlook-calendar-declared-sync.test.ts's. The ways it can go wrong: a
 // read that goes on past the time connect waits for it, which would then
-// fail it whole, losing what was read; and one that sends more requests
-// than connect's isolate may, which fails it whole the same way.
+// fail it whole, losing what was read; one that sends more requests than
+// connect's isolate may, which fails it whole the same way; a content read
+// that reads on past what a read answers (`syncPageLimits.contentBytes`),
+// holding events it can't answer; and one event too large to read failing
+// every other event of the read, on every retry.
 
 const deltaPath = "/v1.0/me/calendarView/delta";
 const eventsPath = "/v1.0/me/events";
@@ -31,6 +34,12 @@ let asked: string[] = [];
 
 /** How far each answer of Graph's moves the clock, in ms. */
 let slowness = 0;
+
+/** Events answered with a body of this many bytes, by ID. */
+let bodies = new Map<string, number>();
+
+/** Events whose answer is more than a check reads (`valueLimits.steps`). */
+let tooComplex = new Set<string>();
 
 /** An event as Graph reads it, of the series `master` if one is named. */
 const eventOf = (id: string, master?: string) => ({
@@ -59,7 +68,13 @@ const graph = (url: URL): Response => {
     return Response.json({ value: [] });
   }
   const id = url.pathname.slice(eventsPath.length + 1);
-  return Response.json(eventOf(id, `${id}-series`));
+  return Response.json({
+    ...eventOf(id, `${id}-series`),
+    body: { content: "x".repeat(bodies.get(id) ?? 0) },
+    attendees: tooComplex.has(id)
+      ? Array.from({ length: 1_000_001 }, () => null)
+      : [],
+  });
 };
 
 /** The connector's answer to one JSON-RPC request of `method`. */
@@ -93,6 +108,8 @@ describe("how long and how far the calendar's reads for the Brain go", () => {
     vi.useRealTimers();
     asked = [];
     slowness = 0;
+    bodies = new Map();
+    tooComplex = new Set();
   });
 
   it("ends a page while connect still waits for it, with what it read and where to go on", async () => {
@@ -157,6 +174,66 @@ describe("how long and how far the calendar's reads for the Brain go", () => {
         result: { contents: ids.slice(0, 25).map((id) => ({ id })) },
       },
       requests: 50,
+    });
+  });
+
+  it("stops a content read at the first event that doesn't fit what a read answers, and answers none for one that alone takes more", async () => {
+    // Three of these fill a read but for a few bytes, so with "a" and "b"
+    // the third, read, is left for the Brain to ask again, and "d" is never
+    // read; "huge" alone takes more than a read answers.
+    const third = Math.floor(syncPageLimits.contentBytes / 3);
+    bodies = new Map([
+      ["a", third],
+      ["b", third],
+      ["c", third],
+      ["d", third],
+      ["huge", syncPageLimits.contentBytes],
+    ]);
+    const read = async (ids: readonly string[]) => {
+      asked = [];
+      const answer = await call(syncContentMethod, {
+        name: "calendar",
+        arguments: {},
+        ids,
+      });
+      return {
+        answer,
+        events: asked
+          .map((path) => path.split("?")[0] ?? "")
+          .filter((path) => path !== eventsPath),
+      };
+    };
+    expect({
+      filled: await read(["a", "b", "c", "d"]),
+      huge: await read(["huge", "a"]),
+    }).toMatchObject({
+      filled: {
+        answer: { result: { contents: [{ id: "a" }, { id: "b" }] } },
+        events: ["a", "b", "c"].map((id) => `${eventsPath}/${id}`),
+      },
+      huge: {
+        answer: { result: { contents: [{ id: "huge", content: null }] } },
+        events: [`${eventsPath}/huge`],
+      },
+    });
+  });
+
+  it("answers none for an event too large to read, and reads the others", async () => {
+    tooComplex = new Set(["many"]);
+    await expect(
+      call(syncContentMethod, {
+        name: "calendar",
+        arguments: {},
+        ids: ["a", "many", "b"],
+      })
+    ).resolves.toMatchObject({
+      result: {
+        contents: [
+          { id: "a", content: { type: "text" } },
+          { id: "many", content: null },
+          { id: "b", content: { type: "text" } },
+        ],
+      },
     });
   });
 });
