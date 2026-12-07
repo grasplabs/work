@@ -19,12 +19,13 @@ import type {
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { eq, isNotNull, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { listedRecord, listedRecords } from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
+import { liveClientManifests } from "./client-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
 import { connectorFor } from "./connector-lookup.ts";
 import type { Connector } from "./connector-lookup.ts";
@@ -34,11 +35,7 @@ import {
   networkAddressOf,
   storedManifest,
 } from "./connector-providers.ts";
-import {
-  clientConnectors,
-  connectors,
-  connectorVersions,
-} from "./db/schema.ts";
+import { connectors, connectorVersions } from "./db/schema.ts";
 
 // The catalog: what an admin can connect. The native providers come from
 // this release (src/providers.ts and their connectors' manifests), beside
@@ -173,27 +170,15 @@ const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
 
 /**
  * The client connectors the company's builders made in Grasp
- * (client-connectors.ts), each while it has a live version that runs
- * (`connectorFor`, the same lookup its calls go by: one withdrawn, never
- * approved, or whose kept version doesn't run isn't listed), by title, as
- * that version declares it. An admin connects one for the organization
+ * (client-connectors.ts), each while it has a live version (one withdrawn
+ * or never approved isn't listed), by title, as that version declares it,
+ * read from the live versions' manifests alone, never their code
+ * (`liveClientManifests`). An admin connects one for the organization
  * alone, with an API key (`companyBuilt`).
  */
 const clientEntries = async (env: Env): Promise<CatalogEntry[]> => {
-  const rows = await drizzle(env.DB)
-    .select({ id: clientConnectors.id })
-    .from(clientConnectors)
-    .where(isNotNull(clientConnectors.liveVersion));
-  const live = await Promise.all(
-    rows.map(async ({ id }) => {
-      const connector = await connectorFor(env, id);
-      return connector === undefined
-        ? []
-        : [{ id, manifest: connector.manifest }];
-    })
-  );
+  const live = await liveClientManifests(env);
   return live
-    .flat()
     .map(({ id, manifest }): CatalogEntry => ({
       source: "native",
       id,

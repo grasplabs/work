@@ -638,7 +638,8 @@ export interface ConnectorVersionManifest {
  * One version of a client connector, as its page shows it: never its code.
  * `approvedBy` and `approvedAt` name the last approval, kept once it is
  * withdrawn; `draftRevision` and `sourceTreeSha256`, what core built it
- * from, as its first proposal said.
+ * from, as its first proposal said, both null where this release no longer
+ * reads what it kept.
  */
 export interface ConnectorVersionView {
   id: string;
@@ -649,8 +650,8 @@ export interface ConnectorVersionView {
   approvedBy: string | null;
   approvedAt: string | null;
   codeSha256: string;
-  draftRevision: number;
-  sourceTreeSha256: string;
+  draftRevision: number | null;
+  sourceTreeSha256: string | null;
   /** What it declares; null for one this release no longer reads, which doesn't run. */
   manifest: ConnectorVersionManifest | null;
 }
@@ -669,10 +670,15 @@ export interface ClientConnectorVersions {
 
 /**
  * Most bytes of a spec connect fetches for core
- * (`ConnectApi.fetchConnectorSpec`): what core's connector generator
- * takes.
+ * (`ConnectApi.fetchConnectorSpec`), under the 16 MiB core's connector
+ * generator takes: what the text fits in as an RPC answer. Workers RPC
+ * carries at most 32 MiB serialized
+ * (developers.cloudflare.com/workers/runtime-apis/rpc/, Limitations), and
+ * a string serializes as V8 clones it, at two bytes a UTF-16 unit once any
+ * character is past Latin-1; UTF-8 decodes to at most one unit a byte. So
+ * 15 MiB of UTF-8 answers in at most 30 MiB, its envelope beside.
  */
-export const connectorSpecMaxBytes = 16 * 1024 * 1024;
+export const connectorSpecMaxBytes = 15 * 1024 * 1024;
 
 /** A spec's address, for connect to fetch (`ConnectApi.fetchConnectorSpec`). */
 export const fetchConnectorSpecSchema = z.strictObject({
@@ -3687,7 +3693,7 @@ export const connectionErrors = defineErrorFamily({
    * `too_large` or `unreadable`).
    */
   "connection.spec_unavailable":
-    "Grasp couldn't fetch a spec from this address. Check that it opens without signing in and without redirecting, and that it is a JSON or YAML file of at most 16 MiB.",
+    "Grasp couldn't fetch a spec from this address. Check that it opens without signing in and without redirecting, and that it is a JSON or YAML file of at most 15 MiB.",
 });
 
 /** Which App's held actions of which binding to drop. */

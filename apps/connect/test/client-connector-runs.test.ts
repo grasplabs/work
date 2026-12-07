@@ -76,7 +76,8 @@ const clientConnectorId = (): string =>
 
 /**
  * The probe connector's code (fixtures/client-probe/connector.ts) as core
- * would build it for connector `id`, with title `title`: another title is
+ * would build it for connector `id`, its title made of `title` and its ID,
+ * as the catalogue lists no two connectors by one title: another title is
  * other code.
  */
 const probeCode = (id: string, title = "Acme probe"): string =>
@@ -85,7 +86,7 @@ const probeCode = (id: string, title = "Acme probe"): string =>
       JSON.stringify(id)
     )
     .replace(JSON.stringify(clientConnectorPlaceholders.title), () =>
-      JSON.stringify(title)
+      JSON.stringify(`${title} (${id.slice(-6)})`)
     );
 
 /**
@@ -354,6 +355,16 @@ const changeKept = async (
   ]);
 };
 
+/** Whether the catalogue lists client connector `id`. */
+const catalogued = async (id: string): Promise<boolean> => {
+  const sentBefore = api.sent.length;
+  const { entries } = await hosted.catalog();
+  // The catalogue asks Composio for its toolkits, which isn't what a test
+  // reads back.
+  api.sent.length = sentBefore;
+  return entries.some((entry) => entry.id === id);
+};
+
 /** The build that claimed each call `connection` stored. */
 const claimedBy = async ({ id }: Connection): Promise<(string | null)[]> => {
   const { results } = await env.DB.prepare(
@@ -425,6 +436,9 @@ describe("a client's connector", { timeout: 60_000 }, () => {
       compiler: "test",
       ...builtFrom,
     });
+    // Proposing reads the catalogue, Composio's toolkits among it, which
+    // isn't what the test reads back.
+    api.sent.length = 0;
     const revision = await revisionOf(id);
     await choose(connection.id, "items.list", "read");
     afterFirstLookup(async () => {
@@ -527,7 +541,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("refuses an approved version whose code was swapped under its approval, sending nothing, and audits why", async () => {
+  it("refuses an approved version whose code was swapped under its approval, sending nothing, and audits why, while the catalogue, which reads no code, still lists it", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
     const { connection } = await connectTo(id);
@@ -539,10 +553,12 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     );
 
     expect({
+      catalogued: await catalogued(id),
       listed: await outcome(list(connection)),
       sent: api.sent,
       audited: await callsAudited(connection),
     }).toStrictEqual({
+      catalogued: true,
       listed: "connect.server_unavailable",
       sent: [],
       audited: [
@@ -557,7 +573,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("refuses an approved version whose kept manifest v1 no longer allows, sending nothing, and audits why", async () => {
+  it("refuses an approved version whose kept manifest v1 no longer allows, sending nothing, and audits why, and the catalogue no longer lists it", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);
     const { connection } = await connectTo(id);
@@ -585,10 +601,12 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     );
 
     expect({
+      catalogued: await catalogued(id),
       listed: await outcome(list(connection)),
       sent: api.sent,
       audited: await callsAudited(connection),
     }).toStrictEqual({
+      catalogued: false,
       listed: "connect.server_unavailable",
       sent: [],
       audited: [

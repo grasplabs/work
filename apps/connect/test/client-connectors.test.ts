@@ -2,7 +2,11 @@ import {
   manifestMethod,
   mcpProtocolVersion,
 } from "@grasp-os/runtime/connector";
-import { catalogGroupOf, connectionErrors } from "@grasp-os/shared/connect";
+import {
+  catalogGroupOf,
+  connectionErrors,
+  connectorCodeMaxLength,
+} from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { roleErrors } from "@grasp-os/shared/roles";
@@ -38,11 +42,18 @@ const clientConnectorId = (): string =>
   `cc_${crypto.randomUUID().replaceAll("-", "")}`;
 
 /**
+ * Connector `id`'s title made of `title`: its own, as the catalogue lists
+ * no two connectors by one title (`titleTaken`), and these tests keep many.
+ */
+const titled = (id: string, title = "Acme CRM"): string =>
+  `${title} (${id.slice(-6)})`;
+
+/**
  * The tests' client connector's code (global-setup.ts
  * `writeClientConnector`) as core would build it for connector `id`, with
- * title `title`: another title is other code.
+ * title `title` exactly: another title is other code.
  */
-const clientCode = (id: string, title = "Acme CRM"): string =>
+const exactlyTitled = (id: string, title: string): string =>
   builtCode
     .replace(JSON.stringify(clientConnectorPlaceholders.id), () =>
       JSON.stringify(id)
@@ -50,6 +61,10 @@ const clientCode = (id: string, title = "Acme CRM"): string =>
     .replace(JSON.stringify(clientConnectorPlaceholders.title), () =>
       JSON.stringify(title)
     );
+
+/** The tests' client connector's code for connector `id`, its title made of `title` (`titled`). */
+const clientCode = (id: string, title?: string): string =>
+  exactlyTitled(id, titled(id, title));
 
 /**
  * Code no build would make: an MCP server that answers `manifest` for its
@@ -364,7 +379,7 @@ describe("a client connector's versions", () => {
     await expect(keptManifestOf(id)).resolves.toMatchObject({
       name: id,
       provider: id,
-      title: "Acme CRM",
+      title: titled(id),
       hosts: [clientConnectorHost],
       credentialHosts: [clientConnectorHost],
       signIn: { kind: "api_key", header: "x-api-key" },
@@ -1758,7 +1773,7 @@ describe("a client connector, as core checks, shows and lists it", () => {
       codeSha256: two.codeSha256,
       draftRevision: 5,
       sourceTreeSha256: "b".repeat(64),
-      manifest: declared("Acme CRM, again"),
+      manifest: declared(titled(id, "Acme CRM, again")),
     };
     const oneShown = (status: string) => ({
       id: one.id,
@@ -1771,7 +1786,7 @@ describe("a client connector, as core checks, shows and lists it", () => {
       codeSha256: one.codeSha256,
       draftRevision: 4,
       sourceTreeSha256: "a".repeat(64),
-      manifest: declared("Acme CRM"),
+      manifest: declared(titled(id)),
     });
 
     const shown = {
@@ -1810,14 +1825,27 @@ describe("a client connector, as core checks, shows and lists it", () => {
     });
   });
 
-  it("lists a client connector while it has a live version, as the company's own, connected with a key, its tools its live version's; not one never approved, withdrawn, or where it doesn't run", async () => {
+  it("lists a client connector while it has a live version, as the company's own, connected with a key, its tools its live version's, its code near the limit or not; not one never approved, withdrawn, or where it doesn't run", async () => {
     const admin = someone("admin");
     const builder = someone("builder");
-    const [waiting, live, withdrawnId] = [
+    const [waiting, live, withdrawnId, large] = [
+      clientConnectorId(),
       clientConnectorId(),
       clientConnectorId(),
       clientConnectorId(),
     ];
+    // Code just within what a version may hold: listing reads none of it.
+    const largeCode = clientCode(large, "Acme CRM, large");
+    await approve(
+      admin,
+      large,
+      await propose(
+        builder,
+        large,
+        `${largeCode}
+// ${"a".repeat(connectorCodeMaxLength - new TextEncoder().encode(largeCode).byteLength - 4)}`
+      )
+    );
     await propose(builder, waiting);
     await approve(
       admin,
@@ -1826,7 +1854,7 @@ describe("a client connector, as core checks, shows and lists it", () => {
     );
     await approve(admin, withdrawnId, await propose(builder, withdrawnId));
     await withdraw(admin, withdrawnId, 1);
-    const ours = new Set([waiting, live, withdrawnId]);
+    const ours = new Set([waiting, live, withdrawnId, large]);
     /** The catalog's entries of this test's connectors, on `via`. */
     const listed = async (via = connect) => {
       const { entries } = await via.catalog();
@@ -1845,9 +1873,21 @@ describe("a client connector, as core checks, shows and lists it", () => {
       listed: [
         {
           source: "native",
+          id: large,
+          companyBuilt: true,
+          name: titled(large, "Acme CRM, large"),
+          categories: [],
+          group: catalogGroupOf([]),
+          toolCount: 1,
+          logo: null,
+          description: null,
+          auth: "key",
+        },
+        {
+          source: "native",
           id: live,
           companyBuilt: true,
-          name: "Acme CRM, listed",
+          name: titled(live, "Acme CRM, listed"),
           categories: [],
           group: catalogGroupOf([]),
           toolCount: 1,
@@ -1867,5 +1907,110 @@ describe("a client connector, as core checks, shows and lists it", () => {
       waitingTools: { code: "connect.catalog_entry_not_found" },
       onPrem: [],
     });
+  });
+
+  it("refuses a title that is another catalogue entry's name or ID, in any case or spacing, checked and proposed alike, and keeps a connector's own title", async () => {
+    const builder = someone("builder");
+    const admin = someone("admin");
+    const [listedId, posing, own] = [
+      clientConnectorId(),
+      clientConnectorId(),
+      clientConnectorId(),
+    ];
+    await approve(
+      admin,
+      listedId,
+      await propose(builder, listedId, exactlyTitled(listedId, "Acme Billing"))
+    );
+    const { entries } = await connect.catalog();
+    const app = entries.find(
+      (entry) => entry.source === "native" && entry.companyBuilt !== true
+    );
+    if (app === undefined) {
+      throw new Error("Expected an app of the release in the catalogue");
+    }
+    const titles = [
+      app.name.toUpperCase(),
+      ` ${app.id} `,
+      "  acme BILLING ",
+      listedId,
+    ];
+
+    const checked = [];
+    const proposed = [];
+    for (const title of titles) {
+      const code = exactlyTitled(posing, title);
+      // oxlint-disable-next-line no-await-in-loop -- one draft at a time
+      const { issues: found } = await check(builder, posing, code);
+      checked.push(found);
+      proposed.push(
+        // oxlint-disable-next-line no-await-in-loop -- one proposal at a time
+        await errorOf(async () => await propose(builder, posing, code))
+      );
+    }
+    // Its own title, proposed again, and a title of its own.
+    const again = await propose(
+      builder,
+      listedId,
+      exactlyTitled(listedId, "Acme Billing ")
+    );
+
+    const ownTitle = await check(builder, own, clientCode(own, "Acme Ledger"));
+    const issue =
+      "manifest.title: Another app in the catalogue already has this name. Give the connector a name of its own.";
+    expect({
+      checked,
+      proposed,
+      kept: await numbersOf(posing),
+      again: again.number,
+      own: ownTitle.issues,
+    }).toStrictEqual({
+      checked: titles.map(() => [issue]),
+      proposed: titles.map(() => ({
+        code: "connection.invalid",
+        details: { issues: [issue] },
+      })),
+      kept: [],
+      again: 2,
+      own: [],
+    });
+  });
+
+  it("shows a version whose kept provenance or manifest this release no longer reads as unknown, beside the versions it reads", async () => {
+    const builder = someone("builder");
+    const id = clientConnectorId();
+    const one = await propose(builder, id);
+    // Written as an older release might have, which proposing never does
+    // now: what it was built from, and what it declares, in another shape.
+    const unread = `${id}+${"f".repeat(16)}`;
+    await env.DB.prepare(
+      "INSERT INTO connector_versions (id, connector, code, manifest, provenance, number, status, code_sha256, created_by, created_at) VALUES (?, ?, 'export default {}', '{\"title\":7}', '{\"from\":\"client\"}', 2, 'proposed', ?, ?, 0)"
+    )
+      .bind(unread, id, "f".repeat(64), builder.userId)
+      .run();
+
+    const { versions } = await read(builder, id);
+
+    expect(
+      versions.map(({ number, draftRevision, sourceTreeSha256, manifest }) => ({
+        number,
+        draftRevision,
+        sourceTreeSha256,
+        manifest,
+      }))
+    ).toStrictEqual([
+      {
+        number: 2,
+        draftRevision: null,
+        sourceTreeSha256: null,
+        manifest: null,
+      },
+      {
+        number: one.number,
+        draftRevision: builtFrom.draftRevision,
+        sourceTreeSha256: builtFrom.sourceTreeSha256,
+        manifest: declared(titled(id)),
+      },
+    ]);
   });
 });

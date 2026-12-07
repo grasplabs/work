@@ -67,7 +67,12 @@ type Records = string[] | "unavailable" | "servfail";
 export const dns = new Map<string, string[] | { A: Records; AAAA: Records }>();
 
 /** Every request that left connect but the DNS lookups, as sent. */
-export const sent: { url: string; headers: Record<string, string> }[] = [];
+export const sent: {
+  url: string;
+  headers: Record<string, string>;
+  /** Whether it follows a redirect (`follow`) or answers it (`manual`). */
+  redirect: string;
+}[] = [];
 
 /** The DNS resolver's JSON answer for `url`'s name and type. */
 const resolve = (url: URL): Response => {
@@ -122,6 +127,7 @@ export const mcpInternet = (): void => {
       sent.push({
         url: url.href,
         headers: Object.fromEntries(request.headers),
+        redirect: request.redirect,
       });
       const fake = [linear, linearItself].find(
         (each) => each.origin === url.origin

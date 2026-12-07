@@ -38,14 +38,27 @@ import { isPublicName } from "./mcp-discovery.ts";
 //   with the request.
 // - A slow or endless body: the whole fetch, the body read to its end
 //   included, has `specFetchTimeoutMs`, and the body is read only up to
-//   `connectorSpecMaxBytes`, what core's generator takes, then dropped; a
-//   larger `content-length` is refused before the body is read.
+//   `connectorSpecMaxBytes`, counted as it arrives, then dropped; a larger
+//   `content-length` is refused before the body is read, and a smaller one
+//   changes nothing.
+// - A body that fills connect's memory (128 MB): it is decoded as it
+//   arrives, so only its text is kept, never its bytes beside it, and the
+//   limit keeps the text within what an RPC answer carries. How much a
+//   fetch holds at its peak on Cloudflare is not measured yet.
+// - Any port: allowed, as specs are served on other ports too; each
+//   fetch's record names its host with its port, and the request reaches
+//   only public addresses whatever its port.
+// - Checking drafts (client-connectors.ts `checkConnectorDraft`) records
+//   nothing and isn't counted, as a check runs on every edit; each check is
+//   bounded by the code's size limit and its isolate's CPU limit.
 // - Content that isn't a spec (an HTML sign-in or error page, an image):
 //   refused unless it is served as JSON, YAML or plain text (or as bytes
 //   of no stated type), and unless it reads as UTF-8.
 // - A fetch an auditor can't see, or a log holding a URL's secrets: each
 //   fetch, done or refused, is recorded once, with the address's host
-//   alone, never its path or query, which can carry a token.
+//   (and port) alone, never its path or query, which can carry a token. A
+//   fetch is recorded as done only once its whole text is read and fits
+//   an RPC answer: nothing is recorded done that connect can't answer.
 
 /** How long one fetch of a spec may take, its whole body included. */
 export const specFetchTimeoutMs = 30_000;
@@ -95,43 +108,62 @@ class SpecUnavailableError extends Error {
 }
 
 /**
- * `response`'s body, read only up to `connectorSpecMaxBytes`: refused
- * (`too_large`) past it, the rest of the body dropped unread.
+ * `chunk` decoded by `decoder`, a stream's next bytes, or with none the
+ * end of the stream, where a character cut short is an error; refused
+ * (`unreadable`) where the bytes aren't UTF-8.
  */
-const bodyOf = async (response: Response): Promise<Uint8Array> => {
+const decodedBy = (decoder: TextDecoder, chunk?: Uint8Array): string => {
+  try {
+    return chunk === undefined
+      ? decoder.decode()
+      : decoder.decode(chunk, { stream: true });
+  } catch {
+    throw new SpecUnavailableError("unreadable");
+  }
+};
+
+/**
+ * `response`'s body as text, and its size in bytes: decoded as it
+ * arrives, each chunk let go once decoded, so no copy of its bytes is
+ * kept beside the text. Read only up to `connectorSpecMaxBytes`, counted
+ * as the bytes arrive, whatever its `content-length` says: refused
+ * (`too_large`) past it, the rest dropped unread; refused (`unreadable`)
+ * where it isn't UTF-8 to its end.
+ */
+const textOf = async (
+  response: Response
+): Promise<{ text: string; bytes: number }> => {
   const declared = Number(response.headers.get("content-length") ?? "0");
   if (declared > connectorSpecMaxBytes) {
     await response.body?.cancel();
     throw new SpecUnavailableError("too_large");
   }
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   const reader: ReadableStreamDefaultReader<Uint8Array> | undefined =
     response.body?.getReader();
-  if (reader === undefined) {
-    return new Uint8Array();
-  }
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  let text = "";
+  let bytes = 0;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
-    const chunk = await reader.read();
-    if (chunk.done) {
+    const chunk = await reader?.read();
+    if (chunk === undefined || chunk.done) {
       break;
     }
-    size += chunk.value.byteLength;
-    if (size > connectorSpecMaxBytes) {
+    bytes += chunk.value.byteLength;
+    if (bytes > connectorSpecMaxBytes) {
       // oxlint-disable-next-line no-await-in-loop -- once, as it ends
-      await reader.cancel();
+      await reader?.cancel();
       throw new SpecUnavailableError("too_large");
     }
-    chunks.push(chunk.value);
+    try {
+      text += decodedBy(decoder, chunk.value);
+    } catch (error) {
+      // oxlint-disable-next-line no-await-in-loop -- once, as it ends
+      await reader?.cancel();
+      throw error;
+    }
   }
-  const bytes = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return bytes;
+  return { text: text + decodedBy(decoder), bytes };
 };
 
 /** The spec at `url`, fetched within `specFetchTimeoutMs`, and its size. */
@@ -164,17 +196,8 @@ const specAt = async (
       await response.body?.cancel();
       throw new SpecUnavailableError("content_type");
     }
-    const bytes = await bodyOf(response);
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", {
-        fatal: true,
-        ignoreBOM: false,
-      }).decode(bytes);
-    } catch {
-      throw new SpecUnavailableError("unreadable");
-    }
-    return { spec: { text, contentType }, bytes: bytes.byteLength };
+    const { text, bytes } = await textOf(response);
+    return { spec: { text, contentType }, bytes };
   } catch (error) {
     if (error instanceof SpecUnavailableError) {
       throw error;

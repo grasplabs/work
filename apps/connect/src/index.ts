@@ -23,6 +23,7 @@ import {
 import type {
   ActionShape,
   Catalog,
+  CatalogEntry,
   CatalogLogo,
   CatalogTool,
   ConnectionTool,
@@ -374,6 +375,17 @@ export default class Connect
   implements ConnectApi
 {
   /**
+   * The catalogue's entries now, which a client connector's draft's title
+   * is held against as it is checked or proposed (client-connectors.ts
+   * `draftManifestOrIssues`): passed in from here, as the catalogue lists
+   * that module's connectors.
+   */
+  readonly #listed = async (): Promise<CatalogEntry[]> => {
+    const { entries } = await catalog(this.env);
+    return entries;
+  };
+
+  /**
    * Connect's health, and the one model request that can't go over RPC: a
    * realtime WebSocket core's gateway decided, to the provider's own URL
    * with its grant (`modelSocket`, src/ai-providers.ts).
@@ -687,7 +699,7 @@ export default class Connect
   async proposeConnectorVersion(
     request: unknown
   ): Promise<ProposedConnectorVersion> {
-    return await proposeConnectorVersion(this.env, request);
+    return await proposeConnectorVersion(this.env, request, this.#listed);
   }
 
   async approveConnectorVersion(request: unknown): Promise<void> {
@@ -699,7 +711,7 @@ export default class Connect
   }
 
   async checkConnectorDraft(request: unknown): Promise<CheckedConnectorDraft> {
-    return await checkConnectorDraft(this.env, request);
+    return await checkConnectorDraft(this.env, request, this.#listed);
   }
 
   async clientConnectorVersions(

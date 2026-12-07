@@ -70,7 +70,11 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 // - A proposal posing as another connector, a suite's provider or a
 //   built-in: its ID is `cc_` and 32 hex digits, which no other
 //   connector's name or provider takes, and its manifest, read from its
-//   code here, must be named and provided by that ID.
+//   code here, must be named and provided by that ID. Its title, which is
+//   what people see it as, may not be the name or ID of anything else the
+//   catalogue lists as it is checked or proposed (`titleTaken`), so it
+//   can't pass for an app it isn't while its key goes elsewhere; Composio's
+//   toolkits are among those only while Composio answers.
 // - Its key sent anywhere but where an admin approved it: it signs in
 //   with an API key alone, so its account lookup is its one sign-in
 //   endpoint; that lookup is on a host its key goes to, and those hosts
@@ -181,7 +185,36 @@ const issues = {
     "manifest.signIn.account.email: A connector built in Grasp can't read the account's email address: Grasp doesn't go by an address its lookup answers. Leave it out.",
   hashClash:
     "code: Another version's code shares this code's ID. Change the code slightly and propose it again.",
+  titleTaken:
+    "manifest.title: Another app in the catalogue already has this name. Give the connector a name of its own.",
 } as const;
+
+/** An entry of the catalogue, as a connector's title is compared with it. */
+export interface ListedName {
+  id: string;
+  name: string;
+}
+
+/** `text` as names are compared: without the space around it, in any case. */
+const comparable = (text: string): string => text.trim().toLowerCase();
+
+/**
+ * Whether `title`, connector `id`'s, is the name or the ID of an entry of
+ * `listed` other than that connector itself.
+ */
+const titleTaken = (
+  title: string,
+  id: string,
+  listed: readonly ListedName[]
+): boolean => {
+  const asCompared = comparable(title);
+  return listed.some(
+    (entry) =>
+      entry.id !== id &&
+      (comparable(entry.name) === asCompared ||
+        comparable(entry.id) === asCompared)
+  );
+};
 
 /**
  * The issues of `manifest` with v1's rules for a client's connector `id`:
@@ -248,18 +281,25 @@ const manifestOrIssues = (
  * schema and v1's rules, or the issues that keep it from being proposed:
  * what proposing goes by, and what a check of a draft answers, so the two
  * never disagree. The code is checked before it runs at all, then read in
- * an isolate that reaches nothing.
+ * an isolate that reaches nothing; its title, against what `listed` gives,
+ * the catalogue's entries now (index.ts passes them in, as the catalogue
+ * lists this module's connectors).
  */
 export const draftManifestOrIssues = async (
   env: Env,
   id: string,
-  code: string
+  code: string,
+  listed: () => Promise<readonly ListedName[]>
 ): Promise<{ manifest: ConnectorManifest } | { issues: string[] }> => {
   const inCode = codeIssues(code);
   if (inCode.length > 0) {
     return { issues: inCode };
   }
-  return manifestOrIssues(await manifestIn(env.LOADER, code), id);
+  const read = manifestOrIssues(await manifestIn(env.LOADER, code), id);
+  const title = "manifest" in read ? read.manifest.title : undefined;
+  return title !== undefined && titleTaken(title, id, await listed())
+    ? { issues: [issues.titleTaken] }
+    : read;
 };
 
 /**
@@ -268,11 +308,13 @@ export const draftManifestOrIssues = async (
  * proposal of it would be refused for, none when it would be kept, but
  * for a hash shared with another version's code, which only a kept
  * version can clash with. Stores nothing and records nothing; a refusal
- * of the person or the deployment is thrown as proposing's is.
+ * of the person or the deployment is thrown as proposing's is. `listed`
+ * gives the catalogue's entries its title is held against.
  */
 export const checkConnectorDraft = async (
   env: Env,
-  request: unknown
+  request: unknown,
+  listed: () => Promise<readonly ListedName[]>
 ): Promise<CheckedConnectorDraft> => {
   const { person, id, code } = connectionErrors.parse(
     "connection.invalid",
@@ -285,7 +327,7 @@ export const checkConnectorDraft = async (
   if (!clientConnectorsRun(env)) {
     throw connectionErrors.create("connection.client_connectors_unavailable");
   }
-  const read = await draftManifestOrIssues(env, id, code);
+  const read = await draftManifestOrIssues(env, id, code, listed);
   return { issues: "issues" in read ? read.issues : [] };
 };
 
@@ -376,9 +418,13 @@ export const clientConnectorVersions = async (
     if (row.number === null || row.status === null || row.codeSha256 === null) {
       throw new Error("Expected a client version");
     }
-    const { draftRevision, sourceTreeSha256 } = clientProvenanceSchema.parse(
-      row.provenance
-    );
+    // What this release no longer reads is shown as unknown, as a manifest
+    // is (`declaredBy`): one version kept by another release doesn't keep
+    // the rest from being read.
+    const provenance = clientProvenanceSchema.safeParse(row.provenance);
+    const { draftRevision, sourceTreeSha256 } = provenance.success
+      ? provenance.data
+      : { draftRevision: null, sourceTreeSha256: null };
     return {
       id: row.id,
       number: row.number,
@@ -400,6 +446,39 @@ export const clientConnectorVersions = async (
     revision: connector?.revision ?? 0,
     versions,
   };
+};
+
+/**
+ * Every client connector's live manifest, by the same join as
+ * `liveClientConnector` (its pointer, to a version of its own still
+ * approved), in one statement over all of them that never reads a
+ * version's code: what the catalogue lists (catalog.ts), on every read of
+ * it. One whose kept manifest this release no longer reads isn't listed.
+ * Its code's hash isn't checked here, and nothing is lost by that: a
+ * version whose kept code changed is still listed, and refused by every
+ * call, which checks it (`liveClientConnector`).
+ */
+export const liveClientManifests = async (
+  env: Env
+): Promise<{ id: string; manifest: ConnectorManifest }[]> => {
+  if (!clientConnectorsRun(env)) {
+    return [];
+  }
+  const rows = await drizzle(env.DB)
+    .select({ id: clientConnectors.id, manifest: connectorVersions.manifest })
+    .from(clientConnectors)
+    .innerJoin(
+      connectorVersions,
+      and(
+        eq(connectorVersions.id, clientConnectors.liveVersion),
+        eq(connectorVersions.connector, clientConnectors.id),
+        eq(connectorVersions.status, "approved")
+      )
+    );
+  return rows.flatMap(({ id, manifest }) => {
+    const read = manifestOrIssues(manifest, id);
+    return "issues" in read ? [] : [{ id, manifest: read.manifest }];
+  });
 };
 
 /**
@@ -570,24 +649,26 @@ const isRetry = (
  * source tree its provenance records. Connect checks the person first,
  * then the code as a check of the draft does (`draftManifestOrIssues`:
  * before it loads it, no import as it runs and within a D1 row; then its
- * manifest, read in an isolate that reaches nothing, held to v1's rules),
+ * manifest, read in an isolate that reaches nothing, held to v1's rules,
+ * and its title against what `listed` gives, the catalogue's entries),
  * refusing each problem with an issue that says what to change. Its hash
- * is computed here. The
- * connector is written with its first version, and the version as
- * proposed, numbered one above its connector's highest in the same
- * statement, with its event. The version, its number, its hash and its
- * status.
+ * is computed here. The connector is written with its first version, and
+ * the version as proposed, numbered one above its connector's highest in
+ * the same statement, with its event. The version, its number, its hash
+ * and its status.
  *
  * One rule for the same code proposed again: each version has one
  * proposer. The same person gets that version back, whatever it is now
  * (a retry after a lost answer, or the same build again), with no second
- * event, and the draft revision and source tree its first proposal named. Anyone else is refused (`connection.connector_version_exists`,
+ * event, and the draft revision and source tree its first proposal
+ * named. Anyone else is refused (`connection.connector_version_exists`,
  * with its number): that version is there to approve, and the proposer
  * alone may take it back.
  */
 export const proposeConnectorVersion = async (
   env: Env,
-  request: unknown
+  request: unknown,
+  listed: () => Promise<readonly ListedName[]>
 ): Promise<ProposedConnectorVersion> => {
   const { person, id, code, compiler, draftRevision, sourceTreeSha256 } =
     connectionErrors.parse(
@@ -623,7 +704,7 @@ export const proposeConnectorVersion = async (
       detail,
       connectionErrors.create("connection.invalid", { issues: found })
     );
-  const read = await draftManifestOrIssues(env, id, code);
+  const read = await draftManifestOrIssues(env, id, code, listed);
   if ("issues" in read) {
     return await invalid(read.issues);
   }

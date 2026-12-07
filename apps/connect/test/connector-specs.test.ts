@@ -71,6 +71,17 @@ const endless = (chunk: number) => {
   return { body, pulled: () => pulled };
 };
 
+/** A body of `chunks`, each arriving on its own, then ended. */
+const streamOf = (chunks: Uint8Array[]) =>
+  new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      for (const each of chunks) {
+        controller.enqueue(each);
+      }
+      controller.close();
+    },
+  });
+
 describe("a spec fetched by its address", () => {
   it("gives a builder the spec at a public https address, sending nothing of connect's, recorded once with its host alone", async () => {
     dns.set("specs.acme-billing.test", ["34.120.10.9"]);
@@ -233,15 +244,18 @@ describe("a spec fetched by its address", () => {
 
     expect({
       refusals,
-      sent: sent.map(({ url }) => new URL(url).pathname),
+      sent: sent.map(({ url, redirect }) => ({
+        path: new URL(url).pathname,
+        redirect,
+      })),
       recorded: await recorded(),
     }).toStrictEqual({
       refusals: Object.values(reasons).map((reason) => ({
         code: "connection.spec_unavailable",
         details: { reason },
       })),
-      // Nothing a redirect leads to.
-      sent: Object.keys(reasons),
+      // Nothing a redirect leads to: none is followed.
+      sent: Object.keys(reasons).map((path) => ({ path, redirect: "manual" })),
       recorded: Object.values(reasons).map((reason) =>
         fetched(builder, "specs.acme-billing.test", {
           unavailable: reason,
@@ -252,39 +266,117 @@ describe("a spec fetched by its address", () => {
     });
   });
 
-  it("refuses a body over what core's generator takes, said or not, reading no further than that", async () => {
+  it("refuses a body over what an RPC answer carries, said or not, or said to be smaller, reading no further than that", async () => {
     dns.set("specs.acme-billing.test", ["34.120.10.9"]);
     const chunk = 1024 * 1024;
-    const stream = endless(chunk);
+    const endlessBody = endless(chunk);
+    const understatedBody = endless(chunk);
+    const json = { "content-type": "application/json" };
     // "/said" is said to be larger, and is empty: refused for what it says.
-    servers.set(specOrigin, (request) =>
-      new URL(request.url).pathname === "/said"
-        ? new Response("", {
-            headers: {
-              "content-type": "application/json",
-              "content-length": String(connectorSpecMaxBytes + 1),
-            },
-          })
-        : new Response(stream.body, {
-            headers: { "content-type": "application/json" },
-          })
+    // "/understated" says it is small, and never ends.
+    const bodies: Record<string, () => Response> = {
+      "/said": () =>
+        new Response("", {
+          headers: {
+            ...json,
+            "content-length": String(connectorSpecMaxBytes + 1),
+          },
+        }),
+      "/understated": () =>
+        new Response(understatedBody.body, {
+          headers: { ...json, "content-length": "10" },
+        }),
+      "/endless": () => new Response(endlessBody.body, { headers: json }),
+    };
+    servers.set(
+      specOrigin,
+      (request) =>
+        bodies[new URL(request.url).pathname]?.() ??
+        new Response("Not Found", { status: 404 })
     );
 
-    const refusals = [
-      await errorOf(async () => await fetchSpec(`${specOrigin}/said`)),
-      await errorOf(async () => await fetchSpec(`${specOrigin}/endless`)),
-    ];
+    const refusals = [];
+    for (const path of Object.keys(bodies)) {
+      refusals.push(
+        // oxlint-disable-next-line no-await-in-loop -- one fetch at a time
+        await errorOf(async () => await fetchSpec(`${specOrigin}${path}`))
+      );
+    }
 
+    // Past the limit by no more than the chunks a stream reads ahead.
+    const withinLimit = (pulled: number) =>
+      pulled <= connectorSpecMaxBytes + 4 * chunk;
     expect({
       refusals,
-      // Past the limit by no more than the chunks a stream reads ahead.
-      stoppedAtLimit: stream.pulled() <= connectorSpecMaxBytes + 4 * chunk,
+      stoppedAtLimit: [endlessBody.pulled(), understatedBody.pulled()].map(
+        withinLimit
+      ),
     }).toStrictEqual({
-      refusals: [1, 2].map(() => ({
+      refusals: Object.keys(bodies).map(() => ({
         code: "connection.spec_unavailable",
         details: { reason: "too_large" },
       })),
-      stoppedAtLimit: true,
+      stoppedAtLimit: [true, true],
+    });
+  });
+
+  it("reads a character whose bytes arrive apart, and refuses a body that ends inside one", async () => {
+    dns.set("specs.acme-billing.test", ["34.120.10.9"]);
+    const encoded = new TextEncoder().encode('{"title":"Café"}');
+    // "é" is two bytes: the first chunk ends between them.
+    const cutAt = encoded.indexOf(0xc3) + 1;
+    const bodies: Record<string, () => Response> = {
+      "/apart": () =>
+        new Response(
+          streamOf([encoded.slice(0, cutAt), encoded.slice(cutAt)]),
+          { headers: { "content-type": "application/json" } }
+        ),
+      "/cut": () =>
+        new Response(streamOf([encoded.slice(0, cutAt)]), {
+          headers: { "content-type": "application/json" },
+        }),
+    };
+    servers.set(
+      specOrigin,
+      (request) =>
+        bodies[new URL(request.url).pathname]?.() ??
+        new Response("Not Found", { status: 404 })
+    );
+
+    expect({
+      apart: await fetchSpec(`${specOrigin}/apart`),
+      cut: await errorOf(async () => await fetchSpec(`${specOrigin}/cut`)),
+    }).toStrictEqual({
+      apart: { text: '{"title":"Café"}', contentType: "application/json" },
+      cut: {
+        code: "connection.spec_unavailable",
+        details: { reason: "unreadable" },
+      },
+    });
+  });
+
+  it("fetches from any port, recording the port with the host", async () => {
+    dns.set("specs.acme-billing.test", ["34.120.10.9"]);
+    const spec = '{"openapi":"3.1.0"}';
+    servers.set(
+      "https://specs.acme-billing.test:8443",
+      () => new Response(spec, { headers: { "content-type": "text/plain" } })
+    );
+    const builder = someone("builder");
+
+    const answer = await fetchSpec(
+      "https://specs.acme-billing.test:8443/openapi.json",
+      builder
+    );
+
+    expect({ answer, recorded: await recorded() }).toStrictEqual({
+      answer: { text: spec, contentType: "text/plain" },
+      recorded: [
+        fetched(builder, "specs.acme-billing.test:8443", {
+          outcome: "ok",
+          bytes: spec.length,
+        }),
+      ],
     });
   });
 
