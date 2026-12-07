@@ -53,11 +53,13 @@ import {
 } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 import {
+  abandonFailedListing,
   commitTakenPage,
   discardPage,
   pageOfEvent,
   pagePartsMax,
   readSyncPage,
+  syncPositionOf,
 } from "./declared-syncs.ts";
 import type { SyncRead } from "./declared-syncs.ts";
 import { declaredTypeSeparator } from "./declared-types.ts";
@@ -82,7 +84,7 @@ import type {
 import { googleEventKinds } from "./google-events.ts";
 import { microsoftEventKinds } from "./graph-events.ts";
 import { readerPauses } from "./pause.ts";
-import type { CommitOutcome } from "./sync-index.ts";
+import type { CommitOutcome, ReadPosition } from "./sync-index.ts";
 import { accessTokenFor, pausedWait } from "./tokens.ts";
 
 // Events connections report, which start independent workflows (core's
@@ -120,7 +122,9 @@ import { accessTokenFor, pausedWait } from "./tokens.ts";
 // listener names one, by the same rule, a page a poll, staged in the
 // source's index and kept as `records.changed` (declared-syncs.ts): a
 // sync's source keeps no cursor here, is never primed, and reads its next
-// page only once core took the one before. It is read, as any source,
+// page only once core took the one before, the deletions a finished
+// listing found going to core the same way, a page of them a poll, before
+// it reads on. It is read, as any source,
 // only while the outbox has room for a read (`eventsPerRead`), never less
 // than the most parts a page is written as (declared-syncs.ts
 // `pagePartsMax`), each an event like any other.
@@ -1211,7 +1215,40 @@ const foundAgain = (at: number): { lostAt: SQL } => ({
 });
 
 /**
- * Reads the next page of one sync source that is due (declared-syncs.ts)
+ * Counts a sync source's failed read, while the read holds its lease
+ * (`leased`), as any source's (`failRead`); and, once that brings it to
+ * `failedLimit` failures in a row, gives up the listing the read began
+ * at (`began`, unknown when the read failed before it knew), so a page
+ * that keeps failing holds the changes back no longer.
+ */
+const failSyncRead = async (
+  env: Env,
+  source: EventSource,
+  error: unknown,
+  leased: SQL,
+  began: ReadPosition | undefined
+): Promise<void> => {
+  const counted = await failRead(env, source, error, maxWaitMs, leased);
+  const failures = failuresAfter(
+    source,
+    error instanceof SourceError ? error : undefined
+  );
+  if (!counted || began === undefined || failures < failedLimit) {
+    return;
+  }
+  await abandonFailedListing(env, source, began).catch(
+    (abandonError: unknown) => {
+      log.error("events.sync_listing_kept", {
+        type: source.type,
+        ...errorFields(abandonError),
+      });
+    }
+  );
+};
+
+/**
+ * Reads the next page of one sync source that is due (declared-syncs.ts),
+ * a page of the deletions a finished listing found while any are left,
  * and keeps it: how many events it kept, or `null` when the sync's budget
  * ran out (the source is left as it was, due, for a later sync; its
  * staged page is replaced by the next). The caller reads it only while
@@ -1224,14 +1261,15 @@ const foundAgain = (at: number): { lostAt: SQL } => ({
  * (the index refused it, or the connection's owner's erasure began) keeps
  * nothing; one whose keeping wrote nothing (the source dropped, the
  * erasure begun since, another page of it still in the outbox) is never
- * committed. A listing that ends having seen nothing while the index
- * holds records (`empty`) is a failed read: nothing is deleted, and the
- * next read takes the listing's last page again, from the same
- * checkpoint. Its last page has no events (a listing names no deletions,
- * and any record it saw counts), so only this read ever meets it. Its
- * last page committed, a listing that began because the source lost its
- * place gives it back (`foundAgain`). A failure is counted only while the
- * read still holds its lease: one that outlived it counts nothing.
+ * committed. Once its last page is committed, a listing that began
+ * because the source lost its place gives it back (`foundAgain`). A
+ * failure is counted only while the read still holds its lease: one that
+ * outlived it counts nothing. One counted that brings the source to
+ * `failedLimit` failures in a row, as the audit log then says it is
+ * failing, gives up the listing the read was reading (declared-syncs.ts
+ * `abandonFailedListing`): the source waits as it would, and then reads
+ * its changes or lists from the start, rather than hold its changes back
+ * for ever behind a page that keeps failing.
  */
 const readSyncSource = async (
   env: Env,
@@ -1255,14 +1293,17 @@ const readSyncSource = async (
     .update(eventSources)
     .set({ pollAt: source.pollAt })
     .where(leased);
+  let began: ReadPosition | undefined;
   try {
+    began = await syncPositionOf(env, source);
     const read = await readSyncPage(
       env,
       listened.sync,
       source,
       connection,
       budget,
-      now + readLeaseMs
+      now + readLeaseMs,
+      began
     );
     if ("restart" in read) {
       // The restart mark moves only once the failure is counted. A mark
@@ -1310,18 +1351,6 @@ const readSyncSource = async (
       return read.events.length;
     }
     const outcome = await read.commit();
-    if (outcome === "empty") {
-      await failRead(
-        env,
-        source,
-        new SourceError(
-          "The listing saw no record, though the source had some"
-        ),
-        maxWaitMs,
-        leased
-      );
-      return 0;
-    }
     const committed = outcome === "committed" || outcome === "finished";
     if (!committed) {
       log.warn("events.sync_commit_refused", {
@@ -1345,10 +1374,9 @@ const readSyncSource = async (
       await dueAgain;
       return null;
     }
-    if (await waitedOutPause(env, source, error, leased)) {
-      return 0;
+    if (!(await waitedOutPause(env, source, error, leased))) {
+      await failSyncRead(env, source, error, leased, began);
     }
-    await failRead(env, source, error, maxWaitMs, leased);
     return 0;
   }
 };
