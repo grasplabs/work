@@ -43,6 +43,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { ErrorText } from "../error-text.tsx";
 import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -172,10 +173,20 @@ const StepByStep = ({
  */
 export const RunTraceDetail = ({
   trace,
+  failure,
 }: {
   trace: WorkflowRunTrace | undefined;
+  /** Why its steps weren't read last, said in their place. */
+  failure?: string;
 }) => {
   const { t } = useLingui();
+  if (failure !== undefined) {
+    return (
+      <div {...stylex.props(styles.did)}>
+        <ErrorText>{failure}</ErrorText>
+      </div>
+    );
+  }
   if (trace === undefined) {
     return null;
   }

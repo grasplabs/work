@@ -1,6 +1,7 @@
 import { v } from "@grasp-os/runtime/app";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
+import { maxCandidateLifetimeMs } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -22,7 +23,10 @@ import {
 } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
-import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
+import {
+  startCandidateRun,
+  sweepCandidateRuns,
+} from "../src/workflows/candidate-runs.ts";
 import { runObjectOf } from "../src/workflows/engine.ts";
 import { startItemTest } from "../src/workflows/item-tests.ts";
 import { mockIdp } from "./idp.ts";
@@ -587,5 +591,76 @@ describe("a run followed over the session API", () => {
       starting: starting.status,
       stopped: stopped.status,
     }).toStrictEqual({ starting: "starting", stopped: "cancelled" });
+  });
+
+  it("tells the page as a sweep takes the end of a test run its record missed", async () => {
+    const builder = await signedIn("builder");
+    const workflow = await createWorkflowResource(
+      env,
+      builder.acting,
+      `swept-${unique()}`
+    );
+    const { revision: base } = await workflowDraft(
+      env,
+      builder.acting,
+      workflow.id
+    );
+    const { revision } = await editWorkflowDraft(
+      env,
+      builder.acting,
+      workflow.id,
+      {
+        revision: base,
+        source: JSON.stringify({
+          $schema: workflowSchemaUrl,
+          args: objectSchema({ who: { kind: "string" } }),
+          returns: objectSchema({ status: { kind: "string" } }),
+          result: { status: { $expr: "args.who" } },
+          steps: [],
+        }),
+      }
+    );
+    const { runId } = await startCandidateRun(
+      env,
+      builder.acting,
+      workflow.id,
+      { revision, args: { who: "Ada" }, fixtures: {} }
+    );
+    await endedCandidateRun(builder.api, workflow.id, runId);
+    // Its end lost on its way to core: its record says it still runs.
+    await env.DB.prepare(
+      "UPDATE workflow_candidate_runs SET status = 'running', ended_at = NULL WHERE id = ?"
+    )
+      .bind(runId)
+      .run();
+    const page = pageOf();
+    const subscription = await builder.api.workflowResources.watchCandidateRun(
+      workflow.id,
+      runId,
+      page.onTold
+    );
+    const read = async () =>
+      await builder.api.workflowResources.candidateRun(workflow.id, runId);
+    const going = await readUntil(page, read, () => true);
+    const toldGoing = page.told.length;
+
+    // Past its lifetime and the sweep's grace: the sweep takes its end
+    // from the engine.
+    await sweepCandidateRuns(
+      env,
+      new Date(Date.now() + maxCandidateLifetimeMs + 16 * 60 * 1000)
+    );
+    const swept = await readUntil(
+      page,
+      read,
+      (run) => run.endedAt !== null,
+      toldGoing
+    );
+    await subscription.release();
+
+    expect({ going: going.status, swept: swept.status }).toStrictEqual({
+      going: "running",
+      swept: "completed",
+    });
   });
 });

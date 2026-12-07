@@ -341,8 +341,10 @@ const runs = (
   env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">
 ) => inJurisdiction(env, env.WORKFLOW_RUNS);
 
-/** The run `id`'s object, whether or not it has a run. */
-/** The object run `id` lives in, as core's own class (run-object.ts). */
+/**
+ * The object run `id` lives in, whether or not it has a run, as core's
+ * own class (run-object.ts).
+ */
 export const runObjectOf = (
   env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">,
   id: string

@@ -31,6 +31,7 @@ import { SiteHeader } from "../frame/site-header.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
 import type { Names } from "./activity-words.ts";
 import {
+  RunReadFailed,
   RunResultView,
   StartedWithout,
   useFollowedRun,
@@ -212,11 +213,8 @@ export const RunPage = ({
   const { t, i18n } = useLingui();
   // Its steps are read with it while they show (`useFollowedRun`).
   const [stepsOpen, setStepsOpen] = useState(false);
-  const { run, trace, failure, builder, stop } = useFollowedRun(
-    workflow,
-    opened,
-    { steps: stepsOpen }
-  );
+  const { run, trace, stepsFailure, failure, retry, builder, stop } =
+    useFollowedRun(workflow, opened, { steps: stepsOpen });
   const router = useRouter();
   const title = useRunTitle()(run);
   const updates = useUpdates(names);
@@ -262,7 +260,7 @@ export const RunPage = ({
               }
               title={title}
             />
-            <ErrorText>{failure}</ErrorText>
+            <RunReadFailed failure={failure} retry={retry} />
             {run.error === undefined ? null : (
               <Alert variant="destructive">
                 <AlertTitle>{t`It stopped here`}</AlertTitle>
@@ -327,7 +325,7 @@ export const RunPage = ({
                 <Collapsible onOpenChange={setStepsOpen} open={stepsOpen}>
                   <CollapsibleTrigger>{t`Open its steps`}</CollapsibleTrigger>
                   <CollapsibleContent>
-                    <RunTraceDetail trace={trace} />
+                    <RunTraceDetail failure={stepsFailure} trace={trace} />
                   </CollapsibleContent>
                 </Collapsible>
               </section>

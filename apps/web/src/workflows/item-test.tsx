@@ -23,14 +23,14 @@ import { Textarea } from "@grasp-os/ui/components/textarea";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
 import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { useCore } from "../use-core.ts";
-import { RunStatusBadge } from "./run-detail.tsx";
+import { RunReadFailed, RunStatusBadge } from "./run-detail.tsx";
 import { followRunReads } from "./run-reads.ts";
 import type { RunWatch } from "./run-reads.ts";
 import { runStatusLabels } from "./run-status.ts";
@@ -158,40 +158,50 @@ export const ItemTest = ({
   const settled = test === undefined || itemTestSettled(test);
 
   // Its items' test runs that haven't ended, each followed while the
-  // panel shows: the test is read again whenever one of them changed, and
-  // no longer once every item is done.
-  const going =
-    test?.items.flatMap(({ run }) =>
-      run === null || endedStatuses.has(run.status) ? [] : [run.id]
-    ) ?? [];
-  const followed = going.join(" ");
+  // panel shows, on one follow each until it ends: the test is read again
+  // whenever one of them changed, and no longer once every item is done.
+  const [readFailure, setReadFailure] = useState<string>();
+  const retry = useRef<() => void>(() => {
+    // Nothing read yet.
+  });
   useEffect(() => {
-    if (testId === undefined || followed === "") {
+    if (testId === undefined || settled) {
       return () => {
         // Nothing to follow.
       };
     }
-    return followRunReads(
+    const following = followRunReads(
       core,
-      followed.split(" ").map(
-        (runId): RunWatch =>
-          async (session, onTold) =>
-            await session.workflowResources.watchCandidateRun(
-              workflow,
-              runId,
-              onTold
-            )
-      ),
+      (read: WorkflowItemTest | undefined) =>
+        new Map(
+          (read?.items ?? []).flatMap(({ run }): [string, RunWatch][] =>
+            run === null || endedStatuses.has(run.status)
+              ? []
+              : [
+                  [
+                    run.id,
+                    async (session, onTold) =>
+                      await session.workflowResources.watchCandidateRun(
+                        workflow,
+                        run.id,
+                        onTold
+                      ),
+                  ],
+                ]
+          )
+        ),
       async (session) =>
         await session.workflowResources.itemTest(workflow, testId),
       itemTestSettled,
       (read) => {
         setTest(read);
-        setFailure(undefined);
+        setReadFailure(undefined);
       },
-      setFailure
+      setReadFailure
     );
-  }, [core, followed, testId, workflow]);
+    retry.current = following.retry;
+    return following.stop;
+  }, [core, settled, testId, workflow]);
 
   const start = async (): Promise<void> => {
     setFailure(undefined);
@@ -245,6 +255,12 @@ export const ItemTest = ({
           {busy ? t`Starting…` : t`Test on recent items`}
         </Button>
         <ErrorText>{failure}</ErrorText>
+        <RunReadFailed
+          failure={readFailure}
+          retry={() => {
+            retry.current();
+          }}
+        />
       </div>
       {test === undefined ? null : <ItemTestTable test={test} />}
     </SectionCard>

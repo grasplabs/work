@@ -225,8 +225,6 @@ const failedByCore = async (
       ),
     ...(entry === undefined ? [] : [outboxedIfChanged(db, entry)]),
   ]);
-  // Ended at core's word alone: its object wrote nothing of it.
-  await tellRunFollowersOf(env, run.id);
 };
 
 /**
@@ -865,7 +863,7 @@ export const terminateCandidateRun = async (
   }
   await runEngine(env).terminate(before.id);
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [cancelled] = await auditedBatch(env, db, [
     db
       .update(workflowCandidateRuns)
       .set({ status: "cancelled", endedAt: new Date() })
@@ -874,7 +872,8 @@ export const terminateCandidateRun = async (
           eq(workflowCandidateRuns.id, before.id),
           eq(workflowCandidateRuns.status, "starting")
         )
-      ),
+      )
+      .returning({ id: workflowCandidateRuns.id }),
     outboxed(db, {
       actor: by.actor ?? actorOf(by),
       action: "workflow.candidate.terminated",
@@ -884,7 +883,9 @@ export const terminateCandidateRun = async (
   ]);
   // One still starting ended at core's word alone (above): its object
   // may have written nothing of it.
-  await tellRunFollowersOf(env, before.id);
+  if (cancelled.length > 0) {
+    await tellRunFollowersOf(env, before.id);
+  }
   return await candidateRunFor(env, by, id, before.id);
 };
 
@@ -905,6 +906,9 @@ const projectedFrom = async (
     { status: live.status, at: at.getTime() },
     live.status === "errored" ? (live.error.code ?? null) : null
   );
+  // Taken by a sweep, not from the run's object: the pages that follow it
+  // weren't told of this.
+  await tellRunFollowersOf(env, id);
 };
 
 /**
@@ -952,6 +956,8 @@ const settleUnconfirmed = async (env: Env, at: Date): Promise<void> => {
         "workflow.start_unconfirmed",
         at
       );
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await tellRunFollowersOf(env, id);
     } catch (error) {
       log.warn("workflow.candidate_sweep_failed", {
         run: id,
@@ -1007,6 +1013,8 @@ const endOverdue = async (env: Env, cutoff: Date): Promise<void> => {
         "workflow.run_unavailable",
         new Date()
       );
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await tellRunFollowersOf(env, id);
     } catch (error) {
       log.warn("workflow.candidate_sweep_failed", {
         run: id,

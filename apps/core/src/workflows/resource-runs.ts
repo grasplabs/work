@@ -736,6 +736,8 @@ const repairStart = async (env: Env, row: RunRow, now: Date): Promise<void> => {
         )
       );
     await tellQueryFollowers(env, row.id);
+    // Its object wrote the run before core took it as running.
+    await tellRunFollowersOf(env, row.id);
     return;
   }
   // Started by an App archived since, or for someone who may no longer

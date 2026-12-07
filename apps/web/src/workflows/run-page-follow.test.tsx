@@ -1,3 +1,4 @@
+import { roleErrors } from "@grasp-os/shared/roles";
 // @vitest-environment happy-dom
 import type {
   WorkflowResourceRun,
@@ -56,6 +57,7 @@ let tell = Promise.withResolvers<(told: WorkflowRunTold) => void>();
 /** How many times the page followed the run, and let go of its follow. */
 let follows = 0;
 let released = Promise.withResolvers<true>();
+let releases = 0;
 
 /**
  * How many reads of the run the page began, and who waits for how many
@@ -65,6 +67,13 @@ let reads = 0;
 let readsEnded = 0;
 const readers = new Set<{ count: number; resolve: () => void }>();
 let gate: PromiseWithResolvers<true> | undefined;
+
+/** How many of the next reads fail, and whether its steps are refused. */
+let failingReads = 0;
+let stepsRefused = false;
+
+/** The reader's role, as core says it. */
+let role = "user";
 
 /** Resolves once `count` of the page's reads of the run had ended. */
 const readTimes = async (count: number): Promise<void> => {
@@ -84,6 +93,7 @@ const readTimes = async (count: number): Promise<void> => {
 /** The page's hold on its follow of the run. */
 const hold = {
   release: async () => {
+    releases += 1;
     released.resolve(true);
     await Promise.resolve();
   },
@@ -106,7 +116,18 @@ const session = {
           reader.resolve();
         }
       }
+      if (failingReads > 0) {
+        failingReads -= 1;
+        throw new Error("Grasp can't be reached");
+      }
       return nowAt.get(call) ?? now;
+    },
+    runTrace: async () => {
+      await Promise.resolve();
+      if (stepsRefused) {
+        throw roleErrors.create("role.forbidden");
+      }
+      throw new Error("Only a refusal is read here");
     },
     watchRun: async (
       _workflow: string,
@@ -117,7 +138,7 @@ const session = {
       tell.resolve(onTold);
       return await Promise.resolve(hold);
     },
-    get: async () => await Promise.resolve({ role: "user" }),
+    get: async () => await Promise.resolve({ role }),
     runFiles: async () => await Promise.resolve(null),
   },
 };
@@ -144,6 +165,12 @@ const ended: WorkflowResourceRun = {
   status: "completed",
   endedAt: "2026-10-31T09:01:00.000Z",
 };
+
+/** The page's button that says `name`, if it shows one. */
+const buttonNamed = (name: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === name
+  );
 
 /** The page's text, as a person reads it. */
 const pageText = (): string => document.body.textContent ?? "";
@@ -201,9 +228,13 @@ describe("a run's page, following its run", () => {
     tell = Promise.withResolvers();
     follows = 0;
     released = Promise.withResolvers();
+    releases = 0;
     reads = 0;
     readsEnded = 0;
     readers.clear();
+    failingReads = 0;
+    stepsRefused = false;
+    role = "user";
     document.body.replaceChildren();
   });
 
@@ -239,18 +270,25 @@ describe("a run's page, following its run", () => {
     });
   });
 
-  it("lets go of its follow as it closes", async () => {
+  it("lets go of its follow as it closes, and reads nothing told after", async () => {
     await opened(running);
-    await tell.promise;
+    // Told once and read: by then its follow is held.
+    await changed(running);
+    const onTold = await tell.promise;
+    const before = { releases, reads };
 
     act(() => {
       root?.unmount();
     });
     root = undefined;
+    const closed = { releases, reads };
+    // A telling already on its way as it closed.
+    onTold({});
 
-    expect({ follows, released: await released.promise }).toStrictEqual({
-      follows: 1,
-      released: true,
+    expect({ before, closed, after: { releases, reads } }).toStrictEqual({
+      before: { releases: 0, reads: 2 },
+      closed: { releases: 1, reads: 2 },
+      after: { releases: 1, reads: 2 },
     });
   });
 
@@ -289,5 +327,50 @@ describe("a run's page, following its run", () => {
       shown: pageText().includes(waitingLine),
       reads,
     }).toStrictEqual({ begun: 2, shown: true, reads: 3 });
+  });
+
+  it("says a read after a telling failed, and reads the run again as the person tries again", async () => {
+    await opened(running);
+    failingReads = 1;
+
+    await changed(ended);
+    const failed = {
+      done: pageText().includes("Done"),
+      tryAgain: buttonNamed("Try again") !== undefined,
+    };
+    await act(async () => {
+      buttonNamed("Try again")?.click();
+      await readTimes(3);
+    });
+
+    expect({
+      failed,
+      tried: {
+        done: pageText().includes("Done"),
+        tryAgain: buttonNamed("Try again") !== undefined,
+      },
+    }).toStrictEqual({
+      failed: { done: false, tryAgain: true },
+      tried: { done: true, tryAgain: false },
+    });
+  });
+
+  it("shows the run's end though its steps are refused, and says so where they show", async () => {
+    role = "builder";
+    stepsRefused = true;
+    await opened(running);
+    // Its steps opened: read with the run, on a follow of their own.
+    tell = Promise.withResolvers();
+    await act(async () => {
+      buttonNamed("Open its steps")?.click();
+      await readTimes(2);
+    });
+
+    await changed(ended);
+
+    expect({
+      done: pageText().includes("Done"),
+      refused: pageText().includes("You don't have permission to do this."),
+    }).toStrictEqual({ done: true, refused: true });
   });
 });
