@@ -17,7 +17,6 @@ import {
 import { readAtMost } from "@grasp-os/shared/http";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -28,12 +27,13 @@ import { policyOf } from "./data-policy.ts";
 import { errorResponse } from "./errors.ts";
 import { identifyAppUser } from "./guest-access.ts";
 import { isOwnOrigin } from "./own-origin.ts";
-import { delivering, leasedBuild, personRefusal } from "./page-delivery.ts";
+import { delivering } from "./page-delivery.ts";
+import type { FrameBuild } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Core's link channel (spec 10.7.7, 32.3): whether a running App's page,
-// through its page, may open a URL through one of its App's
+// through Grasp's page around its frame, may open a URL through one of its App's
 // `permission.links` declarations, and the record of each it opens. Core
 // never fetches or follows the URL: the page opens it in a context of its
 // own, with no opener and no referrer, and the frame hears only that it
@@ -47,18 +47,17 @@ import { routeMember } from "./staff-audit.ts";
 // dots, schemes, private networks, redirects). This route decides who is
 // asking and through what. Threat model, and how each is closed:
 //
-// - Another site, or a page of the deployment's that isn't a page's,
-//   asks: every request needs the frame's lease in a header, verified for
-//   the person and App, a `Sec-Fetch-Site` of the same origin when sent,
-//   and the deployment's own `Origin`.
-// - The frame was opened for one person and the cookie is now someone
-//   else's: a request naming anyone else is refused before it is counted
-//   or read (`personRefusal`).
+// - Another site, or an App's frame, asks: only Grasp's own page (a
+//   `Sec-Fetch-Site` of the same origin when sent, and the deployment's
+//   own `Origin`), which asks for its frame's build as its own bundle
+//   named it; an App's frame runs at its App's own address, another
+//   origin, and asks the page over its bridge.
 // - Someone without a role in the App, a version whose release was
 //   revoked, an App archived (nobody uses one): the session, the role and
 //   the App's status (`usableApp`), the current version's release and its
 //   revocation are read on every request, inside `delivering`, which
-//   checks the lease's build still gets the App's data before and after. A check and its open each decide anew, so a
+//   checks the build still gets the App's data before and after. A check
+//   and its open each decide anew, so a
 //   revocation while the person reads the confirmation opens nothing.
 // - A page opens what its App didn't declare: the origins are the
 //   current release's `permission.links` declaration's, never what the
@@ -124,9 +123,6 @@ const statusOf = (code: string): number =>
 
 /** Whether a request may come from where it did (see the header). */
 const fromOwnPage = (request: Request, env: Env): boolean => {
-  if (request.headers.get(pageLeaseHeader) === null) {
-    return false;
-  }
   const site = request.headers.get("sec-fetch-site");
   if (site !== null && site !== "same-origin") {
     return false;
@@ -166,14 +162,18 @@ const jsonBody = async (request: Request): Promise<unknown> => {
 const askedOf = async (
   request: Request,
   kind: LinkRoute["kind"]
-): Promise<{ url: string; intent: LinkIntent | undefined }> => {
+): Promise<{
+  build: FrameBuild;
+  url: string;
+  intent: LinkIntent | undefined;
+}> => {
   const body = await jsonBody(request);
   if (kind === "check") {
     const parsed = linkCheckSchema.safeParse(body);
     if (!parsed.success) {
       throw linkErrors.create("link.invalid");
     }
-    return { url: parsed.data.url, intent: undefined };
+    return { ...parsed.data, intent: undefined };
   }
   const parsed = linkOpenSchema.safeParse(body);
   if (!parsed.success) {
@@ -257,7 +257,7 @@ const auditOpen = async (
 
 /**
  * A request of core's link channel (see the header), for the person
- * signed in, as their page running the build its lease names. Answers
+ * signed in, as their page's frame running the build the page names. Answers
  * the URL to open, its origin and whether the person must confirm it.
  */
 export const appLinkResponse = async (
@@ -292,25 +292,9 @@ export const appLinkResponse = async (
       requestId
     );
   }
-  const refusal = personRefusal(request.headers, person.userId);
-  if (refusal !== undefined) {
-    log.info("app_link.person_refused", { requestId, reason: refusal.code });
-    return errorResponse(statusOf(refusal.code), refusal, requestId);
-  }
   try {
     const app = await admitted(env, person, route.app);
-    const build = await leasedBuild(
-      env,
-      person.userId,
-      app,
-      request.headers.get(pageLeaseHeader)
-    );
-    // A lease that doesn't verify, for this person and App, is no page
-    // of theirs: nothing else opens links through the channel.
-    if (build === undefined) {
-      throw requestErrors.create("request.forbidden");
-    }
-    const { url, intent } = await askedOf(request, route.kind);
+    const { build, url, intent } = await askedOf(request, route.kind);
     const answer = await delivering(
       env,
       person,

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppId } from "./ids.ts";
 
 // Whether an App's data goes to code Grasp didn't serve: a call with no
-// lease core signed (core's page-delivery.ts).
+// mark of a build core made (core's page-delivery.ts).
 // An App's own pages run in Grasp's sandboxed frame and get its data
 // whatever this says (core's page-delivery.ts), but `ordinary` also lets
 // them open the links their App declares on a click, without the person

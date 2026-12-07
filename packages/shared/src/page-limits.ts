@@ -60,34 +60,67 @@ export const pageLanguageOf = (value: unknown): PageLanguage =>
   pageLanguages.find((language) => language === value) ?? "en";
 
 /**
- * Where a page's streaming actions go (core's page-calls.ts), a running
- * App's and a builder's preview of a draft alike, each a request of its
- * own under the frame's lease: `POST <path>/<app ID>/<what>`. Every other
- * call of its functions goes over the page's connection (`pages.frame`).
+ * Where a frame's document, once a data request of its found the frame's
+ * cookie gone with the session it named, takes a new one for the person's
+ * session now, with a key Grasp's page hands it (core's app-hosts.ts):
+ * for the same person only, so nothing the address kept is forgotten.
  */
-export const appFunctionPath = "/api/app-functions";
+export const pageRenewPath = "/_grasp/renew";
+
+/**
+ * Where a frame's runtime connects to its App's server, on the App's own
+ * address (core's app-frame-rpc.ts): one socket per frame, which its
+ * calls and live queries go over, with the build its document runs named
+ * by `pageBuildParameter`.
+ */
+export const pageLivePath = "/_grasp/live";
+
+/**
+ * Where a frame's streaming actions go (core's page-calls.ts), a running
+ * App's and a builder's preview of a draft alike, each a request of its
+ * own on the App's own address: `POST <path>/<what>`. Every other call
+ * of its functions goes over its socket (`pageLivePath`).
+ */
+export const appFunctionPath = "/_grasp/functions";
 
 /**
  * What a running App's page does with one of its streaming actions
- * (spec 10.7.6), each `POST <appFunctionPath>/<app ID>/<what>` with the
- * call as the body: start it (or join it under the same key), attach to
- * it again after a lost connection without ever starting it, or cancel
- * it. The first two answer its frames, one JSON line each.
+ * (spec 10.7.6), each `POST <appFunctionPath>/<what>` with the call as
+ * the body: start it (or join it under the same key), attach to it again
+ * after a lost connection without ever starting it, or cancel it. The
+ * first two answer its frames, one JSON line each.
  */
 export const streamCallActions = ["stream", "attach", "cancel"] as const;
 
 /** One of `streamCallActions`. */
 export type StreamCallAction = (typeof streamCallActions)[number];
 
-/** The header that carries the frame's lease on a streaming call or a file or link request. */
-export const pageLeaseHeader = "x-grasp-page-lease";
+/** Where a frame reports its page's problems, on the App's own address (core's app-frame-rpc.ts). */
+export const pageProblemsPath = "/_grasp/problems";
 
 /**
- * The header that names, on a streaming call or a file request, the
- * person the page's frame was opened for: core refuses it when the
- * session cookie is someone else's (`auth.principal_changed`).
+ * The header that names, on a frame's request of its App's address, the
+ * build its document runs: core's mark of it (app-hosts.ts), which only
+ * core makes and which names nobody.
  */
-export const pagePersonHeader = "x-grasp-page-person";
+export const pageBuildHeader = "x-grasp-build";
+
+/** The same, as the query of the frame's socket (`pageLivePath`), which a browser opens with no header of its own. */
+export const pageBuildParameter = "build";
+
+/**
+ * The codes core closes a frame's socket with (`pageLivePath`) that its
+ * runtime acts on: the session its cookie named ended (it renews its
+ * cookie, then connects again: core's rpc.ts `sessionEndedCloseCode`);
+ * its person may not use the App here; at a draft's address, its build is
+ * no draft's (a read-only preview, which calls nothing). Neither of the
+ * last two connects again.
+ */
+export const frameSocketClosed = {
+  sessionEnded: 4401,
+  refused: 4403,
+  noBuild: 4409,
+} as const;
 
 /** Where core serves a page's modules to its frame on the App's address, each by its hash. */
 export const pageModulePath = "/_app";

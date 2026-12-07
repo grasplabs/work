@@ -135,7 +135,32 @@ const signInOptions = (env: Env): SignInOption[] => {
     : [];
 };
 
-/** Who the connection signed in as, and how to tell they still are. */
+/** Who a connection signed in as, and how to read whether they still are. */
+export interface ConnectionReading {
+  env: Env;
+  connectedAs: Identity;
+  /** When the session ends. */
+  expiresAt: Date;
+  /**
+   * Who the session's person is now; `undefined` once it is no longer
+   * signed in, or is someone else's.
+   */
+  read: () => Promise<Identity | undefined>;
+}
+
+/** What a connection may do (`connectionAuthority`), and its end. */
+export interface ConnectionAuthority {
+  /** The connection's check, which every call it carries checks again as it answers. */
+  check: SessionCheck;
+  /** Aborted as the connection ends: what it follows lets go. */
+  closing: AbortSignal;
+  /** Aborted as what it may do ends: its session ended or couldn't be read. */
+  ending: AbortSignal;
+  /** Ends the connection, at once (`serveRpc`). */
+  endConnection: () => void;
+}
+
+/** Who a browser's connection signed in as, and how to tell they still are. */
 interface ConnectionSession {
   env: Env;
   /** Only the cookie of the upgrade request. */
@@ -175,10 +200,13 @@ const atTime = (at: number, then: () => void): { stop: () => void } => {
 const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
 
 /**
- * The signed-in API of one connection. Its check is the one place that
- * reads who is behind the connection, and it reads only when asked: by a
- * call, or by a push about to reach the page, once the latest reading is
- * older than `sessionRecheckMs`, shared by every call and push meanwhile.
+ * What one signed-in connection may do, and its end: a browser's
+ * (`sessionApi`) or an App's frame's at the App's own address
+ * (app-frame-rpc.ts), each reading its session its own way (`read`). Its
+ * check is the one place that reads who is behind the connection, and it
+ * reads only when asked: by a call, or by a push about to reach the page,
+ * once the latest reading is older than `sessionRecheckMs`, shared by
+ * every call and push meanwhile.
  * An idle connection reads nothing. Once the session no longer holds
  * (revoked, expired, removed from the organization, staff access off),
  * it refuses and closes the connection. What each call may do (its role,
@@ -206,14 +234,10 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  * - A telling forged, late or twice: it only makes the connection read;
  *   its own session decides.
  */
-const sessionApi = async (
-  { env, headers, connectedAs, sessionId, expiresAt }: ConnectionSession,
+export const connectionAuthority = (
+  { env, connectedAs, expiresAt, read }: ConnectionReading,
   server: WebSocket
-): Promise<{ session: SessionRpc; endConnection: () => void }> => {
-  // What a session reaches loads only for a connection signed in, not for
-  // the sign-in page's; first, so that what follows sets up at once, before
-  // the socket can close or the session end.
-  const { SessionRpc } = await import("./session-rpc.ts");
+): ConnectionAuthority => {
   /**
    * Whether the socket is open and belongs to the request running now. A
    * timer runs in the request that set it, but a clock something else
@@ -295,18 +319,10 @@ const sessionApi = async (
       if (ending.signal.aborted) {
         throw authErrors.create("auth.unauthenticated");
       }
-      // A guest's too: each namespace answers them as nobody but for
-      // what guest-access.ts opens to them (session-rpc.ts). Whose it
-      // was is known, so their membership is read beside the session.
-      const signedIn = await connectionSession(
-        env,
-        headers,
-        connectedAs.userId
-      );
+      const identity = await read();
       if (ending.signal.aborted) {
         throw authErrors.create("auth.unauthenticated");
       }
-      const identity = signedIn?.person;
       if (identity?.userId !== connectedAs.userId) {
         // Ended at once; the socket closed after the refusal is on its way
         // to the client.
@@ -463,13 +479,47 @@ const sessionApi = async (
   server.addEventListener("close", end);
   server.addEventListener("error", end);
   return {
-    session: new SessionRpc(
+    check: callCheck,
+    closing: closing.signal,
+    ending: ending.signal,
+    endConnection,
+  };
+};
+
+/**
+ * The signed-in API of a browser's connection (`/rpc`), as its session's
+ * authority decides (`connectionAuthority`), its session read from the
+ * upgrade's cookie each time.
+ */
+const sessionApi = async (
+  { env, headers, connectedAs, sessionId, expiresAt }: ConnectionSession,
+  server: WebSocket
+): Promise<{ session: SessionRpc; endConnection: () => void }> => {
+  // What a session reaches loads only for a connection signed in, not for
+  // the sign-in page's; first, so that what follows sets up at once, before
+  // the socket can close or the session end.
+  const { SessionRpc } = await import("./session-rpc.ts");
+  const { check, closing, ending, endConnection } = connectionAuthority(
+    {
       env,
-      callCheck,
-      sessionId,
-      closing.signal,
-      ending.signal
-    ),
+      connectedAs,
+      expiresAt,
+      // A guest's too: each namespace answers them as nobody but for
+      // what guest-access.ts opens to them (session-rpc.ts). Whose it
+      // was is known, so their membership is read beside the session.
+      read: async () => {
+        const session = await connectionSession(
+          env,
+          headers,
+          connectedAs.userId
+        );
+        return session?.person;
+      },
+    },
+    server
+  );
+  return {
+    session: new SessionRpc(env, check, sessionId, closing, ending),
     endConnection,
   };
 };

@@ -23,18 +23,18 @@ import {
   countingTransport,
   pageTransport,
 } from "./page-client.ts";
+import { enteredFrame, frameApi, frameWatch } from "./page-frames.ts";
 import {
   closeOldestSocket,
   deliveryWait,
   holdNextSocket,
 } from "./page-revocation.ts";
-import { openRpc } from "./sign-in.ts";
 import { watchStore } from "./store-watch-sockets.ts";
 
 // Live queries (spec 11) under load: what a person follows is charged to
 // their budget and bounded by the store's watches.
-// page-client-loss.test.ts has the rest: what a refusal, a lease and a
-// lost subscription leave, and the room a page leaves.
+// page-client-loss.test.ts has the rest: what a refusal, a build's mark
+// and a lost subscription leave, and the room a page leaves.
 
 mockSessionIdp();
 
@@ -53,8 +53,11 @@ describe("live queries under load", { timeout: 180_000 }, () => {
     // Two tabs of the owner's, thirty queries each: every commit wakes
     // more of them than the budget's burst, and the budget is the
     // person's, across tabs.
-    const { core } = await openRpc(opened.cookie);
-    const otherTab = core.authenticate().pages;
+    const otherTab = await enteredFrame(
+      await opened.builder.api.pages.open(opened.app)
+    );
+    // Each tab's frame's socket to its App.
+    const tabs = [await frameApi(opened.frame), await frameApi(otherTab)];
     const followers = Array.from({ length: 60 }, () => pageFollower());
     for (let batch = 0; batch < followers.length / 15; batch += 1) {
       // Following counts as a request: fifteen a moment.
@@ -65,13 +68,10 @@ describe("live queries under load", { timeout: 180_000 }, () => {
             .slice(batch * 15, batch * 15 + 15)
             .map(async (follower, at) => {
               const index = batch * 15 + at;
-              const pages = index < 30 ? opened.pages : otherTab;
-              await pages
-                .frame(opened.app, opened.lease)
-                .watchQuery(
-                  requestOf(api.list, { pagination: { pageSize: index + 1 } }),
-                  follower.callback
-                );
+              await tabs[index < 30 ? 0 : 1]?.watchQuery(
+                requestOf(api.list, { pagination: { pageSize: index + 1 } }),
+                follower.callback
+              );
             })
         );
       });
@@ -88,7 +88,7 @@ describe("live queries under load", { timeout: 180_000 }, () => {
 
     // Commits every one of them shows, from the owner's second tab: only
     // a changed result is pushed.
-    const writer = clientFor(opened, otherTab).client;
+    const writer = clientFor(otherTab).client;
     const started = Date.now();
     for (let note = 1; note <= 6; note += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one commit after the other
@@ -131,7 +131,7 @@ describe("live queries under load", { timeout: 180_000 }, () => {
       );
       held.push(...theirs);
     }
-    const counted = countingTransport(pageTransport(opened, opened.pages));
+    const counted = countingTransport(pageTransport(opened.frame));
     const list = reading(new GraspClient(counted.transport), api.list, {
       pagination: {},
     });
@@ -148,7 +148,9 @@ describe("live queries under load", { timeout: 180_000 }, () => {
     for (const watch of held.slice(0, 10)) {
       watch.close();
     }
-    await clientFor(opened).client.mutation(api.create, { title: "Its turn" });
+    await clientFor(opened.frame).client.mutation(api.create, {
+      title: "Its turn",
+    });
 
     await vi.waitFor(
       () => {
@@ -169,7 +171,7 @@ describe("live queries under load", { timeout: 180_000 }, () => {
     const store = storeObjectOf(opened);
     const storeId = storeIdSchema.parse(opened.release.store?.storeId);
     // Its follows counted, as lost too: what the page hears of a refusal.
-    const counted = countingTransport(clientFor(opened).net.transport);
+    const counted = countingTransport(clientFor(opened.frame).net.transport);
     const client = new GraspClient(counted.transport);
     const list = reading(client, api.list, { pagination: {} });
     await eventually(() => {
@@ -220,21 +222,19 @@ describe("live queries under load", { timeout: 180_000 }, () => {
   it("gives a later reader a fresh read, not a result kept from before a write", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    await clientFor(opened).client.mutation(api.create, { title: "Original" });
+    await clientFor(opened.frame).client.mutation(api.create, {
+      title: "Original",
+    });
     const request = requestOf(api.list, { pagination: {} });
     const first = pageFollower();
-    await opened.pages
-      .frame(opened.app, opened.lease)
-      .watchQuery(request, first.callback);
+    await frameWatch(opened.frame, request, first.callback);
     await eventually(() => {
       expect(titlesOf(first.received.at(-1))).toStrictEqual(["Original"]);
     });
 
     await silentlyRetitle(opened, "Changed since");
     const joiner = pageFollower();
-    await opened.pages
-      .frame(opened.app, opened.lease)
-      .watchQuery(request, joiner.callback);
+    await frameWatch(opened.frame, request, joiner.callback);
 
     await eventually(() => {
       expect(titlesOf(joiner.received[0])).toStrictEqual(["Changed since"]);

@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { FrameGrant } from "./app-hosts.ts";
 import { appFrameCodes } from "./db/core/schema.ts";
+import type { FrameRun } from "./page-delivery.ts";
 
 // The one-time codes, keys and seals a frame opens and enters an App's
 // address with (app-hosts.ts), kept in core's database by their hash:
@@ -24,6 +25,15 @@ import { appFrameCodes } from "./db/core/schema.ts";
 export const frameSecret = (): string =>
   toBase64Url(crypto.getRandomValues(new Uint8Array(12)));
 
+/** What a grant's build runs on (page-delivery.ts), as it is kept. */
+const runSchema: z.ZodType<FrameRun> = z.union([
+  z.strictObject({
+    kind: z.literal("release"),
+    build: z.strictObject({ artifact: z.string(), version: z.number() }),
+  }),
+  z.strictObject({ kind: z.literal("draft"), artifact: z.string() }),
+]);
+
 /** A row's grant, as it is kept. */
 const grantSchema = z.strictObject({
   userId: z.string(),
@@ -32,6 +42,7 @@ const grantSchema = z.strictObject({
   frame: z.string(),
   artifact: z.string(),
   updates: z.boolean(),
+  run: runSchema.nullable(),
   until: z.number(),
 });
 
@@ -197,4 +208,52 @@ export const keepFrameSeal = async (
       binding: await sha256Hex(binding),
       expiresAt: grant.until,
     });
+};
+
+/**
+ * Keeps the renewal key whose hash is `hash` (`renew`), which gives a
+ * frame of App `app` at `grant`'s host that entered for its person before
+ * the cookie of their session now: once, within its minute.
+ */
+export const keepFrameRenewal = async (
+  env: Pick<Env, "DB">,
+  app: AppId,
+  hash: string,
+  grant: FrameGrant
+): Promise<void> => {
+  await db(env)
+    .insert(appFrameCodes)
+    .values({
+      hash,
+      use: "renew",
+      appId: app,
+      userId: grant.userId,
+      grant: JSON.stringify(grant),
+      expiresAt: grant.until,
+    });
+};
+
+/**
+ * What the renewal key whose hash is `hash` renews, once, on `host`: gone
+ * as it is taken, and undefined for one never kept, taken already, past
+ * its time or of another host.
+ */
+export const takeFrameRenewal = async (
+  env: Pick<Env, "DB">,
+  hash: string,
+  host: string
+): Promise<FrameGrant | undefined> => {
+  const [row] = await db(env)
+    .delete(appFrameCodes)
+    .where(
+      and(
+        eq(appFrameCodes.hash, hash),
+        eq(appFrameCodes.use, "renew"),
+        gt(appFrameCodes.expiresAt, Date.now())
+      )
+    )
+    .returning({ grant: appFrameCodes.grant });
+  const grant =
+    row === undefined ? undefined : grantSchema.parse(JSON.parse(row.grant));
+  return grant?.host === host ? grant : undefined;
 };

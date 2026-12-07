@@ -7,21 +7,20 @@ import { errorReportPath } from "@grasp-os/shared/error-reports";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
-import {
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/page-limits";
+import { appFunctionPath } from "@grasp-os/shared/pages";
 import { speechPath, transcriptionPath } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { PageFrameRpc } from "../src/pages-rpc.ts";
+import { PageFrameRpc } from "../src/app-frame-rpc.ts";
 import { staffAudited } from "../src/staff-audit.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { enteredFrame, frameApi, fromOwnFrame } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -94,6 +93,20 @@ export const Route = createFileRoute("/")({ component: Notes });
   }
 );
 
+/**
+ * A Notes App of the staff member's own on `api`, live, and its frame
+ * as their page opened it: an App they may use, so its address answers
+ * them.
+ */
+const ownFrame = async (
+  api: Awaited<ReturnType<typeof staffOn>>["api"]
+): Promise<{ app: string; frame: AppFrame }> => {
+  const { id: app } = await api.apps.create({ name: "Notes" });
+  const { version } = await commitApp(api, app, notesApp);
+  await makeLive(env, await api.whoami(), app, version);
+  return { app, frame: await enteredFrame(await api.pages.open(app)) };
+};
+
 /** A text that must never reach the log. */
 const secret = `Salary${crypto.randomUUID().slice(0, 8)}`;
 
@@ -102,8 +115,8 @@ describe("Grasp staff's views, audited", () => {
     const admin = await signedInApi(idp, "admin");
     const uploadId = crypto.randomUUID();
     const { session, api } = await staffOn();
-    const { userId } = await api.whoami();
     const app = crypto.randomUUID();
+    const own = await ownFrame(api);
     const reads: [string, () => Promise<unknown>][] = [
       ["chats.search", async () => await api.chats.search(secret)],
       [
@@ -124,9 +137,7 @@ describe("Grasp staff's views, audited", () => {
       [
         "app.files",
         async () =>
-          await routed(`${appFilesPath}/${app}/notes/files/f1`, {
-            headers: { cookie: session, [pageLeaseHeader]: "lease" },
-          }),
+          await fromOwnFrame(own.frame, `${appFilesPath}/notes/files/f1`),
       ],
       [
         "app.link.check",
@@ -137,7 +148,6 @@ describe("Grasp staff's views, audited", () => {
               cookie: session,
               origin: clientOrigin,
               "content-type": "application/json",
-              [pageLeaseHeader]: "lease",
             },
             body: JSON.stringify({}),
           }),
@@ -214,14 +224,9 @@ describe("Grasp staff's views, audited", () => {
       [
         "app.functions.stream",
         async () =>
-          await routed(`/api/app-functions/${app}/stream`, {
+          await fromOwnFrame(own.frame, `${appFunctionPath}/stream`, {
             method: "POST",
-            headers: {
-              cookie: session,
-              origin: clientOrigin,
-              "content-type": "application/json",
-              [pagePersonHeader]: userId,
-            },
+            headers: { "content-type": "application/json" },
             body: JSON.stringify({}),
           }),
       ],
@@ -263,23 +268,20 @@ describe("Grasp staff's views, audited", () => {
   });
 
   it("write a streaming call of an App's functions whose body is past its bound, refused as too large", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const { id: app } = await builder.api.apps.create({ name: "Notes" });
-    const { session, api } = await staffOn();
-    const { userId } = await api.whoami();
+    const { api } = await staffOn();
+    const { frame } = await ownFrame(api);
     let status = 0;
     const events = await auditedDuring(
       async () => {
-        const response = await routed(`/api/app-functions/${app}/stream`, {
-          method: "POST",
-          headers: {
-            cookie: session,
-            origin: clientOrigin,
-            "content-type": "application/json",
-            [pagePersonHeader]: userId,
-          },
-          body: `{${" ".repeat(functionRequestMaxBytes)}}`,
-        });
+        const response = await fromOwnFrame(
+          frame,
+          `${appFunctionPath}/stream`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: `{${" ".repeat(functionRequestMaxBytes)}}`,
+          }
+        );
         ({ status } = response);
         await response.body?.cancel();
       },
@@ -293,12 +295,9 @@ describe("Grasp staff's views, audited", () => {
 
   it("write a call of an App's functions over the page's connection, naming the App", async () => {
     const { api } = await staffOn();
-    const staff = await api.whoami();
-    const { id: app } = await api.apps.create({ name: "Notes" });
-    const { version } = await commitApp(api, app, notesApp);
-    await makeLive(env, staff, app, version);
-    const { lease } = await api.pages.open(app);
-    const frame = api.pages.frame(app, lease);
+    const own = await ownFrame(api);
+    const { app } = own;
+    const frame = await frameApi(own.frame);
     let answer: unknown;
 
     const events = await auditedDuring(
@@ -423,7 +422,7 @@ describe("Grasp staff's views, audited", () => {
           check,
           userId: staff.userId,
           app: appIdSchema.parse(app),
-          lease: undefined,
+          run: undefined,
           // SAFETY: never reached: the Apps don't exist, so no call goes
           // past its check to follow a query.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -441,7 +440,7 @@ describe("Grasp staff's views, audited", () => {
         );
         for (const frame of frames) {
           // oxlint-disable-next-line no-await-in-loop -- one frame, then the other
-          await outcome(frame.delivery());
+          await outcome(frame.call("{}"));
         }
       },
       { staffAccesses: true }
@@ -451,8 +450,11 @@ describe("Grasp staff's views, audited", () => {
       staffViews(events).map(({ detail }) => detail.surface)
     ).toStrictEqual([
       "brainSources.uploadOf",
-      "pageFrame.delivery",
-      "pageFrame.delivery",
+      // A call is also an App's functions called (`app.functions`).
+      "pageFrame.call",
+      "app.functions",
+      "pageFrame.call",
+      "app.functions",
     ]);
   });
 
@@ -536,7 +538,7 @@ describe("Grasp staff's views, audited", () => {
       check: staffAudited(env, async () => await Promise.resolve(staff)),
       userId: staff.userId,
       app: appIdSchema.parse(crypto.randomUUID()),
-      lease: undefined,
+      run: undefined,
       // SAFETY: never reached: every call is checked first, and the App
       // doesn't exist, so none follows a query.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -568,7 +570,10 @@ describe("Grasp staff's views, audited", () => {
       }
     }
 
-    expect(calls.length).toBeGreaterThan(3);
+    expect(calls.map(({ name }) => name)).toStrictEqual([
+      "frame.call",
+      "frame.watchQuery",
+    ]);
     expect(unaudited).toStrictEqual([]);
   });
 });

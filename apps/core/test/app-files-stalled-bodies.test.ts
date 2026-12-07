@@ -1,7 +1,6 @@
-import { fileChannel } from "@grasp-os/runtime/host";
+import { fileChannel } from "@grasp-os/runtime/page";
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { readDeadlineMs } from "@grasp-os/shared/http";
-import { pageLeaseHeader } from "@grasp-os/shared/pages";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appsOf, blobOf, fileStates, png, upload } from "./app-files.ts";
@@ -12,32 +11,27 @@ import { mockIdp } from "./idp.ts";
 // the App's own functions; and, from the threat model (core's file-host.ts
 // and app-file-route.ts), every way an upload should fail: another
 // person's upload, another App's, a guessed ID, a request without the
-// page's lease or from another site, a type or content that isn't what
+// App's cookie or from another site, a type or content that isn't what
 // it says, a chunk that isn't the one it says, an answer lost on the way.
 
 const { openedApp } = appsOf(mockIdp());
 
 describe("an App's files", { timeout: 120_000 }, () => {
   it("sends a chunk again whose body core took too long to read, and finishes the upload", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     // The first chunk's body reaches core too slowly: it answers so.
     const slow = { first: true };
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) => {
-        if (path.includes("/chunks/") && slow.first) {
-          slow.first = false;
-          return await Promise.resolve(
-            Response.json(
-              { code: "request.timeout", message: "Too slow." },
-              { status: 408 }
-            )
-          );
-        }
-        return await page.fetch(path, init);
-      },
+    const channel = fileChannel(async (path, init) => {
+      if (path.includes("/chunks/") && slow.first) {
+        slow.first = false;
+        return await Promise.resolve(
+          Response.json(
+            { code: "request.timeout", message: "Too slow." },
+            { status: 408 }
+          )
+        );
+      }
+      return await page.fetch(path, init);
     });
     const bytes = png(100);
     const id = await upload(channel, blobOf(bytes, "image/png"));
@@ -48,7 +42,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("answers a body that stops arriving as one that took too long, for the page to send again", async () => {
-    const { app, page } = await openedApp();
+    const { page } = await openedApp();
     // A start whose body never ends: core gives up reading it.
     const body = new ReadableStream<Uint8Array>({
       start: (controller) => {
@@ -60,12 +54,9 @@ describe("an App's files", { timeout: 120_000 }, () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let response: Response;
     try {
-      const answer = page.fetch(`${appFilesPath}/${app}/files/uploads`, {
+      const answer = page.fetch(`${appFilesPath}/files/uploads`, {
         method: "POST",
-        headers: {
-          [pageLeaseHeader]: page.lease,
-          "content-type": "application/json",
-        },
+        headers: { "content-type": "application/json" },
         body,
       });
       // The clock moves on until core answers: past the read's deadline

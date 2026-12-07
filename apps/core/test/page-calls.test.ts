@@ -3,22 +3,16 @@ import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pageLimits,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { frameSocketClosed } from "@grasp-os/shared/page-limits";
+import { appFunctionPath, pageLimits } from "@grasp-os/shared/pages";
 import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
-import type { Identity } from "@grasp-os/shared/rpc";
 import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { loadRelease } from "../src/app-releases.ts";
-import { PagesRpc } from "../src/pages-rpc.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { newTeam } from "./admin-teams.ts";
@@ -28,34 +22,33 @@ import { commitApp } from "./apps.ts";
 import { countingRequests } from "./database-requests.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
-import { chatWithDraft, previewLease } from "./previews.ts";
-import { person } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
 import {
-  callAuth,
-  openRpc,
-  outcome,
-  refusalCode,
-  routed,
-  signedIn,
-  signedInApi,
-  withSignIn,
-} from "./sign-in.ts";
+  closedWith,
+  enteredFrame,
+  frameApi,
+  fromOwnFrame,
+  heldFrame,
+  markedBuild,
+} from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
+import { chatWithDraft, previewFrame } from "./previews.ts";
+import { person } from "./sealed-apps.ts";
+import { callAuth, outcome, refusalCode, signedInApi } from "./sign-in.ts";
 
-// A page calling one of its App's functions over its frame's way to the
-// App on the page's connection (pages-rpc.ts, page-calls.ts), from the
-// page's side: a page with the lease core gave its build calls through, no
-// admin approving it; one with no lease of core's or someone else's, a
-// stranger, someone who lost the App or left the organization, and a flood
-// past the person's requests are refused, the flood without committing
-// anything it was refused. A streaming action, which stays a request of
-// its own, is refused for another site, a body that isn't JSON, a session
-// that is someone else's than the frame's and a body larger than any
-// request may be, the last before core reads past its bound. Then, from
-// the one path's threat model (page-calls.ts), a builder's preview of the
-// App's draft on that same path: its calls on the preview's test store and
-// never the App's, and another person's, a forged or another App's draft
-// lease, someone who no longer builds the App and a flood all refused.
+// A frame calling one of its App's functions over its own socket at the
+// App's address (app-frame-rpc.ts, page-calls.ts), from the frame's side:
+// a frame whose document core served calls through with the build core
+// marked it with, no admin approving it; someone who lost the App or left
+// the organization, and a flood past the person's requests are refused,
+// the flood without committing anything it was refused. A streaming
+// action, which stays a request of its own, is refused from anywhere but
+// the App's own address, for a body that isn't JSON, someone signed out
+// and a body larger than any request may be, the last before core reads
+// past its bound. Then, from the one path's threat model (page-calls.ts),
+// a builder's preview of the App's draft at the draft's own address: its
+// calls on the preview's test store and never the App's, a forged mark,
+// a release's made the draft's or another App's draft's refused as no
+// build, and someone who no longer builds the App and a flood refused.
 
 const idp = mockIdp();
 
@@ -150,39 +143,20 @@ const personApi = async (role: Role): Promise<Person> =>
   await signedInApi(idp, role);
 
 /**
- * A builder's Notes App, activated, with the lease core gave its page's
- * build as the builder opened it: no admin approves a page's build.
+ * A builder's Notes App, activated, with the frame the builder's page
+ * opened it in, marked with its build: no admin approves a page's build.
  */
 const servedApp = async () => {
   const builder = await personApi("builder");
   const { id } = await builder.api.apps.create({ name: "Notes" });
   const { version } = await commitApp(builder.api, id, files);
   await makeLive(env, await builder.api.whoami(), id, version);
-  const { lease } = await builder.api.pages.open(id);
+  const frame = await enteredFrame(await builder.api.pages.open(id));
   const release = await loadRelease(env, id, version);
-  return { builder, app: id, lease, release };
+  return { builder, app: id, frame, release };
 };
 
 type Served = Awaited<ReturnType<typeof servedApp>>;
-
-/**
- * `servedApp`, its data classified ordinary and shared with `other`: a
- * page of it runs without a lease of the caller's, so a lease signed
- * for the frame's person is no fence on its own.
- */
-const sharedOrdinaryApp = async () => {
-  const served = await servedApp();
-  const admin = await personApi("admin");
-  const { generation } = await admin.api.dataPolicy.read(served.app);
-  await admin.api.dataPolicy.classify(served.app, "ordinary", generation);
-  const other = await personApi("builder");
-  await served.builder.api.apps.members.add(served.app, {
-    type: "person",
-    id: other.userId,
-    role: "user",
-  });
-  return { served, other };
-};
 
 /** A call's request, as the page client writes it. */
 const requestFor = (
@@ -197,17 +171,19 @@ const requestFor = (
     ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
   });
 
+/** Each frame's socket, opened once, as its runtime keeps it. */
+const sockets = new Map<AppFrame, ReturnType<typeof frameApi>>();
+
 /**
- * A call of `app`'s functions as `by`'s page sends it: over a frame on
- * their connection, opened with `lease` (none: `""`, no lease of core's).
+ * A call as `frame`'s runtime sends it: over its socket to its App.
  * Answers core's answer; rejects with its refusal of the call.
  */
-const callAs = async (
-  by: Pick<Person, "api">,
-  app: string,
-  request: string,
-  lease = ""
-): Promise<unknown> => await by.api.pages.frame(app, lease).call(request);
+const callAs = async (frame: AppFrame, request: string): Promise<unknown> => {
+  const socket = sockets.get(frame) ?? frameApi(frame);
+  sockets.set(frame, socket);
+  const api = await socket;
+  return await api.call(request);
+};
 
 /** The result of a call that was answered. */
 const resultOf = async (answer: Promise<unknown>): Promise<unknown> => {
@@ -236,18 +212,11 @@ const codeOf = async (answer: Promise<unknown>): Promise<string> => {
 
 /** The notes the App holds, as its builder's page reads them. */
 const titlesOf = async (served: Served): Promise<unknown> =>
-  await resultOf(
-    callAs(
-      served.builder,
-      served.app,
-      requestFor(served, "notes.titles", {}),
-      served.lease
-    )
-  );
+  await resultOf(callAs(served.frame, requestFor(served, "notes.titles", {})));
 
 /**
- * The frame of `served`'s page as core holds it on its builder's
- * connection, its session reading the test's own (`who`, as core read it
+ * The connection of `frame` (`served`'s page's, unless said) as core
+ * holds it, its session reading the test's own (`who`, as core read it
  * last), over `coreEnv`: what a call costs on top of the connection's one
  * reading of the session, which every call and push of it shares within
  * `sessionRecheckMs` (rpc.ts).
@@ -255,59 +224,46 @@ const titlesOf = async (served: Served): Promise<unknown> =>
 const frameAsHeld = async (
   served: Served,
   coreEnv: Env,
-  lease: string = served.lease
+  frame: AppFrame = served.frame
 ) => {
   const who = await served.builder.api.whoami();
-  const check = async (): Promise<Identity> => await Promise.resolve(who);
-  return await new PagesRpc(coreEnv, check, () => check, "no-session").frame(
+  return heldFrame(
+    frame,
     served.app,
-    lease
+    async () => await Promise.resolve(who),
+    who.userId,
+    coreEnv
   );
 };
 
 interface Sent {
-  /** Who posts: their session cookie, and the person the page names. */
-  as?: Pick<Person, "session" | "userId">;
-  /** The person the page names, when not `as`'s; `null` names nobody. */
-  named?: string | null;
-  lease?: string;
-  /** The page's origin; `null` sends no `Origin` at all. */
-  origin?: string | null;
+  /** `Sec-Fetch-Site`, as the browser says where it came from. */
+  site?: string | null;
   contentType?: string;
   headers?: Record<string, string>;
 }
 
 /**
- * Posts `body` to `path` under the App's function path (a streaming
- * action's: `<app>/<stream | attach | cancel>`), as the page does unless
- * told otherwise.
+ * Posts `body` to `what` under the App's function path (a streaming
+ * action's `stream`, `attach` or `cancel`) as `frame`'s runtime does,
+ * unless told otherwise.
  */
 const post = async (
-  path: string,
+  frame: AppFrame,
+  what: string,
   body: BodyInit,
   {
-    as,
-    named = as?.userId,
-    lease,
-    origin = clientOrigin,
+    site = "same-origin",
     contentType = "application/json",
     headers = {},
-  }: Sent
+  }: Sent = {}
 ): Promise<Response> =>
-  await routed(`${appFunctionPath}/${path}`, {
-    method: "POST",
-    headers: {
-      ...headers,
-      ...(origin === null ? {} : { origin }),
-      "content-type": contentType,
-      ...(as === undefined ? {} : { cookie: as.session }),
-      ...(named === undefined || named === null
-        ? {}
-        : { [pagePersonHeader]: named }),
-      ...(lease === undefined ? {} : { [pageLeaseHeader]: lease }),
-    },
-    body,
-  });
+  await fromOwnFrame(
+    frame,
+    `${appFunctionPath}/${what}`,
+    { method: "POST", body },
+    { ...headers, "content-type": contentType, "sec-fetch-site": site }
+  );
 
 /** The status and error code of a refused request. */
 const refusalOf = async (response: Response) => ({
@@ -383,14 +339,12 @@ const slowStart = (served: Served, title: string): string =>
   requestFor(served, "notes.slow", { title, pauseMs: 0 }, crypto.randomUUID());
 
 describe("a page calling its App's functions", { timeout: 120_000 }, () => {
-  it("calls through for the build core leased, as the person signed in", async () => {
+  it("calls through for the build core marked, as the person signed in", async () => {
     const served = await servedApp();
     const created = await resultOf(
       callAs(
-        served.builder,
-        served.app,
-        requestFor(served, "notes.create", { title: "Launch" }),
-        served.lease
+        served.frame,
+        requestFor(served, "notes.create", { title: "Launch" })
       )
     );
     expect(created).toMatchObject({ ok: true });
@@ -425,14 +379,13 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     });
   });
 
-  it("reads the session again beside a write's admission once the connection's reading expired: three requests to the database, and the session's three", async () => {
+  it("reads the session again beside a write's admission once the connection's reading expired: one request to the database more", async () => {
     const served = await servedApp();
     const { db, asked } = countingRequests();
-    // The builder's page's connection, its isolate's database counted.
-    const { core } = await openRpc(served.builder.session, {
+    // The builder's frame's socket, its isolate's database counted.
+    const frame = await frameApi(served.frame, {
       coreEnv: { ...env, DB: db },
     });
-    const frame = core.authenticate().pages.frame(served.app, served.lease);
     const write = async (title: string): Promise<unknown> =>
       await resultOf(
         frame.call(
@@ -448,10 +401,11 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     try {
       asked.length = 0;
       await expect(write("Second")).resolves.toMatchObject({ ok: true });
-      // The admission, and beside it the session read again (its
-      // session, its person, their membership); then the gate before the
-      // commit and the build before the answer.
-      expect(asked).toHaveLength(6);
+      // The session read again as the address's cookie names it (its
+      // session, its person, their membership and standing in the App, in
+      // one batch); the admission; then the gate before the commit and the
+      // build before the answer.
+      expect(asked).toHaveLength(4);
     } finally {
       vi.useRealTimers();
     }
@@ -463,13 +417,13 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     const pushLanding = { timeout: 20_000, interval: 50 };
     const served = await servedApp();
     const { db, asked } = countingRequests();
-    // The page's connection as core holds it, its session reading the
+    // The frame's connection as core holds it, its session reading the
     // test's own, so only what the live query reads is counted.
     const frame = await frameAsHeld(served, { ...env, DB: db });
     const pushed: unknown[] = [];
     const followed = await frame.watchQuery(
       requestFor(served, "notes.titles", {}),
-      // The page's callback as core holds it: a stub.
+      // The frame's callback as core holds it: a stub.
       new RpcStub((push: QuerySnapshotPush) => {
         pushed.push(push.result);
       })
@@ -478,13 +432,11 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       expect(pushed).toStrictEqual([{ ok: true, value: [] }]);
     }, pushLanding);
     asked.length = 0;
-    // The write on the builder's own connection, not counted.
+    // The write on the builder's own socket, not counted.
     await resultOf(
       callAs(
-        served.builder,
-        served.app,
-        requestFor(served, "notes.create", { title: "Again" }),
-        served.lease
+        served.frame,
+        requestFor(served, "notes.create", { title: "Again" })
       )
     );
     await vi.waitFor(() => {
@@ -504,12 +456,9 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       id: reader.userId,
       role: "user",
     });
-    const { lease } = await reader.api.pages.open(served.app);
+    const readers = await enteredFrame(await reader.api.pages.open(served.app));
     const sent = slowBody(slowStart(served, "Streamed"));
-    const answered = post(`${served.app}/stream`, sent.stream, {
-      as: reader,
-      lease,
-    });
+    const answered = post(readers, "stream", sent.stream);
     await sent.reading;
     await served.builder.api.apps.members.remove(served.app, {
       type: "person",
@@ -536,7 +485,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       id: reader.userId,
       role: "user",
     });
-    const { lease } = await reader.api.pages.open(app);
+    const readers = await enteredFrame(await reader.api.pages.open(app));
     // The App is no longer theirs while its release's files are read.
     let unshared = false;
     const files_ = new Proxy(env.FILES, {
@@ -557,21 +506,18 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
         };
       },
     });
-    // The reader's page's connection, its isolate reading the release's
+    // The reader's frame's socket, its isolate reading the release's
     // files through the proxy.
-    const { core } = await openRpc(reader.session, {
+    const frame = await frameApi(readers, {
       coreEnv: { ...env, FILES: files_ },
     });
     const refused = await codeOf(
-      core
-        .authenticate()
-        .pages.frame(app, lease)
-        .call(
-          JSON.stringify({
-            reference: { name: "notes.titles", kind: "query" },
-            args: {},
-          })
-        )
+      frame.call(
+        JSON.stringify({
+          reference: { name: "notes.titles", kind: "query" },
+          args: {},
+        })
+      )
     );
     expect({ unshared, refused }).toStrictEqual({
       unshared: true,
@@ -603,19 +549,21 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       id: builder.userId,
       role: "builder",
     });
-    const leases = new Map<string, string>();
+    const frames = new Map<string, AppFrame>();
     for (const member of [inTeam, shared, builder]) {
-      // oxlint-disable-next-line no-await-in-loop -- each opens the page
-      const { lease } = await member.api.pages.open(served.app);
-      leases.set(member.userId, lease);
-    }
-    const ask = async (by: Person, path: string): Promise<unknown> =>
-      await callAs(
-        by,
-        served.app,
-        requestFor(served, path, {}),
-        leases.get(by.userId)
+      frames.set(
+        member.userId,
+        // oxlint-disable-next-line no-await-in-loop -- each opens the page
+        await enteredFrame(await member.api.pages.open(served.app))
       );
+    }
+    const ask = async (by: Person, path: string): Promise<unknown> => {
+      const frame = frames.get(by.userId);
+      if (frame === undefined) {
+        throw new Error("No frame of theirs");
+      }
+      return await callAs(frame, requestFor(served, path, {}));
+    };
     const before = {
       inTeam: await resultOf(ask(inTeam, "notes.titles")),
       shared: await resultOf(ask(shared, "notes.titles")),
@@ -660,7 +608,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       personApi("builder"),
       personApi("builder"),
     ]);
-    const leases = new Map<string, string>();
+    const frames = new Map<string, AppFrame>();
     for (const member of [unshared, leaver]) {
       // oxlint-disable-next-line no-await-in-loop -- one share after another
       await served.builder.api.apps.members.add(served.app, {
@@ -668,32 +616,31 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
         id: member.userId,
         role: "user",
       });
-      // oxlint-disable-next-line no-await-in-loop -- each opens the page
-      const { lease } = await member.api.pages.open(served.app);
-      leases.set(member.userId, lease);
+      frames.set(
+        member.userId,
+        // oxlint-disable-next-line no-await-in-loop -- each opens the page
+        await enteredFrame(await member.api.pages.open(served.app))
+      );
     }
-    // The leaver's frame as core holds it on their connection, whose last
-    // reading of their session is from before they left: within the
-    // connection's recheck, before anything tells it.
+    const unsharedFrame = frames.get(unshared.userId);
+    const leaversOwn = frames.get(leaver.userId);
+    if (unsharedFrame === undefined || leaversOwn === undefined) {
+      throw new Error("No frame of theirs");
+    }
+    // The leaver's frame's connection as core holds it, whose last reading
+    // of their session is from before they left: within the connection's
+    // recheck, before anything tells it.
     const who = await leaver.api.whoami();
-    const check = async (): Promise<Identity> => await Promise.resolve(who);
-    const leaversFrame = await new PagesRpc(
-      env,
-      check,
-      () => check,
-      "no-session"
-    ).frame(served.app, leases.get(leaver.userId) ?? "");
+    const leaversFrame = heldFrame(
+      leaversOwn,
+      served.app,
+      async () => await Promise.resolve(who),
+      leaver.userId
+    );
     const create = (title: string): string =>
       requestFor(served, "notes.create", { title }, crypto.randomUUID());
     const before = [
-      await resultOf(
-        callAs(
-          unshared,
-          served.app,
-          create("Before unshared"),
-          leases.get(unshared.userId)
-        )
-      ),
+      await resultOf(callAs(unsharedFrame, create("Before unshared"))),
       await resultOf(leaversFrame.call(create("Before leaving"))),
     ];
     await served.builder.api.apps.members.remove(served.app, {
@@ -703,14 +650,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     await admin.api.members.remove(leaver.userId);
     expect(before).toMatchObject([{ ok: true }, { ok: true }]);
     expect({
-      unshared: await codeOf(
-        callAs(
-          unshared,
-          served.app,
-          create("After unshared"),
-          leases.get(unshared.userId)
-        )
-      ),
+      unshared: await codeOf(callAs(unsharedFrame, create("After unshared"))),
       leaver: await codeOf(leaversFrame.call(create("After leaving"))),
     }).toStrictEqual({
       unshared: "app.not_found",
@@ -730,17 +670,16 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       id: suspended.userId,
       role: "user",
     });
-    const { lease } = await suspended.api.pages.open(served.app);
-    // Their frame as core holds it on their connection, whose last reading
-    // of their session is from before the ban: they stay a member.
+    const own = await enteredFrame(await suspended.api.pages.open(served.app));
+    // Their frame's connection as core holds it, whose last reading of
+    // their session is from before the ban: they stay a member.
     const who = await suspended.api.whoami();
-    const check = async (): Promise<Identity> => await Promise.resolve(who);
-    const frame = await new PagesRpc(
-      env,
-      check,
-      () => check,
-      "no-session"
-    ).frame(served.app, lease);
+    const frame = heldFrame(
+      own,
+      served.app,
+      async () => await Promise.resolve(who),
+      suspended.userId
+    );
     const create = (title: string): string =>
       requestFor(served, "notes.create", { title }, crypto.randomUUID());
     const before = await resultOf(frame.call(create("Before the ban")));
@@ -769,17 +708,17 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       id: user.userId,
       role: "user",
     });
-    const { lease } = await user.api.pages.open(served.app);
+    const users = await enteredFrame(await user.api.pages.open(served.app));
     // Reads until it is refused, then tries its write.
     const response = await post(
-      `${served.app}/stream`,
+      users,
+      "stream",
       requestFor(
         served,
         "notes.persistent",
         { title: "Mid-call" },
         crypto.randomUUID()
-      ),
-      { as: user, lease }
+      )
     );
     const reader = response.body
       ?.pipeThrough(new TextDecoderStream())
@@ -819,162 +758,28 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     });
   });
 
-  it("refuses a call with no lease of core's, or another App's, before it runs", async () => {
+  it("refuses a streaming action from another site, a body that isn't JSON, and someone signed out", async () => {
     const served = await servedApp();
-    const other = await servedApp();
-    const create = requestFor(served, "notes.create", { title: "Leaked" });
-    const as = served.builder;
-    expect({
-      noLease: await codeOf(callAs(as, served.app, create)),
-      forged: await codeOf(
-        callAs(as, served.app, create, `${"a".repeat(64)}.x`)
-      ),
-      anotherApps: await codeOf(callAs(as, served.app, create, other.lease)),
-    }).toStrictEqual({
-      noLease: "page.unreviewed",
-      forged: "page.unreviewed",
-      anotherApps: "page.unreviewed",
-    });
-    await expect(titlesOf(served)).resolves.toStrictEqual({
-      ok: true,
-      value: [],
-    });
-  });
-
-  it("refuses a streaming action whose session is someone else's than the frame's, or that names nobody, before it runs", async () => {
-    const { served, other } = await sharedOrdinaryApp();
-    // The frame's person's start, under a key whose answer was lost, sent
-    // again once someone else's cookie is the browser's.
-    const start = slowStart(served, "Mine");
-    const sentAs = async (
-      as: Sent["as"],
-      named?: string | null
-    ): Promise<Response> =>
-      await post(`${served.app}/stream`, start, {
-        as,
-        lease: served.lease,
-        ...(named === undefined ? {} : { named }),
-      });
-    expect({
-      someoneElse: await refusalOf(await sentAs(other, served.builder.userId)),
-      nobodyNamed: await refusalOf(await sentAs(other, null)),
-    }).toStrictEqual({
-      someoneElse: { status: 401, code: "auth.principal_changed" },
-      // A page older than the header: out of date, not someone else.
-      nobodyNamed: { status: 403, code: "page.reload_required" },
-    });
-    await expect(titlesOf(served)).resolves.toStrictEqual({
-      ok: true,
-      value: [],
-    });
-    // The same person on a new session is still the frame's: their start
-    // goes through, once.
-    const again = await signedIn(idp, "microsoft", served.builder.person, {
-      coreEnv: withSignIn({ admins: [served.builder.person.email] }),
-    });
-    const sameUser = { session: again, userId: served.builder.userId };
-    for (const as of [sameUser, served.builder]) {
-      // oxlint-disable-next-line no-await-in-loop -- the second joins the first's receipt
-      const response = await sentAs(as);
-      // oxlint-disable-next-line no-await-in-loop -- read to its end
-      await expect(response.text()).resolves.toContain('"ok":true');
-    }
-    await expect(titlesOf(served)).resolves.toStrictEqual({
-      ok: true,
-      value: ["Mine"],
-    });
-  });
-
-  it("counts no streaming call refused for its person against anyone's requests", async () => {
-    // As in the rate test below: the clock stopped, so what is admitted is
-    // exact.
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
-    try {
-      const { served, other } = await sharedOrdinaryApp();
-      // A cancel of a run that never started: admitted as a start is.
-      const cancel = slowStart(served, "Never");
-      const { lease } = served;
-      const statuses = async (sent: Sent, count: number): Promise<number[]> => {
-        const seen: number[] = [];
-        for (let each = 0; each < count; each += 1) {
-          // oxlint-disable-next-line no-await-in-loop -- one request after another, as a page sends them
-          const response = await post(`${served.app}/cancel`, cancel, sent);
-          seen.push(response.status);
-          // oxlint-disable-next-line no-await-in-loop -- each body read so its request ends
-          await response.body?.cancel();
-        }
-        return seen;
-      };
-      const { burst } = pageLimits.requests;
-      const refused = {
-        someoneElse: await statuses(
-          { as: other, named: served.builder.userId, lease },
-          burst
-        ),
-        nobodyNamed: await statuses(
-          { as: served.builder, named: null, lease },
-          burst
-        ),
-      };
-      expect(refused).toStrictEqual({
-        someoneElse: Array.from({ length: burst }, () => 401),
-        nobodyNamed: Array.from({ length: burst }, () => 403),
-      });
-      // Each still has their whole budget: the builder's open of the
-      // page counted one.
-      expect({
-        other: await statuses({ as: other, lease }, burst),
-        builder: await statuses({ as: served.builder, lease }, burst - 1),
-      }).toStrictEqual({
-        other: Array.from({ length: burst }, () => 200),
-        builder: Array.from({ length: burst - 1 }, () => 200),
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("refuses a streaming action from another site, a body that isn't JSON, someone signed out and someone without a role, and a stranger's call", async () => {
-    const served = await servedApp();
-    const stranger = await personApi("builder");
     const start = slowStart(served, "Forged");
-    const { lease } = served;
-    const as = served.builder;
-    const stream = `${served.app}/stream`;
+    const crossSite = await post(served.frame, "stream", start, {
+      site: "cross-site",
+    });
+    await crossSite.body?.cancel();
     expect({
-      site: await refusalOf(
-        await post(stream, start, {
-          as,
-          lease,
-          origin: "https://elsewhere.test",
-        })
-      ),
+      // Refused by the App's address before any route reads it.
+      site: crossSite.status,
       form: await refusalOf(
-        await post(stream, start, {
-          as,
-          lease,
+        await post(served.frame, "stream", start, {
           contentType: "text/plain",
         })
       ),
-      signedOut: await refusalOf(await post(stream, start, { lease })),
-      stranger: await refusalOf(
-        await post(stream, start, { as: stranger, lease })
-      ),
-      // A call needs a frame of the App, which a stranger isn't given.
-      strangersCall: await codeOf(
-        callAs(
-          stranger,
-          served.app,
-          requestFor(served, "notes.create", { title: "Forged" }),
-          lease
-        )
+      signedOut: await refusalOf(
+        await post(served.frame, "stream", start, { headers: { cookie: "" } })
       ),
     }).toStrictEqual({
-      site: { status: 403, code: "request.forbidden" },
+      site: 403,
       form: { status: 403, code: "request.forbidden" },
       signedOut: { status: 401, code: "auth.unauthenticated" },
-      stranger: { status: 403, code: "app.not_found" },
-      strangersCall: "app.not_found",
     });
     await expect(titlesOf(served)).resolves.toStrictEqual({
       ok: true,
@@ -982,27 +787,18 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     });
   });
 
-  it("refuses a streaming action with no Origin, an opaque one, or a subdomain's", async () => {
+  it("refuses a streaming action that isn't the App's address's own: none said, a sibling's, a typed address's", async () => {
     const served = await servedApp();
     const start = slowStart(served, "Forged");
-    const sent = { as: served.builder, lease: served.lease };
-    const subdomain = new URL(clientOrigin);
-    subdomain.hostname = `evil.${subdomain.hostname}`;
     await expect(
       Promise.all(
-        [null, "null", subdomain.origin].map(
-          async (origin) =>
-            await refusalOf(
-              await post(`${served.app}/stream`, start, { ...sent, origin })
-            )
-        )
+        [null, "same-site", "none"].map(async (site) => {
+          const response = await post(served.frame, "stream", start, { site });
+          await response.body?.cancel();
+          return response.status;
+        })
       )
-    ).resolves.toStrictEqual(
-      Array.from({ length: 3 }, () => ({
-        status: 403,
-        code: "request.forbidden",
-      }))
-    );
+    ).resolves.toStrictEqual([403, 403, 403]);
     await expect(titlesOf(served)).resolves.toStrictEqual({
       ok: true,
       value: [],
@@ -1017,7 +813,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     try {
       const served = await servedApp();
       const titles = requestFor(served, "notes.titles", {});
-      const frame = served.builder.api.pages.frame(served.app, served.lease);
+      const frame = await frameApi(served.frame);
       // Opening the page counted one already.
       const answered: string[] = [];
       for (let count = 0; count < pageLimits.requests.burst; count += 1) {
@@ -1048,16 +844,14 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     await expect(
       codeOf(
         callAs(
-          served.builder,
-          served.app,
-          requestFor(served, "notes.create", { title: "After" }),
-          served.lease
+          served.frame,
+          requestFor(served, "notes.create", { title: "After" })
         )
       )
     ).resolves.toBe("page.revoked");
-    // The page asks core on its own connection, and tears the frame down.
+    // The page asks core of the frame's build, and tears the frame down.
     await expect(
-      served.builder.api.pages.frame(served.app, served.lease).delivery()
+      served.builder.api.pages.delivery(served.app, markedBuild(served.frame))
     ).resolves.toBe("revoked");
   });
 
@@ -1065,9 +859,7 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
     const served = await servedApp();
     await expect(
       refusalOf(
-        await post(`${served.app}/stream`, slowStart(served, "Long"), {
-          as: served.builder,
-          lease: served.lease,
+        await post(served.frame, "stream", slowStart(served, "Long"), {
           headers: { "content-length": String(functionRequestMaxBytes + 1) },
         })
       )
@@ -1076,8 +868,6 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
 
   it("stops reading a body past its bound, whatever its length says, and runs nothing; a call past it is refused before it is read", async () => {
     const served = await servedApp();
-    const as = served.builder;
-    const { lease } = served;
     // A valid call, padded past the bound, sent as a stream with no length.
     const padded = slowStart(served, "Padded").replace(
       "{",
@@ -1093,21 +883,15 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       },
     });
     expect({
-      streamed: await refusalOf(
-        await post(`${served.app}/stream`, streamed, { as, lease })
-      ),
-      whole: await refusalOf(
-        await post(`${served.app}/stream`, padded, { as, lease })
-      ),
+      streamed: await refusalOf(await post(served.frame, "stream", streamed)),
+      whole: await refusalOf(await post(served.frame, "stream", padded)),
       call: await codeOf(
         callAs(
-          as,
-          served.app,
+          served.frame,
           requestFor(served, "notes.create", { title: "Padded" }).replace(
             "{",
             `{ ${" ".repeat(functionRequestMaxBytes)}`
-          ),
-          lease
+          )
         )
       ),
     }).toStrictEqual({
@@ -1124,8 +908,8 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
 
 /**
  * `served`'s App with `colleague` added as one of its builders, each
- * previewing the App's one draft (one that changes nothing yet), and the
- * lease each one's preview opened with, signed for them: the draft run on
+ * previewing the App's one draft (one that changes nothing yet) in a
+ * frame at the draft's address, marked with the draft: the draft run on
  * the throwaway test store of the App's preview.
  */
 const previewed = async (served: Served) => {
@@ -1135,17 +919,12 @@ const previewed = async (served: Served) => {
     id: colleague.userId,
     role: "builder",
   });
-  const leaseOf = async (by: Person) => {
-    const { lease } = await by.api.apps.preview.open(served.app);
-    if (lease === undefined) {
-      throw new Error("The preview opened with no lease.");
-    }
-    return { lease };
-  };
+  const frameOf = async (by: Person): Promise<AppFrame> =>
+    await enteredFrame(await by.api.apps.preview.open(served.app));
   return {
     colleague,
-    own: await leaseOf(served.builder),
-    theirs: await leaseOf(colleague),
+    own: await frameOf(served.builder),
+    theirs: await frameOf(colleague),
   };
 };
 
@@ -1171,9 +950,9 @@ const errorCodeOf = (result: unknown): unknown => {
   return isRecord(error) ? error.code : undefined;
 };
 
-/** `lease`, a release's, with the version it names swapped for the draft, its MAC kept. */
-const asDraft = (lease: string): string => {
-  const [artifact, , mac] = lease.split(".");
+/** `mark`, a release's, with the version it names swapped for the draft, its MAC kept. */
+const asDraft = (mark: string | undefined): string => {
+  const [artifact, , mac] = (mark ?? "").split(".");
   return `${artifact}.d.${mac}`;
 };
 
@@ -1184,32 +963,19 @@ describe(
     it("runs a draft's calls on the preview's own store: the App's real store never sees them, nor the draft the App's", async () => {
       const served = await servedApp();
       const { own } = await previewed(served);
-      const as = served.builder;
       await resultOf(
         callAs(
-          as,
-          served.app,
-          requestFor(served, "notes.create", { title: "Real" }),
-          served.lease
+          served.frame,
+          requestFor(served, "notes.create", { title: "Real" })
         )
       );
       const drafted = await resultOf(
-        callAs(
-          as,
-          served.app,
-          requestFor(served, "notes.create", { title: "Draft" }),
-          own.lease
-        )
+        callAs(own, requestFor(served, "notes.create", { title: "Draft" }))
       );
       expect({
         drafted: z.object({ ok: z.boolean() }).loose().parse(drafted).ok,
         draft: await resultOf(
-          callAs(
-            as,
-            served.app,
-            requestFor(served, "notes.titles", {}),
-            own.lease
-          )
+          callAs(own, requestFor(served, "notes.titles", {}))
         ),
         real: await titlesOf(served),
       }).toStrictEqual({
@@ -1219,20 +985,16 @@ describe(
       });
     });
 
-    it("follows a draft's live query over the page's socket on its own store, and answers no workflow run", async () => {
+    it("follows a draft's live query over the frame's socket on its own store, and starts no workflow run", async () => {
       const served = await servedApp();
       const { own } = await previewed(served);
-      const frame = served.builder.api.pages.frame(served.app, own.lease);
+      const frame = await frameApi(own);
       const pushed = Promise.withResolvers<unknown>();
       await frame.watchQuery(requestFor(served, "notes.titles", {}), (push) => {
         pushed.resolve(push.result);
       });
       expect({
         pushed: await pushed.promise,
-        delivery: await frame.delivery(),
-        decide: await outcome(
-          frame.decide("run", "decision", { approved: true })
-        ),
         // A start through a workflow reference's mutation: a side effect
         // a preview never has.
         start: await codeOf(
@@ -1249,39 +1011,30 @@ describe(
         ),
       }).toStrictEqual({
         pushed: { ok: true, value: [] },
-        delivery: "open",
-        decide: "app.preview_side_effect",
         start: "app.preview_side_effect",
       });
     });
 
-    it("refuses another person's draft lease, a forged one and another App's, as no lease, before anything runs", async () => {
+    it("closes a draft's socket for a forged mark, a release's made the draft's and another App's draft's, as no build, before anything runs", async () => {
       const served = await servedApp();
       const other = await servedApp();
-      const { colleague, own, theirs } = await previewed(served);
-      const create = requestFor(served, "notes.create", { title: "Leaked" });
-      const as = served.builder;
+      const { own } = await previewed(served);
       const otherPreview = await previewed(other);
       expect({
-        // Their lease, replayed by the builder; the builder's, by them.
-        theirs: await codeOf(callAs(as, served.app, create, theirs.lease)),
-        replayed: await codeOf(
-          callAs(colleague, served.app, create, own.lease)
-        ),
-        // The builder's lease of the App's release, its version swapped
+        forged: await closedWith(own, { build: `${"a".repeat(64)}.d.x` }),
+        // The builder's mark of the App's release, its version swapped
         // for the draft.
-        forgedDraft: await codeOf(
-          callAs(as, served.app, create, asDraft(served.lease))
-        ),
-        // A draft's lease of another App.
-        anotherApps: await codeOf(
-          callAs(as, served.app, create, otherPreview.own.lease)
-        ),
+        forgedDraft: await closedWith(own, {
+          build: asDraft(served.frame.build),
+        }),
+        // A draft's mark of another App.
+        anotherApps: await closedWith(own, {
+          build: otherPreview.own.build ?? null,
+        }),
       }).toStrictEqual({
-        theirs: "page.unreviewed",
-        replayed: "page.unreviewed",
-        forgedDraft: "page.unreviewed",
-        anotherApps: "page.unreviewed",
+        forged: frameSocketClosed.noBuild,
+        forgedDraft: frameSocketClosed.noBuild,
+        anotherApps: frameSocketClosed.noBuild,
       });
       await expect(titlesOf(served)).resolves.toStrictEqual({
         ok: true,
@@ -1289,75 +1042,53 @@ describe(
       });
     });
 
-    it("refuses a draft's call once the person no longer builds the App, and a streaming action that names someone else", async () => {
+    it("refuses a draft's call once the person no longer builds the App", async () => {
       const served = await servedApp();
       const { colleague, theirs } = await previewed(served);
       const titles = requestFor(served, "notes.titles", {});
-      const named = await refusalOf(
-        await post(`${served.app}/stream`, slowStart(served, "Named"), {
-          as: colleague,
-          named: served.builder.userId,
-          lease: theirs.lease,
-        })
-      );
-      const before = await resultOf(
-        callAs(colleague, served.app, titles, theirs.lease)
-      );
+      const before = await resultOf(callAs(theirs, titles));
       await served.builder.api.apps.members.add(served.app, {
         type: "person",
         id: colleague.userId,
         role: "user",
       });
       expect({
-        named,
         before,
-        user: await codeOf(callAs(colleague, served.app, titles, theirs.lease)),
+        user: await codeOf(callAs(theirs, titles)),
       }).toStrictEqual({
-        named: { status: 401, code: "auth.principal_changed" },
         before: { ok: true, value: [] },
         user: "role.forbidden",
       });
     });
 
-    it("streams, attaches to and cancels a draft's action on its own invocation, apart from the release's, and refuses another person's", async () => {
+    it("streams, attaches to and cancels a draft's action on its own invocation, apart from the release's, and refuses one with no draft's build", async () => {
       const served = await servedApp();
-      const { colleague, own } = await previewed(served);
-      const as = served.builder;
+      const { own } = await previewed(served);
       const slow = (title: string, pauseMs: number, key: string): string =>
         requestFor(served, "notes.slow", { title, pauseMs }, key);
-      const draft = { as, lease: own.lease };
-      const release = { as, lease: served.lease };
       const done = crypto.randomUUID();
       const streamed = await framesOf(
-        await post(`${served.app}/stream`, slow("Streamed", 0, done), draft)
+        await post(own, "stream", slow("Streamed", 0, done))
       );
       const attached = await framesOf(
-        await post(`${served.app}/attach`, slow("Streamed", 0, done), draft)
+        await post(own, "attach", slow("Streamed", 0, done))
       );
       // The release's page has no run under that key: a draft's runs apart.
       const releaseAttached = await framesOf(
-        await post(`${served.app}/attach`, slow("Streamed", 0, done), release)
+        await post(served.frame, "attach", slow("Streamed", 0, done))
       );
       const neverStarted = await framesOf(
-        await post(
-          `${served.app}/attach`,
-          slow("Never", 0, crypto.randomUUID()),
-          draft
-        )
+        await post(own, "attach", slow("Never", 0, crypto.randomUUID()))
       );
       // A long run, cancelled while it waits.
       const waiting = crypto.randomUUID();
-      const started = post(
-        `${served.app}/stream`,
-        slow("Cancelled", 5000, waiting),
-        draft
-      );
+      const started = post(own, "stream", slow("Cancelled", 5000, waiting));
       await vi.waitFor(
         async () => {
           const cancelled = await post(
-            `${served.app}/cancel`,
-            slow("Cancelled", 5000, waiting),
-            draft
+            own,
+            "cancel",
+            slow("Cancelled", 5000, waiting)
           );
           await expect(cancelled.json()).resolves.toStrictEqual({
             requested: true,
@@ -1367,14 +1098,12 @@ describe(
       );
       const startedResponse = await started;
       await startedResponse.body?.cancel();
+      // At the draft's address, with no draft's build marked.
       const refused = await refusalOf(
         await post(
-          `${served.app}/stream`,
-          slow("Theirs", 0, crypto.randomUUID()),
-          {
-            as: colleague,
-            lease: own.lease,
-          }
+          { ...own, build: undefined },
+          "stream",
+          slow("Unmarked", 0, crypto.randomUUID())
         )
       );
 
@@ -1385,12 +1114,7 @@ describe(
         neverStarted: errorCodeOf(resultOfLast(neverStarted)),
         refused,
         draftTitles: await resultOf(
-          callAs(
-            as,
-            served.app,
-            requestFor(served, "notes.titles", {}),
-            own.lease
-          )
+          callAs(own, requestFor(served, "notes.titles", {}))
         ),
         realTitles: await titlesOf(served),
       }).toStrictEqual({
@@ -1398,20 +1122,19 @@ describe(
         attached: { ok: true, value: "Streamed" },
         releaseAttached: "submission.expired",
         neverStarted: "submission.expired",
-        refused: { status: 403, code: "page.unreviewed" },
+        refused: { status: 403, code: "app.preview_outdated" },
         draftTitles: { ok: true, value: ["Streamed"] },
         realTitles: { ok: true, value: [] },
       });
     });
 
-    it("hands a draft action's kept result to no one once the preview's test data is reset, or the App is archived, under the same lease and key", async () => {
+    it("hands a draft action's kept result to no one once the preview's test data is reset, or the App is archived, under the same frame and key", async () => {
       const served = await servedApp();
       const { builder } = served;
       await chatWithDraft(builder, appIdSchema.parse(served.app), {
         "server/notes.ts": `${files.files["server/notes.ts"] ?? ""}\n// Drafted.\n`,
       });
-      const lease = await previewLease(builder, served.app);
-      const sent = { as: builder, lease };
+      const { frame } = await previewFrame(builder, served.app);
       const call = requestFor(
         served,
         "notes.slow",
@@ -1419,9 +1142,9 @@ describe(
         crypto.randomUUID()
       );
       const attach = async (): Promise<Response> =>
-        await post(`${served.app}/attach`, call, sent);
+        await post(frame, "attach", call);
       const streamed = resultOfLast(
-        await framesOf(await post(`${served.app}/stream`, call, sent))
+        await framesOf(await post(frame, "stream", call))
       );
       const before = resultOfLast(await framesOf(await attach()));
       await builder.api.apps.preview.resetData(served.app);
@@ -1432,7 +1155,8 @@ describe(
         streamed: { ok: true, value: "Kept" },
         before: { ok: true, value: "Kept" },
         reset: "submission.expired",
-        archived: { status: 403, code: "app.archived" },
+        // No one may use an archived App at its address.
+        archived: { status: 403, code: "request.forbidden" },
       });
     });
 
@@ -1444,16 +1168,14 @@ describe(
         const titles = requestFor(served, "notes.titles", {});
         const answered: string[] = [];
         for (let count = 0; count < pageLimits.requests.burst; count += 1) {
-          answered.push(
-            // oxlint-disable-next-line no-await-in-loop -- one request after another, as a page sends them
-            await outcome(callAs(served.builder, served.app, titles, own.lease))
-          );
+          // oxlint-disable-next-line no-await-in-loop -- one request after another, as a page sends them
+          answered.push(await outcome(callAs(own, titles)));
         }
         // Opening the App's page counted one, and so did the preview.
         expect(answered.at(-1)).toBe("page.rate_limited");
-        await expect(
-          outcome(callAs(served.builder, served.app, titles, served.lease))
-        ).resolves.toBe("page.rate_limited");
+        await expect(outcome(callAs(served.frame, titles))).resolves.toBe(
+          "page.rate_limited"
+        );
       } finally {
         vi.useRealTimers();
       }
@@ -1467,7 +1189,7 @@ describe(
         const { db, asked } = countingRequests();
         const coreEnv = { ...env, DB: db };
         const frame = await frameAsHeld(served, coreEnv);
-        const preview = await frameAsHeld(served, coreEnv, own.lease);
+        const preview = await frameAsHeld(served, coreEnv, own);
         // The person's requests spent, one after another.
         const titles = requestFor(served, "notes.titles", {});
         for (let spent = 0; spent <= pageLimits.requests.burst; spent += 1) {
@@ -1522,9 +1244,7 @@ describe(
           // delivery before its answer) was asked.
           asked,
           written: await titlesOf(served),
-          previewWritten: await resultOf(
-            callAs(served.builder, served.app, titles, own.lease)
-          ),
+          previewWritten: await resultOf(callAs(own, titles)),
         }).toStrictEqual({
           refused: Array.from({ length: 5 }, () => "page.rate_limited"),
           asked: Array.from({ length: 5 }, () => "a batch of 12"),
@@ -1540,7 +1260,7 @@ describe(
       const served = await servedApp();
       const { own } = await previewed(served);
       const { db, asked } = countingRequests();
-      const frame = await frameAsHeld(served, { ...env, DB: db }, own.lease);
+      const frame = await frameAsHeld(served, { ...env, DB: db }, own);
       const write = async (title: string): Promise<unknown> =>
         await resultOf(
           frame.call(
@@ -1555,14 +1275,7 @@ describe(
       // their builder read again before the commit.
       expect(asked).toHaveLength(2);
       await expect(
-        resultOf(
-          callAs(
-            served.builder,
-            served.app,
-            requestFor(served, "notes.titles", {}),
-            own.lease
-          )
-        )
+        resultOf(callAs(own, requestFor(served, "notes.titles", {})))
       ).resolves.toStrictEqual({ ok: true, value: ["First", "Second"] });
     });
   }

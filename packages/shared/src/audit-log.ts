@@ -336,7 +336,7 @@ const typeRules: readonly {
   { action: "app.called", access: "read", type: "read" },
   { action: "app.called", type: "action" },
   // Code refused an App's data (core's src/page-delivery.ts): a page
-  // of a revoked release, or a call with no lease while the App's data
+  // of a revoked release, or a call with no build mark while the App's data
   // isn't `ordinary`. An admin approving a page's build or taking that back
   // is no longer recorded, but past records stay decisions.
   { action: "app.artifact.refused", type: "action" },

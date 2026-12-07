@@ -12,6 +12,7 @@ import {
   sweepPage as sweepPageSize,
 } from "../src/file-host.ts";
 import { revokeRelease } from "../src/release-retention.ts";
+import { inertAppPolicy } from "../src/security-headers.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
@@ -172,7 +173,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("saves a file under its checked type's extension, never one a browser would run", async () => {
-    const { app, page } = await openedApp();
+    const { page } = await openedApp();
     const disposition = async (
       name: string,
       type: string,
@@ -197,7 +198,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     ).resolves.toStrictEqual({
       disposition: `attachment; filename="Q3-report.html.txt"; filename*=UTF-8''Q3-report.html.txt`,
       type: "text/plain; charset=utf-8",
-      policy: "default-src 'none'; sandbox",
+      policy: inertAppPolicy,
       resourcePolicy: "same-origin",
     });
     await expect(
@@ -207,7 +208,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     });
     // A name with a bidi override or another invisible character is no
     // file's name at all.
-    const raw = rawChannel(page, app);
+    const raw = rawChannel(page);
     const refused = await Promise.all(
       [
         `invoice${String.fromCodePoint(0x20_2e)}txt.exe`,
@@ -318,8 +319,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("gives chunks a budget of their own, a refused one counting too", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const file = crypto.randomUUID();
     // Twice the burst at once: each charged before anything else, so the
     // budget runs out whatever each costs after.
@@ -335,8 +336,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("keeps a chunk once recorded: a late write removes only its own object", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -399,8 +400,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("records one of two writes of a chunk sent at once, and publishes only what it recorded", async () => {
-    const { app, release, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page } = await openedApp();
+    const raw = rawChannel(page);
     const mine = png(100);
     const theirs = png(100).fill(9, 8);
     const file = await begunFile(
@@ -432,8 +433,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("keeps a chunk sent again while its first write still ran, whichever is recorded first", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -503,8 +504,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("keeps a chunk whose recording committed though its answer was lost", async () => {
-    const { app, release, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -542,8 +543,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("removes a write's object once it had time to settle, when neither its recording nor the check after answered", async () => {
-    const { app, release, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -612,8 +613,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("removes a losing write's object once it had time to settle, though its writer never did", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -663,7 +664,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
 
   it("removes every byte of an upload under way when its App's data is reset, a chunk landing after included", async () => {
     const { app, release, page, builder, admin } = await openedApp();
-    const raw = rawChannel(page, app);
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -715,8 +716,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("removes again a write's object that lands after the alarm removed it", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -745,8 +746,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("tries again at the alarm's next try to remove a write's object whose removal failed", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -818,8 +819,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("tries a failed removal again only after the retry's wait, however often the alarm comes", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -875,8 +876,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("tries again a failed removal behind a full page of writes removed already and kept for late puts", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -930,8 +931,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("ends only its own finish claim, never one another finish took once its own expired", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -979,8 +980,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("checks an upload's bytes once however many finishes arrive at once, answering each with the file", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(

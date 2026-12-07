@@ -1527,7 +1527,9 @@ export const pageModuleResponse = async (
 //   follows too, or an event kept inside a shadow root) isn't dispatched,
 //   and `click()` and `dispatchEvent` answer as for a cancelled click, so
 //   a package's "save as file" fails quietly: this guard cancels a
-//   download link's click as any other's, whatever the sandbox allows. A link to a part of this document still
+//   download link's click as any other's, whatever the sandbox allows
+//   (the App's own files save through the runtime alone: `saving`
+//   below, one save for each act of the person's). A link to a part of this document still
 //   scrolls there and moves focus as a browser does (to the part if it
 //   takes focus, else away, with the selection at the part, where
 //   Chromium and Firefox start the next Tab), found as a browser finds
@@ -2029,6 +2031,28 @@ lock(HTMLElement.prototype, "click", {
     return unguarded(this, true, true) ? undefined : apply(click, this, []);
   },
 });
+// The App's own file saved, for the runtime alone (\`saving\`, handed to
+// it with the build's mark): one save for each act of the person's in
+// this frame (\`reportActs\`), and only while the browser still counts
+// the frame's activation, taken as the download starts, so a file however
+// slow to come still saves. Its link is made and clicked with the
+// browser's own methods, outside the document, where the guard above
+// never sees it; every other download link stays cancelled.
+const activationOf = Object.getOwnPropertyDescriptor(Navigator.prototype, "userActivation")?.get;
+const isActiveOf = typeof UserActivation === "function" ? getter(UserActivation.prototype, "isActive") : undefined;
+let unspent = false;
+const saving = () => {
+  if (!unspent || activationOf === undefined || isActiveOf === undefined || apply(isActiveOf, apply(activationOf, navigator, []), []) !== true) {
+    return null;
+  }
+  unspent = false;
+  return (address, name) => {
+    const link = apply(createElement, document, ["a"]);
+    apply(setAttribute, link, ["href", address]);
+    apply(setAttribute, link, ["download", name]);
+    apply(click, link, []);
+  };
+};
 const dispatch = EventTarget.prototype.dispatchEvent;
 const typeOf = getter(Event.prototype, "type");
 const cancelableOf = getter(Event.prototype, "cancelable");
@@ -2051,10 +2075,13 @@ const repeatOf = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "repea
 const load = new URLSearchParams(location.search).get("load");
 // What core said of this document, read once and taken out of it, with
 // the value its open handed this script alone (\`binding\`, which the
-// entry shows): no code of the page's finds it in the document after.
+// entry shows) and core's mark of its build (\`build\`, which only the
+// runtime is handed): no code of the page's finds either in the document
+// after.
 const said = document.getElementById("page");
 const bundle = JSON.parse(said.textContent);
 const binding = bundle.binding;
+const build = bundle.build;
 said.remove();
 // What this tab's last document of the address named its window, which the
 // next one reads: never the last person's.
@@ -2151,18 +2178,20 @@ const entering = (key) =>
 const reportActs = (port) => {
   const pressed = (event) => {
     if (event.isTrusted === true) {
+      unspent = true;
       apply(post, port, [null]);
     }
   };
   const keyed = (event) => {
     if (event.isTrusted === true && apply(repeatOf, event, []) !== true) {
+      unspent = true;
       apply(post, port, [null]);
     }
   };
   apply(listen, window, ["pointerdown", pressed, true]);
   apply(listen, window, ["keydown", keyed, true]);
 };
-// A card picture's frame (a preview build with five ports) stands its clock
+// A card picture's frame (a preview build with three ports) stands its clock
 // still so the picture is the same each time: best effort, \`Intl\`,
 // \`performance\` and \`Temporal\` keep the real time.
 const standStill = () => {
@@ -2183,7 +2212,7 @@ const standStill = () => {
 const start = (event) => {
   const data = apply(dataOf, event, []);
   const ports = apply(portsOf, event, []);
-  const pictured = ports.length === 5 && bundle.preview === true;
+  const pictured = ports.length === 3 && bundle.preview === true;
   if (
     apply(sourceOf, event, []) !== parent ||
     apply(originOf, event, []) !== bundle.host ||
@@ -2191,7 +2220,7 @@ const start = (event) => {
     data.load !== load ||
     data.artifact !== bundle.artifact ||
     typeof data.key !== "string" ||
-    (ports.length !== 4 && !pictured)
+    (ports.length !== 2 && !pictured)
   ) {
     return;
   }
@@ -2203,7 +2232,7 @@ const start = (event) => {
   if (pictured) {
     standStill();
   }
-  reportActs(ports[3]);
+  reportActs(ports[1]);
   const style = document.createElement("style");
   style.textContent = bundle.css;
   document.head.append(style);
@@ -2215,9 +2244,8 @@ const start = (event) => {
           ports[0],
           bundle.entry,
           { load, artifact: bundle.artifact, generation: data.generation, host: bundle.host },
-          ports[1],
-          ports[2],
-          ...(pictured ? [ports[4]] : [])
+          { __proto__: null, build, saving },
+          ...(pictured ? [ports[2]] : [])
         )
       ),
     // Not let in: the page hears it now, rather than wait out its time.
@@ -2533,6 +2561,12 @@ export interface FrameDocument {
    * else, so an entered open forgets it again in a tab the mark isn't in.
    */
   mark: string;
+  /**
+   * Core's mark of the build and what its calls run on (app-hosts.ts
+   * `frameMarkOf`), which the runtime names with each of them: none for
+   * a build that calls nothing.
+   */
+  build?: string;
   /** The page's language (its `lang`). */
   language: string;
 }
@@ -2633,12 +2667,13 @@ export const pageFrameResponse = async (
     entry: `${appDirectory}${manifest.app[manifest.entry] ?? ""}.js`,
     runtime: manifest.runtime,
     css: manifest.css,
-    // A preview's build alone takes an App's card picture's fifth port.
+    // A preview's build alone takes an App's card picture's third port.
     preview: manifest.preview,
     host: document.host,
     entered: document.entered,
     ...(document.binding === undefined ? {} : { binding: document.binding }),
     mark: document.mark,
+    ...(document.build === undefined ? {} : { build: document.build }),
     preload: document.entered ? [] : app,
   });
   // The document's own inline scripts by hash, the App's modules by the

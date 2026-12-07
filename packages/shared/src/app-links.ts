@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { linkLimits } from "./app-link-limits.ts";
-import type { FrameLinkMessage } from "./app-link-limits.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { pageBuildSchema } from "./pages.ts";
 
 // An App's external links (spec 10.7.7, 32.3), as core, the page around a
 // page's frame and the SDK say them to each other: the refusals, and the
@@ -29,21 +29,26 @@ export const linkResourceSchema = z
 const linkUrlSchema = z.string().min(1).max(linkLimits.urlLength);
 
 /**
- * What a frame may send over its link port (`FrameLinkMessage`), read by
- * the page before anything else: anything else is refused, or dropped.
+ * A link a frame asks the page to open (`PageBridge.openLink`): a links
+ * resource of its App and a URL, read by the page before anything else.
  */
-export const frameLinkMessageSchema = z.strictObject({
-  type: z.literal("open"),
-  call: z.int().min(0).max(Number.MAX_SAFE_INTEGER),
+export const frameLinkSchema = z.strictObject({
   resource: linkResourceSchema,
   url: linkUrlSchema,
-}) satisfies z.ZodType<FrameLinkMessage>;
+});
 
-/** What the page asks core to check before it asks the person: a URL. */
-export const linkCheckSchema = z.strictObject({ url: linkUrlSchema });
+/**
+ * What the page asks core to check before it asks the person: a URL, for
+ * the build of the App its frame runs, as the page's own bundle named it.
+ */
+export const linkCheckSchema = z.strictObject({
+  build: pageBuildSchema,
+  url: linkUrlSchema,
+});
 
-/** What the page asks core to open: a URL, and how the person asked. */
+/** What the page asks core to open: the same, and how the person asked. */
 export const linkOpenSchema = z.strictObject({
+  build: pageBuildSchema,
   url: linkUrlSchema,
   intent: z.enum(["activation", "confirmation"]),
 });

@@ -28,25 +28,27 @@ export const guestRpc = [
   "whoami",
   // The live Apps shared with them, to open.
   "pages.opensApps",
-  // An App's page, its frame (its live queries and the decisions its
-  // runs ask on the page), and its version followed.
+  // An App's page, its version followed, how its build stands, the
+  // decisions its runs ask on the page, and its frame's cookie renewed.
   "pages.open",
-  "pages.frame",
   "pages.watchVersion",
-  // A problem in that page, to the App's error log its builders read.
-  "pages.report",
+  "pages.delivery",
+  "pages.reviewDecision",
+  "pages.confirmDecision",
+  "pages.decide",
+  "pages.renew",
 ] as const;
 
 /** One of `guestRpc`. */
 export type GuestRpc = (typeof guestRpc)[number];
 
-/** Core's own routes a guest may call, as their operations name them. */
+/**
+ * Core's own routes a guest may call, as their operations name them. An
+ * App's calls, streams and files are its own address's (app-hosts.ts),
+ * which answers whoever may use the App there, a guest included.
+ */
 export const guestRoutes = [
-  // An App's streaming actions (page-calls.ts); its other calls go over
-  // the page's connection (`pages.frame`).
-  "app.functions.stream",
-  // An App's files and links, as far as its user gets them.
-  "app.files",
+  // An App's links, as far as its user gets them.
   "app.links",
 ] as const;
 

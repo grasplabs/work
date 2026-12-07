@@ -1,23 +1,38 @@
 import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
+import { appFilesPath } from "@grasp-os/shared/app-file-limits";
+import { appErrors } from "@grasp-os/shared/apps";
 import {
   fromBase64Url,
   sha256Hex,
   toBase64Url,
 } from "@grasp-os/shared/encoding";
-import { isExpectedError } from "@grasp-os/shared/errors";
+import {
+  authErrors,
+  isExpectedError,
+  requestErrors,
+} from "@grasp-os/shared/errors";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
+import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
+  appFunctionPath,
+  artifactSchema,
+  pageBuildHeader,
+  pageBuildParameter,
   pageEnterPath,
   pageEnteredPath,
   pageFrameForgotten,
   pageKitPath,
   pageModulePath,
+  pageLivePath,
   pageOpenPath,
+  pageProblemsPath,
+  pageRenewPath,
   pageSignedOutPath,
+  streamCallActions,
 } from "@grasp-os/shared/pages";
-import type { PageFrameOpen } from "@grasp-os/shared/pages";
+import type { PageFrameOpen, StreamCallAction } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { parseCookies } from "better-auth/cookies";
 import { and, eq, gt, sql } from "drizzle-orm";
@@ -27,19 +42,23 @@ import { z } from "zod";
 import { decidedFunctionRoles, functionRoleReads } from "./app-access.ts";
 import { appAddress, appAtHost } from "./app-addresses.ts";
 import { signInConfig } from "./auth/config.ts";
-import { memberFrom, memberReads } from "./auth/identity.ts";
+import { memberFrom, memberReads, sessionPerson } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
-import { apps, sessions } from "./db/core/schema.ts";
+import { apps, sessions, users } from "./db/core/schema.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
+import { errorResponse } from "./errors.ts";
 import {
   bindFrameKey,
   dropFrameKey,
   frameSecret,
   keepFrameCodes,
+  keepFrameRenewal,
   keepFrameSeal,
   takeFrameKey,
   takeFrameOpen,
+  takeFrameRenewal,
 } from "./frame-codes.ts";
+import type { FrameRun } from "./page-delivery.ts";
 import {
   forgetDocument,
   kitFileResponse,
@@ -50,7 +69,12 @@ import { boundedText, jsonOf } from "./request-body.ts";
 import { inertAppPolicy } from "./security-headers.ts";
 
 // What core answers on an App's own address (app-addresses.ts): the
-// document a frame of the App runs in, its modules and the kit's files.
+// document a frame of the App runs in, its modules and the kit's files,
+// and everything the frame asks of its App: its calls and live queries
+// over its socket (`pageLivePath`, app-frame-rpc.ts), its streams, files
+// and problems. Grasp's page only opens the frame, follows the App's
+// versions, and answers what must never be the frame's to answer: a
+// decision's confirmation, a link out, a renewal's key.
 // Each App's address is an origin of its own, apart from Grasp's and every
 // other App's, so what one App keeps in the browser no other reaches.
 //
@@ -91,7 +115,28 @@ import { inertAppPolicy } from "./security-headers.ts";
 // address), the App neither archived nor removed, and their role in it
 // still a user's on its published address or a builder's on its draft's.
 // So it holds exactly as long as the session and the role, and signing
-// out of Grasp ends it on every App's address at once.
+// out of Grasp ends it on every App's address at once. A socket checks
+// again as a connection to Grasp does (rpc.ts `connectionAuthority`):
+// before each call, on a session's sign-out or revocation as it is told,
+// and once its session expires; each call then checks the App's release
+// as an open does (page-delivery.ts). Once the session is gone the frame
+// is told so (a socket's close code, a request's `auth.unauthenticated`),
+// asks its page for a renewal's key (`renewalFor`), which the page's own
+// connection hands only for the person it is signed in as, and renews
+// its cookie with it (`renewResponse`) without forgetting anything.
+//
+// Which build is calling. The document core served for an open is handed
+// core's mark of the build it runs (`frameMarkOf`): a MAC with the
+// cookie's key over the host, the build and its version. Its start-up
+// script takes it before any of the App's code runs, and the frame sends
+// it with its socket and each request. On a published address only a
+// release's mark counts, on a draft's only a draft's. No mark is code core
+// didn't serve: on a published address it reaches only an App whose data
+// is ordinary, as any call without a build does (page-delivery.ts); on a
+// draft's address it reaches nothing. The mark holds nothing of the
+// person, so one frame replaying another tab's mark of the same App gets
+// what that frame already gets: the same person (its cookie's), the same
+// App, each call checked as that build's.
 //
 // The ways in, and what closes each:
 //
@@ -121,9 +166,17 @@ import { inertAppPolicy } from "./security-headers.ts";
 // - This address opened in a tab: sent to the App in Grasp
 //   (`topLevelAnswer`), where the person signs in if they must; nothing
 //   of the App runs outside Grasp's frame.
-// - A frame of this App asking for another App's module: core serves a
-//   module only to its own App's address (page-frame.ts
-//   `pageModuleResponse`).
+// - A frame of this App asking for another App's module, calling another
+//   App's function or reading its files: its address answers only for its
+//   own App, whatever the request names (`appAtHost`).
+// - A page of another site opening a socket to this address with its
+//   cookie: a socket is only for an upgrade the address's own document
+//   asked for (`Origin`, `liveResponse`).
+// - A draft's address reaching the published App's data, or the reverse:
+//   each address takes only its own kind of mark, and a draft's frame's
+//   calls run on the draft (draft-runs.ts), a release's on its release.
+// - A mark from another address, or made up: its MAC is over the host,
+//   and only core makes one.
 // - A worker that would keep serving its own code after the App changed:
 //   no script is answered to a service worker's request.
 // - Script setting a cookie for the whole domain the Apps share: the
@@ -142,6 +195,12 @@ export interface FrameGrant {
   artifact: string;
   /** Whether the frame takes the draft's updates. */
   updates: boolean;
+  /**
+   * What the build's calls run on (page-delivery.ts), which its document
+   * is handed core's mark of (`frameMarkOf`); none for a build that calls
+   * nothing (a read-only preview, a card picture).
+   */
+  run: FrameRun | null;
   /** Until when it opens (ms since the epoch). */
   until: number;
 }
@@ -182,20 +241,48 @@ const tabMarkOf = async (
   return toBase64Url(new Uint8Array(mac));
 };
 
+/**
+ * Core's MAC over `parts` with the cookie's key, in base64url: what only
+ * core makes, of the cookie (an address, a person and a session) and of a
+ * build's mark (an address, a build and its version, and a word of its
+ * own: `frameMarkOf`), so neither ever passes for the other.
+ */
+const macOf = async (env: Env, parts: readonly Json[]): Promise<string> => {
+  const key = await derivedHmacKey(env, cookiePurpose, ["sign"]);
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(canonicalJson(parts))
+  );
+  return toBase64Url(new Uint8Array(mac));
+};
+
+/** Whether `mac` is core's over `parts` (`macOf`). */
+const macHolds = async (
+  env: Env,
+  mac: string,
+  parts: readonly Json[]
+): Promise<boolean> => {
+  try {
+    const key = await derivedHmacKey(env, cookiePurpose, ["verify"]);
+    return await crypto.subtle.verify(
+      "HMAC",
+      key,
+      fromBase64Url(mac),
+      encoder.encode(canonicalJson(parts))
+    );
+  } catch {
+    return false;
+  }
+};
+
 /** Whose `session` a frame on `host` runs for, signed (`cookieName`'s value). */
 const cookieValue = async (
   env: Env,
   host: string,
   { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">
-): Promise<string> => {
-  const key = await derivedHmacKey(env, cookiePurpose, ["sign"]);
-  const mac = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    encoder.encode(canonicalJson([host, userId, sessionId]))
-  );
-  return `${toBase64Url(encoder.encode(canonicalJson([userId, sessionId])))}.${toBase64Url(new Uint8Array(mac))}`;
-};
+): Promise<string> =>
+  `${toBase64Url(encoder.encode(canonicalJson([userId, sessionId])))}.${await macOf(env, [host, userId, sessionId])}`;
 
 /** What the cookie names: the person, and their session. */
 const cookieNamed = z.tuple([z.string(), z.string()]);
@@ -213,25 +300,90 @@ const cookieSession = async (
   if (encoded === undefined || mac === undefined || rest.length > 0) {
     return undefined;
   }
+  let named: z.infer<typeof cookieNamed> | undefined;
   try {
-    const named = cookieNamed.safeParse(
+    named = cookieNamed.safeParse(
       JSON.parse(new TextDecoder().decode(fromBase64Url(encoded)))
-    );
-    if (!named.success) {
-      return undefined;
-    }
-    const [userId, sessionId] = named.data;
-    const key = await derivedHmacKey(env, cookiePurpose, ["verify"]);
-    const valid = await crypto.subtle.verify(
-      "HMAC",
-      key,
-      fromBase64Url(mac),
-      encoder.encode(canonicalJson([host, userId, sessionId]))
-    );
-    return valid ? { userId, sessionId } : undefined;
+    ).data;
   } catch {
     return undefined;
   }
+  if (named === undefined) {
+    return undefined;
+  }
+  const [userId, sessionId] = named;
+  return (await macHolds(env, mac, [host, userId, sessionId]))
+    ? { userId, sessionId }
+    : undefined;
+};
+
+/** How a mark names the App's draft, where a release's names its version. */
+const draftMark = "d";
+
+/** A version as a mark writes it: a positive integer, in decimal. */
+const markedVersion = /^[1-9]\d{0,9}$/u;
+
+/** The longest a mark is: a hash, a version or the draft, two dots and a MAC. */
+const markMaxLength = 256;
+
+/** What a mark of `run` on `host` signs (`macOf`). */
+const markParts = (host: string, run: FrameRun): Json[] =>
+  run.kind === "release"
+    ? [host, run.build.artifact, run.build.version, "build"]
+    : [host, run.artifact, draftMark, "build"];
+
+/**
+ * Core's mark of `run` at the App's address `host`: the build a frame's
+ * document runs and what its calls run on, named to core with each of
+ * them (`frameRunOf`). Handed only to the document core serves that build
+ * in (page-frame.ts), whose start-up script hands it to the runtime alone
+ * before any of the App's code runs. It names nobody: who calls is the
+ * cookie's to say. Code that learns it learns only what it runs itself,
+ * so a document of an older build of the App, or another document of the
+ * same address, gains nothing from one: what it could name is a build of
+ * the same App at the same address, for the same person the cookie
+ * names, and every call is checked on that build's standing anyway.
+ */
+export const frameMarkOf = async (
+  env: Env,
+  host: string,
+  run: FrameRun
+): Promise<string> => {
+  const [artifact, target] =
+    run.kind === "release"
+      ? [run.build.artifact, String(run.build.version)]
+      : [run.artifact, draftMark];
+  return `${artifact}.${target}.${await macOf(env, markParts(host, run))}`;
+};
+
+/** What the mark `mark` names (`frameMarkOf`), unless core didn't make it for `host`. */
+const frameRunOf = async (
+  env: Env,
+  host: string,
+  mark: string | null
+): Promise<FrameRun | undefined> => {
+  if (mark === null || mark.length > markMaxLength) {
+    return undefined;
+  }
+  const [artifact, target, mac, ...more] = mark.split(".");
+  if (
+    artifact === undefined ||
+    target === undefined ||
+    mac === undefined ||
+    more.length > 0 ||
+    !artifactSchema.safeParse(artifact).success
+  ) {
+    return undefined;
+  }
+  let run: FrameRun | undefined;
+  if (markedVersion.test(target)) {
+    run = { kind: "release", build: { artifact, version: Number(target) } };
+  } else if (target === draftMark) {
+    run = { kind: "draft", artifact };
+  }
+  return run !== undefined && (await macHolds(env, mac, markParts(host, run)))
+    ? run
+    : undefined;
 };
 
 /** Whether `userId`'s session `sessionId` is signed in now: for the page that forgets, once it has ended. */
@@ -253,11 +405,12 @@ const sessionStands = async (
 };
 
 /**
- * The reads `mayUse` decides from, for `userId`'s session `sessionId` in
+ * The reads `callerAt` decides from, for `userId`'s session `sessionId` in
  * App `app`, in one batch, so of one snapshot and one round trip: the
- * session, if signed in now; their membership (identity.ts); whether
- * they are a guest now and whether the App is removed; and what their
- * role in the App is decided from (app-access.ts).
+ * session and its person, if signed in now; their membership
+ * (identity.ts); whether they are a guest now and whether the App is
+ * removed; and what their role in the App is decided from
+ * (app-access.ts).
  */
 const callerReads = async (
   env: Env,
@@ -267,8 +420,15 @@ const callerReads = async (
   const db = drizzle(env.DB);
   return await db.batch([
     db
-      .select({ staff: sessions.staff, interview: sessions.interview })
+      .select({
+        email: users.email,
+        name: users.name,
+        expiresAt: sessions.expiresAt,
+        staff: sessions.staff,
+        interview: sessions.interview,
+      })
       .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
       .where(
         and(
           eq(sessions.id, sessionId),
@@ -288,57 +448,73 @@ const callerReads = async (
   ]);
 };
 
+/** Who calls at an App's address (`callerAt`): the person, and when their session ends. */
+export interface AppCaller {
+  readonly person: Identity;
+  readonly expiresAt: Date;
+}
+
 /**
- * Whether `caller`'s session may still use App `app` at its address (its
- * draft's, `draft`), as an open of it decides (pages-rpc.ts,
- * app-preview-rpc.ts), on what `callerReads` read: the session signed in
- * and its person still who it was signed in as, a member (Grasp's staff
- * while they may be here) or, at the published address alone, a guest
- * (identity.ts `sessionPerson`); the App not removed nor archived; and
- * their role in it a user's at least (app-access.ts, which also refuses
- * one it was shared with while it read what they can't), a builder's at
- * its draft's address. Checked on every request on the App's address.
+ * Who `caller`'s session is at App `app`'s address (its draft's,
+ * `draft`), as an open of it decides (pages-rpc.ts, app-preview-rpc.ts),
+ * on what `callerReads` read: `signed-out` once the session isn't signed
+ * in (ended, expired, or never this person's); `refused` unless its person
+ * is still who it was signed in as, a member (Grasp's staff while they
+ * may be here) or, at the published address alone, a guest (identity.ts
+ * `sessionPerson`), the App neither removed nor archived, and their role
+ * in it a user's at least (app-access.ts, which also refuses one it was
+ * shared with while it read what they can't), a builder's at its draft's
+ * address. Read on every request on the App's address; a connection's
+ * later readings (`role: false`) leave the role to each of its calls.
  */
-const mayUse = async (
+const callerAt = async (
   env: Env,
   caller: Pick<FrameGrant, "userId" | "sessionId">,
-  { app, draft }: { app: AppId; draft: boolean }
-): Promise<boolean> => {
+  { app, draft, role = true }: { app: AppId; draft: boolean; role?: boolean }
+): Promise<AppCaller | "signed-out" | "refused"> => {
   const [session, membership, kept, ...read] = await callerReads(
     env,
     caller,
     app
   );
   const [signedIn] = session;
+  if (signedIn === undefined) {
+    return "signed-out";
+  }
   const [row] = kept;
-  if (
-    signedIn === undefined ||
-    signedIn.interview ||
-    row === undefined ||
-    row.removedAt !== null
-  ) {
-    return false;
+  if (row === undefined || row.removedAt !== null) {
+    return "refused";
   }
-  const member = memberFrom(caller.userId, membership, read[1]);
-  let person: Pick<Identity, "userId" | "role" | "guest"> | undefined;
-  if (member !== undefined) {
-    person = member.staff === signedIn.staff ? member : undefined;
-  } else if (row.guest === 1 && !signedIn.staff && !draft) {
-    person = { userId: caller.userId, role: "user", guest: true };
-  }
+  const person = sessionPerson(
+    { userId: caller.userId, ...signedIn },
+    memberFrom(caller.userId, membership, read[1]),
+    row.guest === 1 && !draft
+  );
   if (person === undefined) {
-    return false;
+    return "refused";
+  }
+  if (!role) {
+    return { person, expiresAt: signedIn.expiresAt };
   }
   try {
     const roles = await decidedFunctionRoles(env, person, app, read);
-    return !draft || roles.appBuilder;
+    return !draft || roles.appBuilder
+      ? { person, expiresAt: signedIn.expiresAt }
+      : "refused";
   } catch (error) {
     if (isExpectedError(error)) {
-      return false;
+      return "refused";
     }
     throw error;
   }
 };
+
+/** Whether `caller`'s session may still use App `app` at its address (`callerAt`). */
+const mayUse = async (
+  env: Env,
+  caller: Pick<FrameGrant, "userId" | "sessionId">,
+  at: { app: AppId; draft: boolean }
+): Promise<boolean> => typeof (await callerAt(env, caller, at)) === "object";
 
 /**
  * How long a browser keeps the cookie: as long as browsers keep any (400
@@ -365,8 +541,9 @@ const setCookie = (value: string, maxAge = cookieKeptS): string =>
  * App's address of `kind`, recorded as it is first asked for
  * (app-addresses.ts), a code that opens the build staged as `frame`,
  * which the page knows as `artifact`, taking the draft's updates
- * (`updates`) or not, and a key that enters the address for them. Called
- * by an open that has checked everything an open checks.
+ * (`updates`) or not, whose calls run on `run` (none: it calls nothing),
+ * and a key that enters the address for them. Called by an open that has
+ * checked everything an open checks.
  */
 export const openFrame = async (
   env: Env,
@@ -377,12 +554,14 @@ export const openFrame = async (
     frame,
     artifact,
     updates,
+    run,
   }: {
     app: AppId;
     kind: AppAddressKind;
     frame: string;
     artifact: string;
     updates: boolean;
+    run?: FrameRun;
   }
 ): Promise<PageFrameOpen> => {
   const address = await appAddress(env, app, kind);
@@ -399,6 +578,7 @@ export const openFrame = async (
       frame,
       artifact,
       updates,
+      run: run ?? null,
       until: Date.now() + codeMs,
     }
   );
@@ -500,6 +680,9 @@ const openResponse = async (
     entered,
     ...(binding === undefined ? {} : { binding }),
     mark: await tabMarkOf(env, url.host, grant),
+    ...(grant.run === null
+      ? {}
+      : { build: await frameMarkOf(env, url.host, grant.run) }),
     language: url.searchParams.get("lang") ?? "",
   });
   if (!response.ok) {
@@ -675,6 +858,257 @@ const forgetResponse = async (
   return forgetting;
 };
 
+/**
+ * A key that gives `by`'s frame at `address`, one of an App's own
+ * addresses, the cookie of their session now, in place of one of theirs
+ * from before (`renewResponse`): `app.not_found` unless they may use the
+ * App there now. Kept a minute, once (frame-codes.ts).
+ */
+export const renewalFor = async (
+  env: Env,
+  by: Pick<FrameGrant, "userId" | "sessionId">,
+  address: string
+): Promise<string> => {
+  const host = URL.parse(address)?.host ?? "";
+  const found = host === "" ? undefined : await appAtHost(env, host);
+  if (
+    found === undefined ||
+    !(await mayUse(env, by, {
+      app: found.app,
+      draft: found.kind !== "published",
+    }))
+  ) {
+    throw appErrors.create("app.not_found");
+  }
+  const key = frameSecret();
+  await keepFrameRenewal(env, found.app, await sha256Hex(key), {
+    ...by,
+    host,
+    frame: "",
+    artifact: "",
+    updates: false,
+    run: null,
+    until: Date.now() + codeMs,
+  });
+  return key;
+};
+
+/** What a frame's document posts to renew its cookie: the key the page handed it. */
+const renewSchema = z.strictObject({ key: z.string().max(64) });
+
+/**
+ * Renews the cookie of a frame that entered for its person before, once
+ * the session that cookie named ended (`pageRenewPath`): its own
+ * address's request alone, with the key the page handed it
+ * (`renewalFor`), taken once, for the same person the cookie it carries
+ * names, who may use the App here now. The address keeps what it kept,
+ * as it kept it for that same person: nothing is wiped, so the App goes
+ * on as it was. Anyone else needs the entry, which forgets first.
+ */
+const renewResponse = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  { app, draft }: { app: AppId; draft: boolean }
+): Promise<Response> => {
+  const text = await boundedText(request.body, enterBytes);
+  const asked = renewSchema.safeParse(
+    text === undefined ? undefined : jsonOf(text)
+  ).data;
+  const hash = asked === undefined ? undefined : await sha256Hex(asked.key);
+  const [grant, held] = await Promise.all([
+    hash === undefined ? undefined : takeFrameRenewal(env, hash, url.host),
+    cookieSession(env, request, url.host),
+  ]);
+  if (
+    grant === undefined ||
+    held?.userId !== grant.userId ||
+    !(await mayUse(env, grant, { app, draft }))
+  ) {
+    log.info("app_host.renew_refused", { appId: app });
+    return refusal(403);
+  }
+  return Response.json(
+    {},
+    {
+      headers: {
+        "set-cookie": setCookie(await cookieValue(env, url.host, grant)),
+        "cache-control": "no-store",
+      },
+    }
+  );
+};
+
+/**
+ * Who `request`'s cookie names at App `app`'s address `url` (its draft's,
+ * `draft`), with the build its mark names (`frameRunOf`): at the published
+ * address only a release's (none: code core didn't serve), at a draft's
+ * only the draft's (none: it calls nothing). `signed-out` when there is
+ * no cookie of core's for this address, or its session isn't signed in;
+ * `refused` when its person may not use the App here (`callerAt`).
+ */
+export const frameCaller = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  { app, draft, mark }: { app: AppId; draft: boolean; mark: string | null }
+): Promise<FrameCaller | "signed-out" | "refused"> => {
+  const [session, run] = await Promise.all([
+    cookieSession(env, request, url.host),
+    frameRunOf(env, url.host, mark),
+  ]);
+  if (session === undefined) {
+    return "signed-out";
+  }
+  const caller = await callerAt(env, session, { app, draft });
+  if (typeof caller !== "object") {
+    return caller;
+  }
+  return {
+    ...caller,
+    app,
+    run: run?.kind === (draft ? "draft" : "release") ? run : undefined,
+    read: async () => {
+      const now = await callerAt(env, session, { app, draft, role: false });
+      return typeof now === "object" ? now.person : undefined;
+    },
+  };
+};
+
+/** Who calls at an App's address, and on what (`frameCaller`). */
+export interface FrameCaller extends AppCaller {
+  readonly app: AppId;
+  /** What the frame's calls run on, as core marked its build. */
+  readonly run: FrameRun | undefined;
+  /**
+   * Who the cookie's session's person is now; `undefined` once it isn't
+   * signed in. Their role is each call's to check.
+   */
+  readonly read: () => Promise<Identity | undefined>;
+}
+
+/**
+ * A frame's socket to its App (`pageLivePath`, app-frame-rpc.ts): only
+ * an upgrade its own address's document asked for (`Origin`, which every
+ * browser sends with one, where `Sec-Fetch-Site` some don't), with the
+ * address's cookie for someone who may use the App here now, and the
+ * mark of the build its document runs. A browser sees no status of a
+ * refused upgrade, so a refusal past the origin is a socket closed at
+ * once with a code the runtime reads: the session gone (it renews its
+ * cookie, then connects again), the App not theirs here, or, at a
+ * draft's address, no draft's build.
+ */
+const liveResponse = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  { app, draft, requestId }: { app: AppId; draft: boolean; requestId: string }
+): Promise<Response> => {
+  if (
+    request.method !== "GET" ||
+    request.headers.get("upgrade")?.toLowerCase() !== "websocket" ||
+    request.headers.get("origin") !== url.origin
+  ) {
+    return refusal(403);
+  }
+  const [{ frameLiveResponse }, caller] = await Promise.all([
+    import("./app-frame-rpc.ts"),
+    frameCaller(env, request, url, {
+      app,
+      draft,
+      mark: url.searchParams.get(pageBuildParameter),
+    }),
+  ]);
+  return frameLiveResponse(env, caller, draft, requestId);
+};
+
+/**
+ * A frame's own request of its App at its address, past its socket
+ * (`frameRequestResponse`): a streaming action's call, a file channel's
+ * request, a problem.
+ */
+type FrameRequest =
+  | { readonly kind: "stream"; readonly action: StreamCallAction }
+  | { readonly kind: "file" }
+  | { readonly kind: "problem" };
+
+/** What `pathname` asks, if it is a frame's own request (`FrameRequest`). */
+const frameRequestOf = (
+  pathname: string,
+  method: string
+): FrameRequest | undefined => {
+  if (pathname === pageProblemsPath && method === "POST") {
+    return { kind: "problem" };
+  }
+  const action = pathname.startsWith(`${appFunctionPath}/`)
+    ? pathname.slice(appFunctionPath.length + 1)
+    : undefined;
+  if (action !== undefined && method === "POST") {
+    const named = streamCallActions.find((one) => one === action);
+    return named === undefined ? undefined : { kind: "stream", action: named };
+  }
+  return pathname.startsWith(`${appFilesPath}/`) ? { kind: "file" } : undefined;
+};
+
+/**
+ * Answers a frame's own request (`FrameRequest`) for whom its cookie
+ * names, as a call over its socket is: `auth.unauthenticated` once its
+ * session is gone, which the runtime renews and asks again; refused
+ * unless they may use the App here now; at a draft's address, only for a
+ * draft's build (a read-only preview calls nothing:
+ * `app.preview_outdated`). Each then checks what its own route checks.
+ */
+const frameRequestResponse = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  asked: FrameRequest,
+  { app, draft, requestId }: { app: AppId; draft: boolean; requestId: string }
+): Promise<Response> => {
+  const caller = await frameCaller(env, request, url, {
+    app,
+    draft,
+    mark: request.headers.get(pageBuildHeader),
+  });
+  if (caller === "signed-out") {
+    return errorResponse(
+      401,
+      authErrors.create("auth.unauthenticated"),
+      requestId
+    );
+  }
+  if (caller === "refused") {
+    return errorResponse(
+      403,
+      requestErrors.create("request.forbidden"),
+      requestId
+    );
+  }
+  if (draft && caller.run === undefined) {
+    return errorResponse(
+      403,
+      appErrors.create("app.preview_outdated"),
+      requestId
+    );
+  }
+  if (asked.kind === "stream") {
+    const { appStreamResponse } = await import("./page-calls.ts");
+    return await appStreamResponse(
+      request,
+      env,
+      caller,
+      asked.action,
+      requestId
+    );
+  }
+  if (asked.kind === "file") {
+    const { appFileResponse } = await import("./app-file-route.ts");
+    return await appFileResponse(request, env, caller, requestId);
+  }
+  const { frameProblemResponse } = await import("./app-frame-rpc.ts");
+  return await frameProblemResponse(request, env, caller, requestId);
+};
+
 /** Whether `request` is the App's address's own (`Sec-Fetch-Site: same-origin`). */
 const isOwn = (request: Request): boolean =>
   request.headers.get("sec-fetch-site") === "same-origin";
@@ -697,16 +1131,36 @@ const kitAnswer = async (
     : refusal(403);
 };
 
+/** One of the App's modules, for someone its cookie names who may use it here. */
+const moduleResponse = async (
+  env: Env,
+  request: Request,
+  url: URL,
+  { app, draft }: { app: AppId; draft: boolean }
+): Promise<Response> => {
+  const session = await cookieSession(env, request, url.host);
+  if (session === undefined || !(await mayUse(env, session, { app, draft }))) {
+    return refusal(403);
+  }
+  return (await pageModuleResponse(env, { app, draft }, url)) ?? refusal(404);
+};
+
 /**
  * What App `app`'s address answers `request` for `url` (`host`: Grasp's
  * own origin): a tab sent to Grasp, the document a frame opens with its
- * code, and the frame's own requests for its modules.
+ * code, and the frame's own requests: its modules, its socket, its
+ * streams, files and problems, and its cookie renewed.
  */
 const ownAnswer = async (
   env: Env,
   request: Request,
   url: URL,
-  { app, draft, host }: { app: AppId; draft: boolean; host: string }
+  {
+    app,
+    draft,
+    host,
+    requestId,
+  }: { app: AppId; draft: boolean; host: string; requestId: string }
 ): Promise<Response> => {
   const dest = request.headers.get("sec-fetch-dest");
   if (dest === "document") {
@@ -732,15 +1186,29 @@ const ownAnswer = async (
   ) {
     return await forgetResponse(env, request, url, host);
   }
-  // Everything else is the frame's own: never another origin's request.
-  if (!isOwn(request) || !url.pathname.startsWith(`${pageModulePath}/`)) {
-    return refusal(isOwn(request) ? 404 : 403);
+  if (url.pathname === pageLivePath) {
+    return await liveResponse(env, request, url, { app, draft, requestId });
   }
-  const session = await cookieSession(env, request, url.host);
-  if (session === undefined || !(await mayUse(env, session, { app, draft }))) {
+  // Everything else is the frame's own: never another origin's request.
+  if (!isOwn(request)) {
     return refusal(403);
   }
-  return (await pageModuleResponse(env, { app, draft }, url)) ?? refusal(404);
+  if (url.pathname === pageRenewPath) {
+    return request.method === "POST"
+      ? await renewResponse(env, request, url, { app, draft })
+      : refusal(404);
+  }
+  const data = frameRequestOf(url.pathname, request.method);
+  if (data !== undefined) {
+    return await frameRequestResponse(env, request, url, data, {
+      app,
+      draft,
+      requestId,
+    });
+  }
+  return url.pathname.startsWith(`${pageModulePath}/`)
+    ? await moduleResponse(env, request, url, { app, draft })
+    : refusal(404);
 };
 
 /** Whether `policy` makes a document of an origin of none: a `sandbox` without `allow-same-origin`. */
@@ -759,7 +1227,9 @@ const isOfNoOrigin = (policy: string | null): boolean =>
  * gives it an origin of none, and never sniffed into something else.
  */
 const atAppAddress = (response: Response): Response => {
-  if (frameDocuments.has(response)) {
+  // A frame's socket can't be copied, and runs nothing a frame could be
+  // sent to.
+  if (frameDocuments.has(response) || response.webSocket !== null) {
     return response;
   }
   const answer = new Response(response.body, response);
@@ -774,7 +1244,8 @@ const atAppAddress = (response: Response): Response => {
 const answerAt = async (
   env: Env,
   request: Request,
-  url: URL
+  url: URL,
+  requestId: string
 ): Promise<Response> => {
   const host = signInConfig(env)?.origin;
   if (host === undefined || request.headers.has("service-worker")) {
@@ -793,19 +1264,22 @@ const answerAt = async (
         // for those who build the App alone.
         draft: found.kind !== "published",
         host,
+        requestId,
       });
 };
 
 /**
  * Every answer on an App's address (`url`, which `isAppHost` said is
  * one), as the top of this file says: the kit's files at any of them;
- * at one an App has, the open, the entry, the
- * forgetting at sign-out, the App's modules and a tab sent to Grasp;
- * nothing else; and each of them inert but a frame's own document
+ * at one an App has, the open, the entry, the forgetting at sign-out, the
+ * App's modules, the frame's own requests of its App and a tab sent to
+ * Grasp; nothing else; and each of them inert but a frame's own document
  * (`atAppAddress`).
  */
 export const appHostResponse = async (
   env: Env,
   request: Request,
-  url: URL
-): Promise<Response> => atAppAddress(await answerAt(env, request, url));
+  url: URL,
+  requestId: string
+): Promise<Response> =>
+  atAppAddress(await answerAt(env, request, url, requestId));

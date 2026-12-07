@@ -40,10 +40,10 @@ import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
 // page-workflows.ts; the threat model is on GRA-626): its starts and
-// controls as calls of the workflow reference's mutations, relayed over
-// the page's connection to core, and its run and whether it may start one as the
+// controls as calls of the workflow reference's mutations, sent over
+// the frame's socket to its App, and its run and whether it may start one as the
 // reference's `run` and `canStart` queries, followed live through the
-// frame's own capability (`pages.frame`), each answer and push checked by
+// frame's own socket to its App, each answer and push checked by
 // the descriptors the SDK generates.
 
 mockIdpWith(idp);
@@ -83,14 +83,12 @@ describe(
       )
         .bind(app, colleague.userId, builder.userId, Date.now())
         .run();
-      const lease = await pageOf(builder, app);
-      const handle = await pageRuns(builder, app, lease, reference).start({
+      const frame = await pageOf(builder, app);
+      const handle = await pageRuns(frame, reference).start({
         who: "Ada",
       });
       const seenBy = async (person: Person, runId: string) => {
         const watched = await following(
-          person,
-          app,
           await pageOf(person, app),
           workflowQuery(reference, "run", { runId })
         );
@@ -103,8 +101,6 @@ describe(
       const cancelBy = async (person: Person) =>
         outcomeOf(
           await called(
-            person,
-            app,
             await pageOf(person, app),
             controlCommand(reference, "cancel", handle.runId, keyOf())
           )
@@ -128,8 +124,8 @@ describe(
 
     it("refuses a mutation of a workflow the release doesn't declare or doesn't have, args the declaration doesn't take, a query sent as a mutation and a mutation followed as a query, starting nothing", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const startWatched = await following(builder, app, lease, {
+      const frame = await pageOf(builder, app);
+      const startWatched = await following(frame, {
         reference: {
           name: `${reference.name}.mutations.start`,
           kind: "query",
@@ -141,7 +137,7 @@ describe(
       }, settles);
       await startWatched.subscription.release();
       const startOf = async (request: string) =>
-        outcomeOf(await called(builder, app, lease, request));
+        outcomeOf(await called(frame, request));
 
       expect({
         unknownAlias: await startOf(startCommand({ name: "workflows.other" })),
@@ -198,13 +194,13 @@ describe(
       const { builder, admin, app, grant, reference } = await boundApp({
         hold: "1 hour",
       });
-      const lease = await pageOf(builder, app);
-      const handle = await pageRuns(builder, app, lease, reference).start({
+      const frame = await pageOf(builder, app);
+      const handle = await pageRuns(frame, reference).start({
         who: "Ada",
       });
       await revokePermission(env, admin.acting, grant);
       // A page that follows them now: a fresh client, as a new tab's.
-      const channel = pageRuns(builder, app, lease, reference);
+      const channel = pageRuns(frame, reference);
       const stopBinding = channel.followBinding(() => {
         // Read below.
       });
@@ -240,21 +236,19 @@ describe(
     it("starts and shows nothing of the workflow it bound before, once a version binding another is published", async () => {
       const fixture = await boundApp({ hold: "1 hour" });
       const { builder, app, reference } = fixture;
-      const lease = await pageOf(builder, app);
-      const handle = await pageRuns(builder, app, lease, reference).start({
+      const frame = await pageOf(builder, app);
+      const handle = await pageRuns(frame, reference).start({
         who: "Ada",
       });
       // Another workflow bound by the App's next version: the run is of
       // the first, and the App holds no grant on the other.
       await fixture.rebind(await anotherWorkflow(builder));
-      const channel = pageRuns(builder, app, lease, reference);
+      const channel = pageRuns(frame, reference);
       const stopBinding = channel.followBinding(() => {
         // Read below.
       });
       const watched = await following(
-        builder,
-        app,
-        lease,
+        frame,
         workflowQuery(reference, "run", { runId: handle.runId })
       );
       await vi.waitFor(() => {
@@ -279,8 +273,8 @@ describe(
     it("tells a page already following a run as the App's start grant is revoked and given again", async () => {
       const fixture = await boundApp({ hold: "1 hour" });
       const { builder, admin, app, reference } = fixture;
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stop = channel.followRun(handle.runId, () => {
         // Read below.
@@ -310,8 +304,8 @@ describe(
     it("never shows a run as cancellable in a read the grant's revocation landed in", async () => {
       const fixture = await boundApp({ hold: "1 hour" });
       const { builder, admin, app, reference } = fixture;
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const handle = await channel.start({ who: "Ada" });
       const stop = channel.followRun(handle.runId, () => {
         // Read below.
@@ -347,14 +341,12 @@ describe(
       const { builder, app, reference } = await boundApp({
         definition: widerOf,
       });
-      const lease = await pageOf(builder, app);
-      const handle = await pageRuns(builder, app, lease, reference).start({
+      const frame = await pageOf(builder, app);
+      const handle = await pageRuns(frame, reference).start({
         who: "Ada",
       });
       const watched = await following(
-        builder,
-        app,
-        lease,
+        frame,
         workflowQuery(reference, "run", { runId: handle.runId })
       );
       await vi.waitFor(() => {
@@ -369,17 +361,17 @@ describe(
 
     it("gives a second subscription to a run the revision the first already has", async () => {
       const { builder, app, reference } = await boundApp({ hold: "1 hour" });
-      const lease = await pageOf(builder, app);
-      const handle = await pageRuns(builder, app, lease, reference).start({
+      const frame = await pageOf(builder, app);
+      const handle = await pageRuns(frame, reference).start({
         who: "Ada",
       });
       const watch = workflowQuery(reference, "run", { runId: handle.runId });
-      const first = await following(builder, app, lease, watch);
+      const first = await following(frame, watch);
       await vi.waitFor(() => {
         expect(shownOf(first.received.at(-1)?.outcome)).toBe("running");
       }, settles);
       // The same run on the same connection: one reading, shared.
-      const second = await following(builder, app, lease, watch);
+      const second = await following(frame, watch);
       await vi.waitFor(() => {
         expect(second.received.length).toBeGreaterThan(0);
       }, settles);
@@ -393,15 +385,13 @@ describe(
     it("shows nothing of a run and offers no start once a version rebinds the alias, then shows both again once the next binds it back", async () => {
       const fixture = await boundApp({ hold: "1 hour" });
       const { builder, app, reference } = fixture;
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const watched = await channel.start({ who: "Ada" });
       const watch = workflowQuery(reference, "run", { runId: watched.runId });
-      const first = await following(builder, app, lease, watch);
+      const first = await following(frame, watch);
       const binding = await following(
-        builder,
-        app,
-        lease,
+        frame,
         workflowQuery(reference, "canStart", {})
       );
       const canRun = () =>
@@ -425,7 +415,7 @@ describe(
         expect(shownOf(first.received.at(-1)?.outcome)).toBe("running");
         expect(canRun()).toBeTruthy();
       }, settles);
-      const second = await following(builder, app, lease, watch);
+      const second = await following(frame, watch);
       await vi.waitFor(() => {
         expect(second.received.length).toBeGreaterThan(0);
       }, settles);
@@ -454,12 +444,12 @@ describe(
 
     it("answers a page that subscribes after a run's result passed its retention with no result, whatever another page still shows", async () => {
       const { builder, app, reference } = await boundApp();
-      const lease = await pageOf(builder, app);
-      const handle = await pageRuns(builder, app, lease, reference).start({
+      const frame = await pageOf(builder, app);
+      const handle = await pageRuns(frame, reference).start({
         who: "Ada",
       });
       const watch = workflowQuery(reference, "run", { runId: handle.runId });
-      const first = await following(builder, app, lease, watch);
+      const first = await following(frame, watch);
       await vi.waitFor(() => {
         expect(shownOf(first.received.at(-1)?.outcome)).toBe("completed");
       }, settles);
@@ -469,7 +459,7 @@ describe(
         new Date(Date.now() + 1),
         new Date()
       );
-      const second = await following(builder, app, lease, watch);
+      const second = await following(frame, watch);
       await vi.waitFor(() => {
         expect(second.received.length).toBeGreaterThan(0);
       }, settles);

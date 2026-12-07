@@ -1,4 +1,4 @@
-import { fileChannel } from "@grasp-os/runtime/host";
+import { fileChannel } from "@grasp-os/runtime/page";
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -35,26 +35,21 @@ const { openedApp, colleagueOf } = appsOf(mockIdp());
 
 describe("an App's files", { timeout: 120_000 }, () => {
   it("recovers an answer whose body broke partway under the same upload", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     // The connection drops after the headers of the first start's and the
     // first finish's answers, a few bytes into their bodies.
     const broken = new Set<string>();
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) => {
-        const response = await page.fetch(path, init);
-        const step = path.endsWith("/finish") ? "finish" : path;
-        if (
-          (path.endsWith("/uploads") || path.endsWith("/finish")) &&
-          !broken.has(step)
-        ) {
-          broken.add(step);
-          return brokenPartway(response);
-        }
-        return response;
-      },
+    const channel = fileChannel(async (path, init) => {
+      const response = await page.fetch(path, init);
+      const step = path.endsWith("/finish") ? "finish" : path;
+      if (
+        (path.endsWith("/uploads") || path.endsWith("/finish")) &&
+        !broken.has(step)
+      ) {
+        broken.add(step);
+        return brokenPartway(response);
+      }
+      return response;
     });
     const bytes = png(fileLimits.chunkBytes + 5);
     const id = await upload(channel, blobOf(bytes, "image/png"));
@@ -66,23 +61,18 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("cancels an upload that failed for good after its start, so it holds none of the person's places", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     // Every chunk is refused for good, with no answer lost to send again.
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) => {
-        if (path.includes("/chunks/")) {
-          return await Promise.resolve(
-            Response.json(
-              { code: "file.content_mismatch", message: "Refused." },
-              { status: 422 }
-            )
-          );
-        }
-        return await page.fetch(path, init);
-      },
+    const channel = fileChannel(async (path, init) => {
+      if (path.includes("/chunks/")) {
+        return await Promise.resolve(
+          Response.json(
+            { code: "file.content_mismatch", message: "Refused." },
+            { status: 422 }
+          )
+        );
+      }
+      return await page.fetch(path, init);
     });
     const failed = await codeOf(upload(channel, blobOf(png(100), "image/png")));
     expect({
@@ -95,23 +85,18 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("answers an upload whose finish was refused after core published it with its file", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     // Core publishes the file; the page hears a refusal instead.
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) => {
-        const response = await page.fetch(path, init);
-        if (path.endsWith("/finish")) {
-          await response.body?.cancel();
-          return Response.json(
-            { code: "file.content_mismatch", message: "Refused." },
-            { status: 422 }
-          );
-        }
-        return response;
-      },
+    const channel = fileChannel(async (path, init) => {
+      const response = await page.fetch(path, init);
+      if (path.endsWith("/finish")) {
+        await response.body?.cancel();
+        return Response.json(
+          { code: "file.content_mismatch", message: "Refused." },
+          { status: 422 }
+        );
+      }
+      return response;
     });
     const bytes = png(100);
     const id = await upload(channel, blobOf(bytes, "image/png"));
@@ -122,7 +107,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("answers a cancellation with what won: cancelled, or the file when publication came first", async () => {
-    const { app, client, api, release, page } = await openedApp();
+    const { client, api, release, page } = await openedApp();
     const early = new AbortController();
     const cancelled = page.channel.upload(
       "files",
@@ -141,7 +126,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     // Cancelled while its finish is under way, the finish reaching core
     // first: the file, which its uploader has.
     const late = new AbortController();
-    const id = await orderedChannel(page, app, "finish").upload(
+    const id = await orderedChannel(page, "finish").upload(
       "files",
       blobOf(png(), "image/png"),
       "small.png",
@@ -171,9 +156,9 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("lets a cancellation sent while its upload is verified win, the file never readable", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     const cancel = new AbortController();
-    const finishing = orderedChannel(page, app, "cancel").upload(
+    const finishing = orderedChannel(page, "cancel").upload(
       "files",
       blobOf(png(), "image/png"),
       "late.png",
@@ -218,19 +203,14 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("settles a cancellation on core's answer, though the finish never answers", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     const { promise: stalled, resolve: unstall } =
       Promise.withResolvers<null>();
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) => {
-        if (path.endsWith("/finish")) {
-          await stalled;
-        }
-        return await page.fetch(path, init);
-      },
+    const channel = fileChannel(async (path, init) => {
+      if (path.endsWith("/finish")) {
+        await stalled;
+      }
+      return await page.fetch(path, init);
     });
     const cancel = new AbortController();
     const { promise: late, resolve: giveUp } = Promise.withResolvers<string>();
@@ -277,17 +257,13 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("cancels at once while a chunk's request is stalled, and sends a chunk stalled too long again", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     const cancel = new AbortController();
-    const quiet = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) =>
-        path.includes("/chunks/")
-          ? await neverAnswered(init)
-          : await page.fetch(path, init),
-    });
+    const quiet = fileChannel(async (path, init) =>
+      path.includes("/chunks/")
+        ? await neverAnswered(init)
+        : await page.fetch(path, init)
+    );
     const { promise: late, resolve: giveUp } = Promise.withResolvers<string>();
     const timer = setTimeout(() => {
       giveUp("still waiting on the chunk");
@@ -315,19 +291,13 @@ describe("an App's files", { timeout: 120_000 }, () => {
     // The first request of the second chunk stalls; given up on, it is
     // sent again, and the upload publishes.
     let stalls = 0;
-    const flaky = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      chunkMs: 300,
-      fetch: async (path, init) => {
-        if (path.endsWith("/chunks/1") && stalls === 0) {
-          stalls += 1;
-          return await neverAnswered(init);
-        }
-        return await page.fetch(path, init);
-      },
-    });
+    const flaky = fileChannel(async (path, init) => {
+      if (path.endsWith("/chunks/1") && stalls === 0) {
+        stalls += 1;
+        return await neverAnswered(init);
+      }
+      return await page.fetch(path, init);
+    }, 300);
     const bytes = png(fileLimits.chunkBytes + 5);
     const id = await upload(flaky, blobOf(bytes, "image/png"));
     await expect(page.channel.describe("files", id)).resolves.toMatchObject({
@@ -336,25 +306,20 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("cancels at once while its start is stalled, cancelling the upload the start made under its key", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     const cancel = new AbortController();
     let starts = 0;
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) => {
-        if (path.endsWith("/uploads")) {
-          starts += 1;
-          if (starts === 1) {
-            // It reaches core, which makes the upload; its answer never comes.
-            await page.fetch(path, init);
-            cancel.abort();
-            return await neverAnswered(init);
-          }
+    const channel = fileChannel(async (path, init) => {
+      if (path.endsWith("/uploads")) {
+        starts += 1;
+        if (starts === 1) {
+          // It reaches core, which makes the upload; its answer never comes.
+          await page.fetch(path, init);
+          cancel.abort();
+          return await neverAnswered(init);
         }
-        return await page.fetch(path, init);
-      },
+      }
+      return await page.fetch(path, init);
     });
     const { promise: late, resolve: giveUp } = Promise.withResolvers<string>();
     const timer = setTimeout(() => {
@@ -382,29 +347,24 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("answers a cancellation during its start as cancelled only once core says so", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     const cancel = new AbortController();
     let starts = 0;
-    const channel = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) => {
-        if (path.endsWith("/uploads")) {
-          starts += 1;
-          if (starts === 1) {
-            // It reaches core, which makes the upload; its answer never comes.
-            await page.fetch(path, init);
-            cancel.abort();
-            return await neverAnswered(init);
-          }
-          // Finding it again fails: nothing says it was cancelled.
-          throw Object.assign(new Error("Core can't be reached."), {
-            code: "internal.unavailable",
-          });
+    const channel = fileChannel(async (path, init) => {
+      if (path.endsWith("/uploads")) {
+        starts += 1;
+        if (starts === 1) {
+          // It reaches core, which makes the upload; its answer never comes.
+          await page.fetch(path, init);
+          cancel.abort();
+          return await neverAnswered(init);
         }
-        return await page.fetch(path, init);
-      },
+        // Finding it again fails: nothing says it was cancelled.
+        throw Object.assign(new Error("Core can't be reached."), {
+          code: "internal.unavailable",
+        });
+      }
+      return await page.fetch(path, init);
     });
     await expect(
       codeOf(
@@ -419,14 +379,9 @@ describe("an App's files", { timeout: 120_000 }, () => {
     await expect(fileStates(release)).resolves.toStrictEqual(["uploading:"]);
     // Cancelled before any start is sent: nothing began, so it is cancelled.
     let sent = 0;
-    const counting = fileChannel({
-      app,
-      lease: page.lease,
-      person: page.named,
-      fetch: async (path, init) => {
-        sent += 1;
-        return await page.fetch(path, init);
-      },
+    const counting = fileChannel(async (path, init) => {
+      sent += 1;
+      return await page.fetch(path, init);
     });
     const early = new AbortController();
     early.abort();
@@ -444,33 +399,28 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("cancels at once while asking core which chunks it holds is stalled, after a lost chunk or a finish that found one missing", async () => {
-    const { app, release, page } = await openedApp();
+    const { release, page } = await openedApp();
     const stalledAfter = async (lose: "chunk" | "finish") => {
       const cancel = new AbortController();
       let chunks = 0;
-      const channel = fileChannel({
-        app,
-        lease: page.lease,
-        person: page.named,
-        fetch: async (path, init) => {
-          if (asksHeld(path, init)) {
-            cancel.abort();
-            return await neverAnswered(init);
+      const channel = fileChannel(async (path, init) => {
+        if (asksHeld(path, init)) {
+          cancel.abort();
+          return await neverAnswered(init);
+        }
+        if (path.includes("/chunks/")) {
+          chunks += 1;
+          if (lose === "finish" && chunks === 1) {
+            // Answered without reaching core: the finish finds it missing.
+            return new Response(null, { status: 204 });
           }
-          if (path.includes("/chunks/")) {
-            chunks += 1;
-            if (lose === "finish" && chunks === 1) {
-              // Answered without reaching core: the finish finds it missing.
-              return new Response(null, { status: 204 });
-            }
-            const response = await page.fetch(path, init);
-            if (lose === "chunk" && chunks === 1) {
-              throw new TypeError("The connection was reset.");
-            }
-            return response;
+          const response = await page.fetch(path, init);
+          if (lose === "chunk" && chunks === 1) {
+            throw new TypeError("The connection was reset.");
           }
-          return await page.fetch(path, init);
-        },
+          return response;
+        }
+        return await page.fetch(path, init);
       });
       const { promise: late, resolve: giveUp } =
         Promise.withResolvers<string>();
@@ -503,10 +453,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("refuses to delete an upload that isn't finished: its uploader cancels it", async () => {
-    const { app, client, release, page } = await openedApp();
-    const file = await begunFile(
-      await rawChannel(page, app).begin(declaration())
-    );
+    const { client, release, page } = await openedApp();
+    const file = await begunFile(await rawChannel(page).begin(declaration()));
     await expect(
       codeOf(client.files.delete(permissions.files, { id: file }))
     ).resolves.toBe("file.not_found");
@@ -586,8 +534,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("expires an upload that wasn't finished in time, its start sent again answered so too", async () => {
-    const { app, release, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page } = await openedApp();
+    const raw = rawChannel(page);
     const declared = declaration();
     const file = await begunFile(await raw.begin(declared));
     // Past its time, before the alarm deleted it.

@@ -30,6 +30,8 @@ import { mockIdp } from "./idp.ts";
 import {
   allowsScript,
   appModulesOf,
+  enteredFrame,
+  frameApi,
   frameDocument,
   fromFrame,
   kitAddressesOf,
@@ -38,15 +40,15 @@ import {
   modulePartsOf,
   openedStaged,
   policyOf,
+  reported,
   sessionOf,
 } from "./page-frames.ts";
-import type { Framed, LoadedFrame } from "./page-frames.ts";
+import type { AppFrame, Framed, LoadedFrame } from "./page-frames.ts";
 import type { RawSettled } from "./sign-in.ts";
 import {
   firstVersion,
   followedVersion,
   openRawRpc,
-  openRpc,
   outcome,
   signedInApi,
 } from "./sign-in.ts";
@@ -128,13 +130,17 @@ const atStoppedClock = async <T>(
   }
 };
 
-/** Follows a query of the App, and lets go of it again. */
-const followAndRelease = async (person: Person, app: string): Promise<void> => {
-  const subscription = await person.api.pages
-    .frame(app, "")
-    .watchQuery("{}", noop);
+/** Follows a query of the App over `frame`'s socket, and lets go of it again. */
+const followAndRelease = async (
+  frame: Awaited<ReturnType<typeof frameApi>>
+): Promise<void> => {
+  const subscription = await frame.watchQuery("{}", noop);
   await subscription.release();
 };
+
+/** `person`'s page of `app` opened, and its frame entered at the App's address. */
+const openFrame = async (person: Person, app: string): Promise<AppFrame> =>
+  await enteredFrame(await person.api.pages.open(app));
 
 /** A report as an App's log stored it before problems were counted. */
 const earlier = (message: string) => ({
@@ -471,7 +477,7 @@ export const Route = createFileRoute("/")({ component: Plain });
         `${origin}${pageKitPath}`,
       ]).some(Boolean),
       file: allowed([
-        `${origin}${appFilesPath}/${"e".repeat(32)}/content`,
+        `${origin}${appFilesPath}/files/files/${"e".repeat(32)}/content`,
       ]).some(Boolean),
     }).toStrictEqual({
       own: true,
@@ -812,44 +818,20 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("keeps the newest problems a page reports in the App's error log, held to size", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const at = { version: 1, path: "/" };
-    await builder.api.pages.report(app, at, {
+    const frame = await openFrame(builder, app);
+    await reported(frame, {
       kind: "error",
       message: "Invoice 7 has no total",
       stack: "at Notes (app~src~routes~notes.js:3:9)",
     });
-    await builder.api.pages.report(app, at, {
-      kind: "console",
-      message: "x".repeat(10_000),
-    });
+    await reported(frame, { kind: "console", message: "x".repeat(10_000) });
     const refused = await Promise.all([
-      outcome(
-        builder.api.pages.report(
-          app,
-          at,
-          unchecked({ kind: "alert", message: "not a kind" })
-        )
-      ),
-      outcome(
-        builder.api.pages.report(
-          app,
-          at,
-          unchecked({ kind: "error", message: "x", userId: "someone-else" })
-        )
-      ),
-      outcome(
-        builder.api.pages.report(
-          app,
-          { version: 0, path: "/" },
-          { kind: "error", message: "no such version" }
-        )
-      ),
-      outcome(
-        builder.api.pages.report(
-          app,
-          { version: 99, path: "/" },
-          { kind: "error", message: "a version the App never had" }
-        )
+      reported(frame, { kind: "alert", message: "not a kind" }),
+      reported(frame, { kind: "error", message: "x", userId: "someone-else" }),
+      // Code core didn't serve: no build, so no version to report at.
+      reported(
+        { ...frame, build: undefined },
+        { kind: "error", message: "no version of the App's" }
       ),
     ]);
 
@@ -878,26 +860,18 @@ export const Route = createFileRoute("/")({ component: Notes });
         stack: "at Notes (app~src~routes~notes.js:3:9)",
       },
       rest: [],
-      refused: [
-        "page.invalid",
-        "page.invalid",
-        "page.invalid",
-        "app.version_not_found",
-      ],
+      refused: ["page.invalid", "page.invalid", "page.invalid"],
     });
   });
 
   it("keeps only the newest hundred different problems", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
+    const frame = await openFrame(builder, app);
     const log = await atStoppedClock(async (advance) => {
       for (let count = 1; count <= 101; count += 1) {
         // oxlint-disable-next-line no-await-in-loop -- in order
-        await builder.api.pages.report(
-          app,
-          { version: 1, path: "/" },
-          { kind: "error", message: `Problem ${count}` }
-        );
+        await reported(frame, { kind: "error", message: `Problem ${count}` });
         // Twenty a minute is all one person's pages may report.
         if (count % 20 === 0) {
           advance(minuteMs);
@@ -931,16 +905,9 @@ export const Route = createFileRoute("/")({ component: Notes });
       });
     });
 
-    await builder.api.pages.report(
-      app,
-      { version: 1, path: "/" },
-      { kind: "error", message: "A new problem" }
-    );
-    await builder.api.pages.report(
-      app,
-      { version: 1, path: "/" },
-      { kind: "error", message: "An older problem" }
-    );
+    const frame = await openFrame(builder, app);
+    await reported(frame, { kind: "error", message: "A new problem" });
+    await reported(frame, { kind: "error", message: "An older problem" });
 
     const { entries } = await builder.api.pages.errors(app);
     expect({
@@ -991,14 +958,9 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("writes the count of dropped reports once a minute at most, however often the log is read, and reads all of them", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const at = { version: 1, path: "/" };
+    const frame = await openFrame(builder, app);
     const report = async (): Promise<string> =>
-      await outcome(
-        builder.api.pages.report(app, at, {
-          kind: "error",
-          message: "Rendered too often",
-        })
-      );
+      await reported(frame, { kind: "error", message: "Rendered too often" });
     const stored = async (): Promise<number | undefined> =>
       await inAppStorage(
         app,
@@ -1050,7 +1012,7 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("keeps the same problem once, counted, as the newest", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const at = { version: 1, path: "/" };
+    const frame = await openFrame(builder, app);
     const loop = { kind: "error", message: "Rendered too often" } as const;
     for (const problem of [
       loop,
@@ -1062,7 +1024,7 @@ export const Route = createFileRoute("/")({ component: Notes });
       { ...loop, kind: "console" } as const,
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- in order
-      await builder.api.pages.report(app, at, problem);
+      await reported(frame, problem);
     }
 
     const { entries } = await builder.api.pages.errors(app);
@@ -1094,7 +1056,7 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("keeps a platform refusal once by its code, its message and stack header in the platform's English, whatever language its viewers saw it in", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const at = { version: 1, path: "/" };
+    const frame = await openFrame(builder, app);
     for (const problem of [
       {
         kind: "rejection",
@@ -1114,7 +1076,7 @@ export const Route = createFileRoute("/")({ component: Notes });
       { kind: "rejection", message: "No total.", code: "invoice.no_total" },
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- in order
-      await builder.api.pages.report(app, at, problem);
+      await reported(frame, problem);
     }
 
     const { entries } = await builder.api.pages.errors(app);
@@ -1142,26 +1104,23 @@ export const Route = createFileRoute("/")({ component: Notes });
     ]);
   });
 
-  it("keeps twenty of one person's flood of reports a minute, on any number of connections, and counts the rest in one number", async () => {
+  it("keeps twenty of one person's flood of reports a minute, from any number of frames, and counts the rest in one number", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const at = { version: 1, path: "/" };
-    // The same person again, on a connection of their own: a second tab,
-    // or a page changed to open more.
-    const second = await openRpc(builder.session);
-    const connections = [builder.api, second.core.authenticate()];
+    // The same person again, in a frame of their own: a second tab, or a
+    // page changed to open more.
+    const first = await openFrame(builder, app);
+    const second = await openFrame(builder, app);
 
     const result = await atStoppedClock(async (advance) => {
       const flood = await Promise.all(
         Array.from(
           { length: 300 },
           async (_value, index) =>
-            await outcome(
-              connections[index % 2]?.pages.report(app, at, {
-                kind: "error",
-                message: `Problem ${index}`,
-              }) ?? Promise.resolve()
-            )
+            await reported(index % 2 === 0 ? first : second, {
+              kind: "error",
+              message: `Problem ${index}`,
+            })
         )
       );
       const afterFlood = await builder.api.pages.errors(app);
@@ -1170,12 +1129,10 @@ export const Route = createFileRoute("/")({ component: Notes });
         Array.from(
           { length: 30 },
           async (_value, index) =>
-            await outcome(
-              builder.api.pages.report(app, at, {
-                kind: "error",
-                message: `Later problem ${index}`,
-              })
-            )
+            await reported(first, {
+              kind: "error",
+              message: `Later problem ${index}`,
+            })
         )
       );
       return {
@@ -1208,28 +1165,24 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("counts a report that says nothing valid against what a page may report", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const at = { version: 1, path: "/" };
+    const frame = await openFrame(builder, app);
 
     const result = await atStoppedClock(async () => {
       const malformed = await Promise.all(
         Array.from(
           { length: 20 },
           async (_value, index) =>
-            await outcome(
-              builder.api.pages.report(
-                app,
-                index % 2 === 0 ? at : unchecked({ version: "one" }),
-                unchecked({ kind: "alert", message: "not a kind", index })
-              )
+            await reported(
+              frame,
+              { kind: "alert", message: "not a kind", index },
+              index % 2 === 0 ? "/" : { version: "one" }
             )
         )
       );
-      const valid = await outcome(
-        builder.api.pages.report(app, at, {
-          kind: "error",
-          message: "Invoice 7 has no total",
-        })
-      );
+      const valid = await reported(frame, {
+        kind: "error",
+        message: "Invoice 7 has no total",
+      });
       return { malformed, valid, log: await builder.api.pages.errors(app) };
     });
 
@@ -1247,7 +1200,6 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("keeps two hundred reports a minute of an App's pages, whoever sends them", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const at = { version: 1, path: "/" };
     const problem = { kind: "error", message: "Rendered too often" } as const;
     const people = [builder];
     for (let person = 0; person < 10; person += 1) {
@@ -1262,14 +1214,14 @@ export const Route = createFileRoute("/")({ component: Notes });
       people.push(user);
     }
 
+    const frames = await Promise.all(
+      people.map(async (person) => await openFrame(person, app))
+    );
     const result = await atStoppedClock(async () => {
       // Each within what one person may report: twenty.
       const reports = await Promise.all(
-        people.flatMap(({ api }) =>
-          Array.from(
-            { length: 20 },
-            async () => await outcome(api.pages.report(app, at, problem))
-          )
+        frames.flatMap((frame) =>
+          Array.from({ length: 20 }, async () => await reported(frame, problem))
         )
       );
       return { reports, log: await builder.api.pages.errors(app) };
@@ -1293,11 +1245,13 @@ export const Route = createFileRoute("/")({ component: Notes });
     const app = await sampleApp(builder);
 
     const followed = await atStoppedClock(async () => {
+      // Opening the page counted one request already.
+      const frame = await frameApi(await openFrame(builder, app));
       const results: string[] = [];
       for (let attempt = 0; attempt < 25; attempt += 1) {
         // Let go at once, so never near the twenty a page may hold.
         // oxlint-disable-next-line no-await-in-loop -- follow, let go, follow again
-        results.push(await outcome(followAndRelease(builder, app)));
+        results.push(await outcome(followAndRelease(frame)));
       }
       return results;
     });
@@ -1305,20 +1259,16 @@ export const Route = createFileRoute("/")({ component: Notes });
     expect({
       followed: ended(followed, "ok"),
       refused: ended(followed, "page.rate_limited"),
-    }).toStrictEqual({ followed: 20, refused: 5 });
+    }).toStrictEqual({ followed: 19, refused: 6 });
   });
 
   it("refuses a value built from many messages deeper than values may be, before any of core's code runs, and passes one as deep", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
+    // The build the page names as it relays a decision of its frame's.
+    const { artifact, version } = await builder.api.pages.open(app);
     const raw = await openRawRpc(builder.session);
     const session = raw.push(["pipeline", 0, ["authenticate"], []]);
-    const frame = raw.push([
-      "pipeline",
-      session,
-      ["pages", "frame"],
-      [app, ""],
-    ]);
     // A value `base` levels deep, then `levels` more pushes, each an array
     // around the push before: no message is deeper than `base`.
     const built = (base: number, levels: number): number => {
@@ -1333,9 +1283,15 @@ export const Route = createFileRoute("/")({ component: Notes });
         await raw.pull(
           raw.push([
             "pipeline",
-            frame,
-            ["reviewDecision"],
-            ["run-1", "review", ["pipeline", pushed]],
+            session,
+            ["pages", "reviewDecision"],
+            [
+              app,
+              { artifact, version },
+              "run-1",
+              "review",
+              ["pipeline", pushed],
+            ],
           ])
         )
       );
@@ -1361,41 +1317,28 @@ export const Route = createFileRoute("/")({ component: Notes });
     });
   });
 
-  it("serves an App's functions only as a frame's call of one request as text: none on the connection itself, and nothing else runs", async () => {
+  it("serves an App's functions only as a frame's call of one request as text: none on the page's connection, and nothing else runs", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const raw = await openRawRpc(builder.session);
-    const session = raw.push(["pipeline", 0, ["authenticate"], []]);
-    const frame = raw.push([
-      "pipeline",
-      session,
-      ["pages", "frame"],
-      [app, ""],
-    ]);
+    const frame = await frameApi(await openFrame(builder, app));
     // A request that isn't text: refused before core reads it.
-    const notText = rawOutcome(
-      await raw.pull(
-        raw.push(["pipeline", frame, ["call"], [[["addNote", "Call Acme"]]]])
-      )
+    const notText = await outcome(
+      frame.call(unchecked([["addNote", "Call Acme"]]))
     );
     // A name and its arguments, as a server's own method would take them:
     // only a request the page's client writes is a call, and this is none.
-    const named = rawOutcome(
-      await raw.pull(
-        raw.push(["pipeline", frame, ["call"], ["addNote", [["Call Acme"]]]])
-      )
-    );
-    raw.close();
+    const named: unknown = await Reflect.apply(frame.call, frame, [
+      "addNote",
+      [["Call Acme"]],
+    ]);
 
     expect({
       notText,
       named: z
         .object({
-          answered: z.object({
-            result: z.object({ error: z.object({ code: z.string() }) }),
-          }),
+          result: z.object({ error: z.object({ code: z.string() }) }),
         })
-        .parse(named).answered.result.error.code,
+        .parse(named).result.error.code,
       connection: "call" in PagesRpc.prototype,
     }).toStrictEqual({
       notText: "page.invalid",
@@ -1407,14 +1350,10 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("refuses a value a key every object has carries in, a prototype and an error's own among them", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
+    // The build the page names as it relays a decision of its frame's.
+    const { artifact, version } = await builder.api.pages.open(app);
     const raw = await openRawRpc(builder.session);
     const session = raw.push(["pipeline", 0, ["authenticate"], []]);
-    const frame = raw.push([
-      "pipeline",
-      session,
-      ["pages", "frame"],
-      [app, ""],
-    ]);
     // A value 30 levels deep, then 100 pushes each an array around the last.
     let deep = raw.push(wireArrays(30));
     for (let level = 0; level < 100; level += 1) {
@@ -1428,9 +1367,15 @@ export const Route = createFileRoute("/")({ component: Notes });
         await raw.pull(
           raw.push([
             "pipeline",
-            frame,
-            ["reviewDecision"],
-            ["run-1", "review", { [key]: ["pipeline", pushed] }],
+            session,
+            ["pages", "reviewDecision"],
+            [
+              app,
+              { artifact, version },
+              "run-1",
+              "review",
+              { [key]: ["pipeline", pushed] },
+            ],
           ])
         )
       );
@@ -1448,9 +1393,11 @@ export const Route = createFileRoute("/")({ component: Notes });
         await raw.pull(
           raw.push([
             "pipeline",
-            frame,
-            ["reviewDecision"],
+            session,
+            ["pages", "reviewDecision"],
             [
+              app,
+              { artifact, version },
               "run-1",
               "review",
               [

@@ -64,8 +64,8 @@ export const artifactSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
  * Whether code gets an App's data now: `open`; `revoked` once the release
- * it runs was revoked; `unreviewed` for code Grasp didn't serve (no lease
- * core signed) while the App's data isn't `ordinary`
+ * it runs was revoked; `unreviewed` for code Grasp didn't serve (no mark
+ * of a build core made) while the App's data isn't `ordinary`
  * (@grasp-os/shared/data-policy). Core decides it again on every call and
  * every push.
  */
@@ -87,13 +87,16 @@ export {
   pageKitPath,
   pageLanguageOf,
   pageLanguages,
-  pageLeaseHeader,
+  pageLivePath,
+  pageBuildHeader,
+  pageBuildParameter,
   pageLimits,
   pageModulePath,
   pageEnterPath,
   pageEnteredPath,
   pageOpenPath,
-  pagePersonHeader,
+  pageProblemsPath,
+  pageRenewPath,
   pageSandbox,
   pageSignedOutPath,
   streamCallActions,
@@ -182,20 +185,29 @@ export interface PageBundle {
   /**
    * The SHA-256, in hex, of the code a frame runs (the pages' modules,
    * the kit's modules they load and their CSS), as core built it: what
-   * core leases the frame, and what its document runs and nothing else.
-   * The frame says it back once the pages have mounted
-   * (`pageFrameMounted`).
+   * the frame's document runs and nothing else. The frame says it back
+   * once the pages have mounted (`pageFrameMounted`).
    */
   artifact: string;
   /** Where the frame opens that build, once (`PageFrameOpen`). */
   frame: PageFrameOpen;
-  /**
-   * Core's word that it handed this person this build of this App, for
-   * the page to give back when it opens the frame (`PagesApi.frame`):
-   * opaque to the page, and worth nothing to anyone else.
-   */
-  lease: string;
 }
+
+/**
+ * The build of an App's release a page runs, as its bundle named it
+ * (`PageBundle`): what the page asks about it for its frame (its
+ * delivery, a decision of its runs), never what the frame says.
+ */
+export interface PageBuild {
+  artifact: string;
+  version: number;
+}
+
+/** A `PageBuild`, as the page sends one. */
+export const pageBuildSchema = z.strictObject({
+  artifact: artifactSchema,
+  version: z.int().min(1),
+}) satisfies z.ZodType<PageBuild>;
 
 const reportLimits = pageLimits.report;
 
@@ -447,27 +459,22 @@ export interface SubscriptionApi {
 }
 
 /**
- * One frame's way to its App, on the connection all of a tab's frames
- * share (`PagesApi.frame`): bound to the App, the build core leased the
- * frame and the person it was opened for. Each call is decided on that
- * build alone, never on what another frame of the App on the connection
- * runs: every call that reaches the App's data or runs is refused with
- * `page.revoked` once the release that build runs was revoked, or with
- * `page.unreviewed` when core leased the frame no build and the App's
- * data isn't `ordinary`, read before the call, before its answer and
- * before each push.
- * `close` (or letting go of the stub) releases everything the frame
- * follows through it, its live queries, at once;
- * a closed frame is refused every call (`page.invalid`).
+ * One frame's way to its App, over its own socket to the App's own
+ * address (`pageLivePath`, core's app-frame-rpc.ts): bound to the App,
+ * the build core marked the frame's document with and the person the
+ * address's cookie names. Each call is decided on that build alone:
+ * every call that reaches the App's data is refused with `page.revoked`
+ * once the release that build runs was revoked, or with `page.unreviewed`
+ * when it names no build core marked and the App's data isn't
+ * `ordinary`, read before the call, before its answer and before each
+ * push.
  */
 export interface PageFrameApi {
-  /** Whether the frame's build gets the App's data now. */
-  delivery: () => Promise<PageDelivery>;
   /**
    * Calls one of the App's public functions (spec 32.6): `request` is the
    * call as the page's client writes it (its reference, input and
-   * idempotency key, as JSON text), run on what the frame's lease names
-   * as the person. Answers core's `{ result }` whatever the function
+   * idempotency key, as JSON text), run on what the frame runs, as the
+   * person. Answers core's `{ result }` whatever the function
    * answered; rejects with core's refusal of the call itself. A
    * mutation's commit is answered only once every query this frame
    * follows that read a table it changed has had its result read again,
@@ -475,42 +482,6 @@ export interface PageFrameApi {
    * the call shows the change by then.
    */
   call: (request: string) => Promise<unknown>;
-  /**
-   * What the trusted host decision UI shows the person before they
-   * confirm the page's answer to the decision `decision` of one of the
-   * runs the App started (`DecisionsApi.review`).
-   */
-  reviewDecision: (
-    run: string,
-    decision: string,
-    answer: DecisionAnswerInput
-  ) => Promise<DecisionReview>;
-  /**
-   * Mints the person's one-use confirmation of the page's answer, as
-   * reviewed at `revision` (`DecisionsApi.confirm`), once they confirmed it
-   * in the page's own dialog: the page's alone, never reached from the
-   * frame. Audited as confirmed for a page.
-   */
-  confirmDecision: (
-    run: string,
-    decision: string,
-    revision: string,
-    answer: DecisionAnswerInput
-  ) => Promise<DecisionConfirmation>;
-  /**
-   * Answers the decision `decision` of one of the runs the App started,
-   * as the person, by the decision's own rules: only
-   * someone it is from, and never the run's starter unless it names
-   * exactly them, with the one-use confirmation the page minted once the
-   * person confirmed exactly this answer (`DecisionsApi.confirm`); the
-   * page never has it. Audited as answered on a page (`via: "page"`).
-   */
-  decide: (
-    run: string,
-    decision: string,
-    answer: DecisionAnswerInput,
-    confirmation?: string
-  ) => Promise<DecisionView>;
   /**
    * Follows one of the App's public queries (spec 11): `request` is the
    * call as a function call sends it (its reference and input, as JSON
@@ -525,19 +496,19 @@ export interface PageFrameApi {
    * again. One connection follows at most 100 queries at once, and a
    * person 500 of one App (`page.too_many_queries`). Core takes a push as
    * shown once what `onSnapshot` returned settles: the page returns once
-   * its frame holds it (apps/web page-host.ts).
+   * its frame holds it (@grasp-os/runtime's own-server.ts).
    */
   watchQuery: (
     request: string,
     onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ) => Promise<SubscriptionApi>;
-  close: () => Promise<void>;
 }
 
 /**
  * A signed-in person's way to an App's pages: for anyone with a role in
- * the App (`AppsApi`); its error log for its builders only. What a page
- * then asks of its App goes through its frame (`frame`).
+ * the App (`AppsApi`); its error log for its builders only. What a page's
+ * frame then asks of its App goes to the App's own address
+ * (`PageFrameApi`).
  */
 export interface PagesApi {
   /**
@@ -553,14 +524,58 @@ export interface PagesApi {
    * lists (guests reach no other list of Apps).
    */
   opensApps: () => Promise<OpenableApp[]>;
+  /** Whether `build` of the App, which a frame of the page runs, gets the App's data now. */
+  delivery: (app: string, build: PageBuild) => Promise<PageDelivery>;
   /**
-   * One frame's own way to the App (`PageFrameApi`), for the build the
-   * lease `open` gave it: how frames that share a connection each get
-   * their App's data on their own build, and let go of all they follow
-   * when they close. A lease core didn't sign for this person and App
-   * names no build: the frame is decided as code core didn't serve.
+   * What the trusted host decision UI shows the person before they
+   * confirm the page's answer to the decision `decision` of one of the
+   * runs the App started (`DecisionsApi.review`), for the page's frame
+   * running `build`.
    */
-  frame: (app: string, lease: string) => Promise<PageFrameApi>;
+  reviewDecision: (
+    app: string,
+    build: PageBuild,
+    run: string,
+    decision: string,
+    answer: DecisionAnswerInput
+  ) => Promise<DecisionReview>;
+  /**
+   * Mints the person's one-use confirmation of the page's answer, as
+   * reviewed at `revision` (`DecisionsApi.confirm`), once they confirmed it
+   * in the page's own dialog: the page's alone, never reached from the
+   * frame. Audited as confirmed for a page.
+   */
+  confirmDecision: (
+    app: string,
+    build: PageBuild,
+    run: string,
+    decision: string,
+    revision: string,
+    answer: DecisionAnswerInput
+  ) => Promise<DecisionConfirmation>;
+  /**
+   * Answers the decision `decision` of one of the runs the App started,
+   * as the person, by the decision's own rules: only
+   * someone it is from, and never the run's starter unless it names
+   * exactly them, with the one-use confirmation the page minted once the
+   * person confirmed exactly this answer (`DecisionsApi.confirm`); the
+   * page never has it. Audited as answered on a page (`via: "page"`).
+   */
+  decide: (
+    app: string,
+    build: PageBuild,
+    run: string,
+    decision: string,
+    answer: DecisionAnswerInput,
+    confirmation?: string
+  ) => Promise<DecisionView>;
+  /**
+   * A key that gives a frame at `address`, one of the App's own addresses,
+   * that entered for this person before, the cookie of their session now
+   * (`pageRenewPath`, core's app-hosts.ts): once, within a minute.
+   * Refused unless they may use the App at that address now.
+   */
+  renew: (address: string) => Promise<string>;
   /**
    * Follows the App's current version for the page (spec 11.5): one
    * subscription per App a tab's frames run, shared by all of them.
@@ -577,16 +592,6 @@ export interface PagesApi {
     app: string,
     onVersion: (push: AppVersionPush) => void
   ) => Promise<SubscriptionApi>;
-  /**
-   * Adds a problem in a page at `version` to the App's error log:
-   * `page.rate_limited` past what one person's pages, or all of the
-   * App's, may report a minute, whatever the report holds.
-   */
-  report: (
-    app: string,
-    at: { version: number; path: string },
-    problem: PageProblem
-  ) => Promise<void>;
   /** The App's error log. */
   errors: (app: string) => Promise<AppErrorLog>;
 }

@@ -13,6 +13,7 @@ import type { FileType } from "@grasp-os/shared/app-file-limits";
 import { deleteFileSchema, fileErrors } from "@grasp-os/shared/app-files";
 import type { UploadState } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf, auditEventSchema } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import {
@@ -22,15 +23,15 @@ import {
   requestErrors,
 } from "@grasp-os/shared/errors";
 import { readAtMost } from "@grasp-os/shared/http";
-import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { pageErrors, pageLeaseHeader } from "@grasp-os/shared/pages";
+import { pageErrors } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { functionRoles } from "./app-access.ts";
+import type { FrameCaller } from "./app-hosts.ts";
 import { loadRelease, requireNotRevoked } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { usableApp } from "./apps.ts";
@@ -49,16 +50,14 @@ import type {
   FileReader,
   Publishable,
 } from "./file-host.ts";
-import { identifyAppUser } from "./guest-access.ts";
-import { isOwnOrigin } from "./own-origin.ts";
-import { delivering, leasedBuild, personRefusal } from "./page-delivery.ts";
+import { delivering } from "./page-delivery.ts";
 import { admitted } from "./pages-rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
-// Core's file channel (spec 10.7.5): how a running App's page, through
-// its page, moves the bytes of its App's files, which never travel in a
-// JSON call. `<appFilesPath>/<app>/<alias>/…`, `<alias>` the files
-// resource the App declares:
+// Core's file channel (spec 10.7.5): how a running App's page moves the
+// bytes of its App's files, which never travel in a JSON call, at its
+// App's own address (app-hosts.ts). `<appFilesPath>/<alias>/…`, `<alias>`
+// the files resource the App declares:
 //
 // - `POST   uploads`                       starts an upload (name, type, size, hash)
 // - `GET    uploads/<file>`                where it is, to resume it
@@ -74,21 +73,17 @@ import { routeMember } from "./staff-audit.ts";
 // (file-host.ts, with its threat model); this route decides who is asking
 // and through what. Threat model, and how each is closed:
 //
-// - Another site acts in the person's name: every request needs the
-//   frame's lease in a header, verified for the person and App whatever
-//   the App's data (no form or link sends one, and a script on
-//   another site can't without a preflight core never answers), a fetch
-//   from another site is refused by its `Sec-Fetch-Site`, and every request
-//   that changes anything needs the deployment's own `Origin`.
-// - The frame was opened for one person and the browser's cookie is now
-//   someone else's: the page names the person its frame is for, and a
-//   request of anyone else is refused before it is counted or read
-//   (`personRefusal`), as a function call is.
+// - Another site or App acts in the person's name: the App's address
+//   takes only its own documents' requests (`Sec-Fetch-Site:
+//   same-origin`), with its own cookie, and every request needs the mark
+//   of a release's build the frame's document runs in a header, whatever
+//   the App's data (no form or link sends one).
 // - Someone without a role in the App, or who lost it, or a revoked
-//   release: the session is read on every request, the role checked
-//   (`appFor`), the release of the App's current version checked not
-//   revoked, and the request runs inside `delivering`, which checks the
-//   lease's build still gets the App's data before and after. A download decides
+//   release: the address's cookie's session is read on every request
+//   (app-hosts.ts), the role checked, the release of the App's current
+//   version checked not revoked, and the request runs inside
+//   `delivering`, which checks the marked build still gets the App's
+//   data before and after. A download decides
 //   again, before every chunk, whether the reader may read the file now
 //   (their roles, the records holding it, its tombstone) and the build
 //   still gets the App's data, and ends after `fileLimits.downloadMs`, so a revocation, a
@@ -125,8 +120,7 @@ type FileRequest =
     };
 
 /** Where a request is, as the path names it. */
-export interface FileRoute {
-  readonly app: string;
+interface FileRoute {
   readonly resource: string;
   readonly request: FileRequest;
 }
@@ -194,20 +188,15 @@ const fileRequestOf = (
 };
 
 /**
- * The file channel request `pathname` names with `method`; `not_found`
- * for a path under the channel that names none; undefined for any other
- * path.
+ * The file channel request `pathname` (under `appFilesPath`) names with
+ * `method`; undefined when it names none.
  */
-export const fileRouteOf = (
+const fileRouteOf = (
   pathname: string,
   method: string
-): FileRoute | "not_found" | undefined => {
-  const prefix = `${appFilesPath}/`;
-  if (!pathname.startsWith(prefix)) {
-    return undefined;
-  }
-  const [app = "", resource = "", kind, file, part, index, ...more] = pathname
-    .slice(prefix.length)
+): FileRoute | undefined => {
+  const [resource = "", kind, file, part, index, ...more] = pathname
+    .slice(appFilesPath.length + 1)
     .split("/");
   let request: FileRequest | undefined;
   if (more.length === 0 && kind === "uploads") {
@@ -221,14 +210,11 @@ export const fileRouteOf = (
     request = fileRequestOf(method, file, part);
   }
   const named =
-    segment.test(app) &&
     segment.test(resource) &&
     (request === undefined ||
       !("file" in request) ||
       segment.test(request.file));
-  return request !== undefined && named
-    ? { app, resource, request }
-    : "not_found";
+  return request !== undefined && named ? { resource, request } : undefined;
 };
 
 /** The operation a request needs its resource to declare. */
@@ -271,18 +257,6 @@ const statuses: Readonly<Record<string, number>> = {
 /** The status a refusal answers with. */
 const statusOf = (code: string): number =>
   Object.hasOwn(statuses, code) ? (statuses[code] ?? 403) : 403;
-
-/** Whether a request may come from where it did (see the header). */
-const fromOwnPage = (request: Request, env: Env): boolean => {
-  if (request.headers.get(pageLeaseHeader) === null) {
-    return false;
-  }
-  const site = request.headers.get("sec-fetch-site");
-  if (site !== null && site !== "same-origin") {
-    return false;
-  }
-  return request.method === "GET" || isOwnOrigin(request, env);
-};
 
 /** The longest JSON body the channel reads: a start's or a deletion's. */
 const jsonMaxBytes = 4096;
@@ -433,7 +407,7 @@ interface Channel {
   /** Whether who reads is one of Grasp's staff, as the audit log names them. */
   readonly staff: boolean;
   readonly resource: string;
-  /** Runs `work` while the lease's build is trusted, before and after. */
+  /** Runs `work` while the frame's build gets the App's data, before and after. */
   readonly within: <Answer>(work: () => Promise<Answer>) => Promise<Answer>;
   /**
    * Who reads, as the App's functions do: their roles now, its schema.
@@ -801,77 +775,55 @@ const answer = async (
 };
 
 /**
- * A request of core's file channel (see the header), for the person
- * signed in, as their page running the build its lease names.
+ * A request of core's file channel (see the header) under
+ * `appFilesPath`, for `caller`, whom
+ * the App's address read from its cookie (app-hosts.ts `frameCaller`), as
+ * their frame running the release's build its mark names.
  */
 export const appFileResponse = async (
   request: Request,
   env: Env,
-  route: FileRoute,
+  caller: FrameCaller,
   requestId: string
 ): Promise<Response> => {
-  if (!fromOwnPage(request, env)) {
+  const route = fileRouteOf(new URL(request.url).pathname, request.method);
+  if (route === undefined) {
     return errorResponse(
-      403,
-      requestErrors.create("request.forbidden"),
+      404,
+      requestErrors.create("request.not_found"),
       requestId
     );
-  }
-  // A staff member's ask is in the client's audit log, refused or
-  // not (staff-audit.ts).
-  const person = await routeMember(
-    env,
-    // A guest's too: an App's files are open to guests (guest-access.ts).
-    await identifyAppUser(env, request.headers, "app.files"),
-    "app.files",
-    {
-      app: route.app,
-      resource: route.resource,
-    }
-  );
-  if (person === undefined) {
-    return errorResponse(
-      401,
-      authErrors.create("auth.unauthenticated"),
-      requestId
-    );
-  }
-  // Someone other than the person the frame is for, before anything is
-  // counted or read.
-  const refusal = personRefusal(request.headers, person.userId);
-  if (refusal !== undefined) {
-    log.info("app_file.person_refused", { requestId, reason: refusal.code });
-    return errorResponse(statusOf(refusal.code), refusal, requestId);
   }
   const { request: asked, resource } = route;
   try {
+    // A staff member's ask is in the client's audit log, refused or
+    // not (staff-audit.ts).
+    const person = await routeMember(env, caller.person, "app.files", {
+      app: caller.app,
+      resource,
+    });
+    if (person === undefined) {
+      throw authErrors.create("auth.unauthenticated");
+    }
     // A chunk counts against a budget of its own, charged before anything
     // is looked up or read; everything else is a request of the person's
     // pages, counted before anything else is read.
     let app: AppId;
     if (asked.kind === "chunk") {
-      const named = appIdSchema.safeParse(route.app);
-      if (!named.success) {
-        throw requestErrors.create("request.not_found");
-      }
-      if (!(await appHost(env, named.data).admitChunk(person.userId))) {
+      if (!(await appHost(env, caller.app).admitChunk(person.userId))) {
         throw pageErrors.create("page.rate_limited");
       }
-      const found = await usableApp(env, person, named.data);
+      const found = await usableApp(env, person, caller.app);
       app = found.id;
     } else {
-      app = await admitted(env, person, route.app);
+      app = await admitted(env, person, caller.app);
     }
-    const build = await leasedBuild(
-      env,
-      person.userId,
-      app,
-      request.headers.get(pageLeaseHeader)
-    );
-    // A lease that doesn't verify, for this person and App, is no page
-    // of theirs, whatever the App's data: code core didn't serve runs
-    // without one elsewhere where the data is ordinary, but never moves
-    // files.
+    // Only a release's page moves files: a draft's preview has none, and
+    // code core didn't serve moves none, whatever the App's data.
+    if (caller.run?.kind === "draft") {
+      throw appErrors.create("app.preview_side_effect");
+    }
+    const build = caller.run?.build;
     if (build === undefined) {
       throw requestErrors.create("request.forbidden");
     }
@@ -885,7 +837,7 @@ export const appFileResponse = async (
     const reader = async (): Promise<FileReader> => {
       // The session, as it is now: a sign-out or a revoked session ends
       // a download between chunks.
-      const now = await identifyAppUser(env, request.headers, "app.files");
+      const now = await caller.read();
       if (now?.userId !== person.userId) {
         throw authErrors.create("auth.unauthenticated");
       }
