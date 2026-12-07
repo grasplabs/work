@@ -18800,6 +18800,10 @@ msgstr "The sender must sign with the new secret, which you see only once."
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "The service changed how it talks to Grasp, so nothing was done. Try again."
 
+#: src/inbox/items.ts
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
@@ -18835,10 +18839,6 @@ msgstr "The service is still finishing the connection. Try connecting again in a
 #: src/error-words.ts
 msgid "The service isn't responding, so nothing was connected. Try again in a minute."
 msgstr "The service isn't responding, so nothing was connected. Try again in a minute."
-
-#: src/inbox/items.ts
-msgid "The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support."
-msgstr "The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support."
 
 #: src/error-words.ts
 msgid "The service said: {said}"

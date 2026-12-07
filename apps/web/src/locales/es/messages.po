@@ -18800,6 +18800,10 @@ msgstr "Quien envía debe firmar con el secreto nuevo, que solo ves una vez."
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "El servicio ha cambiado su forma de comunicarse con Grasp, así que no se ha hecho nada. Vuelve a intentarlo."
 
+#: src/inbox/items.ts
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "El servicio no pudo decirle a Grasp de forma fiable qué ha cambiado, así que tus disparadores ahí no inician nada nuevo por ahora. Grasp lo vuelve a intentar cada hora. Volver a conectar no lo soluciona. Si no vuelve, contacta con el soporte de Grasp."
+
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "El servicio no ha podido aceptar esto, así que no se ha hecho nada. Vuelve a intentarlo más tarde y contacta con el soporte de Grasp si sigue pasando."
@@ -18835,10 +18839,6 @@ msgstr "El servicio todavía está terminando la conexión. Vuelve a intentar co
 #: src/error-words.ts
 msgid "The service isn't responding, so nothing was connected. Try again in a minute."
 msgstr "El servicio no responde, así que no se ha conectado nada. Vuelve a intentarlo dentro de un minuto."
-
-#: src/inbox/items.ts
-msgid "The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support."
-msgstr "El servicio volvía a empezar una y otra vez su lista de cambios, así que tus disparadores ahí no inician nada nuevo por ahora. Grasp lo vuelve a intentar cada hora. Volver a conectar no lo soluciona: si sigue así, contacta con el soporte de Grasp."
 
 #: src/error-words.ts
 msgid "The service said: {said}"

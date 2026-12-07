@@ -188,9 +188,10 @@ const windowOf = (width: number): void => {
 
 /**
  * The Inbox at `at`, in a window `width` wide, for an admin: `asked`,
- * `stopped` (at the connection "mail", Acme mail) and `requests` wait, core answering requests as `answers` says and Brain
- * questions as `answerGap` does; `notLoaded` are the reads that failed,
- * as the page's loader hands them.
+ * `stopped` (at the connection "mail", Acme mail) and `requests` wait,
+ * core answering requests as `answers` says and Brain questions as
+ * `answerGap` does; `notLoaded` are the reads that failed, as the page's
+ * loader hands them.
  */
 const shown = async ({
   asked = [],

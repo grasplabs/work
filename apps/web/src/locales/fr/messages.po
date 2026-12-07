@@ -18800,6 +18800,10 @@ msgstr "L’expéditeur doit signer avec le nouveau secret, que vous ne voyez qu
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "Le service a changé sa façon de communiquer avec Grasp, rien n’a donc été fait. Réessayez."
 
+#: src/inbox/items.ts
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "Le service n'a pas pu indiquer de façon fiable à Grasp ce qui a changé, vos déclencheurs n'y lancent donc plus rien de nouveau pour l'instant. Grasp réessaie toutes les heures. Le reconnecter n'y changera rien. Si cela ne revient pas, contactez le support Grasp."
+
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "Le service n’a pas pu accepter cela, rien n’a donc été fait. Réessayez plus tard, et contactez le support Grasp si cela continue."
@@ -18835,10 +18839,6 @@ msgstr "Le service est encore en train de finaliser la connexion. Réessayez de 
 #: src/error-words.ts
 msgid "The service isn't responding, so nothing was connected. Try again in a minute."
 msgstr "Le service ne répond pas, rien n’a donc été connecté. Réessayez dans une minute."
-
-#: src/inbox/items.ts
-msgid "The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support."
-msgstr "Le service recommençait sans cesse sa liste de modifications, vos déclencheurs n'y lancent donc plus rien de nouveau pour l'instant. Grasp réessaie toutes les heures. Le reconnecter n'y changera rien : si cela continue, contactez le support Grasp."
 
 #: src/error-words.ts
 msgid "The service said: {said}"

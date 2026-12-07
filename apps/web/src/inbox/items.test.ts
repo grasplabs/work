@@ -419,7 +419,7 @@ describe(inboxItems, () => {
       },
       sourceFailed: {
         body: [
-          "The service kept starting its list of changes over, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it: if it goes on, contact Grasp support.",
+          "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support.",
         ],
         about: undefined,
       },
