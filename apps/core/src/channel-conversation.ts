@@ -634,9 +634,6 @@ export class ChannelConversation extends ConversationObject {
     const { locale, request } = askedBy(asking?.key ?? null);
     // Read before what waits: only these can be known decided after it.
     const mailed = runs.mailed();
-    // Read before any card goes: a refusal stops the turn that waits on
-    // it, never one started since.
-    const held = this.conversation.write.get();
     const { cards, waiting, apps } = await heldCards(
       this.ownEnv,
       {
@@ -651,30 +648,36 @@ export class ChannelConversation extends ConversationObject {
       this.#heldShown(turn.turnId)
     );
     for (const { card, writes } of cards) {
-      const parked = held !== undefined && writes.includes(held.id);
+      // Read as the card goes, nothing awaited between: whether it shows
+      // the change a turn waits on now, whose end then says the line.
+      const now = this.conversation.write.get();
+      const parked = now !== undefined && writes.includes(now.id);
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
       if (!(await this.#sent(thread, card, locale, !parked))) {
         // Never taken, the same card refused again, and decided nowhere
-        // else: its writes to an App declined; a change its turn waits on
-        // stops that turn, whose end declines it and says something went
-        // wrong (`#giveUp`).
+        // else: its writes to an App declined; a change its turn still
+        // waits on stops that turn, whose end declines it and says
+        // something went wrong (`#giveUp`).
         // oxlint-disable-next-line no-await-in-loop -- once a card refused
         await this.#declineUnshown(
           where,
           writes.filter((id) => apps.includes(id))
         );
-        if (parked) {
+        const waits = this.conversation.write.get();
+        if (waits !== undefined && writes.includes(waits.id)) {
           // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
-          await this.conversation.abort(held.turnId);
+          await this.conversation.abort(waits.turnId);
           return;
         }
       }
       this.#write(() => {
-        const shown = this.#heldShown(turn.turnId).filter((id) =>
+        // The turn as it is marked: its latest code run's.
+        const marked = runs.latestTurn()?.turnId ?? turn.turnId;
+        const shown = this.#heldShown(marked).filter((id) =>
           waiting.includes(id)
         );
         this.ctx.storage.kv.put(heldShownKey, {
-          turn: turn.turnId,
+          turn: marked,
           ids: [...shown, ...writes],
         });
         runs.forgetMailed(mailed.filter((id) => !waiting.includes(id)));

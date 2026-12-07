@@ -1659,6 +1659,45 @@ const sendThenSearch = async (
   return { person, mail };
 };
 
+/**
+ * Connect as everything core reaches it by: each call of its `method`
+ * kept until `release` (`asked` counts them as they reach it), as one
+ * slow to answer is; every other call as it is. Connect again as it was
+ * at the test's end.
+ */
+const connectHolding = (method: string) => {
+  const read = { asked: 0, open: false };
+  const { CONNECT: connect } = env;
+  Reflect.set(
+    env,
+    "CONNECT",
+    new Proxy(connect, {
+      get: (target, name): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        if (typeof value !== "function") {
+          return value;
+        }
+        return async (...args: unknown[]): Promise<unknown> => {
+          if (name === method) {
+            read.asked += 1;
+            while (!read.open) {
+              // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+              await scheduler.wait(10);
+            }
+          }
+          return await Reflect.apply(value, target, args);
+        };
+      },
+    })
+  );
+  const release = () => {
+    read.open = true;
+    Reflect.set(env, "CONNECT", connect);
+  };
+  onTestFinished(release);
+  return { read, release };
+};
+
 describe(
   "a Teams card of a change its step waits on that Teams never takes",
   setUpTime,
@@ -1777,46 +1816,65 @@ describe(
         failed: 0,
       });
     });
+
+    it("stops the turn whose change's card Teams refuses, though the change was held while delivery read what waited", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { person, mail } = await mailing((send) => [
+        saying("Nothing to send yet.", "return 1;"),
+        says("Ask me to send it."),
+        saying("It waits for you.", send({ to: "ben@acme.test", subject })),
+      ]);
+      const { conversation } = person.teams;
+      // Delivery reads what waits for the person only once the test lets it.
+      const { read, release } = connectHolding("listPendingActions");
+      await handOver(messageFrom(person.teams, { text: "Anything to send?" }));
+      await vi.waitFor(
+        () => {
+          expect(read.asked).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // Meanwhile the next turn holds a change and waits on its person.
+      await failsOnce(conversation, subject, 400);
+      await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      const object = await conversationObject(person);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("parked");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      release();
+      await refusedIn(conversation, subject);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("settled");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await deliverySettled(object);
+
+      expect({
+        said: await timesSaid(conversation, say("failed", "en")),
+        shown: await postedWith(conversation, subject),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ said: 1, shown: false, waiting: 0, sent: 0 });
+    });
   }
 );
-
-/**
- * Connect as everything core reaches it by: its read of a held call
- * (`heldCall`) kept until `release`, as one slow to answer is; every other
- * call as it is. Connect again as it was at the test's end.
- */
-const connectHoldingHeldCall = () => {
-  const read = { asked: 0, open: false };
-  const { CONNECT: connect } = env;
-  Reflect.set(
-    env,
-    "CONNECT",
-    new Proxy(connect, {
-      get: (target, name): unknown => {
-        const value: unknown = Reflect.get(target, name);
-        if (typeof value !== "function") {
-          return value;
-        }
-        return async (...args: unknown[]): Promise<unknown> => {
-          if (name === "heldCall") {
-            read.asked += 1;
-            while (!read.open) {
-              // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
-              await scheduler.wait(10);
-            }
-          }
-          return await Reflect.apply(value, target, args);
-        };
-      },
-    })
-  );
-  const release = () => {
-    read.open = true;
-    Reflect.set(env, "CONNECT", connect);
-  };
-  onTestFinished(release);
-  return { read, release };
-};
 
 describe(
   "a Teams card of a change whose conversation restarted before it was posted",
@@ -1836,7 +1894,7 @@ describe(
       await refusedIn(conversation, subject);
       // Set up again after a restart, its step asks connect after the
       // change, which answers only once the test lets it.
-      const { read, release } = connectHoldingHeldCall();
+      const { read, release } = connectHolding("heldCall");
       await restart(await conversationObject(person));
       // A stub of its own: one to an object that restarted stays broken.
       const object = await conversationObject(person);
