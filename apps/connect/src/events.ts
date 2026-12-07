@@ -202,22 +202,21 @@ const kindOf = (type: string): EventKind | undefined =>
 
 /**
  * Whether a source of `type` may have a sync index (sync-index.ts): any
- * but one of connect's own types or of this release's declared events,
- * which never stage a page. A sync this release no longer declares still
- * may: the index its sources had stays until each is erased.
+ * of a declared type (its type has the separator), sync or event, of this
+ * release or not; never one of connect's own types, which no release
+ * declares. Never this release's manifest: a sync a release no longer
+ * declares, or declares again as an event, still has the index its
+ * sources wrote, until each is erased.
  *
- * A declared event a release dropped counts too: its type has the form a
- * sync's has (`<connector>.<name>`), the release knows neither, and a
- * row's empty cursor would only guess (a declared event loses its cursor
- * too). Stopping such a source erases an index it never had (creating an
- * empty object that remembers the source) and drops its waiting events,
- * counted in the audit event's `dropped`, which before stayed for core to
- * deliver: the last the source read before its release dropped the
- * event, after which its triggers get nothing anyway. They lose those
- * few, and the audit log says how many.
+ * So a declared event's source counts too. Stopping one erases an index
+ * it never had (creating an object that holds only its counters and
+ * the source, erased), and drops its waiting events, counted in the audit
+ * event's `dropped`, which before stayed for core to deliver: a source
+ * stops only once no trigger may listen there any more (its trigger gone
+ * or moved, its connection disconnected, its owner erased).
  */
 export const mayHoldIndex = (type: string): boolean =>
-  kindOf(type) === undefined && declaredEventOf(type) === undefined;
+  type.includes(declaredTypeSeparator);
 
 /** Most pages one read goes through. */
 const readMaxPages = 5;

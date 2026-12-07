@@ -336,17 +336,17 @@ const dealRequests = (): string[] =>
     .filter(({ path }) => path.startsWith("/api/v2/deals"))
     .map(({ path }) => path);
 
-/** The index of connection `id`'s deals sync. */
-const indexOf = (id: string) =>
-  syncIndex(env, { connectionId: id, feed: type, place: "" });
+/** The index of connection `id`'s deals sync, or of its sync `feed`. */
+const indexOf = (id: string, feed = type) =>
+  syncIndex(env, { connectionId: id, feed, place: "" });
 
 /**
- * The tables of connection `id`'s index that hold a row: all but its
- * counters (`state`), the sources erased there (`erased_sources`) and its
- * migrations, which say nothing of any record.
+ * The tables of connection `id`'s index (of its sync `feed`) that hold a
+ * row: all but its counters (`state`), the sources erased there
+ * (`erased_sources`) and its migrations, which say nothing of any record.
  */
-const heldIn = async (id: string): Promise<string[]> =>
-  await runInDurableObject(indexOf(id), (_instance, state) =>
+const heldIn = async (id: string, feed = type): Promise<string[]> =>
+  await runInDurableObject(indexOf(id, feed), (_instance, state) =>
     state.storage.sql
       .exec<{ name: string }>(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name NOT IN ('state', 'erased_sources', '__drizzle_migrations') ORDER BY name"
@@ -693,6 +693,60 @@ const endedWhileTaken = async (end: End) => {
 
 /** Nothing of a source left: no row of its index, no event waiting, nothing told. */
 const nothingLeft = { held: [], waiting: 0, told: [] };
+
+/** A declared event of this release's: a deal won, polled, never a sync. */
+const declaredEvent = "sample-deals/deal.won";
+
+/**
+ * What is left of a source whose type an earlier release declared as a
+ * sync, and that wrote its index then, once this release, which declares
+ * the name as a plain event, sees `end` come: its index's rows, and
+ * whether its row is still there.
+ */
+const redeclaredLeft = async (end: End) => {
+  const connection = await connected("personal");
+  const source = crypto.randomUUID();
+  const now = Date.now();
+  await env.DB.prepare(
+    "INSERT INTO event_sources (id, connection_id, type, resource, poll_at, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?, ?)"
+  )
+    .bind(source, connection.id, declaredEvent, now, now, now)
+    .run();
+  // A page of changes it read then, through the index's own stage and
+  // commit.
+  const index = indexOf(connection.id, declaredEvent);
+  const at = await index.checkpoint("changes");
+  const staged = await index.stage({
+    source,
+    stream: "changes",
+    from: at.checkpoint,
+    after: at.after,
+    records: [{ id: "7", hash: "a".repeat(64) }],
+    deleted: [],
+    checkpoint: "its checkpoint",
+    hasMore: false,
+    leaseEnds: now,
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+  const before = await heldIn(connection.id, declaredEvent);
+  await end(connection);
+  const sources = await sourceIdsOf(connection.id);
+  return {
+    before,
+    held: await heldIn(connection.id, declaredEvent),
+    listed: sources.includes(source),
+  };
+};
+
+/** Its index held what the sync wrote; nothing of it is left. */
+const redeclaredGone = {
+  before: ["checkpoints", "records"],
+  held: [],
+  listed: false,
+};
 
 /** How many bytes `text` takes as UTF-8. */
 const utf8Length = (text: string): number =>
@@ -2028,6 +2082,22 @@ describe("a sync connect reads where a listener names it", () => {
       left: { held: [], waiting: 0, sources: 0 },
       recorded: [["connection.events.stopped", { type, dropped: 1 }]],
     });
+  });
+
+  it("erases the index a source wrote under a sync once its trigger stops listening, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(unpicked)).resolves.toStrictEqual(
+      redeclaredGone
+    );
+  });
+
+  it("erases the index a source wrote under a sync once its connection is disconnected, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(disconnected)).resolves.toStrictEqual(
+      redeclaredGone
+    );
+  });
+
+  it("erases the index a source wrote under a sync with its owner, after a release declared its name as a plain event", async () => {
+    await expect(redeclaredLeft(erased)).resolves.toStrictEqual(redeclaredGone);
   });
 
   it("keeps nothing of a read whose source's stop died after the erase, before removing it", async () => {
