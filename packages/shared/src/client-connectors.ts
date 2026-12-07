@@ -4,6 +4,8 @@ import { appLimits } from "./app-limits.ts";
 import { appPathSchema } from "./apps.ts";
 import { askLine } from "./chat.ts";
 import type { clientConnectorIdSchema } from "./connect.ts";
+import { toolReachSchema } from "./connect.ts";
+import type { DraftProblem } from "./drafts.ts";
 import { defineErrorFamily } from "./errors.ts";
 
 // A client's own connector, built in Grasp by its builders and their
@@ -60,6 +62,95 @@ export const clientConnectorFileChangesSchema = z
     (changes) => Object.keys(changes).length <= clientConnectorLimits.files,
     { message: `At most ${clientConnectorLimits.files} files at once` }
   );
+
+/**
+ * Where a connector's draft keeps what it is made of: the module that
+ * exports it (`entry`), which its builders write; the tools generated from
+ * its vendor's spec (`tools`), which regeneration replaces; and the spec
+ * itself, as JSON or YAML, which is no part of its code (`specs`).
+ */
+export const clientConnectorFiles = {
+  entry: "connector.ts",
+  tools: "tools.gen.ts",
+  specs: { json: "openapi.json", yaml: "openapi.yaml" },
+} as const;
+
+/** The path a spec is kept at in a connector's draft: JSON as itself, anything else as YAML. */
+export const specPathOf = (spec: string): string =>
+  spec.trimStart().startsWith("{")
+    ? clientConnectorFiles.specs.json
+    : clientConnectorFiles.specs.yaml;
+
+/** Whether `path` is where a draft keeps its spec, which is checked as no code. */
+export const isSpecPath = (path: string): boolean =>
+  Object.values<string>(clientConnectorFiles.specs).includes(path);
+
+/** A client connector, as its builders list it. */
+export interface ClientConnector {
+  id: ClientConnectorId;
+  title: string;
+  /** The member who created it. */
+  createdBy: string;
+  createdAt: string;
+}
+
+/**
+ * A connector to create from its vendor's OpenAPI spec (`spec`, its text),
+ * read from `url`, an HTTPS address its relative servers are read against
+ * and its generated tools record. `scheme` names the spec's security
+ * scheme where it offers several; `reach` says whom its tools reach, which
+ * no spec says (`others` unless it is less).
+ */
+export const clientConnectorFromSpecSchema = z.strictObject({
+  title: clientConnectorTitleSchema,
+  spec: z.string().min(1).max(clientConnectorLimits.totalLength),
+  url: z.url({ protocol: /^https$/u }),
+  scheme: z.string().min(1).max(256).optional(),
+  reach: toolReachSchema.optional(),
+});
+export type ClientConnectorFromSpec = z.input<
+  typeof clientConnectorFromSpecSchema
+>;
+
+/**
+ * What creating a connector from a spec made: the connector, its draft
+ * holding the spec and the tools generated from it (`tools` of them, the
+ * operations left out listed up to 50 and the rest counted); or, with
+ * nothing created, what is wrong with the spec.
+ */
+export type ClientConnectorFromSpecAnswer =
+  | {
+      ok: true;
+      connector: ClientConnector;
+      tools: number;
+      skipped: { operation: string; reason: string }[];
+      moreSkipped: number;
+    }
+  | { ok: false; problems: DraftProblem[] };
+
+/**
+ * The company's own connectors (`session.clientConnectors`), for its
+ * admins and builders, who read and write every one of them; anyone else
+ * is refused (`role.forbidden`). A connector's draft is read, written and
+ * checked through `drafts` (subject kind `connector`).
+ */
+export interface ClientConnectorsApi {
+  /** Every connector not deleted, newest first. */
+  list: () => Promise<ClientConnector[]>;
+  /** One connector; `connector.not_found` for one deleted or never made. */
+  get: (connector: string) => Promise<ClientConnector>;
+  /** A new connector titled `title`, its draft empty. */
+  create: (title: string) => Promise<ClientConnector>;
+  /**
+   * A new connector from its vendor's spec, its tools generated into its
+   * draft beside the spec; nothing is created when the spec gives none.
+   */
+  createFromSpec: (
+    request: ClientConnectorFromSpec
+  ) => Promise<ClientConnectorFromSpecAnswer>;
+  /** Deletes a connector and erases its draft. */
+  delete: (connector: string) => Promise<void>;
+}
 
 /** Why a call about a client connector was refused. */
 export const clientConnectorErrors = defineErrorFamily({

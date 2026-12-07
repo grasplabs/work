@@ -7,6 +7,7 @@ import { brainAgentApi } from "./agent-brain.ts";
 import { buildApi } from "./agent-builds.ts";
 import { defineCapability } from "./agent-capabilities.ts";
 import { connectionsApi } from "./agent-connections.ts";
+import { connectorBuildApi } from "./agent-connector-build.ts";
 import {
   auditRefusal,
   auditToolCall,
@@ -198,6 +199,7 @@ export const agentApis: readonly AgentApi[] = [
   buildApi,
   workflowsApi,
   workflowBuildApi,
+  connectorBuildApi,
   skillsApi,
   brainAgentApi,
 ];
@@ -235,6 +237,7 @@ const sharedApis = [
 const buildingApiNames: ReadonlySet<string> = new Set([
   "build",
   "workflowBuild",
+  "connectorBuild",
 ]);
 const nonBuildingApis = agentApis.filter(
   ({ name }) => !buildingApiNames.has(name)

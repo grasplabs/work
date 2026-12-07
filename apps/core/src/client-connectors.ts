@@ -1,23 +1,33 @@
+import type { Diagnostic } from "@grasp-os/compiler";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   clientConnectorErrors,
   clientConnectorFileChangesSchema,
+  clientConnectorFiles,
+  clientConnectorFromSpecSchema,
   clientConnectorLimits,
   clientConnectorTitleSchema,
+  isSpecPath,
+  specPathOf,
 } from "@grasp-os/shared/client-connectors";
-import type { ClientConnectorId } from "@grasp-os/shared/client-connectors";
+import type {
+  ClientConnector,
+  ClientConnectorFromSpecAnswer,
+  ClientConnectorId,
+} from "@grasp-os/shared/client-connectors";
 import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
-import { draftErrors } from "@grasp-os/shared/drafts";
-import type { Draft } from "@grasp-os/shared/drafts";
+import { draftCheckMaxProblems, draftErrors } from "@grasp-os/shared/drafts";
+import type { Draft, DraftCheck, DraftProblem } from "@grasp-os/shared/drafts";
 import { toHex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { requireBuilder } from "@grasp-os/shared/roles";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 import { clientConnectors } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import { targetTypes } from "./draft-store.ts";
@@ -33,8 +43,10 @@ import { pathCollisions } from "./path-collisions.ts";
 // own object (connector-draft.ts, the store draft-store.ts), as an App's
 // and a workflow's are, with the same revisions, conflicts, checkpoints
 // and audit; its row in core's database holds only what is read across
-// connectors. Checking a draft, recording answers into it and sealing it
-// come later; nothing publishes one yet.
+// connectors. A draft is checked (`checkConnectorDraft`): type-checked
+// against the connector SDK and built, in the sandbox
+// (connector-check.ts). Recording answers into it and sealing it come
+// later; nothing publishes one yet.
 //
 // Threat model, and how each is closed:
 //
@@ -57,13 +69,16 @@ import { pathCollisions } from "./path-collisions.ts";
 //   (`clientConnectorLimits`), checked against the draft read at the
 //   revision a write is over, which the store then lands it on or
 //   refuses; a draft over them may still shrink.
-
-/** A client connector as its builders see it. */
-export interface ClientConnector {
-  id: ClientConnectorId;
-  title: string;
-  createdAt: string;
-}
+// - A hostile spec (huge, nested deep, `$ref` cycles, YAML aliases, a
+//   `$ref` to a URL): no larger than a draft may be (2,000,000
+//   characters), and read only by the spec reader, in an isolate of its
+//   own with no network, whose bounds stop it as the spec's own failure
+//   (connector-check.ts). Core parses none of it; it is kept in the draft
+//   as text, and only the generator's code is written beside it.
+// - Generated or written code that is hostile: checked and built only in
+//   the sandbox, its build importing nothing but the connector SDK and its
+//   own files; nothing here runs it. What connect will run is decided in
+//   connect, never by this check.
 
 /** The audit entry of `action` on connector `id` by `by`. */
 const entryOf = (
@@ -142,6 +157,122 @@ export const connectorDrafted = async (
   return { subject, live, object: () => connectorDraft(env, id) };
 };
 
+/** How large a draft's files are, against `clientConnectorLimits`. */
+const sizeOf = (
+  files: ReadonlyMap<string, string>
+): { files: number; length: number } => {
+  let length = 0;
+  for (const content of files.values()) {
+    length += content.length;
+  }
+  return { files: files.size, length };
+};
+
+/**
+ * Refuses a draft of size `after`, once `before`, as `connector.too_large`
+ * where it is over `clientConnectorLimits` and grew: a draft over them may
+ * still shrink.
+ */
+const refuseGrowth = (
+  before: { files: number; length: number },
+  after: { files: number; length: number }
+): void => {
+  const over =
+    after.files > clientConnectorLimits.files ||
+    after.length > clientConnectorLimits.totalLength;
+  if (over && (after.files > before.files || after.length > before.length)) {
+    throw clientConnectorErrors.create("connector.too_large", {
+      files: after.files,
+      maxFiles: clientConnectorLimits.files,
+      length: after.length,
+      maxLength: clientConnectorLimits.totalLength,
+    });
+  }
+};
+
+/** A connector's row, as its builders list it. */
+const listed = {
+  id: clientConnectors.id,
+  title: clientConnectors.title,
+  createdBy: clientConnectors.createdBy,
+  createdAt: clientConnectors.createdAt,
+};
+
+/** `row` as its builders read it. */
+const connectorOf = (row: {
+  id: string;
+  title: string;
+  createdBy: string;
+  createdAt: Date;
+}): ClientConnector => ({
+  id: clientConnectorIdSchema.parse(row.id),
+  title: row.title,
+  createdBy: row.createdBy,
+  createdAt: row.createdAt.toISOString(),
+});
+
+/**
+ * The company's connectors not deleted, newest first, for `by`, who must
+ * build: all of them, as a company has a few.
+ */
+export const listClientConnectors = async (
+  env: Env,
+  by: Acting
+): Promise<ClientConnector[]> => {
+  requireBuilder(by);
+  const rows = await drizzle(env.DB)
+    .select(listed)
+    .from(clientConnectors)
+    .where(isNull(clientConnectors.deletedAt))
+    // Of two made in one millisecond, the later made first.
+    .orderBy(desc(clientConnectors.createdAt), desc(sql`rowid`));
+  return rows.map(connectorOf);
+};
+
+/** Connector `input`, not deleted, for `by`, who must build. */
+export const readClientConnector = async (
+  env: Env,
+  by: Acting,
+  input: unknown
+): Promise<ClientConnector> => {
+  const { id } = await liveFor(env, by, input);
+  const row = await drizzle(env.DB)
+    .select(listed)
+    .from(clientConnectors)
+    .where(and(eq(clientConnectors.id, id), isNull(clientConnectors.deletedAt)))
+    .get();
+  if (row === undefined) {
+    throw notFound();
+  }
+  return connectorOf(row);
+};
+
+/** Adds connector `title`, with an empty draft, for `by`, who builds. */
+const inserted = async (
+  env: Env,
+  by: Acting,
+  title: string
+): Promise<ClientConnector> => {
+  const id = newId();
+  const createdAt = new Date();
+  const db = drizzle(env.DB);
+  await auditedBatch(env, db, [
+    db.insert(clientConnectors).values({
+      id,
+      title,
+      createdBy: by.userId,
+      createdAt,
+    }),
+    outboxed(db, entryOf(by, "client_connector.created", id, { title })),
+  ]);
+  return {
+    id,
+    title,
+    createdBy: by.userId,
+    createdAt: createdAt.toISOString(),
+  };
+};
+
 /**
  * Creates a connector titled `title` for `by`, who must build, with an
  * empty draft: its ID, minted here, is its connector's name and provider
@@ -153,38 +284,113 @@ export const createClientConnector = async (
   title: unknown
 ): Promise<ClientConnector> => {
   requireBuilder(by);
-  const parsed = clientConnectorErrors.parse(
-    "connector.invalid",
-    clientConnectorTitleSchema,
-    title
+  return await inserted(
+    env,
+    by,
+    clientConnectorErrors.parse(
+      "connector.invalid",
+      clientConnectorTitleSchema,
+      title
+    )
   );
-  const id = newId();
-  const createdAt = new Date();
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db.insert(clientConnectors).values({
-      id,
-      title: parsed,
-      createdBy: by.userId,
-      createdAt,
-    }),
-    outboxed(
-      db,
-      entryOf(by, "client_connector.created", id, { title: parsed })
-    ),
-  ]);
-  return { id, title: parsed, createdAt: createdAt.toISOString() };
 };
 
-/** How large a draft's files are, against `clientConnectorLimits`. */
-const sizeOf = (
-  files: ReadonlyMap<string, string>
-): { files: number; length: number } => {
-  let length = 0;
-  for (const content of files.values()) {
-    length += content.length;
+/** Whose share of the sandbox a builder's connector work is. */
+const whoseOf = (by: Acting): string => `connector:${by.userId}`;
+
+/** The errors of `diagnostics`, as a builder reads them: warnings never fail. */
+const problemsOf = (diagnostics: readonly Diagnostic[]): DraftProblem[] =>
+  diagnostics
+    .filter(({ severity }) => severity === "error")
+    .map(({ file, line, message }) => ({
+      at: file ?? null,
+      line: line ?? null,
+      message,
+    }));
+
+/**
+ * Creates a connector from its vendor's OpenAPI spec for `by`, who must
+ * build (`ClientConnectorsApi.createFromSpec`): its tools generated from
+ * the spec in the sandbox (connector-check.ts), then the connector made
+ * with the spec and those tools as its draft's first files. The module
+ * that exports it (`clientConnectorFiles.entry`) is its builders' to
+ * write: no spec says whose account a key is. Nothing is created when the
+ * spec gives no tools, or it and they are more than a draft holds.
+ * `admit`, if given, admits the creation right before it is made, after
+ * the tools were generated.
+ */
+export const createClientConnectorFromSpec = async (
+  env: Env,
+  by: Acting,
+  input: unknown,
+  admit?: () => Promise<void>
+): Promise<ClientConnectorFromSpecAnswer> => {
+  requireBuilder(by);
+  const { title, spec, url, scheme, reach } = clientConnectorErrors.parse(
+    "connector.invalid",
+    clientConnectorFromSpecSchema,
+    input
+  );
+  const answer = await generateConnectorTools(
+    env,
+    whoseOf(by),
+    new TextEncoder().encode(spec),
+    url,
+    {
+      ...(scheme === undefined ? {} : { scheme }),
+      ...(reach === undefined ? {} : { reach }),
+    }
+  );
+  if (!answer.ok) {
+    return { ok: false, problems: problemsOf(answer.diagnostics) };
   }
-  return { files: files.size, length };
+  const files = new Map([
+    [specPathOf(spec), spec],
+    [clientConnectorFiles.tools, answer.source],
+  ]);
+  refuseGrowth({ files: 0, length: 0 }, sizeOf(files));
+  await admit?.();
+  const connector = await inserted(env, by, title);
+  await writeToObject(await connectorDrafted(env, by, connector.id), by, {
+    revision: 0,
+    changes: Object.fromEntries(files),
+    detail: { files: files.size },
+  });
+  return {
+    ok: true,
+    connector,
+    tools: answer.tools,
+    skipped: [...answer.skipped],
+    moreSkipped: answer.moreSkipped,
+  };
+};
+
+/**
+ * Connector `input`'s draft checked for `by`, who must build: its code
+ * (every file but its spec, `isSpecPath`) type-checked against the
+ * connector SDK and built from its entry, in the sandbox
+ * (`checkConnector`). It passes once both do; its first
+ * `draftCheckMaxProblems` problems are listed. Throws as the sandbox does
+ * when it had no room: no verdict on the draft.
+ */
+export const checkConnectorDraft = async (
+  env: Env,
+  by: Acting,
+  input: unknown
+): Promise<DraftCheck> => {
+  const drafted = await connectorDrafted(env, by, input);
+  const read = await filesOfObject(drafted);
+  const checked = await checkConnector(env, whoseOf(by), {
+    files: Object.fromEntries(
+      Object.entries(read.files).filter(([path]) => !isSpecPath(path))
+    ),
+    entry: clientConnectorFiles.entry,
+  });
+  return {
+    revision: read.revision,
+    passed: checked.code !== undefined,
+    problems: problemsOf(checked.diagnostics).slice(0, draftCheckMaxProblems),
+  };
 };
 
 /**
@@ -227,19 +433,7 @@ export const writeConnectorDraft = async (
       files.set(path, content);
     }
   }
-  const after = sizeOf(files);
-  const over =
-    after.files > clientConnectorLimits.files ||
-    after.length > clientConnectorLimits.totalLength;
-  // Only growth is refused: a draft over the limits may still shrink.
-  if (over && (after.files > before.files || after.length > before.length)) {
-    throw clientConnectorErrors.create("connector.too_large", {
-      files: after.files,
-      maxFiles: clientConnectorLimits.files,
-      length: after.length,
-      maxLength: clientConnectorLimits.totalLength,
-    });
-  }
+  refuseGrowth(before, sizeOf(files));
   // Paths only a case-sensitive disk tells apart, or a file where another
   // path makes a folder: as an App's are (apps.ts `checkPaths`).
   const collisions = pathCollisions(files.keys(), added);
@@ -293,7 +487,7 @@ export const deleteClientConnector = async (
 /**
  * A client connector as drafts see it (drafts.ts): its draft, written by
  * the company's builders while it isn't deleted. It has no versions yet:
- * sealing one comes with its check.
+ * sealing one comes with proposing it.
  */
 export const connectorKind: DraftKind = {
   kind: "connector",

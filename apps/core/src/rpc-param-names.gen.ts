@@ -177,6 +177,13 @@ export const rpcParamNames: ParamNames = {
     "watch": ["chatId","after","onUpdate"],
     "watchList": ["onUpdate"],
   },
+  "ClientConnectorsRpc": {
+    "create": ["title"],
+    "createFromSpec": ["request"],
+    "delete": ["connector"],
+    "get": ["connector"],
+    "list": [],
+  },
   "ConnectionsRpc": {
     "addAgentDocument": ["agentId","file"],
     "addConnector": ["request"],

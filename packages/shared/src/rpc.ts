@@ -7,6 +7,7 @@ import type { BrainSourcesApi } from "./brain-sources.ts";
 import type { BrainApi } from "./brain.ts";
 import type { ChannelAccountsApi } from "./channel-accounts.ts";
 import type { ChatsApi } from "./chat.ts";
+import type { ClientConnectorsApi } from "./client-connectors.ts";
 import type {
   ConnectionsApi,
   PendingActionsApi,
@@ -129,6 +130,11 @@ export interface SessionApi {
    * its builders and their chats' agents, published by a person.
    */
   readonly drafts: DraftsApi;
+  /**
+   * The company's own connectors, for its admins and builders: created,
+   * from a spec too, listed and deleted. Their drafts are in `drafts`.
+   */
+  readonly clientConnectors: ClientConnectorsApi;
   /** The versions of Apps and workflows: compared, and restored as the draft. */
   readonly versions: VersionsApi;
   /**
