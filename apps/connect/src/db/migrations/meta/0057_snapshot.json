@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "40fa861b-9a80-4ad2-a28c-3cb1a3af1987",
+  "id": "01fdea83-ba50-4124-b7ce-3c3bc87cd65b",
   "prevId": "5ed99310-0eb5-4b4e-a1db-543e79e9c422",
   "tables": {
     "ai_provider_keys": {
@@ -1132,13 +1132,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "triggered_at": {
-          "name": "triggered_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -1149,23 +1142,12 @@
           ],
           "isUnique": true
         },
-        "connector_events_fresh_idx": {
-          "name": "connector_events_fresh_idx",
+        "connector_events_retry_idx": {
+          "name": "connector_events_retry_idx",
           "columns": [
             "retry_at"
           ],
-          "isUnique": false,
-          "where": "\"connector_events\".\"triggered_at\" IS NULL"
-        },
-        "connector_events_put_off_idx": {
-          "name": "connector_events_put_off_idx",
-          "columns": [
-            "connection_id",
-            "retry_at",
-            "id"
-          ],
-          "isUnique": false,
-          "where": "\"connector_events\".\"triggered_at\" IS NOT NULL"
+          "isUnique": false
         },
         "connector_events_connection_idx": {
           "name": "connector_events_connection_idx",
@@ -1539,6 +1521,14 @@
         },
         "failures": {
           "name": "failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "quiet": {
+          "name": "quiet",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
