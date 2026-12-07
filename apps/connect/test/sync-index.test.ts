@@ -1263,6 +1263,20 @@ describe("a sync source's index", () => {
     await expect(contents(index(), known)).resolves.toBe(before);
   });
 
+  it("answers which ids it holds for the source that listed them, and none for an erased one, whatever its place picked again listed since", async () => {
+    const index = freshSource();
+    await apply(index, await listing(index, await records(["a", "b"])));
+    const before = await index().held(index.source, ["a", "c"]);
+    await index().erase(index.source);
+    const again = pickedAgain(index);
+    await apply(again, await listing(again, await records(["b", "c"])));
+    expect({
+      before,
+      erased: await index().held(index.source, ["a", "b", "c"]),
+      again: await again().held(again.source, ["a", "b", "c"]),
+    }).toStrictEqual({ before: ["a"], erased: "erased", again: ["b", "c"] });
+  });
+
   it("is as before an erase or as after it, never between, wherever the object dies in it", async () => {
     const reference = await undisturbed(
       prepareFullSource,

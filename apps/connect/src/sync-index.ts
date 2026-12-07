@@ -2,7 +2,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { DurableObject } from "cloudflare:workers";
-import { eq, is, sql } from "drizzle-orm";
+import { eq, inArray, is, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
@@ -569,6 +569,31 @@ export class SyncIndex extends DurableObject<Env> {
       this.#migrated = true;
     }
     return this.#db;
+  }
+
+  /**
+   * Those of `ids` core has for event source `source`, as committed pages
+   * told it: what the sync listed and hasn't since deleted. A staged
+   * page's records aren't yet. `erased` for a source erased here, which
+   * holds nothing from then on, whatever a source picked again at the
+   * place since has listed: a read that found the source before its erase
+   * reads nothing of the next one's.
+   */
+  async held(
+    source: string,
+    ids: readonly string[]
+  ): Promise<string[] | "erased"> {
+    const db = await this.#open();
+    return db.transaction((tx) =>
+      erasedFor(tx, source)
+        ? "erased"
+        : tx
+            .select({ id: records.id })
+            .from(records)
+            .where(inArray(records.id, [...ids]))
+            .all()
+            .map(({ id }) => id)
+    );
   }
 
   /** Where `stream` reads on from: the checkpoint and the `after` to read with. */
