@@ -1,3 +1,4 @@
+import { brainOf } from "@grasp-os/brain-next/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -5,6 +6,7 @@ import { z } from "zod";
 
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
+import { addSource, eraseSource } from "../src/brain-next.ts";
 import {
   cancelAction,
   confirmAction,
@@ -12,11 +14,13 @@ import {
 } from "../src/channels/cards.tsx";
 import type { LineName } from "../src/channels/words.ts";
 import { say } from "../src/channels/words.ts";
-import { channelConversation } from "../src/durable-objects.ts";
+import { channelConversation, inJurisdiction } from "../src/durable-objects.ts";
+import { newTeam } from "./admin-teams.ts";
 import { codeStep, conversationIn, decidedHeld, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { pause } from "./connection-pause.ts";
 import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -354,7 +358,98 @@ const lapsed = async (turn: Turn, actionId: string) => {
   return carried;
 };
 
+/**
+ * A member whose Teams turn's recall, before their question, read a marked
+ * upload of a team of theirs alone, and whose script then held a mail to
+ * Ben quoting it, on its card; `erase` erases the upload for good,
+ * `narrow` narrows it to a team they aren't in.
+ */
+const recalledThenHeld = async () => {
+  const admin = await signedInApi(idp, "admin");
+  const mail = await mailConnection([], ["MAIL_SEND"], {
+    audience: "everyone",
+  });
+  const binding = `MAIL${unique()}`.toUpperCase();
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND"],
+    binding,
+  });
+  const depot = `depot${unique()}`;
+  const marker = `code${unique()}`;
+  const input = { to: "ben@acme.test", subject: `The code is ${marker}` };
+  const person = await member(
+    idp,
+    codeStep(
+      `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} }); return "held";`
+    ),
+    says(carriedOnWith)
+  );
+  const source = { producer: "upload", id: crypto.randomUUID() } as const;
+  const readers = {
+    kind: "team",
+    teamId: await newTeam(admin, [person]),
+  } as const;
+  const text = `Depot ${depot} keeps code ${marker} at the gate`;
+  await addSource(env, { source, change: crypto.randomUUID(), text, readers });
+  await brainWorkedNow();
+  await post(
+    messageFrom(person.teams, {
+      text: `Where does depot ${depot} keep its code? Mail it to ben@acme.test.`,
+    })
+  );
+  const { sent } = await reached(person.teams.conversation);
+  const card = sent.findLast(
+    ({ id, activity }) =>
+      id !== undefined && JSON.stringify(activity).includes(confirmAction)
+  );
+  if (card?.id === undefined) {
+    throw new Error("Expected a card of held writes");
+  }
+  const writes = await heldFor(person, "chat_app");
+  return {
+    person,
+    mail,
+    cardId: card.id,
+    press: writes.map(({ id, inputHash }) => ({ id, inputHash })),
+    read: person.provider.requests.some(({ body }) =>
+      JSON.stringify(body).includes(marker)
+    ),
+    erase: async () => {
+      await eraseSource(env, { source, readers, reason: "deleted" });
+    },
+    narrow: async () => {
+      await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
+        source: `upload:${source.id}`,
+        change: crypto.randomUUID(),
+        text,
+        access: { kind: "audience", group: `team:${crypto.randomUUID()}` },
+      });
+    },
+  };
+};
+
 describe("a press that mustn't run anything", setUpTime, () => {
+  it.each(["erased", "narrowed"] as const)(
+    "runs nothing once the upload the recall before its turn read is %s, the mail it held quoting it: declined in connect",
+    async (lost) => {
+      const turn = await recalledThenHeld();
+      await turn[lost === "erased" ? "erase" : "narrow"]();
+      await post(pressOn(turn.person.teams, turn));
+
+      expect({
+        read: turn.read,
+        mail: await mailOf(turn.mail),
+        waiting: await waitingOf(turn.person),
+      }).toStrictEqual({
+        read: true,
+        mail: { calls: 0, to: [] },
+        waiting: [],
+      });
+    }
+  );
+
   it("[GRA-700 P?] another person's press on the card runs nothing", async () => {
     const turn = await heldTurn(idp);
     const other = await member(idp);

@@ -367,6 +367,14 @@ export type TurnStop =
   | "lost"
   | "held_unheard";
 
+/**
+ * What the turn's guard decides of the write the chat waits on
+ * (`ChatHarness.heldChecked`): the turn may go on, and so may its write
+ * (`goes`); or it may not, and its write, if any, was declined (`stops`),
+ * or couldn't be, its holder out of reach (`undeclined`).
+ */
+export type HeldCheck = "goes" | "stops" | "undeclined";
+
 /** How a turn ended, as its Workspace reads it. */
 export interface TurnEnd {
   outcome: TurnOutcome;
@@ -2561,13 +2569,69 @@ export class ChatHarness {
 
   /**
    * Withholds `withheld`'s results from the chat's context (`withhold`)
-   * when it doesn't yet: only while idle.
+   * when it doesn't yet: only while idle, and only once the write the
+   * chat waits on is declined (`heldChecked`). Refused
+   * (`agent.held_not_cancelled`) while it can't be: nothing is recorded,
+   * so the next check finds it again.
    */
   async #withholdNow(withheld: readonly string[]): Promise<void> {
-    const runs = new Set(withheld);
-    if (await mustWithhold(this.#conversation, runs, context)) {
-      await withhold(this.#harness, this.#conversation, runs, context);
+    const check = await this.heldChecked({ withheld });
+    if (check === "undeclined") {
+      throw agentErrors.create("agent.held_not_cancelled");
     }
+    if (check === "stops") {
+      await withhold(
+        this.#harness,
+        this.#conversation,
+        new Set(withheld),
+        context
+      );
+    }
+  }
+
+  /**
+   * Whether the chat's turn may go on now, as its guard (`guard`) reads
+   * it: not once its person may no longer act (`stop`), nor once its
+   * context must withhold more (chat-agent.ts `mustWithhold`), for a
+   * revocation or an erasure, whichever run read it. A write the chat
+   * waits on lives and dies with its turn: then it is declined with its
+   * holder (`#decline`), awaited, before anything else is recorded or
+   * answered, and the run that waited on it stops, as `revoked` stops it.
+   * `undeclined` while its holder can't be reached: nothing counts as
+   * done, so the next check declines it again. The one check of a held
+   * write: its person's yes, its card and the Inbox
+   * (agent-conversation.ts `heldChecked`), the turn set up again
+   * (`setUpStored`), and what the context withholds for good
+   * (`#withholdNow`) all ask it.
+   */
+  async heldChecked(guard: {
+    withheld: readonly string[];
+    stop?: TurnGuard["stop"];
+  }): Promise<HeldCheck> {
+    if (
+      guard.stop === undefined &&
+      !(await mustWithhold(
+        this.#conversation,
+        new Set(guard.withheld),
+        context
+      ))
+    ) {
+      return "goes";
+    }
+    const held = this.#write.get();
+    if (held === undefined) {
+      return "stops";
+    }
+    try {
+      await this.#decline(held);
+    } catch {
+      // Logged as it failed (`#decline`).
+      return "undeclined";
+    }
+    if (this.#write.get()?.id !== held.id && this.#active === held.turnId) {
+      this.#stop(guard.stop ?? "history_revoked");
+    }
+    return "stops";
   }
 
   /**
@@ -2637,26 +2701,16 @@ export class ChatHarness {
       const { messages } = await this.#conversation.context(context);
       await this.#setUp(request, this.#codeTurn(request), messages);
       this.#setUpAgain = request;
-      if (await mustWithhold(this.#conversation, new Set(withheld), context)) {
+      // Its write declined first (`heldChecked`); stopped as revoked all
+      // the same while it can't be, which withholds nothing for good until
+      // it is (`#withholdNow`).
+      if ((await this.heldChecked({ withheld })) !== "goes") {
         this.#stopped = "history_revoked";
         await this.#halt();
-        await this.#heldWithheld(withheld);
       }
     } catch (error) {
       this.#stopped = stopOf(error);
       await this.#halt();
-    }
-  }
-
-  /**
-   * Declines the write the chat waits on (`revoked`) when the run that
-   * held it is among `withheld`, the runs its guard found reading what the
-   * chat may no longer read: never sent on its person's yes.
-   */
-  async #heldWithheld(withheld: readonly string[]): Promise<void> {
-    const held = this.#write.get();
-    if (held !== undefined && withheld.includes(held.runId)) {
-      await this.revoked(held.step, "history_revoked");
     }
   }
 

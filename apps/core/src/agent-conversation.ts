@@ -30,6 +30,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { declineInConnect } from "./agent-connections.ts";
 import {
   agentCallEntry,
   chatAgentId,
@@ -58,6 +59,7 @@ import { piTablePrefix } from "./chat-entries.ts";
 import type {
   ChatHarness,
   ChatHost,
+  HeldCheck,
   openViewer,
   QueuedQuestion,
   TurnEnd,
@@ -1728,6 +1730,20 @@ export class AgentConversation {
         });
         return new Set(rows.map(({ runId }) => runId));
       }
+      // So is the write to a connection the chat waits on, declined with
+      // connect: one that can't be reached leaves the erasure uncounted.
+      const held = this.write.get();
+      try {
+        if (uncounted && held !== undefined) {
+          await declineInConnect(this.#env, scope.personId, held.id);
+        }
+      } catch (error) {
+        log.warn("chat.held_decline_failed", {
+          chatSession: this.#ctx.id.name,
+          ...errorFields(error),
+        });
+        return new Set(rows.map(({ runId }) => runId));
+      }
       if (this.erased()) {
         return new Set();
       }
@@ -1845,9 +1861,9 @@ export class AgentConversation {
    *   held workflow starts were withdrawn just before (`startsWithdrawn`,
    *   held-starts.ts `withdrawHeldStarts`), and its agent is told of
    *   those too;
-   * - the write to a connection the chat waits on, declined as far as
-   *   connect can be reached, the run that waits on it stopped
-   *   (`#heldRevoked`); else its person's yes is refused (`heldChecked`).
+   * - the write to a connection the chat waits on, which connect declined
+   *   just before (`#withholdErasedNow`): the run that waits on it reads
+   *   so, or stops (`#heldRevoked`).
    */
   #dropErasedCopies(
     erased: readonly string[],
@@ -3058,33 +3074,37 @@ export class AgentConversation {
 
   /**
    * Refuses `personId`'s yes to the write `id` the chat waits on, and what
-   * it would send to its card, unless the run that held it
-   * (`pending_write.runId`) read nothing the chat may no longer read, as
-   * its turn's guard checks it (`#guardOf`): a permission it read with
-   * revoked, or what it read erased. Then the write is declined, as far
-   * as connect can be reached, and the run that waits on it stopped
-   * (`#heldRevoked`), and the yes refused (`permission.denied`); refused
-   * unchecked (`agent.erasure_unchecked`) while that can't be read. One
-   * the chat doesn't wait on has no run of it to check: connect decides.
+   * it would send to its card or the Inbox, unless its turn's guard
+   * (`#guardOf`) would let the turn go on now (`ChatHarness.heldChecked`):
+   * whichever run read what the chat may no longer read, revoked or
+   * erased. Then the write is declined with connect, awaited, and the yes
+   * refused (`permission.denied`); refused unchecked
+   * (`agent.erasure_unchecked`) while the guard can't be read or connect
+   * reached, the write still waiting, to be declined at the next check.
+   * One the chat doesn't wait on has no turn of it to check: connect
+   * decides. A decline or a stop never asks this.
    */
   async heldChecked(personId: string, id: string): Promise<void> {
     await this.ownedBy(personId);
-    const held = this.write.get();
-    if (held?.id !== id) {
+    if (this.write.get()?.id !== id) {
       return;
     }
-    let guard: TurnGuard;
+    let check: HeldCheck;
     try {
-      guard = await this.#guardOf(personId);
+      const guard = await this.#guardOf(personId);
+      check = await this.work(
+        async (harness) => await harness.heldChecked(guard)
+      );
     } catch {
-      // Logged as it failed (`#guardOf`).
+      // Logged as it failed (`#guardOf`, `#harness`).
       throw agentErrors.create("agent.erasure_unchecked");
     }
-    if (guard.stop === undefined && !guard.withheld.includes(held.runId)) {
-      return;
+    if (check === "undeclined") {
+      throw agentErrors.create("agent.erasure_unchecked");
     }
-    await this.#heldRevoked(held.runId, "history_revoked");
-    throw permissionErrors.create("permission.denied");
+    if (check === "stops") {
+      throw permissionErrors.create("permission.denied");
+    }
   }
 
   /**

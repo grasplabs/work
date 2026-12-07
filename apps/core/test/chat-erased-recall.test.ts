@@ -1,4 +1,5 @@
 import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { chatIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
@@ -45,6 +46,7 @@ import {
   pausedReply,
   personalChatsOf,
   refusingCallsOf,
+  restartObject,
   says,
   setObjectEnv,
   storedInChat,
@@ -61,9 +63,14 @@ import {
   restoreStore,
 } from "./brain-next-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
-import { followedChat, heldCallsOf, heldStartsIn } from "./chat-follow.ts";
+import {
+  followedChat,
+  heldCallsOf,
+  heldStartsIn,
+  waitsOf,
+} from "./chat-follow.ts";
 import { openTab, settled } from "./chat-scenarios.ts";
-import { inboxHeld } from "./held-in-connect.ts";
+import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import {
@@ -569,6 +576,147 @@ const sentSoFar = (provider: FakeProvider, text: string): boolean =>
 
 const resultsSent = (updates: readonly ChatUpdate[]) =>
   resultsOf(updates.flatMap(({ messages }) => messages));
+
+/** Connect, as the chat's object reaches it, unable to decline a held call (`declineUnwaited`). */
+const declineUnreachable = (connect: Env["CONNECT"]): Env["CONNECT"] =>
+  new Proxy(connect, {
+    get: (target, name): unknown => {
+      if (name === "declineUnwaited") {
+        return async (): Promise<never> => {
+          await Promise.resolve();
+          throw new Error("Connect is out of reach");
+        };
+      }
+      const value: unknown = Reflect.get(target, name);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+
+/**
+ * A new member's own chat whose turn read a marked source of a team of
+ * theirs alone, then held a mail to Ben quoting it, which its card lists
+ * (`held`): read by the recall before the question (`recall`), or by the
+ * turn's first code step, its second holding the mail (`step`), each a
+ * run of its own. `read` is whether the model was sent the marker;
+ * `narrow` narrows the source to a team they aren't in, `erase` erases it
+ * for good.
+ */
+const readThenHeld = async (by: "recall" | "step") => {
+  const depot = word();
+  const marker = word();
+  const person = await signedInApi(idp, "user");
+  const admin = await signedInApi(idp, "admin");
+  const mail = await mailConnection([], mailWithSearch, {
+    audience: "everyone",
+  });
+  const asked = { question: depot, budget: { tokens: 800 } };
+  const chats = await personalChatsOf(
+    person.userId,
+    ...(by === "step"
+      ? [
+          codeStep(
+            `return (await tools.brainRecall(${JSON.stringify(asked)})).items.map(({ text }) => text).join(" ");`
+          ),
+        ]
+      : []),
+    codeStep(
+      `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: ${JSON.stringify(`Code ${marker}`)} } })).pending?.id ?? null;`
+    ),
+    says("Answered.")
+  );
+  await requestGranted(idp, admin, {
+    subject: chats.agent,
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["mail.send"],
+    binding: "MAIL",
+  });
+  const { chat, ask } = await chats.newChat();
+  const readers = await theirsAlone(person.userId);
+  const text = `Depot ${depot} keeps code ${marker} at the gate`;
+  const source = await added(text, readers);
+  await brainWorkedNow();
+  // A question of no word runs no recall before it: only the code reads.
+  await ask(by === "recall" ? `Where does depot ${depot} keep its code?` : "?");
+  const {
+    held: [held],
+  } = await waitingStep(person, chat.id);
+  if (held === undefined) {
+    throw new Error("Expected a held change");
+  }
+  return {
+    person,
+    mail,
+    stub: chats.stub,
+    chat,
+    held,
+    read: sentSoFar(chats.provider, marker),
+    object: () => chatObjectOf(chats.stub, chat.id),
+    narrow: async () => {
+      await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
+        source: `upload:${source.id}`,
+        change: crypto.randomUUID(),
+        text,
+        access: { kind: "audience", group: `team:${crypto.randomUUID()}` },
+      });
+    },
+    erase: async () => {
+      await eraseSource(env, { source, readers, reason: "deleted" });
+    },
+  };
+};
+
+type ReadThenHeld = Awaited<ReturnType<typeof readThenHeld>>;
+
+/** How `set`'s person's decision on its change ended on the chat's card, by its code. */
+const decidedOn = async (
+  set: ReadThenHeld,
+  decision: "approve" | "decline"
+): Promise<string> => {
+  const { id, inputHash } = set.held;
+  const {
+    decided: [pressed],
+  } = await set.person.api.chats.decide(set.chat.id, [
+    decision === "approve" ? { id, decision, inputHash } : { id, decision },
+  ]);
+  if (pressed === undefined) {
+    return "none";
+  }
+  return pressed.outcome === "refused" || pressed.outcome === "failed"
+    ? pressed.reason
+    : pressed.outcome;
+};
+
+/**
+ * Approves `set`'s change as its person: on the chat's card
+ * (`decidedOn`), or in their Inbox. How it ended, by its code.
+ */
+const approvedOn = async (
+  set: ReadThenHeld,
+  where: "card" | "inbox"
+): Promise<string> =>
+  where === "card"
+    ? await decidedOn(set, "approve")
+    : await outcome(
+        set.person.api.pendingActions.confirm(set.held.id, set.held.inputHash)
+      );
+
+/** The IDs of the changes connect itself holds for `person` in Grasp. */
+const connectHolds = async (
+  person: Parameters<typeof heldFor>[0]
+): Promise<string[]> => {
+  const held = await heldFor(person, "grasp");
+  return held.map(({ id }) => id);
+};
+
+/** How many calls reached `mail`'s send. */
+const mailSent = async (mail: {
+  did: () => Promise<{ calls: number }>;
+}): Promise<number> => {
+  const { calls } = await mail.did();
+  return calls;
+};
 
 describe("what a chat shows of what it read from the Brain", () => {
   it(
@@ -1718,6 +1866,212 @@ describe("what a chat shows of what it read from the Brain", () => {
         pressed: [{ id: held?.id, outcome: "duplicate" }],
         waiting: [],
         sent: { calls: 0, sent: [] },
+      });
+    }
+  );
+
+  it.each([
+    ["erased", "recall", "card"],
+    ["erased", "recall", "inbox"],
+    ["erased", "step", "card"],
+    ["erased", "step", "inbox"],
+    ["narrowed", "recall", "card"],
+    ["narrowed", "step", "inbox"],
+  ] as const)(
+    "never sends a change to a connection its turn held once a source it read before it is %s, read by its %s, as its person approves it (%s): refused, and declined in connect",
+    slow,
+    async (lost, by, where) => {
+      const set = await readThenHeld(by);
+      await set[lost === "erased" ? "erase" : "narrow"]();
+      const approved = await approvedOn(set, where);
+
+      expect({
+        read: set.read,
+        approved,
+        waiting: await connectHolds(set.person),
+        sent: await mailSent(set.mail),
+      }).toStrictEqual({
+        read: true,
+        approved: "permission.denied",
+        waiting: [],
+        sent: 0,
+      });
+    }
+  );
+
+  it.each(["recall", "step"] as const)(
+    "never sends a change to a connection its turn held once a source its %s read is erased while connect can't be reached to decline it: refused unchecked meanwhile, and declined as the chat is read once connect answers",
+    slow,
+    async (by) => {
+      const set = await readThenHeld(by);
+      const restore = await setObjectEnv(set.object(), {
+        CONNECT: declineUnreachable(env.CONNECT),
+      });
+      let unreached: string;
+      try {
+        await set.erase();
+        // Found as the chat is read again, a page further back.
+        await set.person.api.chats.history(
+          set.chat.id,
+          Number.MAX_SAFE_INTEGER
+        );
+        unreached = await approvedOn(set, "card");
+      } finally {
+        await restore();
+      }
+      // Uncounted meanwhile: found again as the chat is read once connect
+      // answers, and declined then, before any card is read.
+      await set.person.api.chats.history(set.chat.id, Number.MAX_SAFE_INTEGER);
+      await vi.waitFor(
+        async () => {
+          await expect(connectHolds(set.person)).resolves.toStrictEqual([]);
+          await expect(
+            runInDurableObject(
+              set.object(),
+              (instance) => conversationIn(instance).write.get() ?? null
+            )
+          ).resolves.toBeNull();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const approved = await approvedOn(set, "inbox");
+
+      expect({
+        unreached,
+        approved,
+        sent: await mailSent(set.mail),
+      }).toStrictEqual({
+        unreached: "agent.erasure_unchecked",
+        approved: "connect.pending_not_found",
+        sent: 0,
+      });
+    }
+  );
+
+  it(
+    "declines a change to a connection its turn held, once a source the recall before it read was narrowed, as its object restarts and sets the run that waits up again",
+    slow,
+    async () => {
+      const set = await readThenHeld("recall");
+      await set.narrow();
+      await restartObject(set.object());
+      await vi.waitFor(
+        async () => {
+          await expect(activeTurnIn(set.object())).resolves.toBeUndefined();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        waiting: await connectHolds(set.person),
+        sent: await mailSent(set.mail),
+      }).toStrictEqual({ waiting: [], sent: 0 });
+    }
+  );
+
+  it(
+    "never sends a change to a connection its turn held once the recall before it read what was narrowed, though its turn was stopped and settled while connect couldn't be reached to decline it: declined once connect answers",
+    slow,
+    async () => {
+      const set = await readThenHeld("recall");
+      await set.narrow();
+      // Set through its Workspace, which doesn't restart: the env is the
+      // test Worker's own, the chat's object's too.
+      const restore = await setObjectEnv(set.stub, {
+        CONNECT: declineUnreachable(env.CONNECT),
+      });
+      let stopped: string | undefined;
+      try {
+        // Its guard stops the run as it is set up again, and its turn
+        // settles, the change undeclined.
+        await restartObject(set.object());
+        await vi.waitFor(
+          async () => {
+            await expect(activeTurnIn(set.object())).resolves.toBeUndefined();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        [stopped] = await connectHolds(set.person);
+      } finally {
+        await restore();
+      }
+      const approved = await approvedOn(set, "card");
+
+      expect({
+        stopped,
+        approved,
+        waiting: await connectHolds(set.person),
+        sent: await mailSent(set.mail),
+      }).toStrictEqual({
+        stopped: set.held.id,
+        approved: "permission.denied",
+        waiting: [],
+        sent: 0,
+      });
+    }
+  );
+
+  it.each([
+    ["declines it while connect can't be reached to decline it", "decline"],
+    ["stops while the Brain can't say what it may read", "stop"],
+  ] as const)(
+    "lists a change to a connection its turn held without what it would send, and refuses its approval, while it can't be checked once the recall before it read what was narrowed; its person %s, and it ends unsent",
+    slow,
+    async (_, way) => {
+      const set = await readThenHeld("recall");
+      await set.narrow();
+      const restore = await setObjectEnv(
+        set.object(),
+        way === "decline"
+          ? { CONNECT: declineUnreachable(env.CONNECT) }
+          : {
+              BRAIN_STORE: refusingCallsOf(env.BRAIN_STORE, "readableVersions"),
+            }
+      );
+      let shown: { card: unknown; step: string[] };
+      let approved: string;
+      let ended: string;
+      try {
+        const waits = await waitsOf(set.person.api.chats, set.chat.id);
+        const action = waitingOf(waits, "action");
+        const step = waitingOf(waits, "step");
+        shown = {
+          card:
+            "refused" in action
+              ? action.refused.code
+              : action.found.map(({ input }) => input),
+          step:
+            "found" in step
+              ? step.found.flatMap(({ calls }) => calls.map(({ id }) => id))
+              : [],
+        };
+        approved = await approvedOn(set, "card");
+        ended =
+          way === "decline"
+            ? await decidedOn(set, "decline")
+            : await outcome(set.person.api.chats.cancel(set.chat.id));
+        await vi.waitFor(
+          async () => {
+            await expect(activeTurnIn(set.object())).resolves.toBeUndefined();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+      } finally {
+        await restore();
+      }
+
+      expect({
+        shown,
+        approved,
+        ended,
+        waiting: await connectHolds(set.person),
+        sent: await mailSent(set.mail),
+      }).toStrictEqual({
+        shown: { card: "agent.erasure_unchecked", step: [set.held.id] },
+        approved: "agent.erasure_unchecked",
+        ended: way === "decline" ? "decided" : "ok",
+        waiting: [],
+        sent: 0,
       });
     }
   );
