@@ -1004,8 +1004,10 @@ const lostEntryOf = (
  * What a kept read leaves of its source's stretch of failing: told no
  * more (`failing_told_at` cleared), as the stretch ended, but for a
  * listing's page with more after it, which leaves it as it was. Its
- * failures in a row go back to none whatever it is, but for a page of
- * the daily relist, which leaves both as they were. So one stretch is
+ * failures in a row go back to none whatever it is. A page of the daily
+ * relist is read only while there are none and nothing is told
+ * (declared-syncs.ts `syncPositionOf`), so its keeping changes neither.
+ * So one stretch is
  * told once (`failRead`), however often its listing is given up and read
  * again from the start up to a page that keeps failing: it ends only once
  * a listing finishes or other pages are kept (its changes, or deletions).
@@ -1013,16 +1015,8 @@ const lostEntryOf = (
 const toldKept = (
   sync: KeptPage | undefined,
   hasMore: boolean
-): { failures?: 0; failingToldAt?: null } => {
-  // A relist's page is not its source's to end its stretch of failing
-  // (declared-syncs.ts `syncPositionOf`).
-  if (sync?.stream === "relist") {
-    return {};
-  }
-  return sync?.stream === "listing" && hasMore
-    ? { failures: 0 }
-    : { failures: 0, failingToldAt: null };
-};
+): { failingToldAt?: null } =>
+  sync?.stream === "listing" && hasMore ? {} : { failingToldAt: null };
 
 /**
  * When a read's source is due next, as keeping it sets: at once with more
@@ -1177,6 +1171,7 @@ const keepRead = async (
     .update(eventSources)
     .set({
       cursor: found.cursor,
+      failures: 0,
       ...toldKept(sync, found.hasMore),
       ...(found.hasMore ? {} : { readAt }),
       ...nextPollOf(found.hasMore, sync, events.length > 0, done.getTime()),

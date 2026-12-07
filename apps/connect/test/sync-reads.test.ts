@@ -3910,7 +3910,9 @@ describe("a sync connect reads where a listener names it", () => {
       await delivered();
     }
     // A page of changes: the relist's turn next, once it is due.
-    await pollsOf(listener, 1);
+    later();
+    const [changed] = await pollsOf(listener, 1);
+    const { relistTurn } = await indexOf(id).standing();
     const due = await relistTime(id);
     changesDown = true;
     const read = [];
@@ -3928,6 +3930,8 @@ describe("a sync connect reads where a listener names it", () => {
     const back = await pollsOf(listener, 2);
     const events = await audited();
     expect({
+      changed,
+      relistTurn,
       crossed: Date.now() > due,
       read: [...new Set(read)],
       failures: failing.failures,
@@ -3936,6 +3940,8 @@ describe("a sync connect reads where a listener names it", () => {
         .map(([action]) => action),
       back,
     }).toStrictEqual({
+      changed: quiet("changes"),
+      relistTurn: true,
       crossed: true,
       read: ["changes"],
       failures: 25,
