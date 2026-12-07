@@ -10,12 +10,7 @@ import type { AppErrorPayload } from "@grasp-os/shared/functions";
 import { readAtMost } from "@grasp-os/shared/http";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
-import {
-  jsonBytes,
-  pageErrors,
-  pageLimits,
-  rateLimited,
-} from "@grasp-os/shared/pages";
+import { jsonBytes, pageErrors, pageLimits } from "@grasp-os/shared/pages";
 import type { StreamCallAction } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { idempotencyKeySchema } from "@grasp-os/shared/submissions";
@@ -43,7 +38,7 @@ import { currentVersionOf } from "./apps.ts";
 import { admittedFrom, callerNow, readCall } from "./call-admission.ts";
 import type { AdmittedCall, CallRows } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
-import { appHost, appPreview } from "./durable-objects.ts";
+import { appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { delivering, requireDelivery } from "./page-delivery.ts";
 import type { FrameRun, Standing } from "./page-delivery.ts";
@@ -235,22 +230,15 @@ interface MemberCall extends PageCall {
 }
 
 /**
- * The Apps this isolate admitted a call of: only one of those has the
- * person's request counted while its body is read, as counting wakes the
- * App's host, which a made-up App ID must never do. What it holds decides
- * no access, and is no App's but its ID.
- */
-const admittedHere = new Set<string>();
-
-/**
  * What every streaming action's request passes (see the header), for
- * `caller`, whom the App's address read from its cookie (app-hosts.ts
- * `frameCaller`): the body bounded, then, from one snapshot read after
- * the body (call-admission.ts), who its person is, their role in the App,
- * and the person's rate, refused in that order, before a body that
- * couldn't be read is. Read after the body, so a client that sends its
- * body slowly is decided on the database as it is once it has, never as
- * it was when it began.
+ * `caller`, whom the App's address read from its cookie and counted
+ * against the person's requests of the App before reading anything
+ * (app-hosts.ts `frameCaller`): the body bounded, then, from one snapshot
+ * read after the body (call-admission.ts), who its person is and their
+ * role in the App, refused in that order, before a body that couldn't be
+ * read is. Read after the body, so a client that sends its body slowly
+ * is decided on the database as it is once it has, never as it was when
+ * it began.
  */
 const admitMember = async (
   request: Request,
@@ -260,17 +248,12 @@ const admitMember = async (
   const operation = "app.functions.stream";
   const { app, run } = caller;
   const { userId } = caller.person;
-  // Counted while its body is read, for an App this isolate admitted
-  // before, which is known to be one; for any other once it is known. A
-  // body that can't be read (too large, or cut off) is refused only once
-  // everything before it was decided: a staff member's ask is audited all
-  // the same.
-  const [sent, counted] = await Promise.all([
-    boundedBody(request)
-      .then((body) => ({ body }))
-      .catch((error: unknown) => ({ unread: error })),
-    admittedHere.has(app) ? appHost(env, app).admitRequest(userId) : undefined,
-  ]);
+  // A body that can't be read (too large, or cut off) is refused only
+  // once everything before it was decided: a staff member's ask is
+  // audited all the same.
+  const sent = await boundedBody(request)
+    .then((body) => ({ body }))
+    .catch((error: unknown) => ({ unread: error }));
   const rows = await readCall(env, userId, app, buildOf(run));
   // A staff member's ask is in the client's audit log, refused or
   // not (staff-audit.ts).
@@ -284,10 +267,6 @@ const admitMember = async (
     throw authErrors.create("auth.unauthenticated");
   }
   const admitted = await admittedFrom(env, person, rows);
-  admittedHere.add(app);
-  if (!(counted ?? (await appHost(env, app).admitRequest(userId)))) {
-    throw rateLimited();
-  }
   if ("unread" in sent) {
     throw sent.unread;
   }

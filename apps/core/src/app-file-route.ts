@@ -31,7 +31,6 @@ import {
 import { readAtMost } from "@grasp-os/shared/http";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { pageErrors } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { not } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -48,7 +47,6 @@ import {
   uuidFromHash,
 } from "./audit-outbox.ts";
 import { storeFiles } from "./data-stores.ts";
-import { appHost } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import type {
   ChunkRecord,
@@ -57,7 +55,6 @@ import type {
   Publishable,
 } from "./file-host.ts";
 import { delivering } from "./page-delivery.ts";
-import { admitted } from "./pages-rpc.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Core's file channel (spec 10.7.5): how a running App's page moves the
@@ -502,6 +499,10 @@ export const savedFileOf = (
     : undefined;
 };
 
+/** Whether `url` sends a chunk of an upload, which counts on its own (app-hosts.ts). */
+export const isFileChunk = (url: URL, method: string): boolean =>
+  fileRouteOf(url, method)?.request.kind === "chunk";
+
 /** What every request of the channel works with, once admitted. */
 interface Channel {
   readonly env: Env;
@@ -923,19 +924,8 @@ export const appFileResponse = async (
     if (person === undefined) {
       throw authErrors.create("auth.unauthenticated");
     }
-    // A chunk counts against a budget of its own, charged before anything
-    // is looked up or read; everything else is a request of the person's
-    // pages, counted before anything else is read.
-    let app: AppId;
-    if (asked.kind === "chunk") {
-      if (!(await appHost(env, caller.app).admitChunk(person.userId))) {
-        throw pageErrors.create("page.rate_limited");
-      }
-      const found = await usableApp(env, person, caller.app);
-      app = found.id;
-    } else {
-      app = await admitted(env, person, caller.app);
-    }
+    // Counted already, as the frame's request (app-hosts.ts `admitOf`).
+    const { id: app } = await usableApp(env, person, caller.app);
     const { run } = caller;
     // Only a release's page moves files: a draft's preview has none, and
     // code core didn't serve moves none, whatever the App's data.

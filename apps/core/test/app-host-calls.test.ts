@@ -1,3 +1,4 @@
+import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { pageLimits } from "@grasp-os/shared/page-limits";
@@ -516,6 +517,45 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
           },
           key: "page.rate_limited",
           renewed: { status: 429 },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts a frame's request before reading whether its person may use the App: past their requests, someone the App was unshared from is told to wait, as anyone is", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const opened = await openedApp();
+        const { them, frame } = await memberOf(opened);
+        const { api } = await frameSocket(frame);
+        const list = listRequest(opened);
+        for (let spent = 0; spent <= pageLimits.requests.burst; spent += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one request after another, as a page sends them
+          if ((await answerOf(api.call(list))) === "page.rate_limited") {
+            break;
+          }
+        }
+        await opened.builder.api.apps.members.remove(opened.app, them);
+        const json = { "content-type": "application/json" };
+
+        expect({
+          socket: await closedWith(frame),
+          stream: await answered(
+            await fromOwnFrame(
+              frame,
+              `${appFunctionPath}/stream`,
+              { method: "POST", body: "{}" },
+              json
+            )
+          ),
+          file: await answered(
+            await fromOwnFrame(frame, `${appFilesPath}/notes/files/f1`)
+          ),
+        }).toStrictEqual({
+          socket: 4429,
+          stream: { status: 429, code: "page.rate_limited" },
+          file: { status: 429, code: "page.rate_limited" },
         });
       } finally {
         vi.useRealTimers();

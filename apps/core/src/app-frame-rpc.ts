@@ -22,6 +22,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
 import type { FrameCaller } from "./app-hosts.ts";
+import { usableApp } from "./apps.ts";
 import { readCall } from "./call-admission.ts";
 import { appHost, appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
@@ -29,7 +30,7 @@ import { isStub } from "./page-callbacks.ts";
 import { buildOf, pageCall, statusOf } from "./page-calls.ts";
 import { requireDelivery } from "./page-delivery.ts";
 import type { FrameBuild, FrameRun } from "./page-delivery.ts";
-import { admitted, countedRequest } from "./pages-rpc.ts";
+import { countedRequest } from "./pages-rpc.ts";
 import { QuerySubscriptions, pageReads } from "./query-subscriptions.ts";
 import { boundedText, jsonOf } from "./request-body.ts";
 import { CoreRpcTarget, frameRpcAccounting } from "./rpc-target.ts";
@@ -168,10 +169,10 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
   /**
    * One call of the App's functions (page-calls.ts): `request` as the
    * page's client wrote it. The connection's session (read again once its
-   * reading is a few seconds old), what the call is admitted on
-   * (call-admission.ts) and its count against the person's requests of
-   * the App's pages (`countedRequest`) are read together, and nothing of
-   * the call runs until all three pass. A staff member's call is in the
+   * reading is a few seconds old) and what the call is admitted on
+   * (call-admission.ts) are read together once the call counted against
+   * the person's requests of the App's pages (`countedRequest`), and
+   * nothing of the call runs until all three pass. A staff member's call is in the
    * client's audit log by its App, as each is made (staff-audit.ts). A
    * mutation's commit is answered once the frame shows it in every query
    * it follows that the commit changed (`QuerySubscriptions.settled`): a
@@ -180,10 +181,10 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
   async call(request: string): Promise<unknown> {
     this.#open();
     const { env, app, run, check, userId, queries } = this.#connection;
+    await countedRequest(env, { userId }, app);
     const [by, rows] = await Promise.all([
       this.#person(),
       readCall(env, userId, app, this.#build),
-      countedRequest(env, { userId }, app),
     ]);
     await auditStaffRoute(env, by, "app.functions", { app });
     // Counted and audited, as a request that can't be read always was.
@@ -214,11 +215,14 @@ export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
     request: string,
     onSnapshot: (snapshot: QuerySnapshotPush) => unknown
   ): Promise<Subscription> {
+    this.#open();
+    const { env, app, run, queries, userId } = this.#connection;
+    // Following is a request like any other, counted before anything is
+    // read; what core then pushes is not counted (query-subscriptions.ts
+    // bounds it).
+    await countedRequest(env, { userId }, app);
     const by = await this.#person();
-    const { env, app, run, queries } = this.#connection;
-    // Following is a request like any other; what core then pushes is
-    // not counted (query-subscriptions.ts bounds it).
-    const id = await admitted(env, by, app);
+    const { id } = await usableApp(env, by, app);
     if (
       typeof request !== "string" ||
       request.length > functionRequestMaxBytes ||
@@ -290,29 +294,29 @@ const closedSocket = (code: number, why: CodedError): Response => {
  * once, with a code the runtime reads, for a session gone (it renews its
  * cookie, then connects again), someone who may not use the App here,
  * a person past their requests of the App's pages (each connection is
- * one, `countedRequest`), or, at a draft's address (`draft`), no draft's
- * build.
+ * one, counted before their access is read: `frameCaller`), or, at a
+ * draft's address (`draft`), no draft's build.
  */
-export const frameLiveResponse = async (
+export const frameLiveResponse = (
   env: Env,
-  caller: FrameCaller | "signed-out" | "refused",
+  caller: FrameCaller | "signed-out" | "refused" | "rate-limited",
   draft: boolean,
   requestId: string
-): Promise<Response> => {
+): Response => {
   if (caller === "signed-out") {
     return closedSocket(
       frameSocketClosed.sessionEnded,
       authErrors.create("auth.unauthenticated")
     );
   }
+  if (caller === "rate-limited") {
+    return closedSocket(frameSocketClosed.rateLimited, rateLimited());
+  }
   if (caller === "refused") {
     return closedSocket(
       frameSocketClosed.refused,
       requestErrors.create("request.forbidden")
     );
-  }
-  if (!(await appHost(env, caller.app).admitRequest(caller.person.userId))) {
-    return closedSocket(frameSocketClosed.rateLimited, rateLimited());
   }
   if (draft && caller.run === undefined) {
     return closedSocket(
@@ -379,11 +383,9 @@ export const frameProblemResponse = async (
 ): Promise<Response> => {
   const { app, run, person } = caller;
   try {
-    // Counted before it is read: a report that says nothing valid, or more
-    // than is kept, costs the App's log one number at most.
-    if (!(await appHost(env, app).admitReport(person.userId))) {
-      throw rateLimited();
-    }
+    // Counted before anything was read (app-hosts.ts `admitOf`): a report
+    // that says nothing valid, or more than is kept, costs the App's log
+    // one number at most.
     if (run?.kind === "draft") {
       const told = pageErrors.parse(
         "page.invalid",

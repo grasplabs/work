@@ -1248,15 +1248,14 @@ describe(
         vi.setSystemTime(Date.now() + 60_000);
         expect({
           refused,
-          // Each read only what it is admitted on, beside its count: nothing
-          // of a call that ran (its gate before a commit, its build's
-          // delivery before its answer) was asked.
+          // Each counted before anything of it is read: nothing of the
+          // database was asked.
           asked,
           written: await titlesOf(served),
           previewWritten: await resultOf(callAs(own, titles)),
         }).toStrictEqual({
           refused: Array.from({ length: 5 }, () => "page.rate_limited"),
-          asked: Array.from({ length: 5 }, () => "a batch of 12"),
+          asked: [],
           written: { ok: true, value: [] },
           previewWritten: { ok: true, value: [] },
         });

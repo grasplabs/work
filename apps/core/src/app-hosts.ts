@@ -971,26 +971,51 @@ const renewResponse = async (
   );
 };
 
+/** The App's host object, which counts what each person asks of it. */
+type AppHostStub = ReturnType<typeof appHost>;
+
+/** Counts one ask of `userId`'s of the App: whether it may go on. */
+type Admit = (host: AppHostStub, userId: string) => Promise<boolean>;
+
+/** A request of the person's of the App's pages (`AppHost.admitRequest`). */
+const admitRequest: Admit = async (host, userId) =>
+  await host.admitRequest(userId);
+
 /**
  * Who `request`'s cookie names at App `app`'s address `url` (its draft's,
  * `draft`), with the build its mark names (`frameRunOf`): at the published
  * address only a release's (none: code core didn't serve), at a draft's
- * only the draft's (none: it calls nothing). `signed-out` when there is
- * no cookie of core's for this address, or its session isn't signed in;
+ * only the draft's (none: it calls nothing). Counted against what that
+ * person may ask of the App (`admit`) before anything of theirs is read.
+ * `signed-out` when there is no cookie of core's for this address, or its
+ * session isn't signed in; `rate-limited` past what they may ask;
  * `refused` when its person may not use the App here (`callerAt`).
  */
 export const frameCaller = async (
   env: Env,
   request: Request,
   url: URL,
-  { app, draft, mark }: { app: AppId; draft: boolean; mark: string | null }
-): Promise<FrameCaller | "signed-out" | "refused"> => {
+  {
+    app,
+    draft,
+    mark,
+    admit,
+  }: {
+    app: AppId;
+    draft: boolean;
+    mark: string | null;
+    admit: Admit;
+  }
+): Promise<FrameCaller | "signed-out" | "refused" | "rate-limited"> => {
   const [session, run] = await Promise.all([
     cookieSession(env, request, url.host),
     frameRunOf(env, url.host, mark),
   ]);
   if (session === undefined) {
     return "signed-out";
+  }
+  if (!(await admit(appHost(env, app), session.userId))) {
+    return "rate-limited";
   }
   const caller = await callerAt(env, session, { app, draft });
   if (typeof caller !== "object") {
@@ -1060,9 +1085,11 @@ const liveResponse = async (
       draft,
       // The mark, offered beside the socket's own subprotocol.
       mark: offered.find((protocol) => protocol !== pageLiveProtocol) ?? null,
+      // Each connection is one of the person's requests of the App.
+      admit: admitRequest,
     }),
   ]);
-  return await frameLiveResponse(env, caller, draft, requestId);
+  return frameLiveResponse(env, caller, draft, requestId);
 };
 
 /**
@@ -1094,6 +1121,29 @@ const frameRequestOf = (
 };
 
 /**
+ * What a frame's own request (`asked`) counts against: a problem against
+ * what the person's pages and the App's may report, a file's chunk
+ * against its own budget, anything else as one of the person's requests
+ * of the App's pages.
+ */
+const admitOf = async (
+  asked: FrameRequest,
+  url: URL,
+  method: string
+): Promise<Admit> => {
+  if (asked.kind === "problem") {
+    return async (host, userId) => await host.admitReport(userId);
+  }
+  if (asked.kind === "file") {
+    const { isFileChunk } = await import("./app-file-route.ts");
+    if (isFileChunk(url, method)) {
+      return async (host, userId) => await host.admitChunk(userId);
+    }
+  }
+  return admitRequest;
+};
+
+/**
  * Answers a frame's own request (`FrameRequest`) for whom its cookie
  * names, as a call over its socket is: `auth.unauthenticated` once its
  * session is gone, which the runtime renews and asks again; refused
@@ -1112,6 +1162,7 @@ const frameRequestResponse = async (
     app,
     draft,
     mark: request.headers.get(pageBuildHeader),
+    admit: await admitOf(asked, url, request.method),
   });
   if (caller === "signed-out") {
     return errorResponse(
@@ -1119,6 +1170,9 @@ const frameRequestResponse = async (
       authErrors.create("auth.unauthenticated"),
       requestId
     );
+  }
+  if (caller === "rate-limited") {
+    return errorResponse(429, rateLimited(), requestId);
   }
   if (caller === "refused") {
     return errorResponse(
@@ -1291,7 +1345,12 @@ const saveResponse = async (
   const caller =
     build === undefined
       ? undefined
-      : await frameCaller(env, request, url, { app, draft, mark: null });
+      : await frameCaller(env, request, url, {
+          app,
+          draft,
+          mark: null,
+          admit: admitRequest,
+        });
   if (build === undefined || typeof caller !== "object") {
     log.info("app_host.save_refused", { appId: app });
     return noSave();
@@ -1337,7 +1396,7 @@ const kitAnswer = async (
 /**
  * One of the App's modules, for someone its cookie names who may use it
  * here, within the modules their frames may load (`AppHost.admitModule`),
- * counted beside who may: nothing is read for one refused.
+ * counted before who may is read: nothing is read for one refused.
  */
 const moduleResponse = async (
   env: Env,
@@ -1349,15 +1408,11 @@ const moduleResponse = async (
   if (session === undefined) {
     return refusal(403);
   }
-  const [may, admitted] = await Promise.all([
-    mayUse(env, session, { app, draft }),
-    appHost(env, app).admitModule(session.userId),
-  ]);
-  if (!may) {
-    return refusal(403);
-  }
-  if (!admitted) {
+  if (!(await appHost(env, app).admitModule(session.userId))) {
     return refusal(429);
+  }
+  if (!(await mayUse(env, session, { app, draft }))) {
+    return refusal(403);
   }
   return (await pageModuleResponse(env, { app, draft }, url)) ?? refusal(404);
 };
