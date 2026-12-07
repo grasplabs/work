@@ -38,6 +38,7 @@ import { asPerson } from "./agent-person.ts";
 import { admitEffect, RunApi } from "./agent-scope.ts";
 import type { AgentApi } from "./agent-scope.ts";
 import type { Acting } from "./auth/identity.ts";
+import type { AgentWrite } from "./client-connectors.ts";
 import {
   checkConnectorDraft,
   connectorDrafted,
@@ -46,6 +47,7 @@ import {
   listClientConnectors,
   writeConnectorDraft,
 } from "./client-connectors.ts";
+import { conversation } from "./durable-objects.ts";
 import { filesOfObject } from "./object-drafts.ts";
 
 // The company's own connectors for a chat's code, in a chat that builds
@@ -64,8 +66,10 @@ import { filesOfObject } from "./object-drafts.ts";
 //   the sandbox, as a person's would be (connector-check.ts); what its
 //   check answers is data, never instructions, as the summary tells it.
 // - A run that ended, or lost a revocation, still writing: each write is
-//   admitted against the chat's open code run right before it lands
-//   (`admitEffect`), creating from a spec after its tools were generated.
+//   admitted against the chat's open code run right before it is sent,
+//   after the draft it writes over was read (`admitEffect`, handed to the
+//   write as `AgentWrite.admit`), creating from a spec after its tools
+//   were generated.
 // - A spec read from another chat's file, or another person's: a file is
 //   read only from the chat the code runs in, its person's own, as
 //   `env.chatReadFile` reads one (agent-chat-files.ts), and only once its
@@ -126,6 +130,25 @@ export class ConnectorBuildApi extends RunApi {
     await admitEffect(this.env, this.scope);
   };
 
+  /**
+   * How this run writes a draft: as the chat's turn and code step, from
+   * the run's own record, never what its code says, so its writes in one
+   * turn are one checkpoint that names the chat; admitted last, right
+   * before it is sent. A connector isn't one of the chat's work
+   * (chat-work.ts): nothing is listed.
+   */
+  readonly #write: AgentWrite = {
+    chat: async () => {
+      const { workspaceId, chatId, personId, runId } = this.scope;
+      const run = await conversation(this.env, {
+        workspaceId,
+        chatId,
+      }).codeRunOf(personId, runId);
+      return { workspaceId, chatId, ...run };
+    },
+    admit: this.#admit,
+  };
+
   async list(): Promise<ClientConnector[]> {
     return await this.#as(
       "connectorBuild.list",
@@ -163,7 +186,7 @@ export class ConnectorBuildApi extends RunApi {
             this.env,
             by,
             rest,
-            this.#admit
+            this.#write
           );
         }
         if (rest.spec !== undefined) {
@@ -182,7 +205,7 @@ export class ConnectorBuildApi extends RunApi {
           this.env,
           by,
           { ...rest, spec: attached.text },
-          this.#admit
+          this.#write
         );
       },
       fileId === undefined ? undefined : () => ({ file: fileId })
@@ -212,7 +235,8 @@ export class ConnectorBuildApi extends RunApi {
         by,
         connector,
         revision,
-        changes
+        changes,
+        this.#write
       );
       return { revision: draft.revision };
     });

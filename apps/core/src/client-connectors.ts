@@ -33,7 +33,7 @@ import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 import { clientConnectors } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import { targetTypes } from "./draft-store.ts";
-import type { Live } from "./draft-store.ts";
+import type { ChatWriter, Live } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
 import { connectorDraft } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
@@ -333,6 +333,17 @@ const problemsOf = (diagnostics: readonly Diagnostic[]): DraftProblem[] =>
     }));
 
 /**
+ * How a chat's agent writes a connector's draft: as the turn and code
+ * step `chat` names, from the run's own record, and admitted by `admit`
+ * right before the write is sent, after every read and the slow work
+ * before it: a run that ended or was revoked meanwhile writes nothing.
+ */
+export interface AgentWrite {
+  chat?: () => Promise<ChatWriter>;
+  admit?: () => Promise<void>;
+}
+
+/**
  * Creates a connector from its vendor's OpenAPI spec for `by`, who must
  * build (`ClientConnectorsApi.createFromSpec`): its tools generated from
  * the spec in the sandbox (connector-check.ts), then the connector made
@@ -341,14 +352,14 @@ const problemsOf = (diagnostics: readonly Diagnostic[]): DraftProblem[] =>
  * write: no spec says whose account a key is. Nothing is created when the
  * spec gives no tools, or it and they are more than a draft holds, nor
  * for one who no longer builds once they are generated (their role read
- * again then). `admit`, if given, admits the creation right before it is
- * made, after the tools were generated.
+ * again then). A chat's agent's (`AgentWrite`) is admitted right before
+ * its draft is written, after the tools were generated, as its turn's.
  */
 export const createClientConnectorFromSpec = async (
   env: Env,
   by: Acting,
   input: unknown,
-  admit?: () => Promise<void>
+  { chat, admit }: AgentWrite = {}
 ): Promise<ClientConnectorFromSpecAnswer> => {
   requireBuilder(by);
   const { title, spec, url, scheme, reach } = clientConnectorErrors.parse(
@@ -374,6 +385,9 @@ export const createClientConnectorFromSpec = async (
     [clientConnectorFiles.tools, answer.source],
   ]);
   refuseGrowth({ files: 0, length: 0 }, sizeOf(files));
+  // The chat's agent's turn and code step, before `admit`, which stays
+  // the last check of the run before the write.
+  const writer = await chat?.();
   await admit?.();
   // Read again after the generation, which may take a minute: one who no
   // longer builds, or left, creates nothing.
@@ -398,6 +412,7 @@ export const createClientConnectorFromSpec = async (
       revision: 0,
       changes: Object.fromEntries(files),
       detail: { files: files.size },
+      ...(writer === undefined ? {} : { chat: writer }),
     }
   );
   let connector: ClientConnector;
@@ -457,8 +472,9 @@ export const checkConnectorDraft = async (
 
 /**
  * Writes `changes` into connector `input`'s draft over `revision`, the one
- * `by` read, as their own checkpoint: only while they build and it isn't
- * deleted. `draft.conflict` once another change landed; `connector.too_large`
+ * `by` read, as their own checkpoint or their chat's agent's turn
+ * (`AgentWrite`, admitted after the draft is read): only while they build
+ * and it isn't deleted. `draft.conflict` once another change landed; `connector.too_large`
  * when it would grow the draft past `clientConnectorLimits`;
  * `connector.invalid` when a path it adds can't exist on a disk beside
  * another (`pathCollisions`).
@@ -468,7 +484,8 @@ export const writeConnectorDraft = async (
   by: Acting,
   input: unknown,
   revision: number,
-  changes: unknown
+  changes: unknown,
+  { chat, admit }: AgentWrite = {}
 ): Promise<Draft> => {
   requireBuilder(by);
   const parsed = clientConnectorErrors.parse(
@@ -504,10 +521,13 @@ export const writeConnectorDraft = async (
       issues: collisions,
     });
   }
+  const writer = await chat?.();
+  await admit?.();
   return await writeToObject(drafted, by, {
     revision,
     changes: parsed,
     detail: { files: Object.keys(parsed).length },
+    ...(writer === undefined ? {} : { chat: writer }),
   });
 };
 

@@ -65,6 +65,40 @@ const rowsOf = async (
     return row?.n ?? 0;
   });
 
+/**
+ * The connectors' draft objects, each call of `method` on one followed by
+ * `after`, handed its connector's ID, before it answers.
+ */
+const draftsSteered = (
+  method: string,
+  after: (id: string) => Promise<void>
+): Env["CONNECTOR_DRAFTS"] => {
+  const drafts = env.CONNECTOR_DRAFTS;
+  return new Proxy(drafts, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name === "getByName" && typeof value === "function") {
+        return (key: string): unknown =>
+          new Proxy(Reflect.apply(value, target, [key]), {
+            get: (stub, called): unknown => {
+              const own: unknown = Reflect.get(stub, called);
+              return called === method && typeof own === "function"
+                ? async (...args: unknown[]): Promise<unknown> => {
+                    const done: unknown = await Reflect.apply(own, stub, args);
+                    await after(key.slice("connector:".length));
+                    return done;
+                  }
+                : own;
+            },
+          });
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+};
+
 /** A builder (or a member of `role`) in a chat of their own, its code's APIs open. */
 const inChat = async (role: "builder" | "user" = "builder") => {
   const person = await signedInApi(idp, role);
@@ -306,6 +340,75 @@ describe("the agent building the company's own connectors", () => {
     }
   );
 
+  it("writes nothing from a code run revoked while the draft it writes over is read", async () => {
+    const { person, chat, scope } = await inChat();
+    const made = await person.api.clientConnectors.create(`Stock ${unique()}`);
+    const subject = { kind: "connector", id: made.id } as const;
+    // The run is revoked once it was admitted and the draft read, before
+    // its write is sent.
+    const read: string[] = [];
+    const steered: Env = {
+      ...env,
+      CONNECTOR_DRAFTS: draftsSteered("files", async (id) => {
+        read.push(id);
+        await chatObjectOf(chat.stub, chat.chat.id).revokeCodeRun(
+          person.userId,
+          scope.runId
+        );
+      }),
+    };
+
+    const tried = await outcome(
+      new ConnectorBuildApi(steered, scope).write(made.id, 0, {
+        "connector.ts": "export {};\n",
+      })
+    );
+
+    expect({
+      read,
+      tried,
+      draft: await person.api.drafts.files(subject),
+      checkpoints: await person.api.drafts.checkpoints(subject),
+    }).toStrictEqual({
+      read: [made.id],
+      tried: "agent.run_revoked",
+      draft: {},
+      checkpoints: [],
+    });
+  });
+
+  it(
+    "keeps a turn's writes, its first draft from a spec too, as one checkpoint that names its chat and code step",
+    sandboxTime,
+    async () => {
+      const { person, chat, connectorBuild } = await inChat();
+      const made = await connectorBuild.fromSpec({
+        title: `Deals ${unique()}`,
+        spec: dealsSpec,
+        url: dealsUrl,
+      });
+      const id = made.ok ? made.connector.id : "";
+      const subject = { kind: "connector", id } as const;
+      const { revision } = await connectorBuild.files(id);
+
+      await connectorBuild.write(id, revision, {
+        "connector.ts": "export {};\n",
+      });
+
+      const checkpoints = await person.api.drafts.checkpoints(subject);
+      expect({
+        made: made.ok,
+        checkpoints: checkpoints.map(({ chatId, callId }) => ({
+          chatId,
+          step: callId !== null,
+        })),
+      }).toStrictEqual({
+        made: true,
+        checkpoints: [{ chatId: chat.chat.id, step: true }],
+      });
+    }
+  );
+
   it(
     "creates nothing for a person who stops building while its spec's tools are generated",
     sandboxTime,
@@ -362,40 +465,11 @@ describe("the agent building the company's own connectors", () => {
       // The person loses their role once the new connector's draft is
       // written, before its row is inserted.
       const written: string[] = [];
-      const drafts = env.CONNECTOR_DRAFTS;
       const steered: Env = {
         ...env,
-        CONNECTOR_DRAFTS: new Proxy(drafts, {
-          get: (target, name): unknown => {
-            const value: unknown = Reflect.get(target, name);
-            if (name === "getByName" && typeof value === "function") {
-              return (key: string): unknown =>
-                new Proxy(Reflect.apply(value, target, [key]), {
-                  get: (stub, called): unknown => {
-                    const own: unknown = Reflect.get(stub, called);
-                    return called === "write" && typeof own === "function"
-                      ? async (...args: unknown[]): Promise<unknown> => {
-                          const done: unknown = await Reflect.apply(
-                            own,
-                            stub,
-                            args
-                          );
-                          written.push(key.slice("connector:".length));
-                          await admin.api.members.setRole(
-                            person.userId,
-                            "user"
-                          );
-                          return done;
-                        }
-                      : own;
-                  },
-                });
-            }
-            return typeof value === "function"
-              ? (...args: unknown[]): unknown =>
-                  Reflect.apply(value, target, args)
-              : value;
-          },
+        CONNECTOR_DRAFTS: draftsSteered("write", async (id) => {
+          written.push(id);
+          await admin.api.members.setRole(person.userId, "user");
         }),
       };
       const title = `Deals ${unique()}`;
