@@ -2085,6 +2085,49 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("reads nothing of a source in the sync whose stop of it failed at its first step, and stops it on the next sync, recorded once", async () => {
+    const { id } = await midListing();
+    const before = dealRequests().length;
+    // D1 refuses the stop's first write, which moves the source's next
+    // read past the lease, so the source is still due as the sync polls.
+    const failingStop = new Proxy(env.DB, {
+      get: (db, property): unknown => {
+        const own: unknown = Reflect.get(db, property, db);
+        if (typeof own !== "function") {
+          return own;
+        }
+        return property === "prepare"
+          ? (query: string) => {
+              if (
+                query.startsWith('update "event_sources" set "poll_at" = max(')
+              ) {
+                throw new Error("D1 refused the write");
+              }
+              return db.prepare(query);
+            }
+          : own.bind(db);
+      },
+    });
+    await sync([], connectWith({ DB: failingStop }));
+    const { sources } = await listedOf(id);
+    const kept = {
+      sources,
+      read: dealRequests().length - before,
+      recorded: await ended(),
+    };
+    await sync([]);
+    const left = await listedOf(id);
+    expect({
+      kept,
+      left: left.sources,
+      recorded: await ended(),
+    }).toStrictEqual({
+      kept: { sources: 1, read: 0, recorded: [] },
+      left: 0,
+      recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+    });
+  });
+
   it("finishes stopping a source on the next sync when connect stopped after erasing its index, before dropping its page, recorded once", async () => {
     const { id, listener } = await midListing();
     await sync([listener]);

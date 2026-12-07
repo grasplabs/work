@@ -3,7 +3,7 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { auditEvents, someone } from "./connect.ts";
+import { auditEvents, connectWith, heldPicks, someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { samplePlacesHost } from "./fixtures/sample-places-connector.ts";
 import { fakeInternet } from "./internet.ts";
@@ -23,8 +23,11 @@ import { fakeProviders } from "./oauth-provider.ts";
 //   read receipt, attendees told): never read for a listener.
 // - A sync read where a native sync never would be (sync.ts `mayRead`):
 //   the places of an account's own that a sync lists itself, read on a
-//   shared connection, which no one person's account is; or places an
-//   admin picks, read on a personal one, where nobody picks them.
+//   shared connection, which no one person's account is; places an admin
+//   picks, read on a personal one, where nobody picks them, or at a place
+//   no admin picked, or one an admin unpicked since; or a "place" that
+//   steps out of one path segment, or names the whole account (`own`).
+// - A source that couldn't be stopped polled all the same in that sync.
 
 // Registered first: the internet hands sign-in's own requests on to them.
 fakeProviders();
@@ -61,6 +64,21 @@ const connected = async (
     key: "a-key",
   });
   return connectionIdSchema.parse(connectionId);
+};
+
+/** `owner` picks exactly `places` of the sample app's sites on `connection`. */
+const pickSites = async (
+  connection: string,
+  places: string[]
+): Promise<void> => {
+  await exports.default.pickSyncPlaces({
+    person: owner,
+    connectionId: connection,
+    feed: "sites",
+    from: await heldPicks(connection, "sites"),
+    places,
+    audience: { kind: "everyone" },
+  });
 };
 
 /** The listener of `owner`'s trigger on `type` at `connection`. */
@@ -170,6 +188,7 @@ describe("which syncs a workflow's listener has connect read", () => {
   it("reads a sync of the account's own listed places only on a personal connection, one of places an admin picks only on a shared one, and one in no place on both", async () => {
     const personal = await connected("sample-places", "personal");
     const shared = await connected("sample-places", "shared");
+    await pickSites(shared, ["s1"]);
     await exports.default.syncEventSources([
       ...onEachPlaceKind(personal),
       ...onEachPlaceKind(shared),
@@ -183,6 +202,89 @@ describe("which syncs a workflow's listener has connect read", () => {
         `${shared}:sample-places/sites:s1`,
       ].toSorted()
     );
+  });
+
+  it("reads a sync of picked places only at a place an admin picked, and stops it once unpicked, recorded once", async () => {
+    const shared = await connected("sample-places", "shared");
+    const listeners = [
+      listener(shared, "sample-places/sites", "sites.items.list", "s1"),
+      listener(shared, "sample-places/sites", "sites.items.list", "s2"),
+    ];
+    await pickSites(shared, ["s1"]);
+    await exports.default.syncEventSources(listeners);
+    const picked = await sources();
+    await pickSites(shared, []);
+    await exports.default.syncEventSources(listeners);
+    const unpicked = await sources();
+    await exports.default.syncEventSources(listeners);
+    expect({
+      picked,
+      unpicked,
+      recorded: await listening(),
+    }).toStrictEqual({
+      picked: [`${shared}:sample-places/sites:s1`],
+      unpicked: [],
+      recorded: [
+        "connection.events.started sample-places/sites",
+        "connection.events.stopped sample-places/sites",
+      ],
+    });
+  });
+
+  it("starts nothing, recording nothing, at a place an admin unpicked after its picks were read, before its start", async () => {
+    const shared = await connected("sample-places", "shared");
+    await pickSites(shared, ["s1"]);
+    // The admin's unpick lands just before the batch that would start the
+    // source: after reconcile read the picks.
+    let starting = false;
+    let unpicked = false;
+    const racing = new Proxy(env.DB, {
+      get: (db, property): unknown => {
+        const own: unknown = Reflect.get(db, property, db);
+        if (property === "prepare") {
+          return (query: string) => {
+            if (query.startsWith('insert into "event_sources"')) {
+              starting = true;
+            }
+            return db.prepare(query);
+          };
+        }
+        if (property === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            if (starting && !unpicked) {
+              unpicked = true;
+              await pickSites(shared, []);
+            }
+            return await db.batch(statements);
+          };
+        }
+        return typeof own === "function" ? own.bind(db) : own;
+      },
+    });
+    await connectWith({ DB: racing }).syncEventSources([
+      listener(shared, "sample-places/sites", "sites.items.list", "s1"),
+    ]);
+    expect({
+      unpicked,
+      sources: await sources(),
+      recorded: await listening(),
+    }).toStrictEqual({ unpicked: true, sources: [], recorded: [] });
+  });
+
+  it("never reads a sync of listed places at what isn't one place of the account, starting and recording nothing for it", async () => {
+    const personal = await connected("sample-places", "personal");
+    await exports.default.syncEventSources(
+      ["inbox", "a/b", "..", "own", "c:d"].map((place) =>
+        listener(personal, "sample-places/folders", "folders.items.list", place)
+      )
+    );
+    expect({
+      sources: await sources(),
+      recorded: await listening(),
+    }).toStrictEqual({
+      sources: [`${personal}:sample-places/folders:inbox`],
+      recorded: ["connection.events.started sample-places/folders"],
+    });
   });
 
   it("never reads a sync whose read reaches others, on either connection, starting and recording nothing for it", async () => {
