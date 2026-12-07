@@ -21,7 +21,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { recordEventIf } from "./audit.ts";
 import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { Outbound } from "./company-network.ts";
-import { connectorFor } from "./connector-lookup.ts";
+import { manifestFor } from "./connector-lookup.ts";
 import {
   connectionTokens,
   connectionToolChoices,
@@ -621,7 +621,7 @@ export const clientProviderOf = (
 /**
  * The provider `id` names: a suite, an admin connection's, an app of this
  * release (`providerFor`), a client's connector by the sign-in its live
- * version declares (`connectorFor`), or a connector made from a URL.
+ * version declares (`manifestFor`), or a connector made from a URL.
  */
 export const providerConfigFor = async (
   env: Env,
@@ -636,7 +636,7 @@ export const providerConfigFor = async (
   // none, as for an app a release no longer has. It names the version
   // whose sign-in it is, which a key it checks is kept only while live.
   if (clientConnectorIdSchema.safeParse(id).success) {
-    const live = await connectorFor(env, id);
+    const live = await manifestFor(env, id);
     const provider =
       live === undefined ? undefined : clientProviderOf(id, live.manifest);
     return live === undefined || provider === undefined

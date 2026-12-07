@@ -307,6 +307,57 @@ export const pathParameters = (template: string): string[] =>
     .flatMap((segment) => parameterSegment.exec(segment)?.groups?.name ?? []);
 
 /**
+ * Why one of a sync's own routes can't go out under its read action, if
+ * it can't. Connect's egress binds only the action's resource, to the
+ * sync's place, so:
+ *
+ * - `parameter`: the route names another path parameter, or any where the
+ *   action has no resource: nothing would bind it.
+ * - `place`: it leaves the resource out of its path, where a route of the
+ *   action names it there: the egress holds the action to its place by
+ *   the path, and would hold this route to nothing.
+ * - `unrouted`: it leaves the resource out of an action that sends no
+ *   request at all: nothing the action may send says where it reads.
+ * - `host`: it leaves the resource out, on a host none of the action's
+ *   routes is on.
+ *
+ * So a route may leave the resource out only where every route of the
+ * action does too (Google Drive takes a shared drive in the query): the
+ * egress then holds neither to the place, the code of each does, and the
+ * route stays on the hosts the action reaches.
+ */
+export type OwnRouteProblem = "parameter" | "place" | "unrouted" | "host";
+
+export const ownRouteProblem = (
+  read: {
+    resource: string | null | undefined;
+    routes: readonly { host: string; path: string }[];
+  },
+  route: { host: string; path: string }
+): OwnRouteProblem | undefined => {
+  const { resource } = read;
+  const parameters = pathParameters(route.path);
+  if (resource === null || resource === undefined) {
+    return parameters.length === 0 ? undefined : "parameter";
+  }
+  if (parameters.some((each) => each !== resource)) {
+    return "parameter";
+  }
+  if (parameters.length > 0) {
+    return undefined;
+  }
+  if (read.routes.length === 0) {
+    return "unrouted";
+  }
+  if (read.routes.some(({ path }) => pathParameters(path).includes(resource))) {
+    return "place";
+  }
+  return read.routes.some(({ host }) => host === route.host)
+    ? undefined
+    : "host";
+};
+
+/**
  * The JSON-RPC method connect asks a connector for a native sync's page
  * by (sync.ts `defineSync`), which GRA-2311 removes. Not the `_meta` key
  * that marks a declared sync in `events/list` (`syncEventMetaKey`),
@@ -522,6 +573,141 @@ export const syncContentMethod = "grasp-os/sync-content";
 export const contentItemParameter = "item";
 
 /**
+ * Most shapes a sync of Brain items' item IDs come in (`content.itemId`):
+ * a message and its attachment are two.
+ */
+export const maxItemIdTemplates = 8;
+
+/** Most characters of one shape of a sync of Brain items' item IDs. */
+export const maxItemIdTemplateLength = 256;
+
+/** A template's own separators: characters no part of an ID can hold. */
+const itemIdSeparator = /^[/:]+$/u;
+
+/**
+ * The parts a sync of Brain items' item ID template names, in order, and
+ * the separators between them; or why it isn't one. A template is one
+ * `{name}` or more, each pair joined by `/` or `:` characters, which no
+ * part can hold (`isPathSegment`), so an ID is split one way only:
+ * `{message}/{attachment}`. No name is `item`, the whole ID's, or twice,
+ * and it is at most `maxItemIdTemplateLength` characters.
+ */
+export const itemIdTemplateOf = (
+  template: string
+): { names: string[]; separators: string[] } | string => {
+  if (template.length > maxItemIdTemplateLength) {
+    return `A shape of item ID is at most ${maxItemIdTemplateLength} characters`;
+  }
+  const pieces = template.split(/\{(?<name>[A-Za-z_]\w*)\}/u);
+  const names = pieces.filter((_, index) => index % 2 === 1);
+  const separators = pieces.slice(2, -1).filter((_, index) => index % 2 === 0);
+  if (
+    names.length === 0 ||
+    pieces[0] !== "" ||
+    pieces.at(-1) !== "" ||
+    !separators.every((separator) => itemIdSeparator.test(separator))
+  ) {
+    return `${template} isn't {name} parts joined by / or :`;
+  }
+  if (names.includes(contentItemParameter)) {
+    return `${template} names {${contentItemParameter}}, which is the whole ID`;
+  }
+  if (new Set(names).size !== names.length) {
+    return `${template} names a part twice`;
+  }
+  return { names, separators };
+};
+
+/**
+ * Why a sync of Brain items' item ID templates can't split its IDs, if
+ * they can't: each must be one (`itemIdTemplateOf`), at most
+ * `maxItemIdTemplates`, and no two may split the same ID, which they
+ * would with the same separators.
+ */
+export const itemIdTemplatesIssue = (
+  templates: readonly string[]
+): string | undefined => {
+  if (templates.length > maxItemIdTemplates) {
+    return `At most ${maxItemIdTemplates} shapes of item ID`;
+  }
+  const shapes = new Set<string>();
+  for (const template of templates) {
+    const parsed = itemIdTemplateOf(template);
+    if (typeof parsed === "string") {
+      return parsed;
+    }
+    const shape = JSON.stringify(parsed.separators);
+    if (shapes.has(shape)) {
+      return `${template} splits the same IDs as another shape`;
+    }
+    shapes.add(shape);
+  }
+  return undefined;
+};
+
+/** The names every one of `templates` gives an ID's parts. */
+export const itemIdPartNames = (templates: readonly string[]): string[] => [
+  ...new Set(
+    templates.flatMap((template) => {
+      const parsed = itemIdTemplateOf(template);
+      return typeof parsed === "string" ? [] : parsed.names;
+    })
+  ),
+];
+
+/**
+ * `id`'s parts by name, as the one of `templates` with its separators
+ * splits it, each a path segment; undefined where none splits it so.
+ */
+const itemPartsOf = (
+  templates: readonly string[],
+  id: string
+): Record<string, string> | undefined => {
+  for (const template of templates) {
+    const parsed = itemIdTemplateOf(template);
+    if (typeof parsed === "string") {
+      continue;
+    }
+    const values: string[] = [];
+    let rest = id;
+    for (const separator of parsed.separators) {
+      const at = rest.indexOf(separator);
+      // A part holds no separator character: it ends at the first.
+      if (at <= 0 || /[/:]/u.test(rest.slice(0, at))) {
+        break;
+      }
+      values.push(rest.slice(0, at));
+      rest = rest.slice(at + separator.length);
+    }
+    values.push(rest);
+    if (
+      values.length === parsed.names.length &&
+      values.every((value) => isPathSegment(value))
+    ) {
+      return Object.fromEntries(
+        parsed.names.map((name, index) => [name, values[index] ?? ""])
+      );
+    }
+  }
+  return undefined;
+};
+
+/**
+ * The rows connect's egress binds a content read's routes to
+ * (`pathMatches`): one per ID it reads, its `{item}` and the parts its
+ * shape gives it (`content.itemId`), so a request takes the parts of one
+ * ID, never one part of each of two.
+ */
+export const contentRowsOf = (
+  templates: readonly string[],
+  ids: readonly string[]
+): Record<string, string>[] =>
+  ids.map((id) => ({
+    ...itemPartsOf(templates, id),
+    [contentItemParameter]: id,
+  }));
+
+/**
  * Most bytes (UTF-8) of an event's cursor, and of a sync's checkpoint,
  * which goes as its cursor: room for a serialised position. Opaque to
  * everyone but its connector, which reads it back on the next poll.
@@ -603,49 +789,164 @@ const isValueAllowed = (
 };
 
 /**
- * Whether a URL's path (as `URL.pathname` gives it: dot segments resolved,
- * still percent-encoded) is one the template allows. A `{name}` segment
- * takes one non-empty value that decodes to plain text: no path of its own
+ * How a sync of Brain items' content routes are bound (`pathMatches`):
+ * each path parameter a request names is the place (bound by `values`),
+ * the route's free parameter, or one of `rows`, all together: the values
+ * of one row, never one from each of two. Each row is the `{item}` and
+ * parts of an ID a content read asks for (`contentRowsOf`).
+ */
+export interface JointBinding {
+  rows: readonly Readonly<Record<string, string>>[];
+  /**
+   * The parameter a route may name as its last segment, under parameters
+   * all bound to one row, taking any value (`ContentDeclaration.free`).
+   */
+  free?: string;
+}
+
+/**
+ * Why a content route can't name `free`, a sync's free parameter, if it
+ * can't: only once, as its last segment, a child of what its other
+ * parameters name, each `{item}` or one of `parts`, bound to an asked ID.
+ * Not beside the place alone, which would reach anything in it.
+ */
+export const freeRouteIssue = (
+  path: string,
+  free: string,
+  parts: readonly string[]
+): string | undefined => {
+  const parameters = pathParameters(path);
+  const others = parameters.filter((name) => name !== free);
+  if (others.length === parameters.length) {
+    return undefined;
+  }
+  if (
+    parameters.length - others.length > 1 ||
+    path.split("/").at(-1) !== `{${free}}`
+  ) {
+    return `names {${free}} other than once, as its last segment`;
+  }
+  if (
+    others.length === 0 ||
+    !others.every(
+      (name) => name === contentItemParameter || parts.includes(name)
+    )
+  ) {
+    return `names {${free}} under a parameter that isn't an item ID or its part`;
+  }
+  return undefined;
+};
+
+/**
+ * The decoded values a URL's path (as `URL.pathname` gives it: dot
+ * segments resolved, still percent-encoded) gives the template's
+ * parameters, if it is one the template allows. A `{name}` segment takes
+ * one non-empty value that decodes to plain text: no path of its own
  * (`..`, a slash), nothing a server could read as a delimiter, and no
- * percent sign to decode again. Where `values` names a parameter, its
- * value must decode to exactly that (the resource a capability names),
- * or to one of its values (the items a content read asks for).
+ * percent sign to decode again. A name the template gives twice takes
+ * one value. Where `values` names a parameter, its value must decode to
+ * exactly that (the resource a capability names).
+ */
+const pathValues = (
+  template: string,
+  pathname: string,
+  values: Readonly<Record<string, string>>
+): Map<string, string> | undefined => {
+  const expected = template.split("/");
+  const actual = pathname.split("/");
+  if (expected.length !== actual.length) {
+    return undefined;
+  }
+  const given = new Map<string, string>();
+  for (const [index, segment] of expected.entries()) {
+    const part = actual[index] ?? "";
+    const parameter = parameterSegment.exec(segment);
+    if (parameter === null) {
+      if (part !== segment) {
+        return undefined;
+      }
+      continue;
+    }
+    const { prefix = "", name = "", suffix = "" } = parameter.groups ?? {};
+    if (
+      part.length < prefix.length + suffix.length ||
+      !part.startsWith(prefix) ||
+      !part.endsWith(suffix)
+    ) {
+      return undefined;
+    }
+    const decoded = decodedSegment(
+      part.slice(prefix.length, part.length - suffix.length)
+    );
+    const bound = Object.hasOwn(values, name) ? values[name] : undefined;
+    if (
+      decoded === undefined ||
+      !isValueAllowed(decoded, prefix, suffix) ||
+      (bound !== undefined && decoded !== bound) ||
+      (given.has(name) && given.get(name) !== decoded)
+    ) {
+      return undefined;
+    }
+    given.set(name, decoded);
+  }
+  return given;
+};
+
+/**
+ * Whether a URL's path is one the template allows (`pathValues`), its
+ * parameters bound to `values`, and, for a content route (`joint`), every
+ * other parameter bound to one of its rows, together, or its free
+ * parameter, last and under row-bound ones alone (the rule
+ * `freeRouteIssue` checks a declared route by, held here again for each
+ * request). A request naming two IDs' parts at once, each asked for, or a
+ * part of no ID asked for, is refused; so is every request where the free
+ * parameter is `{item}`, the place's or a row's.
  */
 export const pathMatches = (
   template: string,
   pathname: string,
-  values: Readonly<Record<string, string | readonly string[]>> = {}
+  values: Readonly<Record<string, string>> = {},
+  joint?: JointBinding
 ): boolean => {
-  const expected = template.split("/");
-  const actual = pathname.split("/");
+  const given = pathValues(template, pathname, values);
+  if (given === undefined) {
+    return false;
+  }
+  if (joint === undefined) {
+    return true;
+  }
+  const { rows, free } = joint;
+  // A free parameter that is one a row or the place binds would let a
+  // request drop that binding: refused, whatever the request.
+  if (
+    free !== undefined &&
+    (free === contentItemParameter ||
+      Object.hasOwn(values, free) ||
+      rows.some((row) => Object.hasOwn(row, free)))
+  ) {
+    return false;
+  }
+  const bound = [...given].filter(
+    ([name]) => !Object.hasOwn(values, name) && name !== free
+  );
+  // `freeRouteIssue`'s rule: named once, last, under parameters that are
+  // all bound to a row, never beside the place.
+  if (
+    free !== undefined &&
+    given.has(free) &&
+    (bound.length === 0 ||
+      bound.length !== given.size - 1 ||
+      pathParameters(template).filter((name) => name === free).length !== 1 ||
+      template.split("/").at(-1) !== `{${free}}`)
+  ) {
+    return false;
+  }
   return (
-    expected.length === actual.length &&
-    expected.every((segment, index) => {
-      const given = actual[index] ?? "";
-      const parameter = parameterSegment.exec(segment);
-      if (parameter === null) {
-        return given === segment;
-      }
-      const { prefix = "", name = "", suffix = "" } = parameter.groups ?? {};
-      if (
-        given.length < prefix.length + suffix.length ||
-        !given.startsWith(prefix) ||
-        !given.endsWith(suffix)
-      ) {
-        return false;
-      }
-      const decoded = decodedSegment(
-        given.slice(prefix.length, given.length - suffix.length)
-      );
-      const bound = Object.hasOwn(values, name) ? values[name] : undefined;
-      return (
-        decoded !== undefined &&
-        isValueAllowed(decoded, prefix, suffix) &&
-        (bound === undefined ||
-          (typeof bound === "string"
-            ? decoded === bound
-            : bound.includes(decoded)))
-      );
-    })
+    bound.length === 0 ||
+    rows.some((row) =>
+      bound.every(
+        ([name, value]) => Object.hasOwn(row, name) && row[name] === value
+      )
+    )
   );
 };

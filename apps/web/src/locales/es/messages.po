@@ -3092,8 +3092,8 @@ msgid "And over here on the right, you’ll find the transcript. You can read ev
 msgstr "Y aquí a la derecha tienes la transcripción. Ahí puedes releer todo con calma, ajustar alguna palabra o quitar lo que prefieras."
 
 #: src/interview/guide.tsx
-msgid "And with this one, you mute your microphone for a moment, whenever you need to."
-msgstr "Y con este silencias tu micrófono un momento, siempre que lo necesites."
+msgid "And with the button right next to it, you mute your microphone for a moment, whenever you need to."
+msgstr "Y con el botón de al lado silencias tu micrófono un momento, siempre que lo necesites."
 
 #: src/onboarding/people-add.tsx
 msgid "anna@example.com, tom@example.com"
@@ -14526,12 +14526,12 @@ msgid "Randomize"
 msgstr "Aleatorio"
 
 #: src/interview/guide.tsx
-msgid "Rather type? Press here."
-msgstr "¿Prefieres escribir? Pulsa aquí."
+msgid "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well."
+msgstr "¿Prefieres escribir? Pulsa el botón marcado abajo en tu pantalla y podrás escribir tus respuestas. Las dos opciones funcionan igual de bien."
 
 #: src/interview/guide.tsx
-msgid "Rather type? Press this button, and you can write your answers instead. Both work just as well."
-msgstr "¿Prefieres escribir? Pulsa este botón y podrás escribir tus respuestas. Las dos opciones funcionan igual de bien."
+msgid "Rather type? Press here."
+msgstr "¿Prefieres escribir? Pulsa aquí."
 
 #: src/settings/stephen-settings.tsx
 msgid "Reach others"
@@ -23503,6 +23503,10 @@ msgstr "Tu entrevista ya está abierta en otra ventana. Ciérrala allí y vuelve
 #: src/error-words.ts
 msgid "Your interview isn't open yet. Come back to this link once it is."
 msgstr "Tu entrevista aún no está abierta. Vuelve a este enlace cuando lo esté."
+
+#: src/interview/page.tsx
+msgid "Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment."
+msgstr "Tu entrevista aún no se ha guardado, así que tus palabras no se enviaron. Vuelve a intentarlo en un momento."
 
 #: src/onboarding/language-cards.tsx
 msgid "Your language"
