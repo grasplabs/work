@@ -414,9 +414,12 @@ const toldIn = async (
  * time it wakes. Once connect says, its last commit has the agent read
  * it (`HeldNote`). Its abort (a stop) ends it unheard.
  */
+/** The kind of the task that waits on a held write, as pi keeps it. */
+export const heldWaitsName = "grasp.held-waits";
+
 const waitTask = (host: HeldWaitsHost) =>
   defineTask<PendingWriteRow, WaitState, null>({
-    name: "grasp.held-waits",
+    name: heldWaitsName,
     version: 1,
     initial: () => ({ phase: "park" }),
     phases: {

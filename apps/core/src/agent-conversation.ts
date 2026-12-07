@@ -618,7 +618,6 @@ export class AgentConversation {
         openRun: (turnId, opening) => this.#openRun(turnId, opening),
         runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
-        isOpen: (runId) => this.runs.openedAt(runId) !== undefined,
         turnGuard: async (personId) => await this.#guardOf(personId),
         write: this.write,
         keepHeldAnswer: (held, answered) =>

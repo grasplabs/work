@@ -114,6 +114,7 @@ import {
   HeldWaitDoc,
   heldWaitTask,
   heldWaits,
+  heldWaitsName,
   noHeldWait,
 } from "./held-steps.ts";
 import type { HeldAnswer, HeldKept, HeldNote, HeldWait } from "./held-steps.ts";
@@ -244,8 +245,6 @@ export interface ChatOwn {
   runOf: (toolCallId: string) => string | undefined;
   /** Ends code run `runId` as `status`, with what it hands on. */
   endRun: (runId: string, status: CodeRunStatus) => Promise<CodeRunEnd>;
-  /** Whether code run `runId` is open (`ChatCodeRuns.openedAt`). */
-  isOpen: (runId: string) => boolean;
   /** What the turn of person `personId` may send now. */
   turnGuard: (personId: string) => Promise<TurnGuard>;
   /** The write the chat waits on (pending-write.ts). */
@@ -2130,11 +2129,9 @@ export class ChatHarness {
    * and delivers the capture. A turn that ran and settled here
    * with its end is recorded (`#record`): at once when nothing waits on it,
    * else by its `run` once it returns, with what that needs. A write its
-   * code held waits on as it ended, whatever ended it, should its run have
-   * ended before it waited on it: its guard's stop declines nothing, as
-   * the write waits on its person, who still decides it on the chat's card
-   * or in the Inbox; the chat asks connect after it once, as connect's word
-   * of it may have come before the chat kept it (`#react`).
+   * code held that still waits as it ended, whatever ended it, is declined
+   * with its holder then (`#decline`); one decided there already is heard
+   * (`#react`).
    */
   async #settle(
     turnId: string,
@@ -2657,9 +2654,16 @@ export class ChatHarness {
         return "later";
       }
       if (stop === undefined) {
-        return "goes";
-      }
-      if (this.#active === held?.turnId) {
+        // Read again: a stop may have come while the guard was read.
+        try {
+          standing = await this.#standing(id, check.runOpen);
+        } catch {
+          return "later";
+        }
+        if (standing !== "ended") {
+          return standing === "parked" ? "goes" : "running";
+        }
+      } else if (this.#active === held?.turnId) {
         this.#stop(stop);
       }
     }
@@ -2687,12 +2691,14 @@ export class ChatHarness {
   /**
    * Where the chat's turn stands on its held write `id`: `parked` while
    * its run waits for its person's decision on exactly it, as pi's own
-   * record of the task that waits says (held-steps.ts `heldWaits`: asleep
-   * on the `HeldDecided` key it said, its input this write, not
-   * abort-marked); `running` while the turn runs and may yet park on it:
-   * its round still runs, before its task sleeps, or a code run of it is
-   * open (`runOpen`) with no write kept yet; `ended` otherwise, a turn
-   * stopped or settled included, and one whose task pi no longer holds.
+   * record of the task that waits says (held-steps.ts `heldWaits`: that
+   * task, its input this write, not abort-marked, asleep on the
+   * `HeldDecided` key it said or asking connect after it); `running` while
+   * the turn runs and may yet park on it: its round still runs, before its
+   * task says where it waits, or a code run of it is open (`runOpen`) with
+   * no write kept yet; `ended` otherwise, a turn stopped (its person's
+   * stop kept, `StoppedDoc`, though pi hasn't stopped its run yet) or
+   * settled included, and one whose task pi no longer holds.
    */
   async #standing(
     id: string,
@@ -2706,6 +2712,10 @@ export class ChatHarness {
     if (!live || (held !== undefined && held.id !== id)) {
       return "ended";
     }
+    const stopped = await this.#harness.snapshot(StoppedDoc, context);
+    if (stopped?.turnId === this.#active) {
+      return "ended";
+    }
     if (held === undefined) {
       return runOpen ? "running" : "ended";
     }
@@ -2715,7 +2725,7 @@ export class ChatHarness {
   /**
    * Where pi's own record of the task that waits on the chat's held write
    * `id` puts its turn (`#standing`), the turn still under way: `running`
-   * until its round started the task and the task sleeps.
+   * until its round started the task and the task said where it waits.
    */
   async #taskStanding(id: string): Promise<"parked" | "running" | "ended"> {
     const wait =
@@ -2727,24 +2737,25 @@ export class ChatHarness {
     const task = await this.#harness.getTask(taskId, context);
     if (
       task === undefined ||
+      task.kind !== heldWaitsName ||
       task.abortRequested ||
       task.state.status === "completing" ||
       task.state.status === "terminal"
     ) {
       return "ended";
     }
-    const { input } = task;
-    const asleep =
-      task.state.status === "sleeping" &&
+    const { input, state } = task;
+    const waits =
       typeof input === "object" &&
       input !== null &&
       !Array.isArray(input) &&
       input.id === id &&
-      (task.state.signals ?? []).some(
-        ({ signal, key }) =>
-          signal === HeldDecided.name && key === String(wait.key)
-      );
-    return asleep ? "parked" : "running";
+      (state.status !== "sleeping" ||
+        (state.signals ?? []).some(
+          ({ signal, key }) =>
+            signal === HeldDecided.name && key === String(wait.key)
+        ));
+    return waits ? "parked" : "ended";
   }
 
   /**

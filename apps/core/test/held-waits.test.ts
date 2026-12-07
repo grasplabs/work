@@ -2734,7 +2734,9 @@ describe("a held change whose turn ended", setUpTime, () => {
       };
       const stopping = (async () => {
         try {
-          await hosted.harness().abort();
+          // As its person's Stop: kept first (`StoppedDoc`), then pi's run
+          // stopped.
+          await hosted.harness().abort(hosted.harness().activeTurn());
         } catch {
           // Cut short by the restart.
         }
@@ -2853,6 +2855,152 @@ describe("a held change whose turn ended", setUpTime, () => {
       (_instance, state) => {
         state.storage.sql.exec(
           "DELETE FROM pi_tasks WHERE json_extract(record, '$.kind') = 'grasp.held-waits'"
+        );
+      }
+    );
+    await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+
+    await expect(
+      afterItsTurn(person, mail, held.id, held.inputHash)
+    ).resolves.toStrictEqual(declinedForGood);
+  });
+});
+
+/** A guard of the chat's turn with nothing to stop or withhold. */
+const cleanGuard = { withheld: [], sources: [] };
+
+/**
+ * Checks `id` on the Harness `hosted` hosts (`ChatHarness.heldChecked`),
+ * its guard held until `release` resolves: `reading` once it is.
+ */
+const checkHeldOpen = (hosted: HostedHarness, personId: string, id: string) => {
+  const guard = Promise.withResolvers<null>();
+  const state = { reading: false };
+  const checked = hosted.harness().heldChecked(id, {
+    personId,
+    runOpen: false,
+    guard: async () => {
+      state.reading = true;
+      await guard.promise;
+      return cleanGuard;
+    },
+  });
+  return {
+    checked,
+    state,
+    release: () => {
+      guard.resolve(null);
+    },
+  };
+};
+
+describe("the one check of a held change", setUpTime, () => {
+  it("never lets it go once its person stopped the turn while the check read the turn's guard, the stop's own decline failing: nothing sent", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
+    const { held } = await heldOnHost(person, chat);
+    const connect = connectFailing("declineUnwaited", 1);
+    const checked = await hostedOn(
+      chat,
+      { env: { CONNECT: connect.CONNECT } },
+      async (hosted) => {
+        await hosted.parkedNow();
+        const check = checkHeldOpen(hosted, chat.personId, held.id);
+        await vi.waitFor(
+          () => {
+            expect(check.state.reading).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 10 }
+        );
+        await hosted.harness().abort(hosted.harness().activeTurn());
+        await vi.waitFor(
+          () => {
+            expect(hosted.records()).toHaveLength(1);
+          },
+          { timeout: 20_000, interval: 10 }
+        );
+        check.release();
+        const answer = await check.checked;
+        await hosted.settled();
+        return answer;
+      }
+    );
+
+    expect({
+      checked,
+      declineTried: connect.left.times,
+      ...(await afterItsTurn(person, mail, held.id, held.inputHash)),
+    }).toStrictEqual({ checked: "ended", declineTried: 0, ...declinedForGood });
+  });
+
+  it("shows it, lists it and sends it on approval right after its chat's object restarted, while the task that waits on it asks connect after it", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Sent."));
+    const { held } = await heldOnHost(person, chat);
+    await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+    // The first ask after it, the task's as the chat opens, held.
+    const asking = { reached: false, open: false };
+    const restore = await setObjectEnv(chatObjectOf(chat.stub, chat.chat.id), {
+      CONNECT: connectBefore("heldCall", async () => {
+        if (asking.reached) {
+          return;
+        }
+        asking.reached = true;
+        while (!asking.open) {
+          // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+          await scheduler.wait(10);
+        }
+      }),
+    });
+    let seen: unknown;
+    try {
+      // As it opens, the chat asks connect after the change it waits on.
+      await inboxHeld(person);
+      await vi.waitFor(
+        () => {
+          expect(asking.reached).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 10 }
+      );
+      const card = await waitsOf(person.api.chats, chat.chat.id);
+      const listed = await inboxHeld(person);
+      seen = {
+        card: stepStatesOf(card)?.states,
+        listed: listed.map(({ id }) => id),
+        approved: await settledOutcome(
+          person.api.pendingActions.confirm(held.id, held.inputHash)
+        ),
+      };
+    } finally {
+      asking.open = true;
+      await restore();
+    }
+    // Sent once the task that waits heard it was approved.
+    try {
+      await vi.waitFor(
+        async () => {
+          await expect(sentCalls(mail)).resolves.toBe(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+    } catch {
+      // Compared below, with what was seen.
+    }
+    const sent = await sentCalls(mail);
+
+    expect({ seen, sent }).toStrictEqual({
+      seen: { card: ["waiting"], listed: [held.id], approved: "ok" },
+      sent: 1,
+    });
+  });
+
+  it("is declined once the task pi holds for its run waits on another change, after a restart", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Not sent."));
+    const { held } = await heldOnHost(person, chat);
+    await runInDurableObject(
+      chatObjectOf(chat.stub, chat.chat.id),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE pi_tasks SET record = json_set(record, '$.input.id', ?) WHERE json_extract(record, '$.kind') = 'grasp.held-waits'",
+          crypto.randomUUID()
         );
       }
     );

@@ -241,7 +241,6 @@ export const withHostedHarness = async <T>(
           await gates.endRun?.(runId, status);
           return await conversation.endTurnRun(personId, runId, status);
         },
-        isOpen: (runId) => conversation.runs.openedAt(runId) !== undefined,
         turnGuard: async (person) => {
           await gates.turnGuard?.();
           return await conversation.turnGuard(person);
