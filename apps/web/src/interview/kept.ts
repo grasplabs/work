@@ -49,17 +49,6 @@ interface Kept {
    * page never heard of (its answer lost, or on its way as it closed).
    */
   page: { id: string; saves: number };
-  /**
-   * Away (gone, kept for Back or not): its farewell went (`leave`), and nothing is
-   * saved, nor any answer taken, until the page is back (`comeBack`).
-   */
-  away: boolean;
-  /**
-   * Which stay on the page this is: a save or an approval acts on its
-   * answer only while it is the same, so none sent before the page went
-   * away changes anything once it is back (`leave`, `comeBack`).
-   */
-  stay: number;
   again: boolean;
   /** Something changed that isn't kept yet. */
   dirty: boolean;
@@ -160,7 +149,6 @@ const nextSave = (mine: Kept): { id: string; save: number } => {
 const saveOnce = async (mine: Kept): Promise<void> => {
   mine.dirty = false;
   const sent = mine.progress;
-  const { stay } = mine;
   const answer = await saveProgress({
     action: "save",
     secret: mine.secret,
@@ -168,7 +156,7 @@ const saveOnce = async (mine: Kept): Promise<void> => {
     progress: sent,
     page: nextSave(mine),
   });
-  if (kept !== mine || mine.gone || mine.stay !== stay) {
+  if (kept !== mine || mine.gone) {
     return;
   }
   if (isRefused(answer)) {
@@ -225,7 +213,6 @@ const approveOnce = async (mine: Kept): Promise<void> => {
   const approving = mine.progress;
   const only = mine.approvingOnly;
   const asked = mine.approvals;
-  const { stay } = mine;
   /** This approval answered: settled, unless a later one was asked for meanwhile. */
   const settled = (): void => {
     if (mine.approvals === asked) {
@@ -245,7 +232,7 @@ const approveOnce = async (mine: Kept): Promise<void> => {
     return;
   }
   const answer = await approveFacts(mine.secret, facts);
-  if (kept !== mine || mine.gone || mine.stay !== stay) {
+  if (kept !== mine || mine.gone) {
     return;
   }
   if (isRefused(answer)) {
@@ -290,7 +277,7 @@ const approveOnce = async (mine: Kept): Promise<void> => {
 /** Saves now, one at a time; a change made meanwhile is saved right after. */
 const save = async (mine: Kept): Promise<void> => {
   window.clearTimeout(mine.waiting);
-  if (mine.gone || mine.toRead || mine.away) {
+  if (mine.gone || mine.toRead) {
     return;
   }
   if (mine.saving) {
@@ -361,30 +348,18 @@ export const approveWhenKept = (only?: readonly string[]): void => {
 /** Whose interview the page holds: their own work's, or a lead's; theirs before one is held. */
 export const kindNow = (): InterviewKind => kept?.kind ?? "own";
 
-/**
- * The page goes (`pagehide`: closed, reloaded, or kept for Back): what is
- * not kept yet, or a save on its way that may be cut off with it, goes
- * now in one farewell, kept alive, as the page's next save from the
- * version it knows. Then the page is away: no save is sent and no answer
- * taken, of the farewell or of any save before it, until it is back
- * (`comeBack`). Nothing goes while they are to read what the interview
- * says now: core would refuse it.
- */
-const leave = (): void => {
+/** The page goes: what is not kept yet goes with it, however it closes. */
+const onPageHide = (): void => {
   const mine = kept;
-  if (
-    mine === null ||
-    mine.gone ||
-    mine.toRead ||
-    mine.away ||
-    !(mine.dirty || mine.saving)
-  ) {
+  // A save on its way may be cut off with the page: it goes again, kept alive.
+  if (mine === null || mine.gone || !(mine.dirty || mine.saving)) {
     return;
   }
-  mine.away = true;
-  mine.stay += 1;
-  mine.again = false;
-  window.clearTimeout(mine.waiting);
+  mine.dirty = false;
+  // A save of the page's may have landed already, its answer lost or on
+  // its way, and moved the version on past this page's: this one goes on
+  // from it, as core takes the page's later saves (`page`). Counted too,
+  // so a page brought back from the back/forward cache goes on from it.
   void saveProgress(
     {
       action: "save",
@@ -395,36 +370,6 @@ const leave = (): void => {
     },
     { keepalive: true }
   );
-};
-
-/**
- * The page is back from the back/forward cache: what it holds is saved
- * again, the normal way. Core takes it over whatever this page's farewell
- * or the save before it kept (a later save of the same page goes on from
- * them, `page`), or over its version, when neither arrived; another tab's
- * save meanwhile refuses it, and the page takes that copy ("elsewhere").
- */
-const comeBack = (): void => {
-  const mine = kept;
-  if (mine === null || !mine.away) {
-    return;
-  }
-  mine.away = false;
-  mine.stay += 1;
-  mine.dirty = true;
-  void save(mine);
-};
-
-/**
- * The page is hidden: it isn't gone (a voice interview goes on in a
- * hidden tab), so it saves on as it does while shown. What isn't kept
- * yet goes now, after any save on its way: a phone may discard a tab in
- * the background without `pagehide` (iOS).
- */
-const onHidden = (): void => {
-  if (document.visibilityState === "hidden") {
-    keepNow();
-  }
 };
 
 /** The interview core holds for this link, from now on held here. */
@@ -450,8 +395,6 @@ export const holdInterview = ({
     held: progress ?? freshProgress,
     saving: false,
     page: { id: crypto.randomUUID(), saves: 0 },
-    away: false,
-    stay: 0,
     again: false,
     dirty: false,
     waiting: undefined,
@@ -463,13 +406,8 @@ export const holdInterview = ({
     toRead: false,
   };
   saveState = { state: "saved" };
-  window.removeEventListener("pagehide", leave);
-  window.addEventListener("pagehide", leave);
-  // Brought back from the back/forward cache.
-  window.removeEventListener("pageshow", comeBack);
-  window.addEventListener("pageshow", comeBack);
-  document.removeEventListener("visibilitychange", onHidden);
-  document.addEventListener("visibilitychange", onHidden);
+  window.removeEventListener("pagehide", onPageHide);
+  window.addEventListener("pagehide", onPageHide);
   notify();
 };
 
@@ -479,9 +417,7 @@ export const releaseInterview = (): void => {
     window.clearTimeout(kept.waiting);
   }
   kept = null;
-  window.removeEventListener("pagehide", leave);
-  window.removeEventListener("pageshow", comeBack);
-  document.removeEventListener("visibilitychange", onHidden);
+  window.removeEventListener("pagehide", onPageHide);
   notify();
 };
 
