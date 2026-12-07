@@ -1,16 +1,17 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { ConnectResult, PendingAction } from "@grasp-os/shared/connect";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAgentId } from "../src/agent-scope.ts";
 import { bindingsFor } from "../src/bindings.ts";
 import { ConnectionBinding } from "../src/connection-binding.ts";
+import { chatOf, codeStep, says, waitingOne } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { connectionIn, newChat } from "./contexts.ts";
+import { connectionIn } from "./contexts.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -39,7 +40,8 @@ const invoiceMail = { to: "ben@acme.test", subject: "Invoice INV-7" };
 
 /**
  * An agent that may send mail on a mail connection of its own, working in
- * a chat for `owner`, and the mail it asks to send.
+ * a chat for `owner`, whose code asks to send the mail (`hold`): connect
+ * holds it, and the chat waits on it for its person.
  */
 const setUp = async () => {
   const owner = await person();
@@ -47,17 +49,36 @@ const setUp = async () => {
   const mail = await mailConnection([], ["mail.send"], {
     audience: "everyone",
   });
-  const agent = { type: "agent" as const, agentId: chatAgentId };
+  const asked = await chatOf(
+    owner.userId,
+    codeStep(
+      `return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoiceMail)} })).pending?.id ?? null;`
+    ),
+    says("Done.")
+  );
+  const { agent } = asked;
   const permissionId = await requestGranted(idp, admin, {
     subject: agent,
     object: { type: "connection", connectionId: mail.id },
     actions: ["mail.send"],
     binding: "MAIL",
   });
-  const chat = await newChat(owner.userId);
-  const key = `chat:${unique()}`;
-  /** The agent asks to send the mail, with the same key each time. */
-  const send = async (): Promise<ConnectResult> => {
+  const chat = {
+    type: "chat" as const,
+    workspaceId: asked.id,
+    chatId: chatIdSchema.parse(asked.chat.id),
+  };
+  /**
+   * The agent's code asks to send the mail: how its turn stands then, and
+   * the call its chat's step waits on.
+   */
+  const hold = async (): Promise<{ outcome: string; id: string }> => {
+    const { outcome: turn } = await asked.ask("Send Ben the invoice.");
+    const { id } = await waitingOne(owner, asked.chat.id);
+    return { outcome: turn, id };
+  };
+  /** The agent asks to send the mail again, with key `key`. */
+  const send = async (key: string): Promise<ConnectResult> => {
     const bindings = await bindingsFor(
       env,
       authoritySchema.parse({
@@ -73,7 +94,7 @@ const setUp = async () => {
     }
     return await stub.call("mail.send", invoiceMail, { idempotencyKey: key });
   };
-  return { owner, admin, mail, agent, chat, permissionId, send };
+  return { owner, admin, mail, agent, chat, permissionId, hold, send };
 };
 
 /** The one held action waiting for `someone`. */
@@ -104,8 +125,8 @@ const eventsOf = async (id: string, count: number): Promise<AuditEvent[]> =>
 
 describe("a side effect an agent asks for in chat", () => {
   it("waits for its person, who sees the exact mail, and is sent once on their word", async () => {
-    const { owner, mail, send } = await setUp();
-    const asked = await send();
+    const { owner, mail, hold, send } = await setUp();
+    const asked = await hold();
     const held = await heldFor(owner);
     const before = await mail.did();
     const confirmed = await owner.api.pendingActions.confirm(
@@ -114,9 +135,9 @@ describe("a side effect an agent asks for in chat", () => {
     );
     const again = await confirm(owner, held);
     // The agent asking again gets the answer, and sends nothing more.
-    const repeat = await send();
+    const repeat = await send(held.idempotencyKey);
     expect({
-      asked: asked.pending?.id,
+      asked,
       shown: held.input,
       before,
       confirmed: confirmed.output,
@@ -125,7 +146,7 @@ describe("a side effect an agent asks for in chat", () => {
       after: await mail.did(),
       waiting: await inboxHeld(owner),
     }).toStrictEqual({
-      asked: held.id,
+      asked: { outcome: "waiting", id: held.id },
       shown: JSON.stringify(invoiceMail),
       before: { calls: 0, sent: [] },
       confirmed: '{"messageId":"message-1"}',
@@ -192,8 +213,8 @@ describe("a side effect an agent asks for in chat", () => {
   });
 
   it("is seen and decided by nobody else: not another member or someone removed", async () => {
-    const { owner, admin, mail, send } = await setUp();
-    await send();
+    const { owner, admin, mail, hold } = await setUp();
+    await hold();
     const held = await heldFor(owner);
     const other = await person("admin");
     const others = {
@@ -217,8 +238,8 @@ describe("a side effect an agent asks for in chat", () => {
   });
 
   it("isn't sent once the agent's permission is revoked, which is recorded under the person", async () => {
-    const { owner, admin, mail, send, permissionId } = await setUp();
-    await send();
+    const { owner, admin, mail, hold, permissionId } = await setUp();
+    await hold();
     const held = await heldFor(owner);
     await admin.api.permissions.revoke(permissionId);
     const revoked = await confirm(owner, held);
@@ -246,8 +267,8 @@ describe("a side effect an agent asks for in chat", () => {
   });
 
   it("is dropped when its person declines it, recorded under them", async () => {
-    const { owner, mail, send } = await setUp();
-    await send();
+    const { owner, mail, hold } = await setUp();
+    await hold();
     const held = await heldFor(owner);
     await owner.api.pendingActions.decline(held.id);
     expect({

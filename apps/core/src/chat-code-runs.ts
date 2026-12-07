@@ -354,6 +354,14 @@ export class ChatCodeRuns {
   }
 
   /**
+   * Whether a run of the chat is open: one whose call connect held may
+   * still come to wait (`keepHeld`).
+   */
+  anyOpen(): boolean {
+    return [...this.#leases.values()].some((lease) => !("closed" in lease));
+  }
+
+  /**
    * When run `runId` opened, while a revocation since then still ends it:
    * while it is open. Undefined once it closed.
    */

@@ -30,6 +30,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { declineInConnect } from "./agent-connections.ts";
 import {
   agentCallEntry,
   chatAgentId,
@@ -3067,12 +3068,13 @@ export class AgentConversation {
    * refused (`permission.denied`); refused unchecked
    * (`agent.erasure_unchecked`) while the guard can't be read or connect
    * reached, the write still waiting, to be declined at the next check.
-   * One the chat doesn't wait on has no turn of it to check: connect
-   * decides. A decline or a stop never asks this.
+   * One the chat doesn't wait on has no turn to go on with
+   * (`#unheldChecked`). A decline or a stop never asks this.
    */
   async heldChecked(personId: string, id: string): Promise<void> {
     await this.ownedBy(personId);
     if (this.write.get()?.id !== id) {
+      await this.#unheldChecked(personId, id);
       return;
     }
     const check = await this.#heldCheck(personId);
@@ -3102,6 +3104,38 @@ export class AgentConversation {
     } catch {
       // Logged as it failed (`#guardOf`, `#harness`).
       return "undeclined";
+    }
+  }
+
+  /**
+   * Refuses `personId`'s yes to the write `id` of the chat that the chat
+   * doesn't wait on, and what would list it, unless the chat's agent read
+   * its decision here (`decidedKey`), or connect holds it no longer: one
+   * connect held as its run was refused, and couldn't decline then
+   * (agent-connections.ts `keepHeld`), has no turn to go on with, so it
+   * is declined with connect, awaited (`permission.denied`). Refused
+   * unchecked (`agent.erasure_unchecked`) while connect can't be reached,
+   * or while a run of the chat is open, which may still wait on it.
+   */
+  async #unheldChecked(personId: string, id: string): Promise<void> {
+    if (this.#decided()?.id === id) {
+      return;
+    }
+    if (this.runs.anyOpen()) {
+      throw agentErrors.create("agent.erasure_unchecked");
+    }
+    let declined: boolean;
+    try {
+      declined = await declineInConnect(this.#env, personId, id);
+    } catch (error) {
+      log.warn("chat.held_decline_failed", {
+        chatSession: this.#ctx.id.name,
+        ...errorFields(error),
+      });
+      throw agentErrors.create("agent.erasure_unchecked");
+    }
+    if (declined) {
+      throw permissionErrors.create("permission.denied");
     }
   }
 

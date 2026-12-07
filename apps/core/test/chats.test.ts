@@ -39,6 +39,7 @@ import {
   says,
   returnedText,
   setObjectEnv,
+  waitingOne,
   waitingStep,
   refusingCallsOf,
 } from "./agent-chat.ts";
@@ -47,7 +48,7 @@ import { allEvents } from "./audit-events.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { actionsIn, stepIn } from "./chat-follow.ts";
 import { connectionIn } from "./contexts.ts";
-import { inboxHeld } from "./held-in-connect.ts";
+import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -112,6 +113,16 @@ const answering = async (
 ) => {
   const provider = await fakeProvider(...replies);
   return provider;
+};
+
+/**
+ * `someone` asks in chat `chatId` for a mail its agent's code sends:
+ * connect holds it, and the chat's step waits on it.
+ */
+const heldInChat = async (someone: Person, chatId: string): Promise<string> => {
+  await someone.chats.send(chatId, { text: "Send Ben the invoice.", model });
+  const { id } = await waitingOne(someone, chatId);
+  return id;
 };
 
 /** A Workspace object's env, to point it elsewhere. */
@@ -587,6 +598,11 @@ describe("chats", () => {
       actions: ["mail.send"],
       binding: "MAIL",
     });
+    // Ben's chat's and Ann's other chat's code each send a mail.
+    const sendStep = codeStep(
+      'return (await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } })).pending?.id ?? null;'
+    );
+    await answering(ann, sendStep, sendStep);
     /** The chat's agent asks to send a mail: connect holds it for its person. */
     const holdMail = async (
       { userId }: Person,
@@ -617,15 +633,14 @@ describe("chats", () => {
     let other = "";
     let held: string[] = [];
     const { id: benChat } = await startedChat(ben, "Ben's");
-    const bens = await holdMail(ben, benChat);
+    const bens = await heldInChat(ben, benChat);
     ({ id: chat } = await startedChat(ann, "Invoices for Ben"));
     ({ id: other } = await startedChat(ann, "Other"));
     await ann.chats.rename(chat, "Invoices of May");
-    held = [
-      await holdMail(ann, chat),
-      await holdMail(ann, chat),
-      await holdMail(ann, other),
-    ];
+    const others = await heldInChat(ann, other);
+    // The chat's own two held just before it is deleted: listed first, as
+    // no step of it waits on them, they would be declined then.
+    held = [await holdMail(ann, chat), await holdMail(ann, chat), others];
     await ann.chats.remove(chat);
     // Each object delivers its chats' events to the log a moment after.
     const recorded = await vi.waitFor(
@@ -642,17 +657,20 @@ describe("chats", () => {
       { timeout: 10_000 }
     );
 
-    // The chat's two writes were rejected; Ann's other chat's and Ben's
-    // still wait, and nothing was sent.
+    // The chat's two writes were rejected in connect; Ann's other chat's
+    // and Ben's still wait, listed in their Inbox, and nothing was sent.
     const waiting = await inboxHeld(ann);
     const bensWaiting = await inboxHeld(ben);
+    const inConnect = await heldFor(ann, "grasp");
     expect({
       waiting: waiting.map(({ id }) => id),
       bensWaiting: bensWaiting.map(({ id }) => id),
+      inConnect: inConnect.map(({ id }) => id),
       sent: await mail.did(),
     }).toStrictEqual({
       waiting: [held[2]],
       bensWaiting: [bens],
+      inConnect: [held[2]],
       sent: { calls: 0, sent: [] },
     });
     // Each recorded as the person's own, on the chat, never with its title.
