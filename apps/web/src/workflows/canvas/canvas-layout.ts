@@ -4,106 +4,206 @@ import type {
   WorkflowDiagram,
 } from "@grasp-os/shared/workflow-diagrams";
 
-// Where everything on a workflow's canvas stands, worked out from core's
-// diagram alone (the definition is never read here), by the concept
-// canvas's rules (its build layout and its lines): each list of steps a
-// column on its own axis, read top to bottom; a step's lists (an `if`'s
-// Yes and No, a loop's steps) side by side under it, each leaving from a
-// port of its own on the step's foot; a `try`'s "when it fails" steps in
-// a lane beside it, from the card's side. Every line is a curve from the
-// port a way leaves by into the top port of the step it goes on to: a
-// way's last step, or a way with no steps, goes straight on to the step
-// after the one it leaves from. A lane that stops the run (its last step
-// raises, unguarded: `endsRun`) goes on to nothing.
-//
-// Pure: every card is one size, and the canvas draws what this returns.
+import { scopePaths, stepListPaths, topSteps } from "../workflow-edit.ts";
+import type { InsertAt, StepListAt } from "../workflow-edit.ts";
 
-export const CARD_W = 256;
-export const CARD_H = 56;
-const GAP = 40;
-// Between two lanes side by side.
-const LANE_GAP = 32;
-// From a branching step's foot to its lanes: room for the way's name on its line.
-const DROP = 72;
-// A lane's port on the branching step's foot, from its centre.
-const LANE_PORT = 56;
-// How far along its line from where it leaves a way's name sits.
-const NAME_AT = 48;
+// Where everything on a workflow's canvas stands, worked out from core's
+// diagram alone (the definition is never read here). It reads left to
+// right, in stages: what starts it on a stage of its own at the far left;
+// then each run of steps in a list stacked in one stage, down to the first
+// step that branches (an `if`, a loop, a `try`), whose ways close that
+// stage as rows of their own, each with a port on the stage's right edge.
+// A way's steps stand in stages to the right of it, the ways stacked one
+// under the other; the steps after the branching step start a new stage to
+// the right of all its ways, and every way that goes on is joined into it.
+// A way with no steps keeps a thin band of its own in the stack, so its
+// line runs on through empty ground. A way that stops the run (its last
+// step raises, unguarded: `endsRun`) goes on to nothing.
+//
+// Every list stands in a box of its own: its ways' boxes stacked under one
+// another, what follows them to the right of all of them. So no two stages
+// overlap, and a line runs only through empty ground: out of a port to the
+// right, across the gap beside its stage, and from the far edge of the
+// ways it leaves into the left edge of the stage it goes on to.
+//
+// Pure: every size is fixed here, and the canvas draws what this returns.
+
+/** A stage's width. */
+export const STAGE_W = 304;
+/** A stage's header, over its panel. */
+export const STAGE_HEAD = 36;
+/** The stage's frame round its panel, at its sides and foot. */
+export const STAGE_INSET = 6;
+/** Inside the panel, round its rows. */
+export const PANEL_PAD = 8;
+/** A step's row. */
+export const ROW_H = 52;
+/** An Ask AI step's row: its summary under it. */
+export const AI_ROW_H = 100;
+/** What a row grows by for the pill that says it runs only if its condition holds. */
+export const GUARD_H = 24;
+const ROW_GAP = 4;
+/** The "Branches" caption over a branching step's ways. */
+export const BRANCHES_HEAD = 32;
+/** A way's row in the branches block. */
+export const BRANCH_H = 36;
+const BRANCH_GAP = 4;
+/** The row that adds a step, at the foot of a stage, while the canvas edits. */
+export const ADD_H = 36;
+/** The trigger's panel, with its description and pills, or with its name alone. */
+const START_PANEL_H = { detailed: 132, plain: 64 } as const;
+/** Where the line leaves the trigger: level with its name. */
+const START_PORT_Y = STAGE_HEAD + 12 + 18;
+/** Between a stage and what it goes on to. */
+const GAP_X = 96;
+/** Between two ways, one under the other. */
+const GAP_Y = 40;
+/** The band a way with no steps keeps in the stack. */
+const EMPTY_BAND = 16;
 
 type Point = [number, number];
 
-/** A side of a card a line leaves or enters by. */
-type Side = "top" | "bottom" | "right";
-
-/** A step and the lists it holds, as the canvas lays them out. */
-interface Node {
-  task: DiagramTask;
-  /** Its lists under it, side by side: an `if`'s ways, a loop's steps, a `try`'s steps. */
-  lanes: Lane[];
-  /** A `try`'s steps when it fails, in a lane beside it. */
-  fail: Lane | undefined;
-}
-
-/** A list of steps, and which list of its step it is. */
-interface Lane {
-  scope: DiagramScope;
-  nodes: Node[];
-}
-
-/** A way out still to be joined to the step it goes on to. */
-interface Exit {
-  at: Point;
-  side: Side;
-  /** The step and the list it is the way into, when it is named. */
-  named?: { step: string; scope: DiagramScope };
-}
-
-/** A step's card where it stands: its centre on x, its top. */
-export interface PlacedCard {
-  task: DiagramTask;
+/** A box, in canvas units. */
+export interface Box {
   x: number;
   y: number;
+  width: number;
+  height: number;
 }
 
-/** A way's name on its line: which list of which step it is, and where. */
-export interface LaneLabel {
+/** A stage on the canvas: its frame, and the panel its rows stand on. */
+export interface PlacedStage extends Box {
+  /** The trigger's ID ("start"), else its first step's. */
   id: string;
-  /** The step whose list it is. */
+  kind: "start" | "steps";
+  /** The way it is the first stage of, when it is: the step and its list. */
+  way: { step: string; scope: DiagramScope } | null;
+  panel: Box;
+  /** Its last step, where a row that adds a step goes after. */
+  last: string | null;
+}
+
+/** A step's place: where in which list. */
+export type { InsertAt, StepListAt } from "../workflow-edit.ts";
+
+/** A step's row where it stands, its top left corner at `x`, `y`. */
+export interface PlacedCard extends Box {
+  task: DiagramTask;
+  /** An Ask AI step stands out from the rest. */
+  look: "step" | "ai";
+  /** The stage it stands on, by its ID. */
+  stage: string;
+  /** Where it stands: its list and index. */
+  at: InsertAt;
+}
+
+/** The "Branches" caption over a branching step's ways. */
+export interface PlacedHeading extends Box {
+  step: string;
+  /** What branches: its ways' kind, which the caption names. */
+  kind: string;
+}
+
+/** A way of a branching step, as a row: its port on the stage's right edge. */
+export interface PlacedBranch extends Box {
+  id: string;
   step: string;
   scope: DiagramScope;
+  /** Its place among the step's lists. */
+  index: number;
+  /** Its last row among them, where the rail stops. */
+  last: boolean;
+  /** Whether it has no steps. */
+  empty: boolean;
+  port: { x: number; y: number };
+  /** Its list of steps. */
+  list: StepListAt;
+}
+
+/** A row that adds a step, at the foot of a stage that doesn't branch: where in which list. */
+export interface PlacedAdd extends Box {
+  id: string;
+  at: InsertAt;
+}
+
+/** A row that adds a way to a branching step: the list it may hold but doesn't yet. */
+export interface PlacedAddBranch extends Box {
+  step: string;
+  at: InsertAt;
+}
+
+/** The foot of a stage whose last step stops the run, saying so. */
+export interface PlacedStop extends Box {
+  step: string;
+  /** The error it raises, as its source says it. */
+  code: string | null;
+}
+
+/** Where the run ends, at the far right: every way that goes on joins it. */
+export interface PlacedEnd extends Box {
+  port: { x: number; y: number };
+}
+
+/** A line between two stages, as an SVG path from a port to the left edge of a stage. */
+export interface PlacedLine {
+  id: string;
+  d: string;
+  /** A way with no steps, run on past them: drawn quieter. */
+  bypass: boolean;
+  /** What it joins: the stages it leaves and enters (`start`, a first step's ID, `end`) and the way it leaves by. */
+  keys: string[];
+}
+
+/**
+ * A place on a line where a step can go: a `+` at `x`, `y`, shown while
+ * one of `lines` is pointed at, or while it has focus.
+ */
+export interface PlacedInsert {
+  id: string;
   x: number;
   y: number;
+  at: InsertAt;
+  lines: string[];
+}
+
+/** The gap between two rows of a stage, where a step can go between them. */
+export interface PlacedGap extends Box {
+  id: string;
+  at: InsertAt;
+  stage: string;
 }
 
 /** What the canvas draws, in canvas units. */
 export interface CanvasLayout {
-  /** Where it starts, above the first step: the card of what starts it. */
-  start: { x: number; y: number };
-  /** Every step's card, in reading order. */
+  /** What starts it, on its own stage at the far left. */
+  start: PlacedStage;
+  /** Where it ends, at the far right. */
+  end: PlacedEnd;
+  /** Every stage of steps, in reading order. */
+  stages: PlacedStage[];
+  /** Every step's row, in reading order. */
   cards: PlacedCard[];
-  /** Every line, as an SVG path. */
-  lines: { id: string; d: string }[];
-  /** Where a line meets a card: a port on its edge. */
-  ports: { id: string; x: number; y: number }[];
-  labels: LaneLabel[];
+  headings: PlacedHeading[];
+  branches: PlacedBranch[];
+  stops: PlacedStop[];
+  adds: PlacedAdd[];
+  addBranches: PlacedAddBranch[];
+  inserts: PlacedInsert[];
+  gaps: PlacedGap[];
+  lines: PlacedLine[];
+  /** Where a line leaves (`out`) or enters (`in`) a stage. */
+  ports: { id: string; x: number; y: number; side: "out" | "in" }[];
   /** The box everything stands in. */
   bounds: { left: number; top: number; right: number; bottom: number };
 }
 
-const nodesOf = (tasks: readonly DiagramTask[]): Node[] =>
-  tasks.map((task) => {
-    const fail = task.scopes.find(({ kind }) => kind === "catch");
-    return {
-      task,
-      lanes: task.scopes
-        .filter(({ kind }) => kind !== "catch")
-        .map((scope) => ({ scope, nodes: nodesOf(scope.tasks) })),
-      fail:
-        fail === undefined
-          ? undefined
-          : { scope: fail, nodes: nodesOf(fail.tasks) },
-    };
-  });
+/** How the canvas is laid out. */
+export interface LayoutOptions {
+  /** Whether its stages keep room for a row that adds a step. */
+  adding?: boolean;
+  /** Whether the trigger's stage says what starts it in full, or names it alone. */
+  start?: keyof typeof START_PANEL_H;
+}
 
 /**
  * Whether a step ends the run where it stands: it raises, and nothing
@@ -114,334 +214,656 @@ const nodesOf = (tasks: readonly DiagramTask[]): Node[] =>
 export const endsRun = (task: DiagramTask): boolean =>
   task.kind === "raise" && !task.guarded;
 
-/** Whether a lane stops the run at its end: its last step ends it. */
-const stops = ({ nodes }: Lane): boolean => {
-  const last = nodes.at(-1)?.task;
+/** Whether a list stops the run at its end: its last step ends it. */
+const stops = (tasks: readonly DiagramTask[]): boolean => {
+  const last = tasks.at(-1);
   return last !== undefined && endsRun(last);
 };
 
-/** The way out from a side, as a unit step. */
-const normals: Record<Side, Point> = {
-  top: [0, -1],
-  bottom: [0, 1],
-  right: [1, 0],
-};
-
-/** A line from one side to another: out of the first side, into the second, curving between. */
-const curveOf = (
-  a: Point,
-  from: Side,
-  b: Point,
-  to: Side
-): [Point, Point, Point, Point] => {
-  const pull = Math.max(40, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.5);
-  const [ax, ay] = normals[from];
-  const [bx, by] = normals[to];
-  return [
-    a,
-    [a[0] + ax * pull, a[1] + ay * pull],
-    [b[0] + bx * pull, b[1] + by * pull],
-    b,
-  ];
-};
-
-/** A curve as a path. */
-const pathOf = ([p0, p1, p2, p3]: [Point, Point, Point, Point]): string =>
-  `M ${String(p0[0])} ${String(p0[1])} C ${String(p1[0])} ${String(p1[1])}, ${String(p2[0])} ${String(p2[1])}, ${String(p3[0])} ${String(p3[1])}`;
-
-/** The point `reach` along a curve from its start, or its middle on a short one. */
-const pointAlong = (
-  [p0, p1, p2, p3]: [Point, Point, Point, Point],
-  reach: number
-): Point => {
-  const at = (t: number): Point => {
-    const u = 1 - t;
-    const mix = (k: 0 | 1) =>
-      u * u * u * p0[k] +
-      3 * u * u * t * p1[k] +
-      3 * u * t * t * p2[k] +
-      t * t * t * p3[k];
-    return [mix(0), mix(1)];
-  };
-  let last = p0;
-  let gone = 0;
-  for (let step = 1; step <= 50; step += 1) {
-    const here = at(step / 100);
-    gone += Math.hypot(here[0] - last[0], here[1] - last[1]);
-    if (gone >= reach) {
-      return here;
+/**
+ * Whether the run goes on past a branching step by no way of its own: an
+ * `if` with no `else` when its condition fails, a `try` with no steps for
+ * when it fails once its catch takes the failure, a loop whose steps
+ * always stop the run when it has no items.
+ */
+const goesOnPast = (task: DiagramTask): boolean => {
+  const has = (kind: string) =>
+    task.scopes.some((scope) => scope.kind === kind);
+  switch (task.kind) {
+    case "if": {
+      return !has("else");
     }
-    last = here;
+    case "try": {
+      return !has("catch");
+    }
+    case "forEach": {
+      return task.scopes.every((scope) => stops(scope.tasks));
+    }
+    default: {
+      return false;
+    }
   }
-  return at(0.5);
 };
 
-/** Each step's width with its lanes, once measured: a step is measured once, however deep it nests. */
-const inners = new WeakMap<Node, number>();
-/** Each step's width with its "when it fails" lane too, once measured. */
-const nodeWidths = new WeakMap<Node, number>();
+/** Whether a step branches: it holds lists of steps. */
+const branches = (task: DiagramTask): boolean => task.scopes.length > 0;
 
-// The widths and each lane's axis lean on each other: a step is as wide as
-// its lanes stand, and a lane stands by the widths of its steps.
-const measure = {
-  /** How wide a list stands: its widest step. */
-  list: (nodes: Node[]): number =>
-    Math.max(CARD_W, ...nodes.map((node) => measure.node(node))),
-  /**
-   * Each lane's axis, from the step's own at 0. Lanes stand side by side,
-   * centred under the step; but a guard, one short lane that stops beside
-   * one that goes on, keeps the lane that goes on under the step, straight,
-   * and stands the short one clear of all of it, its widest step too.
-   */
-  axes: (lanes: Lane[]): number[] => {
-    const [first, second] = lanes;
-    const guard = (short: Lane | undefined, long: Lane | undefined) =>
-      lanes.length === 2 &&
-      short !== undefined &&
-      long !== undefined &&
-      short.nodes.length > 0 &&
-      stops(short) &&
-      !stops(long) &&
-      short.nodes.length <= long.nodes.length;
-    const beside = (short: Lane, long: Lane): number =>
-      measure.list(long.nodes) / 2 + LANE_GAP + measure.list(short.nodes) / 2;
-    if (guard(first, second) && first !== undefined && second !== undefined) {
-      return [-beside(first, second), 0];
-    }
-    if (guard(second, first) && first !== undefined && second !== undefined) {
-      return [0, beside(second, first)];
-    }
-    const widths = lanes.map(({ nodes }) => measure.list(nodes));
-    const total =
-      widths.reduce((all, width) => all + width, 0) +
-      LANE_GAP * (widths.length - 1);
-    let left = -total / 2;
-    return widths.map((width) => {
-      const axis = left + width / 2;
-      left += width + LANE_GAP;
-      return axis;
-    });
-  },
-  /** How wide a step stands about its own axis with its lanes under it: its card, or as far as they reach, twice. */
-  inner: (node: Node): number => {
-    const known = inners.get(node);
-    if (known !== undefined) {
-      return known;
-    }
-    if (node.lanes.length === 0) {
-      return CARD_W;
-    }
-    const axes = measure.axes(node.lanes);
-    let reach = CARD_W / 2;
-    for (const [index, lane] of node.lanes.entries()) {
-      reach = Math.max(
-        reach,
-        Math.abs(axes[index] ?? 0) + measure.list(lane.nodes) / 2
-      );
-    }
-    inners.set(node, reach * 2);
-    return reach * 2;
-  },
-  /** How wide a step stands about its own axis, its "when it fails" lane beside it included. */
-  node: (node: Node): number => {
-    const known = nodeWidths.get(node);
-    if (known !== undefined) {
-      return known;
-    }
-    const inner = measure.inner(node);
-    const width =
-      node.fail === undefined
-        ? inner
-        : (inner / 2 + LANE_GAP + measure.list(node.fail.nodes)) * 2;
-    nodeWidths.set(node, width);
-    return width;
-  },
-};
+/** How tall a step's row stands. */
+export const rowHeight = (task: DiagramTask): number =>
+  (task.kind === "generate" ? AI_ROW_H : ROW_H) + (task.guarded ? GUARD_H : 0);
 
-/** Where a branching step's lane ports stand on its foot. */
-const portX = (x: number, lane: number, count: number): number => {
-  if (count === 1) {
-    return x;
-  }
-  return x + (lane - (count - 1) / 2) * ((LANE_PORT * 2) / (count - 1));
-};
-
-/** A box a lane beside a step takes, which a later step of the same list stands clear of. */
-interface Taken {
-  left: number;
-  right: number;
-  bottom: number;
+/**
+ * A way out still to be joined: the points its line runs through so far,
+ * from its port; where a step added on it goes; what it leaves.
+ */
+interface Exit {
+  points: Point[];
+  /** Where a step added on its own part goes: the end of the list it leaves. */
+  at: InsertAt;
+  /** The stage it leaves, and the way it leaves by. */
+  keys: string[];
+  /** A way with no steps, run on past them. */
+  bypass?: boolean;
 }
 
-/** `diagram` laid out, what starts it at the top of the axis at 0. */
-export const layoutOf = (diagram: WorkflowDiagram): CanvasLayout => {
-  const cards: PlacedCard[] = [];
-  const lines: CanvasLayout["lines"] = [];
-  const ports = new Map<string, { id: string; x: number; y: number }>();
-  const labels: LaneLabel[] = [];
-  const box = {
-    left: -CARD_W / 2,
-    right: CARD_W / 2,
-    bottom: CARD_H,
-  };
-  const reach = (x: number, y: number) => {
-    box.left = Math.min(box.left, x);
-    box.right = Math.max(box.right, x);
-    box.bottom = Math.max(box.bottom, y);
-  };
-  const port = ([x, y]: Point) => {
-    const id = `${String(x)}:${String(y)}`;
-    ports.set(id, { id, x, y });
-  };
+const say = ([x, y]: Point) => `${String(x)} ${String(y)}`;
 
-  /** Every way in `exits` joined into the top of a card at `[x, top]`. */
-  const join = (exits: Exit[], x: number, top: number) => {
-    for (const exit of exits) {
-      const curve = curveOf(exit.at, exit.side, [x, top], "top");
-      lines.push({
-        id: `${String(exit.at[0])}:${String(exit.at[1])}>${String(x)}:${String(top)}`,
-        d: pathOf(curve),
-      });
-      port(exit.at);
-      port([x, top]);
-      if (exit.named !== undefined) {
-        const [lx, ly] = pointAlong(curve, NAME_AT);
-        labels.push({
-          id: `${exit.named.step}/${exit.named.scope.kind}/${String(exit.at[0])}`,
-          step: exit.named.step,
-          scope: exit.named.scope,
-          x: lx,
-          y: ly,
-        });
+/**
+ * The path through `points`: straight where two stand level, else a
+ * curve that leaves the one and enters the other level, half way across.
+ */
+const pathOf = (points: readonly Point[]): string => {
+  const [first, ...rest] = points;
+  if (first === undefined) {
+    return "";
+  }
+  let d = `M ${say(first)}`;
+  let from = first;
+  for (const to of rest) {
+    if (to[1] === from[1]) {
+      d += ` L ${say(to)}`;
+    } else {
+      const middle = from[0] + (to[0] - from[0]) / 2;
+      d += ` C ${say([middle, from[1]])}, ${say([middle, to[1]])}, ${say(to)}`;
+    }
+    from = to;
+  }
+  return d;
+};
+
+/** Where the path through `points` (`pathOf`) stands at `x`. */
+/** Where a cubic curve through `a` to `e` with handles `b`, `c` stands at `t`. */
+const along = (t: number, a: number, b: number, c: number, e: number) =>
+  (1 - t) ** 3 * a +
+  3 * (1 - t) ** 2 * t * b +
+  3 * (1 - t) * t ** 2 * c +
+  t ** 3 * e;
+
+const pointOn = (points: readonly Point[], x: number): Point => {
+  for (const [index, to] of points.entries()) {
+    const from = points[index - 1];
+    if (from === undefined || x > to[0]) {
+      continue;
+    }
+    if (x <= from[0] || to[1] === from[1]) {
+      return [x, from[1]];
+    }
+    // The curve's handles stand half way across: its x only grows, so
+    // halving finds the point.
+    const middle = from[0] + (to[0] - from[0]) / 2;
+    let low = 0;
+    let high = 1;
+    for (let step = 0; step < 24; step += 1) {
+      const t = (low + high) / 2;
+      if (along(t, from[0], middle, middle, to[0]) < x) {
+        low = t;
+      } else {
+        high = t;
       }
     }
+    const t = (low + high) / 2;
+    return [x, Math.round(along(t, from[1], from[1], to[1], to[1]) * 10) / 10];
+  }
+  const last = points.at(-1) ?? [x, 0];
+  return [x, last[1]];
+};
+
+/** Whether two places are one. */
+const same = (one: InsertAt, other: InsertAt): boolean =>
+  one.step === other.step &&
+  one.path === other.path &&
+  one.index === other.index;
+
+/** The list of steps `scope` of `task` is. */
+const listOf = (task: DiagramTask, scope: DiagramScope): StepListAt => ({
+  step: task.pointer,
+  path: scopePaths[scope.kind],
+});
+
+/** The ID of the End, as the canvas selects it. */
+export const END_ID = "__end__";
+/** The End's capsule. */
+export const END_W = 216;
+export const END_H = 48;
+/** The foot of a stage that stops the run. */
+export const STOP_H = 36;
+/** How far into a line its own `+` stands, from where it leaves. */
+const INSERT_IN = 24;
+/** How far before the stage it enters a line's `+` stands. */
+const INSERT_BEFORE = 36;
+/** The strip between two rows that takes a step between them. */
+export const GAP_H = 12;
+
+/** How round a trunk's corners are, at most. */
+const CORNER = 12;
+/**
+ * Every line comes in level for this far before the stage it enters, so
+ * its arrowhead sits on a straight run, never on a curve still turning.
+ */
+export const ARROW_LEAD = 16;
+/**
+ * Where a line stops short of the stage's edge: its arrowhead (the
+ * canvas's marker) reaches on from there to just outside the entry port.
+ */
+export const ARROW_STOP = 8.5;
+
+/**
+ * The rest of a path from `from` into `entry` by the trunk at `x`: level
+ * to it, round the corner, along it, round again, and level into the stage.
+ */
+const trunkOf = (from: Point, x: number, entry: Point): string => {
+  const way = Math.sign(entry[1] - from[1]);
+  const round = Math.min(CORNER, Math.abs(entry[1] - from[1]) / 2);
+  const turn = (corner: Point, to: Point) =>
+    ` C ${say(corner)}, ${say(corner)}, ${say(to)}`;
+  return [
+    ` L ${say([x - round, from[1]])}`,
+    turn([x, from[1]], [x, from[1] + way * round]),
+    ` L ${say([x, entry[1] - way * round])}`,
+    turn([x, entry[1]], [x + round, entry[1]]),
+    ` L ${say([entry[0] - ARROW_STOP, entry[1]])}`,
+  ].join("");
+};
+
+/**
+ * A way's own route on to a stage at `entry`, with no trunk: on, level, to
+ * `merge`, level well before the stage, then straight on to the arrowhead.
+ */
+const directRoute = (
+  points: readonly Point[],
+  end: Point,
+  entry: Point,
+  merge: number
+): Point[] => {
+  const route = [...points];
+  if (end[0] < merge) {
+    route.push([merge, end[1]]);
+  }
+  if (end[1] !== entry[1]) {
+    route.push([entry[0] - ARROW_LEAD, entry[1]]);
+  }
+  route.push([entry[0] - ARROW_STOP, entry[1]]);
+  return route;
+};
+
+/** `diagram` laid out, left to right, what starts it at the top left. */
+export const layoutOf = (
+  diagram: WorkflowDiagram,
+  { adding = false, start: startLook = "detailed" }: LayoutOptions = {}
+): CanvasLayout => {
+  const stages: PlacedStage[] = [];
+  const cards: PlacedCard[] = [];
+  const headings: PlacedHeading[] = [];
+  const branchRows: PlacedBranch[] = [];
+  const stopRows: PlacedStop[] = [];
+  const adds: PlacedAdd[] = [];
+  const addBranches: PlacedAddBranch[] = [];
+  const inserts: PlacedInsert[] = [];
+  const gaps: PlacedGap[] = [];
+  const lines: PlacedLine[] = [];
+  const ports = new Map<string, CanvasLayout["ports"][number]>();
+  const port = ([x, y]: Point, side: "out" | "in") => {
+    const id = `${side}:${String(x)}:${String(y)}`;
+    ports.set(id, { id, x, y, side });
   };
 
-  /** A list from `y` on the axis at `x`, joined from `into`; the ways out of its end still to join, and its foot. */
-  const list = (
-    nodes: Node[],
-    x: number,
-    y: number,
-    into: Exit[]
-  ): { exits: Exit[]; bottom: number } => {
-    let top = y;
-    let exits = into;
-    let bottom = y;
-    const taken: Taken[] = [];
-    for (const node of nodes) {
-      const { id } = node.task;
-      // Clear of a lane an earlier step of this list has beside it: its
-      // own lanes under it, and its own "when it fails" lane to the right.
-      const half = measure.inner(node) / 2;
-      const right =
-        node.fail === undefined
-          ? half
-          : half + LANE_GAP + measure.list(node.fail.nodes);
-      for (const lane of taken) {
-        if (x - half < lane.right && x + right > lane.left) {
-          top = Math.max(top, lane.bottom + GAP);
-        }
-      }
-      cards.push({ task: node.task, x, y: top });
-      reach(x - CARD_W / 2, top);
-      reach(x + CARD_W / 2, top + CARD_H);
-      join(exits, x, top);
-      const foot = top + CARD_H;
-      const next: Exit[] = [];
-      let failBottom = foot;
-      if (node.fail !== undefined) {
-        const side: Point = [x + CARD_W / 2, top + CARD_H / 2];
-        const failX =
-          x +
-          measure.inner(node) / 2 +
-          LANE_GAP +
-          measure.list(node.fail.nodes) / 2;
-        const failTop = foot + GAP;
-        const way: Exit = {
-          at: side,
-          side: "right",
-          named: { step: id, scope: node.fail.scope },
-        };
-        if (node.fail.nodes.length === 0) {
-          next.push(way);
-        } else {
-          const laid = list(node.fail.nodes, failX, failTop, [way]);
-          failBottom = laid.bottom;
-          taken.push({
-            left: failX - measure.list(node.fail.nodes) / 2,
-            right: failX + measure.list(node.fail.nodes) / 2,
-            bottom: laid.bottom,
-          });
-          if (!stops(node.fail)) {
-            next.push(...laid.exits);
-          }
-        }
-      }
-      if (node.lanes.length === 0) {
-        next.push({ at: [x, foot], side: "bottom" });
-        exits = next;
-        bottom = Math.max(bottom, foot);
-        top = foot + GAP;
+  /**
+   * Every way in `exits` joined into the left edge of a stage at `entry`:
+   * on, level, to `merge` (the far edge of the ways it leaves), then across
+   * the gap to the stage. A step added where they meet goes `at`; one
+   * added on a way's own part, at the end of its list.
+   */
+  const join = (
+    exits: readonly Exit[],
+    entry: Point,
+    merge: number,
+    into: { at: InsertAt; key: string }
+  ) => {
+    // Two ways or more into one stage run on one trunk, half way across
+    // the gap, and turn into it with round corners: one line, not a sheaf.
+    const trunk = exits.length > 1 ? merge + GAP_X / 2 : undefined;
+    const joined: string[] = [];
+    let entryInsert = trunk !== undefined;
+    // The one way's route, with no trunk: its `+` stands on it.
+    let alone: Point[] | undefined;
+    for (const exit of exits) {
+      const { points } = exit;
+      const [first] = points;
+      const end = points.at(-1);
+      if (first === undefined || end === undefined) {
         continue;
       }
-      const axes = measure.axes(node.lanes);
-      const laneTop = foot + DROP;
-      let lanesBottom = foot;
-      for (const [index, lane] of node.lanes.entries()) {
-        const way: Exit = {
-          at: [portX(x, index, node.lanes.length), foot],
-          side: "bottom",
-          // A `try`'s own steps are what it does: their way has no name.
-          ...(lane.scope.kind === "try"
-            ? {}
-            : { named: { step: id, scope: lane.scope } }),
-        };
-        if (lane.nodes.length === 0) {
-          // A way with no steps goes straight on to what follows.
-          next.push(way);
-          continue;
-        }
-        const laid = list(lane.nodes, x + (axes[index] ?? 0), laneTop, [way]);
-        if (!stops(lane)) {
-          next.push(...laid.exits);
-        }
-        lanesBottom = Math.max(lanesBottom, laid.bottom);
+      const id = `${String(first[0])}:${String(first[1])}>${String(entry[0])}:${String(entry[1])}`;
+      let d: string;
+      let route: Point[] | undefined;
+      if (trunk === undefined || end[1] === entry[1]) {
+        route = directRoute(points, end, entry, merge);
+        d = pathOf(route);
+      } else {
+        d = `${pathOf(points)}${trunkOf(end, trunk, entry)}`;
       }
-      // Under the longest lane, and under the lane beside it when that
-      // goes on to the same step.
-      const after =
-        next.some(({ side }) => side === "right") ||
-        next.some(({ at }) => at[1] > lanesBottom)
-          ? Math.max(lanesBottom, failBottom)
-          : lanesBottom;
-      exits = next;
-      bottom = Math.max(bottom, after);
-      top = after + GAP * 2;
+      lines.push({
+        id,
+        d,
+        bypass: exit.bypass === true,
+        keys: [...exit.keys, into.key],
+      });
+      joined.push(id);
+      port(first, "out");
+      port(entry, "in");
+      const own = exit.bypass !== true && !same(exit.at, into.at);
+      if (route !== undefined && !own && trunk === undefined) {
+        // One place on it: half way along.
+        const [x, y] = pointOn(route, (first[0] + entry[0] - ARROW_STOP) / 2);
+        inserts.push({ id: `${id}#on`, x, y, at: into.at, lines: [id] });
+        continue;
+      }
+      if (own) {
+        const [x, y] =
+          route === undefined
+            ? [first[0] + INSERT_IN, first[1]]
+            : pointOn(route, first[0] + INSERT_IN);
+        inserts.push({ id: `${id}#own`, x, y, at: exit.at, lines: [id] });
+      }
+      if (route !== undefined && trunk === undefined) {
+        entryInsert = true;
+        alone = route;
+      }
     }
-    for (const lane of taken) {
-      bottom = Math.max(bottom, lane.bottom);
+    if (entryInsert && joined.length > 0) {
+      // Where the ways meet: the steps after them.
+      const x =
+        trunk === undefined
+          ? entry[0] - INSERT_BEFORE
+          : trunk + (entry[0] - ARROW_STOP - trunk) / 2 - 2;
+      inserts.push({
+        id: `${joined.join("+")}#in`,
+        x,
+        // On the curve where it still bends, level on the trunk.
+        y: alone === undefined ? entry[1] : pointOn(alone, x)[1],
+        at: into.at,
+        lines: joined,
+      });
     }
-    return { exits, bottom };
   };
 
-  const start = { x: 0, y: 0 };
-  list(nodesOf(diagram.tasks), 0, CARD_H + GAP, [
-    { at: [0, CARD_H], side: "bottom" },
-  ]);
-  for (const { x, y } of labels) {
-    reach(x, y);
-  }
+  /**
+   * The heading and the rows of `last`'s ways, from `cursor` down in the
+   * stage at `x`; where the rows end and the ports they leave by.
+   */
+  const waysOf = (
+    last: DiagramTask,
+    x: number,
+    top: number
+  ): { cursor: number; wayPorts: Point[]; headPort: Point } => {
+    const rowX = x + STAGE_INSET + PANEL_PAD;
+    const rowW = STAGE_W - STAGE_INSET * 2 - PANEL_PAD * 2;
+    let cursor = top;
+    const wayPorts: Point[] = [];
+    // Where the run goes on past it, when no way of its own does.
+    const headPort: Point = [x + STAGE_W, cursor + BRANCHES_HEAD / 2];
+
+    headings.push({
+      step: last.id,
+      kind: last.kind,
+      x: rowX,
+      y: cursor,
+      width: rowW,
+      height: BRANCHES_HEAD,
+    });
+    cursor += BRANCHES_HEAD;
+    const held = new Set<string>(
+      last.scopes.map((scope) => scopePaths[scope.kind])
+    );
+    const missing = (stepListPaths[last.kind] ?? []).find(
+      (path) => !held.has(path)
+    );
+    const addsWay = adding && missing !== undefined;
+    for (const [index, scope] of last.scopes.entries()) {
+      if (index > 0) {
+        cursor += BRANCH_GAP;
+      }
+      const portAt: Point = [x + STAGE_W, cursor + BRANCH_H / 2];
+      branchRows.push({
+        id: `${last.id}/${String(index)}`,
+        step: last.id,
+        scope,
+        index,
+        last: index === last.scopes.length - 1 && !addsWay,
+        empty: scope.tasks.length === 0,
+        x: rowX,
+        y: cursor,
+        // Its line runs on to the port on the stage's edge.
+        width: x + STAGE_W - rowX,
+        height: BRANCH_H,
+        port: { x: portAt[0], y: portAt[1] },
+        list: listOf(last, scope),
+      });
+      port(portAt, "out");
+      wayPorts.push(portAt);
+      cursor += BRANCH_H;
+    }
+    if (addsWay && missing !== undefined) {
+      cursor += BRANCH_GAP;
+      addBranches.push({
+        step: last.id,
+        at: { step: last.pointer, path: missing, index: 0 },
+        x: rowX,
+        y: cursor,
+        width: rowW,
+        height: BRANCH_H,
+      });
+      cursor += BRANCH_H;
+    }
+    return { cursor, wayPorts, headPort };
+  };
+
+  /**
+   * One stage of `tasks` (a run of steps from `from` in list `owner`, the
+   * last perhaps one that branches) with its top left corner at `x`, `y`;
+   * its foot, and where each of its last step's ways leaves its right edge.
+   */
+  const stageOf = (
+    tasks: readonly DiagramTask[],
+    x: number,
+    y: number,
+    way: PlacedStage["way"],
+    owner: StepListAt,
+    from: number
+  ): {
+    bottom: number;
+    tail: Point | undefined;
+    wayPorts: Point[];
+    headPort: Point | undefined;
+  } => {
+    const id = tasks[0]?.id ?? `${String(x)}:${String(y)}`;
+    const panelX = x + STAGE_INSET;
+    const panelW = STAGE_W - STAGE_INSET * 2;
+    const rowX = panelX + PANEL_PAD;
+    const rowW = panelW - PANEL_PAD * 2;
+    const panelY = y + STAGE_HEAD;
+    let cursor = panelY + PANEL_PAD;
+    let tail: Point | undefined;
+    for (const [index, task] of tasks.entries()) {
+      const height = rowHeight(task);
+      if (index > 0) {
+        cursor += ROW_GAP;
+        if (adding) {
+          gaps.push({
+            id: `${task.id}:gap`,
+            at: { ...owner, index: from + index },
+            stage: id,
+            x: rowX,
+            y: cursor - ROW_GAP / 2 - GAP_H / 2,
+            width: rowW,
+            height: GAP_H,
+          });
+        }
+      }
+      cards.push({
+        task,
+        x: rowX,
+        y: cursor,
+        width: rowW,
+        height,
+        look: task.kind === "generate" ? "ai" : "step",
+        stage: id,
+        at: { ...owner, index: from + index },
+      });
+      tail = [x + STAGE_W, cursor + Math.min(height, ROW_H) / 2];
+      cursor += height;
+    }
+    const last = tasks.at(-1);
+    let wayPorts: Point[] = [];
+    let headPort: Point | undefined;
+    if (last !== undefined && branches(last)) {
+      cursor += ROW_GAP;
+      ({ cursor, wayPorts, headPort } = waysOf(last, x, cursor));
+      // A branching step's ways go on from their own ports, not the stage's foot.
+      tail = undefined;
+    } else if (last !== undefined && endsRun(last)) {
+      // Nothing goes on: its foot says the run stops here.
+      cursor += ROW_GAP;
+      stopRows.push({
+        step: last.id,
+        code: last.detail,
+        x: rowX,
+        y: cursor,
+        width: rowW,
+        height: STOP_H,
+      });
+      cursor += STOP_H;
+      tail = undefined;
+    } else if (adding && last !== undefined) {
+      cursor += ROW_GAP * 2;
+      adds.push({
+        id: `after:${last.id}`,
+        at: { ...owner, index: from + tasks.length },
+        x: rowX,
+        y: cursor,
+        width: rowW,
+        height: ADD_H,
+      });
+      cursor += ADD_H;
+    }
+    const panelH = cursor + PANEL_PAD - panelY;
+    const height = STAGE_HEAD + panelH + STAGE_INSET;
+    stages.push({
+      id,
+      kind: "steps",
+      way,
+      x,
+      y,
+      width: STAGE_W,
+      height,
+      panel: { x: panelX, y: panelY, width: panelW, height: panelH },
+      last: last?.id ?? null,
+    });
+    return { bottom: y + height, tail, wayPorts, headPort };
+  };
+
+  /**
+   * List `owner` of steps from its top left corner at `x`, `y`, joined
+   * from `into`: the ways out of its end still to be joined, and how far
+   * it reaches right and down.
+   */
+  const list = (
+    tasks: readonly DiagramTask[],
+    x: number,
+    y: number,
+    into: readonly Exit[],
+    way: PlacedStage["way"],
+    owner: StepListAt
+  ): { exits: Exit[]; right: number; bottom: number } => {
+    let left = x;
+    let exits: readonly Exit[] = into;
+    let right = x;
+    let bottom = y;
+    let index = 0;
+    let first = way;
+    while (index < tasks.length) {
+      const from = index;
+      const run: DiagramTask[] = [];
+      while (index < tasks.length) {
+        const task = tasks[index];
+        index += 1;
+        if (task === undefined) {
+          break;
+        }
+        run.push(task);
+        if (branches(task)) {
+          break;
+        }
+      }
+      const stageId = run[0]?.id ?? "";
+      join(exits, [left, y + STAGE_HEAD / 2], left - GAP_X, {
+        at: { ...owner, index: from },
+        key: stageId,
+      });
+      const placed = stageOf(run, left, y, first, owner, from);
+      first = null;
+      right = Math.max(right, left + STAGE_W);
+      bottom = Math.max(bottom, placed.bottom);
+      const last = run.at(-1);
+      if (last === undefined || !branches(last)) {
+        exits =
+          placed.tail === undefined
+            ? []
+            : [
+                {
+                  points: [placed.tail],
+                  at: { ...owner, index },
+                  keys: [stageId],
+                },
+              ];
+        continue;
+      }
+      // Its ways, stacked one under the other to the right of the stage.
+      const wayX = left + STAGE_W + GAP_X;
+      let wayY = y;
+      let waysRight = left + STAGE_W;
+      const next: Exit[] = [];
+      for (const [at, scope] of last.scopes.entries()) {
+        const portAt = placed.wayPorts[at];
+        if (portAt === undefined) {
+          continue;
+        }
+        const scopeList = listOf(last, scope);
+        const keys = [stageId, `${last.id}/${String(at)}`];
+        if (scope.tasks.length === 0) {
+          // Straight on, through a band of its own.
+          const band: Point = [wayX, wayY + EMPTY_BAND / 2];
+          next.push({
+            points: [portAt, band],
+            at: { ...scopeList, index: 0 },
+            keys,
+            bypass: true,
+          });
+          waysRight = Math.max(waysRight, wayX);
+          wayY += EMPTY_BAND + GAP_Y;
+          continue;
+        }
+        const laid = list(
+          scope.tasks,
+          wayX,
+          wayY,
+          [{ points: [portAt], at: { ...scopeList, index: 0 }, keys }],
+          { step: last.id, scope },
+          scopeList
+        );
+        if (!stops(scope.tasks)) {
+          next.push(...laid.exits);
+        }
+        waysRight = Math.max(waysRight, laid.right);
+        wayY = laid.bottom + GAP_Y;
+      }
+      if (placed.headPort !== undefined && goesOnPast(last)) {
+        // The run goes on past it with no way of its own (an `if` with no
+        // `else`, a `try` whose catch holds no steps, a loop over no
+        // items): a quiet line from its heading, through a band of its own.
+        const band: Point = [wayX, wayY + EMPTY_BAND / 2];
+        port(placed.headPort, "out");
+        next.push({
+          points: [placed.headPort, band],
+          at: { ...owner, index },
+          keys: [stageId, `${last.id}/past`],
+          bypass: true,
+        });
+        waysRight = Math.max(waysRight, wayX);
+        wayY += EMPTY_BAND + GAP_Y;
+      }
+      bottom = Math.max(bottom, wayY - GAP_Y);
+      right = Math.max(right, waysRight);
+      exits = next;
+      left = waysRight + GAP_X;
+    }
+    return { exits: [...exits], right, bottom };
+  };
+
+  const startH = STAGE_HEAD + START_PANEL_H[startLook] + STAGE_INSET;
+  const start: PlacedStage = {
+    id: "start",
+    kind: "start",
+    way: null,
+    x: 0,
+    y: 0,
+    width: STAGE_W,
+    height: startH,
+    panel: {
+      x: STAGE_INSET,
+      y: STAGE_HEAD,
+      width: STAGE_W - STAGE_INSET * 2,
+      height: START_PANEL_H[startLook],
+    },
+    last: null,
+  };
+  const laid = list(
+    diagram.tasks,
+    STAGE_W + GAP_X,
+    0,
+    [
+      {
+        points: [[STAGE_W, START_PORT_Y]],
+        at: { ...topSteps, index: 0 },
+        keys: ["start"],
+      },
+    ],
+    null,
+    topSteps
+  );
+  // The End: level with the stages' headers, past everything.
+  const endX = Math.max(STAGE_W, laid.right) + GAP_X;
+  const endPort: Point = [endX, STAGE_HEAD / 2];
+  const end: PlacedEnd = {
+    x: endX,
+    y: STAGE_HEAD / 2 - END_H / 2,
+    width: END_W,
+    height: END_H,
+    port: { x: endPort[0], y: endPort[1] },
+  };
+  join(laid.exits, endPort, endX - GAP_X, {
+    at: { ...topSteps, index: diagram.tasks.length },
+    key: END_ID,
+  });
   return {
     start,
+    end,
+    stages,
     cards,
+    headings,
+    branches: branchRows,
+    stops: stopRows,
+    adds,
+    addBranches,
+    inserts,
+    gaps,
     lines,
     ports: [...ports.values()],
-    labels,
     bounds: {
-      left: box.left,
-      top: 0,
-      right: box.right,
-      bottom: box.bottom,
+      left: 0,
+      top: Math.min(0, end.y),
+      right: endX + END_W,
+      bottom: Math.max(startH, laid.bottom, end.y + END_H),
     },
   };
 };
