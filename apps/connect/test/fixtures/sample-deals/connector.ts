@@ -10,7 +10,9 @@
  * place whatever the sync's code sends (test/declared-syncs.test.ts), one
  * on a read that takes its pipeline in the query, whose own feed leaves
  * the pipeline out of its path, and a sync of Brain items whose content
- * connect holds to the items asked for.
+ * connect holds to the items asked for; and a sync that reads on from its
+ * change feed's token and starts over when the app answers that the token
+ * is gone.
  */
 import {
   auth,
@@ -20,6 +22,7 @@ import {
   page,
   sync,
   tool,
+  ToolError,
   v,
 } from "@grasp-os/sdk/connector";
 import type { Api, Infer } from "@grasp-os/sdk/connector";
@@ -402,6 +405,37 @@ export default defineConnector({
           await api.get("/deals/feed", { query: { pipeline_id: place } });
           return `/api/v2/deals/feed?pipeline_id=${place}`;
         }),
+    }),
+    // A pipeline's change feed, read on from the token the app answered
+    // last. The app answers 410 for a token it has forgotten: the sync
+    // starts over then, and fails on any other answer
+    // (test/declared-syncs.test.ts).
+    "pipeline.feed": sync({
+      description: "A pipeline's changes, read on from its feed's token",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/changes"],
+      record: v.object({ id: v.string() }),
+      read: async ({ checkpoint, mode, args: { place } }, api) => {
+        if (mode === "listing") {
+          return { records: [], checkpoint: "first", hasMore: false };
+        }
+        try {
+          const { token } = await api.get("/pipelines/{pipeline}/changes", {
+            path: { pipeline: place },
+            query: { token: checkpoint ?? undefined },
+            returns: v.object({ token: v.string() }),
+          });
+          return { records: [], checkpoint: token, hasMore: false };
+        } catch (error) {
+          if (error instanceof ToolError && error.details?.code === "gone") {
+            throw new ToolError("The pipeline's changes from there are gone", {
+              code: "restart",
+            });
+          }
+          throw error;
+        }
+      },
     }),
     // A pipeline's notes, as the Brain's items: content read by item in the
     // pipeline, or as a file the app redirects to its storage for. A note

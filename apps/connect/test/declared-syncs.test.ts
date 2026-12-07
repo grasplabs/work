@@ -21,6 +21,7 @@ import { someone } from "./connect.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { callTool, toolError } from "./tool-calls.ts";
 
 // A sync a release's connector declares, served as its events are and
 // marked as one: Pipedrive's deals (fixtures/pipedrive/deals-sync.ts),
@@ -123,6 +124,25 @@ const { sent } = fakeInternet((_request, url) => {
       ?.groups?.id;
     if (file !== undefined) {
       return Response.redirect(`https://${notesStorage}/${file}`, 302);
+    }
+    // Pipeline 9 was deleted, and 8 too, which the app answers without
+    // saying more.
+    if (url.pathname === "/api/v2/pipelines/9/deals") {
+      return Response.json({ error: { code: "deleted" } }, { status: 410 });
+    }
+    if (url.pathname === "/api/v2/pipelines/8/deals") {
+      return new Response(null, { status: 410 });
+    }
+    // A change feed's token: the app has forgotten `forgotten`, fails on
+    // `broken`, and answers any other with the next.
+    const token = url.searchParams.get("token");
+    if (url.pathname.endsWith("/changes") && token !== null) {
+      if (token === "forgotten") {
+        return new Response(null, { status: 410 });
+      }
+      return token === "broken"
+        ? new Response(null, { status: 500 })
+        : Response.json({ token: `after-${token}` });
     }
     return Response.json(
       url.pathname === "/api/v2/users/me"
@@ -471,6 +491,81 @@ describe("a declared sync", () => {
     const { id } = await connected();
     const offered = await exports.default.connectionEvents(id);
     expect(offered.map(({ type }) => type)).toStrictEqual([]);
+  });
+});
+
+// A vendor's answer that what was asked for is gone for good (HTTP 410),
+// as connector code sees it through the SDK's `api`: a code of its own,
+// apart from not found and from any other failure, so a sync can start
+// over on it, which the runtime never does by itself.
+describe("a vendor's answer that something is gone", () => {
+  it("fails a tool's call as gone, naming the vendor's own code if it gave one", async () => {
+    const person = someone("admin");
+    const { connectionId } = await exports.default.connectWithKey({
+      person,
+      provider: "sample-deals",
+      scope: "shared",
+      key: "a-deals-key",
+    });
+    const listed = async (pipeline: string) =>
+      await toolError(
+        callTool(
+          { id: connectionId, person },
+          "pipelines.deals.list",
+          { pipeline },
+          { resource: pipeline }
+        )
+      );
+    expect({
+      named: await listed("9"),
+      plain: await listed("8"),
+    }).toStrictEqual({
+      named: {
+        error: {
+          code: "gone",
+          message: "Sample deals no longer has this item (deleted)",
+        },
+      },
+      plain: {
+        error: {
+          code: "gone",
+          message: "Sample deals no longer has this item",
+        },
+      },
+    });
+  });
+
+  it("lets a sync start over when its checkpoint's token is gone, and fail the page on any other failure", async () => {
+    const id = await crmConnected();
+    const feed = {
+      id,
+      connector: "sample-deals",
+      sync: "pipeline.feed",
+      place: "7",
+    };
+    const answerTo = async (checkpoint: string) => {
+      try {
+        const { cursor } = syncPollResultSchemaOf({
+          mode: "changes",
+          cursor: checkpoint,
+        }).parse(await pollSync(feed, "changes", checkpoint));
+        return cursor;
+      } catch (error) {
+        if (error instanceof McpError) {
+          return error.refusal;
+        }
+        throw error;
+      }
+    };
+    expect({
+      known: await answerTo("first"),
+      forgotten: await answerTo("forgotten"),
+      broken: await answerTo("broken"),
+    }).toStrictEqual({
+      known: "after-first",
+      forgotten: { code: -32_603, data: { code: "restart" } },
+      broken: { code: -32_603, data: { code: "failed" } },
+    });
   });
 });
 

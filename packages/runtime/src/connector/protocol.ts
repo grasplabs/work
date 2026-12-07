@@ -165,9 +165,17 @@ export const egressHeader = "grasp-egress";
 /**
  * The error a provider's answer fails with once it passes what connect's
  * egress reads of one answer: its body stops with this message, which a
- * connector tells apart from any other failure (`isTooLarge` in sync.ts).
+ * connector tells apart from any other failure (`isTooLarge`).
  */
 export const egressTooLargeMessage = "The provider's response is too large";
+
+/**
+ * Whether a read failed because its answer is larger than connect's egress
+ * reads of one (`egressTooLargeMessage`), and nothing else: a connection
+ * dropped while it came is another failure, to try again.
+ */
+export const isTooLarge = (error: unknown): boolean =>
+  error instanceof Error && error.message === egressTooLargeMessage;
 
 /** The kinds of answer connect's egress gives itself, as `egressHeader` says. */
 export const egressKind = {
