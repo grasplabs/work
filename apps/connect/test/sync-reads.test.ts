@@ -2098,7 +2098,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("counts failures afresh once a failed listing finishes: a stray one waits a minute, another outage is told, a refusal is one", async () => {
+  it("tells another outage once a failed listing finishes: a stray failure waits a minute, a refusal is one", async () => {
     const { id, listener } = await connected();
     putEach(1, 250);
     /** `times` reads in a row that Pipedrive answers with `status`. */
@@ -2145,8 +2145,8 @@ describe("a sync connect reads where a listener names it", () => {
         .filter(([action]) => action !== "connection.events.read")
         .map(([action]) => action),
     }).toStrictEqual({
-      // Still failing until the listing finishes.
-      listing: 10,
+      // Each page kept counts failures afresh.
+      listing: 0,
       stray: [1, 60_000],
       refused: [1, 60_000],
       told: ["connection.events.failed", "connection.events.failed"],
@@ -2568,7 +2568,7 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
-  it("tells a listing whose page always fails as failing once, giving it up and listing from the start again each time", async () => {
+  it("tells a listing whose page always fails as failing once, giving it up and listing from the start again after each ten failures in a row", async () => {
     const { id, listener } = await connected();
     putEach(1, 250);
     brokenCursor = btoa("100");
@@ -2583,22 +2583,71 @@ describe("a sync connect reads where a listener names it", () => {
     const listing = await indexOf(id).checkpoint("listing");
     const events = await audited();
     expect({
-      // From the start: the first, after ten failures, and after each one
-      // more failure from then on, every other read.
+      // From the start: the first, and after each ten failures in a row,
+      // the page before the one that fails counting them afresh.
       fromStart: dealRequests().filter(
         (path) => path.includes("sort_by=id") && !path.includes("cursor=")
       ).length,
-      failing: source.failures >= 10,
+      failures: source.failures,
       listing: listing.checkpoint,
       failedEvents: events.filter(
         ([action]) => action === "connection.events.failed"
       ),
     }).toStrictEqual({
-      fromStart: 11,
-      failing: true,
+      fromStart: 3,
+      failures: 7,
       listing: JSON.stringify({
         listing: { since: "2026-12-01T09:04:10Z", page: btoa("100") },
       }),
+      failedEvents: [["connection.events.failed", { type, failures: 10 }]],
+    });
+  });
+
+  it("keeps a listing's place through a stray failure after its source's stretch of failing, finishing it and telling that stretch once", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 250);
+    /** One read once the source is due, failing with `status` if given. */
+    const read = async (status?: number) => {
+      later(60 * 60_000);
+      if (status !== undefined) {
+        instead = () => Response.json({ error: "Broken" }, { status });
+      }
+      await sync([listener]);
+      await delivered();
+    };
+    for (let failure = 0; failure < 10; failure += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one read a sync
+      await read(500);
+    }
+    // The listing's first page, then a stray failure of its second.
+    await read();
+    const reached = await indexOf(id).checkpoint("listing");
+    await read(500);
+    const stray = await theSource(id);
+    const strayWait = stray.poll_at - Date.now();
+    const kept = await indexOf(id).checkpoint("listing");
+    const asked = dealRequests().length;
+    await read();
+    await read();
+    const listing = await indexOf(id).checkpoint("listing");
+    const events = await audited();
+    expect({
+      stray: [stray.failures, strayWait],
+      kept: kept.checkpoint,
+      // Read on from its place: neither page from the start.
+      fromStart: dealRequests()
+        .slice(asked)
+        .filter((path) => path.includes("sort_by=id"))
+        .map((path) => !path.includes("cursor=")),
+      finished: listing.checkpoint,
+      failedEvents: events.filter(
+        ([action]) => action === "connection.events.failed"
+      ),
+    }).toStrictEqual({
+      stray: [1, 60_000],
+      kept: reached.checkpoint,
+      fromStart: [false, false],
+      finished: null,
       failedEvents: [["connection.events.failed", { type, failures: 10 }]],
     });
   });

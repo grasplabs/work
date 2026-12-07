@@ -132,17 +132,22 @@ import type {
 //   when the failure is tied to the listing's cursor. A listing runs only
 //   while the source lost its place or has no changes to read on from,
 //   and giving up changes neither, so its changes stay held back until a
-//   listing finishes. That stretch of failing is told once: the pages read
-//   again up to the one that fails don't count its failures afresh
-//   (events.ts `failuresKept`). A listing that fails for a broken token is
+//   listing finishes. Each page kept counts failures afresh, so giving up
+//   again takes `failedLimit` failures in a row, and that stretch of
+//   failing is told once: the source keeps when it was told
+//   (`failing_told_at`) through the pages read again up to the one that
+//   fails, until a page ends a listing or isn't one of its (events.ts
+//   `toldKept`). A listing that fails for a broken token is
 //   given up so too, and once the token is fixed the whole listing is
 //   read again from the start, not resumed.
 // - A listing that saw nothing: as an outage or a token that lost its
 //   scope answers one, it may be no listing at all. It finishes and
 //   deletes nothing (sync-index.ts), and the changes read on from where
 //   it ends, so what changed between the checkpoint before it and its
-//   start is never read; the audit log records it (events.ts
-//   `settleCommitted`).
+//   start is never read. Staging its last page says so (sync-index.ts
+//   `emptyListing`), and the audit log records it with that page's
+//   keeping, in the same batch, before the commit: never lost, at least
+//   once (events.ts `keepRead`).
 // - A listing cut short. A page that failed is never committed, and one
 //   given up deletes nothing; only a listing's own last page, committed,
 //   turns what it didn't see into deletions. One that left out a record
@@ -221,6 +226,11 @@ export interface SyncRead {
   dropped: number;
   /** Whether its changes left out a record, so the source lists again. */
   relist: boolean;
+  /**
+   * For the last page of a listing that saw no record, how many records
+   * the index holds and keeps (sync-index.ts `StageOutcome`).
+   */
+  emptyListing?: number;
   /**
    * Commits the page, once it is kept: only for one with no events, which
    * no ack ever commits (`commitTakenPage`).
@@ -599,6 +609,9 @@ export const readSyncPage = async (
     hasMore: page.hasMore,
     dropped: page._meta[droppedEventsMetaKey],
     relist: mode === "changes" && !isWhole(page, mode),
+    ...(staged.emptyListing === undefined
+      ? {}
+      : { emptyListing: staged.emptyListing }),
     commit: async () => await index.commit(staged.pageId),
   };
 };
