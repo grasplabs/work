@@ -1,0 +1,301 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { ConnectorBuildApi } from "../src/agent-connector-build.ts";
+import {
+  buildingApisIn,
+  chatObjectOf,
+  chatOf,
+  steeredObjects,
+} from "./agent-chat.ts";
+import { allEvents } from "./audit-events.ts";
+import { mockIdp } from "./idp.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
+
+// The `connectorBuild` API in a chat's code: the chat's agent making the
+// company's own connectors for its person. From the ways it can fail: it
+// acts for someone who doesn't build, or keeps acting once they stop; it
+// acts from a code run that ended or a revocation closed; it reads a spec
+// from a file of another chat than its own; what it changes isn't
+// recorded as its own. That a chat which doesn't build is never offered
+// it is the platform assistant's tests' (chat-platform-assistant.test.ts)
+// and a group chat's (channels-group.test.ts).
+
+const idp = mockIdp();
+
+/** Reading specs and checking code in the sandbox can be slow on CI. */
+const sandboxTime = { timeout: 120_000 };
+
+/** A vendor's spec of one deal's route, as JSON text. */
+const dealsSpec = JSON.stringify({
+  openapi: "3.1.0",
+  info: { title: "Deals", version: "1" },
+  servers: [{ url: "https://api.example.test/v1" }],
+  paths: {
+    "/deals/{id}": {
+      get: {
+        operationId: "getDeal",
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            schema: { type: "integer" },
+          },
+        ],
+        responses: { "200": { description: "The deal." } },
+      },
+    },
+  },
+});
+
+const dealsUrl = "https://api.example.test/openapi.json";
+
+/** A builder (or a member of `role`) in a chat of their own, its code's APIs open. */
+const inChat = async (role: "builder" | "user" = "builder") => {
+  const person = await signedInApi(idp, role);
+  const chat = await chatOf(person.userId);
+  return { person, chat, ...(await buildingApisIn(chat)) };
+};
+
+/** The company's connectors titled `title`, as a builder lists them: their titles. */
+const titled = async (
+  builder: Awaited<ReturnType<typeof signedInApi>>,
+  title: string
+): Promise<string[]> => {
+  const listed = await builder.api.clientConnectors.list();
+  return listed.flatMap((each) => (each.title === title ? [each.title] : []));
+};
+
+describe("the agent building the company's own connectors", () => {
+  it("creates and writes a connector as its person, each change recorded as the agent acting for them", async () => {
+    const { person, chat, connectorBuild } = await inChat();
+
+    const made = await connectorBuild.create(`Stock ${unique()}`);
+    const written = await connectorBuild.write(made.id, 0, {
+      "connector.ts": "export {};\n",
+    });
+
+    const subject = { kind: "connector", id: made.id } as const;
+    const events = await vi.waitFor(async () => {
+      const all = await allEvents(subject);
+      // What it changed: each call's own record (`agent.call`) aside.
+      const on = all.filter(
+        ({ action, target }) =>
+          target?.id === made.id && action !== "agent.call"
+      );
+      expect(on).toHaveLength(2);
+      return on.toSorted((a, b) => a.action.localeCompare(b.action));
+    });
+    expect({
+      createdBy: made.createdBy,
+      written,
+      events: events.map(({ action, actor }) => ({ action, actor })),
+    }).toStrictEqual({
+      createdBy: person.userId,
+      written: { revision: 1 },
+      events: [
+        {
+          action: "client_connector.created",
+          actor: {
+            type: "agent",
+            agentId: chat.agent.agentId,
+            onBehalfOf: person.userId,
+          },
+        },
+        {
+          action: "draft.saved",
+          actor: {
+            type: "agent",
+            agentId: chat.agent.agentId,
+            onBehalfOf: person.userId,
+          },
+        },
+      ],
+    });
+  });
+
+  it(
+    "reads a spec from a file attached to its own chat, never from another chat's",
+    sandboxTime,
+    async () => {
+      const { person, chat, connectorBuild } = await inChat();
+      const other = await chatOf(person.userId);
+      const bytes = new TextEncoder().encode(dealsSpec);
+      const own = await person.api.chats.attachFile(chat.chat.id, {
+        name: "deals.json",
+        bytes,
+      });
+      const theirs = await person.api.chats.attachFile(other.chat.id, {
+        name: "deals.json",
+        bytes,
+      });
+      const title = `Deals ${unique()}`;
+
+      const made = await connectorBuild.fromSpec({
+        title,
+        file: own.id,
+        url: dealsUrl,
+      });
+      const files: Record<string, string> = made.ok
+        ? await person.api.drafts.files({
+            kind: "connector",
+            id: made.connector.id,
+          })
+        : {};
+
+      expect({
+        made: made.ok && made.tools,
+        spec: files["openapi.json"],
+        otherChats: await outcome(
+          connectorBuild.fromSpec({ title, file: theirs.id, url: dealsUrl })
+        ),
+        both: await outcome(
+          connectorBuild.fromSpec({
+            title,
+            file: own.id,
+            spec: dealsSpec,
+            url: dealsUrl,
+          })
+        ),
+        titles: await titled(person, title),
+      }).toStrictEqual({
+        made: 1,
+        spec: dealsSpec,
+        otherChats: "agent.file_not_found",
+        both: "connector.invalid",
+        titles: [title],
+      });
+    }
+  );
+
+  it("refuses someone who doesn't build, a spec's file before it is read", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const theirs = await builder.api.clientConnectors.create(
+      `Stock ${unique()}`
+    );
+    const { person, chat, connectorBuild } = await inChat("user");
+    const file = await person.api.chats.attachFile(chat.chat.id, {
+      name: "deals.json",
+      bytes: new TextEncoder().encode(dealsSpec),
+    });
+
+    expect({
+      list: await outcome(connectorBuild.list()),
+      create: await outcome(connectorBuild.create("Stock")),
+      fromSpec: await outcome(
+        connectorBuild.fromSpec({
+          title: "Deals",
+          file: file.id,
+          url: dealsUrl,
+        })
+      ),
+      files: await outcome(connectorBuild.files(theirs.id)),
+      write: await outcome(
+        connectorBuild.write(theirs.id, 0, { "connector.ts": "export {};\n" })
+      ),
+      check: await outcome(connectorBuild.check(theirs.id)),
+    }).toStrictEqual({
+      list: "role.forbidden",
+      create: "role.forbidden",
+      fromSpec: "role.forbidden",
+      files: "role.forbidden",
+      write: "role.forbidden",
+      check: "role.forbidden",
+    });
+  });
+
+  it(
+    "creates and writes nothing from a code run that ended or a revocation closed",
+    sandboxTime,
+    async () => {
+      const { person, chat } = await inChat();
+      const made = await person.api.clientConnectors.create(
+        `Stock ${unique()}`
+      );
+      const subject = { kind: "connector", id: made.id } as const;
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      const ended = await buildingApisIn(chat);
+      await object.endTurnRun(person.userId, ended.scope.runId, "completed");
+      const revoked = await buildingApisIn(chat);
+      await object.revokeCodeRun(person.userId, revoked.scope.runId);
+      const title = `Deals ${unique()}`;
+      const tries = async ({ connectorBuild }: typeof ended) => ({
+        create: await outcome(connectorBuild.create(title)),
+        fromSpec: await outcome(
+          connectorBuild.fromSpec({ title, spec: dealsSpec, url: dealsUrl })
+        ),
+        write: await outcome(
+          connectorBuild.write(made.id, 0, { "connector.ts": "export {};\n" })
+        ),
+      });
+
+      expect({
+        ended: await tries(ended),
+        revoked: await tries(revoked),
+        titles: await titled(person, title),
+        draft: await person.api.drafts.files(subject),
+      }).toStrictEqual({
+        ended: {
+          create: "agent.run_ended",
+          fromSpec: "agent.run_ended",
+          write: "agent.run_ended",
+        },
+        revoked: {
+          create: "agent.run_revoked",
+          fromSpec: "agent.run_revoked",
+          write: "agent.run_revoked",
+        },
+        titles: [],
+        draft: {},
+      });
+    }
+  );
+
+  it(
+    "creates nothing for a person who stops building while its spec's tools are generated",
+    sandboxTime,
+    async () => {
+      const admin = await signedInApi(idp, "admin");
+      const { person, scope } = await inChat();
+      // The person loses their role once the tools were generated, as the
+      // creation is admitted against the chat's run, before it is made.
+      let demoted = false;
+      const steered: Env = {
+        ...env,
+        // SAFETY: a namespace steered keeps its namespace's shape.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        CHAT_SESSIONS: steeredObjects(env.CHAT_SESSIONS, {
+          admitFromCodeRun:
+            (own) =>
+            async (...args) => {
+              if (!demoted) {
+                demoted = true;
+                await admin.api.members.setRole(person.userId, "user");
+              }
+              return await own(...args);
+            },
+        }) as Env["CHAT_SESSIONS"],
+      };
+      const title = `Deals ${unique()}`;
+
+      const tried = await outcome(
+        new ConnectorBuildApi(steered, scope).fromSpec({
+          title,
+          spec: dealsSpec,
+          url: dealsUrl,
+        })
+      );
+
+      expect({
+        demoted,
+        tried,
+        titles: await titled(admin, title),
+      }).toStrictEqual({
+        demoted: true,
+        tried: "role.forbidden",
+        titles: [],
+      });
+    }
+  );
+});

@@ -4,7 +4,7 @@ import { appLimits } from "./app-limits.ts";
 import { appPathSchema } from "./apps.ts";
 import { askLine } from "./chat.ts";
 import type { clientConnectorIdSchema } from "./connect.ts";
-import { toolReachSchema } from "./connect.ts";
+import { specSchemeSchema, specUrlSchema, toolReachSchema } from "./connect.ts";
 import type { DraftProblem } from "./drafts.ts";
 import { defineErrorFamily } from "./errors.ts";
 
@@ -104,8 +104,8 @@ export interface ClientConnector {
 export const clientConnectorFromSpecSchema = z.strictObject({
   title: clientConnectorTitleSchema,
   spec: z.string().min(1).max(clientConnectorLimits.totalLength),
-  url: z.url({ protocol: /^https$/u }),
-  scheme: z.string().min(1).max(256).optional(),
+  url: specUrlSchema,
+  scheme: specSchemeSchema.optional(),
   reach: toolReachSchema.optional(),
 });
 export type ClientConnectorFromSpec = z.input<

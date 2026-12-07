@@ -26,6 +26,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 import { clientConnectors } from "./db/core/schema.ts";
@@ -102,6 +103,18 @@ const newId = (): ClientConnectorId =>
   );
 
 /**
+ * What is live of a connector whose draft is at `generation`: nothing, as
+ * a connector has no version yet.
+ */
+const liveAt = (generation: number): Live => ({
+  version: null,
+  madeWith: null,
+  generation,
+  fromRevision: null,
+  by: null,
+});
+
+/**
  * Connector `input`, live, for `by`, who must build (`requireBuilder`):
  * what is live of it, as its draft's object follows it (`Live`). One with
  * no source written is over nothing: a connector has no version yet.
@@ -129,16 +142,7 @@ const liveFor = async (
   if (row === undefined) {
     throw notFound();
   }
-  return {
-    id: parsed.data,
-    live: {
-      version: null,
-      madeWith: null,
-      generation: row.generation,
-      fromRevision: null,
-      by: null,
-    },
-  };
+  return { id: parsed.data, live: liveAt(row.generation) };
 };
 
 /**
@@ -235,25 +239,33 @@ export const readClientConnector = async (
   by: Acting,
   input: unknown
 ): Promise<ClientConnector> => {
-  const { id } = await liveFor(env, by, input);
-  const row = await drizzle(env.DB)
-    .select(listed)
-    .from(clientConnectors)
-    .where(and(eq(clientConnectors.id, id), isNull(clientConnectors.deletedAt)))
-    .get();
+  requireBuilder(by);
+  const id = clientConnectorIdSchema.safeParse(input);
+  const row = id.success
+    ? await drizzle(env.DB)
+        .select(listed)
+        .from(clientConnectors)
+        .where(
+          and(
+            eq(clientConnectors.id, id.data),
+            isNull(clientConnectors.deletedAt)
+          )
+        )
+        .get()
+    : undefined;
   if (row === undefined) {
     throw notFound();
   }
   return connectorOf(row);
 };
 
-/** Adds connector `title`, with an empty draft, for `by`, who builds. */
+/** Adds connector `id`, titled `title`, for `by`, who builds. */
 const inserted = async (
   env: Env,
   by: Acting,
+  id: ClientConnectorId,
   title: string
 ): Promise<ClientConnector> => {
-  const id = newId();
   const createdAt = new Date();
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
@@ -287,6 +299,7 @@ export const createClientConnector = async (
   return await inserted(
     env,
     by,
+    newId(),
     clientConnectorErrors.parse(
       "connector.invalid",
       clientConnectorTitleSchema,
@@ -315,9 +328,10 @@ const problemsOf = (diagnostics: readonly Diagnostic[]): DraftProblem[] =>
  * with the spec and those tools as its draft's first files. The module
  * that exports it (`clientConnectorFiles.entry`) is its builders' to
  * write: no spec says whose account a key is. Nothing is created when the
- * spec gives no tools, or it and they are more than a draft holds.
- * `admit`, if given, admits the creation right before it is made, after
- * the tools were generated.
+ * spec gives no tools, or it and they are more than a draft holds, nor
+ * for one who no longer builds once they are generated (their role read
+ * again then). `admit`, if given, admits the creation right before it is
+ * made, after the tools were generated.
  */
 export const createClientConnectorFromSpec = async (
   env: Env,
@@ -350,12 +364,28 @@ export const createClientConnectorFromSpec = async (
   ]);
   refuseGrowth({ files: 0, length: 0 }, sizeOf(files));
   await admit?.();
-  const connector = await inserted(env, by, title);
-  await writeToObject(await connectorDrafted(env, by, connector.id), by, {
-    revision: 0,
-    changes: Object.fromEntries(files),
-    detail: { files: files.size },
-  });
+  // Read again after the generation, which may take a minute: one who no
+  // longer builds, or left, creates nothing.
+  requireBuilder((await memberOf(env, by.userId)) ?? { role: "" });
+  // Its draft first, in an object no row names yet and nobody reaches but
+  // through one, then its row: a write that fails leaves nothing anyone
+  // sees, and one past it leaves the connector whole. Its draft is at the
+  // generation a new row starts at.
+  const id = newId();
+  await writeToObject(
+    {
+      subject: { kind: "connector", id },
+      live: liveAt(0),
+      object: () => connectorDraft(env, id),
+    },
+    by,
+    {
+      revision: 0,
+      changes: Object.fromEntries(files),
+      detail: { files: files.size },
+    }
+  );
+  const connector = await inserted(env, by, id, title);
   return {
     ok: true,
     connector,

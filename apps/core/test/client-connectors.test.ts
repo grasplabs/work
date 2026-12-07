@@ -1,3 +1,4 @@
+import { clientConnectorLimits } from "@grasp-os/shared/client-connectors";
 import { describe, expect, it } from "vite-plus/test";
 
 import pipedrive from "../../connect/test/fixtures/pipedrive/connector.ts";
@@ -36,6 +37,15 @@ const fixtureFile = (name: string): string => {
 
 /** Pipedrive's spec, as its vendor publishes it, and where. */
 const spec = fixtureFile("openapi.yaml");
+
+/** The company's connectors titled `title`, as `builder` lists them: their titles. */
+const titlesOf = async (
+  builder: Awaited<ReturnType<typeof signedInApi>>,
+  title: string
+): Promise<string[]> => {
+  const listed = await builder.api.clientConnectors.list();
+  return listed.flatMap((each) => (each.title === title ? [each.title] : []));
+};
 const specUrl = pipedrive.declaration.openapi?.url ?? "";
 
 describe("the company's own connectors", () => {
@@ -215,6 +225,41 @@ describe("the company's own connectors", () => {
         ],
         created: false,
         plainUrl: "connector.invalid",
+      });
+    }
+  );
+
+  it(
+    "is not created from a spec whose tools take it past what a draft holds, nor from an address or a scheme connect's build would refuse",
+    sandboxTime,
+    async () => {
+      const ada = await signedInApi(idp, "builder");
+      const title = `Pipedrive ${unique()}`;
+      // As long as a draft's files may be together, and still Pipedrive's
+      // spec: its tools are more.
+      const padded = spec.padEnd(clientConnectorLimits.totalLength, " ");
+      const tried = async (overrides: Record<string, unknown>) =>
+        await outcome(
+          ada.api.clientConnectors.createFromSpec({
+            title,
+            spec,
+            url: specUrl,
+            ...overrides,
+          })
+        );
+
+      expect({
+        padded: await tried({ spec: padded }),
+        longUrl: await tried({
+          url: `https://api.example.test/${"a".repeat(2048)}`,
+        }),
+        spacedScheme: await tried({ scheme: "api key" }),
+        titles: await titlesOf(ada, title),
+      }).toStrictEqual({
+        padded: "connector.too_large",
+        longUrl: "connector.invalid",
+        spacedScheme: "connector.invalid",
+        titles: [],
       });
     }
   );
