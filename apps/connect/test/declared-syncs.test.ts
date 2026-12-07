@@ -103,6 +103,64 @@ const dealsPage = (query: URLSearchParams): Response => {
   });
 };
 
+/** How many times the sample CRM read each note's part, by `<note>/<part>`. */
+const partReads = new Map<string, number>();
+
+/**
+ * The sample CRM's answer for a note's part at `path`, if it is one: the
+ * ID the part is downloaded by, another on every read as Gmail's
+ * attachment IDs are, and its download by the latest read's ID only.
+ */
+const partAnswer = (path: string): Response | undefined => {
+  const part =
+    /^\/api\/v2\/notes\/(?<note>[^/]+)\/parts\/(?<part>[^/]+)$/u.exec(
+      path
+    )?.groups;
+  if (part !== undefined) {
+    const key = `${part.note}/${part.part}`;
+    const read = (partReads.get(key) ?? 0) + 1;
+    partReads.set(key, read);
+    return Response.json({ download: `${part.part}-${read}` });
+  }
+  const download =
+    /^\/api\/v2\/notes\/(?<note>[^/]+)\/downloads\/(?<part>[^/-]+)-(?<read>\d+)$/u.exec(
+      path
+    )?.groups;
+  if (download === undefined) {
+    return undefined;
+  }
+  return partReads.get(`${download.note}/${download.part}`) ===
+    Number(download.read)
+    ? Response.json({ text: `Part ${download.part} of ${download.note}` })
+    : Response.json({ error: "No such download" }, { status: 404 });
+};
+
+/** The sample CRM's answer for a note, its summary or an attachment, if `pathname` names one. */
+const noteAnswer = (pathname: string): Response | undefined => {
+  const summary =
+    /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)\/summary$/u.exec(pathname)
+      ?.groups?.id;
+  if (summary !== undefined) {
+    return Response.json({ text: `Summary of ${summary}` });
+  }
+  const note = /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)$/u.exec(
+    pathname
+  )?.groups?.id;
+  if (note !== undefined) {
+    return Response.json({ text: `Note ${note}` });
+  }
+  const attached =
+    /^\/api\/v2\/notes\/(?<note>[^/]+)\/attachments\/(?<attachment>[^/]+)$/u.exec(
+      pathname
+    )?.groups;
+  if (attached !== undefined) {
+    return Response.json({
+      text: `Attachment ${attached.attachment} of ${attached.note}`,
+    });
+  }
+  return undefined;
+};
+
 /** Where the sample CRM keeps its notes' files, which it redirects to. */
 const notesStorage = "dl.files.sample-deals.test";
 
@@ -112,13 +170,15 @@ const { sent } = fakeInternet((_request, url) => {
   // The sample CRM (fixtures/sample-deals): its account lookup, and
   // whatever its pipeline sync reads.
   if (url.hostname === sampleDealsHost) {
-    // A note's text, and a note's file, which the app redirects to its
-    // storage for.
-    const note = /^\/api\/v2\/pipelines\/\d+\/notes\/(?<id>[^/]+)$/u.exec(
-      url.pathname
-    )?.groups?.id;
-    if (note !== undefined) {
-      return Response.json({ text: `Note ${note}` });
+    // A note's text, its summary or an attachment, and a note's file,
+    // which the app redirects to its storage for.
+    const noted = noteAnswer(url.pathname);
+    if (noted !== undefined) {
+      return noted;
+    }
+    const part = partAnswer(url.pathname);
+    if (part !== undefined) {
+      return part;
     }
     const file = /^\/api\/v2\/notes\/(?<id>[^/]+)\/file$/u.exec(url.pathname)
       ?.groups?.id;
@@ -572,7 +632,8 @@ describe("a vendor's answer that something is gone", () => {
 // read for core by ID: the sample CRM's notes of a pipeline. The ways it
 // can go wrong first: content read for a note the sync never listed, or
 // listed in another pipeline, or in one no longer synced; a read reaching
-// a note it wasn't asked for, or another pipeline, past the egress; a sync
+// a note it wasn't asked for, another pipeline, or one ID's note with
+// another's attachment, past the egress; a sync
 // that carries no Brain items, or isn't the release's; more IDs than a
 // page may request.
 
@@ -763,18 +824,106 @@ describe("a sync of Brain items' content", () => {
 
   it("holds the item and the pipeline at the egress to those asked for, whatever the sync's code reads", async () => {
     const id = await crmConnected();
-    // All listed: `sneak` reads `secret`, which it wasn't asked for, and
-    // `astray` reads its own note in another pipeline.
-    await listed(id, "7", ["sneak", "secret", "astray"]);
+    // All listed: `sneak` reads `secret`, which it wasn't asked for,
+    // `astray` reads its own note in another pipeline, and `odd;one`, which
+    // no shape splits into parts, reads an attachment of note n1. Through
+    // the read action's own route, `summed` reads its own summary and
+    // `oversummed` the summary of `secret`.
+    await listed(id, "7", [
+      "sneak",
+      "secret",
+      "astray",
+      "odd;one",
+      "n1/a1",
+      "summed",
+      "oversummed",
+    ]);
     const before = noteRequests().length;
     expect({
       sneak: await contentOf(id, ["sneak"]),
       astray: await contentOf(id, ["astray"]),
+      unsplit: await contentOf(id, ["odd;one"]),
+      summed: await contentOf(id, ["summed"]),
+      oversummed: await contentOf(id, ["oversummed"]),
       sent: noteRequests().slice(before),
     }).toStrictEqual({
       sneak: "sync.provider_failed",
       astray: "sync.provider_failed",
-      sent: [],
+      unsplit: "sync.provider_failed",
+      summed: {
+        contents: [
+          {
+            id: "summed",
+            content: { type: "text", text: "Summary of summed" },
+          },
+        ],
+        notHeld: [],
+      },
+      oversummed: "sync.provider_failed",
+      sent: [`${sampleDealsHost}/api/v2/pipelines/7/notes/summed/summary`],
+    });
+  });
+
+  it("reads an attachment by its note's ID and its own, and never one ID's note with another's attachment", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["n1/a1", "n1/crossed", "n2/a2"]);
+    const before = noteRequests().length;
+    const read = await contentOf(id, ["n1/a1"]);
+    // `n1/crossed` asks for note n1's attachment a2, which is n2's: each
+    // part was asked for, never the two together.
+    const crossed = await contentOf(id, ["n1/crossed", "n2/a2"]);
+    expect({
+      read,
+      crossed,
+      sent: noteRequests()
+        .slice(before)
+        .filter((each) => each.includes("/notes/n1/")),
+    }).toStrictEqual({
+      read: {
+        contents: [
+          {
+            id: "n1/a1",
+            content: { type: "text", text: "Attachment a1 of n1" },
+          },
+        ],
+        notHeld: [],
+      },
+      crossed: "sync.provider_failed",
+      sent: [`${sampleDealsHost}/api/v2/notes/n1/attachments/a1`],
+    });
+  });
+
+  it("downloads a part by the ID its note gives it on that read, and never under a note not asked for", async () => {
+    const id = await crmConnected();
+    await listed(id, "7", ["n3:p1", "n3:elsewhere", "n9"]);
+    const before = noteRequests().length;
+    const first = await contentOf(id, ["n3:p1"]);
+    const again = await contentOf(id, ["n3:p1"]);
+    // `n3:elsewhere` looks its part up under n3, then downloads under n9,
+    // a note it wasn't asked for, though the index holds it.
+    const elsewhere = await contentOf(id, ["n3:elsewhere"]);
+    const part = {
+      contents: [
+        { id: "n3:p1", content: { type: "text", text: "Part p1 of n3" } },
+      ],
+      notHeld: [],
+    };
+    expect({
+      first,
+      again,
+      elsewhere,
+      sent: noteRequests().slice(before),
+    }).toStrictEqual({
+      first: part,
+      again: part,
+      elsewhere: "sync.provider_failed",
+      sent: [
+        `${sampleDealsHost}/api/v2/notes/n3/parts/p1`,
+        `${sampleDealsHost}/api/v2/notes/n3/downloads/p1-1`,
+        `${sampleDealsHost}/api/v2/notes/n3/parts/p1`,
+        `${sampleDealsHost}/api/v2/notes/n3/downloads/p1-2`,
+        `${sampleDealsHost}/api/v2/notes/n3/parts/elsewhere`,
+      ],
     });
   });
 

@@ -1,10 +1,6 @@
 import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
 import type { CatalogSource } from "@grasp-os/shared/connect";
-import type {
-  OnboardingProgress,
-  Plan,
-  Roster,
-} from "@grasp-os/shared/onboarding";
+import type { Plan } from "@grasp-os/shared/onboarding";
 import type { DocumentSourceId } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingContext } from "@grasp-os/shared/onboarding-context";
 import { setupSteps } from "@grasp-os/shared/onboarding-flow";
@@ -14,9 +10,8 @@ import { lengthOf, readingTiming } from "../voice/timing.ts";
 import { addDays } from "./send-plan.ts";
 
 // The setup a company's admin goes through until Grasp opens
-// (routes/setup.tsx): the steps, where the admin is on them, and how far
-// the interviews are, read from what core keeps (the roster, the plan and
-// numbers per team). Pure.
+// (routes/setup.tsx): the steps, and where the admin is on them, read from
+// what core keeps. Pure.
 
 /** The onboarding's screens, in order: core keeps which of them the admin finished, by these names. */
 export const steps = setupSteps;
@@ -129,86 +124,6 @@ export const sourcesFor = (
     return suite !== null && signIn.includes(suite) ? 1 : 2;
   };
   return offered.toSorted((one, other) => rank(one) - rank(other));
-};
-
-/** How long the interviews run unless planned otherwise, in days. */
-const listenDays = 14;
-
-/** One team that takes part: its name and head count. */
-interface SetupTeam {
-  id: string;
-  name: string;
-  people: number;
-}
-
-/** The teams that take part, largest first. */
-export const teamsOf = (roster: Roster | null): SetupTeam[] =>
-  (roster?.teams ?? [])
-    .filter((team) => !team.off)
-    .map((team) => ({
-      id: team.id,
-      name: team.name,
-      people:
-        roster?.people.filter((person) => person.team === team.id).length ?? 0,
-    }))
-    .toSorted((a, b) => b.people - a.people);
-
-/** How far the interviews are: numbers only, never who. */
-export interface Listening {
-  /** How far the days are, 0 to 1. */
-  progress: number;
-  /** The day of the interviews it is, from 1; 0 before they start. */
-  day: number;
-  /** How many days they run. */
-  days: number;
-  leadsHeard: number;
-  colleaguesHeard: number;
-  /** Per team, in `teamsOf`'s order: people who talked, the lead included. */
-  heard: number[];
-}
-
-const dayMs = 24 * 60 * 60 * 1000;
-
-/** Whole days from `from` to `to`, both ISO days. */
-const daysBetween = (from: string, to: string): number =>
-  Math.round(
-    (Date.parse(`${to.slice(0, 10)}T12:00:00Z`) -
-      Date.parse(`${from.slice(0, 10)}T12:00:00Z`)) /
-      dayMs
-  );
-
-/** How far the interviews are on `today`, as core counts them. */
-export const listeningOf = (
-  {
-    roster,
-    plan,
-    progress,
-  }: {
-    roster: Roster | null;
-    plan: Plan | null;
-    progress: OnboardingProgress | null;
-  },
-  today: string
-): Listening => {
-  const days = plan?.days ?? listenDays;
-  const day =
-    plan === null
-      ? 0
-      : Math.min(Math.max(daysBetween(plan.start, today) + 1, 0), days);
-  const byTeam = new Map(progress?.teams.map((team) => [team.id, team]));
-  return {
-    progress: plan === null ? 0 : Math.min(day / days, 1),
-    day,
-    days,
-    leadsHeard: progress?.leadsTalked ?? 0,
-    colleaguesHeard: progress?.talked ?? 0,
-    // A team that takes part counts who talked, its lead apart; one that doesn't, only its lead.
-    heard: teamsOf(roster).map(
-      ({ id }) =>
-        (byTeam.get(id)?.talked ?? 0) +
-        (byTeam.get(id)?.leadTalked === true ? 1 : 0)
-    ),
-  };
 };
 
 /** The last day of the interviews. */

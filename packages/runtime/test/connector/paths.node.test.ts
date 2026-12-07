@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  readRouteSchema,
   redirectHostMatches,
   routeSchema,
 } from "../../src/connector/manifest.ts";
-import { pathMatches } from "../../src/connector/protocol.ts";
+import {
+  contentRowsOf,
+  freeRouteIssue,
+  itemIdTemplatesIssue,
+  pathMatches,
+} from "../../src/connector/protocol.ts";
 
 // The paths and hosts a connector's routes declare, and the paths connect's
 // egress sends by them. The ways they can fail first: a batch endpoint that
 // carries requests past the path allowlist, a value that decodes to a path
 // of its own or a delimiter, a quote that ends a quoted literal early, and
-// a redirect host one label too wide.
+// a redirect host one label too wide; and for a content read, a request
+// that mixes two items' parts, or whose free parameter drops a binding.
 
 describe("a route", () => {
   const route = { method: "GET", host: "api.example.test", path: "/v1/items" };
@@ -201,5 +208,135 @@ describe("a route's path", () => {
     ]) {
       expect(pathMatches(chat, path)).toBeFalsy();
     }
+  });
+});
+
+/** The messages `readRouteSchema` refuses a route of `method` with, if any. */
+const readRefusalsOf = (method: string) =>
+  readRouteSchema
+    .safeParse({ method, host: "api.example.test", path: "/v1/items" })
+    .error?.issues.map(({ message }) => message);
+
+describe("a content route's path, bound jointly to the items read", () => {
+  const values = { folder: "f" };
+  const rows: Record<string, string>[] = [
+    { item: "m1/a1", doc: "m1", attachment: "a1" },
+    { item: "m2", doc: "m2" },
+  ];
+
+  /** Whether `path` matches `template`, the place `f`, the rows above and `free`. */
+  const matches = (template: string, path: string, free?: string) =>
+    pathMatches(template, path, values, {
+      rows,
+      ...(free === undefined ? {} : { free }),
+    });
+
+  it("refuses every request where the free parameter is one the place or a row binds", () => {
+    const template = "/docs/{doc}/downloads/{download}";
+    expect({
+      free: matches(template, "/docs/m2/downloads/d1", "download"),
+      item: matches("/docs/{item}/raw", "/docs/m2/raw", "item"),
+      place: matches(template, "/docs/m2/downloads/d1", "folder"),
+      part: matches(template, "/docs/m2/downloads/d1", "doc"),
+      rowOnly: matches(template, "/docs/m2/downloads/d1", "attachment"),
+    }).toStrictEqual({
+      free: true,
+      item: false,
+      place: false,
+      part: false,
+      rowOnly: false,
+    });
+  });
+
+  it("takes the free parameter only once, last, under row-bound parameters alone, as a declared route is checked", () => {
+    const parts = ["doc", "attachment"];
+    const cases = [
+      ["/docs/{doc}/downloads/{download}", "/docs/m2/downloads/d1"],
+      ["/docs/{doc}/{attachment}/{download}", "/docs/m1/a1/d1"],
+      ["/docs/{doc}/downloads/{download}/raw", "/docs/m2/downloads/d1/raw"],
+      ["/docs/{doc}/{download}/{download}", "/docs/m2/d1/d1"],
+      ["/downloads/{download}", "/downloads/d1"],
+      ["/folders/{folder}/downloads/{download}", "/folders/f/downloads/d1"],
+      [
+        "/folders/{folder}/docs/{doc}/downloads/{download}",
+        "/folders/f/docs/m2/downloads/d1",
+      ],
+    ] as const;
+    const verdicts = cases.map(([template, path]) => ({
+      declared: freeRouteIssue(template, "download", parts) === undefined,
+      sent: matches(template, path, "download"),
+    }));
+    expect(verdicts).toStrictEqual([
+      { declared: true, sent: true },
+      { declared: true, sent: true },
+      { declared: false, sent: false },
+      { declared: false, sent: false },
+      { declared: false, sent: false },
+      { declared: false, sent: false },
+      { declared: false, sent: false },
+    ]);
+  });
+
+  it("decodes a parameter named twice in one route to one value, of one row", () => {
+    const template = "/docs/{doc}/copies/{doc}";
+    expect({
+      same: matches(template, "/docs/m2/copies/m2"),
+      differ: matches(template, "/docs/m2/copies/m1"),
+      mixed: matches("/docs/{doc}/{attachment}", "/docs/m2/a1"),
+    }).toStrictEqual({ same: true, differ: false, mixed: false });
+  });
+
+  it("holds a content read's own routes to reads", () => {
+    expect(["GET", "HEAD", "POST", "PUT"].map(readRefusalsOf)).toStrictEqual([
+      undefined,
+      undefined,
+      ["A content read's own routes are GETs and HEADs"],
+      ["A content read's own routes are GETs and HEADs"],
+    ]);
+  });
+});
+
+describe("an item ID, split by its shapes", () => {
+  const shapes = ["{message}", "{message}/{attachment}"];
+
+  it("gives a part only where it is a whole path segment, between single separators", () => {
+    expect(
+      contentRowsOf(shapes, [
+        "m1/a1",
+        "m1",
+        "/m1",
+        "m1/",
+        "m1//a1",
+        "../a1",
+        "m1/..",
+        "m1/batch",
+        "m1/a1/x",
+      ])
+    ).toStrictEqual([
+      { message: "m1", attachment: "a1", item: "m1/a1" },
+      { message: "m1", item: "m1" },
+      { item: "/m1" },
+      { item: "m1/" },
+      { item: "m1//a1" },
+      { item: "../a1" },
+      { item: "m1/.." },
+      { item: "m1/batch" },
+      { item: "m1/a1/x" },
+    ]);
+  });
+
+  it("comes in at most 8 shapes, each at most 256 characters", () => {
+    const nine = Array.from({ length: 9 }, (_, index) =>
+      Array.from({ length: index + 1 }, (__, part) => `{p${part}}`).join("/")
+    );
+    expect({
+      eight: itemIdTemplatesIssue(nine.slice(0, 8)),
+      nine: itemIdTemplatesIssue(nine),
+      long: itemIdTemplatesIssue([`{${"a".repeat(255)}}`]),
+    }).toStrictEqual({
+      eight: undefined,
+      nine: "At most 8 shapes of item ID",
+      long: "A shape of item ID is at most 256 characters",
+    });
   });
 });

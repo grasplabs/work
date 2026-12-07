@@ -1,7 +1,7 @@
 import { BAYER_MATRIX, DITHER_LEVELS } from "@grasp-os/ui/lib/utils";
 
 // The brand's dither, as the setup's pictures draw it cell by cell: the
-// field, the flags, the pages, the documents and the campaign's week.
+// field, the flags, the pages and the documents.
 
 /** A cell's threshold in the system's dither, 0 to 1; any whole number, negative too. */
 export const bayerAt = (x: number, y: number): number =>

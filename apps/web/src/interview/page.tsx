@@ -42,6 +42,7 @@ import { useGuided } from "./guide.tsx";
 import {
   forgetInterview,
   keepNow,
+  keptCompleted,
   linkNow,
   onTaken,
   update,
@@ -499,30 +500,56 @@ const carryOn = (): void => {
 const Thanks = ({
   name,
   readOnly,
-  feedbackKept,
+  feedback,
+  onFeedbackKept,
 }: {
   name: string;
   readOnly: boolean;
-  /** What they wrote with their rating, as core kept it when the link opened. */
-  feedbackKept: string | null;
+  /**
+   * What they wrote with their rating, as core keeps it: held by the page, so
+   * it stands when they add something and agree again.
+   */
+  feedback: string | null;
+  onFeedbackKept: (feedback: string | null) => void;
 }) => {
+  const { t } = useLingui();
   const { rating } = useProgress();
-  // Kept beside their interview, not in it: its own request, and core's answer is what stands.
-  const [feedback, setFeedback] = useState(feedbackKept ?? undefined);
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <Page>
-      {problem === null ? null : <TopError>{problem}</TopError>}
+      {problem === null ? null : (
+        <TopError
+          onClose={() => {
+            // Put away: the same words, said again, show again.
+            setProblem(null);
+          }}
+        >
+          {problem}
+        </TopError>
+      )}
       <Closed
-        feedback={feedback}
+        feedback={feedback ?? undefined}
         name={name}
         readOnly={readOnly}
         onAdd={() => {
           update(reopened);
         }}
         onFeedback={async (words) => {
+          // Each press is said anew: what it says next shows, though it says the same.
+          setProblem(null);
           const link = linkNow();
           if (link === null) {
+            return false;
+          }
+          // Core takes their words only once it keeps the interview completed,
+          // which the save of their agreeing may still be on its way to.
+          const completed = await keptCompleted();
+          if (!completed.ok) {
+            // Refused for good, core's words say why; otherwise it can be tried again soon.
+            setProblem(
+              completed.refused ??
+                t`Your interview isn’t saved yet, so your words weren’t sent. Try again in a moment.`
+            );
             return false;
           }
           const answer = await giveFeedback(
@@ -534,7 +561,7 @@ const Thanks = ({
             return false;
           }
           setProblem(null);
-          setFeedback(answer.feedback ?? undefined);
+          onFeedbackKept(answer.feedback);
           return true;
         }}
         onRate={(given) => {
@@ -649,6 +676,7 @@ const endedAs = ({
   closed,
   readOnly,
   feedback,
+  onFeedbackKept,
 }: {
   name: string;
   deleted: boolean;
@@ -658,6 +686,7 @@ const endedAs = ({
   closed: boolean;
   readOnly: boolean;
   feedback: string | null;
+  onFeedbackKept: (feedback: string | null) => void;
 }): ReactNode => {
   if (deleted) {
     return <Deleted removing={removingDeleted} />;
@@ -669,7 +698,12 @@ const endedAs = ({
     return <Over />;
   }
   return readOnly ? (
-    <Thanks feedbackKept={feedback} name={name} readOnly />
+    <Thanks
+      feedback={feedback}
+      name={name}
+      onFeedbackKept={onFeedbackKept}
+      readOnly
+    />
   ) : null;
 };
 
@@ -843,6 +877,9 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
   const { deleted, removingDeleted, deleteFailed, remove } = useDeleting();
   const { withdrawn, removing, withdrawFailed, withdraw } =
     useWithdrawing(session);
+  // What they wrote with their rating, as core keeps it: here, not on his
+  // thanks, which goes while they add something and comes again after.
+  const [feedback, setFeedback] = useState(session.feedback);
   const closes = formatDay(session.closes);
   const { readOnly } = session;
   const talking = inTalkNow(
@@ -920,7 +957,8 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
     removingWithdrawn: removing,
     closed: session.closed,
     readOnly,
-    feedback: session.feedback,
+    feedback,
+    onFeedbackKept: setFeedback,
   });
   let stage: ReactNode;
   if (ended !== null) {
@@ -944,8 +982,9 @@ export const InterviewPage = ({ session }: { session: OpenSession }) => {
   } else if (progress.person === "completed" && progress.told) {
     stage = (
       <Thanks
-        feedbackKept={session.feedback}
+        feedback={feedback}
         name={session.name}
+        onFeedbackKept={setFeedback}
         readOnly={false}
       />
     );
