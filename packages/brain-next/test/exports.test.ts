@@ -2602,15 +2602,7 @@ describe("exports and restores", () => {
         sources: [kept, erased],
         memories: [onKept, onErased, byKept, byErased].flatMap((id) =>
           memories.flatMap(
-            ({
-              id: held,
-              source,
-              writer,
-              learnedAt,
-              speaker,
-              about,
-              object,
-            }) =>
+            ({ id: held, source, writer, learnedAt, speaker, about, object }) =>
               held === id
                 ? [
                     {

@@ -307,6 +307,13 @@ const stoppedAsPressed = async (
   // press goes from the test, which holds the person's session. Told by
   // flags, never a promise: the chat's object runs in its own context.
   const gate = { racing: true, reached: false, released: false };
+  const untilReleased = async (): Promise<void> => {
+    gate.reached = true;
+    while (!gate.released) {
+      // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+      await scheduler.wait(10);
+    }
+  };
   const restore = await setObjectEnv(sessionOf(chat), {
     CONNECT: new Proxy(env.CONNECT, {
       get: (target, name): unknown => {
@@ -318,13 +325,6 @@ const stoppedAsPressed = async (
           return (...args: unknown[]): unknown =>
             Reflect.apply(value, target, args);
         }
-        const untilReleased = async (): Promise<void> => {
-          gate.reached = true;
-          while (!gate.released) {
-            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
-            await scheduler.wait(10);
-          }
-        };
         return async (...args: unknown[]): Promise<unknown> => {
           // Only core's first decline races the press.
           const first = gate.racing;

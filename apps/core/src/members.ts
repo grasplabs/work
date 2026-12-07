@@ -665,13 +665,11 @@ const setMemberRole = async (
     : undefined;
   // A guest's membership holds no member role: no role change makes a
   // guest a member (roles.ts `guestRole`).
-  if (
-    !(
-      target.success &&
-      membership &&
-      roleSchema.safeParse(membership.role).success
-    )
-  ) {
+  if (!(
+    target.success &&
+    membership &&
+    roleSchema.safeParse(membership.role).success
+  )) {
     throw refusal(by, memberErrors.create("member.not_found"));
   }
   const newRole = parsedRole.data;

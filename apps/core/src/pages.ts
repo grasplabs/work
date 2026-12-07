@@ -764,6 +764,9 @@ const cachedBuild = async <Build>(
     profile,
     inOrder(files),
   ]);
+  // Its predicate names `Build`, this function's type parameter, which the
+  // rule doesn't count as captured (oxc-project/oxc#24336).
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- see above
   const isBuild = (value: unknown): value is Build | FailedBuild =>
     isBuildShaped(value);
   const started = Date.now();
