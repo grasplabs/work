@@ -16,6 +16,7 @@ import { inertAppPolicy } from "../src/security-headers.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
+  contentOf,
   appsOf,
   answerOf,
   begunFile,
@@ -61,7 +62,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       page.channel,
       blobOf(png(2 * fileLimits.chunkBytes), "image/png")
     );
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     const reader = response.body?.getReader();
     const first: ReadableStreamReadResult<Uint8Array> | undefined =
       await reader?.read();
@@ -82,7 +83,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       id: note,
       file: { id },
     });
-    const response = await colleague.page.channel.content("files", id);
+    const response = await contentOf(colleague.page, "files", id);
     const reader = response.body?.getReader();
     await reader?.read();
     // Detached: the colleague reads it through no record any more.
@@ -99,7 +100,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       page.channel,
       blobOf(png(2 * fileLimits.chunkBytes), "image/png")
     );
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     const reader = response.body?.getReader();
     await reader?.read();
     await callAuth("/sign-out", builder.session, {});
@@ -112,7 +113,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       page.channel,
       blobOf(png(2 * fileLimits.chunkBytes), "image/png")
     );
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     const reader = response.body?.getReader();
     await reader?.read();
     // The same files under a second version.
@@ -135,7 +136,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       page.channel,
       blobOf(png(2 * fileLimits.chunkBytes), "image/png")
     );
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     const reader = response.body?.getReader();
     await reader?.read();
     await revokeRelease(
@@ -160,7 +161,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     );
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      const response = await page.channel.content("files", id);
+      const response = await contentOf(page, "files", id);
       const reader = response.body?.getReader();
       await reader?.read();
       vi.setSystemTime(Date.now() + fileLimits.downloadMs + 1);
@@ -180,7 +181,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       bytes: Uint8Array<ArrayBuffer>
     ) => {
       const id = await upload(page.channel, blobOf(bytes, type), name);
-      const response = await page.channel.content("files", id);
+      const response = await contentOf(page, "files", id);
       await response.body?.cancel();
       return {
         disposition: response.headers.get("content-disposition"),
@@ -388,7 +389,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     await expect(
       statusOf(raw.put(file, 0, other, await sha256(other)))
     ).resolves.toBe(409);
-    const content = await page.channel.content("files", file);
+    const content = await contentOf(page, "files", file);
     const objects = await storedObjects(release);
     expect({
       bytes: await content.bytes(),
@@ -428,7 +429,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       // The other write was recorded: rejected, never published.
       return;
     }
-    const content = await page.channel.content("files", file);
+    const content = await contentOf(page, "files", file);
     await expect(content.bytes()).resolves.toStrictEqual(mine);
   });
 
@@ -538,7 +539,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     await expect(answerOf(await raw.finish(file))).resolves.toMatchObject({
       state: "published",
     });
-    const content = await page.channel.content("files", file);
+    const content = await contentOf(page, "files", file);
     await expect(content.bytes()).resolves.toStrictEqual(bytes);
   });
 
@@ -608,7 +609,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       before: 2,
       after: 1,
     });
-    const content = await page.channel.content("files", file);
+    const content = await contentOf(page, "files", file);
     await expect(content.bytes()).resolves.toStrictEqual(bytes);
   });
 

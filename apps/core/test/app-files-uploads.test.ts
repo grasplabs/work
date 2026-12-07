@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { revokeRelease } from "../src/release-retention.ts";
 import {
+  contentOf,
   appsOf,
   answerOf,
   begunFile,
@@ -91,7 +92,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
     ).resolves.toMatchObject({ attachments: [{ id }] });
     await client.files.download(permissions.files, { id });
     expect(downloads.get(id)).toStrictEqual(png());
-    const response = await page.channel.content("files", id);
+    const response = await contentOf(page, "files", id);
     await response.body?.cancel();
     expect({
       disposition: response.headers.get("content-disposition"),

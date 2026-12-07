@@ -1,12 +1,18 @@
+import { requestErrors } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { pageLimits } from "@grasp-os/shared/page-limits";
 import {
   appFunctionPath,
+  pageErrors,
   pageProblemsPath,
   pageRenewPath,
 } from "@grasp-os/shared/pages";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { workspace } from "../src/durable-objects.ts";
 import { revokeRelease } from "../src/release-retention.ts";
 import { apiOf } from "./notes-client-app.ts";
 import {
@@ -25,6 +31,7 @@ import {
   enteredFrame,
   fromOwnFrame,
   frameSocket,
+  reported,
 } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
 import { livePushes, notesApp, notesFiles } from "./preview-drafts.ts";
@@ -109,6 +116,19 @@ const answerOf = async (call: Promise<unknown>): Promise<unknown> => {
 /** A live query's call of the Notes App's list, as its client follows it. */
 const listRequest = (opened: Awaited<ReturnType<typeof openedApp>>) =>
   requestOf(apiOf(opened.release).list, { pagination: {} });
+
+/**
+ * The sockets `userId`'s object holds for them now, a tab's connections
+ * and a frame's apart (person-connections.ts).
+ */
+const heldSockets = async (userId: string) =>
+  await runInDurableObject(
+    workspace(env, personalWorkspaceId(userId)),
+    (_instance, state) => ({
+      connection: state.getWebSockets("connection").length,
+      frame: state.getWebSockets("frame").length,
+    })
+  );
 
 describe(
   "an App's frame calling its App at the App's own address",
@@ -408,6 +428,115 @@ export const drafted = query({ args: {}, returns: v.string(), handler: () => "th
         wiped: null,
         again: 403,
         call: "ok",
+      });
+    });
+
+    it("holds a frame's sockets apart from the person's own connections to Grasp, each kind making room only among its own", async () => {
+      const opened = await openedApp();
+      const before = await heldSockets(opened.userId);
+      const frames = await Promise.all(
+        Array.from({ length: 5 }, async () => await frameSocket(opened.frame))
+      );
+
+      // Each holds its socket to the person's object, as a tab's does.
+      await vi.waitFor(async () => {
+        await expect(heldSockets(opened.userId)).resolves.toStrictEqual({
+          connection: before.connection,
+          frame: frames.length,
+        });
+      });
+    });
+
+    it("ends a frame's socket over a message longer than its port to the page takes, as one of Grasp's own may be", async () => {
+      const opened = await openedApp();
+      const { api, closed, reason } = await frameSocket(opened.frame);
+
+      await answerOf(api.call("x".repeat(pageLimits.rpc.maxMessageSize + 1)));
+
+      expect({ closed: await closed, reason: await reason }).toStrictEqual({
+        closed: 3000,
+        reason: requestErrors.create("request.too_expensive").message,
+      });
+    });
+
+    it("counts each socket a frame opens and each renewal of its cookie against the person's requests of the App's pages", async () => {
+      // The bucket fills again with time (`pageLimits.requests`), so the
+      // clock is stopped: what is admitted is then exact.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      try {
+        const opened = await openedApp();
+        const { api } = await frameSocket(opened.frame);
+        const list = listRequest(opened);
+        for (let spent = 0; spent <= pageLimits.requests.burst; spent += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one request after another, as a page sends them
+          if ((await answerOf(api.call(list))) === "page.rate_limited") {
+            break;
+          }
+        }
+        const fresh = await frameSocket(opened.frame);
+        await answerOf(fresh.api.call(list));
+        const socket =
+          fresh.socket.readyState === WebSocket.OPEN
+            ? "open"
+            : { code: await fresh.closed, reason: await fresh.reason };
+        const key = await outcome(opened.pages.renew(opened.frame.address));
+        const renewed = await answered(
+          await fromOwnFrame(
+            opened.frame,
+            pageRenewPath,
+            { method: "POST", body: JSON.stringify({ key: "k".repeat(43) }) },
+            { "content-type": "application/json" }
+          )
+        );
+
+        expect({ socket, key, renewed }).toStrictEqual({
+          socket: {
+            code: 4429,
+            reason: pageErrors.create("page.rate_limited").message,
+          },
+          key: "page.rate_limited",
+          renewed: { status: 429 },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("counts a draft preview's problems as a running App's, and keeps none of a release that was revoked", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const app = await notesApp(builder);
+      await chatWithDraft(builder, app, notesFiles("drafted").files);
+      const preview = await enteredFrame(
+        await builder.api.apps.preview.open(app)
+      );
+      const problem = { kind: "error", message: "Broke." };
+      const draftReports: string[] = [];
+      for (
+        let report = 0;
+        report <= pageLimits.callerReports.burst;
+        report += 1
+      ) {
+        // oxlint-disable-next-line no-await-in-loop -- one report after another, as a page sends them
+        draftReports.push(await reported(preview, problem));
+      }
+      const opened = await openedApp();
+      await revokeRelease(
+        env,
+        await sealedPerson("admin"),
+        { app: appIdSchema.parse(opened.app), version: 1 },
+        "Leaks data"
+      );
+      const revoked = await reported(opened.frame, problem);
+      const kept = await opened.pages.errors(opened.app);
+
+      expect({
+        draftRefused: draftReports.at(-1),
+        revoked,
+        kept: kept.entries.length,
+      }).toStrictEqual({
+        draftRefused: "page.rate_limited",
+        revoked: "page.revoked",
+        kept: 0,
       });
     });
   }

@@ -36,7 +36,7 @@ import {
   settles,
 } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
-import { enteredFrame, frameCall } from "./page-frames.ts";
+import { enteredFrame, frameApi, frameCall } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
 import { liveStatus } from "./runs.ts";
 import { appWith, seal } from "./sealed-apps.ts";
@@ -507,8 +507,10 @@ describe("a page's typed send", { timeout: 180_000 }, () => {
     ]);
     const frame = await pageOf(builder, app);
     const runId = await startedRun(frame, reference);
+    // Every send over the frame's one socket, as its runtime keeps it.
+    const socket = await frameApi(frame);
     const send = async (fields: Record<string, unknown>) =>
-      outcomeOf(await frameCall(frame, sendText(reference, runId, fields)));
+      outcomeOf(await socket.call(sendText(reference, runId, fields)));
     const adminFrame = await pageOf(admin, app);
 
     const refused = {

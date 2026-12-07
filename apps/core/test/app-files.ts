@@ -292,6 +292,22 @@ export const pageOf = async (person: Person, app: string) => {
   };
 };
 
+/**
+ * File `file` of `resource`'s bytes, as core's attachment answers them to
+ * the frame's start-up script, which saves them (core's page-frame.ts
+ * `save`): its own request of its App's address.
+ */
+export const contentOf = async (
+  page: Pick<Page, "fetch">,
+  resource: string,
+  file: string,
+  signal?: AbortSignal
+): Promise<Response> =>
+  await page.fetch(
+    `${appFilesPath}/${encodeURIComponent(resource)}/files/${encodeURIComponent(file)}/content`,
+    signal === undefined ? {} : { signal }
+  );
+
 /** What the browser downloaded: each file's bytes, by ID. */
 type Downloads = Map<string, Uint8Array>;
 
@@ -300,21 +316,18 @@ type Downloads = Map<string, Uint8Array>;
  * address: a download read to its end, as the browser's own download
  * would.
  */
-const pageFiles = (
-  channel: FileChannel,
-  downloads: Downloads
-): FileTransport => ({
-  upload: channel.upload,
+const pageFiles = (page: Page, downloads: Downloads): FileTransport => ({
+  upload: page.channel.upload,
   read: async (resource, file, signal) => {
-    const description = await channel.describe(resource, file, signal);
-    const content = await channel.preview(resource, file, signal);
+    const description = await page.channel.describe(resource, file, signal);
+    const content = await page.channel.preview(resource, file, signal);
     return { description, preview: await content.blob() };
   },
   download: async (resource, file, signal) => {
-    const response = await channel.content(resource, file, signal);
+    const response = await contentOf(page, resource, file, signal);
     downloads.set(file, await response.bytes());
   },
-  delete: channel.delete,
+  delete: page.channel.delete,
 });
 
 type Page = Awaited<ReturnType<typeof pageOf>>;
@@ -330,7 +343,7 @@ const clientOf = (page: Page) => {
     call: async (request) => await page.frame.call(request),
     // These tests read and change; none follows a query.
     watch: async () => await Promise.reject(new Error("No follows here")),
-    files: pageFiles(page.channel, downloads),
+    files: pageFiles(page, downloads),
   });
   return { client, downloads };
 };

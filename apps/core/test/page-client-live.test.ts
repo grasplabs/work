@@ -546,13 +546,13 @@ describe("live queries: what goes out, and when", { timeout: 180_000 }, () => {
   it("keeps every one of many queries on one page live through a write", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    // One page's queries, each its own socket to the store: following
-    // counts as a request, fifteen a moment.
+    // One page's queries over its one socket, each its own socket to the
+    // store: following counts as a request, fifteen a moment.
+    const frame = await frameApi(opened.frame);
     const followers = Array.from({ length: 15 }, () => pageFollower());
     await Promise.all(
       followers.map(async (follower, index) => {
-        await frameWatch(
-          opened.frame,
+        await frame.watchQuery(
           requestOf(api.list, { pagination: { pageSize: index + 1 } }),
           follower.callback
         );

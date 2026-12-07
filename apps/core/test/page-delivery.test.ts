@@ -28,6 +28,7 @@ import {
   loadFrame,
   modulePartsOf,
   enteredFrame,
+  frameApi,
   frameCall,
   frameWatch,
   fromOwnFrame,
@@ -1724,8 +1725,11 @@ describe("page delivery", { timeout: 60_000 }, () => {
 
     const { calls, events, later } = await atStoppedClock(async (advance) => {
       // Code core didn't serve, in the page the person opened: opening it
-      // counted one request.
-      const frame = await unmarkedOf(builder, app);
+      // counted one request, and opening its socket one more.
+      const socket = await frameApi(await unmarkedOf(builder, app));
+      const read = await requestFor(app, "notes.read", {});
+      const call = async (): Promise<unknown> =>
+        z.object({ result: z.unknown() }).parse(await socket.call(read)).result;
       const tried: string[] = [];
       const recorded = await auditedDuring(async () => {
         for (
@@ -1734,14 +1738,14 @@ describe("page delivery", { timeout: 60_000 }, () => {
           attempt += 1
         ) {
           // oxlint-disable-next-line no-await-in-loop -- one call after another, as a page retrying
-          tried.push(await outcome(called(builder, app, { frame })));
+          tried.push(await outcome(call()));
         }
       });
       // Long after: the same refusal is recorded again, once.
       advance(60 * 60_000);
       const again = await auditedDuring(async () => {
-        await outcome(called(builder, app, { frame }));
-        await outcome(called(builder, app, { frame }));
+        await outcome(call());
+        await outcome(call());
       });
       return { calls: tried, events: recorded, later: again };
     });
@@ -1752,8 +1756,8 @@ describe("page delivery", { timeout: 60_000 }, () => {
       refused: refusals(events),
       later: refusals(later),
     }).toStrictEqual({
-      unreviewed: pageLimits.requests.burst - 1,
-      limited: 2,
+      unreviewed: pageLimits.requests.burst - 2,
+      limited: 3,
       refused: ["call/admission: unreviewed"],
       later: ["call/admission: unreviewed"],
     });

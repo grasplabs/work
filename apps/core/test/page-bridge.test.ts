@@ -1245,7 +1245,8 @@ export const Route = createFileRoute("/")({ component: Notes });
     const app = await sampleApp(builder);
 
     const followed = await atStoppedClock(async () => {
-      // Opening the page counted one request already.
+      // Opening the page counted one request already, and opening its
+      // socket one more.
       const frame = await frameApi(await openFrame(builder, app));
       const results: string[] = [];
       for (let attempt = 0; attempt < 25; attempt += 1) {
@@ -1259,7 +1260,7 @@ export const Route = createFileRoute("/")({ component: Notes });
     expect({
       followed: ended(followed, "ok"),
       refused: ended(followed, "page.rate_limited"),
-    }).toStrictEqual({ followed: 19, refused: 6 });
+    }).toStrictEqual({ followed: 18, refused: 7 });
   });
 
   it("refuses a value built from many messages deeper than values may be, before any of core's code runs, and passes one as deep", async () => {

@@ -1359,6 +1359,23 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
     });
   });
 
+  it("sweeps codes past their minute at each renewal key it hands out, as at each open", async () => {
+    const { builder, app } = await published();
+    const { frame } = await builder.api.pages.open(app);
+    const long = Date.now() - 120_000;
+    await env.DB.batch(
+      Array.from({ length: frameCodesSweptPerOpen + 50 }, (_, index) =>
+        env.DB.prepare(
+          "INSERT INTO app_frame_codes (hash, use, app_id, user_id, grant, expires_at) VALUES (?, 'enter', ?, 'nobody', '{}', ?)"
+        ).bind(`renewed-${app}-${index}`, app, long)
+      )
+    );
+    const before = await expiredCodes();
+    await builder.api.pages.renew(frame.address);
+
+    expect(before - (await expiredCodes())).toBe(frameCodesSweptPerOpen);
+  });
+
   it("takes a build away from nobody for a module it never listed", async () => {
     const { builder, app } = await published();
     const someoneElse = await signedInApi(idp, "admin");

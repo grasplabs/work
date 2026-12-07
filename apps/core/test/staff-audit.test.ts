@@ -1,5 +1,4 @@
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
-import { appLinksPath } from "@grasp-os/shared/app-link-limits";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { connectionCallbackPath } from "@grasp-os/shared/connect";
@@ -140,17 +139,14 @@ describe("Grasp staff's views, audited", () => {
           await fromOwnFrame(own.frame, `${appFilesPath}/notes/files/f1`),
       ],
       [
-        "app.link.check",
+        "pages.checkLink",
         async () =>
-          await routed(`${appLinksPath}/${app}/links/check`, {
-            method: "POST",
-            headers: {
-              cookie: session,
-              origin: clientOrigin,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify({}),
-          }),
+          await api.pages.checkLink(
+            app,
+            { artifact: "0".repeat(64), version: 1 },
+            "links",
+            "https://help.example.com/"
+          ),
       ],
       [
         "connections.callback",

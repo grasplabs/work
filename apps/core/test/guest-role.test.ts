@@ -1,5 +1,4 @@
 import { recallBudgetMax } from "@grasp-os/brain-next/contract";
-import { appLinksPath } from "@grasp-os/shared/app-link-limits";
 import { appPicturePath } from "@grasp-os/shared/apps";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
@@ -90,7 +89,7 @@ const answerOf = async (response: Response): Promise<string> => {
 
 /**
  * Headers of the client's own page, with `cookie` when given, as Grasp's
- * page sends an App's link requests with.
+ * page sends its own requests with.
  */
 const pageHeaders = (cookie: string | undefined, json = false) => ({
   origin: clientOrigin,
@@ -123,7 +122,6 @@ const got = async (path: string, cookie: string | undefined) =>
  */
 const routeAnswers = async (cookie?: string) => ({
   rpc: await outcome(whoami(cookie)),
-  link: await posted(`${appLinksPath}/app-none/store-none/check`, cookie),
   runDownload: await got(
     `${runFilesPath}/workflow-none/run-none/file-none/content`,
     cookie
@@ -173,10 +171,11 @@ describe("a guest", { timeout: 60_000 }, () => {
       await routeAnswers(member.session),
     ];
 
-    // Open to guests (guest-access.ts): who they are, and an App's links,
-    // answered as a member's are for an App that isn't theirs. An App's
-    // calls, streams and files are its own address's (guest-apps.test.ts).
-    const openToGuests = ["rpc", "link"] as const;
+    // Open to guests (guest-access.ts): who they are, answered as a
+    // member's are. An App's links are asked over their connection, and
+    // its calls, streams and files are its own address's
+    // (guest-apps.test.ts).
+    const openToGuests = ["rpc"] as const;
     expect(asGuest).toStrictEqual({
       ...nobody,
       ...Object.fromEntries(

@@ -174,15 +174,22 @@ const requestFor = (
 /** Each frame's socket, opened once, as its runtime keeps it. */
 const sockets = new Map<AppFrame, ReturnType<typeof frameApi>>();
 
+/** `frame`'s socket to its App, opened at its first call. */
+const socketOf = async (
+  frame: AppFrame
+): Promise<Awaited<ReturnType<typeof frameApi>>> => {
+  const socket = sockets.get(frame) ?? frameApi(frame);
+  sockets.set(frame, socket);
+  return await socket;
+};
+
 /**
  * A call as `frame`'s runtime sends it: over its socket to its App.
  * Answers core's answer; rejects with its refusal of the call.
  */
 const callAs = async (frame: AppFrame, request: string): Promise<unknown> => {
-  const socket = sockets.get(frame) ?? frameApi(frame);
-  sockets.set(frame, socket);
-  const api = await socket;
-  return await api.call(request);
+  const socket = await socketOf(frame);
+  return await socket.call(request);
 };
 
 /** The result of a call that was answered. */
@@ -814,14 +821,14 @@ describe("a page calling its App's functions", { timeout: 120_000 }, () => {
       const served = await servedApp();
       const titles = requestFor(served, "notes.titles", {});
       const frame = await frameApi(served.frame);
-      // Opening the page counted one already.
+      // Opening the page counted one already, and opening its socket one.
       const answered: string[] = [];
-      for (let count = 0; count < pageLimits.requests.burst; count += 1) {
+      for (let count = 1; count < pageLimits.requests.burst; count += 1) {
         // oxlint-disable-next-line no-await-in-loop -- one request after another, as a page sends them
         answered.push(await outcome(frame.call(titles)));
       }
       expect(answered).toStrictEqual([
-        ...Array.from({ length: pageLimits.requests.burst - 1 }, () => "ok"),
+        ...Array.from({ length: pageLimits.requests.burst - 2 }, () => "ok"),
         "page.rate_limited",
       ]);
       await expect(outcome(frame.call(titles))).resolves.toBe(
@@ -1166,6 +1173,8 @@ describe(
         const served = await servedApp();
         const { own } = await previewed(served);
         const titles = requestFor(served, "notes.titles", {});
+        // Each frame's socket open, as its page runs: each counted too.
+        await Promise.all([socketOf(own), socketOf(served.frame)]);
         const answered: string[] = [];
         for (let count = 0; count < pageLimits.requests.burst; count += 1) {
           // oxlint-disable-next-line no-await-in-loop -- one request after another, as a page sends them

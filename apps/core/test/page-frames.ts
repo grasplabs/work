@@ -3,10 +3,10 @@ import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import {
   pageBuildHeader,
-  pageBuildParameter,
   pageEnterPath,
   pageEnteredPath,
   pageLivePath,
+  pageLiveProtocol,
   pageOpenPath,
   pageProblemsPath,
 } from "@grasp-os/shared/pages";
@@ -538,10 +538,12 @@ export const reported = async (
 };
 
 /**
- * `frame`'s socket to its App (`pageLivePath`), as its runtime opens it:
- * from its own address, with its cookie and its build's mark; `origin`,
+ * `frame`'s socket to its App (`pageLivePath`), as its start-up script
+ * opens it: from its own address, with its cookie and its build's mark
+ * offered beside core's subprotocol (`pageLiveProtocol`); `origin`,
  * `cookie` and `build` (null: none) may say otherwise. `closed` is the
- * code core closed it with.
+ * code core closed it with, `reason` its reason, and `protocol` the
+ * subprotocol core answered with.
  */
 export const frameSocket = async (
   frame: AppFrame,
@@ -558,15 +560,14 @@ export const frameSocket = async (
   } = {}
 ) => {
   const url = new URL(pageLivePath, frame.address);
-  if (build !== null) {
-    url.searchParams.set(pageBuildParameter, build);
-  }
   const response = await core.fetch(
     new Request(url, {
       headers: {
         upgrade: "websocket",
         origin,
         cookie,
+        "sec-websocket-protocol":
+          build === null ? pageLiveProtocol : `${pageLiveProtocol}, ${build}`,
         [routerSecretHeader]: env.ROUTER_SECRET,
       },
     }),
@@ -578,13 +579,21 @@ export const frameSocket = async (
     throw new Error(`Expected a WebSocket, got ${response.status}`);
   }
   const closed = Promise.withResolvers<number>();
+  const reason = Promise.withResolvers<string>();
   socket.addEventListener("close", (event) => {
     closed.resolve(event.code);
+    reason.resolve(event.reason);
   });
   socket.accept();
   closeWhenTestEnds(socket);
   const api = newWebSocketRpcSession<PageFrameApi>(socket);
-  return { api, socket, closed: closed.promise };
+  return {
+    api,
+    socket,
+    closed: closed.promise,
+    reason: reason.promise,
+    protocol: response.headers.get("sec-websocket-protocol"),
+  };
 };
 
 /** The code core closes `frame`'s socket with, opened as `frameSocket` says. */
