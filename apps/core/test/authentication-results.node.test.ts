@@ -257,6 +257,9 @@ describe("Authentication-Results grammar (RFC 8601 2.2)", () => {
 const bossReport = (...lines: { key: string; value: string }[]) =>
   authenticationOf(lines, "boss@bank.test");
 
+const dmarcDomainOf = (domain: string) =>
+  routing(`dmarc=pass header.from=${domain}`).dmarc?.domain;
+
 describe("a reply's authentication", () => {
   it("reports what Email Routing found: SPF of the envelope sender, DKIM, DMARC", () => {
     expect(
@@ -323,46 +326,43 @@ describe("a reply's authentication", () => {
   });
 
   it("reports an international domain as its A-labels, only when nothing would rewrite it", () => {
-    const of = (domain: string) =>
-      routing(`dmarc=pass header.from=${domain}`).dmarc?.domain;
-
     expect({
-      uLabels: of("bücher.test"),
-      aLabels: of("XN--BCHER-KVA.test"),
+      uLabels: dmarcDomainOf("bücher.test"),
+      aLabels: dmarcDomainOf("XN--BCHER-KVA.test"),
       // Another script's look-alike is its own domain.
-      cyrillic: of("\u0430cme.test"),
-      dotlessI: of("\u0131nfo.test"),
+      cyrillic: dmarcDomainOf("\u0430cme.test"),
+      dotlessI: dmarcDomainOf("\u0131nfo.test"),
       // Forms IDNA's mapping turns into another domain's: never read so.
-      fullWidth: of("\uFF41cme.test"),
-      fullWidthDot: of("acme\uFF0Etest"),
-      ideographicDot: of("acme\u3002test"),
-      longS: of("\u017Fecure.test"),
-      softHyphen: of("ac\u00ADme.test"),
-      percentEncoded: of("ac%6De.test"),
-      withPath: of("acme.test/x"),
-      withPort: of("acme.test:25"),
-      upperCase: of("B\u00DCCHER.test"),
-      decomposed: of("bu\u0308cher.test"),
-      mixedForms: of("bücher.xn--p1ai"),
+      fullWidth: dmarcDomainOf("\uFF41cme.test"),
+      fullWidthDot: dmarcDomainOf("acme\uFF0Etest"),
+      ideographicDot: dmarcDomainOf("acme\u3002test"),
+      longS: dmarcDomainOf("\u017Fecure.test"),
+      softHyphen: dmarcDomainOf("ac\u00ADme.test"),
+      percentEncoded: dmarcDomainOf("ac%6De.test"),
+      withPath: dmarcDomainOf("acme.test/x"),
+      withPort: dmarcDomainOf("acme.test:25"),
+      upperCase: dmarcDomainOf("B\u00DCCHER.test"),
+      decomposed: dmarcDomainOf("bu\u0308cher.test"),
+      mixedForms: dmarcDomainOf("bücher.xn--p1ai"),
       // A domain in ASCII is read by the host name grammar alone, never
       // decoded: equal to itself alone, as in DNS, whatever a parser
       // makes of its `xn--` label.
-      undecodable: of("XN--A.test"),
+      undecodable: dmarcDomainOf("XN--A.test"),
       // Beside U-labels, a label written as an A-label is refused, one the
       // parser can decode or not.
-      mixedUndecodable: of("bücher.xn--a"),
+      mixedUndecodable: dmarcDomainOf("bücher.xn--a"),
       // A last label WHATWG's host parser reads as a number.
-      hexLastLabel: of("acme.0x1f"),
+      hexLastLabel: dmarcDomainOf("acme.0x1f"),
       // Past the 253 octets of any A-label: refused.
-      overLong: of(
+      overLong: dmarcDomainOf(
         `${Array.from({ length: 5400 }, (_, at) => String.fromCodePoint(0x4e_00 + at)).join("")}.test`
       ),
       // Characters IDNA reads two ways (UTS 46 6).
-      sharpS: of("straße.test"),
-      finalSigma: of("\u03C3\u03C2.test"),
-      joiner: of("\u0915\u094D\u200D\u0937.test"),
+      sharpS: dmarcDomainOf("straße.test"),
+      finalSigma: dmarcDomainOf("\u03C3\u03C2.test"),
+      joiner: dmarcDomainOf("\u0915\u094D\u200D\u0937.test"),
       // Right-to-left and left-to-right in one label (RFC 5893).
-      mixedDirection: of("a\u05D0.test"),
+      mixedDirection: dmarcDomainOf("a\u05D0.test"),
     }).toStrictEqual({
       uLabels: "xn--bcher-kva.test",
       aLabels: "xn--bcher-kva.test",

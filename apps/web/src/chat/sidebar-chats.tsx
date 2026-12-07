@@ -14,10 +14,11 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useMatchRoute, useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useOpenedAt } from "../current-page.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { chatLink, useGoToChat } from "./chat-link.ts";
 import { useChatList, useMoreChats } from "./chat-list.ts";
@@ -105,7 +106,7 @@ export const useRecentChats = (): {
       readMore();
     }
   }, [short, readMore]);
-  const matchRoute = useMatchRoute();
+  const opened = useOpenedAt();
   const goToChat = useGoToChat();
   const openChats = useChatsWindow();
   const changes = useRowChanges();
@@ -127,7 +128,7 @@ export const useRecentChats = (): {
   ];
   const rows = chats.slice(0, recentCount).map((chat): AppShellNavRow => {
     const { title } = chat;
-    const current = matchRoute(chatLink(chat.id)) !== false;
+    const current = opened(chatLink(chat.id)) !== false;
     return {
       id: chat.id,
       // In the sections' weight above them: a chat is a place like they are.
@@ -159,7 +160,7 @@ export const useRecentChats = (): {
   const dialog =
     deleting === undefined ? null : (
       <DeleteChatDialog
-        active={matchRoute(chatLink(deleting.id)) !== false}
+        active={opened(chatLink(deleting.id)) !== false}
         chat={deleting}
         onOpenChange={(next) => {
           if (!next) {

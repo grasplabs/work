@@ -79,7 +79,10 @@ export const Route = createFileRoute("/_shell/workflows/$workflow_/runs/$run")({
       ),
       loadFromCore(core, readWorkflowNames),
       // The answer it waits for, where the reader may give it.
-      loadFromCore(core, async (session) => await session.decisions.waiting()),
+      loadFromCore(
+        core,
+        async (session) => await session.decisions.waiting(workflow)
+      ),
     ]);
     const asked =
       waiting.state === "ready"

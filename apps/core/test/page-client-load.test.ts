@@ -168,7 +168,9 @@ describe("live queries under load", { timeout: 180_000 }, () => {
     const api = apiOf(opened.release);
     const store = storeObjectOf(opened);
     const storeId = storeIdSchema.parse(opened.release.store?.storeId);
-    const { client } = clientFor(opened);
+    // Its follows counted, as lost too: what the page hears of a refusal.
+    const counted = countingTransport(clientFor(opened).net.transport);
+    const client = new GraspClient(counted.transport);
     const list = reading(client, api.list, { pagination: {} });
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual([]);
@@ -188,8 +190,15 @@ describe("live queries under load", { timeout: 180_000 }, () => {
       await vi.waitFor(() => {
         expect(held.held()).toBeTruthy();
       }, deliveryWait);
+      const lost = counted.losses();
       fills.push(await fill());
       held.release();
+      // Refused, at the bound, and the page heard it lost that follow:
+      // only then is it one that can't follow.
+      await vi.waitFor(() => {
+        expect(held.answered()).toBeTruthy();
+        expect(counted.losses()).toBeGreaterThan(lost);
+      }, deliveryWait);
       // Written while the page can't follow: its snapshot stays as it was.
       await client.mutation(api.create, { title: "Meanwhile" });
       expect(shown(list.now())).toStrictEqual([]);

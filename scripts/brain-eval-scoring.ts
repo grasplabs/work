@@ -240,12 +240,13 @@ export interface GroupScore {
   mrrDifference: Estimate | null;
 }
 
+const recallOf = (rank: number | null) => (found(rank) ? 1 : 0);
+
 const scoreGroup = (
   group: string,
   long: boolean,
   results: readonly QuestionResult[]
 ): GroupScore => {
-  const recallOf = (rank: number | null) => (found(rank) ? 1 : 0);
   const sourceNotPassageOf = ({
     rank,
     sourceRank,

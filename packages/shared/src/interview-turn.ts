@@ -183,7 +183,7 @@ const joined = new RegExp(
  */
 export const asStephenSays = (line: string): string => {
   const kept: string[] = [];
-  for (const sentence of sentencesOf(line.replace(spaces, " "))) {
+  for (const sentence of sentencesOf(line.replaceAll(spaces, " "))) {
     if (banned.some((phrase) => phrase.test(sentence))) {
       continue;
     }
@@ -235,10 +235,10 @@ const ends = /^[\s.,;:!?"'…-]+|[\s.,;:!?"'…-]+$/gu;
 const plainWords = (said: string): string =>
   said
     .toLowerCase()
-    .replace(quoteMarks, "'")
-    .replace(doubleMarks, '"')
-    .replace(spaces, " ")
-    .replace(ends, "");
+    .replaceAll(quoteMarks, "'")
+    .replaceAll(doubleMarks, '"')
+    .replaceAll(spaces, " ")
+    .replaceAll(ends, "");
 
 /** Whether the words a fact is said to come from stand in the answer. Two letters are no words to stand on. */
 const saidIn = (answer: string, quote: string): boolean => {
@@ -263,10 +263,10 @@ const notLetters = /(?<!\p{N})[.,]|[.,](?!\p{N})|[^\p{L}\p{N}.,]+/gu;
  * rule waits for a count of how many notes are still left out.
  */
 const heardIn = (answer: string, quote: string): boolean => {
-  const wanted = plainWords(quote).replace(notLetters, "");
+  const wanted = plainWords(quote).replaceAll(notLetters, "");
   return (
     wanted.length >= 3 &&
-    plainWords(answer).replace(notLetters, "").includes(wanted)
+    plainWords(answer).replaceAll(notLetters, "").includes(wanted)
   );
 };
 
@@ -461,6 +461,6 @@ export const fileCalled = (name: string): string => {
     dot > 0 && ending.test(trimmed.slice(dot + 1))
       ? trimmed.slice(0, dot)
       : trimmed;
-  const spoken = stem.replace(wordMarks, " ").replace(spaces, " ").trim();
+  const spoken = stem.replaceAll(wordMarks, " ").replaceAll(spaces, " ").trim();
   return spoken === "" ? trimmed : spoken;
 };

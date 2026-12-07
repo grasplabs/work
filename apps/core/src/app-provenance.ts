@@ -5,6 +5,7 @@ import type {
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { PermissionObjectType } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Role } from "@grasp-os/shared/roles";
 import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
@@ -561,6 +562,15 @@ const reachedThroughCalls = async (
 };
 
 /**
+ * That a permission's object is of `type`, unary-plussed off
+ * `permissions_object_idx`: beside `heldByAny`, SQLite would otherwise
+ * read every grant of that type in the company to find the few the walk's
+ * nodes hold, which the subject's index finds by subject.
+ */
+const objectOfType = (type: PermissionObjectType) =>
+  sql`+${permissions.objectType} = ${type}`;
+
+/**
  * That a permission's subject is one of `nodes`: an App, a workflow or a
  * trigger of the graph.
  */
@@ -674,9 +684,9 @@ export const sourcesOfApps = async (
   const sourceGrant = and(
     isNotNull(permissions.grantedAt),
     or(
-      eq(permissions.objectType, "connection"),
+      objectOfType("connection"),
       // A grant to read the Brain that names teams (only an App's does).
-      and(eq(permissions.objectType, "platform"), isNotNull(permissions.teams))
+      and(objectOfType("platform"), isNotNull(permissions.teams))
     )
   );
   const db = drizzle(env.DB);
@@ -896,10 +906,10 @@ export const heldBy = async (env: Env, app: AppId): Promise<Held> => {
     [outside],
     [guest],
   ] = await db.batch([
-    granted(eq(permissions.objectType, "connection")),
+    granted(objectOfType("connection")),
     granted(
       and(
-        eq(permissions.objectType, "platform"),
+        objectOfType("platform"),
         or(
           isNotNull(permissions.teams),
           sql`EXISTS (SELECT 1 FROM json_each(${permissions.actions}) WHERE value = 'brain')`
@@ -1012,6 +1022,9 @@ export const teamGrantRead = (db: DrizzleD1Database) =>
   db
     .select({ id: permissions.id })
     .from(permissions)
+    // `permissions_team_grant_idx` holds exactly the rows the last two
+    // conditions keep: keep them as they are, or each App read reads
+    // every grant of the platform.
     .where(
       and(
         eq(permissions.objectType, "platform"),
@@ -1023,8 +1036,8 @@ export const teamGrantRead = (db: DrizzleD1Database) =>
 
 /**
  * Whether any grant to read the Brain naming teams was ever granted: one
- * statement, through `permissions_object_idx` (object type first), so it
- * reads only the platform's grants, a few per App. Until one is, no App
+ * statement, through `permissions_team_grant_idx`, which holds only such
+ * grants, so it reads none in most deployments. Until one is, no App
  * holds a team's content and nobody's access depends on teams.
  */
 export const anyTeamGrant = async (env: Env): Promise<boolean> => {

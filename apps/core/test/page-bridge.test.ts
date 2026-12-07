@@ -19,7 +19,7 @@ import { z } from "zod";
 import { appHost } from "../src/durable-objects.ts";
 import {
   deleteExpired,
-  frameAccess,
+  publishedFrame,
   stageFrame,
   sweepPageFrames,
 } from "../src/page-frame.ts";
@@ -31,14 +31,14 @@ import {
   allowsScript,
   appModulesOf,
   frameDocument,
+  fromFrame,
   kitAddressesOf,
   kitModulesOf,
   loadFrame,
   modulePartsOf,
-  modulePath,
-  pathOf,
+  openedStaged,
   policyOf,
-  routed,
+  sessionOf,
 } from "./page-frames.ts";
 import type { Framed, LoadedFrame } from "./page-frames.ts";
 import type { RawSettled } from "./sign-in.ts";
@@ -195,9 +195,13 @@ const day = 24 * 60 * minuteMs;
 /** The rule the closing page's class makes, `</script>` and all. */
 const probeRule = /--probe:\s*'<\/script>'/u;
 
-/** The status core answers `path` with. */
-const status = async (path: string): Promise<number> => {
-  const response = await routed(path);
+/** The status core answers `frame`'s request for `address`, its own. */
+const statusFrom = async (
+  frame: LoadedFrame | null,
+  address: string
+): Promise<number> => {
+  const response = await fromFrame(address, frame?.cookie ?? "");
+  await response.body?.cancel();
   return response.status;
 };
 
@@ -205,21 +209,6 @@ const status = async (path: string): Promise<number> => {
 const frameStatus = async (framed: Framed): Promise<number> => {
   const response = await frameDocument(framed);
   return response.status;
-};
-
-/** The token a module's address carries. */
-const tokenOf = (address: string): string => modulePartsOf(address).token;
-
-/** A module's address without its token. */
-const without = (address: string): string => {
-  const { scope, hash } = modulePartsOf(address);
-  return `/page-modules/${scope}/${hash}.js`;
-};
-
-/** A module's address with `token` in place of its own. */
-const withToken = (address: string, token: string): string => {
-  const { scope, hash } = modulePartsOf(address);
-  return modulePath({ scope, hash, token });
 };
 
 /** Runs the clock's sweep at `ahead` until it has read everything once. */
@@ -329,11 +318,10 @@ describe("pages", { timeout: 60_000 }, () => {
     const scripts = frame.policy.get("script-src") ?? [];
     const { origin } = new URL(frame.page.entry);
     const kitAddresses = [...new Set(Object.values(kitAddressesOf(frame)))];
-    const unknown = { artifact: "0".repeat(64) };
-    const missing = await frameDocument({
-      ...unknown,
-      frameToken: await frameAccess(env, unknown.artifact),
-    });
+    // A build core never staged, opened as if it had been.
+    const missing = await frameDocument(
+      await openedStaged(await sessionOf(builder.session), app, "0".repeat(64))
+    );
 
     expect({
       // The document's own inline scripts by hash, the build's App
@@ -342,8 +330,9 @@ describe("pages", { timeout: 60_000 }, () => {
       // inline script or handler the page writes, no data: or blob:
       // module, no eval. WebAssembly compiles, which runs no JavaScript.
       scripts: scripts.toSorted(),
-      // Workers from blob: and data: addresses, importing from the same
-      // two directories.
+      // Workers from blob: addresses, under the App's own origin, importing
+      // from the same two directories; none from data:, whose opaque
+      // origin WebKit gives every App's frame one Cache Storage for.
       workers: frame.policy.get("worker-src")?.toSorted(),
       kit: kitAddresses.every((address) =>
         /^\/_kit\/[0-9a-f]{64}\.js$/u.test(new URL(address).pathname)
@@ -351,32 +340,36 @@ describe("pages", { timeout: 60_000 }, () => {
       served: Object.values(frame.addresses).every((address) =>
         allowsScript(frame, address)
       ),
-      // A build core never staged runs nothing, and a miss is cached for
-      // a minute, not read from storage on every ask.
+      // A build core never staged runs nothing, and no cache keeps the
+      // miss, which the next open may repair.
       missing: {
         status: missing.status,
-        scripts: policyOf(missing).get("script-src"),
+        // Runs nothing, in an origin of none.
+        policy: Object.fromEntries(policyOf(missing)),
         cache: missing.headers.get("cache-control"),
       },
     }).toStrictEqual({
       scripts: [
         ...frame.inline,
         `${origin}${pageKitPath}/`,
-        `${origin}/page-modules/${bundle.artifact}/`,
+        `${origin}/_app/${await publishedFrame(app, bundle.artifact)}/`,
         "'wasm-unsafe-eval'",
       ].toSorted(),
       workers: [
         "blob:",
-        "data:",
         `${origin}${pageKitPath}/`,
-        `${origin}/page-modules/${bundle.artifact}/`,
+        `${origin}/_app/${await publishedFrame(app, bundle.artifact)}/`,
       ].toSorted(),
       kit: true,
       served: true,
       missing: {
         status: 404,
-        scripts: ["'none'"],
-        cache: "public, max-age=60",
+        policy: {
+          sandbox: [],
+          "default-src": ["'none'"],
+          "frame-ancestors": ["'none'"],
+        },
+        cache: "no-store",
       },
     });
   });
@@ -453,10 +446,12 @@ export const Route = createFileRoute("/")({ component: Plain });
       own: allowed(Object.values(current.addresses)).every(Boolean),
       older: allowed(appAddresses(older)).some(Boolean),
       another: allowed(appAddresses(another)).some(Boolean),
-      // Any file of the kit's: the platform's own public code
-      // (page-frame.ts), what core serves under it.
+      // Any file of the kit's at its own address: the platform's own
+      // public code (page-frame.ts), what core serves under it.
       kit: allowed([
-        ...Object.values(kitAddressesOf(another)),
+        ...Object.values(kitAddressesOf(another)).map(
+          (address) => `${origin}${new URL(address).pathname}`
+        ),
         `${origin}${pageKitPath}/${"0".repeat(64)}.js`,
       ]).every(Boolean),
       // Up out of its directory, or the kit's, as the URL parser resolves
@@ -464,7 +459,7 @@ export const Route = createFileRoute("/")({ component: Plain });
       dotSegments: allowed(
         ["%2e%2e", "%2E%2E", ".%2e", "%2e."].flatMap((dots) => [
           `${own}${dots}/${scope}/${hash}.js`,
-          `${origin}${pageKitPath}/${dots}/page-modules/${scope}/${hash}.js`,
+          `${origin}${pageKitPath}/${dots}/_app/${scope}/${hash}.js`,
         ])
       ).some(Boolean),
       // Beside the kit's directory: the kit's code where the release
@@ -502,7 +497,7 @@ export const Route = createFileRoute("/")({ component: Plain });
     }
     const other = modulePartsOf(older.page.entry);
     const otherCode = older.modules[older.entry] ?? "";
-    const query = new URL(older.page.entry).search;
+    const { origin } = new URL(current.page.entry);
     const directories = [
       ...new Set(
         Object.values(current.addresses).map(
@@ -511,29 +506,27 @@ export const Route = createFileRoute("/")({ component: Plain });
       ),
     ];
     // Each passes as under the directory, matched as the browser writes
-    // the path; decoded, most are the older build's module, asked with its
-    // own valid token.
+    // the path; decoded, most are the older build's module, asked by the
+    // frame itself, with its cookie.
     const escapes = [
-      `..%2F${other.scope}/${other.hash}.js${query}`,
-      `..%2f${other.scope}/${other.hash}.js${query}`,
-      `..%5C${other.scope}%5C${other.hash}.js${query}`,
-      `%2E%2E%2F${other.scope}%2F${other.hash}.js${query}`,
-      `x/..%2F..%2F${other.scope}/${other.hash}.js${query}`,
-      `%2F${other.hash}.js${query}`,
-      `1/${other.hash}.js${new URL(current.page.entry).search}`,
-      `${other.hash}.js/${query}`,
-      `${other.hash}%2Ejs${query}`,
+      `..%2F${other.scope}/${other.hash}.js`,
+      `..%2f${other.scope}/${other.hash}.js`,
+      `..%5C${other.scope}%5C${other.hash}.js`,
+      `%2E%2E%2F${other.scope}%2F${other.hash}.js`,
+      `x/..%2F..%2F${other.scope}/${other.hash}.js`,
+      `%2F${other.hash}.js`,
+      `${other.hash}.js/`,
+      `${other.hash}%2Ejs`,
       "",
     ];
     const answers = await Promise.all(
       directories.flatMap((directory) =>
         escapes.map(async (escape) => {
-          const response = await routed(`${directory}${escape}`, {
-            "sec-fetch-site": "cross-site",
-            "sec-fetch-dest": "script",
-          });
+          const response = await fromFrame(
+            `${origin}${directory}${escape}`,
+            current.cookie
+          );
           return {
-            // A 403 where the token is for the other directory.
             refused: [403, 404].includes(response.status),
             location: response.headers.get("location"),
             other: (await response.text()) === otherCode,
@@ -566,143 +559,6 @@ export const Route = createFileRoute("/")({ component: Plain });
     });
   });
 
-  it("serves a frame and its modules only with core's unexpired token for exactly them", async () => {
-    const builder = await personApi("builder");
-    const app = await sampleApp(builder);
-    const bundle = await builder.api.pages.open(app);
-    const frame = await loadFrame(bundle);
-    if (frame === null) {
-      throw new Error("An opened page has a frame");
-    }
-    const frameWith = async (frameToken: string): Promise<number> =>
-      await frameStatus({ artifact: bundle.artifact, frameToken });
-    const { id: otherApp } = await builder.api.apps.create({ name: "Other" });
-    await release(builder, otherApp, {
-      ...sampleFiles,
-      // Another build: other code (a comment alone compiles to the same).
-      "src/routes/index.tsx": `${pageCode}export const another = "build";\n`,
-    });
-    const other = await builder.api.pages.open(otherApp);
-    // The page's own module, and the other build's, each under its
-    // scope's token.
-    const first = frame.addresses[frame.entry];
-    const otherFrame = await loadFrame(other);
-    const second = otherFrame?.addresses[otherFrame.entry];
-    if (first === undefined || second === undefined) {
-      throw new Error("The pages load modules");
-    }
-
-    const now = {
-      frame: await frameWith(bundle.frameToken),
-      module: await status(pathOf(first)),
-      // A hash alone, a token for something else, a made-up token.
-      frameWithout: await frameWith(""),
-      frameWithOthers: await frameWith(tokenOf(first)),
-      frameMadeUp: await frameWith(`${Date.now() + 60_000}.${"A".repeat(43)}`),
-      moduleWithout: await status(without(first)),
-      moduleWithOthers: await status(withToken(first, tokenOf(second))),
-      moduleWithFrames: await status(withToken(first, bundle.frameToken)),
-      anotherBuild: await frameWith(other.frameToken),
-    };
-    // Expired: the frame's within minutes, a module's within hours.
-    const later = await atStoppedClock(async (advance) => {
-      advance(11 * 60_000);
-      const frameLater = await frameWith(bundle.frameToken);
-      const moduleLater = await status(pathOf(first));
-      advance(13 * 60 * minuteMs);
-      return {
-        frame: frameLater,
-        module: moduleLater,
-        moduleMuchLater: await status(pathOf(first)),
-      };
-    });
-
-    expect({ now, later }).toStrictEqual({
-      now: {
-        frame: 200,
-        module: 200,
-        frameWithout: 403,
-        frameWithOthers: 403,
-        frameMadeUp: 403,
-        moduleWithout: 403,
-        moduleWithOthers: 403,
-        moduleWithFrames: 403,
-        anotherBuild: 403,
-      },
-      later: { frame: 403, module: 200, moduleMuchLater: 403 },
-    });
-  });
-
-  it("serves a module to its frame, never to the product page's own request for it", async () => {
-    const builder = await personApi("builder");
-    const app = await sampleApp(builder);
-    const bundle = await builder.api.pages.open(app);
-    const frame = await loadFrame(bundle);
-    const [address] = frame === null ? [] : appAddresses(frame);
-    if (address === undefined) {
-      throw new Error("The page loads modules");
-    }
-    const asked = async (site?: string) => {
-      const response = await routed(
-        pathOf(address),
-        site === undefined ? {} : { "sec-fetch-site": site }
-      );
-      return [response.status, response.headers.get("vary")];
-    };
-
-    // The frame's origin is opaque, so a browser calls its requests
-    // cross-site; the product page's own are same-origin, valid token or
-    // not. A request that says nothing (an older browser) still has its
-    // token checked. Each answer varies on the header, so the copy the
-    // frame's load left in the browser's cache never answers the page.
-    expect({
-      frame: await asked("cross-site"),
-      productPage: await asked("same-origin"),
-      sameSite: await asked("same-site"),
-      unsaid: await asked(),
-    }).toStrictEqual({
-      frame: [200, "sec-fetch-site"],
-      productPage: [403, "sec-fetch-site"],
-      sameSite: [200, "sec-fetch-site"],
-      unsaid: [200, "sec-fetch-site"],
-    });
-  });
-
-  it("answers no module at an address under the frontend's own files, however it is escaped", async () => {
-    const builder = await personApi("builder");
-    const app = await sampleApp(builder);
-    const bundle = await builder.api.pages.open(app);
-    const frame = await loadFrame(bundle);
-    const [address] = frame === null ? [] : appAddresses(frame);
-    if (address === undefined) {
-      throw new Error("The page loads modules");
-    }
-    // The product page's policy allows anything under /assets/, matched
-    // as the browser writes the path; decoded, each of these is the
-    // module's own address. Asked as the product page would ask.
-    const escapes = ["..%2F", "..%2f", "..%5C", "%2E%2E%2F", "x/..%2F..%2F"];
-    const answers = await Promise.all(
-      escapes.map(async (escape) => {
-        const response = await routed(
-          pathOf(address).replace(
-            "/page-modules/",
-            `/assets/${escape}page-modules/`
-          ),
-          { "sec-fetch-site": "same-origin", "sec-fetch-dest": "script" }
-        );
-        return [response.status, await response.text()] as const;
-      })
-    );
-    const served = await routed(pathOf(address));
-    const code = await served.text();
-    expect(served.status).toBe(200);
-
-    expect(answers.map(([answered]) => answered)).toStrictEqual(
-      escapes.map(() => 404)
-    );
-    expect(answers.filter(([, body]) => body === code)).toStrictEqual([]);
-  });
-
   it("keeps what a frame is handed inside its own script elements, whatever the CSS holds", async () => {
     const builder = await personApi("builder");
     const { id: app } = await builder.api.apps.create({ name: "Closing" });
@@ -717,10 +573,9 @@ function Notes() {
 export const Route = createFileRoute("/")({ component: Notes });
 `,
     });
-    const bundle = await builder.api.pages.open(app);
-    const response = await frameDocument(bundle);
+    const response = await frameDocument(await builder.api.pages.open(app));
     const html = await response.text();
-    const frame = await loadFrame(bundle);
+    const frame = await loadFrame(await builder.api.pages.open(app));
 
     expect({
       // Only the document's own three script elements end.
@@ -732,11 +587,10 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("says the page's language in a frame's document, only one the page speaks, and English otherwise", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const bundle = await builder.api.pages.open(app);
     const langOf = async (lang?: string): Promise<string | undefined> => {
       const response = await frameDocument(
-        bundle,
-        lang === undefined ? {} : { lang }
+        await builder.api.pages.open(app),
+        lang === undefined ? {} : { extra: { lang } }
       );
       return /<html lang="(?<lang>[^"]*)">/u.exec(await response.text())?.groups
         ?.lang;
@@ -759,6 +613,7 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("deletes staged builds the clock finds past their days, and stages a build in use again before then", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
+    const by = await sessionOf(builder.session);
     const bundle = await builder.api.pages.open(app);
     const frame = await loadFrame(bundle);
     if (frame === null) {
@@ -768,16 +623,20 @@ export const Route = createFileRoute("/")({ component: Notes });
     if (module === undefined) {
       throw new Error("The page loads modules");
     }
+    const staged = await publishedFrame(app, bundle.artifact);
+    /** The build as staged now, opened without the open's staging. */
+    const asStaged = async (): Promise<number> =>
+      await frameStatus(await openedStaged(by, app, staged));
 
     await sweptAt(day);
     const young = {
-      frame: await frameStatus(bundle),
-      module: await status(pathOf(module)),
+      frame: await asStaged(),
+      module: await statusFrom(frame, module),
     };
     await sweptAt(31 * day);
     const old = {
-      frame: await frameStatus(bundle),
-      module: await status(pathOf(module)),
+      frame: await asStaged(),
+      module: await statusFrom(frame, module),
     };
     // Opened again, it is staged again and loads.
     const reopened = await loadFrame(await builder.api.pages.open(app));
@@ -786,7 +645,7 @@ export const Route = createFileRoute("/")({ component: Notes });
     // the sweep deletes what it listed as old, fresh modules included (R2
     // deletes take no condition). The clock the sweep goes by is moved on,
     // so what was staged again still looks old to it.
-    const { artifact, code } = await versionPages(
+    const { code } = await versionPages(
       env,
       sampleFiles,
       1,
@@ -794,7 +653,8 @@ export const Route = createFileRoute("/")({ component: Notes });
       "production"
     );
     const listedBefore = await env.FILES.list({ prefix: "page-modules/" });
-    await stageFrame(env, artifact, code, {
+    await stageFrame(env, staged, code, {
+      app,
       now: new Date(Date.now() + 16 * day),
     });
     await deleteExpired(
@@ -802,43 +662,29 @@ export const Route = createFileRoute("/")({ component: Notes });
       listedBefore.objects,
       new Date(Date.now() + 31 * day)
     );
-    // The frame's document finds its modules gone: it drops its manifest
-    // and isn't cached, so the next open stages it all again.
-    const raced = await frameDocument(bundle);
-    const afterRace = await builder.api.pages.open(app);
-    const healed = await loadFrame(afterRace);
+    // The frame finds its module gone: the build's manifest goes with it,
+    // so the next open stages it all again.
+    const raced = await loadFrame(await builder.api.pages.open(app));
+    const racedModule = (raced === null ? [] : appAddresses(raced))[0] ?? "";
+    const racedStatus = await statusFrom(raced, racedModule);
+    const healed = await loadFrame(await builder.api.pages.open(app));
     const healedModule =
       (healed === null ? undefined : appAddresses(healed)[0]) ?? "";
-
-    // A module gone under a fresh manifest: the open finds the build
-    // staged, by its manifest alone, but the frame's document finds the
-    // module missing and drops the manifest, so the next open stages it
-    // all again.
-    await env.FILES.delete(without(healedModule).slice(1));
-    const missing = await frameStatus(await builder.api.pages.open(app));
-    const putBack = await loadFrame(await builder.api.pages.open(app));
 
     expect({
       young,
       old,
       reopened: reopened !== null,
-      raced: {
-        status: raced.status,
-        cache: raced.headers.get("cache-control"),
-      },
+      raced: racedStatus,
       healed: healed !== null,
-      healedModule: await status(pathOf(healedModule)),
-      missing,
-      putBack: putBack !== null,
+      healedModule: await statusFrom(healed, healedModule),
     }).toStrictEqual({
       young: { frame: 200, module: 200 },
       old: { frame: 404, module: 404 },
       reopened: true,
-      raced: { status: 404, cache: "no-store" },
+      raced: 404,
       healed: true,
       healedModule: 200,
-      missing: 404,
-      putBack: true,
     });
   });
 

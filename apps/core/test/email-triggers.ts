@@ -21,7 +21,7 @@ import { trustedAuthservId } from "../src/workflows/authentication-results.ts";
 import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import type { signedInApi } from "./sign-in.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // Email triggers: Email Routing hands core's email handler each message
 // for the organization's inbox, which starts the run of the independent
@@ -320,7 +320,7 @@ export const emailTriggerFor = async (
   const { id, name } = await builder.api.workflowResources.create(
     `intake-${unique()}`
   );
-  await publishOverRpc(builder.api, id, definition(name));
+  await publishAs(builder, id, definition(name));
   const trigger = await builder.api.workflowResources.triggers.create({
     kind: "email",
     workflowId: id,

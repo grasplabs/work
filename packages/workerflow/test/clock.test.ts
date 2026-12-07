@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { clockLeaseMs, clockPeriods } from "../src/clock.ts";
 import type { ClockTaskState } from "../src/clock.ts";
-import { dailyReports, dailyRuns } from "./daily-clock.ts";
+import { dailyPeriods, dailyReports, dailyRuns } from "./daily-clock.ts";
 
 // The clock's engine (src/clock.ts) on a clock with daily tasks only, as
 // a Worker's is once no task of it polls each minute: nothing else then
@@ -21,6 +21,14 @@ import { dailyReports, dailyRuns } from "./daily-clock.ts";
 //   and keeps the task claimed.
 // - A task a release added waits for the alarm armed before it, a day.
 // - A task a release removed stays in the record.
+// - A run that dies with its object keeps its task claimed for ever, or
+//   an alarm before its lease is over runs it again.
+// - A run that outlived its lease settles over the run that took over,
+//   ending that run's claim and recording an outcome that isn't its.
+// - A release that shortens a task's period leaves it waiting the longer
+//   one: a day's task made a minute's waits up to a day.
+// - A task that fails after running past its period is tried again a
+//   second later, and again, instead of after its wait.
 
 const minuteMs = clockPeriods.minute;
 const dayMs = clockPeriods.day;
@@ -109,6 +117,7 @@ const midnightAfter = (from: number): number =>
 describe("a clock with daily tasks only", () => {
   afterEach(() => {
     dailyRuns.clear();
+    dailyPeriods.clear();
     dailyReports.length = 0;
     vi.useRealTimers();
   });
@@ -308,6 +317,171 @@ describe("a clock with daily tasks only", () => {
       armed: later + 1000,
       runs: { first: 1, second: 1 },
       next: midnightAfter(now) + 1000,
+    });
+  });
+
+  it("leaves a run that died with its object to its lease, then takes it over and goes on to the next day", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    // `first`'s run never ends: its object dies under it.
+    const gate = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => await gate.promise);
+    await clock.ensure();
+    await alarm(clock, ["first"]);
+    await runInDurableObject(clock, (_, state) => {
+      state.abort("evicted");
+    }).catch(() => "evicted");
+    const restarted = await alarmAt(sameClock());
+
+    // Before the lease is over, an alarm leaves it be.
+    at(now + 5 * minuteMs);
+    await alarm(sameClock(), ["first"]);
+    const leased = await stateOf(sameClock(), "first");
+
+    // Once it is over, the run is taken over, and the task goes on: its
+    // alarm armed once its run settled, so waited for.
+    at(now + clockLeaseMs);
+    await alarm(sameClock());
+    await vi.waitFor(async () => {
+      await expect(alarmAt(sameClock())).resolves.toBe(
+        midnightAfter(now) + 1000
+      );
+    });
+
+    expect({
+      restarted,
+      leased: { runs: leased?.runs, runningSince: leased?.runningSince },
+      after: await stateOf(sameClock(), "first"),
+    }).toStrictEqual({
+      restarted: now + clockLeaseMs + 1000,
+      leased: { runs: 0, runningSince: now },
+      after: {
+        runs: 1,
+        outcome: "ok",
+        failures: 0,
+        dueAt: midnightAfter(now),
+        runningSince: null,
+      },
+    });
+    gate.resolve(true);
+  });
+
+  it("records nothing of a run that settles after another took it over, and the newer run's outcome once it settles", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    // The first run outlives its lease and then fails.
+    const late = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await late.promise;
+      throw new Error("late");
+    });
+    await clock.ensure();
+    await alarm(clock, ["first"]);
+    // Its lease over, a second run takes the task over.
+    const takeover = now + clockLeaseMs;
+    at(takeover);
+    const second = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => await second.promise);
+    await alarm(clock, ["first"]);
+
+    // The first run settles now: its failure is reported, but recorded
+    // over nothing.
+    late.resolve(true);
+    await vi.waitFor(() => {
+      expect(dailyReports).toStrictEqual(["clock.task_failed: first"]);
+    });
+    const afterLate = await stateOf(clock, "first");
+    second.resolve(true);
+    await vi.waitFor(async () => {
+      await expect(stateOf(clock, "first")).resolves.toMatchObject({
+        runningSince: null,
+      });
+    });
+
+    expect({
+      afterLate,
+      after: await stateOf(clock, "first"),
+    }).toStrictEqual({
+      afterLate: {
+        runs: 0,
+        outcome: null,
+        failures: 0,
+        dueAt: takeover + clockLeaseMs,
+        runningSince: takeover,
+      },
+      after: {
+        runs: 1,
+        outcome: "ok",
+        failures: 0,
+        dueAt: midnightAfter(now),
+        runningSince: null,
+      },
+    });
+  });
+
+  it("runs a task a release gave a shorter period at once, not after the longer wait the release before left", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    await clock.ensure();
+    await alarm(clock);
+    // The next release runs `first` each minute; it starts the clock anew.
+    dailyPeriods.set("first", "minute");
+    await runInDurableObject(clock, (_, state) => {
+      state.abort("deploy");
+    }).catch(() => "restarted");
+    const later = now + 10_000;
+    at(later);
+
+    await sameClock().ensure();
+    const armed = await alarmAt(sameClock());
+    await alarm(sameClock());
+    const first = await stateOf(sameClock(), "first");
+
+    expect({
+      armed,
+      runs: await runsOf(sameClock()),
+      first: first?.dueAt,
+    }).toStrictEqual({
+      armed: later + 1000,
+      runs: { first: 2, second: 1 },
+      first: Math.floor(later / minuteMs) * minuteMs + minuteMs,
+    });
+  });
+
+  it("tries a minute's task that failed after running past its minute again at the next minute, not a second later", async () => {
+    const clock = freshClock();
+    const now = morning();
+    at(now);
+    dailyPeriods.set("first", "minute");
+    // The run goes on for three minutes, then fails.
+    const gate = Promise.withResolvers<boolean>();
+    dailyRuns.set("first", async () => {
+      await gate.promise;
+      throw new Error("down");
+    });
+    await clock.ensure();
+    await alarm(clock, ["first"]);
+
+    const failedAt = now + 3 * minuteMs + 5000;
+    at(failedAt);
+    gate.resolve(true);
+
+    // Its outcome is recorded first, its alarm armed after: both waited for.
+    const nextMinute = Math.floor(failedAt / minuteMs) * minuteMs + minuteMs;
+    await vi.waitFor(async () => {
+      const first = await stateOf(clock, "first");
+      expect({
+        outcome: first?.outcome,
+        first: first?.dueAt,
+        armed: await alarmAt(clock),
+      }).toStrictEqual({
+        outcome: "failed",
+        first: nextMinute,
+        armed: nextMinute + 1000,
+      });
     });
   });
 

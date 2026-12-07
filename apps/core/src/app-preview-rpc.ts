@@ -19,12 +19,17 @@ import {
   pageProblemSchema,
   previewStartSchema,
 } from "@grasp-os/shared/pages";
-import type { PageProblem, PreviewStart } from "@grasp-os/shared/pages";
+import type {
+  PageFrameOpen,
+  PageProblem,
+  PreviewStart,
+} from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { appDraftedAt } from "./app-drafted.ts";
+import { openFrame } from "./app-hosts.ts";
 import { pictureOf } from "./app-pictures.ts";
 import type { PreviewOpened } from "./app-preview.ts";
 import {
@@ -46,11 +51,6 @@ import { filesOf } from "./drafts.ts";
 import { appPreview } from "./durable-objects.ts";
 import { checkpointOfObject } from "./object-drafts.ts";
 import { leaseFor } from "./page-delivery.ts";
-import {
-  frameAccess,
-  previewModuleToken,
-  updatingFrameAccess,
-} from "./page-frame.ts";
 import { previewBuild, stagedPreview } from "./preview-build.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -67,7 +67,7 @@ import type { SessionCheck } from "./session-check.ts";
 // Opening the draft as it is now builds nothing here: the App's preview
 // object built each change as it came, and keeps the last build that
 // built (app-preview.ts `opened`). What this adds is each viewer's own:
-// their frame token and lease.
+// their frame's code and lease.
 
 /** The queries a picture's page read: a page's handful, by their names. */
 const namesSchema = z.array(z.string().min(1).max(256)).max(32);
@@ -79,11 +79,36 @@ const codeOf = (error: unknown): string =>
 export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
   readonly #env: Env;
   readonly #check: SessionCheck;
+  /** The session the connection is signed in with, which a frame's code is bound to. */
+  readonly #sessionId: string;
 
-  constructor(env: Env, check: SessionCheck) {
+  constructor(env: Env, check: SessionCheck, sessionId: string) {
     super();
     this.#env = env;
     this.#check = check;
+    this.#sessionId = sessionId;
+  }
+
+  /**
+   * Where `by`'s frame of App `app`'s draft opens the build staged as
+   * `artifact` (its frame's, `previewFrame`), taking the draft's updates
+   * or not (app-hosts.ts `openFrame`): the draft's own address, or its
+   * card picture's (`kind`).
+   */
+  async #frameOpen(
+    by: Identity,
+    app: AppId,
+    {
+      artifact,
+      updates,
+      kind = "draft",
+    }: { artifact: string; updates: boolean; kind?: "draft" | "picture" }
+  ): Promise<PageFrameOpen> {
+    return await openFrame(
+      this.#env,
+      { userId: by.userId, sessionId: this.#sessionId },
+      { app, kind, frame: artifact, artifact, updates }
+    );
   }
 
   /** The App's preview of its draft (app-preview.ts). */
@@ -184,7 +209,7 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         const bundle =
           checkpoint === undefined && version === undefined
             ? await this.#openNow(by, id, name, line)
-            : await this.#openReadOnly(id, name, { checkpoint, version });
+            : await this.#openReadOnly(by, id, name, { checkpoint, version });
         line.outcome = "opened";
         return bundle;
       } catch (error) {
@@ -225,9 +250,8 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       name,
       revision: result.revision,
       artifact,
-      frameToken: await updatingFrameAccess(this.#env, artifact),
+      frame: await this.#frameOpen(by, id, { artifact, updates: true }),
       refresh,
-      moduleToken: await previewModuleToken(this.#env, id),
       lease: await leaseFor(this.#env, by.userId, id, {
         kind: "draft",
         artifact,
@@ -270,10 +294,17 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
         return null;
       }
       const { id, name } = pictured.app;
-      const { artifact, frameToken } = await this.#openReadOnly(id, name, {
-        version: pictured.version,
-      });
-      return { app: id, version: pictured.version, artifact, frameToken };
+      // At the card picture's own address: never a second frame of the
+      // draft's origin beside its preview on the page
+      // (@grasp-os/shared/app-addresses).
+      const { artifact, frame } = await this.#openReadOnly(
+        by,
+        id,
+        name,
+        { version: pictured.version },
+        "picture"
+      );
+      return { app: id, version: pictured.version, artifact, frame };
     });
   }
 
@@ -346,9 +377,11 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
    * now, and it is staged apart from the draft's writes.
    */
   async #openReadOnly(
+    by: Identity,
     id: AppId,
     name: string,
-    asked: { checkpoint?: number | undefined; version?: number | undefined }
+    asked: { checkpoint?: number | undefined; version?: number | undefined },
+    kind: "draft" | "picture" = "draft"
   ): Promise<PreviewBundle> {
     const draft = await this.#readOnlyDraft(id, asked);
     const built = await previewBuild(this.#env, id, {
@@ -363,7 +396,11 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
       name,
       revision: readOnlyRevision,
       artifact,
-      frameToken: await frameAccess(this.#env, artifact),
+      frame: await this.#frameOpen(by, id, {
+        artifact,
+        updates: false,
+        kind,
+      }),
       ...(staged ? { cold: true } : {}),
     };
   }

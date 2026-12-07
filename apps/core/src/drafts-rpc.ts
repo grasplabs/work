@@ -11,7 +11,7 @@ import type {
   DraftWatchOptions,
   LiveVersion,
 } from "@grasp-os/shared/drafts";
-import { isExpectedError } from "@grasp-os/shared/errors";
+import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageErrors } from "@grasp-os/shared/pages";
 import { roleErrors } from "@grasp-os/shared/roles";
@@ -30,7 +30,6 @@ import {
   restoreInObject,
 } from "./object-drafts.ts";
 import { callbackFor, isStub } from "./page-callbacks.ts";
-import { previewModuleToken } from "./page-frame.ts";
 import {
   check as checkDraft,
   kinds,
@@ -122,12 +121,15 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
   readonly #check: SessionCheck;
   /** This connection's follows of drafts, each until it's released. */
   readonly #watches = new Set<Disposable>();
+  /** Aborted once the connection closes. */
+  readonly #closed: AbortSignal;
 
   /** `closed`: aborted once the connection closes, which lets go of every follow of it. */
   constructor(env: Env, check: SessionCheck, closed: AbortSignal) {
     super();
     this.#env = env;
     this.#check = check;
+    this.#closed = closed;
     closed.addEventListener("abort", () => {
       for (const watch of this.#watches) {
         watch[Symbol.dispose]();
@@ -311,6 +313,12 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
           following?.[Symbol.dispose]();
         }
       );
+      // A watch that passed its check and waited meanwhile: the connection
+      // closed, and let go of every watch it had.
+      if (this.#closed.aborted) {
+        page[Symbol.dispose]();
+        throw authErrors.create("auth.unauthenticated");
+      }
       this.#watches.add(page);
       /** Why core let go of it by itself, once it did. */
       const ended: { by: "displaced" | null } = { by: null };
@@ -392,14 +400,7 @@ export class DraftsRpc extends CoreRpcTarget implements DraftsApi {
     if (found.kind !== "app" || !(await this.#mayNow("editable", found))) {
       return {};
     }
-    return "failed" in preview
-      ? { preview }
-      : {
-          preview: {
-            refresh: preview.refresh,
-            moduleToken: await previewModuleToken(this.#env, found.id),
-          },
-        };
+    return { preview };
   }
 
   /** The draft checked as publishing checks it (publish.ts, `check`). */

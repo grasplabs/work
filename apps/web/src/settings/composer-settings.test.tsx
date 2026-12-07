@@ -60,6 +60,16 @@ const pressed = (host: HTMLElement): string[] =>
     (each) => each.textContent?.trim() ?? ""
   );
 
+/** A file dragged over the page, as the browser sends it: whether something kept it from the browser opening the file. */
+const fileDragHeld = (): boolean => {
+  const event = new Event("dragover", { cancelable: true });
+  Object.defineProperty(event, "dataTransfer", {
+    value: { types: ["Files"] },
+  });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
 describe("the chat box's look in Settings › Appearance", () => {
   afterEach(() => {
     close();
@@ -88,6 +98,31 @@ describe("the chat box's look in Settings › Appearance", () => {
       },
       again: ["Lavender", "Dither"],
       someoneElse: ["Light", "Smooth"],
+    });
+  });
+
+  it("keeps a file dragged over the page from the browser while one of two chat boxes stays, after the other has gone", () => {
+    shown("user-ann");
+    const otherHost = document.createElement("div");
+    document.body.append(otherHost);
+    const other = createRoot(otherHost);
+    act(() => {
+      other.render(
+        <I18nProvider i18n={i18n}>
+          <ComposerSettings userId="user-bo" />
+        </I18nProvider>
+      );
+    });
+    act(() => {
+      other.unmount();
+    });
+    const oneStays = fileDragHeld();
+    close();
+    const noneStays = fileDragHeld();
+
+    expect({ oneStays, noneStays }).toStrictEqual({
+      oneStays: true,
+      noneStays: false,
     });
   });
 });

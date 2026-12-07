@@ -6,7 +6,7 @@ import type { StephenSetup } from "@grasp-os/shared/onboarding-staff";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { mockIdp } from "./idp.ts";

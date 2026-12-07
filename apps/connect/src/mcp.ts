@@ -1147,6 +1147,14 @@ export interface ModernMcpServer {
   close: () => Promise<void>;
 }
 
+/** `result` of `method`, as long as it is complete. */
+const completed = (method: string, result: unknown): unknown => {
+  if (!completeResultSchema.safeParse(result).success) {
+    throw new McpError(`The server didn't complete ${method}`);
+  }
+  return result;
+};
+
 /**
  * A client for the server at `endpoint`, reached through `send`, with one
  * deadline for everything it sends. It speaks the protocol version
@@ -1195,14 +1203,6 @@ export const modernMcpServer = (
           refused: versionChanged,
           names: true,
         };
-
-  /** `result` of `method`, as long as it is complete. */
-  const completed = (method: string, result: unknown): unknown => {
-    if (!completeResultSchema.safeParse(result).success) {
-      throw new McpError(`The server didn't complete ${method}`);
-    }
-    return result;
-  };
 
   /** `method` through the handshake client, within what is left of the deadline. */
   const throughHandshake = async (

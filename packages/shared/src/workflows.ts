@@ -181,7 +181,8 @@ export const nextScheduledRun = (
     // croner moves a skipped local time to the hour after; that moved time
     // doesn't match the expression itself, which is how it is told apart.
     for (let step = 0; step < maxSkippedTimes; step += 1) {
-      if (next === undefined || schedule.match(next)) {
+      const matched = next === undefined || schedule.match(next);
+      if (matched) {
         return next;
       }
       next = schedule.nextRun(next) ?? undefined;

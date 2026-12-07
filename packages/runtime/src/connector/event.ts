@@ -15,23 +15,33 @@ import type {
 import { v } from "../common/values.ts";
 import { apiFor, routeOf } from "./api.ts";
 import type { Api, ApiConnector, RouteText } from "./api.ts";
+import { brainItem, fitBrainItem, fitContents } from "./brain-item.ts";
+import type { BrainContent } from "./brain-item.ts";
 import { isClosed } from "./closed-schema.ts";
-import type { EventManifest, Route } from "./manifest.ts";
+import { maxContentBytes } from "./content.ts";
+import type { EventManifest, PlacesManifest, Route } from "./manifest.ts";
 import {
+  connectorIsolateRequests,
   droppedEventsMetaKey,
   droppedIdsMetaKey,
   eventActionMetaKey,
   eventErrorCodes,
   isEventTimestamp,
+  isPlacesCursor,
+  isSyncPlace,
   maxEventCursorBytes,
   maxEventDataBytes,
   maxEventIdLength,
   maxPollEvents,
   maxRetryAfterSeconds,
   pathParameters,
+  contentItemParameter,
+  placeName,
+  routesOverlap,
   syncEventMetaKey,
   syncModeMetaKey,
   syncModes,
+  syncReadMillis,
   utf8Bytes,
 } from "./protocol.ts";
 import {
@@ -48,6 +58,28 @@ import type {
   ToolErrorDetails,
 } from "./server.ts";
 import { isDeliveringPath } from "./tool-rules.ts";
+
+/**
+ * What one page of a sync may take, and one read of its content, so it
+ * fits what connect gives a connector's isolate and reads of its answer:
+ *
+ * - `requests`: every request a connector's isolate may send
+ *   (`connectorIsolateRequests`, which connect's isolate is loaded with).
+ *   Nothing else in a sync's isolate sends any.
+ * - `contentBytes`: its items' content together, as JSON, the same bound a
+ *   tool's file read has (`maxContentBytes`, half of the 16 MiB connect
+ *   reads, for the rest of the page). A file larger than a tool reads
+ *   (`maxReadBytes`) comes without content.
+ * - `millis`: how long after it started a page stops taking more, half of
+ *   the 30 s connect waits for a connector's answer (`callTimeoutMs`), the
+ *   rest for loading the isolate and answering. A request still under way
+ *   then is given up, so a page always answers in time with what it has.
+ */
+export const syncPageLimits = {
+  requests: connectorIsolateRequests,
+  contentBytes: maxContentBytes,
+  millis: syncReadMillis,
+} as const;
 
 // An event a connector declares (MCP's Events extension, SEP-3415): what
 // a workflow can start on, read by polling. Connect polls it as it calls
@@ -336,6 +368,16 @@ const answerOf = (
   };
 };
 
+/**
+ * How a sync's records are read: its `record`, the schema of its `id`
+ * (`ids`), and how each is fitted before it is checked (`fit`).
+ */
+interface RecordReader {
+  record: AnySchema;
+  ids: AnySchema;
+  fit: (each: unknown) => unknown;
+}
+
 /** A record a sync's read answered, checked: its ID and its value. */
 interface CheckedRecord {
   id: string;
@@ -430,11 +472,12 @@ const readRecord = (
  * deleted ID that isn't one is left out alone too. The answer's `_meta`
  * counts every record left out (`droppedEventsMetaKey`), and names those
  * whose ID could be read (`droppedIdsMetaKey`), which their reader keeps
- * as it has them.
+ * as it has them. Each record is fitted first (`fit`: a Brain item's,
+ * `fitBrainItem`), so a part of it that doesn't fit never leaves out the
+ * whole of it.
  */
 const pageOf = (
-  record: AnySchema,
-  ids: AnySchema,
+  { record, ids, fit }: RecordReader,
   answer: unknown,
   mode: SyncMode,
   from: string | null
@@ -460,8 +503,18 @@ const pageOf = (
   // doesn't fit. Every index is read, a hole too, as `answerOf` reads an
   // event's.
   const last = new Map<string, JsonObject | undefined>();
-  for (const { id, value } of Array.from(records, (each: unknown) =>
-    readRecord(record, ids, each)
+  for (const { id, value } of Array.from(
+    records,
+    (each: unknown): { id?: string; value?: JsonObject } => {
+      let fitted: unknown;
+      try {
+        fitted = fit(each);
+      } catch {
+        // One that throws as it is read is left out, unnamed.
+        return {};
+      }
+      return readRecord(record, ids, fitted);
+    }
   )) {
     if (id === undefined) {
       unnamed += 1;
@@ -523,6 +576,8 @@ interface DeclaredKind<Args extends ValueShape> {
    * reads (`SyncDeclaration.routes`), none for an event.
    */
   routes: readonly Route[];
+  /** How a sync's places are found, if it says (`listingOf`). */
+  listing?: Listing;
   /** One poll, its arguments and cursor checked: its answer, checked too. */
   poll: (
     request: {
@@ -530,6 +585,22 @@ interface DeclaredKind<Args extends ValueShape> {
       args: ObjectOutput<Args>;
       cursor: string | null;
     },
+    api: Api
+  ) => Promise<PollAnswer>;
+  /**
+   * What its manifest says of a sync besides: that its records are Brain
+   * items (`record`), and that it answers their content (`content`).
+   */
+  marks?: Pick<EventManifest, "record" | "content">;
+  /** The requests a content read may send besides a poll's. */
+  contentRoutes?: readonly Route[];
+  /**
+   * A sync of Brain items' read of its records' content, its arguments
+   * checked, with a poll's API and its content routes: its answer,
+   * checked too.
+   */
+  content?: (
+    request: { params: JsonObject; args: ObjectOutput<Args> },
     api: Api
   ) => Promise<PollAnswer>;
 }
@@ -607,7 +678,27 @@ const builtDeclared = <Args extends ValueShape>(
       payload: contractSchemaOf(payloadSchema),
     },
     ...(isSync ? { sync: true, routes: [...declared.routes] } : {}),
+    ...declared.marks,
+    ...(declared.listing === undefined
+      ? {}
+      : { places: declared.listing.manifest }),
   };
+  /** The arguments `params` give, checked; or the refusal of them. */
+  const argsOf = (
+    params: JsonObject
+  ): { args: ObjectOutput<Args> } | { error: RpcError } => {
+    const parsed = args["~standard"].validate(params.arguments ?? {});
+    return parsed.issues === undefined
+      ? { args: parsed.value }
+      : refused(
+          invalidParams,
+          `Invalid arguments: ${issuesText(parsed.issues)}`
+        );
+  };
+  /** An API held to the read action's routes, a sync's own, and `more`. */
+  const apiNow = (more: readonly Route[] = []): Api =>
+    apiFor(connector, [...routes, ...more], kind === "sync" ? "sync" : "tool")
+      .api;
   const poll = async (params: JsonObject): Promise<PollAnswer> => {
     const option = unsupportedOptions.find(
       (each) => params[each] !== undefined
@@ -619,13 +710,10 @@ const builtDeclared = <Args extends ValueShape>(
         { option }
       );
     }
-    const { arguments: given = {}, cursor = null } = params;
-    const parsed = args["~standard"].validate(given);
-    if (parsed.issues !== undefined) {
-      return refused(
-        invalidParams,
-        `Invalid arguments: ${issuesText(parsed.issues)}`
-      );
+    const { cursor = null } = params;
+    const given = argsOf(params);
+    if ("error" in given) {
+      return given;
     }
     if (cursor !== null && !isCursor(cursor)) {
       return refused(
@@ -633,14 +721,23 @@ const builtDeclared = <Args extends ValueShape>(
         `Not a cursor: a string of at most ${maxEventCursorBytes} bytes, or null ${declared.fromNull}`
       );
     }
-    const { api } = apiFor(
-      connector,
-      routes,
-      kind === "sync" ? "sync" : "tool"
-    );
-    return await declared.poll({ params, args: parsed.value, cursor }, api);
+    return await declared.poll({ params, args: given.args, cursor }, apiNow());
   };
+  const { content } = declared;
   return {
+    ...(content === undefined
+      ? {}
+      : {
+          content: async (params: JsonObject): Promise<PollAnswer> => {
+            const given = argsOf(params);
+            return "error" in given
+              ? given
+              : await content(
+                  { params, args: given.args },
+                  apiNow(declared.contentRoutes)
+                );
+          },
+        }),
     name,
     manifest,
     description: {
@@ -655,6 +752,10 @@ const builtDeclared = <Args extends ValueShape>(
       },
     },
     poll,
+    places: async (params) =>
+      declared.listing === undefined
+        ? refused(eventErrorCodes.notFound, `${name} lists no places`)
+        : await declared.listing.read(params),
   };
 };
 
@@ -725,6 +826,10 @@ const servedOnce =
         return built().description;
       },
       poll: async (params) => await built().poll(params),
+      get content() {
+        return built().content;
+      },
+      places: async (params) => await built().places(params),
     };
   };
 
@@ -781,6 +886,62 @@ export interface SyncPage<Item extends AnySchema> {
   hasMore: boolean;
 }
 
+/** One read of the places a sync lists of the connection's own account. */
+export interface ListedPlaces {
+  /**
+   * Places to read, each a source of its own: one path segment each, of
+   * at most 256 characters, with none of `/ \ ? # % ; :` or a control
+   * character, not `.`, `..` or `own`, and one the sync's `place` takes as
+   * it is.
+   */
+  places: string[];
+  /** Where the listing goes on from (`isPlacesCursor`); null once it is whole. */
+  cursor: string | null;
+}
+
+/** A place of a shared connection an admin may pick: a shared drive, a library. */
+export interface PlaceChoice {
+  /** The place, as `ListedPlaces.places` holds one. */
+  place: string;
+  /** Its own name, as the vendor has it: only ever shown, on one line. */
+  title: string;
+  /** The name of what it is in (a library's site); null for nothing. */
+  within: string | null;
+}
+
+/** One read of the places an admin may pick. */
+export interface PlaceChoices {
+  choices: PlaceChoice[];
+  /** Where the listing goes on from (`isPlacesCursor`); null once it is whole. */
+  cursor: string | null;
+}
+
+/** How a sync's places are found: by reads of their own. */
+export interface PlaceListing<Answer> {
+  /**
+   * The only requests a listing sends, `"GET /path"` on the connector's
+   * hosts: GETs and HEADs, never one that delivers to people. A path
+   * parameter takes any one segment, as nothing binds it, so no route may
+   * match a request the action's routes or the sync's own could
+   * (`routesOverlap`). That keeps a listing off what the sync reads
+   * with, not off everything inside a place: declare only what it needs.
+   */
+  routes: readonly (`GET ${string}` | `HEAD ${string}`)[];
+  /**
+   * One read, from `cursor` on (null: from the start), within its room:
+   * it starts no request after `deadline` (ms since the epoch) and sends
+   * at most `requests`, connect's limit for one call, past which a
+   * request fails. A list longer than one read's room answers what it
+   * has and a cursor to go on from, never the one it read from. A cursor
+   * the vendor no longer knows throws a `ToolError` with code `restart`:
+   * the listing starts again from null.
+   */
+  list: (
+    request: { cursor: string | null; deadline: number; requests: number },
+    api: Api
+  ) => Promise<Answer>;
+}
+
 /**
  * A sync: the records of one kind kept in step with the vendor's, read
  * a page at a time from a checkpoint through one of the connector's own
@@ -801,6 +962,18 @@ export interface SyncDeclaration<
    * string, declared exactly when the action has a `resource`.
    */
   place?: Place;
+  /**
+   * The places of the connection's own account it reads, as it lists
+   * them itself (a mailbox's folders), each a source of its own. Only
+   * with a `place`; not with `choices`.
+   */
+  places?: PlaceListing<ListedPlaces>;
+  /**
+   * The places of a shared connection an admin may pick from (shared
+   * drives, document libraries), each with its name; each place picked is
+   * a source of its own. Only with a `place`; not with `places`.
+   */
+  choices?: PlaceListing<PlaceChoices>;
   /**
    * Reads of its own besides its action's routes, GETs and HEADs, such as
    * the vendor's change feed the tool doesn't read: `"GET /path"`, on the
@@ -838,42 +1011,382 @@ export interface SyncDeclaration<
     },
     api: Api
   ) => Promise<SyncPage<Item>>;
+  /**
+   * For a sync of Brain items (`record: brainItem`) alone: how the Brain
+   * reads the content of records it listed, by their IDs
+   * (`ContentDeclaration`).
+   */
+  content?: ContentDeclaration<Place>;
 }
 
-/** A declared sync as the runtime's server serves it, built whole. */
-const builtSync = <
+/**
+ * How a sync of Brain items reads its records' content. Connect asks only
+ * for records the source's index holds (those the sync listed and core
+ * took), at most `syncPageLimits.requests` at a time.
+ */
+export interface ContentDeclaration<Place extends PlaceSchema | undefined> {
+  /**
+   * Reads of its own besides its action's routes and the sync's own, GETs
+   * and HEADs, such as a message's body or a file's download:
+   * `"GET /files/{item}/content"`. Each may name the item as `{item}`,
+   * which connect's egress holds to the IDs asked for, and the place's
+   * parameter, which it holds to the place; a route of a sync with a
+   * place names at least one of them. No other parameter.
+   */
+  routes?: readonly (`GET ${string}` | `HEAD ${string}`)[];
+  /**
+   * For one of `routes`, the hosts its answer may redirect to
+   * (`*.<host>`), which connect's egress follows once, without the token:
+   * a download whose vendor answers with a link to its storage.
+   */
+  redirects?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The content of `ids`: answer each with its text or file, or null
+   * where none is readable. The server keeps only the IDs asked for, each
+   * once, and their content together within `syncPageLimits.contentBytes`:
+   * the first alone past it is answered with none, the rest past it left
+   * out, for the Brain to ask again. Stop taking more at `deadline` (ms
+   * since the epoch).
+   */
+  read: (
+    request: {
+      ids: readonly string[];
+      args: SyncArgs<Place>;
+      deadline: number;
+    },
+    api: Api
+  ) => Promise<readonly BrainContent[]>;
+}
+
+/**
+ * The IDs a content read asks for (`syncContentMethod`'s `ids`), each read
+ * with the record's `id` schema (`ids`): from one to
+ * `syncPageLimits.requests`, each once. Undefined for anything else.
+ */
+const askedIds = (ids: AnySchema, given: unknown): string[] | undefined => {
+  if (
+    !Array.isArray(given) ||
+    given.length === 0 ||
+    given.length > syncPageLimits.requests
+  ) {
+    return undefined;
+  }
+  const asked = Array.from(given, (each: unknown) => idIn(ids, each));
+  const named = asked.filter((each) => each !== undefined);
+  return named.length === asked.length && new Set(named).size === named.length
+    ? named
+    : undefined;
+};
+
+/**
+ * `value` as a place of a sync whose place is `place`: a place connect
+ * takes (`isSyncPlace`) that `place` takes as it is. Undefined for one
+ * that isn't, or that `place` would change, as a trim would.
+ */
+const placeIn = (place: PlaceSchema, value: unknown): string | undefined => {
+  if (!isSyncPlace(value)) {
+    return undefined;
+  }
+  const checked = place["~standard"].validate(value);
+  return checked instanceof Promise ||
+    checked.issues !== undefined ||
+    checked.value !== value
+    ? undefined
+    : value;
+};
+
+/**
+ * Whether `cursor` is where a listing read from `from` goes on: null once
+ * it is whole, or a cursor other than the one it read from, as one that
+ * leads back there would never end.
+ */
+const isNextCursor = (
+  cursor: unknown,
+  from: string | null
+): cursor is string | null =>
+  cursor === null || (isPlacesCursor(cursor) && cursor !== from);
+
+/** Every item of `each` read with `read`, or undefined if one isn't. */
+const allOf = <Item>(
+  each: readonly unknown[],
+  read: (item: unknown) => Item | undefined
+): Item[] | undefined => {
+  // Every index, a hole too, as a page's records are read.
+  const items = Array.from(each, (item: unknown) => read(item));
+  return items.every((item): item is Item => item !== undefined)
+    ? items
+    : undefined;
+};
+
+/**
+ * One read of a sync's own places as the places method answers it, from
+ * what its listing answered, checked as if it came from anyone: each a
+ * place (`placeIn`), and where it goes on (`isNextCursor`). A list with
+ * one place that isn't one is refused whole, never passed on in part.
+ * Undefined for anything else.
+ */
+const listedOf = (
+  place: PlaceSchema,
+  answer: unknown,
+  from: string | null
+): JsonObject | undefined => {
+  if (!isRecord(answer) || !Array.isArray(answer.places)) {
+    return undefined;
+  }
+  const { cursor } = answer;
+  const places = allOf(answer.places, (each) => placeIn(place, each));
+  return places === undefined || !isNextCursor(cursor, from)
+    ? undefined
+    : { places, cursor };
+};
+
+/**
+ * One read of the places an admin may pick as the places method answers
+ * it, from what its listing answered, checked as `listedOf` checks places:
+ * each a place, its name and what it is in shown as data on one line
+ * (`placeName`). Undefined for anything else.
+ */
+const choicesOf = (
+  place: PlaceSchema,
+  answer: unknown,
+  from: string | null
+): JsonObject | undefined => {
+  if (!isRecord(answer) || !Array.isArray(answer.choices)) {
+    return undefined;
+  }
+  const { cursor } = answer;
+  const choices = allOf(answer.choices, (each): JsonObject | undefined => {
+    if (!isRecord(each)) {
+      return undefined;
+    }
+    const { title, within } = each;
+    const placed = placeIn(place, each.place);
+    return placed === undefined ||
+      typeof title !== "string" ||
+      !(within === null || typeof within === "string")
+      ? undefined
+      : {
+          place: placed,
+          title: placeName(title),
+          within: within === null ? null : placeName(within),
+        };
+  });
+  return choices === undefined || !isNextCursor(cursor, from)
+    ? undefined
+    : { choices, cursor };
+};
+
+/** How a declared sync's places are found and read, as `builtDeclared` serves them. */
+interface Listing {
+  manifest: PlacesManifest;
+  /** One read, with a places request's params, as connect sent them. */
+  read: (params: JsonObject) => Promise<PollAnswer>;
+}
+
+/**
+ * How `declaration`'s places are found, if it says (`places` or
+ * `choices`): its listing's own routes, reads none of which can match a
+ * request of `reads` (the sync's read action's routes and its own), and
+ * one read of them, with an API held to those routes alone, its answer
+ * checked (`listedOf`, `choicesOf`).
+ */
+const listingOf = <
   Item extends AnySchema,
   Place extends PlaceSchema | undefined,
 >(
   connector: EventConnector,
   name: string,
-  declaration: SyncDeclaration<Item, Place>
-): ServedEvent => {
-  const { resource } = connector.read;
-  const { place, record } = declaration;
-  if (resource === undefined && place !== undefined) {
+  declaration: SyncDeclaration<Item, Place>,
+  reads: readonly Route[]
+): Listing | undefined => {
+  const { place, places, choices } = declaration;
+  if (places !== undefined && choices !== undefined) {
     throw new Error(
-      `${name}: its read action has no resource, so the sync takes no place`
+      `${name}: a sync lists its own places or places to pick, not both`
     );
   }
-  // One that isn't an object is refused as such (`builtDeclared`).
-  const { descriptor } = record;
-  const id =
-    descriptor.kind === "object" && Object.hasOwn(descriptor.fields, "id")
-      ? descriptor.fields.id
-      : undefined;
-  if (
-    descriptor.kind === "object" &&
-    (id === undefined ||
-      id.kind !== "string" ||
-      id.nullable ||
-      id.presence !== "required")
-  ) {
-    throw new Error(`${name}: a sync's record has a required string \`id\``);
+  const listing = places ?? choices;
+  if (listing === undefined) {
+    return undefined;
   }
-  // What a kept record's `id` is read with, and so every ID a page names.
-  const ids = id === undefined ? v.string() : schemaOf(id);
-  const own = (declaration.routes ?? []).map((text) => {
+  if (place === undefined) {
+    throw new Error(
+      `${name}: a sync lists places only where it takes one, as its place`
+    );
+  }
+  const routes = listing.routes.map((text) => {
+    const route = routeOf(text, connector.hosts, connector.base);
+    const { method, path } = route;
+    if (method !== "GET" && method !== "HEAD") {
+      throw new Error(
+        `${name}: a listing of places only reads, so its routes are GETs and HEADs, which ${text} isn't`
+      );
+    }
+    if (isDeliveringPath(path)) {
+      throw new Error(
+        `${name}: a sync runs on its own, so its listing's routes may not deliver to people, as ${text} does`
+      );
+    }
+    // Nothing binds a listing's path parameters, so connect's egress lets
+    // each take any one segment: a route that could match a request the
+    // sync reads a place with would read inside any place.
+    const read = reads.find((each) => routesOverlap(route, each));
+    if (read !== undefined) {
+      throw new Error(
+        `${name}: a listing of places stays off what the sync reads with, so none of its routes may reach a request the sync or its action declares, as ${text} reaches ${read.method} ${read.path}`
+      );
+    }
+    return route;
+  });
+  if (routes.length === 0) {
+    throw new Error(`${name}: a listing of places reads through its routes`);
+  }
+  const kind = places === undefined ? "picked" : "listed";
+  return {
+    manifest: { kind, routes },
+    read: async ({ cursor = null }) => {
+      if (cursor !== null && !isPlacesCursor(cursor)) {
+        return refused(
+          invalidParams,
+          "Not a cursor: a position of at most 2,048 characters of letters, digits and _ . ~ = + ! * -, or null from the start"
+        );
+      }
+      const { api } = apiFor(connector, routes, "sync");
+      let answer: unknown;
+      try {
+        answer = await listing.list(
+          {
+            cursor,
+            deadline: Date.now() + syncReadMillis,
+            requests: connectorIsolateRequests,
+          },
+          api
+        );
+      } catch (error) {
+        // A listing from its start has nowhere further back to restart.
+        return pollFailure(error, cursor !== null);
+      }
+      return checkedAnswer("sync", () =>
+        kind === "listed"
+          ? listedOf(place, answer, cursor)
+          : choicesOf(place, answer, cursor)
+      );
+    },
+  };
+};
+
+/**
+ * A sync of Brain items' content routes (`ContentDeclaration.routes`), with
+ * their redirects: GETs and HEADs on the connector's hosts, delivering to
+ * nobody, each naming no path parameter but `{item}` and the place's,
+ * and, for a sync with a place, at least one of them, so connect's egress
+ * holds each to the place or to the IDs asked for. Throws for one that
+ * isn't, and for redirects of a route it doesn't declare, or of a HEAD.
+ */
+const contentRoutesOf = (
+  connector: EventConnector,
+  name: string,
+  content: ContentDeclaration<PlaceSchema | undefined>
+): Route[] => {
+  const { resource } = connector.read;
+  if (resource === contentItemParameter) {
+    throw new Error(
+      `${name}: its read action's resource is named {${contentItemParameter}}, which content routes name an item by`
+    );
+  }
+  const texts: readonly string[] = content.routes ?? [];
+  const redirects = content.redirects ?? {};
+  for (const text of Object.keys(redirects)) {
+    if (!texts.includes(text) || !text.startsWith("GET ")) {
+      throw new Error(
+        `${name}: "${text}": content's redirects are for its own GET routes`
+      );
+    }
+  }
+  return texts.map((text) => {
+    const route = routeOf(text, connector.hosts, connector.base);
+    const { method, path } = route;
+    if (method !== "GET" && method !== "HEAD") {
+      throw new Error(
+        `${name}: content only reads, so its routes are GETs and HEADs, which ${text} isn't`
+      );
+    }
+    if (isDeliveringPath(path)) {
+      throw new Error(
+        `${name}: content is read on its own, so its routes may not deliver to people, as ${text} does`
+      );
+    }
+    const bound = [
+      contentItemParameter,
+      ...(resource === undefined ? [] : [resource]),
+    ];
+    const parameters = pathParameters(path);
+    if (
+      parameters.some((each) => !bound.includes(each)) ||
+      (resource !== undefined && parameters.length === 0)
+    ) {
+      throw new Error(
+        `${name}: connect's egress holds a content route's {${bound.join("} and {")}} alone, so each names ${resource === undefined ? "no other path parameter" : "one of them and no other"}, which ${text} doesn't`
+      );
+    }
+    const hosts = Object.hasOwn(redirects, text) ? redirects[text] : undefined;
+    return hosts === undefined ? route : { ...route, redirects: [...hosts] };
+  });
+};
+
+/**
+ * A sync of Brain items' `content`, as its server answers it: the IDs
+ * asked for checked (`askedIds`), its handler's answer fitted to what may
+ * leave the isolate (brain-item.ts `fitContents`).
+ */
+const servedContent =
+  <Place extends PlaceSchema | undefined>(
+    content: ContentDeclaration<Place>,
+    ids: AnySchema,
+    placeArgsOf: (given: ObjectOutput<ValueShape>) => SyncArgs<Place>
+  ): NonNullable<DeclaredKind<ValueShape>["content"]> =>
+  async ({ params, args: given }, api) => {
+    const asked = askedIds(ids, params.ids);
+    if (asked === undefined) {
+      return refused(
+        invalidParams,
+        `Content is asked for by the IDs of 1 to ${syncPageLimits.requests} records, each once`
+      );
+    }
+    let answer: unknown;
+    try {
+      answer = await content.read(
+        {
+          ids: asked,
+          args: placeArgsOf(given),
+          deadline: Date.now() + syncPageLimits.millis,
+        },
+        api
+      );
+    } catch (error) {
+      return pollFailure(error, false);
+    }
+    return checkedAnswer("sync", () => {
+      const contents = fitContents(asked, answer, syncPageLimits.contentBytes);
+      return contents === undefined
+        ? undefined
+        : { resultType: "complete", contents };
+    });
+  };
+
+/**
+ * A sync's own routes (`SyncDeclaration.routes`): GETs and HEADs on the
+ * connector's hosts, delivering to nobody, each naming its read action's
+ * resource and no other path parameter, or none where it has none. Throws
+ * for one that isn't.
+ */
+const syncRoutesOf = (
+  connector: EventConnector,
+  name: string,
+  texts: readonly string[]
+): Route[] => {
+  const { resource } = connector.read;
+  return texts.map((text) => {
     const route = routeOf(text, connector.hosts, connector.base);
     const { method, path } = route;
     if (method !== "GET" && method !== "HEAD") {
@@ -904,9 +1417,86 @@ const builtSync = <
     }
     return route;
   });
+};
+
+/**
+ * What a sync's kept record's `id` is read with, and so every ID a page
+ * names: its record's required string `id`. Throws for a record without
+ * one; one that isn't an object is refused as such (`builtDeclared`).
+ */
+const recordIdsOf = (name: string, record: AnySchema): AnySchema => {
+  const { descriptor } = record;
+  const id =
+    descriptor.kind === "object" && Object.hasOwn(descriptor.fields, "id")
+      ? descriptor.fields.id
+      : undefined;
+  if (
+    descriptor.kind === "object" &&
+    (id === undefined ||
+      id.kind !== "string" ||
+      id.nullable ||
+      id.presence !== "required")
+  ) {
+    throw new Error(`${name}: a sync's record has a required string \`id\``);
+  }
+  return id === undefined ? v.string() : schemaOf(id);
+};
+
+/** A declared sync as the runtime's server serves it, built whole. */
+const builtSync = <
+  Item extends AnySchema,
+  Place extends PlaceSchema | undefined,
+>(
+  connector: EventConnector,
+  name: string,
+  declaration: SyncDeclaration<Item, Place>
+): ServedEvent => {
+  const { resource } = connector.read;
+  const { place, record } = declaration;
+  if (resource === undefined && place !== undefined) {
+    throw new Error(
+      `${name}: its read action has no resource, so the sync takes no place`
+    );
+  }
+  const ids = recordIdsOf(name, record);
+  const own = syncRoutesOf(connector, name, declaration.routes ?? []);
   const shape: ValueShape =
     resource === undefined || place === undefined ? {} : { [resource]: place };
   const args = v.object(shape);
+  /** The place a read's checked arguments give, as its handler takes it. */
+  const placeArgsOf = (given: ObjectOutput<ValueShape>): SyncArgs<Place> => {
+    const placed = resource === undefined ? undefined : given[resource];
+    // SAFETY: a sync with a place takes it as a required string argument
+    // (`builtDeclared`), so `placed` is its string; one without takes none.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    return (
+      typeof placed === "string" ? { place: placed } : {}
+    ) as SyncArgs<Place>;
+  };
+  // Who may read a Brain item is the connector's word: only a release's
+  // connector says it (manifest.ts), and each item is fitted so a reader
+  // that doesn't fit is dropped alone (brain-item.ts).
+  const declared: AnySchema = record;
+  const carriesItems = declared === brainItem;
+  const { content } = declaration;
+  if (content !== undefined && !carriesItems) {
+    throw new Error(
+      `${name}: only a sync of Brain items (record: brainItem) answers content`
+    );
+  }
+  const contentRoutes =
+    content === undefined ? [] : contentRoutesOf(connector, name, content);
+  const reader: RecordReader = {
+    record,
+    ids,
+    fit: carriesItems ? fitBrainItem : (each) => each,
+  };
+  const listing = listingOf(connector, name, declaration, [
+    ...connector.read.routes.map((text) =>
+      routeOf(text, connector.hosts, connector.base)
+    ),
+    ...own,
+  ]);
   return builtDeclared(connector, name, {
     kind: "sync",
     answers: "record",
@@ -916,6 +1506,21 @@ const builtSync = <
     payload: record,
     fromNull: "from the start",
     routes: own,
+    ...(carriesItems
+      ? {
+          marks: {
+            record: "brainItem",
+            ...(content === undefined
+              ? {}
+              : { content: { routes: contentRoutes } }),
+          },
+        }
+      : {}),
+    contentRoutes,
+    ...(content === undefined
+      ? {}
+      : { content: servedContent(content, ids, placeArgsOf) }),
+    ...(listing === undefined ? {} : { listing }),
     poll: async ({ params, args: given, cursor }, api) => {
       const meta = isRecord(params._meta) ? params._meta : {};
       const mode = syncModes.find((each) => meta[syncModeMetaKey] === each);
@@ -931,17 +1536,10 @@ const builtSync = <
           "Changes go on from a checkpoint: a sync starts from null with a listing"
         );
       }
-      const placed = resource === undefined ? undefined : given[resource];
-      // SAFETY: a sync with a place takes it as a required string argument
-      // (`builtDeclared`), so `placed` is its string; one without takes none.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      const placeArgs = (
-        typeof placed === "string" ? { place: placed } : {}
-      ) as SyncArgs<Place>;
       let answer: unknown;
       try {
         answer = await declaration.read(
-          { checkpoint: cursor, mode, args: placeArgs },
+          { checkpoint: cursor, mode, args: placeArgsOf(given) },
           api
         );
       } catch (error) {
@@ -949,9 +1547,7 @@ const builtSync = <
         // would start over.
         return pollFailure(error, cursor !== null);
       }
-      return checkedAnswer("sync", () =>
-        pageOf(record, ids, answer, mode, cursor)
-      );
+      return checkedAnswer("sync", () => pageOf(reader, answer, mode, cursor));
     },
   });
 };

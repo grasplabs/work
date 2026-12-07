@@ -477,6 +477,35 @@ const endedInRecords = async (runId: string): Promise<void> => {
   );
 };
 
+/**
+ * Core's producers, losing `user` workflow `id`'s role and running the
+ * clock's task between the attempt at run `runId` reading the run (the
+ * role still held) and its add. Says whether it ran.
+ */
+const losingMidway = (
+  owner: Person,
+  id: string,
+  user: Person,
+  runId: string
+): { producers: Producers; raced: () => boolean } => {
+  const core = producersOf(env);
+  let raced = false;
+  return {
+    raced: () => raced,
+    producers: {
+      attempt: async (source) => {
+        const attempt = await core.attempt(source);
+        if (source.id === runId && !raced) {
+          raced = true;
+          await unshared(owner, id, user);
+          await removeLostRunSources(env);
+        }
+        return attempt;
+      },
+    },
+  };
+};
+
 describe("a person's run results once they lose the workflow", () => {
   it("are recalled, read and listed in history as never handed over, from the clock's next task, while the run page refuses them, and recorded once", async () => {
     const [owner, user] = await Promise.all([builder(), builder("user")]);
@@ -699,35 +728,6 @@ describe("a person's run results once they lose the workflow", () => {
       removals: [],
     });
   });
-
-  /**
-   * Core's producers, losing `user` workflow `id`'s role and running the
-   * clock's task between the attempt at run `runId` reading the run (the
-   * role still held) and its add. Says whether it ran.
-   */
-  const losingMidway = (
-    owner: Person,
-    id: string,
-    user: Person,
-    runId: string
-  ): { producers: Producers; raced: () => boolean } => {
-    const core = producersOf(env);
-    let raced = false;
-    return {
-      raced: () => raced,
-      producers: {
-        attempt: async (source) => {
-          const attempt = await core.attempt(source);
-          if (source.id === runId && !raced) {
-            raced = true;
-            await unshared(owner, id, user);
-            await removeLostRunSources(env);
-          }
-          return attempt;
-        },
-      },
-    };
-  };
 
   it("refuse a hand-over that read the role before the loss and lands after the removal", async () => {
     const [owner, user] = await Promise.all([builder(), builder("user")]);

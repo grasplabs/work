@@ -3,13 +3,14 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { newTeam } from "./admin-teams.ts";
-import { testApp, withoutDefinition } from "./app-definitions.ts";
+import { testApp, withFiles, withoutDefinition } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { grantReviewed, outlook, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { heldClock } from "./held-clock.ts";
 import { mailConnection } from "./mail-connection.ts";
 import { notesFiles, notesSpec, referenceTo } from "./notes-client-app.ts";
+import { eventsWaiting } from "./outside-fed.ts";
 import {
   clientFor,
   eventually,
@@ -34,6 +35,7 @@ import {
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, openRpc, outcome, routed, unique } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";
+import { ended, published, started as runStarted } from "./workflow-calls.ts";
 
 // Revocation (spec 11.4) of what reaches an App otherwise than by whom it
 // is shared with, each with the page idle (no write after the change) and
@@ -174,6 +176,32 @@ const linked = async (
     actions,
     `RUNS_${unique().toUpperCase().replaceAll("-", "_")}`
   );
+
+/** An action that recalls the Brain, declaring no permission to. */
+const askCode = `import { v } from "@grasp-os/sdk";
+import { action } from "@server/_generated/server";
+
+export const ask = action({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const pack = await ctx.brain.recall({ question: "What does the company do?", budget: { tokens: 500 } });
+    return pack.items.length;
+  },
+});
+`;
+
+/** A workflow's recall of the Brain by the Brain's own alias. */
+const recallStep = {
+  id: "recalled",
+  type: "call",
+  brain: "brain",
+  action: "recall",
+  args: {
+    question: "What does the company do?",
+    budget: { tokens: 500 },
+  },
+};
 
 /** A workflow's ID, of no workflow: what a grant names is all the walk reads. */
 const workflowId = (): string => `workflow_${unique().replaceAll("-", "")}`;
@@ -588,6 +616,49 @@ describe(
       await granted({ type: "workflow", id: once });
       await granted({ type: "app", id: other.app });
       await granted({ type: "trigger", id: trigger });
+
+      await expect(Promise.all(pages.map(whenCleared))).resolves.toStrictEqual(
+        pages.map(() => refusedAndLetGo)
+      );
+    });
+
+    it("clears the idle page of a guest once the App or a workflow whose runs it follows first reads the Brain by default, or the workflow is approved events from outside", async () => {
+      const admin = await personApi("admin");
+      const adminIdentity = await admin.api.whoami();
+      const [reads, followsReading, followsFed] = [
+        await openedApp(withFiles(notesFiles, { "server/brain.ts": askCode })),
+        await openedApp(),
+        await openedApp(),
+      ];
+      // Declaring no permission, it recalls the Brain by the Brain's alias.
+      const { workflow: reading } = await published(adminIdentity, {
+        steps: [recallStep],
+      });
+      await linked({ type: "app", id: followsReading.app }, reading.id, [
+        "read",
+      ]);
+      const { workflow: fed, approval } = await eventsWaiting(
+        adminIdentity,
+        "source"
+      );
+      await linked({ type: "app", id: followsFed.app }, fed, ["read"]);
+      const pages = [
+        await guestFollows(reads),
+        await guestFollows(followsReading),
+        await guestFollows(followsFed),
+      ];
+      using _clock = heldClock();
+
+      // Its builder's page asks: the App's first read of the Brain.
+      await reads.pages
+        .frame(reads.app, reads.lease)
+        .call(requestOf(referenceTo(reads.release, "brain.ask"), {}, "action"));
+      await ended(
+        adminIdentity,
+        reading.id,
+        await runStarted(adminIdentity, reading.id)
+      );
+      await admin.api.workflowResources.approveBinding(fed, approval);
 
       await expect(Promise.all(pages.map(whenCleared))).resolves.toStrictEqual(
         pages.map(() => refusedAndLetGo)

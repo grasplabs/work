@@ -142,10 +142,8 @@ describe("giving a source other readers", () => {
     });
     const otherReaders = await store()
       .changeReaders({ source, change, access: { kind: "none" } })
-      .then(
-        () => "changed",
-        (error: unknown) => (error instanceof Error ? error.message : "")
-      );
+      .then(() => "changed")
+      .catch((error: unknown) => (error instanceof Error ? error.message : ""));
     const same = await store().changeReaders({
       source,
       change: unique(),
@@ -222,9 +220,9 @@ describe("giving a source other readers", () => {
           change: unique(),
           access: { kind: "owner", person: unique() },
         })
-        .then(
-          () => "changed",
-          (error: unknown) => (error instanceof Error ? error.message : "")
+        .then(() => "changed")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : ""
         )
     ).resolves.toBe(
       "The Brain refused it: what only one person may read is kept in that person's own store"

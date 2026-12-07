@@ -23,7 +23,8 @@ import {
 } from "../src/durable-objects.ts";
 import { emailHashOf, emailKeyVersion } from "../src/erased-people.ts";
 import { brainVersionRead } from "../src/history-access.ts";
-import { Onboarding, onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { Onboarding } from "../src/onboarding/store.ts";
 import {
   erasureAreas,
   erasureInventory,
@@ -37,7 +38,13 @@ import { finishedByTheClock } from "./brain-next-own-store.ts";
 import { consentCode } from "./connect-providers.ts";
 import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
-import { aloneInTheStore, answering, answeringWith } from "./interview-link.ts";
+import {
+  aloneInTheStore,
+  answering,
+  answeringWith,
+  holdAlarm,
+  runHeldAlarm,
+} from "./interview-link.ts";
 import { makeLive } from "./live-version.ts";
 import { objectIn } from "./loaded-object.ts";
 import { runMinuteTasks } from "./maintenance.ts";
@@ -692,6 +699,46 @@ const leftBeforeErasure = async (account?: string) => {
   };
   await store.saveRoster(without, { type: "system" });
   return { admin, person, listed, roster, without };
+};
+
+const queuedFor = async (id: string) => {
+  const rows = await onList(
+    "SELECT key FROM mail_outbox WHERE about = ? AND state = 'queued'",
+    id
+  );
+  return rows.length;
+};
+
+const referralsBy = async (id: string) => {
+  const rows = await onList(
+    "SELECT person FROM referrals WHERE person = ?",
+    id
+  );
+  return rows.length;
+};
+
+const leadIs = async (id: string) => {
+  await onList(
+    "UPDATE teams SET lead = ? WHERE id = (SELECT team FROM people WHERE id = ?)",
+    id,
+    id
+  );
+};
+
+// A reminder to them, still to go, as the onboarding queues one.
+const queue = async (id: string): Promise<void> => {
+  await onList(
+    "INSERT INTO mail_outbox (key, about, to_address, mail, state, next_at, queued_at) VALUES (?, ?, 'them@acme.test', '{}', 'queued', ?, ?)",
+    `reminder:${id}`,
+    id,
+    Date.now() + 86_400_000,
+    new Date().toISOString()
+  );
+};
+
+const listedCount = async (id: string) => {
+  const rows = await onList("SELECT id FROM people WHERE id = ?", id);
+  return rows.length;
 };
 
 describe("erasing a person", () => {
@@ -1741,6 +1788,209 @@ describe("erasing a person", () => {
     });
   });
 
+  it("keeps the interview area going while the voice's cache can't take what was said for them, and finishes it once the store's alarm took it out", async () => {
+    // Only the test runs the store's alarm.
+    await holdAlarm();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "admin");
+    const theirs = `Hello ${uniqueLetters()}, I'm Stephen.`;
+    const said = await sayForAdmin(person.session, theirs);
+    await admin.api.members.remove(person.userId);
+    // The cache refuses to take any line out while the erasure runs.
+    const deleting = env.FILES.delete.bind(env.FILES);
+    const down = vi
+      .spyOn(env.FILES, "delete")
+      .mockImplementation(async (keys) => {
+        const each = Array.isArray(keys) ? keys : [keys];
+        if (each.some((key) => key.startsWith("spoken-lines/"))) {
+          throw new Error("The cache can't be reached.");
+        }
+        await deleting(keys);
+      });
+    let pending: Awaited<ReturnType<typeof admin.api.members.erase>>;
+    try {
+      pending = await admin.api.members.erase(
+        person.userId,
+        String(person.person.name)
+      );
+    } finally {
+      down.mockRestore();
+    }
+    const meanwhile = await stillKept(theirs, "onboarding");
+    // The store's alarm takes the line out, then the clock finishes the erasure.
+    await runHeldAlarm();
+    await runMinuteTasks();
+    const done = await admin.api.members.erasure(person.userId);
+
+    expect({
+      said,
+      pending: pending.areas.find(({ area }) => area === "interview")?.state,
+      meanwhile,
+      done: areaOf(done, "interview"),
+      theirs: await stillKept(theirs, "onboarding"),
+    }).toStrictEqual({
+      said: 200,
+      pending: "pending",
+      meanwhile: true,
+      done: "complete",
+      theirs: false,
+    });
+  });
+
+  it("waits on the voice's lines without a failure until the Brain's bound for its own erasure, then counts and logs the interview area as failed, once", async () => {
+    await holdAlarm();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "admin");
+    const said = await sayForAdmin(
+      person.session,
+      `Hello ${uniqueLetters()}, I'm Stephen.`
+    );
+    await admin.api.members.remove(person.userId);
+    // The cache refuses to take any line out, all along.
+    const deleting = env.FILES.delete.bind(env.FILES);
+    const down = vi
+      .spyOn(env.FILES, "delete")
+      .mockImplementation(async (keys) => {
+        const each = Array.isArray(keys) ? keys : [keys];
+        if (each.some((key) => key.startsWith("spoken-lines/"))) {
+          throw new Error("The cache can't be reached.");
+        }
+        await deleting(keys);
+      });
+    const failed: string[] = [];
+    const logged = vi.spyOn(console, "error").mockImplementation((...args) => {
+      failed.push(JSON.stringify(args));
+    });
+    const attempts = async (): Promise<unknown> => {
+      const row = await env.DB.prepare(
+        "SELECT attempts FROM person_erasure_areas WHERE user_id = ? AND area = 'interview'"
+      )
+        .bind(person.userId)
+        .first<{ attempts: number }>();
+      return row?.attempts;
+    };
+    let within: unknown;
+    let past: unknown;
+    let after: unknown;
+    try {
+      await admin.api.members.erase(person.userId, String(person.person.name));
+      await runMinuteTasks();
+      within = await attempts();
+      // Asked for longer ago than the Brain lets its own erasure take, and
+      // not counted as failed since.
+      const askedAt = Date.now() - stillDeletingAtMostMs - 60_000;
+      await env.DB.prepare(
+        "UPDATE person_erasures SET requested_at = ? WHERE user_id = ?"
+      )
+        .bind(askedAt, person.userId)
+        .run();
+      await env.DB.prepare(
+        "UPDATE person_erasure_areas SET updated_at = ? WHERE user_id = ? AND area = 'interview'"
+      )
+        .bind(askedAt, person.userId)
+        .run();
+      await runMinuteTasks();
+      past = await attempts();
+      await runMinuteTasks();
+      after = await attempts();
+    } finally {
+      down.mockRestore();
+      logged.mockRestore();
+    }
+    // The cache back: the store's alarm takes the line out, and the clock
+    // finishes the area.
+    await runHeldAlarm();
+    await runMinuteTasks();
+    const done = await admin.api.members.erasure(person.userId);
+    expect({
+      said,
+      within,
+      past,
+      after,
+      done: areaOf(done, "interview"),
+      logged: failed.filter(
+        (line) =>
+          line.includes("member.erasure_failed") &&
+          line.includes('"interview"') &&
+          line.includes("past the time they may take")
+      ).length,
+    }).toStrictEqual({
+      said: 200,
+      within: 0,
+      past: 1,
+      after: 1,
+      done: "complete",
+      logged: 1,
+    });
+  });
+
+  it("forgets that an erasure found an entry by an address once it is released and kept out for someone else", async () => {
+    const store = onboardingStore(env);
+    const hash = await sha256Hex(`released-${unique()}`);
+    const before = `erased-${unique()}`;
+    const now = `erased-${unique()}`;
+    // Found by the erasure before, then released by an admin.
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO erased_addresses (hash, user_id, released, matched) VALUES (?, ?, 1, 1)",
+        hash,
+        before
+      );
+    });
+    // Another account's erasure, by an address that hashes the same.
+    await store.eraseEntries(now, hash);
+    expect({
+      before: await store.matchedBefore(hash, before),
+      now: await store.matchedBefore(hash, now),
+    }).toStrictEqual({ before: false, now: false });
+  });
+
+  it("warns that a person wasn't on the list, though the erasure that found nobody waited on the voice's lines first", async () => {
+    await holdAlarm();
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "admin");
+    await sayForAdmin(person.session, `Hello ${uniqueLetters()}, I'm Stephen.`);
+    await admin.api.members.remove(person.userId);
+    const deleting = env.FILES.delete.bind(env.FILES);
+    const down = vi
+      .spyOn(env.FILES, "delete")
+      .mockImplementation(async (keys) => {
+        const each = Array.isArray(keys) ? keys : [keys];
+        if (each.some((key) => key.startsWith("spoken-lines/"))) {
+          throw new Error("The cache can't be reached.");
+        }
+        await deleting(keys);
+      });
+    const warned: string[] = [];
+    const warning = vi.spyOn(console, "warn").mockImplementation((...args) => {
+      warned.push(JSON.stringify(args));
+    });
+    try {
+      try {
+        await admin.api.members.erase(
+          person.userId,
+          String(person.person.name)
+        );
+      } finally {
+        down.mockRestore();
+      }
+      // The store's alarm takes the line out; the clock finishes the area.
+      await runHeldAlarm();
+      await runMinuteTasks();
+    } finally {
+      warning.mockRestore();
+    }
+    const done = await admin.api.members.erasure(person.userId);
+    expect({
+      done: areaOf(done, "interview"),
+      unmatched: warned.filter(
+        (line) =>
+          line.includes("member.erasure_interview_unmatched") &&
+          line.includes(person.userId)
+      ).length,
+    }).toStrictEqual({ done: "complete", unmatched: 1 });
+  });
+
   it("deletes their interview, found on the list by the address that was theirs, closes their link, and leaves their entry and everyone else's", async () => {
     // A referral is due as soon as it is made: the store's own alarm, armed
     // half a second on by the list and the erasure, would draw the ones
@@ -1754,16 +2004,6 @@ describe("erasing a person", () => {
     const { theirs, others, theirSecret, otherSecret, roster } =
       await onTheList(String(person.person.email));
     const before = await sessionWith(theirSecret, String(person.person.email));
-    // A reminder to them, still to go, as the onboarding queues one.
-    const queue = async (id: string): Promise<void> => {
-      await onList(
-        "INSERT INTO mail_outbox (key, about, to_address, mail, state, next_at, queued_at) VALUES (?, ?, 'them@acme.test', '{}', 'queued', ?, ?)",
-        `reminder:${id}`,
-        id,
-        Date.now() + 86_400_000,
-        new Date().toISOString()
-      );
-    };
     await queue(theirs);
     await queue(others);
     // A referral each, still to be drawn: who does what put right from what
@@ -1780,31 +2020,13 @@ describe("erasing a person", () => {
 
     await admin.api.members.erase(person.userId, String(person.person.name));
 
-    const listed = async (id: string) => {
-      const rows = await onList("SELECT id FROM people WHERE id = ?", id);
-      return rows.length;
-    };
-    const queuedFor = async (id: string) => {
-      const rows = await onList(
-        "SELECT key FROM mail_outbox WHERE about = ? AND state = 'queued'",
-        id
-      );
-      return rows.length;
-    };
-    const referralsBy = async (id: string) => {
-      const rows = await onList(
-        "SELECT person FROM referrals WHERE person = ?",
-        id
-      );
-      return rows.length;
-    };
     expect({
       before,
       // Their old link opens nothing any more, so nothing new is saved.
       after: await sessionWith(theirSecret, String(person.person.email)),
       other: await sessionWith(otherSecret, roster.people[1]?.email ?? ""),
-      theirEntry: await listed(theirs),
-      otherEntry: await listed(others),
+      theirEntry: await listedCount(theirs),
+      otherEntry: await listedCount(others),
       theirMail: await queuedFor(theirs),
       otherMail: await queuedFor(others),
       theirReferral: await referralsBy(theirs),
@@ -1921,13 +2143,6 @@ describe("erasing a person", () => {
     const { admin, person } = await removedPerson();
     const { theirs, others } = await onTheList(String(person.person.email));
     const store = onboardingStore(env);
-    const leadIs = async (id: string) => {
-      await onList(
-        "UPDATE teams SET lead = ? WHERE id = (SELECT team FROM people WHERE id = ?)",
-        id,
-        id
-      );
-    };
     await leadIs(theirs);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
@@ -2875,7 +3090,8 @@ describe("erasing a person", () => {
         );
         const leaving = store
           .saveRoster(without, { type: "system" })
-          .then(() => "saved", String);
+          .then(() => "saved")
+          .catch(String);
         await store.saveRoster(
           {
             ...roster,
@@ -3636,7 +3852,12 @@ describe("erasing a person", () => {
       erased: [
         {
           source: "connect",
-          detail: { ownerUserId: person.userId, connections: 1 },
+          // A Microsoft connection reads no sync, so no index of theirs.
+          detail: {
+            ownerUserId: person.userId,
+            connections: 1,
+            syncIndexes: 0,
+          },
         },
       ],
     });
@@ -3928,5 +4149,33 @@ describe("erasing a person", () => {
         sent: JSON.stringify({ reason: `waiting of ${other.userId}` }),
       },
     ]);
+  });
+
+  it("takes out the codes their Apps' frames were opening with, and leaves everyone else's", async () => {
+    const { admin, person } = await removedPerson();
+    const other = await signedInApi(idp, "user");
+    const app = crypto.randomUUID();
+    const until = Date.now() + 60_000;
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Desk', '', ?, ?)"
+      ).bind(app, admin.userId, Date.now()),
+      ...[person.userId, other.userId].flatMap((who) =>
+        ["open", "enter", "seal"].map((use) =>
+          env.DB.prepare(
+            "INSERT INTO app_frame_codes (hash, use, app_id, user_id, grant, expires_at) VALUES (?, ?, ?, ?, '{}', ?)"
+          ).bind(`${use}-${who}`, use, app, who, until)
+        )
+      ),
+    ]);
+
+    await admin.api.members.erase(person.userId, String(person.person.name));
+
+    const { results } = await env.DB.prepare(
+      "SELECT user_id AS whose, count(*) AS codes FROM app_frame_codes WHERE app_id = ? GROUP BY user_id"
+    )
+      .bind(app)
+      .all<{ whose: string; codes: number }>();
+    expect(results).toStrictEqual([{ whose: other.userId, codes: 3 }]);
   });
 });

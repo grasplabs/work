@@ -38,10 +38,10 @@ interface SettledThenable<T> extends PromiseLike<T> {
 const settledThenable = <T,>(value: T): SettledThenable<T> => ({
   status: "fulfilled",
   value,
-  // A promise only when one is asked for, in the request asking.
+  // A promise only when one is asked for, in the request asking. It
+  // never rejects (`value` is no thenable), so no rejection handler runs.
   // oxlint-disable-next-line unicorn/no-thenable -- a thenable is what `use` takes
-  then: async (onFulfilled, onRejected) =>
-    await Promise.resolve(value).then(onFulfilled, onRejected),
+  then: async (onFulfilled) => await Promise.resolve(value).then(onFulfilled),
 });
 
 /** Whether `value` is a thenable: a read still under way, as a loader hands it. */

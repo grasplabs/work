@@ -7,7 +7,7 @@ import type { Filed, Handed, SourceReaders, SourceRef } from "../brain-next.ts";
 import { eraseOpportunitiesOn } from "../opportunities.ts";
 import { opinionSource } from "./company-opinions.ts";
 import { drawingText, routineFacts } from "./routine.ts";
-import { onboardingStore } from "./store.ts";
+import { onboardingStore } from "./store-stub.ts";
 import type { OwedErasure, StandingDrawing } from "./store.ts";
 import { claimSource } from "./team-claims.ts";
 

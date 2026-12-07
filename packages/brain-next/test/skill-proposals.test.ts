@@ -177,10 +177,8 @@ describe("skill proposals", () => {
       }),
       asSomeoneElse: await own()
         .skillProposals({ reader: readerOf(stranger) })
-        .then(
-          () => "answered",
-          () => "refused"
-        ),
+        .then(() => "answered")
+        .catch(() => "refused"),
     }).toStrictEqual({
       asked: [
         {

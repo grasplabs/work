@@ -38,11 +38,16 @@ const aiKeys = [
 const aiKeysIn = (secrets: Readonly<Record<string, string>> = {}): string[] =>
   Object.keys(secrets).filter((name) => aiKeys.some((key) => key === name));
 
-/** Which of the directory apps' secrets `secrets` holds, by name. */
-const directoryIn = (
+/**
+ * Which of the onboarding's own apps' secrets (the directory's and the
+ * documents') `secrets` holds, by name.
+ */
+const onboardingAppsIn = (
   secrets: Readonly<Record<string, string>> = {}
 ): string[] =>
-  Object.keys(secrets).filter((name) => name.includes("_DIRECTORY_"));
+  Object.keys(secrets).filter(
+    (name) => name.includes("_DIRECTORY_") || name.includes("_DOCUMENTS_")
+  );
 
 describe("a deploy's shared secrets", () => {
   useStoreSecrets({ deployer: "deployer-token" });
@@ -77,7 +82,7 @@ describe("a deploy's shared secrets", () => {
     expect(shared.connect).toMatchObject({ APP_OAUTH_CLIENTS: "{}" });
   });
 
-  it("give connect the directory's own apps once the store has them, and go on without them", async () => {
+  it("give connect the directory's and the documents' own apps once the store has them, core none, and go on without them", async () => {
     const without = await deploySecrets(env);
     await setStoreSecret(
       env.GOOGLE_DIRECTORY_CLIENT_ID,
@@ -89,16 +94,40 @@ describe("a deploy's shared secrets", () => {
       "GOOGLE_DIRECTORY_CLIENT_SECRET",
       "directory-app-secret"
     );
+    await setStoreSecret(
+      env.GOOGLE_DOCUMENTS_CLIENT_ID,
+      "GOOGLE_DOCUMENTS_CLIENT_ID",
+      "documents-app.apps.googleusercontent.com"
+    );
+    await setStoreSecret(
+      env.GOOGLE_DOCUMENTS_CLIENT_SECRET,
+      "GOOGLE_DOCUMENTS_CLIENT_SECRET",
+      "google-documents-app-secret"
+    );
+    await setStoreSecret(
+      env.MICROSOFT_DOCUMENTS_CLIENT_ID,
+      "MICROSOFT_DOCUMENTS_CLIENT_ID",
+      "microsoft-documents-app"
+    );
+    await setStoreSecret(
+      env.MICROSOFT_DOCUMENTS_CLIENT_SECRET,
+      "MICROSOFT_DOCUMENTS_CLIENT_SECRET",
+      "microsoft-documents-app-secret"
+    );
     const given = await deploySecrets(env);
     expect({
-      without: directoryIn(without.shared.connect),
+      without: onboardingAppsIn(without.shared.connect),
       connect: given.shared.connect,
-      core: directoryIn(given.shared.core),
+      core: onboardingAppsIn(given.shared.core),
     }).toMatchObject({
       without: [],
       connect: {
         GOOGLE_DIRECTORY_CLIENT_ID: "directory-app.apps.googleusercontent.com",
         GOOGLE_DIRECTORY_CLIENT_SECRET: "directory-app-secret",
+        GOOGLE_DOCUMENTS_CLIENT_ID: "documents-app.apps.googleusercontent.com",
+        GOOGLE_DOCUMENTS_CLIENT_SECRET: "google-documents-app-secret",
+        MICROSOFT_DOCUMENTS_CLIENT_ID: "microsoft-documents-app",
+        MICROSOFT_DOCUMENTS_CLIENT_SECRET: "microsoft-documents-app-secret",
       },
       core: [],
     });

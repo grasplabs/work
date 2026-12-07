@@ -6,7 +6,10 @@ import { defineConfig, devices } from "@playwright/test";
 import type { Project } from "@playwright/test";
 import { z } from "zod";
 
-import { localSignIn } from "./apps/core/test/sign-in-config.ts";
+import {
+  localAppsOrigin,
+  localSignIn,
+} from "./apps/core/test/sign-in-config.ts";
 import {
   testAdminCallSecret,
   testAuthSecret,
@@ -35,11 +38,11 @@ import {
 
 /**
  * What the browser's own sandbox and policy hold, run in every browser
- * engine: a page's attacks on its frame, and the product page's refusal
- * of page modules.
+ * engine: a page's attacks on its frame, and how browsers keep an App's
+ * own address apart from Grasp's and every other App's.
  */
 const browserPolicyTests =
-  /(?:page-attacks|product-page-scripts|card-pictures)\.e2e\.ts$/u;
+  /(?:page-attacks|card-pictures|app-address)\.e2e\.ts$/u;
 // The origin's certificate (e2e/stack.ts): made as the run starts, in
 // Playwright's own process, which loads this file first and passes it on
 // to every process it starts, the stack's servers and its workers among
@@ -395,6 +398,9 @@ export default defineConfig({
             typeof value === "string" ? value : JSON.stringify(value)
           )
         ),
+        // Each App's address: its own origin below `localhost`, which the
+        // router's stand-in answers as it does the origin, at its port.
+        devVar("APPS_ORIGIN", localAppsOrigin(origin)),
         // A run waits on its person (a held change, or a call whose answer
         // was lost) checking every 2 s at first, not every minute, so a
         // test sees it go on once they decided.

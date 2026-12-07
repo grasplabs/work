@@ -65,6 +65,8 @@ import { bundlesRevoked } from "./packages/approvals.ts";
 import { packageTypesKept, preparePackageTypes } from "./packages/build.ts";
 import {
   deletePreviewBuilds,
+  dropManifestListing,
+  frameKey,
   deletePreviewModules,
   frameStaged,
 } from "./page-frame.ts";
@@ -304,6 +306,13 @@ export class AppPreview extends CoreObject {
   #building:
     | { revision: number; generation: number; answer: Promise<GateAnswer> }
     | undefined;
+  /**
+   * The pass under way, from its start, standing for the draft at
+   * `revision`, until it begins that revision's gate (`#building`) or ends
+   * without one: `decided` settles then. A check of that revision waits for
+   * it, rather than ask another pass of the same draft (`#buildOf`).
+   */
+  #reading: { revision: number; decided: Promise<null> } | undefined;
   /** The draft's seals running here, and its recent failures (draft-seals.ts). */
   readonly #seals = new DraftSeals();
 
@@ -1343,6 +1352,20 @@ export class AppPreview extends CoreObject {
   }
 
   /**
+   * Lets go of the frame of the build kept when it lists the module
+   * `hash`, gone or not as core staged it (page-frame.ts
+   * `dropManifestOf`): its
+   * manifest goes, so the next open builds the draft as it is again and
+   * stages every module of it, the draft unchanged.
+   */
+  async dropKeptFrame(hash: string): Promise<void> {
+    const kept = this.#results.kept();
+    if (kept !== undefined) {
+      await dropManifestListing(this.env, frameKey(kept.artifact), hash);
+    }
+  }
+
+  /**
    * Notes the build of `artifact` before it is staged, to delete once the
    * pass ended unless kept (`#deleteLetGo`). A note that can't be stored
    * throws, so nothing of it is staged and the pass ends unchecked.
@@ -1364,11 +1387,51 @@ export class AppPreview extends CoreObject {
     if (this.#results.discarded || draftErased(this.ctx.storage)) {
       return undefined;
     }
-    // The App's approved packages as the pass begins: what its verdict is
-    // looked up by, and kept by, so one built against approvals since
-    // changed is never used, whether or not their change reached here.
-    const approval = await currentApproval(this.env, this.#app);
-    const draft = this.#stored();
+    // From its start the pass stands for the draft's revision now: a check
+    // of it waits for this pass (`#buildOf`), its first read included.
+    let reading = this.#readingFor(this.#stored().revision);
+    try {
+      // The App's approved packages as the pass begins: what its verdict is
+      // looked up by, and kept by, so one built against approvals since
+      // changed is never used, whether or not their change reached here.
+      const approval = await currentApproval(this.env, this.#app);
+      const draft = this.#stored();
+      // A write landed meanwhile: the pass stands for that one now.
+      if (draft.revision !== reading.revision) {
+        reading.settle();
+        reading = this.#readingFor(draft.revision);
+      }
+      return await this.#readThenBuild(draft, approval, reading.settle);
+    } finally {
+      reading.settle();
+    }
+  }
+
+  /**
+   * Marks the pass under way as standing for the draft at `revision`
+   * (`#reading`), until `settle`: once it begins that revision's gate, or
+   * ends without one.
+   */
+  #readingFor(revision: number): { revision: number; settle: () => void } {
+    const decided = Promise.withResolvers<null>();
+    this.#reading = { revision, decided: decided.promise };
+    return {
+      revision,
+      settle: () => {
+        if (this.#reading?.decided === decided.promise) {
+          this.#reading = undefined;
+        }
+        decided.resolve(null);
+      },
+    };
+  }
+
+  /** `#prepareNow` past its read of `draft`: `settle` once it begins the gate or finds none to run. */
+  async #readThenBuild(
+    draft: DraftState,
+    approval: Awaited<ReturnType<typeof currentApproval>>,
+    settle: () => void
+  ): Promise<Prepared | undefined> {
     const { revision } = draft;
     const base = await this.#base(draft);
     // Read as the pass begins: a change of what decides the build while
@@ -1416,6 +1479,7 @@ export class AppPreview extends CoreObject {
     const line: StageFields = { appId: this.#app, revision };
     const building = Promise.withResolvers<GateAnswer>();
     this.#building = { revision, generation, answer: building.promise };
+    settle();
     let answer: GateAnswer;
     try {
       answer = await withStages(
@@ -1653,6 +1717,18 @@ export class AppPreview extends CoreObject {
    * while its pass pauses to build it again.
    */
   async #buildOf(revision: number): Promise<GateAnswer | undefined> {
+    // The pass under way stands for this revision and hasn't begun its gate
+    // yet: it decides for this check too. Superseded meanwhile, the check
+    // answers so at once (`#checked`); a pass that ran no gate (it failed,
+    // or found what it read changed under it) leaves the check to ask for
+    // the next pass below, as any check with no gate to wait for.
+    const reading = this.#reading;
+    if (reading?.revision === revision && this.#building === undefined) {
+      await reading.decided;
+      if (this.#building === undefined && this.#stored().revision > revision) {
+        return undefined;
+      }
+    }
     const building = this.#building;
     if (building?.revision === revision) {
       const answer = await building.answer;

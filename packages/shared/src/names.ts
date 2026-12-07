@@ -22,6 +22,7 @@
  * | Auth relay's host            | `auth.joingrasp.app`    | `auth.staging.joingrasp.app`     |
  * | Mail sender's domain         | `mail.joingrasp.app`    | `mail.staging.joingrasp.app`     |
  * | Inbound mail domain          | `joingrasp.email`       | `joingrasp-staging.email`        |
+ * | Apps' domain (a zone)        | `graspusercontent.com`  | `graspusercontent.dev`           |
  *
  * A staging client is never placed beside a production one: each stage
  * has its own namespace. Each placed client's resources are named after
@@ -150,6 +151,18 @@ export const authRelayHost = (stage: Stage): string =>
 export const platformZone = productionDomain;
 
 /**
+ * The domain `stage`'s Apps are served under, and its own Cloudflare zone:
+ * every App's address, and its draft's, is one label below it
+ * (@grasp-os/shared/app-addresses), apart from Grasp's own domain, so no
+ * App shares a site with Grasp. Staging's is a domain of its own, not a
+ * name below production's: one level of wildcard each, which the zone's
+ * free certificate covers, and no setting of production's zone reaches
+ * staging's Apps.
+ */
+export const appsDomain = (stage: Stage): string =>
+  stage === "staging" ? "graspusercontent.dev" : "graspusercontent.com";
+
+/**
  * The domain `stage`'s organizations receive mail at, a zone of its own
  * whose Email Routing sends every message to the stage's router: mail in
  * only, as every mail the platform sends is from `platformMailSender`.
@@ -187,11 +200,12 @@ export const platformMailSender = (
  *
  * - the admin, on a route for its own hostname, `adminHost`;
  * - the router, on a route for every host below `clientDomain` (each
- *   client's, and the auth relay's);
+ *   client's, and the auth relay's), in `platformZone`, and one for every
+ *   App's address, below `appsDomain`, in that domain's own zone;
  * - the deployer and the gateway, nowhere: each is reached by
  *   service binding alone.
  *
- * All in `platformZone`, whose proxied wildcard DNS records cover them.
+ * Each zone's proxied wildcard DNS record covers its hosts.
  * The admin's is a route, not a Custom Domain: Cloudflare runs a zone's
  * routes before a Custom Domain's Worker, so the router's wildcard would
  * take the admin's hostname from one. Among routes, the most specific
@@ -209,22 +223,27 @@ export const platformRoutes = (
     return [{ pattern: `${adminHost(stage)}/*`, zone_name: platformZone }];
   }
   if (worker === "router") {
-    return [{ pattern: `*.${clientDomain(stage)}/*`, zone_name: platformZone }];
+    return [
+      { pattern: `*.${clientDomain(stage)}/*`, zone_name: platformZone },
+      { pattern: `*.${appsDomain(stage)}/*`, zone_name: appsDomain(stage) },
+    ];
   }
   return [];
 };
 
 /**
  * The stage hostname `host` belongs to: staging for staging's domain and
- * everything below it, production for anything else. Staging's domain
- * sits below production's, so production's `*.joingrasp.app` would take a
- * staging host unless it asks this first; staging takes nothing of
- * production's, which is never below staging's domain.
+ * everything below it, and for its Apps' domain (`appsDomain`), production
+ * for anything else. Staging's domain sits below production's, so
+ * production's `*.joingrasp.app` would take a staging host unless it asks
+ * this first; staging takes nothing of production's, which is never below
+ * staging's domains.
  */
 export const stageOfHost = (host: string): Stage => {
   const name = host.toLowerCase().replace(/\.$/u, "");
-  const staging = clientDomain("staging");
-  return name === staging || name.endsWith(`.${staging}`)
+  return [clientDomain("staging"), appsDomain("staging")].some(
+    (staging) => name === staging || name.endsWith(`.${staging}`)
+  )
     ? "staging"
     : "production";
 };

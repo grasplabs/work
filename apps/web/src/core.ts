@@ -4,29 +4,73 @@ import { t } from "@lingui/core/macro";
 import { newWebSocketRpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
 
-/** The close code core ends a connection with once its session ended (core's rpc.ts). */
+/** The close code core ends a connection with once its session ended before its time (core's rpc.ts). */
 export const sessionEndedCloseCode = 4401;
+
+/** The close code core ends a connection with once its session ran its length (core's rpc.ts). */
+export const sessionExpiredCloseCode = 4410;
 
 /** How each connection closed, once it has: its close code. */
 const closeCodes = new WeakMap<RpcStub<CoreApi>, { code?: number }>();
 
 /**
- * Whether `api`'s connection was closed by core because its session ended
- * (signed out, revoked, removed): never connected again, the page ends.
+ * How core ended `api`'s connection as its session ended, if it did:
+ * `signed-out` before its time (signed out, revoked, removed), `expired`
+ * once it ran its length. Never connected again: the page ends.
  */
-export const endedBySignOut = (api: RpcStub<CoreApi>): boolean =>
-  closeCodes.get(api)?.code === sessionEndedCloseCode;
+export const sessionEndOf = (
+  api: RpcStub<CoreApi>
+): "signed-out" | "expired" | undefined => {
+  const code = closeCodes.get(api)?.code;
+  if (code === sessionEndedCloseCode) {
+    return "signed-out";
+  }
+  return code === sessionExpiredCloseCode ? "expired" : undefined;
+};
 
 /**
- * Opens a Cap'n Web session with core, on the origin this page came from.
- * The browser sends the session cookie with it, which says who the
- * connection is for as long as it lasts. How it closes is kept
- * (`endedBySignOut`).
+ * The socket index.html's head opened to core (theme.js), once: while it
+ * may still open or is open, and core said nothing on it yet, so nothing
+ * it said goes unheard. Any other is closed and let go of. Taken, the
+ * head's listener and its timer, which closes a socket nobody takes, stop.
+ */
+const takeEarlySocket = (): WebSocket | undefined => {
+  const early: unknown = Reflect.get(globalThis, "__graspCoreSocket");
+  Reflect.deleteProperty(globalThis, "__graspCoreSocket");
+  if (
+    typeof early !== "object" ||
+    early === null ||
+    !("socket" in early) ||
+    !(early.socket instanceof WebSocket)
+  ) {
+    return undefined;
+  }
+  const { socket } = early;
+  if ("taken" in early && early.taken instanceof AbortController) {
+    early.taken.abort();
+  }
+  const usable =
+    !("heard" in early && early.heard === true) &&
+    (socket.readyState === WebSocket.CONNECTING ||
+      socket.readyState === WebSocket.OPEN);
+  if (!usable) {
+    socket.close();
+    return undefined;
+  }
+  return socket;
+};
+
+/**
+ * Opens a Cap'n Web session with core, on the origin this page came from:
+ * the first over the socket the page's head opened (`takeEarlySocket`),
+ * so its round trip is behind it, any other over a socket of its own. The
+ * browser sends the session cookie with it, which says who the connection
+ * is for as long as it lasts. How it closes is kept (`sessionEndOf`).
  */
 export const connectCore = (): RpcStub<CoreApi> => {
   const url = new URL("/rpc", window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(url.href);
+  const socket = takeEarlySocket() ?? new WebSocket(url.href);
   // Heard before Cap'n Web hears the close, so the code is known by the
   // time the connection says it broke.
   const closed: { code?: number } = {};

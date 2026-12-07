@@ -785,10 +785,9 @@ describe("chat agent after a restart", () => {
       answer.reply
     );
     // The question's call breaks with the restarts: the turn goes on.
-    const reply = ask("What is 6 * 7?").then(
-      () => "settled",
-      () => "settled"
-    );
+    const reply = ask("What is 6 * 7?")
+      .then(() => "settled")
+      .catch(() => "settled");
     // The question, the recall before it (its call and result), and the
     // code step's call.
     await vi.waitFor(

@@ -124,6 +124,47 @@ const addVersion = async (
     access: audience(group),
   });
 
+/**
+ * The states, oldest first, of `statements` one writer says in turn of
+ * one customer, each its own add (`extra` for each), as a reader of
+ * them all reads them.
+ */
+const saidInTurn = async (
+  statements: readonly string[],
+  extra: (index: number) => Partial<NewMemory> = () => ({}),
+  basisOf: (index: number) => NewMemory["basis"] = () => ({
+    kind: "writer",
+    writer: "one writer",
+  }),
+  group = unique("g")
+): Promise<string[]> => {
+  const reader = readerOf(unique("p"), group);
+  const name = unique("Initech");
+  const ids: string[] = [];
+  let entity = "";
+  for (const [index, statement] of statements.entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- one add after the other
+    const added = await add(
+      audience(group),
+      [
+        entity === ""
+          ? customer(name)
+          : { key: "c", id: entity, kind: "customer", names: [] },
+      ],
+      [
+        fact(statement, basisOf(index), {
+          speaker: { kind: "system" },
+          ...extra(index),
+        }),
+      ],
+      reader
+    );
+    ({ entity } = added);
+    ids.push(...added.memories);
+  }
+  return statesOf(await read(entity, reader, { history: true }), ids);
+};
+
 describe("merging what one lineage says twice", () => {
   it("keeps one current memory when a source says the same fact twice, under an attribute or none, the earlier as history", async () => {
     const group = unique("g");
@@ -323,47 +364,6 @@ describe("merging what one lineage says twice", () => {
       both: { recalled: [false, true], card: [false, true] },
     });
   });
-
-  /**
-   * The states, oldest first, of `statements` one writer says in turn of
-   * one customer, each its own add (`extra` for each), as a reader of
-   * them all reads them.
-   */
-  const saidInTurn = async (
-    statements: readonly string[],
-    extra: (index: number) => Partial<NewMemory> = () => ({}),
-    basisOf: (index: number) => NewMemory["basis"] = () => ({
-      kind: "writer",
-      writer: "one writer",
-    }),
-    group = unique("g")
-  ): Promise<string[]> => {
-    const reader = readerOf(unique("p"), group);
-    const name = unique("Initech");
-    const ids: string[] = [];
-    let entity = "";
-    for (const [index, statement] of statements.entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- one add after the other
-      const added = await add(
-        audience(group),
-        [
-          entity === ""
-            ? customer(name)
-            : { key: "c", id: entity, kind: "customer", names: [] },
-        ],
-        [
-          fact(statement, basisOf(index), {
-            speaker: { kind: "system" },
-            ...extra(index),
-          }),
-        ],
-        reader
-      );
-      ({ entity } = added);
-      ids.push(...added.memories);
-    }
-    return statesOf(await read(entity, reader, { history: true }), ids);
-  };
 
   it("never merges two facts whose statements differ only by signs: minus, currency, comparison, digit separators, # and +", async () => {
     const pairs = [

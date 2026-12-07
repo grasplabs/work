@@ -54,7 +54,7 @@ import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { testInbox } from "./sign-in-config.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
-import { publishOverRpc } from "./workflow-publishing.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // Independent workflows' email triggers (workflows/inbound-email.ts), from
 // their threat model: mail reaches a trigger only through the signed
@@ -192,7 +192,7 @@ const publishedWorkflow = async (builder: Person): Promise<string> => {
   const { id } = await builder.api.workflowResources.create(
     `named-${unique()}`
   );
-  await publishOverRpc(builder.api, id, definitionOf());
+  await publishAs(builder, id, definitionOf());
   return id;
 };
 
@@ -451,6 +451,29 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
         reason: "No such address.",
       })),
       runs: 0,
+    });
+  });
+
+  it("bounce mail to a trigger whose workflow was deleted, its address given up with it", async () => {
+    const { builder, admin, workflow, trigger, start, address } =
+      await emailTrigger();
+    // Its start revoked, it no longer keeps the workflow from being
+    // deleted.
+    await revokePermission(env, admin, start);
+    await builder.api.workflowResources.delete(workflow);
+
+    const response = await post(address, invoiceMail({ to: address }));
+
+    expect({
+      status: response.status,
+      body: await response.json(),
+      runs: await runCount(trigger.id),
+      refused: await refusalsOf(trigger.id),
+    }).toStrictEqual({
+      status: 422,
+      body: { reason: "No such address." },
+      runs: 0,
+      refused: [],
     });
   });
 
@@ -979,11 +1002,7 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
     // Version 2 published after core read the live version, just as the
     // start checks what the trigger may do.
     const moving = racedAt(/trigger_resources AS live/u, async () => {
-      await publishOverRpc(
-        builder.api,
-        workflow,
-        definitionOf("args.subject.trim()")
-      );
+      await publishAs(builder, workflow, definitionOf("args.subject.trim()"));
     });
     const raced = await outcome(
       deliver(address, message, { changes: { DB: moving } })

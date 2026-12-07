@@ -820,16 +820,17 @@ describe("a grasp-workflow/2 workflow's retries on the run host", () => {
 
   afterAll(endLiveResourceRuns);
 
+  const ranWith = async (steps: unknown[]) => {
+    const tries = new Map<string, number>();
+    const { source, sealed: withTable } = await generated(steps);
+    const ran = await ranAs(await waitingRun(failing), source, {
+      engine: retryingEngine(tries),
+      sealed: withTable,
+    });
+    return { ran, guarded: guardedRan(tries) };
+  };
+
   it("decides a catch's and a retry's `when` as booleans where the try is written, retrying while the retry's holds", async () => {
-    const ranWith = async (steps: unknown[]) => {
-      const tries = new Map<string, number>();
-      const { source, sealed: withTable } = await generated(steps);
-      const ran = await ranAs(await waitingRun(failing), source, {
-        engine: retryingEngine(tries),
-        sealed: withTable,
-      });
-      return { ran, guarded: guardedRan(tries) };
-    };
     // Rounds 2 and 3 of its 3 attempts, each decided, then caught; the
     // last round's step tried three times by the engine, as every call
     // that may work when tried again.

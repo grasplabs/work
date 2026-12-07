@@ -502,6 +502,19 @@ const jwtUntil = (exp: number): string =>
     .join(".")
     .concat(".signature");
 
+const loginAsked = async (
+  person: ConnectionPerson,
+  scope: "personal" | "shared"
+) =>
+  await outcome(
+    exports.default.connectWithKey({
+      person,
+      provider: "sample-login",
+      scope,
+      fields: { userName: `erp-${crypto.randomUUID()}`, password },
+    })
+  );
+
 describe("a connector's sign-in with a call", () => {
   beforeEach(() => {
     vendor.password = password;
@@ -747,23 +760,10 @@ describe("a connector's sign-in with a call", () => {
   });
 
   it("connects a login only as a shared connection, by an admin", async () => {
-    const asked = async (
-      person: ConnectionPerson,
-      scope: "personal" | "shared"
-    ) =>
-      await outcome(
-        exports.default.connectWithKey({
-          person,
-          provider: "sample-login",
-          scope,
-          fields: { userName: `erp-${crypto.randomUUID()}`, password },
-        })
-      );
-
     expect({
-      personal: await asked(someone("admin"), "personal"),
-      member: await asked(someone(), "personal"),
-      memberShared: await asked(someone(), "shared"),
+      personal: await loginAsked(someone("admin"), "personal"),
+      member: await loginAsked(someone(), "personal"),
+      memberShared: await loginAsked(someone(), "shared"),
       logins: vendor.logins.length,
     }).toStrictEqual({
       personal: "connection.invalid",

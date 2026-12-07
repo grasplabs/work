@@ -218,12 +218,14 @@ describe("wrangler config rules", () => {
   });
 });
 
-/** The router's routes in each stage. */
+/** The router's routes in each stage: its clients' hosts, and its Apps' addresses. */
 const productionRoutes = [
   { pattern: "*.joingrasp.app/*", zone_name: "joingrasp.app" },
+  { pattern: "*.graspusercontent.com/*", zone_name: "graspusercontent.com" },
 ];
 const stagingRoutes = [
   { pattern: "*.staging.joingrasp.app/*", zone_name: "joingrasp.app" },
+  { pattern: "*.graspusercontent.dev/*", zone_name: "graspusercontent.dev" },
 ];
 
 /** Observability that traces `rate` of requests, as each stage sets its own. */
@@ -283,6 +285,67 @@ const gateway = (routing?: object) =>
         name: "grasp-gateway-staging",
         vars: { STAGE: "staging" },
         observability: tracing(1),
+      },
+    },
+  });
+
+const sending = (production: string[], staging: string[]) =>
+  JSON.stringify({
+    ...JSON.parse(gateway()),
+    send_email: [{ name: "MAIL", allowed_sender_addresses: production }],
+    env: {
+      staging: {
+        name: "grasp-gateway-staging",
+        vars: { STAGE: "staging" },
+        observability: tracing(1),
+        send_email: [{ name: "MAIL", allowed_sender_addresses: staging }],
+      },
+    },
+  });
+
+const declaring = (staging: object) =>
+  JSON.stringify({
+    ...JSON.parse(gateway()),
+    durable_objects: {
+      bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
+    },
+    containers: [
+      { name: "grasp-package-builder", class_name: "BuilderInstance" },
+    ],
+    env: {
+      staging: {
+        name: "grasp-gateway-staging",
+        vars: { STAGE: "staging" },
+        observability: tracing(1),
+        ...staging,
+      },
+    },
+  });
+
+const keeping = (production: object, staging: object) =>
+  JSON.stringify({
+    ...JSON.parse(gateway()),
+    r2_buckets: [{ binding: "PACKAGES", ...production }],
+    env: {
+      staging: {
+        name: "grasp-gateway-staging",
+        vars: { STAGE: "staging" },
+        observability: tracing(1),
+        r2_buckets: [{ binding: "PACKAGES", ...staging }],
+      },
+    },
+  });
+
+const naming = (production: string, staging: string) =>
+  JSON.stringify({
+    ...JSON.parse(gateway()),
+    containers: [{ name: production, class_name: "BuilderInstance" }],
+    env: {
+      staging: {
+        name: "grasp-gateway-staging",
+        vars: { STAGE: "staging" },
+        observability: tracing(1),
+        containers: [{ name: staging, class_name: "BuilderInstance" }],
       },
     },
   });
@@ -368,6 +431,13 @@ describe("platform names", () => {
         routerFile,
         router({ staging: { routes: productionRoutes } })
       ),
+      // Its own clients' hosts, and production's Apps' addresses.
+      productionsApps: platformNameErrors(
+        routerFile,
+        router({
+          staging: { routes: [stagingRoutes[0], productionRoutes[1]] },
+        })
+      ),
       gatewayUnrouted: platformNameErrors(gatewayFile, gateway()),
       gatewayRouted: platformNameErrors(
         gatewayFile,
@@ -375,32 +445,22 @@ describe("platform names", () => {
       ),
     }).toStrictEqual({
       unrouted: [
-        `${routerFile} (env staging): routes is none, not *.staging.joingrasp.app/* zone joingrasp.app.`,
+        `${routerFile} (env staging): routes is none, not *.staging.joingrasp.app/* zone joingrasp.app, *.graspusercontent.dev/* zone graspusercontent.dev.`,
       ],
       productionsHosts: [
-        `${routerFile} (env staging): routes is *.joingrasp.app/* zone joingrasp.app, not *.staging.joingrasp.app/* zone joingrasp.app.`,
+        `${routerFile} (env staging): routes is *.joingrasp.app/* zone joingrasp.app, *.graspusercontent.com/* zone graspusercontent.com, not *.staging.joingrasp.app/* zone joingrasp.app, *.graspusercontent.dev/* zone graspusercontent.dev.`,
+      ],
+      productionsApps: [
+        `${routerFile} (env staging): routes is *.staging.joingrasp.app/* zone joingrasp.app, *.graspusercontent.com/* zone graspusercontent.com, not *.staging.joingrasp.app/* zone joingrasp.app, *.graspusercontent.dev/* zone graspusercontent.dev.`,
       ],
       gatewayUnrouted: [],
       gatewayRouted: [
-        `${gatewayFile}: routes is *.joingrasp.app/* zone joingrasp.app, not none.`,
+        `${gatewayFile}: routes is *.joingrasp.app/* zone joingrasp.app, *.graspusercontent.com/* zone graspusercontent.com, not none.`,
       ],
     });
   });
 
   it("refuse a gateway that sends mail from anyone but its stage's one sender", () => {
-    const sending = (production: string[], staging: string[]) =>
-      JSON.stringify({
-        ...JSON.parse(gateway()),
-        send_email: [{ name: "MAIL", allowed_sender_addresses: production }],
-        env: {
-          staging: {
-            name: "grasp-gateway-staging",
-            vars: { STAGE: "staging" },
-            observability: tracing(1),
-            send_email: [{ name: "MAIL", allowed_sender_addresses: staging }],
-          },
-        },
-      });
     const production = "onboarding@mail.joingrasp.app";
     const staging = "onboarding@mail.staging.joingrasp.app";
     expect({
@@ -419,19 +479,6 @@ describe("platform names", () => {
   });
 
   it("refuse a gateway whose package builder keeps tarballs in another stage's bucket, or outside the EU", () => {
-    const keeping = (production: object, staging: object) =>
-      JSON.stringify({
-        ...JSON.parse(gateway()),
-        r2_buckets: [{ binding: "PACKAGES", ...production }],
-        env: {
-          staging: {
-            name: "grasp-gateway-staging",
-            vars: { STAGE: "staging" },
-            observability: tracing(1),
-            r2_buckets: [{ binding: "PACKAGES", ...staging }],
-          },
-        },
-      });
     const production = { bucket_name: "grasp-packages", jurisdiction: "eu" };
     const staging = {
       bucket_name: "grasp-packages-staging",
@@ -457,19 +504,6 @@ describe("platform names", () => {
   });
 
   it("refuse a gateway whose package builder runs in a container application named otherwise than the names module names it", () => {
-    const naming = (production: string, staging: string) =>
-      JSON.stringify({
-        ...JSON.parse(gateway()),
-        containers: [{ name: production, class_name: "BuilderInstance" }],
-        env: {
-          staging: {
-            name: "grasp-gateway-staging",
-            vars: { STAGE: "staging" },
-            observability: tracing(1),
-            containers: [{ name: staging, class_name: "BuilderInstance" }],
-          },
-        },
-      });
     expect({
       own: platformNameErrors(
         gatewayFile,
@@ -497,24 +531,6 @@ describe("platform names", () => {
   });
 
   it("refuse a staging gateway that leaves out the Durable Object bindings and containers the top level declares", () => {
-    const declaring = (staging: object) =>
-      JSON.stringify({
-        ...JSON.parse(gateway()),
-        durable_objects: {
-          bindings: [{ name: "BUILDERS", class_name: "BuilderInstance" }],
-        },
-        containers: [
-          { name: "grasp-package-builder", class_name: "BuilderInstance" },
-        ],
-        env: {
-          staging: {
-            name: "grasp-gateway-staging",
-            vars: { STAGE: "staging" },
-            observability: tracing(1),
-            ...staging,
-          },
-        },
-      });
     expect({
       own: platformNameErrors(
         gatewayFile,

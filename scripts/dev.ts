@@ -13,18 +13,27 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-import { localIdpPort, localSignIn } from "../apps/core/test/sign-in-config.ts";
+import {
+  localAppsOrigin,
+  localIdpPort,
+  localSignIn,
+} from "../apps/core/test/sign-in-config.ts";
 import { withNoBackgroundCompile } from "../apps/core/workerd-v8-flags.ts";
 import { coreDevVarArgs, coreDevVarsPath } from "./core-dev-vars.ts";
 
 const frontend = "http://localhost:5173";
 
-const signInVars = Object.entries(localSignIn(frontend)).flatMap(
-  ([name, value]) => [
-    "--var",
-    `${name}:${typeof value === "string" ? value : JSON.stringify(value)}`,
-  ]
-);
+/** Core, as the frontend's dev server proxies to it, and Apps' frames reach it. */
+const core = "http://localhost:8787";
+
+const signInVars = Object.entries({
+  ...localSignIn(frontend),
+  // Each App's address, its own origin below `localhost`, straight to core.
+  APPS_ORIGIN: localAppsOrigin(core),
+}).flatMap(([name, value]) => [
+  "--var",
+  `${name}:${typeof value === "string" ? value : JSON.stringify(value)}`,
+]);
 
 /**
  * Each command runs in a process group of its own, so stopping it stops

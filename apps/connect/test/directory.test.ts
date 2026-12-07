@@ -11,6 +11,7 @@ import { connections, connectionTokens } from "../src/db/schema.ts";
 import {
   addConnection,
   agentFor,
+  authorizationRequest,
   callAs,
   clientOrigin,
   connectAccount,
@@ -33,6 +34,25 @@ import { acmeDomain, acmeTenant, clients } from "./provider-config.ts";
 // roster needs, planted names, a cursor that sends the token elsewhere,
 // a directory that floods a read, another kind of connection read as a
 // directory.
+//
+// The directory's and the documents' sign-ins are the extra grants their
+// suite's connector declares (runtime/connector's `extraGrants`), which
+// connect builds; their threat model (runtime's
+// test/connector/sign-in.node.test.ts checks the declarations, these
+// connect's side, test/document-places.test.ts the documents'):
+//
+// EG1 A connector other than the suite taking a grant's provider ID: an
+//     app's provider never is one (AP9), and connect builds a grant only
+//     from the release's suite that core's ID names.
+// EG2 A connector made from a URL, or any app that isn't a suite,
+//     declaring one.
+// EG3 Its scopes widening: it asks for exactly what it asked before, and
+//     keeps only a token granted no more and all it requires.
+// EG4 A member starting one, or anyone one of their own.
+// EG5 Its client read from a variable a connector names: none can, and
+//     connect reads the one named after the grant's provider ID.
+// EG6 A connector call running on its token.
+// EG7 Signing in for any organization: the directory's only.
 
 const providers = fakeProviders();
 
@@ -329,7 +349,7 @@ const providerCases: DirectoryProvider[] = [
 
 describe("the directory's connection", () => {
   it.each(providerCases)(
-    "of %s is the organization's alone, through the directory's own app, asking for the directory and nothing of mail",
+    "EG1, EG3, EG4, EG5: of %s is the organization's alone, through the directory's own app, asking for the directory and nothing of mail",
     async (provider) => {
       const admin = someone("admin");
       const tenant = tenantOf(provider);
@@ -339,41 +359,80 @@ describe("the directory's connection", () => {
       const notAdmin = await outcome(
         startAs(someone(), { provider, scope: "shared", tenant })
       );
+      const notAdminAnywhere = await outcome(
+        startAs(someone(), { provider, scope: "shared", tenant: anyTenant })
+      );
       const url = await startAs(admin, { provider, scope: "shared", tenant });
+      const anywhere = await startAs(admin, {
+        provider,
+        scope: "shared",
+        tenant: anyTenant,
+      });
+      const standard = {
+        client_id: clientOf(provider).id,
+        code_challenge_method: "S256",
+        redirect_uri: `${clientOrigin}${connectionCallbackPath}`,
+        response_type: "code",
+      };
       expect({
         personal,
         notAdmin,
-        client: url.searchParams.get("client_id"),
-        redirect: url.searchParams.get("redirect_uri"),
-        scopes: url.searchParams.get("scope")?.split(" "),
+        notAdminAnywhere,
+        pinned: authorizationRequest(url),
+        anywhere: authorizationRequest(anywhere),
       }).toStrictEqual({
         personal: "connection.invalid",
         notAdmin: "role.forbidden",
-        client: clientOf(provider).id,
-        redirect: `${clientOrigin}${connectionCallbackPath}`,
-        scopes:
-          provider === "microsoft-directory"
-            ? [
-                "openid",
-                "profile",
-                "email",
-                "offline_access",
-                "User.Read",
-                "User.Read.All",
-                "Group.ReadBasic.All",
-              ]
-            : [
-                "openid",
-                "email",
-                "profile",
-                "https://www.googleapis.com/auth/admin.directory.user.readonly",
-              ],
+        notAdminAnywhere: "role.forbidden",
+        ...(provider === "microsoft-directory"
+          ? {
+              pinned: {
+                endpoint: `https://login.microsoftonline.com/${acmeTenant}/oauth2/v2.0/authorize`,
+                params: {
+                  ...standard,
+                  scope:
+                    "openid profile email offline_access User.Read User.Read.All Group.ReadBasic.All",
+                },
+              },
+              anywhere: {
+                endpoint:
+                  "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
+                params: {
+                  ...standard,
+                  scope:
+                    "openid profile email offline_access User.Read User.Read.All Group.ReadBasic.All",
+                },
+              },
+            }
+          : {
+              pinned: {
+                endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+                params: {
+                  access_type: "offline",
+                  ...standard,
+                  hd: acmeDomain,
+                  prompt: "consent",
+                  scope:
+                    "openid email profile https://www.googleapis.com/auth/admin.directory.user.readonly",
+                },
+              },
+              anywhere: {
+                endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+                params: {
+                  access_type: "offline",
+                  ...standard,
+                  prompt: "select_account consent",
+                  scope:
+                    "openid email profile https://www.googleapis.com/auth/admin.directory.user.readonly",
+                },
+              },
+            }),
       });
     }
   );
 
   it.each(providerCases)(
-    "of %s is kept only with a token granted exactly its read: mail, less, or unsaid is refused",
+    "EG3: of %s is kept only with a token granted exactly its read: mail, less, or unsaid is refused",
     async (provider) => {
       const admin = someone("admin");
       const attempts = {
@@ -419,7 +478,7 @@ describe("the directory's connection", () => {
   );
 
   it.each(providerCases)(
-    "of %s for any organization signs in where the provider offers them all, is kept for the one the sign-in names beside the company's own, and refuses a guest or an account of none",
+    "EG7: of %s for any organization signs in where the provider offers them all, is kept for the one the sign-in names beside the company's own, and refuses a guest or an account of none",
     async (provider) => {
       const admin = someone("admin");
       const own = await connectDirectory(admin, provider);
@@ -666,7 +725,7 @@ describe("the directory's connection", () => {
     });
   });
 
-  it("takes no connector calls, and is the only kind of connection read", async () => {
+  it("EG6: takes no connector calls, and is the only kind of connection read", async () => {
     const admin = someone("admin");
     const connectionId = await connectDirectory(admin);
     const mailCall = await outcome(
@@ -733,6 +792,34 @@ describe("the directory's connection", () => {
   });
 });
 
+const renewedWith = async (granted: string | null) => {
+  const connectionId = await connectDirectory(
+    someone("admin"),
+    "google-directory"
+  );
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({ accessExpiresAt: new Date(0) })
+    .where(eq(connectionTokens.connectionId, connectionId));
+  providers.state.refreshGranted = granted;
+  const people = await codeOf(read(connectionId));
+  providers.state.refreshGranted = undefined;
+  const [row] = await drizzle(env.DB)
+    .select({ status: connections.status })
+    .from(connections)
+    .where(eq(connections.id, connectionId));
+  return { people, status: row?.status };
+};
+
+const refusing = async (connectionId: string, status: number) => {
+  directories.answer = answeredWith(status);
+  try {
+    return await codeOf(read(connectionId));
+  } finally {
+    delete directories.answer;
+  }
+};
+
 describe("a directory read", () => {
   it("of a connection renewed with the read it asked for, and nothing to write, goes on", async () => {
     const connectionId = await connectDirectory(someone("admin"));
@@ -747,24 +834,6 @@ describe("a directory read", () => {
   });
 
   it("of a Google directory is kept on renewal only as granted before: one that gains a scope, loses its read, or says nothing of it needs an admin to connect it again; one that leaves out the sign-in scopes is fine", async () => {
-    const renewedWith = async (granted: string | null) => {
-      const connectionId = await connectDirectory(
-        someone("admin"),
-        "google-directory"
-      );
-      await drizzle(env.DB)
-        .update(connectionTokens)
-        .set({ accessExpiresAt: new Date(0) })
-        .where(eq(connectionTokens.connectionId, connectionId));
-      providers.state.refreshGranted = granted;
-      const people = await codeOf(read(connectionId));
-      providers.state.refreshGranted = undefined;
-      const [row] = await drizzle(env.DB)
-        .select({ status: connections.status })
-        .from(connections)
-        .where(eq(connections.id, connectionId));
-      return { people, status: row?.status };
-    };
     const asked = asAsked["google-directory"];
     const refused = { people: "directory.inactive", status: "needs_reauth" };
     expect({
@@ -956,14 +1025,6 @@ describe("a directory read", () => {
   it("of Google's directory says an admin must connect it when Google refuses a member's token, and Entra's as before", async () => {
     const google = await connectDirectory(someone("admin"), "google-directory");
     const microsoft = await connectDirectory(someone("admin"));
-    const refusing = async (connectionId: string, status: number) => {
-      directories.answer = answeredWith(status);
-      try {
-        return await codeOf(read(connectionId));
-      } finally {
-        delete directories.answer;
-      }
-    };
 
     expect({
       googleForbidden: await refusing(google, 403),

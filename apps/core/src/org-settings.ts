@@ -1,3 +1,4 @@
+import { appsShareSiteWith } from "@grasp-os/shared/app-addresses";
 import { actorOf } from "@grasp-os/shared/audit";
 import { log } from "@grasp-os/shared/log";
 import {
@@ -10,6 +11,7 @@ import {
   staffAccessSettingsSchema,
 } from "@grasp-os/shared/org-settings";
 import type {
+  AppsAddressSettings,
   BillingSettings,
   BillingSettingsInput,
   OrgSettingsApi,
@@ -24,6 +26,7 @@ import { and, eq, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
+import { appsOriginOf } from "./apps-origin.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { signInConfig } from "./auth/config.ts";
@@ -327,6 +330,26 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
     return await withPerson(this.#check, (by) => {
       requireReader(by);
       return signInOf(this.#env);
+    });
+  }
+
+  async appsAddress(): Promise<AppsAddressSettings | null> {
+    return await withPerson(this.#check, (by) => {
+      requireReader(by);
+      // Hosted, Grasp sets it with every deploy: nothing for the
+      // organization to check.
+      if (this.#env.RUNTIME_PROFILE === "cloudflare") {
+        return null;
+      }
+      const origin = appsOriginOf(this.#env) ?? null;
+      const grasp = signInConfig(this.#env)?.origin;
+      return {
+        origin,
+        sharesSite:
+          origin !== null &&
+          grasp !== undefined &&
+          appsShareSiteWith(origin, new URL(grasp).hostname),
+      };
     });
   }
 }

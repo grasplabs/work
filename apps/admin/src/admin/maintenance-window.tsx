@@ -53,6 +53,7 @@ import { thenRefresh } from "../use-action.ts";
 import { deployOutsideWindowFn, setWindowFn } from "./deployer-acts.ts";
 import type { Refresh } from "./setup-actions.tsx";
 import { Actions, Failure, FormStack, Group } from "./setup-parts.tsx";
+import { useMinute } from "./use-minute.ts";
 import { useRolloutAction } from "./use-rollout-action.ts";
 
 const dayWords: Readonly<Record<Weekday, string>> = {
@@ -489,7 +490,7 @@ export const WhenItTakesReleases = ({
   const name = setup.provisioning.client?.name ?? clientId;
   const [editing, setEditing] = useState(false);
   const { busy, failure, run } = useRolloutAction();
-  const now = new Date();
+  const now = useMinute();
   // A deploy is due: another release, or new shared secrets for this one.
   const due = target !== null && (target !== runs || maintenance.secretsBehind);
   const letThrough =

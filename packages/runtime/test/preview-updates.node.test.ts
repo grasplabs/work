@@ -30,7 +30,6 @@ const rendered = new Map(renders.map((what) => [address(what), what]));
 const load = (what: string, visit = 0): PreviewLoad => ({
   entry: address(what),
   visit,
-  token: "1800000000000.modules",
   css: `.${what}{}`,
 });
 
@@ -110,14 +109,11 @@ describe("a preview's frame taking its draft's updates", () => {
         { ...honest, visit: -1 },
         { ...honest, visit: 1.5 },
         { ...honest, css: undefined },
-        // A token that would carry more than one into the address.
-        { ...honest, token: "1.a&scope=other" },
-        { ...honest, token: undefined },
         null,
       ].map(async (asked) => await receive(asked))
     );
     expect({ answers, imported: seen.imported }).toStrictEqual({
-      answers: Array.from({ length: 9 }, () => "refused"),
+      answers: Array.from({ length: 7 }, () => "refused"),
       imported: [],
     });
   });
@@ -178,8 +174,8 @@ describe("a preview's frame taking its draft's updates", () => {
   });
 
   it("tells a module that didn't load, in each engine's words, from the page's own code throwing", () => {
-    const directory = `https://acme.grasp.test/page-modules/${"d".repeat(64)}/`;
-    const imported = `${directory}${"e".repeat(64)}.js?token=1.x`;
+    const directory = `https://k3j9x2mq7avn4qz8-acme.graspusercontent.com/_app/${"d".repeat(64)}/`;
+    const imported = `${directory}${"e".repeat(64)}.js`;
     expect({
       chromium: notLoaded(
         new TypeError(

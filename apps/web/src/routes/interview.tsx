@@ -11,12 +11,7 @@ import type { ReactNode } from "react";
 import { loadCoreStatus, signOut } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { TopError } from "../frame/top-error.tsx";
-import {
-  isRefused,
-  keepWhileSigningIn,
-  linkSecret,
-  openSession,
-} from "../interview/api.ts";
+import { isRefused, linkSecret, openSession } from "../interview/api.ts";
 import type { OpenSession } from "../interview/api.ts";
 import { Actions, Page as Calm, Words } from "../interview/calm.tsx";
 import { jumpOnOpen } from "../interview/dev-jump.tsx";
@@ -24,6 +19,7 @@ import { Frame } from "../interview/frame.tsx";
 import { holdInterview, releaseInterview } from "../interview/kept.ts";
 import { InterviewPage } from "../interview/page.tsx";
 import { resumed } from "../interview/progress.ts";
+import { keepWhileSigningIn } from "../interview/signing-in.ts";
 import { fromTheTop, gathering } from "../onboarding/field/poses.ts";
 import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
 import { SignInOptions } from "../sign-in-options.tsx";
@@ -35,7 +31,7 @@ import { SignInOptions } from "../sign-in-options.tsx";
 // the link, and opens for that account alone. The secret after the `#`,
 // which the browser sends nowhere but in the bodies of the link's own
 // calls, names which interview; while they are away signing in, this tab
-// alone keeps it (api.ts `keepWhileSigningIn`). Anyone else is told the
+// alone keeps it (signing-in.ts `keepWhileSigningIn`). Anyone else is told the
 // link opens nothing, and nothing that was said (core's onboarding/links.ts).
 
 /** What the page shows, and the secret it was opened with. */
@@ -52,13 +48,17 @@ type Page =
       signedIn: boolean;
     }
   | { state: "sign_in"; secret: string; options: SignInOption[] }
-  /** Grasp couldn't be reached (offline, or core down): tried again by itself, and on a press. */
-  | { state: "offline"; secret: string }
+  /**
+   * No interview yet, but one is coming: no connection (`busy` false), or
+   * core answered busy or failing (429, 5xx). Either way it is tried again
+   * by itself, and they can try at once.
+   */
+  | { state: "offline"; secret: string; busy?: boolean }
   | { state: "open"; secret: string; session: OpenSession };
 
 /**
- * Asks to sign in, keeping `secret` in this tab while they are away; or
- * says the link opens nothing when core can't say how to sign in.
+ * Asks to sign in; or says the link opens nothing when core can't say how
+ * to sign in.
  */
 const askToSignIn = async (
   secret: string,
@@ -68,9 +68,6 @@ const askToSignIn = async (
   if (!connected) {
     return { state: "refused", secret, message: "", signedIn: false };
   }
-  // Kept in this tab while they are away signing in, and taken back as
-  // the page opens again (`linkSecret`).
-  keepWhileSigningIn(secret);
   // Grasp's staff open nobody's interview: only the company's sign-in.
   return {
     state: "sign_in",
@@ -168,6 +165,10 @@ const opened = async (
   if (isRefused(answer) && answer.status === 0) {
     // Nothing answered: no connection, never a link that doesn't work.
     return { state: "offline", secret };
+  }
+  if (isRefused(answer) && (answer.status === 429 || answer.status >= 500)) {
+    // Busy or failing for a moment: never a dead end, as a link that doesn't work is.
+    return { state: "offline", secret, busy: true };
   }
   if (isRefused(answer)) {
     if (answer.code !== "interview.sign_in" && fallsBackToDev(secret)) {
@@ -277,9 +278,11 @@ const signInRefusal = (error: string, wrongAccount: string): string =>
  * there, said before the button (GRA-1790), in the line under the title.
  */
 const SignIn = ({
+  secret,
   options,
   error,
 }: {
+  secret: string;
   options: SignInOption[];
   error: string | undefined;
 }) => {
@@ -310,6 +313,12 @@ const SignIn = ({
           <SignInOptions
             error={undefined}
             fit
+            // Kept in this tab once they leave to sign in, not before: a
+            // page that only showed this kept nothing, and coming back to
+            // it forgets nothing (`linkSecret`).
+            onLeave={() => {
+              keepWhileSigningIn(secret);
+            }}
             options={options}
             returnTo={interviewPagePath}
           />
@@ -401,13 +410,19 @@ const Interview = () => {
       );
     }
     case "sign_in": {
-      return <SignIn error={error} options={shown.options} />;
+      return (
+        <SignIn error={error} options={shown.options} secret={shown.secret} />
+      );
     }
     case "offline": {
       return (
         <Notice
-          message={t`Grasp can't be reached right now. Your conversation opens by itself once you're back online.`}
-          title={t`No connection`}
+          message={
+            shown.busy === true
+              ? t`Grasp is busy for a moment. Your interview opens by itself shortly.`
+              : t`Grasp can't be reached right now. Your conversation opens by itself once you're back online.`
+          }
+          title={shown.busy === true ? t`One moment` : t`No connection`}
         >
           <Button
             onClick={() => {

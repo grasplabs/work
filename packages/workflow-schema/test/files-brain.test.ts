@@ -315,6 +315,9 @@ describe("calls on the run's files and the Brain", () => {
   });
 });
 
+const declared = (...steps: unknown[]) =>
+  permissionsOf(generateWorkflow(checked(withFiles(...steps))).source);
+
 describe("generating calls on the run's files and the Brain", () => {
   it("calls each step's member with its step, and a connection's files permissions as sealed", () => {
     expect(callsOf(generated().source)).toMatchObject({
@@ -334,8 +337,6 @@ describe("generating calls on the run's files and the Brain", () => {
   });
 
   it("declares only the actions its steps take, so no other is a member", () => {
-    const declared = (...steps: unknown[]) =>
-      permissionsOf(generateWorkflow(checked(withFiles(...steps))).source);
     expect({
       some: declared({ ...listed }, { ...recalled }),
       every: declared(...fileSteps()),

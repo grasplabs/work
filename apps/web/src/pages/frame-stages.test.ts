@@ -1,4 +1,8 @@
-import { pageFrameMounted, pageFrameReady } from "@grasp-os/shared/pages";
+import {
+  pageFrameMounted,
+  pageFramePong,
+  pageFrameReady,
+} from "@grasp-os/shared/pages";
 import {
   afterEach,
   beforeEach,
@@ -10,6 +14,7 @@ import {
 
 import {
   isMounted,
+  isPong,
   isReady,
   readyOf,
   stage,
@@ -20,6 +25,9 @@ import type { FrameMessage } from "./frame-stages.ts";
 // The page's side of a page's start, attacked: every message here but
 // the frame's own, for this very start, must count for nothing, and a
 // stage nobody answers must end on time and leave nothing behind.
+
+/** The App's own address, where its frame's document is. */
+const appOrigin = "https://k3j9x2mq7avn4qz8-acme.graspusercontent.com";
 
 /** A window, as far as the page compares them. */
 const frameWindow = { name: "the page's frame" };
@@ -34,14 +42,14 @@ const expected = {
 
 const ready = (changes: Partial<FrameMessage> = {}): FrameMessage => ({
   source: frameWindow,
-  origin: "null",
+  origin: appOrigin,
   data: { type: pageFrameReady, load: expected.load, supported: true },
   ...changes,
 });
 
 const mounted = (changes: Partial<FrameMessage> = {}): FrameMessage => ({
   source: frameWindow,
-  origin: "null",
+  origin: appOrigin,
   data: { type: pageFrameMounted, ...expected },
   ...changes,
 });
@@ -87,7 +95,7 @@ const ending = async (waiting: Promise<void>): Promise<string> => {
 
 describe("ready", () => {
   it("counts from the frame's own window, for this load", () => {
-    expect(isReady(ready(), frame, expected.load)).toBeTruthy();
+    expect(isReady(ready(), frame, appOrigin, expected.load)).toBeTruthy();
   });
 
   it("counts for nothing from anywhere else, or for another load", () => {
@@ -96,6 +104,10 @@ describe("ready", () => {
       noSource: ready({ source: null }),
       // Where a frame that navigated away, or the page itself, speaks from.
       anOriginOfItsOwn: ready({ origin: "https://attacker.example" }),
+      anotherApp: ready({
+        origin: "https://a2b3c4d5e6f7g2h3-acme.graspusercontent.com",
+      }),
+      anOpaqueOrigin: ready({ origin: "null" }),
       thePagesOrigin: ready({ origin: "https://grasp.example" }),
       anEarlierLoad: ready({
         data: { type: pageFrameReady, load: "load-0", supported: true },
@@ -125,7 +137,9 @@ describe("ready", () => {
     };
     expect(
       Object.entries(forged)
-        .filter(([, message]) => isReady(message, frame, expected.load))
+        .filter(([, message]) =>
+          isReady(message, frame, appOrigin, expected.load)
+        )
         .map(([name]) => name)
     ).toStrictEqual([]);
   });
@@ -141,6 +155,7 @@ describe("ready", () => {
           },
         }),
         frame,
+        appOrigin,
         expected.load
       )
     ).toStrictEqual({
@@ -153,7 +168,7 @@ describe("ready", () => {
   it("counts for nothing once the frame is off the page", () => {
     expect(
       [null, undefined].map((gone) =>
-        isReady(ready({ source: null }), () => gone, expected.load)
+        isReady(ready({ source: null }), () => gone, appOrigin, expected.load)
       )
     ).toStrictEqual([false, false]);
   });
@@ -161,7 +176,7 @@ describe("ready", () => {
 
 describe("mounted", () => {
   it("counts from the frame's own window, for this very start", () => {
-    expect(isMounted(mounted(), frame, expected)).toBeTruthy();
+    expect(isMounted(mounted(), frame, appOrigin, expected)).toBeTruthy();
   });
 
   it("counts for nothing forged, replayed or about other code", () => {
@@ -189,7 +204,42 @@ describe("mounted", () => {
     };
     expect(
       Object.entries(forged)
-        .filter(([, message]) => isMounted(message, frame, expected))
+        .filter(([, message]) => isMounted(message, frame, appOrigin, expected))
+        .map(([name]) => name)
+    ).toStrictEqual([]);
+  });
+});
+
+/** The frame's answer that it is still the document the page started, with `changes`. */
+const pong = (changes: Partial<FrameMessage> = {}): FrameMessage => ({
+  source: frameWindow,
+  origin: appOrigin,
+  data: { type: pageFramePong, load: expected.load },
+  ...changes,
+});
+
+describe("the frame's answer whether it is still the document the page started", () => {
+  it("counts from the frame's own window, at its App's address, for this load", () => {
+    expect(isPong(pong(), frame, appOrigin, expected.load)).toBeTruthy();
+  });
+
+  it("counts for nothing from another window or address, for another load, or of another kind", () => {
+    const forged = {
+      anotherFrame: pong({ source: otherWindow }),
+      // A document the frame was sent to: another App's, or none's.
+      anotherApp: pong({
+        origin: "https://a2b3c4d5e6f7g2h3-acme.graspusercontent.com",
+      }),
+      anOpaqueOrigin: pong({ origin: "null" }),
+      anEarlierLoad: pong({ data: { type: pageFramePong, load: "load-0" } }),
+      readyInstead: pong({ data: ready().data }),
+      nothing: pong({ data: null }),
+    };
+    expect(
+      Object.entries(forged)
+        .filter(([, message]) =>
+          isPong(message, frame, appOrigin, expected.load)
+        )
         .map(([name]) => name)
     ).toStrictEqual([]);
   });
@@ -208,7 +258,7 @@ describe("a stage", () => {
     const page = listenedTo();
     const waiting = stage(
       "ready",
-      (message) => isReady(message, frame, expected.load),
+      (message) => isReady(message, frame, appOrigin, expected.load),
       page.messages,
       new AbortController().signal
     );
@@ -227,7 +277,7 @@ describe("a stage", () => {
     const waiting = ending(
       stage(
         "mounted",
-        (message) => isMounted(message, frame, expected),
+        (message) => isMounted(message, frame, appOrigin, expected),
         page.messages,
         new AbortController().signal
       )
@@ -257,7 +307,7 @@ describe("a stage", () => {
     const waiting = ending(
       stage(
         "ready",
-        (message) => isReady(message, frame, expected.load),
+        (message) => isReady(message, frame, appOrigin, expected.load),
         page.messages,
         new AbortController().signal
       )
@@ -274,7 +324,7 @@ describe("a stage", () => {
     const waiting = ending(
       stage(
         "mounted",
-        (message) => isMounted(message, frame, expected),
+        (message) => isMounted(message, frame, appOrigin, expected),
         page.messages,
         stopped.signal
       )

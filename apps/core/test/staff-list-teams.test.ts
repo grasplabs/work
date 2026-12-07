@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { onboardingStore } from "../src/onboarding/store.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { intoMembersTeams, syncTeams } from "../src/staff-list-teams.ts";
 import { adminCommands } from "./admin-command.ts";
 import { add, markerWord, textsFor } from "./brain-next-leaks-harness.ts";

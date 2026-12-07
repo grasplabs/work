@@ -723,6 +723,9 @@ describe("values the journal can't keep are refused", () => {
   });
 });
 
+const rings = (length: number): unknown[] =>
+  Array.from({ length: 5 }, () => ring(length));
+
 describe("equivalent codec text", () => {
   test("holds for plain objects whose keys come in another order, nested too", () => {
     expect(
@@ -754,8 +757,6 @@ describe("equivalent codec text", () => {
   });
 
   test("tells rings of other lengths apart, exactly and without throwing", () => {
-    const rings = (length: number): unknown[] =>
-      Array.from({ length: 5 }, () => ring(length));
     expect(equivalent(encode(rings(499)), encode(rings(500)))).toBeFalsy();
     expect(equivalent(encode(rings(500)), encode(rings(500)))).toBeTruthy();
   });

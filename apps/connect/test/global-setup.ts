@@ -1,11 +1,7 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { connectorBuilder } from "@grasp-os/compiler/build-connectors";
-import {
-  mcpConnectorEntry,
-  mcpConnectorSource,
-} from "@grasp-os/compiler/connector-source";
 import {
   droppedEventsMetaKey,
   fixturesSchema,
@@ -15,12 +11,6 @@ import type { Fixtures } from "@grasp-os/runtime/connector";
 import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
-import {
-  buildConnectors,
-  connectorEntries,
-  connectorManifests,
-  fixturesFileOf,
-} from "../build.ts";
 import {
   clientConnectorHost,
   clientConnectorPlaceholders,
@@ -69,7 +59,8 @@ declare module "vite-plus/test" {
  * `sample-company`, named by the token response), one named
  * `composio`, whose contracts must never be served, `sample-unreached`
  * (`withUnreachedTool`), an app that declares events (`sample-deals`),
- * `sample-relay` (`withRelayConnector`), and Pipedrive, generated from its
+ * `sample-relay` (`withRelayConnector`), one whose syncs say how their
+ * places are found (`sample-places`), and Pipedrive, generated from its
  * OpenAPI spec, with a sync of its deals.
  */
 export const testConnectorsFile = path.join(
@@ -209,6 +200,7 @@ const recordingOf = async (entry: string): Promise<Recording> => {
       "Record only from an account Grasp owns that holds made-up data, and say so with RECORD_MADE_UP_DATA=yes"
     );
   }
+  const { connectorManifests, fixturesFileOf } = await import("../build.ts");
   const file = fixturesFileOf(entry);
   if (!existsSync(file)) {
     throw new Error(`Write the cases to record in ${file} first`);
@@ -238,6 +230,10 @@ export const testUrlConnectorFile = path.join(
 );
 
 const writeUrlConnector = async (): Promise<void> => {
+  const { connectorBuilder } =
+    await import("@grasp-os/compiler/build-connectors");
+  const { mcpConnectorEntry, mcpConnectorSource } =
+    await import("@grasp-os/compiler/connector-source");
   const { name, title, url, registration } = urlConnectorPlaceholders;
   const source = mcpConnectorSource({
     name,
@@ -279,6 +275,10 @@ export const testClientConnectorFile = path.join(
 );
 
 const writeClientConnector = async (): Promise<void> => {
+  const { connectorBuilder } =
+    await import("@grasp-os/compiler/build-connectors");
+  const { mcpConnectorEntry } =
+    await import("@grasp-os/compiler/connector-source");
   const { id, title } = clientConnectorPlaceholders;
   const host = clientConnectorHost;
   const source = `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
@@ -330,11 +330,21 @@ export default defineConnector({
   );
 };
 
-const setup = async (project: TestProject): Promise<void> => {
-  project.provide(
-    "recording",
-    recording === undefined ? null : await recordingOf(recording)
-  );
+/** What a live recording run records, as the build below writes it for the setup. */
+const recordingFile = path.join(
+  import.meta.dirname,
+  "../dist/test/recording.json"
+);
+
+/**
+ * Builds the test connectors and what the tests add to them, and writes
+ * what a live recording run records (`recordingFile`). What builds them
+ * is imported here, in the build's own process alone.
+ */
+const buildTestConnectors = async (): Promise<void> => {
+  const { buildConnectors, connectorEntries } = await import("../build.ts");
+  const recorded =
+    recording === undefined ? null : await recordingOf(recording);
   const entries = [
     ...connectorEntries(),
     path.join(import.meta.dirname, "fixtures/sample-connector.ts"),
@@ -355,6 +365,7 @@ const setup = async (project: TestProject): Promise<void> => {
     ),
     path.join(import.meta.dirname, "fixtures/composio-named-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-deals/connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-places-connector.ts"),
     path.join(import.meta.dirname, "fixtures/pipedrive/connector.ts"),
   ];
   await buildConnectors(
@@ -369,6 +380,104 @@ const setup = async (project: TestProject): Promise<void> => {
   withRelayConnector(testConnectorsFile);
   await writeUrlConnector();
   await writeClientConnector();
+  writeFileSync(recordingFile, JSON.stringify(recorded));
+};
+
+// The build, in a Node process of its own (`setup` below).
+if (import.meta.main) {
+  await buildTestConnectors();
+}
+
+const recordingSchema = z
+  .object({ name: z.string(), file: z.string(), plan: fixturesSchema })
+  .nullable();
+
+/** How long the test connectors' build may take, at most. */
+const buildMs = 120_000;
+
+/**
+ * What of this process's environment the build gets: what Node and
+ * workerd need, and what names a live recording run. Never the vendor
+ * account's credentials a recording run holds, which the build never
+ * reads (`recordingOf`).
+ */
+const buildEnv = (): NodeJS.ProcessEnv => {
+  const kept = new Set([
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SystemRoot",
+    "RECORD_CONNECTOR",
+    "RECORD_MADE_UP_DATA",
+  ]);
+  // SAFETY: only the names above and Node's and Miniflare's own. The keys
+  // the type requires are the Worker's (worker-configuration.d.ts), which
+  // no Node script reads.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) =>
+        kept.has(name) ||
+        name.startsWith("NODE_") ||
+        name.startsWith("MINIFLARE_")
+    )
+  ) as NodeJS.ProcessEnv;
+};
+
+/**
+ * Builds the connectors in a Node process of its own, then hands the tests
+ * what a live recording run records. Not in this one: the setup runs under
+ * the test runner's module resolution, which for a Workers project
+ * resolves a package as a browser would (the Cloudflare plugin's
+ * conditions), and esbuild-wasm's browser build can't build in Node.
+ */
+const setup = async (project: TestProject): Promise<void> => {
+  const build = spawn(process.execPath, [import.meta.filename], {
+    env: buildEnv(),
+    stdio: "inherit",
+  });
+  // Killed outright past the limit, whatever it then exits with. Only the
+  // build itself: a bundler or workerd it started may outlive it on a
+  // developer's machine (CI's runner is thrown away after the run).
+  let tooLong = false;
+  const limit = setTimeout(() => {
+    tooLong = true;
+    build.kill("SIGKILL");
+  }, buildMs);
+  const built = Promise.withResolvers<null>();
+  build.on("error", built.reject);
+  build.on("close", (code, signal) => {
+    clearTimeout(limit);
+    if (tooLong) {
+      built.reject(
+        new Error(
+          `The test connectors' build took longer than ${String(buildMs / 1000)} s`
+        )
+      );
+      return;
+    }
+    if (code === 0) {
+      built.resolve(null);
+      return;
+    }
+    built.reject(
+      new Error(
+        `The test connectors' build ${signal === null ? `exited with ${String(code)}` : `got ${signal}`}`
+      )
+    );
+  });
+  await built.promise;
+  let recorded: Recording | null;
+  try {
+    recorded = recordingSchema.parse(
+      JSON.parse(readFileSync(recordingFile, "utf-8"))
+    );
+  } finally {
+    rmSync(recordingFile, { force: true });
+  }
+  project.provide("recording", recorded);
 };
 
 export default setup;

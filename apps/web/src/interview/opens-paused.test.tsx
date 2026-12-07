@@ -32,7 +32,8 @@ import { InterviewPage } from "./page.tsx";
 // pressed yet, so the browser holds sound back: Stephen's voice played to
 // nobody until they paused and carried on (Ruben, 2026-12-04). It opens
 // paused instead, opening no conversation, and their press to go on is
-// what lets him be heard.
+// what lets him be heard. Agreeing to take part asks core once, however
+// fast the button is pressed twice.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -93,8 +94,9 @@ const session: OpenSession = {
   removing: false,
 };
 
-/** Where the page called core, in turn. */
+/** Where the page called core, in turn, and what it asked there. */
 const called: string[] = [];
+const asked: string[] = [];
 
 /** Whether the page opened a conversation with core. */
 const conversationOpened = (): boolean =>
@@ -125,6 +127,9 @@ const opened = async (
       async (input, init) => {
         await Promise.resolve();
         called.push(input);
+        if (typeof init?.body === "string") {
+          asked.push(init.body);
+        }
         return Response.json(
           typeof init?.body === "string" && init.body.includes('"approve"')
             ? { approved: true, receipt: "receipt", at: "2026-12-04T10:01:00Z" }
@@ -176,6 +181,7 @@ describe("opening a spoken interview again before anything was pressed", () => {
     root = undefined;
     releaseInterview();
     called.length = 0;
+    asked.length = 0;
     document.body.replaceChildren();
     Reflect.deleteProperty(navigator, "userActivation");
     vi.useRealTimers();
@@ -227,5 +233,37 @@ describe("opening a spoken interview again before anything was pressed", () => {
       thanked: document.body.textContent?.includes("Thank you, Oli.") ?? false,
       pausedAgain: button("Continue") !== undefined,
     }).toStrictEqual({ thanked: true, pausedAgain: false });
+  });
+
+  it("asks core once to keep that they take part, though Let’s start is pressed twice at once", async () => {
+    await opened(
+      {
+        ...underWay,
+        told: false,
+        startedAt: null,
+        seenAt: undefined,
+        lines: [],
+      },
+      true
+    );
+    // Their language first, as the page asks before anything else.
+    await press("English");
+    // The language comes in on its own time (its messages load), then the ask.
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      if (button("Let’s start") === undefined) {
+        throw new Error("Not asked yet");
+      }
+    });
+    await act(async () => {
+      button("Let’s start")?.click();
+      button("Let’s start")?.click();
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(asked.filter((body) => body.includes('"participate"'))).toHaveLength(
+      1
+    );
   });
 });

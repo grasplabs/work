@@ -5,7 +5,7 @@
 // backdrop first comes into view (field.tsx).
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 
-import { drawn, nothingDrawn } from "./drawing.ts";
+import { nothingDrawn } from "./drawing.ts";
 import type { DrawOptions, Drawing } from "./drawing.ts";
 import type {
   BackdropDither,
@@ -698,7 +698,6 @@ export const startShader = (
       (1 - lamp.y) * element.height
     );
     gl.drawArrays(gl.TRIANGLES, 0, 6);
-    drawn(element);
   };
   const loop = (now: number): void => {
     frame = requestAnimationFrame(loop);

@@ -13,9 +13,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 
+import { tabOn } from "../test-core.ts";
 import {
   organizationRenamed,
-  OrganizationNameOf,
+  useOrganizationName,
 } from "./organization-name.tsx";
 
 // The organization's name in the sidebar against core's answer to its read of the
@@ -38,12 +39,16 @@ const organizationNamed = (name: string): Organization => ({
   logo: null,
 });
 
-/** Lets everything already settled run: core's answer, and React's render of it. */
+/**
+ * Lets everything already settled run: the tab's connection to core, core's
+ * answer, and React's render of it.
+ */
 const settled = async (): Promise<void> => {
-  for (let turn = 0; turn < 10; turn += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one turn after another
-    await Promise.resolve();
-  }
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  setTimeout(() => {
+    resolve(true);
+  }, 0);
+  await promise;
 };
 
 /**
@@ -54,19 +59,28 @@ const textWith = async (
   organization: () => Promise<Organization>,
   then?: () => void
 ): Promise<string> => {
+  const core = tabOn({ organization: { get: organization } });
+  const Name = () => (
+    <span data-slot="organization-name">{useOrganizationName(core)}</span>
+  );
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => {
+  act(() => {
     root.render(
       <I18nProvider i18n={i18n}>
         <RouterContextProvider router={router}>
-          <OrganizationNameOf organization={organization} />
+          <Name />
         </RouterContextProvider>
       </I18nProvider>
     );
-    await settled();
   });
+  // The connection opens, core answers, and React renders the answer: a
+  // turn each, once the name's read has started as it mounted.
+  for (let turn = 0; turn < 5; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one turn after another
+    await act(settled);
+  }
   if (then !== undefined) {
     act(then);
   }

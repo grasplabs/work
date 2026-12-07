@@ -41,6 +41,11 @@ const typed = async (
   return named;
 };
 
+const document = (name: string) => ({
+  name,
+  content: encoder.encode("<w/>"),
+});
+
 describe(officeTypeOf, () => {
   it("names a package by the one main part its content types declare, stored or deflated", async () => {
     await expect(
@@ -429,10 +434,6 @@ describe(officeTypeOf, () => {
     const docm = "application/vnd.ms-word.document.macroEnabled.main+xml";
     const vba = "application/vnd.ms-office.vbaProject";
     const declaration = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
-    const document = (name: string) => ({
-      name,
-      content: encoder.encode("<w/>"),
-    });
     const fetched = await env.ASSETS.fetch(
       "https://assets/uploads/travel-policy.docx"
     );

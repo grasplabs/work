@@ -243,7 +243,8 @@ export const usePlayedThinking = (
     beatsEnd(stepBeats),
     still
   );
-  const beat = at >= 0 ? stepBeats[at] : undefined;
+  // Before the first beat `at` is -1, which no beat has.
+  const beat = stepBeats[at];
   const figure = run.at >= 0 ? shapes[run.at] : undefined;
   const step = steps[run.at];
   return {

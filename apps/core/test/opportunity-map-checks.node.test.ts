@@ -363,24 +363,24 @@ describe("the opportunity map's checks", () => {
   });
 });
 
-describe("whose names the checks catch", () => {
-  /** The problems a point saying `text` gives, with `names` on the staff list and `smallTeams` under five. */
-  const said = (
-    text: string,
-    names: readonly string[] = [
-      "Jan van Dijk",
-      "Peter de Vries",
-      "Anne ter Horst",
-      "Mark Smit",
-    ],
-    smallTeams: readonly string[] = ["IT"]
-  ) =>
-    mapProblems(
-      { ...input, names: [...names], smallTeams: [...smallTeams] },
-      analysis,
-      draftOf(slide({ points: [{ text, sources: ["coverage"] }] }))
-    );
+/** The problems a point saying `text` gives, with `names` on the staff list and `smallTeams` under five. */
+const said = (
+  text: string,
+  names: readonly string[] = [
+    "Jan van Dijk",
+    "Peter de Vries",
+    "Anne ter Horst",
+    "Mark Smit",
+  ],
+  smallTeams: readonly string[] = ["IT"]
+) =>
+  mapProblems(
+    { ...input, names: [...names], smallTeams: [...smallTeams] },
+    analysis,
+    draftOf(slide({ points: [{ text, sources: ["coverage"] }] }))
+  );
 
+describe("whose names the checks catch", () => {
   it("leaves Dutch running text, a drawn step's verb at a sentence's start and a word a small team's short name spells alone", () => {
     expect({
       dutch: said(

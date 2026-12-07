@@ -435,15 +435,11 @@ describe("placing a client and provisioning it, through the admin's entry", () =
       },
     });
 
-    const refusal = await discardClient(
-      { ...env, DB: racing },
-      staff,
-      clientId
-    ).then(
-      () => null,
-      (error: unknown) =>
+    const refusal = await discardClient({ ...env, DB: racing }, staff, clientId)
+      .then(() => null)
+      .catch((error: unknown) =>
         error instanceof DiscardError ? error.code : "thrown"
-    );
+      );
 
     expect({
       refusal,
@@ -583,7 +579,9 @@ describe("placing a client and provisioning it, through the admin's entry", () =
         fromPinnedReleaseId: null,
       },
       { email: null }
-    ).then(() => "answered", String);
+    )
+      .then(() => "answered")
+      .catch(String);
     const pinned = await db
       .select({ pinnedReleaseId: clients.pinnedReleaseId })
       .from(clients)
@@ -621,15 +619,16 @@ describe("placing a client and provisioning it, through the admin's entry", () =
 
     const live = (await setupPage(clientId, "settings", caller)) ?? "";
     const refused = await Promise.all([
-      callServerFn(offboardPlacedClientFn, { clientId }, { email: null }).then(
-        () => "answered",
-        String
-      ),
+      callServerFn(offboardPlacedClientFn, { clientId }, { email: null })
+        .then(() => "answered")
+        .catch(String),
       callServerFn(
         deletePlacedClientFn,
         { clientId, exportConfirmed: true },
         { email: null }
-      ).then(() => "answered", String),
+      )
+        .then(() => "answered")
+        .catch(String),
     ]);
     const offboarded = await callServerFn(
       offboardPlacedClientFn,

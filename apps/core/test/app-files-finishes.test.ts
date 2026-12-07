@@ -157,9 +157,10 @@ describe("an App's files", { timeout: 120_000 }, () => {
     const second = raw.finish(file, gated);
     await scheduler.wait(250);
     letThrough(null);
+    const [firstFinished, secondFinished] = await Promise.all([first, second]);
     const answers = await Promise.all([
-      answerOf(await first),
-      answerOf(await second),
+      answerOf(firstFinished),
+      answerOf(secondFinished),
     ]);
     expect(answers).toStrictEqual([
       "file.content_mismatch",

@@ -1,8 +1,8 @@
-import { pageFramePath, pageModulePath } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { test as base } from "./contexts.ts";
+import { origin } from "./stack.ts";
 
 declare global {
   interface Window {
@@ -42,18 +42,12 @@ const cspReport = /content[ -]security[ -]policy/iu;
 
 /**
  * Whether a console report at `url` is the product page's own: from one
- * of its documents or scripts, not a page's frame or module, and not
- * from where Chromium gives none (a page's frame has an opaque origin).
+ * of its documents or scripts, on the stack's own origin, not an App's
+ * frame or module at its App's address, and not from where Chromium gives
+ * none.
  */
-const fromProductPage = (url: string): boolean => {
-  if (url === "") {
-    return false;
-  }
-  const { pathname } = new URL(url);
-  return (
-    pathname !== pageFramePath && !pathname.startsWith(`${pageModulePath}/`)
-  );
-};
+const fromProductPage = (url: string): boolean =>
+  url !== "" && new URL(url).origin === origin;
 
 /**
  * Adds to `violations` what violates the product page's own policy on

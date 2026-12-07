@@ -11,7 +11,7 @@ import { keepAuditEvent } from "../audit-outbox.ts";
 import { users, verifications } from "../db/core/schema.ts";
 import { uuidSql } from "../db/d1.ts";
 import { mailFlowOf, sendMail } from "../mail.ts";
-import { onboardingStore } from "../onboarding/store.ts";
+import { onboardingStore } from "../onboarding/store-stub.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { guestNow } from "./membership-sql.ts";
 

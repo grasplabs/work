@@ -254,7 +254,7 @@ export const rpcParamNames: ParamNames = {
     "confirm": ["decision","revision","answer"],
     "get": ["decision"],
     "review": ["decision","answer"],
-    "waiting": [],
+    "waiting": ["workflow"],
   },
   "DependenciesRpc": {
     "decide": ["request","decision"],
@@ -374,6 +374,7 @@ export const rpcParamNames: ParamNames = {
     "restore": ["dismissal"],
   },
   "OrgSettingsRpc": {
+    "appsAddress": [],
     "billing": [],
     "ownAgents": [],
     "signIn": [],
@@ -490,7 +491,6 @@ export const rpcParamNames: ParamNames = {
     "candidateRunTrace": ["id","runId"],
     "catalog": [],
     "create": ["name","title"],
-    "define": ["id","input"],
     "delete": ["id"],
     "draft": ["id"],
     "edit": ["id","input"],
@@ -503,6 +503,7 @@ export const rpcParamNames: ParamNames = {
     "pendingBindings": [],
     "pendingBindingsOf": ["id"],
     "publishContract": ["input"],
+    "published": ["id"],
     "releaseName": ["name"],
     "resetState": ["id"],
     "resume": ["id"],

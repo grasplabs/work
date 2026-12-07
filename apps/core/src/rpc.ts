@@ -4,6 +4,7 @@ import {
   requestErrors,
   toOpaqueError,
 } from "@grasp-os/shared/errors";
+import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { pageLimits } from "@grasp-os/shared/pages";
 import type { CoreApi, Identity, SignInOption } from "@grasp-os/shared/rpc";
@@ -32,7 +33,7 @@ import {
   sessionRecheckMs,
 } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { SessionRpc } from "./session-rpc.ts";
+import type { SessionRpc } from "./session-rpc.ts";
 import { followObject } from "./upstream.ts";
 
 /** What the frontend reaches over `/rpc`, signed in or not. */
@@ -85,8 +86,19 @@ export const toClientError = (
 ): Error | undefined =>
   isExpectedError(error) ? undefined : toOpaqueError(error, { requestId });
 
-/** The close code a connection gets when its session ends. */
+/**
+ * The close code a connection gets when its session ends before its time:
+ * signed out, here or elsewhere, revoked, removed.
+ */
 export const sessionEndedCloseCode = 4401;
+
+/**
+ * The close code a connection gets when its session ran its fixed length
+ * (auth/auth.ts `sessionLifetimeMs`): the page keeps what the person typed
+ * and didn't send, for them to find once they sign in again (the web's
+ * core-connection.ts). A session ended before then never gets it.
+ */
+export const sessionExpiredCloseCode = 4410;
 
 /**
  * The close code a connection gets when its session couldn't be read as a
@@ -194,16 +206,22 @@ const personSocketRetryMs = [1000, 2000, 5000, 15_000, 30_000] as const;
  * - A telling forged, late or twice: it only makes the connection read;
  *   its own session decides.
  */
-const sessionApi = (
+const sessionApi = async (
   { env, headers, connectedAs, sessionId, expiresAt }: ConnectionSession,
   server: WebSocket
-): SessionRpc => {
+): Promise<{ session: SessionRpc; endConnection: () => void }> => {
+  // What a session reaches loads only for a connection signed in, not for
+  // the sign-in page's; first, so that what follows sets up at once, before
+  // the socket can close or the session end.
+  const { SessionRpc } = await import("./session-rpc.ts");
   /**
-   * Whether the connection is open and belongs to the request running
-   * now. A timer runs in the request that set it, but a clock something
-   * else drives (a faked one, moved on inside another Durable Object's
-   * request) can run it in another's, where workerd refuses even a look
-   * at the socket: that request leaves the connection alone.
+   * Whether the socket is open and belongs to the request running now. A
+   * timer runs in the request that set it, but a clock something else
+   * drives (a faked one, moved on inside another Durable Object's request)
+   * can run it in another's, where workerd refuses even a look at the
+   * socket: that request leaves the socket alone. Only closing the socket
+   * waits on it; ending the connection or what it may do never does
+   * (`endConnection`, `endAuthority`).
    */
   const openHere = (): boolean => {
     try {
@@ -212,14 +230,71 @@ const sessionApi = (
       return false;
     }
   };
+  // The connection's end: what it follows lets go, and it starts following
+  // nothing more (drafts-rpc.ts, chats-rpc.ts).
+  const closing = new AbortController();
+  // The end of what it may do: no area is handed out for it any more
+  // (session-rpc.ts), and no check passes (`check` below).
+  const ending = new AbortController();
+  /**
+   * Ends the connection, at once, however it ends: the page closing it
+   * (its close and error), Cap'n Web aborting it (an abort the page sent,
+   * a message too large), serveRpc ending it (the invocation out of
+   * subrequests), whatever state the socket is in, so a socket left
+   * closing never keeps a follow. What a call already made on it writes
+   * commits, its answer going nowhere, as when it dropped mid-call: the
+   * person behind it still is (`endAuthority` is for when they no longer
+   * are).
+   */
+  const endConnection = (): void => {
+    // `check` forgets its reading as this aborts (below).
+    closing.abort();
+  };
+  /**
+   * Ends what the connection may do, at once: its session ended (`close`,
+   * a reading that finds it gone) or can't be read (`verify`), whatever
+   * state the socket is in. Nothing more is handed out for it, no check
+   * passes, a call still waiting is refused, and the connection ends.
+   */
+  const endAuthority = (): void => {
+    ending.abort();
+    endConnection();
+  };
+  /**
+   * Closes the connection as its session ended: as run out once its time
+   * has come, whichever way it was found (the timer below, or a reading
+   * that finds it gone), and as ended before its time otherwise. Its time
+   * is core's own clock against the session's own end, so no skew.
+   */
   const close = (): void => {
-    if (openHere()) {
+    endAuthority();
+    if (!openHere()) {
+      return;
+    }
+    if (Date.now() >= expiresAt.getTime()) {
+      server.close(sessionExpiredCloseCode, "Session expired");
+    } else {
       server.close(sessionEndedCloseCode, "Session ended");
     }
   };
+  /**
+   * The last reading made after the connection ended, handed out again by
+   * a later reading that finds the same: `check` answers the same object
+   * for as long as one reading holds (query-subscriptions.ts `LiveReads`),
+   * which a push's gate compares to see whether a newer reading changed
+   * anything; a new object each time would have it pass the gate again
+   * without end.
+   */
+  let afterEnd: Identity | undefined;
   const check = recheckedEvery(
     sessionRecheckMs,
     async (): Promise<Identity> => {
+      // Nothing passes once what the connection may do ended
+      // (`endAuthority`), nor is a reading kept for it: a call or a watch
+      // already on its way reads here and is refused.
+      if (ending.signal.aborted) {
+        throw authErrors.create("auth.unauthenticated");
+      }
       // A guest's too: each namespace answers them as nobody but for
       // what guest-access.ts opens to them (session-rpc.ts). Whose it
       // was is known, so their membership is read beside the session.
@@ -228,15 +303,40 @@ const sessionApi = (
         headers,
         connectedAs.userId
       );
+      if (ending.signal.aborted) {
+        throw authErrors.create("auth.unauthenticated");
+      }
       const identity = signedIn?.person;
       if (identity?.userId !== connectedAs.userId) {
-        // After the refusal is on its way to the client.
+        // Ended at once; the socket closed after the refusal is on its way
+        // to the client.
+        endAuthority();
         setTimeout(close, 0);
         throw authErrors.create("auth.unauthenticated");
+      }
+      // A reading made as or after the connection ended answers the call
+      // that asked, and is kept for no other: nothing would tell this one
+      // of the session's end.
+      if (closing.signal.aborted) {
+        check.forget();
+        if (
+          afterEnd !== undefined &&
+          canonicalJson({ ...afterEnd }) === canonicalJson({ ...identity })
+        ) {
+          return afterEnd;
+        }
+        afterEnd = identity;
       }
       return identity;
     }
   );
+  // With the connection gone, nothing tells it of its session's end any
+  // more (its timer and the person's socket stop): every later reading is
+  // made afresh (`check` keeps none from here on). An abort runs its
+  // listeners at once, before `endConnection` returns.
+  closing.signal.addEventListener("abort", () => {
+    check.forget();
+  });
   /**
    * Reads the session again, told to (person-connections.ts): closes the
    * connection if it ended. Tellings that come together share readings
@@ -244,9 +344,9 @@ const sessionApi = (
    * of their connections two readings at most, not one per session ended.
    */
   const readNow = coalesced(async (): Promise<void> => {
-    // Closed meanwhile (a reading queued behind the one that closed it):
+    // Ended meanwhile (a reading queued behind the one that ended it):
     // nobody is left to read for.
-    if (!openHere()) {
+    if (ending.signal.aborted) {
       return;
     }
     check.forget();
@@ -273,8 +373,11 @@ const sessionApi = (
     try {
       await check();
     } catch (error) {
-      if (!isExpectedError(error) && openHere()) {
-        server.close(sessionUnverifiedCloseCode, "Session unverified");
+      if (!isExpectedError(error)) {
+        endAuthority();
+        if (openHere()) {
+          server.close(sessionUnverifiedCloseCode, "Session unverified");
+        }
       }
       throw error;
     }
@@ -298,7 +401,7 @@ const sessionApi = (
    */
   const follow = async (): Promise<void> => {
     for (let attempt = 0; ; attempt += 1) {
-      if (closed) {
+      if (closed || ending.signal.aborted) {
         return;
       }
       try {
@@ -331,7 +434,7 @@ const sessionApi = (
           },
           logged: { purpose: "connection" },
         });
-        if (closed) {
+        if (closed || ending.signal.aborted) {
           followed[Symbol.dispose]();
           return;
         }
@@ -351,17 +454,24 @@ const sessionApi = (
     }
   };
   void follow();
-  // What the connection follows ends with it (drafts-rpc.ts).
-  const ending = new AbortController();
   const end = (): void => {
     closed = true;
     expiry.stop();
     following?.[Symbol.dispose]();
-    ending.abort();
+    endConnection();
   };
   server.addEventListener("close", end);
   server.addEventListener("error", end);
-  return new SessionRpc(env, callCheck, sessionId, ending.signal);
+  return {
+    session: new SessionRpc(
+      env,
+      callCheck,
+      sessionId,
+      closing.signal,
+      ending.signal
+    ),
+    endConnection,
+  };
 };
 
 /**
@@ -375,10 +485,18 @@ const browserConnection = async (
   env: Env,
   headers: Headers,
   server: WebSocket
-): Promise<{ api: CoreRpc; signedIn: boolean }> => {
-  const signedIn = await connectionSession(env, headers);
-  const session = signedIn
-    ? sessionApi(
+): Promise<{
+  api: CoreRpc;
+  signedIn: boolean;
+  endConnection: (() => void) | undefined;
+}> => {
+  // No cookie, no session to read: the sign-in page's connection reads
+  // none, nor loads what reading one takes (auth/auth.ts, its SSO plugin).
+  const signedIn = headers.has("cookie")
+    ? await connectionSession(env, headers)
+    : undefined;
+  const opened = signedIn
+    ? await sessionApi(
         {
           env,
           headers,
@@ -390,8 +508,10 @@ const browserConnection = async (
       )
     : undefined;
   return {
-    api: new CoreRpc(signInOptions(env), mailSends(env), session),
-    signedIn: session !== undefined,
+    api: new CoreRpc(signInOptions(env), mailSends(env), opened?.session),
+    signedIn: opened !== undefined,
+    // A connection signed out follows nothing, and reads no session.
+    endConnection: opened?.endConnection,
   };
 };
 
@@ -422,7 +542,12 @@ export const serveRpc = (
   server: WebSocket,
   api: InstanceType<typeof CoreRpcTarget>,
   accounting: RpcAccountingLimits,
-  requestId: string
+  requestId: string,
+  /**
+   * Ends the connection (`sessionApi`), called before it ends here; none
+   * for a connection signed out, which follows nothing.
+   */
+  endConnection?: () => void
 ): void => {
   // Cap'n Web also passes the reason a session ended through onSendError.
   // A connection's end is how sessions normally end, so that isn't logged
@@ -457,15 +582,34 @@ export const serveRpc = (
   server.addEventListener("close", ({ code, wasClean }) => {
     ended({ ended: "closed", code, wasClean: String(wasClean) });
   });
+  // Cap'n Web aborts the session through the transport, for an abort the
+  // page sent or a message the accountant refused either way: the
+  // connection ends first (what it follows), before the socket starts to
+  // close.
+  const socket = new WebSocketTransport(server);
   const transport = accountedTransport(
-    new WebSocketTransport(server),
+    {
+      send: (message) => {
+        try {
+          socket.send(message);
+        } catch (error) {
+          endConnection?.();
+          throw error;
+        }
+      },
+      receive: async () => await socket.receive(),
+      abort: (reason) => {
+        endConnection?.();
+        socket.abort(reason);
+      },
+    },
     accounting,
     () => requestErrors.create("request.too_expensive"),
     isolateRpcHeld
   );
   // The session runs itself from its read loop; the socket and the
   // transport keep it reachable for as long as the connection is open.
-  const connection = new RpcSession(transport, api, {
+  const _connection = new RpcSession(transport, api, {
     limits: {
       maxDepth: pageLimits.rpc.maxDepth,
       maxBigIntDigits: pageLimits.rpc.maxBigIntDigits,
@@ -476,6 +620,7 @@ export const serveRpc = (
       // every call after would fail. The connection closes for the page
       // to connect again, a new invocation with its own.
       if (outOfSubrequests(error) && open) {
+        endConnection?.();
         server.close(reconnectCloseCode, "Connect again");
       }
       // Every call of the tab goes over this one connection, so each
@@ -493,7 +638,6 @@ export const serveRpc = (
       return sent;
     },
   });
-  void connection;
 };
 
 /**
@@ -532,18 +676,27 @@ export const rpcResponse = async (
     );
   }
 
+  // Only the upgrade's cookie, and none if it is blank: a connection with
+  // no cookie reads no session (`browserConnection`).
   const cookie = request.headers.get("Cookie");
-  const headers = new Headers(cookie === null ? {} : { cookie });
+  const headers = new Headers(
+    cookie === null || cookie.trim() === "" ? {} : { cookie }
+  );
   const { 0: client, 1: server } = new WebSocketPair();
   server.accept();
   // A connection that isn't signed in holds little; every connection of the
   // isolate together holds no more than `isolateRpcHeld`.
-  const { api, signedIn } = await browserConnection(env, headers, server);
+  const { api, signedIn, endConnection } = await browserConnection(
+    env,
+    headers,
+    server
+  );
   serveRpc(
     server,
     api,
     signedIn ? coreRpcAccounting : signedOutRpcAccounting,
-    requestId
+    requestId,
+    endConnection
   );
   return new Response(null, { status: 101, webSocket: client });
 };
