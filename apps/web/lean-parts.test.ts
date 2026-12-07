@@ -30,7 +30,7 @@ const whole = [
 
 describe("the stylesheet's parts", () => {
   it("paints first with every rule written by hand, in order", () => {
-    expect(stylesheetPart(whole, "hand")).toBe(
+    expect(stylesheetPart(whole, { hand: true, used: new Set() })).toBe(
       [
         // The layers' order said by their first blocks, as Lightning CSS
         // writes it, and the font after them, which no order changes.
@@ -62,9 +62,42 @@ describe("the stylesheet's parts", () => {
     );
   });
 
+  it("keeps a generated rule only where a selector names used classes alone", () => {
+    const rules = [
+      ".x1abcde.x2fghij{margin:0}",
+      ".x1abcde .x3klmno,.x4pqrst{padding:0}",
+      ".x1abcde:where(.x-default-marker:hover *){color:red}",
+    ].join("");
+    expect(
+      stylesheetPart(rules, { used: new Set(["x1abcde", "x4pqrst"]) })
+    ).toBe(".x1abcde .x3klmno,.x4pqrst{padding:0}");
+  });
+
+  it("paints first with the hand-written rules and those of what index.html draws, in one part", () => {
+    expect(
+      stylesheetPart(whole, {
+        hand: true,
+        used: new Set(["x2fghij"]),
+        animations: false,
+      })
+    ).toBe(
+      [
+        "@layer base{html{color:red}}",
+        "@layer utilities;",
+        "@font-face{font-family:Geist;src:url(geist.woff2)}",
+        ".painted-field{color:#00f}",
+        ".dark .painted-field{color:green}",
+        "@media (prefers-reduced-motion:reduce){.calm{transition:none}}",
+        ".x2fghij:not(#\\#){padding:0}",
+      ].join("")
+    );
+  });
+
   it("refuses a rule written by hand after a generated one", () => {
     expect(() =>
-      stylesheetPart(".x1abcde{margin:0}.painted-field{color:blue}", "hand")
+      stylesheetPart(".x1abcde{margin:0}.painted-field{color:blue}", {
+        hand: true,
+      })
     ).toThrow("a rule written by hand follows a generated one");
   });
 

@@ -345,9 +345,14 @@ describe("a declared poll the vendor refuses for the connection's access", () =>
   });
 
   it("keeps a source whose refusal marked its connection waiting as the connection does, never told as failing, and reads it once connected again", async () => {
-    answering = "broken";
+    // A declared event's: signing in again leaves its failures as they
+    // were (`signedInSources` gives only a sync's a fresh start).
+    answering = "data";
     const connection = await connected(readOwn);
-    const listeners = [dealsSync(connection)];
+    const listeners = [dealWon(connection)];
+    await sync(listeners);
+    later();
+    answering = "broken";
     for (let failed = 1; failed < failedLimit; failed += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one sync after another
       await sync(listeners);

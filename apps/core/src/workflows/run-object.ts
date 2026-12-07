@@ -9,6 +9,7 @@ import type { RunNotification } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
 import { objectEnv } from "../durable-objects.ts";
+import { watcherHandlers } from "../socket-watchers.ts";
 import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
@@ -17,6 +18,7 @@ import { newAiCalls } from "./host.ts";
 import type { AiCalls } from "./host.ts";
 import { sharesReleased } from "./quotas.ts";
 import { projectResourceRun, settleResourceControls } from "./resource-runs.ts";
+import { acceptRunFollower, tellRunFollowers } from "./run-followers.ts";
 import type { EngineStatus } from "./runs.ts";
 import type { StepError } from "./sealed-isolate.ts";
 import type { RunModelCalls, SentCalls } from "./sealed-run.ts";
@@ -305,6 +307,11 @@ const unfinished = (mark: CancelMark | undefined): mark is CancelMark =>
 // It tells core of each status a run takes, through its durable outbox, in
 // order and at least once (`notify`): core's record of the run follows the
 // engine, and only the engine (resource-runs.ts, `projectResourceRun`).
+//
+// It tells the pages that follow the run that it changed (run-followers.ts):
+// after each write of its journal commits, and again once core's record
+// of it caught up with a status (`notify`), so a page never reads a
+// change before core has it.
 //
 // No route reaches it: it is registered privately, its namespace bound to
 // core alone.
@@ -610,7 +617,48 @@ export class WorkflowRuns extends WorkflowRun<Env> {
     });
     if (pin?.type === "resource" || pin?.type === "candidate") {
       await this.#independentNotified(pin, latest);
+      // Core's record has the status now: a page reads it.
+      tellRunFollowers(this.ctx);
     }
+  }
+
+  /**
+   * A change core made of the run alone, which this object never wrote
+   * (engine.ts, `tellRunFollowersOf`): the pages that follow it read it
+   * again.
+   */
+  tellFollowers(): void {
+    tellRunFollowers(this.ctx);
+  }
+
+  /** Each write of the run's journal: the pages that follow it read it again. */
+  // oxlint-disable-next-line grasp/no-unbounded-rpc-target -- the engine's hook, as `definition`
+  protected override committed(): void {
+    tellRunFollowers(this.ctx);
+  }
+
+  /**
+   * A page of the person the request names follows the run
+   * (run-followers.ts): core's Worker's socket, once core checked they may
+   * read it (workflow-resources-rpc.ts).
+   */
+  override fetch(request: Request): Response {
+    return acceptRunFollower(this.ctx, request);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketMessage(socket: WebSocket): void {
+    watcherHandlers.message(socket);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketClose(socket: WebSocket, code: number): void {
+    watcherHandlers.close(socket, code);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketError(socket: WebSocket): void {
+    watcherHandlers.error(socket);
   }
 
   /**

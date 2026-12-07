@@ -62,6 +62,24 @@ const wait = async (ms: number): Promise<void> => {
   await promise;
 };
 
+/**
+ * Runs `run` once the browser has room to spare, by `timeout` at the
+ * latest; where it can't tell (Safari has no idle callback), on the next
+ * turn. What it returns stops the wait.
+ */
+const whenIdle = (run: () => void, timeout: number): (() => void) => {
+  if (typeof window.requestIdleCallback === "function") {
+    const idle = window.requestIdleCallback(run, { timeout });
+    return () => {
+      window.cancelIdleCallback(idle);
+    };
+  }
+  const timer = window.setTimeout(run, 0);
+  return () => {
+    window.clearTimeout(timer);
+  };
+};
+
 const frame = async (): Promise<void> => {
   const { promise, resolve } = Promise.withResolvers<number>();
   requestAnimationFrame(resolve);
@@ -85,13 +103,17 @@ const settled = async (since: number): Promise<void> => {
   look();
   await promise;
   const idle = Promise.withResolvers<boolean>();
-  requestIdleCallback(
+  const stop = whenIdle(
     () => {
       idle.resolve(true);
     },
-    { timeout: Math.max(PATIENCE_MS - (performance.now() - since), 200) }
+    Math.max(PATIENCE_MS - (performance.now() - since), 200)
   );
-  await idle.promise;
+  try {
+    await idle.promise;
+  } finally {
+    stop();
+  }
   await frame();
   await frame();
 };

@@ -1,5 +1,5 @@
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { env } from "cloudflare:workers";
 
 import { memberOf } from "../src/auth/identity.ts";
@@ -45,7 +45,7 @@ export const agentWriting = async (
 export const chatWriting = async (
   person: { userId: string },
   chatId: string,
-  subject: Subject,
+  subject: ChatSubject,
   turnId: string
 ): Promise<DraftWriter> => {
   const chat = chatSession(env, {

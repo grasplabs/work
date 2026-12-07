@@ -158,6 +158,25 @@ const audio = (): AudioContext | null => {
   return context;
 };
 
+/**
+ * Lets the page's voice be heard, on a press: the browser allows sound
+ * only in answer to one, and a line said later, once a fetch came back, no
+ * longer is. Never waits, and a refusal only leaves it held back, as before.
+ */
+export const unlockAudio = (): void => {
+  const made = audio();
+  if (made === null || made.state === "running") {
+    return;
+  }
+  void (async () => {
+    try {
+      await made.resume();
+    } catch {
+      // Held back still: lines are read at the pace of speech.
+    }
+  })();
+};
+
 /** The page's language, as the voice takes it. */
 const languageNow = () => {
   const parsed = interviewLocaleSchema.safeParse(i18n.locale);
@@ -367,6 +386,18 @@ const hurry = (key: string): void => {
 
 const clips = new Map<string, Promise<Clip>>();
 
+/** What a clip is kept by: its language, voice, tone and words. */
+const clipKeyOf = (text: string, voicing: Voicing): string =>
+  [languageNow(), voicing.speaker, voicing.tone ?? "", text].join("|");
+
+/** A piece of the line being said is about to be heard: fetched now if it still waits its turn. */
+const hurryPiece = (said: Line, at: number): void => {
+  const piece = said.pieces[at];
+  if (piece !== undefined) {
+    hurry(clipKeyOf(piece.text, said.voicing));
+  }
+};
+
 /**
  * A line fetched once per language, voice and tone; one that could not be
  * heard is asked for again next time. With `now`, it is about to be said,
@@ -377,9 +408,7 @@ const clipOf = async (
   voicing: Voicing,
   now: boolean
 ): Promise<Clip> => {
-  const key = [languageNow(), voicing.speaker, voicing.tone ?? "", text].join(
-    "|"
-  );
+  const key = clipKeyOf(text, voicing);
   const found = clips.get(key);
   if (found !== undefined) {
     if (now) {
@@ -418,6 +447,16 @@ export const piecesOf = (text: string): { text: string; from: number }[] => {
     at = from + piece.length;
     return [{ text: piece, from }];
   });
+};
+
+/**
+ * Fetches a line ahead as it is said in pieces (`sayInPieces`), a
+ * sentence each, so its first sentence is heard the moment it is said.
+ */
+export const prepareSentences = (text: string, voicing: Voicing): void => {
+  for (const piece of piecesOf(text)) {
+    prepare(piece.text, voicing);
+  }
 };
 
 /** What a line's growing tells before it plays: nothing yet. */
@@ -665,6 +704,8 @@ const playHeard = (
     const from = schedule.length;
     schedule.push(...placed(own.schedule));
     shown();
+    // The piece after it is needed next: it goes ahead of what is fetched ahead.
+    hurryPiece(said, at + 1);
     // Its words light up at the pace of speech until the voice's own timing is known: usually well before it is all said.
     void (async () => {
       const timing = await own.timed;
@@ -712,6 +753,7 @@ const playHeard = (
   };
   const onward = async (at: number): Promise<void> => {
     const next = coming[at];
+    hurryPiece(said, at);
     if (next === undefined) {
       // All that is known of it is said: it ends here, or goes on once more of it comes.
       if (said.open) {
@@ -741,11 +783,13 @@ const playHeard = (
 
 /** Says line `id`, as one clip or piece after piece, each fetched as soon as it is known. */
 const play = async (id: number, said: Line): Promise<void> => {
-  // Ahead of what is fetched ahead: the first piece is heard as soon as it is ready, and the rest is made while it is said.
+  // Ahead of what is fetched ahead: the first piece is heard as soon as it is ready. The rest is
+  // made while it is said, in turn with what is fetched ahead, so a long line never asks the voice
+  // for all its pieces at once; each goes first as the one before begins (`hurryPiece`).
   const coming: Promise<Clip>[] = [];
   said.grew = () => {
     for (const piece of said.pieces.slice(coming.length)) {
-      coming.push(clipOf(piece.text, said.voicing, true));
+      coming.push(clipOf(piece.text, said.voicing, coming.length === 0));
     }
   };
   said.grew();
