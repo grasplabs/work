@@ -81,7 +81,7 @@ const decisionIn = async (page: Page, name: string): Promise<void> => {
 
 /**
  * Makes a new workflow saying what it should do, which Grasp's chat draws
- * as the approval on its Flow, and publishes it, its first version, as the
+ * as the approval on its canvas, and publishes it, its first version, as the
  * builder on `page`: its ID and name.
  */
 const drawnAndPublished = async (
@@ -102,13 +102,13 @@ const drawnAndPublished = async (
     .getByRole("region", { name: "Here's what Grasp will make" })
     .getByRole("button", { name: "Build it" })
     .click(agentTurn);
-  await expect(page).toHaveURL(/\/workflows\/[^/?]+\?view=flow$/u, agentTurn);
+  await expect(page).toHaveURL(/\/workflows\/[^/?]+$/u, agentTurn);
   await expect(
     page.getByRole("heading", { level: 1, name: planned, exact: true })
   ).toBeAttached(pageRead);
   const workflow = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 
-  // The chat docked beside the Flow draws the approval.
+  // The chat docked beside the canvas draws the approval.
   const chat = page.getByRole("region", { name: "Chat" });
   await expect(chat.getByText(approvalDrawn)).toBeVisible(agentTurn);
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
@@ -266,11 +266,12 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   const url = (await copied("Copy the URL").textContent()) ?? "";
   await adding.getByRole("button", { name: "Done" }).click();
 
-  // The builder starts the workflow on its invoices, from What starts it
-  // in the Workshop on its page: its Settings' Triggers.
+  // The builder starts the workflow on its invoices, from its Triggers,
+  // a row of its own level of the sidebar.
   await page.goto(`/workflows/${workflow}`);
   await page
-    .getByRole("button", { name: "Open What starts it" })
+    .getByRole("navigation", { name: /s page$/u })
+    .getByRole("link", { name: "Triggers", exact: true })
     .click(pageRead);
   await page.getByRole("button", { name: "Add a trigger" }).click();
   const adder = page.getByRole("dialog", { name: "Add a trigger" });
@@ -282,7 +283,10 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   await page.getByRole("option", { name: sourceName }).click();
   await adder.getByLabel("Event type").fill("invoice.received");
   await adder.getByRole("button", { name: "Add the trigger" }).click();
-  await expect(page.getByText("Waiting for an admin")).toBeVisible(pageRead);
+  const triggers = page.getByRole("region", { name: "Triggers", exact: true });
+  await expect(triggers.getByText("Waiting for an admin")).toBeVisible(
+    pageRead
+  );
 
   // Its start waits for an admin, who allows it from their inbox. The
   // request names the trigger by its kind and source, and asks to let the
@@ -299,7 +303,7 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   await expect(
     page.getByText(`On invoice.received events from ${sourceName}`)
   ).toBeVisible(pageRead);
-  await expect(page.getByText("Waiting for an admin")).toHaveCount(0);
+  await expect(triggers.getByText("Waiting for an admin")).toHaveCount(0);
 
   // An event signed with the source's secret starts a run.
   const body = JSON.stringify({

@@ -7,16 +7,16 @@ import { test } from "./csp.ts";
 import { apiOf, peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { toastSaying } from "./said.ts";
-import { goTo } from "./tabs-nav.ts";
 
 // An independent workflow its builder publishes, runs, pauses and rolls
 // back. Its definition is written into its draft as Grasp's chat writes
 // it (here over the RPC, as a test sets up; people don't edit it by
-// hand). The workflow opens on its page, whose Workshop opens its Steps:
-// the Flow, drawn from the draft every builder shares, read only. Publish, in its
-// bar, makes the draft the team's. A run opens on a page of its own. Its
-// History rolls back to a version. Making one with Grasp's chat is
-// workflow-drawn-decides.e2e.ts.
+// hand). The workflow opens on its canvas, drawn from the draft every
+// builder shares, read only, with Run on the canvas's bar; its sidebar
+// has Runs and its Settings. Publish, in its bar, makes the draft the
+// team's. A run opens on a page of its own. Its General settings pause
+// it; its History rolls back to a version. Making one with Grasp's chat
+// is workflow-drawn-decides.e2e.ts.
 
 /** How long a read from core may take to show. */
 const pageRead = { timeout: 15_000 };
@@ -93,18 +93,15 @@ const written = async (
 };
 
 /**
- * Opens builder tool `name` of the workflow on `page` from the Workshop
- * on its page: Steps, Runs and tests, or Settings.
+ * Opens row `name` of the workflow's own level of the sidebar on `page`:
+ * Runs, which also says how many runs there are ("Runs 1 run"), or a
+ * section of its Settings.
  */
-const view = async (page: Page, name: string): Promise<void> => {
-  await page.goto(new URL(page.url()).pathname);
-  await page.getByRole("button", { name: `Open ${name}` }).click(pageRead);
-};
-
-/** Opens section `name` of the workflow's Settings on `page`. */
-const section = async (page: Page, name: string): Promise<void> => {
-  await view(page, "Settings");
-  await goTo(page.getByRole("navigation", { name: "Settings sections" }), name);
+const open = async (page: Page, name: string | RegExp): Promise<void> => {
+  await page
+    .getByRole("navigation", { name: /s page$/u })
+    .getByRole("link", { name, exact: true })
+    .click(pageRead);
 };
 
 /** A step that waits a second, as `id`. */
@@ -178,8 +175,8 @@ test("a builder sees every declared branch of the checked definition, a test run
   const core = coreAnswers(page);
   const { id, name } = await create(page, builder);
 
+  // Its canvas, where it opens, follows the draft as it is written.
   await written(builder, id, routing());
-  await view(page, "Steps");
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
   const route = diagram.getByRole("listitem", { name: "Route" });
   // Its ways, each a list in it, named on its line on the canvas.
@@ -196,7 +193,7 @@ test("a builder sees every declared branch of the checked definition, a test run
 
   await publish(page, core);
 
-  // A run of the live version, started with Run in the bar.
+  // A run of the live version, started with Run on the canvas's bar.
   await page.getByRole("button", { name: "Run", exact: true }).click();
   const start = page.getByRole("dialog", { name: "Start a run" });
   await start.getByLabel("who").fill("Ada");
@@ -213,9 +210,9 @@ test("a builder sees every declared branch of the checked definition, a test run
   await publish(page, core);
 
   // Runs: the run of version 1, on its own page, with what it returned to
-  // whoever started it, and in its Workshop each step its journal recorded
-  // laid over its version's diagram, marking only the tasks it reached.
-  await view(page, "Runs and tests");
+  // whoever started it, and each step its journal recorded laid over its
+  // version's diagram, marking only the tasks it reached.
+  await open(page, /^Runs\b/u);
   await page
     .getByRole("table", { name: "Runs" })
     .getByRole("row")
@@ -251,11 +248,16 @@ test("a builder sees every declared branch of the checked definition, a test run
   ).toHaveAttribute("data-state", "none");
   await page.goBack();
 
-  // Paused once the person says so and the moment to take it back has
-  // passed: it says so, and Resume runs it again.
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  // Paused from its General settings once the person says so and the
+  // moment to take it back has passed: it says so, in the page's bar and in
+  // General's Status, and Resume runs it again.
+  await open(page, "General");
+  await page
+    .getByRole("button", { name: "Pause", exact: true })
+    .click(pageRead);
   await page.getByRole("button", { name: "Pause it" }).click();
-  await expect(page.getByText("Paused", { exact: true })).toBeAttached(
+  await expect(page.getByText("Paused", { exact: true })).toHaveCount(
+    2,
     pageRead
   );
   await page.getByRole("button", { name: "Resume" }).click();
@@ -266,7 +268,7 @@ test("a builder sees every declared branch of the checked definition, a test run
   // Its History restores the first version as the draft, once the person
   // confirms, and publishing it makes that the team's again, as a new
   // version.
-  await section(page, "History");
+  await open(page, "History");
   const versions = page.getByRole("region", { name: "Versions" });
   const first = versions.getByRole("listitem").last();
   const named = await first.textContent();

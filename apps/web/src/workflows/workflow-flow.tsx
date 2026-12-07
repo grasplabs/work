@@ -11,6 +11,7 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
@@ -54,6 +55,7 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { formatList } from "../format.ts";
 import {
@@ -369,12 +371,14 @@ const Caption = ({ drawn }: { drawn: boolean }) => {
 };
 
 /** Nothing to draw: `words`, in the middle of the room the canvas would take. */
-const Nothing = ({ words }: { words: string }) => (
+const Nothing = ({ words, run }: { words: string; run?: ReactNode }) => (
   <div {...stylex.props(styles.nothing)}>
     <Empty size="sm" style={styles.empty}>
       <EmptyHeader>
         <EmptyDescription>{words}</EmptyDescription>
       </EmptyHeader>
+      {/* Run stays at hand with no drawing to carry its bar. */}
+      {run === undefined ? null : <EmptyContent>{run}</EmptyContent>}
     </Empty>
   </div>
 );
@@ -426,9 +430,12 @@ const useOpenStep = (diagram: WorkflowDiagram | null) => {
 export const WorkflowFlow = ({
   draft,
   trigger,
+  run,
 }: {
   draft: WorkflowDraft;
   trigger: TriggerKind | null | undefined;
+  /** Run, which starts its live version by hand; none before one is live. */
+  run?: ReactNode;
 }) => {
   const { t } = useLingui();
   const diagram = useDrawn(draft);
@@ -440,6 +447,7 @@ export const WorkflowFlow = ({
         // Nothing passed yet, as a new workflow starts: its builders
         // tell Grasp how the work runs, in its chat beside the Flow.
         <Nothing
+          run={run}
           words={t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}
         />
       ) : (
@@ -470,6 +478,7 @@ export const WorkflowFlow = ({
                   onClose: close,
                 }
           }
+          run={run}
           source={draft.source}
           trigger={trigger}
         />
@@ -485,8 +494,11 @@ export const WorkflowFlow = ({
  */
 export const LiveFlow = ({
   published,
+  run,
 }: {
   published: WorkflowPublishedDiagram | null;
+  /** Run, which starts it by hand. */
+  run?: ReactNode;
 }) => {
   const { t } = useLingui();
   const { step, open, close } = useOpenStep(published?.diagram ?? null);
@@ -502,6 +514,7 @@ export const LiveFlow = ({
           diagram={published.diagram}
           label={t`Diagram`}
           onStep={open}
+          run={run}
           panel={
             step === null
               ? undefined

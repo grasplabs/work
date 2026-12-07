@@ -245,6 +245,14 @@ export const PageWithPanel = ({
 };
 
 /**
+ * Whether the page's panel stands beside it, rather than in a sheet over
+ * it where the card is too narrow: for the page's own button, which shows
+ * an open panel beside it as pressed, and opens the sheet only when asked.
+ */
+export const usePanelBeside = (): boolean =>
+  use(SeatContext)?.placement !== "sheet";
+
+/**
  * The page's side panel, seated by the frame. `open` is the page's own
  * state: it shows the panel beside a page with room at once, and in a
  * sheet only when it turns true there (the page's own button), so a page

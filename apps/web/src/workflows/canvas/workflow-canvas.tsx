@@ -11,6 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@grasp-os/ui/components/popover";
+import { Separator } from "@grasp-os/ui/components/separator";
 import {
   CalendarIcon,
   CircleCheckIcon,
@@ -61,8 +62,9 @@ import type { CanvasLayout, LaneLabel, PlacedCard } from "./canvas-layout.ts";
 // step's ways side by side under it, each named on its line (Yes, No, For
 // each item, When it fails); a `try`'s steps when it fails in a lane
 // beside it. On the dotted ground, the canvas's tools over its top left
-// corner (the workflow as a document, for its builders) and its zoom on a
-// bar at its foot; a step pressed opens its panel, docked at the end edge.
+// corner (the workflow as a document, for its builders) and its zoom, then
+// Run, on a bar at its foot; a step pressed opens its panel, docked at the
+// end edge.
 // It pans and zooms on the UI SDK (canvas-behaviour.ts).
 //
 // For a screen reader it is a list: the steps in the order the workflow
@@ -269,7 +271,7 @@ const styles = stylex.create({
     outlineStyle: { default: null, [FORCED]: "solid" },
     outlineColor: { default: null, [FORCED]: "CanvasText" },
   },
-  // Its zoom, on a bar at its foot, in the middle.
+  // Its zoom and Run, on a bar at its foot, in the middle.
   foot: {
     position: "absolute",
     zIndex: 5,
@@ -281,8 +283,6 @@ const styles = stylex.create({
   },
   bar: {
     minWidth: 0,
-    margin: 0,
-    borderWidth: 0,
     display: "flex",
     alignItems: "center",
     gap: space["1"],
@@ -295,6 +295,16 @@ const styles = stylex.create({
     outlineStyle: { default: null, [FORCED]: "solid" },
     outlineColor: { default: null, [FORCED]: "CanvasText" },
     pointerEvents: "auto",
+  },
+  // The zoom's own group on the bar, drawing nothing of its own.
+  zoomGroup: {
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
   },
   zoom: {
     alignSelf: "center",
@@ -854,6 +864,7 @@ export const WorkflowCanvas = ({
   trigger,
   source,
   panel,
+  run,
 }: {
   diagram: WorkflowDiagram;
   label: string;
@@ -863,6 +874,8 @@ export const WorkflowCanvas = ({
   source?: string;
   /** The open step's panel, and how it closes: Escape in it or on its step, or its own close. */
   panel?: { content: ReactNode; onClose: () => void };
+  /** Run, which starts the workflow by hand, at the end of the bar at its foot. */
+  run?: ReactNode;
 }) => {
   const { t } = useLingui();
   const help = useId();
@@ -1004,40 +1017,48 @@ export const WorkflowCanvas = ({
         </div>
       )}
       <div {...stylex.props(styles.foot)}>
-        <fieldset {...stylex.props(styles.bar)}>
-          <legend {...stylex.props(visuallyHidden)}>{t`Zoom`}</legend>
-          <Button
-            aria-label={t`Fit to the screen`}
-            onClick={() => {
-              handle.api.fit();
-            }}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon icon={ScanIcon} />
-          </Button>
-          <Button
-            aria-label={t`Zoom out`}
-            onClick={() => {
-              handle.api.zoomStep(-1);
-            }}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon icon={ZoomOutIcon} />
-          </Button>
-          <ZoomFigure canvas={handle} />
-          <Button
-            aria-label={t`Zoom in`}
-            onClick={() => {
-              handle.api.zoomStep(1);
-            }}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon icon={ZoomInIcon} />
-          </Button>
-        </fieldset>
+        <div {...stylex.props(styles.bar)}>
+          <fieldset {...stylex.props(styles.zoomGroup)}>
+            <legend {...stylex.props(visuallyHidden)}>{t`Zoom`}</legend>
+            <Button
+              aria-label={t`Fit to the screen`}
+              onClick={() => {
+                handle.api.fit();
+              }}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={ScanIcon} />
+            </Button>
+            <Button
+              aria-label={t`Zoom out`}
+              onClick={() => {
+                handle.api.zoomStep(-1);
+              }}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={ZoomOutIcon} />
+            </Button>
+            <ZoomFigure canvas={handle} />
+            <Button
+              aria-label={t`Zoom in`}
+              onClick={() => {
+                handle.api.zoomStep(1);
+              }}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={ZoomInIcon} />
+            </Button>
+          </fieldset>
+          {run === undefined ? null : (
+            <>
+              <Separator decorative orientation="vertical" />
+              {run}
+            </>
+          )}
+        </div>
       </div>
     </section>
   );
