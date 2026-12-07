@@ -2694,12 +2694,15 @@ export class ChatHarness {
 
   /**
    * Whether the chat's run is parked on its person's decision on write
-   * `id` (any, without): the task that waits on it says so
-   * (held-steps.ts `HeldWaitDoc`).
+   * `id` (the one it waits on, without): the chat still waits on it, and
+   * the task that waits on it says so (held-steps.ts `HeldWaitDoc`).
    */
   #parked(id?: string): boolean {
+    const held = this.#write.get();
     return (
-      this.#wait.taskId !== null && (id === undefined || this.#wait.id === id)
+      held !== undefined &&
+      this.#wait.taskId !== null &&
+      this.#wait.id === (id ?? held.id)
     );
   }
 
@@ -3161,6 +3164,16 @@ export class ChatHarness {
       );
       return;
     }
+    if (taskId !== undefined && wait.id === id) {
+      // pi ended it without its own last commit: its record goes here.
+      await this.#conversation.commit(async (tx) => {
+        const doc = await tx.doc(HeldWaitDoc);
+        if (doc.taskId === wait.taskId) {
+          Object.assign(doc, noHeldWait);
+        }
+      }, context);
+      this.#wait = noHeldWait;
+    }
     if (this.#running && this.#active === held.turnId) {
       return;
     }
@@ -3182,6 +3195,9 @@ export class ChatHarness {
       this.#host.heard(held);
     }
     this.#write.clear(id);
+    if (this.#wait.id === id) {
+      this.#wait = noHeldWait;
+    }
     this.#showParked();
     // A turn cut off while it waited can be continued now (`cutOff`).
     this.#syncSoon();

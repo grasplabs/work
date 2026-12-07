@@ -1234,6 +1234,84 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     }).toStrictEqual({ answer: answered, notes: 1, read: true, sent: 1 });
   });
 
+  it("leaves no wait behind once pi ended the task that waited and its person decided: the chat's next turn reads as working, with its Stop, and its watchdog stops it once overdue", async () => {
+    const { mail, chat } = await setUp(
+      [],
+      sendStep,
+      codeStep(`return await ${heldSearch};`),
+      says("Found.")
+    );
+    let cut = false;
+    const ended = await hostedOn(
+      chat,
+      {
+        // pi ends a task of ours once cut off this many times as it ran.
+        env: { CHAT_RESTART_LIMIT: "1" },
+        // The object restarts as the task would sleep: cut off as it ran.
+        storing: (batches) => {
+          if (!cut && sleepsTheWait(batches)) {
+            cut = true;
+            throw new Error("The object restarted");
+          }
+        },
+      },
+      async (hosted) => {
+        const asked = await hosted.request("Send Ben the mail.");
+        void (async () => {
+          try {
+            await hosted.harness().run(asked);
+          } catch {
+            // Ends with the Harness the restart closed.
+          }
+        })();
+        await vi.waitFor(
+          () => {
+            expect(cut).toBeTruthy();
+          },
+          { timeout: 20_000, interval: 20 }
+        );
+        await hosted.reopen();
+        const end = await hosted.harness().run(asked);
+        const id = waitsOn(hosted) ?? "";
+        const { person: decider } = await deciderOf(chat.personId);
+        const held = await env.CONNECT.pendingAction({ person: decider, id });
+        if (held === null) {
+          throw new Error("Expected a held change");
+        }
+        await decidedUntold(chat.personId, held, true);
+        await hosted.harness().heldDecided(id, "confirmed");
+        await hosted.settled();
+        return { stopped: end.stopped, waits: waitsOn(hosted) };
+      }
+    );
+    const next = await hostedOn(
+      chat,
+      // Its watchdog stops any turn that committed nothing for 1 ms.
+      { env: { CHAT_TURN_IDLE_MS: "1" } },
+      async (hosted) => {
+        const running = hosted
+          .harness()
+          .run(await hosted.request("Find the mail."));
+        await serverHolds(mail);
+        const shown = hosted.running();
+        // The object's alarm, as its heartbeat checks the turn.
+        hosted.harness().resume();
+        await hosted.settled();
+        // Let go only once the watchdog has looked at it.
+        await mail.release();
+        const end = await running;
+        await hosted.settled();
+        return { shown, stopped: end.stopped ?? null };
+      }
+    );
+
+    expect({ ended, next, sent: await sentCalls(mail) }).toStrictEqual({
+      ended: { stopped: "held_unheard", waits: null },
+      next: { shown: true, stopped: "overdue" },
+      sent: 1,
+    });
+  });
+
   it("is sent once though its person stops while connect sends it: the run stops, and the agent reads what was sent in its next turn", async () => {
     const { person, mail, chat } = await setUp(
       ["slow"],
