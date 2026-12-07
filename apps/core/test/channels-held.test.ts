@@ -1216,6 +1216,23 @@ const sentCalls = async (mail: {
   return calls;
 };
 
+/**
+ * The delivery mark of the conversation `object` once its delivery is
+ * done or failing: none once nothing is left to try.
+ */
+const deliverySettled = async (object: DurableObjectStub) =>
+  await vi.waitFor(
+    async () => {
+      const mark = await runInDurableObject(
+        object,
+        (instance) => conversationIn(instance).marks.of("posts") ?? null
+      );
+      expect(mark === null || mark.failing !== undefined).toBeTruthy();
+      return mark;
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+
 describe(
   "a Teams message while a change waits that no run is parked on",
   setUpTime,
@@ -1277,6 +1294,7 @@ describe(
       Reflect.set(env, "CONNECT", declineUnreachable(connect));
       const line = say("changeWaiting", "en");
       let refused: unknown;
+      let press: Awaited<ReturnType<typeof pressFor>> | undefined;
       try {
         await restart(await conversationObject(person));
         const stub = await conversationObject(person);
@@ -1307,7 +1325,11 @@ describe(
             stub,
             async (instance) => await conversationIn(instance).settled()
           ),
+          // Its card is out: nothing of it is checked again, so nothing
+          // holds back what is posted next.
+          delivery: await deliverySettled(stub),
         };
+        press = await pressFor(person, card);
       } finally {
         Reflect.set(env, "CONNECT", connect);
       }
@@ -1316,9 +1338,10 @@ describe(
         asked: 0,
         waiting: 1,
         parked: "parked",
+        delivery: null,
       });
       const object = await conversationObject(person);
-      await post(pressOn(person.teams, await pressFor(person, card)));
+      await post(pressOn(person.teams, press));
       await vi.waitFor(
         async () => {
           await expect(
@@ -1335,12 +1358,9 @@ describe(
         waiting: await waitingFor(person),
       };
       await post(messageFrom(person.teams, { text: "Did it go?" }));
-      await vi.waitFor(
-        async () => {
-          expect(count(await shownLast(conversation), answered)).toBe(1);
-        },
-        { timeout: 20_000, interval: 50 }
-      );
+      await retriedUntil(object, async () => {
+        expect(count(await shownLast(conversation), answered)).toBe(1);
+      });
 
       expect({
         pressed,
@@ -1454,23 +1474,6 @@ const uncheckedTillGivenUp = async () => {
   });
   return { person, mail, object, subject, restore };
 };
-
-/**
- * The delivery mark of the conversation `object` once its delivery is
- * done or failing: none once nothing is left to try.
- */
-const deliverySettled = async (object: DurableObjectStub) =>
-  await vi.waitFor(
-    async () => {
-      const mark = await runInDurableObject(
-        object,
-        (instance) => conversationIn(instance).marks.of("posts") ?? null
-      );
-      expect(mark === null || mark.failing !== undefined).toBeTruthy();
-      return mark;
-    },
-    { timeout: 20_000, interval: 50 }
-  );
 
 describe(
   "a Teams card of a change whose turn read what may change before it is posted",

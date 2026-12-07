@@ -152,7 +152,8 @@ export const heldAppCallsIn = async (
  * member, whose writes connect drops, and whose App writes could no longer
  * run. A connection's write is checked against what its turn read first
  * (`ConversationObject.heldChecked`): left out once declined, and refused
- * while that can't be checked.
+ * while that can't be checked. One a card of the turn showed already
+ * (`shown`) is listed as connect holds it, unchecked.
  */
 export const turnHeldWrites = async (
   env: Env,
@@ -167,7 +168,8 @@ export const turnHeldWrites = async (
     platform: ChatChannel;
     locale: ChannelLocale;
   },
-  since: number
+  since: number,
+  shown: readonly string[]
 ): Promise<HeldWriteView[]> => {
   const member = await memberOf(env, userId);
   if (member === null) {
@@ -192,7 +194,9 @@ export const turnHeldWrites = async (
         // declined it; while that can't be checked, the cards wait for the
         // delivery's next try, as when connect can't list it.
         try {
-          await own.heldChecked(userId, held.id);
+          if (!shown.includes(held.id)) {
+            await own.heldChecked(userId, held.id);
+          }
         } catch (error) {
           if (
             permissionErrors.codeOf(error) !== "permission.denied" &&

@@ -264,7 +264,8 @@ export const heldCards = async (
   const held = await turnHeldWrites(
     env,
     { chat, userId, platform, locale },
-    since
+    since,
+    shown
   );
   const writes = held.filter(({ id }) => !shown.includes(id));
   const waiting = held.map(({ id }) => id);
