@@ -60,6 +60,12 @@
     "since": "2026-11-24"
   },
   {
+    "path": "src/components/sidebar.tsx",
+    "reason": "Folded away, the sidebar is inert from the press, in React and in sidebarStateScript: during the fold Tab no longer lands in it and focus is no longer lost as the fold ends, and no empty Sidebar landmark stays once folded. Folded to its icons under reduced motion, no row's box moves (it moved in 150 ms); its colours still ease.",
+    "since": "2026-12-07",
+    "pullRequest": "https://github.com/grasplabs/damsko/pull/126"
+  },
+  {
     "path": "src/components/theme-toggle.tsx",
     "reason": "The icon button's sizes under Button's names and at Button's heights (its sm was Button's xs), and a tooltip as Button's, its name by default.",
     "since": "2026-11-24"

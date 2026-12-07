@@ -264,12 +264,11 @@ const styles = stylex.create({
     height: "100%",
     maxHeight: "100svh",
     transitionProperty: "visibility",
-    // Hidden only once the page has covered it, and shown as the page starts to move off it: focus
-    // can go to it as soon as it opens.
+    // Hidden only once the page has covered it, and shown as the page starts to move off it.
     transitionDuration: { default: "0s", [folded()]: motionVars.sidebarFold },
   },
-  // Folded away it keeps its width under the page, and once covered it is out of reach: hidden, so
-  // no tab stop lands on what cannot be seen.
+  // Folded away it keeps its width under the page, and once covered it is hidden. It is out of reach
+  // from the press on: the aside is `inert`.
   offcanvas: {
     flexShrink: 0,
     width: size.sidebarWidth,
@@ -656,13 +655,20 @@ const styles = stylex.create({
       default: null,
       ':is(:disabled, [aria-disabled="true"])': "none",
     },
-    // Its box moves only in a sidebar that folds to its icons, as it folds and opens.
+    // Its box moves only in a sidebar that folds to its icons, as it folds and opens: at once with
+    // reduced motion, while its colours ease as under the pointer.
     transitionProperty: {
       default: "color, background-color",
       [iconSidebar()]:
         "color, background-color, width, height, padding, margin",
     },
-    transitionDuration: duration.hover,
+    transitionDuration: {
+      default: duration.hover,
+      // One for each property above, in its order.
+      [iconSidebar()]:
+        `${duration.hover}, ${duration.hover}, ` +
+        `${motionVars.hover}, ${motionVars.hover}, ${motionVars.hover}, ${motionVars.hover}`,
+    },
   },
   // A row's own words: longer than the row, they end in an ellipsis before its end, its action or
   // its count.
@@ -1404,8 +1410,9 @@ const foldKey = (storageKey: string | undefined, name: string) =>
 
 /**
  * The head script that draws the kept state before the page wakes, as the theme's does: pass the
- * SidebarProvider's `storageKey`. It sets each of that provider's sidebars folded or open, and each
- * SidebarCollapsible's panel shown or hidden (its label saying so), as the parser reaches them, so
+ * SidebarProvider's `storageKey`. It sets each of that provider's sidebars folded or open (one
+ * folded away out of reach, `inert`), and each SidebarCollapsible's panel shown or hidden (its label
+ * saying so), as the parser reaches them, so
  * nothing moves when React takes over. Run once the page is read (a client router running it again), it sets them
  * once and watches nothing.
  *
@@ -1417,7 +1424,7 @@ export const sidebarStateScript = (storageKey: string): string =>
   `const k=${literal(storageKey)},w=${literal(`[data-sidebar-key=${JSON.stringify(storageKey)}] `)},` +
   'g=(n)=>{const v=localStorage.getItem(n);return v==="true"||v==="false"?v:null;},' +
   "d=()=>{const v=g(k);" +
-  'if(v)for(const e of document.querySelectorAll(w+"[data-slot=sidebar]"))e.dataset.state=v==="true"?"expanded":"collapsed";' +
+  'if(v)for(const e of document.querySelectorAll(w+"[data-slot=sidebar]")){e.dataset.state=v==="true"?"expanded":"collapsed";e.inert=v==="false"&&e.dataset.collapsible==="offcanvas";}' +
   'for(const e of document.querySelectorAll(w+"[data-sidebar-fold]")){' +
   'const f=g(k+":"+e.dataset.sidebarFold);if(!f)continue;' +
   'const p=e.querySelector("[data-slot=collapsible-content],[data-slot=collapsible-panel]"),t=e.querySelector("[aria-expanded]");' +
@@ -1525,6 +1532,9 @@ export const Sidebar = ({
         data-collapsible={collapsible}
         data-variant={variant}
         data-side={side}
+        // Folded away it is out of reach from the press, of Tab, the pointer and a screen reader, while
+        // the page glides over it: no tab stop in it and no empty landmark left.
+        inert={collapsible === "offcanvas" && state === "collapsed"}
         // The head script may have set the kept state before React woke.
         suppressHydrationWarning
         {...stylex.props(
