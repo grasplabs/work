@@ -417,12 +417,14 @@ jobs:
       # The app kit's browser tests (@grasp-os/app-kit:browser) save a screenshot
       # of each failing page, and what it attached: kept when the shard
       # fails, else lost with the runner. Only the first shard runs them
-      # (scripts/test-shards.ts, `runsInFirstShard`).
+      # (scripts/test-shards.ts, `runsInFirstShard`). Vitest 5 resolves
+      # `attachmentsDir` once, on the root config, so every project's land in
+      # the repo root's `.vitest/attachments`.
       - if: failure() && matrix.shard == 1
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: app-kit-browser-failures-${{ matrix.shard }}-of-${{ strategy.job-total }}
-          path: packages/app-kit/.vitest/attachments
+          path: .vitest/attachments
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7

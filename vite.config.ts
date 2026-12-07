@@ -713,14 +713,19 @@ export default defineConfig({
     ignorePatterns: [...(ultracite.ignorePatterns ?? []), ...generated],
   },
   test: {
-    // No module cache on disk (Vitest 5 keeps one by default). A module it
-    // serves skips the plugins' transforms, so the admin's server functions
-    // were never registered and answered 500, and stack traces pointed at
-    // the wrong lines. Every module it marks also goes into the snapshot a
-    // fresh Workers runner is sent in one message: over workerd's 32 MiB
-    // limit for a second page file on a worker, which ends the worker
-    // (cloudflare/workers-sdk issues 16349 and 16331). CI starts each run
-    // without it, and a local second run measured no faster with it.
+    // No module cache on disk (Vitest 5 keeps one by default) for the
+    // projects whose own config also says so: those that run in workerd and
+    // the admin's components (each config sets it; this one is for the
+    // inline `scripts` project below, and a project's file does not inherit
+    // it). Every module the cache marks goes into the snapshot a fresh
+    // Workers runner is sent in one message: over workerd's 32 MiB limit for
+    // a second page file on a worker, which ends the worker
+    // (cloudflare/workers-sdk issues 16349 and 16331). A module it serves
+    // skips the plugins' transforms, so the admin's server functions were
+    // never registered and answered 500, and stack traces pointed at the
+    // wrong lines. The other projects keep the cache: a second local run of
+    // theirs is about 2.2 times faster with it. CI starts each run without
+    // one.
     fsModuleCache: false,
     // The admin's and the deployer's Cloudflare Vite plugin cannot load as
     // a Vitest project; their tests have configs of their own.
