@@ -815,17 +815,23 @@ export const joinLive = async (
   // so the page that comes back isn't told it is open in another window.
   // The loop is told too, as of one that dropped: its clock holds from
   // now, and a page brought back by Back (the back/forward cache) opens
-  // it again rather than look joined.
+  // it again rather than look joined. Told first, as a capturing listener
+  // (which goes before every other on the window): what it keeps of the
+  // conversation as it leaves (their last words, his line cut off) is in
+  // the page's farewell (kept.ts `leave`).
   const onPageHide = (): void => {
     void live.close();
     void tellClosed();
     on.ended();
   };
-  window.addEventListener("pagehide", onPageHide, { once: true });
+  window.addEventListener("pagehide", onPageHide, {
+    once: true,
+    capture: true,
+  });
   return {
     ...live,
     close: async () => {
-      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pagehide", onPageHide, { capture: true });
       await live.close();
       await tellClosed();
     },

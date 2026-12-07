@@ -7,6 +7,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vite-plus/test";
 import { z } from "zod";
@@ -664,5 +665,64 @@ describe("the live interview with the ElevenLabs agent", () => {
       before: [],
       after: ["ended"],
     });
+  });
+
+  it("tells the loop the conversation ended as the page goes before what was listening there first, so what it keeps then goes with the page's farewell", async () => {
+    vi.useRealTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_input, init) => {
+        const { action } = z
+          .looseObject({ action: z.string() })
+          .parse(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+        return await Promise.resolve(
+          action === "open"
+            ? Response.json({
+                signedUrl:
+                  "wss://api.eu.residency.elevenlabs.io/v1/convai/conversation?token=x",
+                location: "eu-residency",
+                context: "You are talking with Tim.",
+                pass: "pass",
+              })
+            : new Response(null, { status: 204 })
+        );
+      })
+    );
+    agentSockets();
+    const order: string[] = [];
+    // What keeps the interview listens from before the conversation opens (kept.ts).
+    const farewell = (): void => {
+      order.push("farewell");
+    };
+    window.addEventListener("pagehide", farewell);
+    onTestFinished(() => {
+      window.removeEventListener("pagehide", farewell);
+    });
+    const { on } = handlers();
+    const live = await joinLive(
+      {
+        action: "open",
+        event: "start",
+        secret: "s".repeat(43),
+        locale: "en",
+        facts: [],
+        phase: "open",
+        minutes: 0,
+        adding: false,
+        before: [],
+      },
+      {
+        ...on,
+        ended: () => {
+          order.push("ended");
+        },
+      },
+      true
+    );
+    if (live === null || "refused" in live) {
+      throw new Error("not joined");
+    }
+    window.dispatchEvent(new Event("pagehide"));
+    expect(order).toStrictEqual(["ended", "farewell"]);
   });
 });
