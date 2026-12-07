@@ -753,6 +753,53 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     });
   });
 
+  it("fails, never starting over, a 410 to a read that sent no delta token it kept: the rest of a split first page, and the latest token", async () => {
+    const { connectionId } = await sharedConnection();
+    const many = Array.from({ length: 150 }, (_, at) =>
+      fileIn(salesDocs, `f${at}`)
+    );
+    sharePoint.feeds[salesDocs.id] = {
+      "": { entries: many, end: "t1" },
+      latest: { entries: [], end: "t0" },
+      t0: { entries: [], end: "t1" },
+    };
+    const first = await page(connectionId, salesDocs.id, "listing", null);
+    // The rest of the first page is read again from no token.
+    sharePoint.gone = { "": { status: 410 } };
+    const split = await refusalOf(
+      connectionId,
+      salesDocs.id,
+      "listing",
+      first.cursor
+    );
+    // A listing's first page asks for the latest token before anything:
+    // `latest` is no kept token, whatever code Graph names.
+    sharePoint.gone = {
+      latest: { status: 410, error: { code: "resyncRequired" } },
+    };
+    const latest = await refusalOf(connectionId, salesDocs.id, "listing", null);
+    sharePoint.gone = {};
+    const again = await page(
+      connectionId,
+      salesDocs.id,
+      "listing",
+      first.cursor
+    );
+    const refused = { code: "gone", retryAfterSeconds: undefined };
+    expect({
+      first: [first.records.length, first.hasMore],
+      split,
+      latest,
+      again: [again.records.length, again.hasMore],
+    }).toStrictEqual({
+      first: [100, true],
+      split: refused,
+      latest: refused,
+      // From the checkpoint it kept: the rest of the page, and the end.
+      again: [50, false],
+    });
+  });
+
   it("goes on from where it split Graph's page when an entry there repeats an earlier one, passing each entry once", async () => {
     const { connectionId } = await sharedConnection();
     const many = Array.from({ length: 150 }, (_, at) =>
