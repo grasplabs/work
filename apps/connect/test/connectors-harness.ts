@@ -187,7 +187,11 @@ export const isAttempt = (value: unknown): value is Attempt =>
   "bytes" in value &&
   "error" in value;
 
-/** Has the sample connector's code send a request, and says how it went. */
+/**
+ * Has a connector's code send a request with one of its `probe.*` tools,
+ * called through `via` (as the sample connector's tools are, unless
+ * given), and says how it went.
+ */
 export const probe = async (
   connection: { id: string; person: ConnectionPerson },
   input: {
@@ -196,7 +200,8 @@ export const probe = async (
     headers?: [string, string][];
     mailbox?: string;
   },
-  extra: Partial<Call> = {}
+  extra: Partial<Call> = {},
+  via: typeof call = call
 ): Promise<Attempt> => {
   // A request other than a GET is the write probe's: a read sends none.
   const writes =
@@ -207,7 +212,7 @@ export const probe = async (
   if (input.mailbox !== undefined) {
     tool = "probe.mailbox";
   }
-  const { output } = await call(connection, tool, input, {
+  const { output } = await via(connection, tool, input, {
     ...(writes && { idempotencyKey: `probe:${crypto.randomUUID()}` }),
     ...extra,
   });

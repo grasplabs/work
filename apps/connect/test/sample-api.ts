@@ -10,6 +10,7 @@
  * its next reads or writes unanswered (`holdingReads`, `holdingWrites`)
  * until they answer each (`held`).
  */
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { beforeEach } from "vite-plus/test";
 
 import { maxEgressResponseBytes } from "../src/egress.ts";
@@ -240,6 +241,13 @@ export const fakeSampleApi = () => {
     return answer(method, url);
   };
   const { sent } = fakeInternet(async (request, url) => {
+    // The account a key is for, as a client's connector looks it up
+    // (fixtures/client-probe/connector.ts): one of its own for each key.
+    if (url.hostname === sampleHost && url.pathname === "/v1/whoami") {
+      const key = request.headers.get("authorization") ?? "";
+      const hash = await sha256Hex(key);
+      return Response.json({ id: hash.slice(0, 16) });
+    }
     if (url.hostname === sampleHost) {
       return await answerItems(request.method, url);
     }

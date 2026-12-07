@@ -359,8 +359,8 @@ export const connectorVersions = sqliteTable(
 export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
   /**
-   * The version an admin approved last, which its connections will run
-   * (GRA-1378's later issues); none until one is approved, and none again
+   * The version an admin approved last, which its connections run
+   * (src/connector-lookup.ts); none until one is approved, and none again
    * once the live one is withdrawn. Only ever an approved version of this
    * connector: migration 0056's triggers refuse a pointer to any other,
    * and a status other than approved for the version it points to.

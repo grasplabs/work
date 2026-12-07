@@ -660,7 +660,8 @@ export default class Connect
 
   // A client's connectors (src/client-connectors.ts, GRA-2455): versions
   // core proposes from a draft, numbered here, each live only once an
-  // admin approves it. Nothing runs them yet.
+  // admin approves it, and then run as a release's connector is
+  // (src/connector-lookup.ts).
 
   async proposeConnectorVersion(
     request: unknown

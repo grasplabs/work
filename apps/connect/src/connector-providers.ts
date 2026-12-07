@@ -7,6 +7,7 @@ import type {
   McpManifest,
 } from "@grasp-os/runtime/connector";
 import {
+  clientConnectorIdSchema,
   connectErrors,
   connectionErrors,
   urlConnectorIdSchema,
@@ -20,6 +21,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { recordEventIf } from "./audit.ts";
 import { nativeConnector, nativeConnectors } from "./bundled-connectors.ts";
 import type { Outbound } from "./company-network.ts";
+import { connectorFor } from "./connector-lookup.ts";
 import {
   connectionTokens,
   connectionToolChoices,
@@ -35,7 +37,7 @@ import { heldDeletions } from "./held-deletions.ts";
 import { clientFor, discoverSignIn } from "./mcp-discovery.ts";
 import { McpError, modernMcpServer } from "./mcp.ts";
 import { giveUpOwed } from "./owed-revokes.ts";
-import { providerFor } from "./providers.ts";
+import { appProvider, providerFor } from "./providers.ts";
 import type {
   ConnectorServer,
   ProviderAccount,
@@ -590,7 +592,8 @@ const providerOf = async (
 
 /**
  * The provider `id` names: a suite, an admin connection's, an app of this
- * release (`providerFor`), or a connector made from a URL.
+ * release (`providerFor`), a client's connector by the sign-in its live
+ * version declares (`connectorFor`), or a connector made from a URL.
  */
 export const providerConfigFor = async (
   env: Env,
@@ -599,6 +602,20 @@ export const providerConfigFor = async (
   const known = providerFor(id);
   if (known !== undefined) {
     return known;
+  }
+  // Its own provider, by its ID: signed in to, and its key sent, as its
+  // live version declares, which an admin approved. None while it has
+  // none, as for an app a release no longer has.
+  if (clientConnectorIdSchema.safeParse(id).success) {
+    const live = await connectorFor(env, id);
+    return live?.manifest.signIn === undefined
+      ? undefined
+      : appProvider({
+          provider: id,
+          server: id,
+          signIn: live.manifest.signIn,
+          hosts: live.manifest.hosts,
+        });
   }
   const [row, manifest] = await Promise.all([
     connectorRow(env.DB, id),
