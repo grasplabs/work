@@ -8,14 +8,13 @@ import { LoadingLines, SettingsGroup } from "./section.tsx";
 // imports nothing of the page, so the pending view comes with the app and
 // the page's code stays in its own file.
 
-/** The four figures' names, which the placeholders keep while the page is read. */
+/** The three figures' names, which the placeholders keep while the page is read. */
 export const useFigureNames = () => {
   const { t } = useLingui();
   return {
     colleagues: t`Colleagues talked`,
     leads: t`Team leads talked`,
     day: t`Day`,
-    known: t`Grasp knows`,
   };
 };
 
@@ -27,7 +26,7 @@ export const InterviewsLoading = () => {
     <>
       <StatGroup
         aria-label={t`The interviews at a glance`}
-        columns={2}
+        columns={3}
         items={Object.values(names).map((label) => ({
           label,
           value: "",

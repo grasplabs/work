@@ -794,7 +794,7 @@ export const mailOutbox = sqliteTable(
   },
   (table) => [
     index("mail_outbox_due").on(table.state, table.nextAt),
-    // Someone's mails, read per person by the campaign page and staff.
+    // Someone's mails, read per person by Settings › Interviews and staff.
     index("mail_outbox_about").on(table.about),
   ]
 );
