@@ -90,6 +90,7 @@ describe("a catalog entry's logo", () => {
       "native:sample-deals": null,
       "native:sample-erp": null,
       "native:sample-host": null,
+      "native:sample-places": null,
       "native:sample-relay": null,
       "native:sample-cookie": null,
       "native:sample-cookie-expiry": null,

@@ -133,6 +133,7 @@ describe("the catalog", () => {
       ["native", "sample-deals", "Sample deals"],
       ["native", "sample-erp", "Sample ERP"],
       ["native", "sample-host", "Sample host app"],
+      ["native", "sample-places", "Sample places"],
       ["native", "sample-relay", "Sample relay"],
       ["native", "sample-cookie", "Sample cookie ERP"],
       ["native", "sample-cookie-expiry", "Sample cookie ERP with an expiry"],
@@ -200,6 +201,7 @@ describe("the catalog", () => {
       ["sample-deals", null, undefined, "Other"],
       ["sample-erp", null, undefined, "Other"],
       ["sample-host", null, undefined, "Other"],
+      ["sample-places", null, undefined, "Other"],
       ["sample-relay", null, undefined, "Other"],
       ["sample-cookie", null, undefined, "Other"],
       ["sample-cookie-expiry", null, undefined, "Other"],
@@ -244,6 +246,7 @@ describe("the catalog", () => {
       ["sample-deals", undefined],
       ["sample-erp", undefined],
       ["sample-host", undefined],
+      ["sample-places", undefined],
       ["sample-relay", undefined],
       ["sample-cookie", undefined],
       ["sample-cookie-expiry", undefined],
@@ -336,6 +339,7 @@ describe("the catalog", () => {
       ["sample-deals", "key"],
       ["sample-erp", "key"],
       ["sample-host", "key"],
+      ["sample-places", "key"],
       ["sample-relay", "key"],
       ["sample-cookie", "key"],
       ["sample-cookie-expiry", "key"],
@@ -396,7 +400,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(13);
+    expect(counts).toHaveLength(14);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 
@@ -424,7 +428,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 17]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 18]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -437,7 +441,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 17,
+      entries: 18,
       readPastCap: false,
       readAll: false,
     });
