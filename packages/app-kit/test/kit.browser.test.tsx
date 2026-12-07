@@ -508,16 +508,19 @@ describe("the UI kit", () => {
     }
   });
 
-  // A password manager's badge on the page (LastPass's, which the field
-  // looks for as it takes focus and 2 and 5 s later) never widens the
-  // field past its row. Widened on a desktop, it scrolled a phone-width
-  // page sideways once the page narrowed, until input-otp's next check.
-  it("input-otp stays inside its row after focus with a password manager's badge on the page, and inside a phone's page", async () => {
-    const badge = document.createElement("div");
-    badge.dataset.lastpassIconRoot = "";
-    document.body.append(badge);
+  // input-otp widens its input 40 px past the field's row for a password
+  // manager's badge as the field takes focus (and 2 and 5 s later),
+  // wherever the page has 40 px of room beside it: its check for a badge
+  // finds one on any page, badge or not, as the field lets the pointer
+  // through to its input. The kit's field never widens: widened on a
+  // desktop, it scrolled a phone-width page sideways once the page
+  // narrowed, until input-otp's next check.
+  it("input-otp stays inside its row after focus, and inside a phone's page", async () => {
+    await page.viewport(desktop.width, desktop.height);
+    // input-otp's timers from its mount on, on the test's clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
+    let widened: number;
     try {
-      await page.viewport(desktop.width, desktop.height);
       render("input-otp", () => (
         <InputOTP maxLength={6} aria-label="Code">
           <InputOTPGroup>
@@ -528,28 +531,24 @@ describe("the UI kit", () => {
         </InputOTP>
       ));
       const input = page.getByRole("textbox", { name: "Code" }).element();
-      vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
-      try {
-        if (input instanceof HTMLElement) {
-          input.focus();
-        }
-        await vi.advanceTimersByTimeAsync(6000);
-      } finally {
-        vi.useRealTimers();
+      if (input instanceof HTMLElement) {
+        input.focus();
       }
+      expect(document.activeElement).toBe(input);
+      await vi.advanceTimersByTimeAsync(6000);
       const fieldRight =
         input.parentElement?.getBoundingClientRect().right ?? 0;
-      const widened = input.getBoundingClientRect().right - fieldRight;
-      await page.viewport(phone.width, phone.height);
-      expect({
-        widened,
-        sideways:
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth,
-      }).toStrictEqual({ widened: 0, sideways: 0 });
+      widened = input.getBoundingClientRect().right - fieldRight;
     } finally {
-      badge.remove();
+      vi.useRealTimers();
     }
+    await page.viewport(phone.width, phone.height);
+    expect({
+      widened,
+      sideways:
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    }).toStrictEqual({ widened: 0, sideways: 0 });
   });
 
   it("questionnaire finishes with its onSubmit though nothing submits a form, as in an App's frame", async () => {
