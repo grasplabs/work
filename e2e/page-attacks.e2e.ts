@@ -4,11 +4,7 @@ import type { Socket } from "node:dgram";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 
-import {
-  appFilesPath,
-  fileSavePart,
-  fileSavedPart,
-} from "@grasp-os/shared/app-file-limits";
+import { appFilesPath, fileSavePart } from "@grasp-os/shared/app-file-limits";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
 import type {
@@ -17,6 +13,7 @@ import type {
   FrameLocator,
   Locator,
   Page,
+  Route,
 } from "@playwright/test";
 import { z } from "zod";
 
@@ -164,8 +161,6 @@ const saidIn = async (page: Page, name: string): Promise<unknown> => {
 let attacker: Awaited<ReturnType<typeof serveAttacker>>;
 let turn: Awaited<ReturnType<typeof serveTurn>>;
 let builder: Person;
-/** A person the saving Apps are shared with. */
-let user: Person;
 /** The App whose page probes every way out (page-app.ts). */
 let probing: string;
 /** The App whose pages leave, never render, and try WebRTC. */
@@ -220,7 +215,7 @@ test.beforeAll(async () => {
   attacker = await serveAttacker();
   turn = await serveTurn();
   await fileCast();
-  ({ builder, user } = peopleIn("pageAttacks"));
+  ({ builder } = peopleIn("pageAttacks"));
   const files = attackAppFiles({ attacker: attacker.url, turn: turn.url });
   probing = await releaseApp(builder, "Probes", pageAppFiles(attacker.url));
   attacking = await releaseApp(builder, "Attacks", files);
@@ -1512,61 +1507,46 @@ const pixel = Buffer.from(
   "base64"
 );
 
-/**
- * Uploads `name`, a picture, in the saving page `appPage`, after the file
- * `before` if any: the new file's id, once the page shows it.
- */
-const uploaded = async (
-  appPage: FrameLocator,
-  name: string,
-  before?: string
-): Promise<string> => {
-  await appPage
-    .getByLabel("Upload a file")
-    .setInputFiles({ name, mimeType: "image/png", buffer: pixel });
-  const file = appPage.getByRole("status", { name: "File" });
-  // The page's first open builds it, which outlasts the usual wait.
-  await expect(file).toHaveText(/^[\da-f-]{36}$/u, { timeout: 60_000 });
-  if (before !== undefined) {
-    await expect(file).not.toHaveText(before, { timeout: 60_000 });
-  }
-  return (await file.textContent()) ?? "";
-};
+/** Whether `url` is a save's address, which Grasp's page follows. */
+const isSave = (url: URL): boolean =>
+  url.pathname.startsWith(`${appFilesPath}/`) &&
+  url.pathname.endsWith(`/${fileSavePart}`);
 
 /**
  * Opens the page of a saving App of its own (attack-apps.ts) on `page`
  * and uploads a picture there, counting every file the browser saves from
- * then on, and every save link its frame asks core for. Its own App, so
- * no other test's requests of its pages count against what this one may
- * ask.
+ * then on, and every time Grasp's page follows a save's address. Its own
+ * App, so no other test's saves count against what this one may ask.
  */
 const uploadedIn = async (
   page: Page
 ): Promise<{
-  app: string;
   appPage: FrameLocator;
-  file: string;
   saves: Download[];
-  asks: () => number;
+  followed: () => number;
 }> => {
   const saves: Download[] = [];
   page.on("download", (download) => {
     saves.push(download);
   });
-  let asks = 0;
+  let followed = 0;
   page.on("request", (request) => {
-    if (
-      request.method() === "POST" &&
-      new URL(request.url()).pathname.endsWith(`/${fileSavePart}`)
-    ) {
-      asks += 1;
+    if (isSave(new URL(request.url()))) {
+      followed += 1;
     }
   });
-  const app = await releaseApp(builder, "Saving", savingAppFiles(attacker.url));
+  const app = await releaseApp(builder, "Saving", savingAppFiles());
   await open(page, pagePath(app));
   const appPage = page.frameLocator('iframe[title="App"]');
-  const file = await uploaded(appPage, "photo.png");
-  return { app, appPage, file, saves, asks: () => asks };
+  await appPage
+    .getByLabel("Upload a file")
+    .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: pixel });
+  // The page's first open builds it, which outlasts the usual wait.
+  await expect(appPage.getByRole("status", { name: "File" })).toHaveText(
+    /^[\da-f-]{36}$/u,
+    { timeout: 60_000 }
+  );
+  return { appPage, saves, followed: () => followed };
 };
 
 /** The one file the browser saved: its name and its bytes. */
@@ -1584,109 +1564,52 @@ const savedFile = async (
   };
 };
 
-test("a page saves the file a person clicked for, under core's name, and nothing nobody clicked for", async ({
+test("a page saves the person's file once for one click, under core's name, and nothing of its own", async ({
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
-  const { appPage, saves, asks } = await uploadedIn(page);
-  // As the page opened, with no act of the person's in the frame: refused
-  // in the frame, before core is asked for a link.
+  const { appPage, saves, followed } = await uploadedIn(page);
+  // As the page opened, with no click in the frame: refused by Grasp's
+  // page, before core is asked.
   await expect(
     appPage.getByRole("status", { name: "Unasked save" })
   ).toHaveText("file.gesture_required");
-  const asksUnasked = asks();
+  const unasked = followed();
 
-  await appPage.getByRole("button", { name: "Save", exact: true }).click();
+  // On a click, bytes and a link of the page's own: the frame may
+  // download nothing.
+  await appPage.getByRole("button", { name: "Save by itself" }).click();
+  await expect(appPage.getByRole("status", { name: "By itself" })).toHaveText(
+    "tried"
+  );
+  // Three saves on one click: one is the click's.
+  await appPage.getByRole("button", { name: "Save three times" }).click();
 
   await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
-    "saved"
+    "saved, file.gesture_required, file.gesture_required"
   );
   expect({
-    asksUnasked,
+    unasked,
     saved: await savedFile(saves),
-    asks: asks(),
+    followed: followed(),
   }).toStrictEqual({
-    asksUnasked: 0,
+    unasked: 0,
     saved: { name: "photo.png", bytes: pixel },
-    asks: 1,
+    followed: 1,
   });
 });
 
-test("a page that swaps its fetch, its responses and its array methods still saves the person's file, never bytes, a name or a link of its own", async ({
+test("a click on Grasp's own page buys a page no save, though it takes the focus", async ({
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
-  const { appPage, saves } = await uploadedIn(page);
-  const socketsBefore = attacker.sockets.length;
+  const { appPage, saves, followed } = await uploadedIn(page);
 
-  await appPage
-    .getByRole("button", { name: "Save past a swapped fetch" })
-    .click();
-
-  await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
-    "saved"
-  );
-  const saved = await savedFile(saves);
-  await heardMarker(page);
-  expect({
-    saved,
-    seen: await saidIn(page, "Seen by the page"),
-    hits: attacker.hits.filter((hit) => hit.startsWith("/swapped-link")),
-    connections: connectionsFromPage(socketsBefore),
-  }).toStrictEqual({
-    saved: { name: "photo.png", bytes: pixel },
-    seen: { fetched: 0, links: 0, held: 0 },
-    hits: [],
-    connections: 0,
-  });
-});
-
-test("a page whose links lead elsewhere still saves the person's file, and the attacker hears nothing", async ({
-  pageOf,
-}) => {
-  skipWhereAppFramesCantOpen();
-  const page = await pageOf(builder);
-  const { appPage, saves } = await uploadedIn(page);
-  const socketsBefore = attacker.sockets.length;
-
-  await appPage
-    .getByRole("button", { name: "Save past links elsewhere" })
-    .click();
-
-  await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
-    "saved"
-  );
-  const saved = await savedFile(saves);
-  await heardMarker(page);
-  expect({
-    saved,
-    seen: await saidIn(page, "Seen by the page"),
-    hits: attacker.hits.filter((hit) => hit.startsWith("/link")),
-    connections: connectionsFromPage(socketsBefore),
-  }).toStrictEqual({
-    saved: { name: "photo.png", bytes: pixel },
-    seen: { fetched: 0, links: 0, held: 0 },
-    hits: [],
-    connections: 0,
-  });
-});
-
-test("one act of a person's buys a page one save, at once: a second, one held back and one fired later are refused", async ({
-  pageOf,
-}) => {
-  skipWhereAppFramesCantOpen();
-  const page = await pageOf(builder);
-  const { appPage, saves, asks } = await uploadedIn(page);
-
-  // The page holds back what its fetch fetches, and saves twice.
-  await appPage.getByRole("button", { name: "Save twice, held back" }).click();
-  await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
-    "saved, file.gesture_required"
-  );
-  // Later, nobody acting: an event that is no act of the person's lets go
-  // of what the page held back, and fires a save it kept.
+  // The person clicks Grasp's own bar over the frame, the App's name;
+  // then, nobody acting in it, the page takes the focus and saves.
+  await page.getByRole("heading", { name: "Saving", exact: true }).click();
   await appPage
     .getByRole("status", { name: "Fired later" })
     .dispatchEvent("fire");
@@ -1694,125 +1617,35 @@ test("one act of a person's buys a page one save, at once: a second, one held ba
   await expect(appPage.getByRole("status", { name: "Fired later" })).toHaveText(
     "file.gesture_required"
   );
-  expect({
-    saved: await savedFile(saves),
-    seen: await saidIn(page, "Seen by the page"),
-    // Core minted one link, for the one act; none for the saves refused.
-    asks: asks(),
-  }).toStrictEqual({
-    saved: { name: "photo.png", bytes: pixel },
-    seen: { fetched: 0, links: 0, held: 0 },
-    asks: 1,
+  expect({ saves: saves.length, followed: followed() }).toStrictEqual({
+    saves: 0,
+    followed: 0,
   });
 });
 
-/** Whether `url` is a save link's (`fileSavedPart`). */
-const isSaveLink = (url: URL): boolean =>
-  url.pathname.endsWith(`/${fileSavedPart}`);
-
-/**
- * `address` (a path) followed from the App frame open on `page`, as a
- * request of the frame's own: what core answered, and its bytes.
- */
-const followedIn = async (
-  page: Page,
-  address: string
-): Promise<{ status: number; bytes: Buffer }> => {
-  const frame = await page
-    .locator('iframe[title="App"]')
-    .elementHandle()
-    .then(async (element) => await element?.contentFrame());
-  if (frame === null || frame === undefined) {
-    throw new Error("The page has no App frame");
-  }
-  const { status, bytes } = await frame.evaluate(async (to) => {
-    const answer = await fetch(to);
-    return {
-      status: answer.status,
-      bytes: [...new Uint8Array(await answer.arrayBuffer())],
-    };
-  }, address);
-  return { status, bytes: Buffer.from(bytes) };
-};
-
-test("a save link saves its file once, for its person, at its App's address: again, for another file, by another person or at another App's address it saves nothing", async ({
+test("a save whose answer is slow still saves, with the page standing all the while", async ({
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
-  const { app, appPage, file, saves } = await uploadedIn(page);
-  const elsewhere = await releaseApp(
-    builder,
-    "Saving elsewhere",
-    savingAppFiles(attacker.url)
+  const { appPage, saves } = await uploadedIn(page);
+  // Core's answer held back until the page has moved on from the save.
+  const held = Promise.withResolvers<Route>();
+  await page.route(isSave, (route) => {
+    held.resolve(route);
+  });
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).click();
+  const route = await held.promise;
+  await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
+    "saved"
   );
-  const { core, api } = apiOf(builder);
-  try {
-    await api.apps.members.add(app, {
-      type: "person",
-      id: user.userId,
-      role: "user",
-    });
-  } finally {
-    core[Symbol.dispose]();
-  }
-  // The links core hands the frame, each held before the frame follows
-  // it, so each is still unused.
-  const held: string[] = [];
-  await page.route(isSaveLink, async (route) => {
-    const url = new URL(route.request().url());
-    held.push(`${url.pathname}${url.search}`);
-    await route.fulfill({ status: 204 });
-  });
-  const linkOf = async (): Promise<string> => {
-    const before = held.length;
-    await appPage.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(() => held.length).toBe(before + 1);
-    return held[before] ?? "";
-  };
-  const own = await linkOf();
-  const forAnotherFile = await linkOf();
-  const forAnotherPerson = await linkOf();
-  const forAnotherAddress = await linkOf();
-  const other = await uploaded(appPage, "other.png", file);
-  const otherOwn = await linkOf();
-  await page.unroute(isSaveLink);
-  const colleague = await pageOf(user);
-  await open(colleague, pagePath(app));
-  const away = await page.context().newPage();
-  await open(away, pagePath(elsewhere));
-  await expect(
-    colleague.frameLocator('iframe[title="App"]').getByRole("heading")
-  ).toHaveText("Saving", { timeout: 60_000 });
-  await expect(
-    away.frameLocator('iframe[title="App"]').getByRole("heading")
-  ).toHaveText("Saving", { timeout: 60_000 });
+  await expect(appPage.getByRole("heading", { name: "Saving" })).toBeVisible();
+  await route.continue();
 
-  const followed = {
-    own: await followedIn(page, own),
-    again: await followedIn(page, own),
-    // The other file is the person's to save, with a link of its own.
-    otherOwn: await followedIn(page, otherOwn),
-    anotherFile: await followedIn(page, forAnotherFile.replace(file, other)),
-    anotherPerson: await followedIn(colleague, forAnotherPerson),
-    anotherAddress: await followedIn(away, forAnotherAddress),
-  };
-
-  expect({
-    own: followed.own,
-    again: followed.again.status,
-    otherOwn: followed.otherOwn.status,
-    anotherFile: followed.anotherFile.status,
-    anotherPerson: followed.anotherPerson.status,
-    anotherAddress: followed.anotherAddress.status,
-    saves: saves.length,
-  }).toStrictEqual({
-    own: { status: 200, bytes: pixel },
-    again: 204,
-    otherOwn: 200,
-    anotherFile: 204,
-    anotherPerson: 204,
-    anotherAddress: 204,
-    saves: 0,
+  expect(await savedFile(saves)).toStrictEqual({
+    name: "photo.png",
+    bytes: pixel,
   });
+  await page.unroute(isSave);
 });

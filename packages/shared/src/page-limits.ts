@@ -33,12 +33,15 @@ export const pageEnteredPath = "/_grasp/entered";
  * page-frame.tsx) and its document's policy (core's security-headers.ts)
  * both give it: scripts, its own origin (the App's address, apart from
  * Grasp's and every other App's), forms (their `submit` events; the
- * document's policy sends none), downloads, and `alert`, `confirm`,
- * `prompt` and printing. No popups and no navigating the top: a page's
- * window opens nothing and sends Grasp's page nowhere.
+ * document's policy sends none), and `alert`, `confirm`, `prompt` and
+ * printing. No popups and no navigating the top: a page's window opens
+ * nothing and sends Grasp's page nowhere. No downloads: the browser
+ * saves nothing the page's code starts, whatever it builds or follows;
+ * Grasp's page saves the App's files for it, on the person's click
+ * (the frontend's page-saves.ts).
  */
 export const pageSandbox =
-  "allow-scripts allow-same-origin allow-forms allow-downloads allow-modals";
+  "allow-scripts allow-same-origin allow-forms allow-modals";
 
 /**
  * Where an App's address forgets what it kept in this browser, its cookie
