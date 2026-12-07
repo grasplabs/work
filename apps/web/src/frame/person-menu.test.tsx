@@ -43,9 +43,9 @@ describe("a person's avatar letters", () => {
 });
 
 // The person at the sidebar's foot, against a fake core that counts how
-// often it is asked for the organization: its name shows under the
-// person's, and core is asked once, however many places of the menu
-// name it.
+// often it is asked for the organization: the name read before the frame
+// showed shows under the person's from the first render, and core is
+// asked nothing for it again.
 
 const identity: Identity = {
   userId: "user-1",
@@ -57,30 +57,14 @@ const identity: Identity = {
   expiresAt: "2026-11-01T09:00:00.000Z",
 };
 
-/** Lets the connection open, core answer and React render: one turn. */
-const turn = async (): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  setTimeout(() => {
-    resolve(true);
-  }, 0);
-  await promise;
-};
-
 describe("the person at the sidebar's foot", () => {
-  it("names their organization under their name, asking core for it once", async () => {
+  it("names their organization under their name from the first render, asking core nothing for it", async () => {
     let asked = 0;
     const core = tabOn({
       organization: {
         get: async (): Promise<Organization> => {
           asked += 1;
-          return await Promise.resolve({
-            name: "Noordkade Finance",
-            timeZone: "Europe/Amsterdam",
-            dataRegion: "eu",
-            signInDomains: [],
-            inbox: null,
-            logo: null,
-          });
+          return await Promise.withResolvers<never>().promise;
         },
       },
     });
@@ -89,7 +73,11 @@ describe("the person at the sidebar's foot", () => {
         // At the sidebar's foot, as the frame places it.
         component: () => (
           <SidebarProvider>
-            <PersonMenu core={core} identity={identity} />
+            <PersonMenu
+              core={core}
+              identity={identity}
+              organization="Noordkade Finance"
+            />
           </SidebarProvider>
         ),
       }),
@@ -98,18 +86,15 @@ describe("the person at the sidebar's foot", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    await act(async () => {
+    // The page's matches, then its first render alone, nothing after it.
+    await router.load();
+    act(() => {
       root.render(
         <I18nProvider i18n={i18n}>
           <RouterProvider router={router} />
         </I18nProvider>
       );
-      await router.load();
     });
-    for (let each = 0; each < 5; each += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one turn after another
-      await act(turn);
-    }
     const shown =
       host.querySelector('[data-slot="organization-name"]')?.textContent ?? "";
     act(() => {
@@ -119,7 +104,7 @@ describe("the person at the sidebar's foot", () => {
 
     expect({ shown, asked }).toStrictEqual({
       shown: "Noordkade Finance",
-      asked: 1,
+      asked: 0,
     });
   });
 });

@@ -87,10 +87,15 @@ const useMatches = (query: string): boolean =>
 // chat that builds the App, a workflow's page the one that draws it,
 // docked beside them.
 
-/** The models a question may name, as core lists them, with their efforts. */
-const readModels = async (
-  core: CoreConnection,
-  signal: AbortSignal
+/**
+ * The models a question may name, as core lists them, with their efforts:
+ * read as the shell is entered (routes/_shell.tsx), so the box shows from
+ * the frame's first paint whether anything can be asked, and again with
+ * the frame's reads.
+ */
+export const readModels = async (
+  core: Pick<CoreConnection, "withSession">,
+  signal?: AbortSignal
 ): Promise<Loaded<OfferedModels>> =>
   await loadFromCore(
     core,
@@ -178,13 +183,14 @@ const useQuestionSubject = (
   return { about, name: about === undefined ? undefined : name };
 };
 
-const useGlobalChatValue = () => {
+const useGlobalChatValue = (entered: Loaded<OfferedModels> | undefined) => {
   const phone = useMatches(phoneQuery);
   const presence = usePresenceHere(phone);
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,
-  // and on a chat's own page too, where the dock has no place.
-  const { value: models, readAgain } = useFrameRead(readModels);
+  // and on a chat's own page too, where the dock has no place: first as
+  // the shell was entered.
+  const { value: models, readAgain } = useFrameRead(readModels, entered);
   const modelsUnavailable = useModelsUnavailable(models);
   const offered = models?.state === "ready" ? models.data : undefined;
   const words = useChatWords();
@@ -399,8 +405,18 @@ export const useChatAbout = (
 export const chatKey = "j";
 
 /** Holds Grasp's one chat for the shell, and opens or closes it on ⌘J. */
-export const GlobalChatProvider = ({ children }: { children: ReactNode }) => {
-  const chat = useGlobalChatValue();
+export const GlobalChatProvider = ({
+  models,
+  children,
+}: {
+  /**
+   * The models a question may name, as read as the shell was entered
+   * (`readModels`): whether anything can be asked, from the first paint.
+   */
+  models?: Loaded<OfferedModels>;
+  children: ReactNode;
+}) => {
+  const chat = useGlobalChatValue(models);
   const openHere = useOpenChat();
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!(chat.available && isShortcut(event, chatKey))) {

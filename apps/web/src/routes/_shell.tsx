@@ -1,14 +1,19 @@
-import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { ChatBar } from "../chat/chat-bar.tsx";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
-import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
+import {
+  GlobalChatProvider,
+  readModels,
+  useGlobalChat,
+} from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import { providersOf } from "../frame/ai-key-banner.tsx";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { readFrameEntered } from "../frame/frame-entered.ts";
+import type { FrameEntered } from "../frame/frame-entered.ts";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 
@@ -20,21 +25,20 @@ import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
  * The frame, with Grasp's one chat (chat/global-chat.tsx): its idle bar over
  * the page, and the chat itself, docked beside the page or floating over it.
  */
-const ShellFrame = () => {
+const ShellFrame = ({ entered }: { entered: FrameEntered }) => {
   const { core, identity } = Route.useRouteContext();
   const panels = useChatPanels();
   // A page about the chat's subject fills the card (an App's workspace):
   // on a phone, where its chat is a bar to open, it ends above the bar.
   const { stage, subject } = useGlobalChat();
-  const { providers } = Route.useLoaderData();
   return (
     <AppFrame
       core={core}
       dock={<ChatBar />}
       dockRoom={stage.bar && subject.about !== undefined}
+      entered={entered}
       identity={identity}
       panels={panels}
-      providersRead={providers}
     >
       <Outlet />
     </AppFrame>
@@ -43,13 +47,22 @@ const ShellFrame = () => {
 
 const Shell = () => {
   const { identity } = Route.useRouteContext();
+  const { entered } = Route.useLoaderData();
+  // As the shell was entered: a later load of its own (an `invalidate`)
+  // reads none of it, each part keeping itself current.
+  // oxlint-disable-next-line react/hook-use-state -- what it mounted with, never set
+  const [first] = useState(entered);
+  // Always there as it mounts: the shell shows once it was entered.
+  if (first === undefined) {
+    return null;
+  }
   return (
     // The chats window, ⌘K away on every page (chat/chat-switcher.tsx).
     // Keyed by who is signed in: someone else signing in on the browser
     // finds nothing of theirs open.
     <ChatSwitcherProvider key={identity.userId}>
-      <GlobalChatProvider>
-        <ShellFrame />
+      <GlobalChatProvider models={first.models}>
+        <ShellFrame entered={first.frame} />
       </GlobalChatProvider>
     </ChatSwitcherProvider>
   );
@@ -106,17 +119,24 @@ export const Route = createFileRoute("/_shell")({
     }
     return { identity };
   },
-  // The AI providers, for the banner over every page (an admin's): read
-  // with the page, beside its own loader, and not waited for, so the page
-  // shows without them and the banner as they come. Only as the shell is
+  // What the frame shows of core's from its first paint (the sidebar's
+  // chats, the organization's name, the AI providers' banner, and the
+  // chat's models, whose lack the box says over the page): read with the
+  // page, beside its own loader, one round trip each, and waited for, so
+  // they come with the page in the one fade from the empty frame and none
+  // pops in after it (frame/frame-entered.ts). Only as the shell is
   // entered: moving within it, preloading and `invalidate` (which runs
-  // this loader again whatever `shouldReload` says) read nothing, as the
-  // banner keeps itself current, reading again every minute.
-  loader: ({ cause, context: { core, identity } }) => ({
-    providers:
-      cause === "enter" && isAdmin(identity.role)
-        ? providersOf(core)()
-        : undefined,
-  }),
+  // this loader again whatever `shouldReload` says) read nothing, as each
+  // part keeps itself current.
+  loader: async ({ cause, context: { core, identity } }) => {
+    if (cause !== "enter") {
+      return { entered: undefined };
+    }
+    const [frame, models] = await Promise.all([
+      readFrameEntered(core, identity),
+      readModels(core),
+    ]);
+    return { entered: { frame, models } };
+  },
   component: Shell,
 });

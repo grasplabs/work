@@ -164,18 +164,20 @@ export const AiKeyBanner = ({
   /** The organization's providers as core lists them (`aiProviders.list`). */
   providers: () => Promise<Loaded<AiProvidersListing>>;
   /**
-   * Its first read, which the shell started as it was entered, beside the
-   * page's own reads and not waited for: the page shows without it, and
-   * the banner as it comes. Only what it had as it mounted counts: after
-   * that it reads again itself, every minute while the tab is shown, and
-   * as it is shown again.
+   * Its first read, before the frame showed (frame/frame-entered.ts), so
+   * it is there from the frame's first paint and never pushes the page
+   * down after it; none for whoever doesn't see it. Only what it had as it
+   * mounted counts: after that it reads again itself, every minute while
+   * the tab is shown, and as it is shown again.
    */
-  entered?: Promise<Loaded<AiProvidersListing>>;
+  entered: Loaded<AiProvidersListing> | undefined;
 }) => {
-  const [failing, setFailing] = useState<FailingProvider[]>([]);
+  const [failing, setFailing] = useState<FailingProvider[]>(() =>
+    entered?.state === "ready" ? failingProviders(entered.data) : []
+  );
   const shown = isAdmin(identity.role);
-  // As it was mounted: the shell hands it over once, as it is entered.
-  const first = useRef(entered);
+  // As it was mounted: read before, so not read again at once.
+  const first = useRef(entered !== undefined);
   // A hidden tab asks nothing on a timer, as the connection makes no
   // reconnect for it: it reads again at once as it is shown.
   const tabShown = useTabShown();
@@ -185,19 +187,21 @@ export const AiKeyBanner = ({
     }
     if (!tabShown) {
       // Read afresh as it is shown, not what was read before it was hidden.
-      first.current = undefined;
+      first.current = false;
       return noTimer;
     }
     let live = true;
     const read = async () => {
-      const loaded = await (first.current ?? providers());
-      first.current = undefined;
+      const loaded = await providers();
       // Not read just now: the banner stays as it was until the next read.
       if (live && loaded.state === "ready") {
         setFailing(failingProviders(loaded.data));
       }
     };
-    void read();
+    if (!first.current) {
+      void read();
+    }
+    first.current = false;
     const timer = setInterval(() => {
       void read();
     }, refreshMs);

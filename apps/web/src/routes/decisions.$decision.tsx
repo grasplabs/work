@@ -17,6 +17,8 @@ import type { CoreConnection } from "../core-connection.ts";
 import { CoreTimeoutError } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { readFrameEntered } from "../frame/frame-entered.ts";
+import type { FrameEntered } from "../frame/frame-entered.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { NotFound } from "../frame/page-states.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
@@ -66,13 +68,58 @@ const Failure = ({ children }: { children: string }) => (
   </Alert>
 );
 
+/** Core out of reach, or slow to answer. */
+interface Offline {
+  state: "offline";
+  slow?: true;
+}
+
+/** What core said of the decision. */
+type Found =
+  | Offline
+  | { state: "missing" }
+  | { state: "refused"; message: string }
+  | { state: "not-yours" }
+  | { state: "ready"; decision: DecisionView };
+
+/** Someone signed in, and what the app's frame shows them from its first paint. */
+interface SignedIn {
+  identity: Identity;
+  entered: FrameEntered;
+}
+
 type DecisionPage =
-  | { state: "offline"; slow?: true }
+  | Offline
   | { state: "signed-out"; signInOptions: SignInOption[] }
-  | { state: "missing"; identity: Identity }
-  | { state: "refused"; identity: Identity; message: string }
-  | { state: "not-yours"; identity: Identity }
-  | { state: "ready"; identity: Identity; decision: DecisionView };
+  | (Exclude<Found, Offline> & SignedIn);
+
+const readDecision = async (
+  core: CoreConnection,
+  decision: string
+): Promise<Found> => {
+  try {
+    // A connection that answered the status check can still hang here.
+    const found = await readWithin(
+      core,
+      async (session) => await session.decisions.get(decision)
+    );
+    return { state: "ready", decision: found };
+  } catch (error) {
+    if (error instanceof CoreTimeoutError) {
+      return error.asked
+        ? { state: "offline", slow: true }
+        : { state: "offline" };
+    }
+    const code = decisionErrors.codeOf(error);
+    if (code === "decision.not_found") {
+      return { state: "missing" };
+    }
+    if (code === "decision.forbidden") {
+      return { state: "not-yours" };
+    }
+    return { state: "refused", message: failureText(error) };
+  }
+};
 
 const loadDecision = async (
   core: CoreConnection,
@@ -85,28 +132,12 @@ const loadDecision = async (
   if (identity === undefined) {
     return { state: "signed-out", signInOptions };
   }
-  try {
-    // A connection that answered the status check can still hang here.
-    const found = await readWithin(
-      core,
-      async (session) => await session.decisions.get(decision)
-    );
-    return { state: "ready", identity, decision: found };
-  } catch (error) {
-    if (error instanceof CoreTimeoutError) {
-      return error.asked
-        ? { state: "offline", slow: true }
-        : { state: "offline" };
-    }
-    const code = decisionErrors.codeOf(error);
-    if (code === "decision.not_found") {
-      return { state: "missing", identity };
-    }
-    if (code === "decision.forbidden") {
-      return { state: "not-yours", identity };
-    }
-    return { state: "refused", identity, message: failureText(error) };
-  }
+  // Beside the decision, what the frame shows from its first paint.
+  const [found, entered] = await Promise.all([
+    readDecision(core, decision),
+    readFrameEntered(core, identity),
+  ]);
+  return found.state === "offline" ? found : { ...found, identity, entered };
 };
 
 /** A page of its own, for someone not signed in or when core is away. */
@@ -119,17 +150,17 @@ const OnItsOwn = ({ children }: { children: ReactNode }) => (
 
 /** The decision in the app's frame, under the crumbs to its workflow. */
 const DecisionInFrame = ({
-  identity,
+  page: { identity, entered },
   crumbs,
   children,
 }: {
-  identity: Identity;
+  page: SignedIn;
   crumbs: readonly Crumb[];
   children: ReactNode;
 }) => {
   const { core } = Route.useRouteContext();
   return (
-    <AppFrame core={core} identity={identity}>
+    <AppFrame core={core} entered={entered} identity={identity}>
       <SiteHeader crumbs={crumbs} />
       <div {...stylex.props(styles.inFrame)}>{children}</div>
     </AppFrame>
@@ -168,7 +199,7 @@ const Decision = () => {
   const workflows: Crumb = { label: t`Workflows`, to: "/workflows" };
   if (page.state === "missing") {
     return (
-      <AppFrame core={core} identity={page.identity}>
+      <AppFrame core={core} entered={page.entered} identity={page.identity}>
         <NotFound
           crumbs={[workflows, { label: t`Not found` }]}
           title={t`Decision not found`}
@@ -178,10 +209,7 @@ const Decision = () => {
   }
   if (page.state === "not-yours") {
     return (
-      <DecisionInFrame
-        crumbs={[workflows, { label: t`Decision` }]}
-        identity={page.identity}
-      >
+      <DecisionInFrame crumbs={[workflows, { label: t`Decision` }]} page={page}>
         <Heading level={1}>{t`Decision`}</Heading>
         <Text color="muted">
           {t`This decision is for someone else to answer.`}
@@ -194,10 +222,7 @@ const Decision = () => {
   }
   if (page.state === "refused") {
     return (
-      <DecisionInFrame
-        crumbs={[workflows, { label: t`Decision` }]}
-        identity={page.identity}
-      >
+      <DecisionInFrame crumbs={[workflows, { label: t`Decision` }]} page={page}>
         <Heading level={1}>{t`Decision`}</Heading>
         <Failure>{page.message}</Failure>
         <Link asChild>
@@ -212,7 +237,7 @@ const Decision = () => {
   return (
     <DecisionInFrame
       crumbs={[workflows, source, { label: t`Decision` }]}
-      identity={page.identity}
+      page={page}
     >
       <DecisionCard decision={decision} />
     </DecisionInFrame>

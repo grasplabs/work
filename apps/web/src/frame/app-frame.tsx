@@ -1,4 +1,3 @@
-import type { AiProvidersListing } from "@grasp-os/shared/ai-providers";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
   AppShellCard,
@@ -24,10 +23,10 @@ import type { ChatPanels } from "../chat/chat-panel.tsx";
 import { ChatToggle } from "../chat/chat-toggle.tsx";
 import { useChatToggles, useShownPresence } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
-import type { Loaded } from "../load-from-core.tsx";
 import { frameSidebar } from "../outline/outline.tsx";
 import { AiKeyBanner, providersOf } from "./ai-key-banner.tsx";
 import { AppSidebar } from "./app-sidebar.tsx";
+import type { FrameEntered } from "./frame-entered.ts";
 import { InFrame } from "./in-frame.ts";
 import { PageWithPanel } from "./page-panel.tsx";
 import {
@@ -207,7 +206,7 @@ const useDockHeight = (on: boolean): number | null => {
 export const AppFrame = ({
   core,
   identity,
-  providersRead,
+  entered,
   dock,
   dockRoom = false,
   panels,
@@ -216,11 +215,8 @@ export const AppFrame = ({
 }: {
   core: CoreConnection;
   identity: Identity;
-  /**
-   * The AI providers' listing, the banner's first read, as the shell
-   * started it on being entered (the banner's `entered`).
-   */
-  providersRead?: Promise<Loaded<AiProvidersListing>>;
+  /** What it shows of core's from its first paint, read as it was entered. */
+  entered: FrameEntered;
   /** Over the page, centred at its foot: the chat's idle bar. */
   dock?: ReactNode;
   /** The page fills the card and the dock stands over its foot: the page keeps room for it. */
@@ -246,7 +242,7 @@ export const AppFrame = ({
     <AppShellCard
       banner={
         <AiKeyBanner
-          entered={providersRead}
+          entered={entered.providers}
           identity={identity}
           providers={providersOf(core)}
         />
@@ -278,7 +274,7 @@ export const AppFrame = ({
     // mounts none of its own and calls Damsko's `toast`.
     <>
       <SidebarProvider {...frameSidebar}>
-        <AppSidebar core={core} identity={identity} />
+        <AppSidebar core={core} entered={entered} identity={identity} />
         {panels === undefined ? (
           card
         ) : (

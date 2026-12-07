@@ -1,42 +1,38 @@
 import type { Organization } from "@grasp-os/shared/organization";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { readWithin } from "../core-connection.ts";
 import type { CoreConnection } from "../core-connection.ts";
 
 // The organization's name, under the person's at the sidebar's foot
-// (frame/person-menu.tsx). Until core says the name, or when it has none,
-// "Grasp". Read from core as the shell mounts, and changed at once when an
-// admin renames the organization on this page (`organizationRenamed`), so
-// the sidebar never shows a name the page itself just replaced.
+// (frame/person-menu.tsx). Read from core before the frame first shows
+// (frame/frame-entered.ts), so it is there from its first paint, and
+// changed at once when an admin renames the organization on this page
+// (`organizationRenamed`), so the sidebar never shows a name the page
+// itself just replaced. "Grasp" when the organization has none or core
+// couldn't say.
 
-/** The organization's name as the sidebar shows it. */
-let shownName: string | undefined;
+/** A name as the sidebar shows it: none for a blank one. */
+const shownAs = (name: string): string | undefined =>
+  name.trim() === "" ? undefined : name;
 
-/** How often that name was set: a name shows only one set since it mounted. */
-let shownVersion = 0;
-
-/** How many renames the page saved: a read begun before one doesn't undo it. */
-let renames = 0;
+/** The last rename this page saved, and how many it saved. */
+let renamed: { name: string | undefined; count: number } = {
+  name: undefined,
+  count: 0,
+};
 
 const listeners = new Set<() => void>();
-
-/** Shows `name` as the organization's: core's answer, or a rename just saved. */
-const showName = (name?: string): void => {
-  shownName = name;
-  shownVersion += 1;
-  for (const listener of listeners) {
-    listener();
-  }
-};
 
 /**
  * Tells the sidebar the organization's name changed on this page: the
  * Workspace settings call it once core saved a new name.
  */
 export const organizationRenamed = (name: string): void => {
-  renames += 1;
-  showName(name.trim() === "" ? undefined : name);
+  renamed = { name: shownAs(name), count: renamed.count + 1 };
+  for (const listener of listeners) {
+    listener();
+  }
 };
 
 const subscribe = (listener: () => void): (() => void) => {
@@ -46,66 +42,34 @@ const subscribe = (listener: () => void): (() => void) => {
   };
 };
 
-/** The organization's name, or none when it has none or core couldn't say. Outside the component, as the React Compiler can't compile `try`. */
-const nameOf = async (
-  organization: () => Promise<Organization>
+/**
+ * The organization's name as core says it; none when it has none or core
+ * couldn't say.
+ */
+export const organizationNameOf = async (
+  core: Pick<CoreConnection, "withSession">
 ): Promise<string | undefined> => {
+  let organization: Organization;
   try {
-    const { name } = await organization();
-    return name.trim() === "" ? undefined : name;
+    organization = await readWithin(
+      core,
+      async (session) => await session.organization.get()
+    );
   } catch {
     return undefined;
   }
+  return shownAs(organization.name);
 };
 
 /**
- * Shows the organization's name as `organization` reads it, while `read`
- * is current and no rename was saved meanwhile: a rename is newer than any
- * read begun before it. Outside the component, as `nameOf` is.
+ * The organization's name as words: as `read` before the frame showed
+ * ({@link organizationNameOf}), or as renamed on this page since; "Grasp"
+ * when it has none.
  */
-const readName = async (
-  organization: () => Promise<Organization>,
-  read: { current: boolean }
-): Promise<void> => {
-  const begun = renames;
-  const named = await nameOf(organization);
-  if (read.current && renames === begun) {
-    showName(named);
-  }
-};
-
-/**
- * The organization's name, read once with `organization`, with any rename
- * since (`organizationRenamed`): "Grasp" until then, or when it has none.
- */
-const useNameOf = (organization: () => Promise<Organization>): string => {
-  // oxlint-disable-next-line react/hook-use-state -- the version as it mounted, never set
-  const [mountedAt] = useState(() => shownVersion);
-  const version = useSyncExternalStore(subscribe, () => shownVersion);
-  const name = version > mountedAt ? shownName : undefined;
-  useEffect(() => {
-    const read = { current: true };
-    void readName(organization, read);
-    return () => {
-      read.current = false;
-    };
-  }, [organization]);
-  return name ?? "Grasp";
-};
-
-/** How the organization is read from core. */
-const organizationOf =
-  (core: Pick<CoreConnection, "withSession">) =>
-  async (): Promise<Organization> =>
-    await readWithin(core, async (session) => await session.organization.get());
-
-/**
- * The organization's name as words, read from core once for the hook's
- * life: "Grasp" until then. One reader serves the whole person menu, its
- * line and its organization alike: each reader is a call to core.
- */
-export const useOrganizationName = (core: CoreConnection): string => {
-  // oxlint-disable-next-line react/hook-use-state -- one read for the hook's life, never set
-  const [read] = useState(() => organizationOf(core));
-  return useNameOf(read);
+export const useOrganizationName = (read: string | undefined): string => {
+  // A rename saved since it mounted is newer than what was read before.
+  // oxlint-disable-next-line react/hook-use-state -- the count as it mounted, never set
+  const [mountedAt] = useState(() => renamed.count);
+  const now = useSyncExternalStore(subscribe, () => renamed);
+  return (now.count > mountedAt ? now.name : read) ?? "Grasp";
 };

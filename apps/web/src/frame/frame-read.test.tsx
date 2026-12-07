@@ -39,9 +39,13 @@ const settled = async (): Promise<void> => {
 
 /**
  * The frame at `/a`, with pages `/a` and `/b`, showing what it read: each
- * read answers its number, at once or, `held`, once let through.
+ * read answers its number, at once or, `held`, once let through; or first
+ * what was read as the shell was entered (`entered`).
  */
-const opened = async ({ held = false }: { held?: boolean } = {}) => {
+const opened = async ({
+  held = false,
+  entered,
+}: { held?: boolean; entered?: number } = {}) => {
   let reads = 0;
   const holding: (() => void)[] = [];
   const read = async (): Promise<number> => {
@@ -57,7 +61,7 @@ const opened = async ({ held = false }: { held?: boolean } = {}) => {
     return mine;
   };
   const Frame = () => {
-    const { value, readAgain } = useFrameRead(read);
+    const { value, readAgain } = useFrameRead(read, entered);
     return (
       <>
         <output>{value}</output>
@@ -143,6 +147,25 @@ describe("what the frame reads beside every page", () => {
     expect({ reads: frame.reads(), shown: frame.shown() }).toStrictEqual({
       reads: 1,
       shown: "1",
+    });
+  });
+
+  it("shows what was read as the shell was entered from the start, reading it again only after a change on a page", async () => {
+    const frame = await opened({ entered: 7 });
+    await settled();
+    const entered = { reads: frame.reads(), shown: frame.shown() };
+
+    await act(async () => {
+      await frame.router.invalidate();
+    });
+    await settled();
+
+    expect({
+      entered,
+      changed: { reads: frame.reads(), shown: frame.shown() },
+    }).toStrictEqual({
+      entered: { reads: 0, shown: "7" },
+      changed: { reads: 1, shown: "1" },
     });
   });
 

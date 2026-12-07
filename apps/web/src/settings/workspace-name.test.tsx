@@ -9,12 +9,15 @@ import {
   RouterProvider,
   useRouterState,
 } from "@tanstack/react-router";
-import { act, useState } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { useOrganizationName } from "../frame/organization-name.tsx";
+import {
+  organizationNameOf,
+  useOrganizationName,
+} from "../frame/organization-name.tsx";
 import { tabOn } from "../test-core.ts";
 import { OrgCard } from "./org-card.tsx";
 
@@ -67,12 +70,10 @@ const settled = async (): Promise<void> => {
   });
 };
 
-/** The sidebar's line: the name it shows, read once from core. */
-const Sidebar = ({ read }: { read: () => Promise<Organization> }) => {
-  // oxlint-disable-next-line react/hook-use-state -- one tab for the line's life, never set
-  const [tab] = useState(() => tabOn({ organization: { get: read } }));
-  return <p data-testid="sidebar">{useOrganizationName(tab)}</p>;
-};
+/** The sidebar's line: the name it shows, as read before the frame showed. */
+const Sidebar = ({ read }: { read: string | undefined }) => (
+  <p data-testid="sidebar">{useOrganizationName(read)}</p>
+);
 
 /** The name field, and the sidebar beside it, on what `organization` holds. */
 const shown = async (
@@ -83,7 +84,9 @@ const shown = async (
       action: (session: { organization: typeof organization }) => Promise<T>
     ): Promise<T> => await action({ organization }),
   };
-  const read = organization.get;
+  const read = await organizationNameOf(
+    tabOn({ organization: { get: organization.get } })
+  );
   const rootRoute = createRootRoute({
     loader: async () => await organization.get(),
   });

@@ -44,6 +44,7 @@ import { useInboxGroups, useWaitingItems } from "../inbox/sidebar-inbox.tsx";
 import { outlineStyles } from "../outline/outline.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
+import type { FrameEntered } from "./frame-entered.ts";
 import { GraspMark } from "./grasp-mark.ts";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
@@ -225,9 +226,12 @@ const HomeMark = ({ onClick }: { onClick: () => void }) => (
 export const AppSidebar = ({
   core,
   identity,
+  entered,
 }: {
   core: CoreConnection;
   identity: Identity;
+  /** What it shows of core's from its first paint, read as the frame was entered. */
+  entered: FrameEntered;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
@@ -338,7 +342,11 @@ export const AppSidebar = ({
             {rows}
           </AppShellSwitch>
         </FrameLevels>
-        <PersonMenu core={core} identity={identity} />
+        <PersonMenu
+          core={core}
+          identity={identity}
+          organization={entered.organization}
+        />
       </AppShellSidebar>
       {chats.dialog}
     </>

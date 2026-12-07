@@ -8,6 +8,7 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { RpcSession, RpcTarget } from "capnweb";
+import type { RpcStub } from "capnweb";
 import {
   afterEach,
   beforeEach,
@@ -29,8 +30,11 @@ import { Route as WaitingRoute } from "./routes/waiting.tsx";
 // way, so what the page waits for is the library's own round trips. How
 // it could go wrong, each tried below: round trips one after another
 // before the page's first read; who is signed in asked more than once; the
-// page held until the AI providers' listing answers; the providers read
-// for someone who never sees their banner; the onboarding's hold lost, or
+// frame's own reads (the AI providers' listing, the organization's name,
+// the chats' first page, the chat's models) sent after the page's rather
+// than beside it, or
+// the page shown before they answered, so they pop in after it; the
+// providers read for someone who never sees their banner; the onboarding's hold lost, or
 // passed because asking again failed; a first answer of the onboarding
 // that never came waited on again on every page; the onboarding asked on
 // a page that doesn't need it (each call of Grasp's staff is in the
@@ -153,6 +157,58 @@ class CoreSide extends RpcTarget {
   /** The Apps page's, as any page's read. */
   get apps(): CoreSide {
     return this.#in("apps");
+  }
+
+  get organization(): CoreSide {
+    return this.#in("organization");
+  }
+
+  get chats(): CoreSide {
+    return this.#in("chats");
+  }
+
+  get(): unknown {
+    this.#note(`${this.#namespace}.get`);
+    return {
+      name: "Acme",
+      timeZone: "UTC",
+      dataRegion: "eu",
+      signInDomains: [],
+      inbox: null,
+      logo: null,
+    };
+  }
+
+  /**
+   * The person's list of chats: its first page pushed at once, and the
+   * page's callback kept, as core keeps it while it follows.
+   */
+  watchList(onUpdate: RpcStub<(update: unknown) => unknown>): CoreSide {
+    this.#note(`${this.#namespace}.watchList`);
+    const kept = onUpdate.dup();
+    void kept({
+      kind: "first",
+      chats: [],
+      archived: 0,
+      searchComplete: true,
+    });
+    return this.#in("chatsHold");
+  }
+
+  /** The models a question may name: none, as before an AI provider. */
+  offered(): unknown {
+    this.#note(`${this.#namespace}.offered`);
+    return { models: [], efforts: {} };
+  }
+
+  /** The hold on the list, let go of as the page stops following it. */
+  release(): void {
+    this.#note(`${this.#namespace}.release`);
+  }
+
+  endedBy(): null {
+    this.#note(`${this.#namespace}.endedBy`);
+    return null;
   }
 
   async behind(): Promise<boolean> {
@@ -365,7 +421,7 @@ describe("a tab opened on a page of the shell", () => {
     });
   });
 
-  it("shows an admin's page without waiting for the AI providers' listing, which is read beside the page's own, and a member's reads none", async () => {
+  it("reads the frame's own beside the page's, in the same round trip, and shows an admin's page once the AI providers' listing is in too, and a member's reads no listing", async () => {
     const providersMs = 500;
     const admin = await openTab({
       role: "admin",
@@ -378,31 +434,43 @@ describe("a tab opened on a page of the shell", () => {
       providersMs,
     });
 
-    const providersAsked = admin.asked.find(
-      ({ call }) => call === "aiProviders.list"
-    )?.at;
+    const sentWith = (tab: typeof admin, call: string): number | undefined =>
+      tab.asked.find((asked) => asked.call === call)?.at;
+    const pageAt = sentWith(admin, "apps.overview");
+    const entered =
+      typeof admin.shellData === "object" &&
+      admin.shellData !== null &&
+      "entered" in admin.shellData
+        ? admin.shellData.entered
+        : undefined;
     expect({
-      // Shown as the page's read came back, one round trip after it left.
+      beside: [
+        "aiProviders.list",
+        "organization.get",
+        "chats.watchList",
+        "chats.offered",
+      ].map((call) => sentWith(admin, call) === pageAt),
+      // Shown as the listing came back, one way after core answered it.
       shownAt: admin.shownAt,
-      providersBesidePage:
-        providersAsked ===
-        admin.asked.find(({ call }) => call === "apps.overview")?.at,
-      providersStillOut:
-        admin.shownAt !== undefined &&
-        providersAsked !== undefined &&
-        admin.shownAt < providersAsked + providersMs,
-      handed:
-        typeof admin.shellData === "object" &&
-        admin.shellData !== null &&
-        "providers" in admin.shellData &&
-        admin.shellData.providers instanceof Promise,
+      entered,
       member: member.asked.some(({ call }) => call === "aiProviders.list"),
-    }).toMatchObject({
-      shownAt: 4 * oneWayMs,
-      providersBesidePage: true,
-      providersStillOut: true,
-      handed: true,
+      memberShownAt: member.shownAt,
+    }).toStrictEqual({
+      beside: [true, true, true, true],
+      shownAt: (pageAt ?? Number.NaN) + providersMs + oneWayMs,
+      entered: {
+        frame: {
+          providers: {
+            state: "ready",
+            data: { source: "grasp", providers: [] },
+          },
+          organization: "Acme",
+        },
+        models: { state: "ready", data: { models: [], efforts: {} } },
+      },
       member: false,
+      // The page, the name, the chats and the models each one round trip.
+      memberShownAt: 4 * oneWayMs,
     });
   });
 

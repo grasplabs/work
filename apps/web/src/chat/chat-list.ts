@@ -7,6 +7,7 @@ import type {
 import { useSyncExternalStore } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { deadline, unlessAborted } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { useCore } from "../use-core.ts";
 import { follow } from "./follow-chat.ts";
@@ -268,6 +269,41 @@ const readMore = (followed: Watch): void => {
   })();
 };
 
+/** The tab's watch of the list on `core`, started if it has none. */
+const followedOn = (core: CoreConnection): Watch => {
+  if (watch?.core !== core) {
+    watch?.stop();
+    watch = start(core);
+  }
+  return watch;
+};
+
+/**
+ * Follows the person's list on `core` and waits for its first page, or
+ * for following to stop: before the frame first shows (frame/
+ * frame-entered.ts), so its recent chats are there from its first paint.
+ * Not longer than a read of core may take: past that, the list shows as
+ * it comes.
+ */
+export const chatListFollowed = async (core: CoreConnection): Promise<void> => {
+  const followed = followedOn(core);
+  const { promise, resolve } = Promise.withResolvers<true>();
+  const listener = (): void => {
+    if (followed.list.loaded || followed.list.failure !== undefined) {
+      resolve(true);
+    }
+  };
+  listener();
+  followed.listeners.add(listener);
+  try {
+    await unlessAborted(promise, deadline());
+  } catch {
+    // Core didn't send it in time: the sidebar shows it once it does.
+  } finally {
+    followed.listeners.delete(listener);
+  }
+};
+
 /** One subscribe function per connection, so React keeps its subscription. */
 const subscribers = new WeakMap<
   CoreConnection,
@@ -280,11 +316,7 @@ const subscriberFor = (
   let subscriber = subscribers.get(core);
   if (subscriber === undefined) {
     subscriber = (listener) => {
-      if (watch?.core !== core) {
-        watch?.stop();
-        watch = start(core);
-      }
-      const followed = watch;
+      const followed = followedOn(core);
       followed.listeners.add(listener);
       return () => {
         followed.listeners.delete(listener);

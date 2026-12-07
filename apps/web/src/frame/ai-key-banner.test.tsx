@@ -9,7 +9,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, createContext, use } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -130,11 +130,6 @@ const showTab = (
   }
 };
 
-/** What the shell handed the banner: the read it started as it was entered. */
-const Handed = createContext<Promise<Loaded<AiProvidersListing>> | undefined>(
-  undefined
-);
-
 /** `listing`, as core read it. */
 const read = async (
   listing: AiProvidersListing
@@ -159,10 +154,13 @@ const bannerFor = async (
 ): Promise<{ said: string; links: string[] }> => {
   const host = document.createElement("div");
   document.body.append(host);
+  // As core read it before the frame showed.
+  const entered = await read(listing);
   // In a router, as the shell has it: the banner's links are the app's.
   const rootRoute = createRootRoute({
     component: () => (
       <AiKeyBanner
+        entered={entered}
         providers={async () => await read(listing)}
         identity={{
           userId: "user-1",
@@ -264,61 +262,40 @@ describe("the AI key banner", () => {
     expect(replaced).toStrictEqual({ said: "", links: [] });
   });
 
-  it("shows the read the shell started as it was entered once it comes, with nothing before it, reading nothing of its own, and keeps it when the page is loaded again without a read", async () => {
-    const asAdmin = personWith("admin");
+  it("shows what was read before the frame showed from its first render, reading nothing of its own at once", async () => {
     let reads = 0;
     const host = document.createElement("div");
     document.body.append(host);
-    const Banner = () => (
-      <AiKeyBanner
-        entered={use(Handed)}
-        identity={asAdmin}
-        // Core never answers the banner's own read: what shows is what the
-        // shell read as it was entered.
-        providers={async () => {
-          reads += 1;
-          return await Promise.withResolvers<never>().promise;
-        }}
-      />
-    );
-    // In a router, as the shell has it, handed the read the shell started.
+    // In a router, as the frame has it; core never answers the banner's
+    // own read: what shows is what was read as the frame was entered.
     const router = createRouter({
-      routeTree: createRootRoute({ component: Banner }),
+      routeTree: createRootRoute({
+        component: () => (
+          <AiKeyBanner
+            entered={{ state: "ready", data: listingWith(refused) }}
+            identity={personWith("admin")}
+            providers={async () => {
+              reads += 1;
+              return await Promise.withResolvers<never>().promise;
+            }}
+          />
+        ),
+      }),
       history: createMemoryHistory(),
     });
-    const pageWith = (entered?: Promise<Loaded<AiProvidersListing>>) => (
-      <I18nProvider i18n={i18n}>
-        <Handed value={entered}>
-          <RouterProvider router={router} />
-        </Handed>
-      </I18nProvider>
-    );
-    // Started as the shell was entered, not answered yet as the page shows.
-    const entered = Promise.withResolvers<Loaded<AiProvidersListing>>();
-    await act(async () => {
-      root = createRoot(host);
-      root.render(pageWith(entered.promise));
-      await router.load();
-    });
-    const asShown = host.textContent;
-    await act(async () => {
-      entered.resolve(await read(listingWith(refused)));
-    });
-    const asAnswered = host.textContent;
-    // Loaded again (`invalidate`): the shell reads nothing then.
+    // The page's matches, then its first render alone, nothing after it.
+    await router.load();
     act(() => {
-      root?.render(pageWith());
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
     });
 
-    expect({
-      asShown,
-      asAnswered,
-      reloaded: host.textContent,
-      reads,
-    }).toStrictEqual({
-      asShown: "",
-      asAnswered: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
-      reloaded: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
+    expect({ firstRender: host.textContent, reads }).toStrictEqual({
+      firstRender: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
       reads: 0,
     });
   });
@@ -336,6 +313,8 @@ describe("the AI key banner", () => {
       routeTree: createRootRoute({
         component: () => (
           <AiKeyBanner
+            // Read by none before: it reads at once itself.
+            entered={undefined}
             identity={personWith("admin")}
             providers={async () => {
               reads += 1;
