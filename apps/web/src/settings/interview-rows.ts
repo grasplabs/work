@@ -3,11 +3,35 @@ import type {
   Campaign,
   CampaignTeam,
 } from "@grasp-os/shared/onboarding-campaign";
-
-import { todayIndex } from "../onboarding/campaign/campaign-words.ts";
+import type { I18n, MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 
 // Settings › Interviews: what its two tables list, read from what core
 // tells the admin (`onboarding.campaign`, `onboarding.links`). Pure.
+
+/** Words as the page says them: a message translated, core's data as it is. */
+export const say = (
+  translator: I18n,
+  words: MessageDescriptor | string
+): string => (typeof words === "string" ? words : translator._(words));
+
+/** Which day of the interviews today is, from 0; below 0 before they start. */
+export const todayIndex = (campaign: Campaign): number =>
+  Math.round(
+    (Date.parse(`${campaign.today}T00:00:00Z`) -
+      Date.parse(`${campaign.start}T00:00:00Z`)) /
+      86_400_000
+  );
+
+/** False for a company of one group: the word "team" never shows. */
+export const isGrouped = (campaign: Campaign): boolean =>
+  campaign.teams.length > 1;
+
+/** A row's name: the team's, or everyone in a company without teams. */
+export const rowName = (
+  each: CampaignTeam,
+  grouped: boolean
+): MessageDescriptor | string => (grouped ? each.name : msg`Everyone`);
 
 /**
  * Where someone's link stands, as far as core tells the admin: its mail

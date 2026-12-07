@@ -1,5 +1,5 @@
 import type { OfferedModels } from "@grasp-os/shared/models";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
 import {
   createContext,
@@ -172,7 +172,7 @@ const useChatWords = (): ChatWords => {
  */
 const useQuestionSubject = (
   slot: ChatSlot
-): { about: Subject | undefined; name: string | undefined } => {
+): { about: ChatSubject | undefined; name: string | undefined } => {
   const name = useShownName();
   const about = subjectOf(slot);
   return { about, name: about === undefined ? undefined : name };
@@ -359,7 +359,7 @@ export const useChatToggles = (): boolean => {
  * and what the person calls it, its chat's title, which the plan named.
  */
 export const useChatAbout = (
-  subject: Subject | undefined,
+  subject: ChatSubject | undefined,
   name: string,
   /** Whether the subject has no version yet: only then does `built` read the chat back. */
   fresh = false

@@ -4,6 +4,7 @@ import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { draftTools } from "./drafts.ts";
+import { sharedDriveItems } from "./drive-items.ts";
 import { driveSync } from "./drive-sync.ts";
 import { driveTools } from "./drive.ts";
 import { googleErrors } from "./errors.ts";
@@ -98,6 +99,9 @@ const googleAuth = auth.oauth2({
     },
   },
   grant: "account",
+  // Its Brain items name the account by the address its verified sign-in
+  // gives, as core names people in the reader lists it copies.
+  ownReader: "address",
   tenant: "domain",
   params: { access_type: "offline", prompt: "consent", hd: "{tenant}" },
   idToken: {
@@ -248,6 +252,9 @@ export default withNativeSyncs(
       ...sheetsTools,
       ...draftTools,
     },
+    // The picked shared drives on the declared sync, beside their native
+    // sync until GRA-2311's cutover (drive-items.ts).
+    events: { "shared-drives-declared": sharedDriveItems },
   }),
   [driveSync, gmailSync, calendarSync, sharedDriveSync]
 );

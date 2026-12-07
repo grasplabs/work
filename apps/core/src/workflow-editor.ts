@@ -1,6 +1,6 @@
 import { draftErrors } from "@grasp-os/shared/drafts";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import {
   uncheckedProblemCode,
   workflowDraftEditSchema,
@@ -17,7 +17,7 @@ import type { Acting } from "./auth/identity.ts";
 import type { ChatWriter, Live, Who } from "./draft-store.ts";
 import { draftWatch } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
-import type { Drafted } from "./object-drafts.ts";
+import type { Drafted, Publishable } from "./object-drafts.ts";
 import { withCurrentFunctionNames } from "./workflow-app-functions.ts";
 import type { PermittedFunctions } from "./workflow-app-functions.ts";
 import { workflowDiagram } from "./workflow-diagram.ts";
@@ -111,12 +111,12 @@ export const liveOf = (workflow: {
 });
 
 /** Workflow `id`'s draft object, with `live` read of it. */
-export const draftedAt = (env: Env, id: string, live: Live): Drafted => {
+export const draftedAt = (env: Env, id: string, live: Live): Publishable => {
   const subject = { kind: "workflow" as const, id };
   return {
     subject,
     live,
-    object: () => draftWatch(env, subject),
+    object: () => draftWatch(env, subject.id),
     madeLive: (version, revision, by, made) =>
       madeLiveOf(env, id, version, revision, by, made),
   };
@@ -132,7 +132,7 @@ export const workflowDrafted = async (
   env: Env,
   by: Acting,
   input: unknown
-): Promise<Drafted> => {
+): Promise<Publishable> => {
   const workflow = await requireWorkflowRole(env, by, input, "builder");
   return draftedAt(env, workflow.id, liveOf(workflow));
 };
@@ -235,7 +235,7 @@ export const workflowDraft = async (
  * and code step for the workflow it writes), and admitted.
  */
 interface Edit {
-  chat?: (subject: Subject) => Promise<ChatWriter>;
+  chat?: (subject: ChatSubject) => Promise<ChatWriter>;
   admit?: () => Promise<void>;
 }
 
@@ -264,7 +264,7 @@ const saveText = async (
   const drafted = await workflowDrafted(env, by, input);
   // The chat's agent's turn and code step, before `admit`, which stays
   // the last check before the write.
-  const writer = await chat?.(drafted.subject);
+  const writer = await chat?.({ kind: "workflow", id: drafted.subject.id });
   await admit?.();
   const draft = await writeToObject(drafted, by, {
     revision,

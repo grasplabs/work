@@ -18,12 +18,13 @@ import { appDrafted } from "./app-drafted.ts";
 import { appSteps } from "./app-publish.ts";
 import { appKind, requireUnrevoked } from "./apps.ts";
 import type { Acting } from "./auth/identity.ts";
+import { connectorDrafted, connectorKind } from "./client-connectors.ts";
 import type { DraftFiles, DraftState } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
 import { callObject } from "./durable-objects.ts";
 import { filesOfObject, restoreInObject, whoOf } from "./object-drafts.ts";
-import type { Drafted } from "./object-drafts.ts";
+import type { Drafted, Publishable } from "./object-drafts.ts";
 import { workflowDrafted } from "./workflow-editor.ts";
 import { workflowSteps } from "./workflow-publish.ts";
 import { workflowKind } from "./workflow-resources.ts";
@@ -116,33 +117,62 @@ export interface PublishSteps {
   outdated?: (env: Env, id: string, version: number) => Promise<boolean>;
 }
 
-/**
- * Each kind of subject: what drafts and versions read of it, and how a
- * draft of it is published and a version made live.
- */
-export const kinds: Readonly<Record<SubjectKind, DraftKind & PublishSteps>> = {
-  app: { ...appKind, ...appSteps },
-  workflow: { ...workflowKind, ...workflowSteps },
+/** What drafts and versions read of each kind of subject. */
+export const draftKinds: Readonly<Record<SubjectKind, DraftKind>> = {
+  app: appKind,
+  workflow: workflowKind,
+  connector: connectorKind,
 };
 
 /**
- * How each kind lets a caller in to its draft, kept in its own object: an
- * App's (app-drafted.ts), a workflow's (workflow-editor.ts). To change it
+ * The kinds whose drafts are published: a client connector's is not yet,
+ * until its check and sealing come.
+ */
+type PublishedKind = Exclude<SubjectKind, "connector">;
+
+/**
+ * Each kind of subject that publishes: what drafts and versions read of
+ * it, and how a draft of it is published and a version made live.
+ */
+export const kinds: Readonly<Record<PublishedKind, DraftKind & PublishSteps>> =
+  {
+    app: { ...appKind, ...appSteps },
+    workflow: { ...workflowKind, ...workflowSteps },
+  };
+
+/**
+ * `kind`, one that publishes (`kinds`): the one place a kind that doesn't
+ * is refused, with `draft.invalid`.
+ */
+const published = (kind: SubjectKind): PublishedKind => {
+  if (kind === "connector") {
+    throw draftErrors.create("draft.invalid");
+  }
+  return kind;
+};
+
+/** How a kind lets a caller in to its draft, kept in its own object. */
+type LetIn<D extends Drafted> = (
+  env: Env,
+  by: Acting,
+  input: unknown,
+  access: { writes: boolean }
+) => Promise<D>;
+
+/**
+ * How each kind that publishes lets a caller in to its draft: an App's
+ * (app-drafted.ts), a workflow's (workflow-editor.ts). To change it
  * (`writes`), an App must not be archived.
  */
-const inObject: Readonly<
-  Record<
-    SubjectKind,
-    (
-      env: Env,
-      by: Acting,
-      input: unknown,
-      access: { writes: boolean }
-    ) => Promise<Drafted>
-  >
-> = {
+const publishable: Readonly<Record<PublishedKind, LetIn<Publishable>>> = {
   app: appDrafted,
   workflow: async (env, by, input) => await workflowDrafted(env, by, input),
+};
+
+/** How each kind lets a caller in to its draft: a connector's (client-connectors.ts). */
+const inObject: Readonly<Record<SubjectKind, LetIn<Drafted>>> = {
+  ...publishable,
+  connector: async (env, by, input) => await connectorDrafted(env, by, input),
 };
 
 /**
@@ -158,6 +188,16 @@ export const objectDrafted = async (
   access?: { writes: boolean }
 ): Promise<Drafted> =>
   await inObject[kind](env, by, input, access ?? { writes: false });
+
+/** `objectDrafted` for a kind that publishes: `draft.invalid` for another. */
+const publishableDrafted = async (
+  env: Env,
+  by: Acting,
+  kind: SubjectKind,
+  input: unknown,
+  access: { writes: boolean }
+): Promise<Publishable> =>
+  await publishable[published(kind)](env, by, input, access);
 
 /** A draft read whole from its object, as publishing takes it. */
 const stateOf = (read: DraftFiles): DraftState => ({
@@ -208,9 +248,10 @@ export const check = async (
   by: Identity,
   input: unknown
 ): Promise<DraftCheck> => {
+  const steps = kinds[published(kind.kind)];
   const drafted = await objectDrafted(env, by, kind.kind, input);
   const read = await filesOfObject(drafted);
-  const checked = await kinds[kind.kind].check(env, by, drafted.subject.id, {
+  const checked = await steps.check(env, by, drafted.subject.id, {
     draft: stateOf(read),
     files: new Map(Object.entries(read.files)),
   });
@@ -232,7 +273,8 @@ export const outdatedLive = async (
   id: string,
   live: number | null
 ): Promise<boolean> =>
-  live !== null && (await kinds[kind].outdated?.(env, id, live)) === true;
+  live !== null &&
+  (await kinds[published(kind)].outdated?.(env, id, live)) === true;
 
 /**
  * Publishes `drafted`'s draft at `revision`, which changes nothing over
@@ -247,7 +289,7 @@ export const outdatedLive = async (
 const publishedAsIs = async (
   env: Env,
   by: Identity,
-  drafted: Drafted,
+  drafted: Publishable,
   revision: number,
   version: number
 ): Promise<LiveVersion> => {
@@ -258,7 +300,7 @@ const publishedAsIs = async (
   const claimed = await callObject(
     async () => await object().claim(live, whoOf(by), { over: revision, key })
   );
-  const steps = kinds[subject.kind];
+  const steps = kinds[published(subject.kind)];
   if (!claimed && (await steps.currentVersion(env, subject.id)) !== version) {
     throw draftErrors.create("draft.conflict");
   }
@@ -295,7 +337,7 @@ export const publish = async (
   input: unknown,
   revision: number
 ): Promise<LiveVersion> => {
-  const drafted = await objectDrafted(env, by, kind.kind, input, {
+  const drafted = await publishableDrafted(env, by, kind.kind, input, {
     writes: true,
   });
   const { subject } = drafted;
@@ -317,7 +359,7 @@ export const publish = async (
     }
     return await publishedAsIs(env, by, drafted, revision, read.base);
   }
-  const steps = kinds[kind.kind];
+  const steps = kinds[published(kind.kind)];
   const version = await steps.build(env, by, id, {
     draft,
     files: new Map(Object.entries(read.files)),

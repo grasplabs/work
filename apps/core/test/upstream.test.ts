@@ -42,7 +42,7 @@ const tell = async (
   subject: ReturnType<typeof newSubject>,
   revision: number
 ): Promise<void> => {
-  await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+  await runInDurableObject(draftWatch(env, subject.id), (_instance, state) => {
     new DraftFollowers(state).tell(revision);
   });
 };
@@ -60,7 +60,7 @@ const follow = async (
   let after = 0;
   return await followObject({
     open: async () =>
-      await draftWatch(env, subject).fetch(
+      await draftWatch(env, subject.id).fetch(
         `https://draft-followers/?${new URLSearchParams({ person, after: String(after) }).toString()}`,
         { headers: { Upgrade: "websocket" } }
       ),
@@ -80,7 +80,7 @@ const sendRaw = async (
   subject: ReturnType<typeof newSubject>,
   text: string
 ): Promise<void> => {
-  await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+  await runInDurableObject(draftWatch(env, subject.id), (_instance, state) => {
     for (const socket of state.getWebSockets()) {
       socket.send(text);
     }
@@ -92,7 +92,7 @@ const socketsOf = async (
   subject: ReturnType<typeof newSubject>
 ): Promise<number> =>
   await runInDurableObject(
-    draftWatch(env, subject),
+    draftWatch(env, subject.id),
     (_instance, state) => state.getWebSockets().length
   );
 
@@ -101,7 +101,7 @@ const closeAll = async (
   subject: ReturnType<typeof newSubject>,
   code: number
 ): Promise<void> => {
-  await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+  await runInDurableObject(draftWatch(env, subject.id), (_instance, state) => {
     for (const socket of state.getWebSockets()) {
       socket.close(code, "By the test");
     }
@@ -150,7 +150,7 @@ describe("a page's watch of an object", () => {
       taken.push(revision);
       await Promise.resolve();
     });
-    const object = draftWatch(env, subject);
+    const object = draftWatch(env, subject.id);
     await tell(subject, 1);
     await vi.waitFor(() => {
       expect(taken).toStrictEqual([1]);
@@ -328,11 +328,14 @@ describe("a page's watch of an object", () => {
       await Promise.resolve();
     });
     // As another version's code would have left it.
-    await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
-      for (const socket of state.getWebSockets()) {
-        socket.serializeAttachment({ v: 0, shape: "older" });
+    await runInDurableObject(
+      draftWatch(env, subject.id),
+      (_instance, state) => {
+        for (const socket of state.getWebSockets()) {
+          socket.serializeAttachment({ v: 0, shape: "older" });
+        }
       }
-    });
+    );
 
     await tell(subject, 1);
 
@@ -351,7 +354,7 @@ describe("a page's watch of an object", () => {
         opens += 1;
         const answer = opens === 1 ? undefined : (answers.shift() ?? 404);
         return answer === undefined
-          ? await draftWatch(env, subject).fetch(
+          ? await draftWatch(env, subject.id).fetch(
               `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
               { headers: { Upgrade: "websocket" } }
             )
@@ -386,7 +389,7 @@ describe("a page's watch of an object", () => {
         opens += 1;
         const answer = opens === 1 ? undefined : answers.shift();
         return answer === undefined
-          ? await draftWatch(env, subject).fetch(
+          ? await draftWatch(env, subject.id).fetch(
               `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
               { headers: { Upgrade: "websocket" } }
             )
@@ -424,7 +427,7 @@ describe("a page's watch of an object", () => {
         if (opens <= 2) {
           throw new Error("The object is out of reach.");
         }
-        return await draftWatch(env, subject).fetch(
+        return await draftWatch(env, subject.id).fetch(
           `https://draft-followers/?${new URLSearchParams({ person: "person", after: "0" }).toString()}`,
           { headers: { Upgrade: "websocket" } }
         );
