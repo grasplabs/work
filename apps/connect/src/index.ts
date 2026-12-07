@@ -140,6 +140,8 @@ import {
   nativeOperation,
 } from "./contracts.ts";
 import { requireDecision } from "./decisions.ts";
+import { readSyncContent } from "./declared-syncs.ts";
+import type { SyncContents } from "./declared-syncs.ts";
 import {
   readDirectoryGroup,
   searchDirectoryGroups,
@@ -805,6 +807,10 @@ export default class Connect
   // Native sync (src/sync.ts): one page of a source's changes, for core's
   // sync run, which applies it to the Brain and keeps the cursor.
 
+  async readSyncContent(request: unknown): Promise<SyncContents> {
+    return await readSyncContent(this.env, request);
+  }
+
   async readSyncPage(request: unknown): Promise<SyncPage> {
     return await readSyncPage(this.env, request);
   }
@@ -1162,6 +1168,7 @@ export default class Connect
         replayed: progress.replayed,
         recovery: progress.recovery,
         pendingActionId: held?.id,
+        mailbox: progress.mailbox,
       });
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
@@ -1185,6 +1192,7 @@ export default class Connect
       provenance: done.result.provenance,
       provider: progress.provider,
       pendingActionId: done.pending?.id ?? held?.id,
+      mailbox: progress.mailbox,
     };
     try {
       const kept = await keptChange(this.env, claims, call, done.change);

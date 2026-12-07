@@ -487,7 +487,9 @@ export const suiteBlockedTools = sqliteTable(
  * (only for a tool that only reads) or `write` (held for its person as a
  * change). One row per connection and tool, set by an admin for a shared
  * connection and by its owner for a personal one (src/tool-choices.ts). A
- * tool with no row is refused, as one set to `never` is. Composio's own
+ * tool with no row is refused, as one set to `never` is. A connector's
+ * tool's row goes with the first read of its list kept that doesn't hold
+ * it (src/mcp-connectors.ts `currentList`). Composio's own
  * choices stay in `connections.tools` until GRA-2329 deletes them.
  */
 export const connectionToolChoices = sqliteTable(

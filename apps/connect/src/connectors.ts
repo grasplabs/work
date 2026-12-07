@@ -1,4 +1,7 @@
-import { manifestMethod } from "@grasp-os/runtime/connector";
+import {
+  contentItemParameter,
+  manifestMethod,
+} from "@grasp-os/runtime/connector";
 import type {
   ActionManifest,
   EventManifest,
@@ -408,6 +411,48 @@ export const eventServer = async (
     },
     maxBytes,
     timeoutMs
+  );
+
+/**
+ * The server for one content read of a sync of Brain items `declared` of
+ * `connector`, in a fresh isolate: the egress lets through only what a
+ * poll of it may send (`eventServer`) and its content routes, with the
+ * read action's resource bound to `resource`, and `{item}` to `ids`
+ * alone, the records the source's index holds (declared-syncs.ts
+ * `readSyncContent`).
+ */
+export const contentServer = async (
+  env: Env,
+  connection: Connection,
+  connector: NativeConnector,
+  { action, declared }: { action: ActionManifest; declared: EventManifest },
+  resource: string | null,
+  ids: readonly string[]
+): Promise<NativeMcpServer> =>
+  await isolateServer(
+    env,
+    connection,
+    connector,
+    {
+      callId: `content-${crypto.randomUUID()}`,
+      routes: [
+        ...action.routes,
+        ...(declared.routes ?? []),
+        ...(declared.content?.routes ?? []),
+      ],
+      values: {
+        ...(action.resource === null || resource === null
+          ? {}
+          : { [action.resource]: resource }),
+        [contentItemParameter]: [...ids],
+      },
+    },
+    // A page's content (8 MiB of JSON, `syncPageLimits.contentBytes`) with
+    // room to spare; and connect's hard bound on the read, twice the
+    // deadline the SDK hands it (`syncPageLimits.millis`), the rest for
+    // loading the isolate and answering.
+    nativeResponseBytes,
+    callTimeoutMs
   );
 
 /**

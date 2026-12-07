@@ -20,8 +20,9 @@ import { isBatchSegment } from "../common/value-formats.ts";
 import { isClosed } from "./closed-schema.ts";
 import { dnsLabel, hostPattern, hostTemplateOf } from "./hosts.ts";
 import {
-  droppedEventsMetaKey,
   connectorIsolateRequests,
+  contentItemParameter,
+  droppedEventsMetaKey,
   droppedIdsMetaKey,
   httpMethods,
   isEventTimestamp,
@@ -486,8 +487,45 @@ export const eventManifestSchema = z
       ),
     sync: z.literal(true).optional(),
     routes: z.array(routeSchema).max(maxRoutes).optional(),
+    /**
+     * A sync's records are the Brain's items (event.ts `brainItem`): who
+     * may read each is the connector's word, so only a release's
+     * connector carries them (`connectorManifestSchema`).
+     */
+    record: z.literal("brainItem").optional(),
+    /**
+     * A sync of Brain items answers its records' content
+     * (`syncContentMethod`), sending its read action's routes, its own,
+     * and these: GETs and HEADs, a GET maybe following a redirect, each
+     * naming no path parameter but `{item}`, which connect's egress holds
+     * to the IDs asked for, and the action's resource.
+     */
+    content: z
+      .strictObject({
+        routes: z
+          .array(routeSchema)
+          .max(maxRoutes)
+          .refine(
+            (routes) =>
+              routes.every(
+                ({ method, path }) =>
+                  (method === "GET" || method === "HEAD") &&
+                  !isDeliveringPath(path)
+              ),
+            "Content only reads: its routes are GETs and HEADs, delivering to nobody"
+          ),
+      })
+      .optional(),
     places: placesManifestSchema.optional(),
   })
+  .refine(
+    ({ sync, record }) => record === undefined || sync === true,
+    "Only a sync carries Brain items"
+  )
+  .refine(
+    ({ record, content }) => content === undefined || record === "brainItem",
+    "Only a sync of Brain items answers content"
+  )
   .refine(
     ({ sync, places }) => places === undefined || sync === true,
     "Only a sync lists places"
@@ -515,6 +553,12 @@ export const eventManifestSchema = z
     "A sync runs on its own, so its routes may not deliver to people"
   );
 export type EventManifest = z.infer<typeof eventManifestSchema>;
+
+/** Whether any of `events` is a sync of Brain items. */
+const carriesBrainItems = (
+  events: Readonly<Record<string, EventManifest>>
+): boolean =>
+  Object.values(events).some(({ record }) => record === "brainItem");
 
 /** An event's cursor, opaque: at most `maxEventCursorBytes`. */
 const eventCursorSchema = z
@@ -892,6 +936,30 @@ export const connectorManifestSchema = z
     "A connector serving an MCP server has no hosts, scopes, actions, syncs or events of its own"
   )
   .refine(
+    ({ name, provider, mcp, events = {} }) =>
+      !carriesBrainItems(events) ||
+      (mcp === undefined &&
+        !urlConnectorIdSchema.safeParse(name).success &&
+        !urlConnectorIdSchema.safeParse(provider).success),
+    // Who may read an item is the connector's word, and the Brain shows
+    // the item to them: only code Grasp reviewed and shipped says it.
+    // What the manifest can tell is refused here, whatever made it; that a
+    // connector is the release's is connect's to say, which reads a sync
+    // of Brain items only of the release's own connectors
+    // (declared-events.ts `declaredSyncOf`). Connector code a client
+    // writes (GRA-1378) must be refused one before any of it is loaded.
+    "Only a release's connector carries Brain items, never one made from a URL"
+  )
+  .refine(
+    ({ signIn, events = {} }) =>
+      !carriesBrainItems(events) ||
+      ((signIn?.kind === "oauth2" || signIn?.kind === "api_key") &&
+        signIn.ownReader !== undefined),
+    // Else the connection's own account couldn't be told among its items'
+    // readers, and nothing of it would be its owner's.
+    "A connector carrying Brain items signs in with OAuth or a key that says how its own account is named among their readers (ownReader)"
+  )
+  .refine(
     ({ name, catalog }) =>
       catalog === undefined || !urlConnectorIdSchema.safeParse(name).success,
     // One made from a URL is what core generates from what an admin typed,
@@ -995,6 +1063,7 @@ export const connectorManifestSchema = z
         ...Object.values(actions),
         ...Object.values(syncs),
         ...Object.values(events),
+        ...Object.values(events).flatMap(({ content }) => content ?? []),
         ...Object.values(events).flatMap(({ places }) => places ?? []),
       ].every(({ routes = [] }) =>
         routes.every(({ host }) => hosts.includes(host))
@@ -1114,6 +1183,37 @@ export const connectorManifestSchema = z
     // binds the action's, and nothing else: a route without it, or with
     // another, would reach anything there.
     "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource"
+  )
+  .refine(
+    ({ actions, events = {} }) =>
+      Object.values(events).every(({ action, content }) => {
+        // Only content routes name `{item}`: an event without any may read
+        // with an action whose resource is named so.
+        if (content === undefined) {
+          return true;
+        }
+        const resource = Object.hasOwn(actions, action)
+          ? (actions[action]?.resource ?? null)
+          : null;
+        const bound = new Set([
+          contentItemParameter,
+          ...(resource === null ? [] : [resource]),
+        ]);
+        return (
+          resource !== contentItemParameter &&
+          content.routes.every(({ path }) => {
+            const parameters = pathParameters(path);
+            return (
+              parameters.every((each) => bound.has(each)) &&
+              (resource === null || parameters.length > 0)
+            );
+          })
+        );
+      }),
+    // The egress binds `{item}` to the IDs a content read asks for, and the
+    // resource to the place: a route with another parameter would reach
+    // anything there, and one of a place without either anything in it.
+    `Content routes name no path parameter but {${contentItemParameter}} and their read action's resource, and one of them where it has a resource`
   )
   .refine(
     ({ actions }) =>

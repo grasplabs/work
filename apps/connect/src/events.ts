@@ -1105,21 +1105,26 @@ const failuresAfter = (
 
 /**
  * What the audit log records of a source's failures in a row, beside its
- * type and part (`sourceEntry`): the status it last failed with, and that
- * the service isn't switched on for Grasp, so the inbox says no change to
- * the connection helps (core's connector-source-notices.ts reads it as
- * `SourceEventDetail`). Never so of a refusal (`failRead`).
+ * type and part (`sourceEntry`): the status it last failed with, and what
+ * the failure was where no change to the connection helps, so the inbox
+ * says what does and offers no way to the connection (core's
+ * connector-source-notices.ts reads it as `SourceEventDetail`): the
+ * service isn't switched on for Grasp, the company's own settings there
+ * don't allow Grasp, or the source itself failed. Never so of a refusal
+ * (`failRead`).
  */
 const failedDetail = (
   sourceError: SourceError | undefined,
   failures: number
-): Pick<SourceEventDetail, "serviceOff"> & {
+): Pick<SourceEventDetail, "serviceOff" | "orgBlocked" | "failsSource"> & {
   status?: number;
   failures: number;
 } => ({
   ...(sourceError?.status === undefined ? {} : { status: sourceError.status }),
   failures,
   ...(sourceError?.serviceOff === true ? { serviceOff: true } : {}),
+  ...(sourceError?.orgBlocked === true ? { orgBlocked: true } : {}),
+  ...(sourceError?.failsSource === true ? { failsSource: true } : {}),
 });
 
 /**
