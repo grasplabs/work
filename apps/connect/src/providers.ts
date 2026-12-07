@@ -665,15 +665,16 @@ export const appProvider = ({
             each,
             accountId
           );
+  const isTenant = (each: string): boolean =>
+    tenant === undefined
+      ? each === ""
+      : tenantKinds[tenant].test(each) && !refusedTenants.includes(each);
   return {
     kind: "oauth",
     id: provider,
     server,
     pinned: tenant !== undefined,
-    isTenant: (each) =>
-      tenant === undefined
-        ? each === ""
-        : tenantKinds[tenant].test(each) && !refusedTenants.includes(each),
+    isTenant,
     // Only a tenant `isTenant` takes fills them (sign-in.ts).
     authorizationEndpoint: (each) =>
       withTenant(signIn.authorizationEndpoint, each),
@@ -731,13 +732,18 @@ export const appProvider = ({
               : undefined;
             return typeof id === "string" && id !== "" ? id : undefined;
           },
+          // No account is in a tenant that isn't one: not in "", which a
+          // flow for any organization is held to when its token names
+          // none, though a claim may say "" too; nor in a refused one.
           account: async (
             { idToken: token }: TokenSet,
             each: string,
             clientId: string
           ) =>
             await Promise.resolve(
-              idTokenAccount(idToken, token, each, clientId)
+              isTenant(each)
+                ? idTokenAccount(idToken, token, each, clientId)
+                : null
             ),
           ...(userinfo === undefined
             ? {}

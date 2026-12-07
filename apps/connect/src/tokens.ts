@@ -1274,10 +1274,15 @@ const freshAccessToken = async (
   env: Env,
   { connection, provider, row, vault }: Active
 ): Promise<string> => {
-  // A suite's connection is pinned to its tenant; an app's has none.
+  // A suite's connection is pinned to its tenant; an app's has none. One
+  // the release refuses, kept before it did, renews no more.
   const tenant =
     provider.kind === "oauth" && provider.pinned ? connection.tenant : "";
-  if (provider.kind !== "oauth" || tenant === null) {
+  if (
+    provider.kind !== "oauth" ||
+    tenant === null ||
+    !provider.isTenant(tenant)
+  ) {
     throw connectErrors.create("connect.connection_inactive");
   }
   const client = provider.client(env);

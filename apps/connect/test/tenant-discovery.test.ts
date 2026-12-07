@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 //   on Microsoft's host, or another host.
 // - A redirect followed to wherever it points.
 // - An issuer on another host, or with no tenant's id, read as a tenant.
+// - A tenant that is no organization's (personal Microsoft accounts', as a
+//   consumer mail domain's discovery names it) taken as the company's.
 // - Microsoft not answering, or not with JSON, failing in a way core
 //   can't tell the admin about.
 
@@ -88,7 +90,7 @@ describe("finding a domain's Entra tenant", () => {
     });
   });
 
-  it("follows no redirect, and reads no tenant from another host's issuer or an answer that isn't one", async () => {
+  it("follows no redirect, and reads no tenant from another host's issuer, an answer that isn't one, or the issuer of personal accounts", async () => {
     const answers: Record<string, () => Response> = {
       "redirect.test": () =>
         new Response(null, {
@@ -103,6 +105,10 @@ describe("finding a domain's Entra tenant", () => {
       "common.test": () =>
         discovery("https://login.microsoftonline.com/common/v2.0"),
       "page.test": () => new Response("<html>not JSON</html>"),
+      "personal.test": () =>
+        discovery(
+          "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0"
+        ),
     };
     microsoftAnswers((domain) =>
       (answers[domain] ?? (() => new Response(null, { status: 500 })))()
@@ -112,7 +118,7 @@ describe("finding a domain's Entra tenant", () => {
       found,
       hosts: new Set(asked.map(({ url }) => new URL(url).host)),
     }).toStrictEqual({
-      found: Array.from({ length: 5 }, () => "directory.unknown_domain"),
+      found: Array.from({ length: 6 }, () => "directory.unknown_domain"),
       hosts: new Set(["login.microsoftonline.com"]),
     });
   });
