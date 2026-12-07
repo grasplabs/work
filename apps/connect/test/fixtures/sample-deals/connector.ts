@@ -7,10 +7,12 @@
  * connector is, for connect's event tests to listen for
  * (test/declared-events.test.ts). And a sync held to one pipeline, which
  * reads a change feed of its own, for connect's egress to hold to its
- * place whatever the sync's code sends (test/declared-syncs.test.ts), and
- * a sync of Brain items whose content connect holds to the items asked for;
- * and a sync that reads on from its change feed's token and starts over
- * when the app answers that the token is gone.
+ * place whatever the sync's code sends (test/declared-syncs.test.ts), one
+ * on a read that takes its pipeline in the query, whose own feed leaves
+ * the pipeline out of its path, and a sync of Brain items whose content
+ * connect holds to the items asked for; and a sync that reads on from its
+ * change feed's token and starts over when the app answers that the token
+ * is gone.
  */
 import {
   auth,
@@ -238,6 +240,43 @@ const feedAfter = async (api: Api, pipeline: string, token: string | null) => {
   return { records: [], checkpoint: next, hasMore: false };
 };
 
+/**
+ * The pipeline's probing sync's read (`pipeline.deals`, `searched.deals`):
+ * from null, `first` through the SDK's `api`; from a checkpoint of
+ * `Probes`, each request it names fetched past the SDK, as code that skips
+ * it could, answered with how each went.
+ */
+const probed = async (
+  checkpoint: string | null,
+  first: () => Promise<string>
+) => {
+  if (checkpoint === null) {
+    return {
+      records: [{ id: await first(), status: 200 }],
+      checkpoint: "read",
+      hasMore: false,
+    };
+  }
+  const checked = Probes["~standard"].validate(JSON.parse(checkpoint));
+  if (checked.issues !== undefined) {
+    throw new Error("Not a probe");
+  }
+  const records = await Promise.all(
+    checked.value.probe.map(async (probe) => {
+      const [method, path] = probe.startsWith("POST ")
+        ? ["POST", probe.slice("POST ".length)]
+        : ["GET", probe];
+      const response = await fetch(
+        `https://${sampleDealsHost}${path}`,
+        method === "POST" ? { method, body: "{}" } : {}
+      );
+      await response.body?.cancel();
+      return { id: probe, status: response.status };
+    })
+  );
+  return { records, checkpoint: "probed", hasMore: false };
+};
+
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
 
@@ -293,6 +332,24 @@ export default defineConnector({
         return { items: data, next: more.next_cursor };
       },
     }),
+    // A pipeline's deals, the pipeline named in the query: no route names
+    // it in the path, so the egress can't hold it, and the code does.
+    "deals.search.list": tool({
+      description: "Searches a pipeline's deals",
+      readOnly: true,
+      reach: "company",
+      resource: "pipeline",
+      routes: ["GET /deals/search"],
+      args: { pipeline: v.string().segment(), term: v.string().optional() },
+      returns: page(Deal),
+      handler: async ({ pipeline, term }, api) => {
+        const { data, additional_data: more } = await api.get("/deals/search", {
+          query: { pipeline_id: pipeline, term },
+          returns: DealsAnswer,
+        });
+        return { items: data, next: more.next_cursor };
+      },
+    }),
     // Reads the deal before it writes it: a read before the write, through
     // the SDK's `api` as a release's connector sends
     // (test/one-write.test.ts).
@@ -338,38 +395,29 @@ export default defineConnector({
       place: v.string().segment(),
       routes: ["GET /pipelines/{pipeline}/changes"],
       record: Probe,
-      read: async ({ checkpoint, args: { place } }, api) => {
-        if (checkpoint === null) {
+      read: async ({ checkpoint, args: { place } }, api) =>
+        await probed(checkpoint, async () => {
           await api.get("/pipelines/{pipeline}/changes", {
             path: { pipeline: place },
           });
-          return {
-            records: [
-              { id: `/api/v2/pipelines/${place}/changes`, status: 200 },
-            ],
-            checkpoint: "read",
-            hasMore: false,
-          };
-        }
-        const checked = Probes["~standard"].validate(JSON.parse(checkpoint));
-        if (checked.issues !== undefined) {
-          throw new Error("Not a probe");
-        }
-        const records = await Promise.all(
-          checked.value.probe.map(async (probe) => {
-            const [method, path] = probe.startsWith("POST ")
-              ? ["POST", probe.slice("POST ".length)]
-              : ["GET", probe];
-            const response = await fetch(
-              `https://${sampleDealsHost}${path}`,
-              method === "POST" ? { method, body: "{}" } : {}
-            );
-            await response.body?.cancel();
-            return { id: probe, status: response.status };
-          })
-        );
-        return { records, checkpoint: "probed", hasMore: false };
-      },
+          return `/api/v2/pipelines/${place}/changes`;
+        }),
+    }),
+    // On a read that takes its pipeline in the query, as Google Drive
+    // takes a shared drive: its own feed leaves the pipeline out of the
+    // path, which only its code holds it to, and its summary names it,
+    // which connect's egress binds to the place.
+    "searched.deals": sync({
+      description: "A pipeline's deals, read through a feed of the search",
+      action: "deals.search.list",
+      place: v.string().segment(),
+      routes: ["GET /deals/feed", "GET /pipelines/{pipeline}/summary"],
+      record: Probe,
+      read: async ({ checkpoint, args: { place } }, api) =>
+        await probed(checkpoint, async () => {
+          await api.get("/deals/feed", { query: { pipeline_id: place } });
+          return `/api/v2/deals/feed?pipeline_id=${place}`;
+        }),
     }),
     // A pipeline's change feed, read on from the token the app answered
     // last. The app answers 410 for a token it has forgotten: the sync
