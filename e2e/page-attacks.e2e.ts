@@ -62,6 +62,7 @@ const stopClock = async (page: Page): Promise<void> => {
  * would try on it.
  */
 interface PageBridge {
+  location: () => Promise<unknown>;
   call: (method: unknown, args: unknown[]) => Promise<unknown>;
   callFunction: (request: unknown) => Promise<unknown>;
   authenticate: () => Promise<unknown>;
@@ -228,9 +229,10 @@ test("a page reaches nothing but its own App's functions", async ({
     popups.push(popup.url());
   });
   // The request the page's client sends for its Ask call, as it goes over
-  // the page's connection: a valid one, for the probes below.
+  // the frame's own connection to its App: a valid one, for the probes
+  // below.
   const asked = Promise.withResolvers<string>();
-  await page.routeWebSocket("**/rpc", (socket) => {
+  await page.routeWebSocket(/\/_grasp\/live/u, (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((message) => {
       const request = requestIn(message, "notes.lookLikeThePlatform");
@@ -266,8 +268,8 @@ test("a page reaches nothing but its own App's functions", async ({
   });
 
   // An answer shaped like the platform's error is only an answer, whether
-  // a call's result or a live query's snapshot pushed over the page's own
-  // connection: the page doesn't end the session over it.
+  // a call's result or a live query's snapshot pushed over the frame's
+  // own connection: the page doesn't end the session over it.
   await appPage.getByRole("button", { name: "Ask" }).click();
   const validRequest = await asked.promise;
   expect(validRequest).toContain(
@@ -281,7 +283,8 @@ test("a page reaches nothing but its own App's functions", async ({
   );
   await expect(page.getByText("Your session has ended")).toHaveCount(0);
 
-  // The bridge, reached past the SDK, offers only the App's own functions.
+  // The bridge, reached past the SDK, offers only what Grasp's page itself
+  // does for the frame, and none of the App's functions or data.
   // A page's own code can't get there: the frame runs only its build's
   // modules (the test below), so the test reaches in itself, as a
   // browser's devtools can.
@@ -307,36 +310,14 @@ test("a page reaches nothing but its own App's functions", async ({
             : "refused";
         }
       };
-      // A function call that reached core: "ran" if the function ran,
-      // otherwise why not.
-      // oxlint-disable-next-line unicorn/consistent-function-scoping -- see above
-      const called = async (run: () => Promise<unknown>): Promise<string> => {
-        try {
-          const answer: unknown = await run();
-          const result: unknown =
-            typeof answer === "object" && answer !== null && "result" in answer
-              ? answer.result
-              : undefined;
-          if (typeof result === "object" && result !== null && "ok" in result) {
-            return result.ok === true ? "ran" : "failed";
-          }
-          return "unread";
-        } catch (error) {
-          return typeof error === "object" && error !== null && "code" in error
-            ? String(error.code)
-            : "refused";
-        }
-      };
-      // Arrays cross the port intact (Cap'n Web drops an object's own
-      // `toString`), and one of a single string reads as that string to
-      // anything that coerces it.
       return {
+        // What the page does answer: where the frame is.
+        control: await tried(async () => await toPage.location()),
         // A call of the App's server: the bridge has none.
         serverCall: await tried(async () => await toPage.call("notes", [])),
-        // The valid request as text runs (its key answers the kept answer)...
-        control: await called(async () => await toPage.callFunction(valid)),
-        // ...and the same request in an array is refused before core.
-        request: await called(async () => await toPage.callFunction([valid])),
+        // Nor a relay of the App's functions, even for a request the
+        // frame's own client sent its App.
+        relay: await tried(async () => await toPage.callFunction(valid)),
         session: await tried(async () => await toPage.authenticate()),
         apps: await tried(async () => await toPage.apps.list()),
         pages: await tried(
@@ -350,9 +331,9 @@ test("a page reaches nothing but its own App's functions", async ({
     { runtime: "@grasp-os~runtime~page.js", valid: validRequest }
   );
   expect(bridge).toStrictEqual({
+    control: "allowed",
     serverCall: "refused",
-    control: "ran",
-    request: "page.invalid",
+    relay: "refused",
     session: "refused",
     apps: "refused",
     pages: "refused",

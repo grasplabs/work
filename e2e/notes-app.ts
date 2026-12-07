@@ -551,15 +551,6 @@ export const fileViewFiles = (): TestApp =>
     "src/routes/index.tsx": fileViewPage,
   });
 
-/**
- * The Notes App with a page that downloads unasked, for what a download
- * needs: a click.
- */
-export const unaskedDownloadFiles = (): TestApp =>
-  withFiles(notesAppFiles(), {
-    "src/routes/index.tsx": unaskedPage,
-  });
-
 const linksPage = `import { createFileRoute } from "@tanstack/react-router";
 import { GraspError, useClient } from "@grasp-os/sdk/react";
 import { Button } from "@grasp-os/app-kit/components/button";
@@ -763,4 +754,13 @@ const Forge = () => {
 };
 export const Route = createFileRoute("/forges/$n")({ component: Forge });
 `,
+  });
+
+/**
+ * The Notes App with a page that downloads unasked, for what a download
+ * needs: a click.
+ */
+export const unaskedDownloadFiles = (): TestApp =>
+  withFiles(notesAppFiles(), {
+    "src/routes/index.tsx": unaskedPage,
   });
