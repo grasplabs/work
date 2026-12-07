@@ -706,6 +706,114 @@ describe("a client connector's versions", () => {
     });
   });
 
+  it("holds a client connector to v1's sign-in: refuses one taking a suite's name, signing in with a login, sending its key off its own hosts, or reading the account's email as proof, keeping nothing of them", async () => {
+    const builder = someone("builder");
+    const id = clientConnectorId();
+    const manifest = await manifestOf(id);
+    const signIn = z
+      .looseObject({ name: z.string(), account: z.looseObject({}) })
+      .parse(manifest.signIn);
+    const elsewhere = "keys.elsewhere.test";
+    const attacks = {
+      // A suite's name and provider, whose connections and tokens are
+      // Google's.
+      suite: { ...manifest, name: "google", provider: "google" },
+      // A login, whose password would go to an endpoint the code names.
+      login: {
+        ...manifest,
+        signIn: {
+          kind: "login",
+          name: signIn.name,
+          fields: ["user", "password"],
+          account: "user",
+          request: {
+            url: `https://${clientConnectorHost}/login`,
+            json: { user: "{user}", password: "{password}" },
+          },
+          token: { from: "/token", header: "authorization", prefix: "Bearer " },
+        },
+      },
+      // Its key sent to a host it doesn't declare.
+      keyOffHosts: {
+        ...manifest,
+        credentialHosts: [clientConnectorHost, elsewhere],
+      },
+      // Its account lookup, which carries the key, on a host it reaches
+      // but its key doesn't go to.
+      lookupOffKeyHosts: {
+        ...manifest,
+        hosts: [clientConnectorHost, elsewhere],
+        signIn: {
+          ...signIn,
+          account: { ...signIn.account, url: `https://${elsewhere}/me` },
+        },
+      },
+      // An email address its lookup answers, as proof of whose account.
+      email: {
+        ...manifest,
+        signIn: {
+          ...signIn,
+          account: { ...signIn.account, email: "/email" },
+        },
+      },
+    };
+
+    const refusals: Record<string, unknown> = {};
+    for (const [attack, each] of Object.entries(attacks)) {
+      // oxlint-disable-next-line no-await-in-loop -- one proposal at a time
+      refusals[attack] = await errorOf(
+        async () => await propose(builder, id, answering(each))
+      );
+    }
+
+    expect({ refusals, kept: await liveOf(id) }).toStrictEqual({
+      refusals: {
+        suite: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest.name: The connector must be named, and provided, by its own ID, and by no other connector's.",
+            ],
+          },
+        },
+        login: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest.signIn: A connector built in Grasp signs in with an API key for now.",
+            ],
+          },
+        },
+        keyOffHosts: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest: The credential goes only to hosts of the connector's",
+            ],
+          },
+        },
+        lookupOffKeyHosts: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest: The account lookup goes to one of the hosts the credential goes to",
+            ],
+          },
+        },
+        email: {
+          code: "connection.invalid",
+          details: {
+            issues: [
+              "manifest.signIn.account.email: A connector built in Grasp can't read the account's email address: Grasp doesn't go by an address its lookup answers. Leave it out.",
+            ],
+          },
+        },
+      },
+      // No connector, as no version of it was kept.
+      kept: undefined,
+    });
+  });
+
   it("refuses code whose hash shares another version's ID, rather than answer with that version", async () => {
     const builder = someone("builder");
     const id = clientConnectorId();
