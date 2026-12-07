@@ -1,6 +1,6 @@
 import { chatAskLimits, chatMakeLimits } from "@grasp-os/shared/chat";
 import type { ChatMessage, ChatPlan, ChatUpdate } from "@grasp-os/shared/chat";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -420,7 +420,7 @@ describe("Make something", { timeout: 120_000 }, () => {
     const built = await builder.api.workflowResources.get(
       made.workflow?.id ?? ""
     );
-    const chatOf = async (subject: Subject) => {
+    const chatOf = async (subject: ChatSubject) => {
       const found = await builder.api.chats.forSubject(subject);
       return found?.id;
     };
@@ -729,7 +729,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       Reflect.set(env, "CHAT_SESSIONS", sessions);
     }
     await idle(builder, chat.id);
-    const chatOf = async (subject: Subject) => {
+    const chatOf = async (subject: ChatSubject) => {
       const found = await builder.api.chats.forSubject(subject);
       return found?.id;
     };

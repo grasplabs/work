@@ -64,15 +64,12 @@ const rowsOf = async (
   id: string,
   table: "draft" | "checkpoints" | "blobs"
 ): Promise<number> =>
-  await runInDurableObject(
-    draftWatch(env, { kind: "workflow", id }),
-    (_object, state) => {
-      const [row] = state.storage.sql
-        .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
-        .toArray();
-      return row?.n ?? 0;
-    }
-  );
+  await runInDurableObject(draftWatch(env, id), (_object, state) => {
+    const [row] = state.storage.sql
+      .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)
+      .toArray();
+    return row?.n ?? 0;
+  });
 
 /**
  * Whether `statements` are the batch that makes a version live: the one
@@ -299,7 +296,7 @@ describe("a workflow's draft in its own object", () => {
       ada,
       workflow.id
     );
-    const object = draftWatch(env, subject);
+    const object = draftWatch(env, subject.id);
     // A publish the object never heard of moves the generation on, and a
     // read made after it is the object's first call.
     await env.DB.prepare(
@@ -443,7 +440,7 @@ describe("a workflow's draft in its own object", () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
     const { subject, live } = await workflowDrafted(env, ada, workflow.id);
-    const object = draftWatch(env, subject);
+    const object = draftWatch(env, subject.id);
     const writer: Writer = { ...whoOf(ada), chat: null, detail: {} };
     const change: DraftChange = {
       over: 0,
@@ -504,7 +501,7 @@ describe("a workflow's draft in its own object", () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
     const { subject, live } = await workflowDrafted(env, ada, workflow.id);
-    const object = draftWatch(env, subject);
+    const object = draftWatch(env, subject.id);
     const writer: Writer = { ...whoOf(ada), chat: null, detail: {} };
     const change: DraftChange = {
       over: 0,
@@ -590,7 +587,7 @@ describe("a workflow's draft in its own object", () => {
       chat,
     });
     await runInDurableObject(
-      draftWatch(env, drafted.subject),
+      draftWatch(env, drafted.subject.id),
       (_object, state) => {
         state.abort("Restarted by the test");
       }
@@ -650,7 +647,7 @@ describe("a workflow's draft in its own object", () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
     await saved(ada, workflow.id, greetingOf(undefined, "Mine"));
-    const object = draftWatch(env, { kind: "workflow", id: workflow.id });
+    const object = draftWatch(env, workflow.id);
     // An event its outbox still holds as the erase begins.
     const held = createAuditEvent(
       {
@@ -679,7 +676,7 @@ describe("a workflow's draft in its own object", () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
     const { revision } = await workflowDraft(env, ada, workflow.id);
-    const object = draftWatch(env, { kind: "workflow", id: workflow.id });
+    const object = draftWatch(env, workflow.id);
     // The log out of reach for long: the outbox at its bound.
     await runInDurableObject(object, (_object, state) => {
       for (let at = 0; at < 10_000; at += 1) {
@@ -712,7 +709,7 @@ describe("a workflow's draft in its own object", () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
     const subject = { kind: "workflow", id: workflow.id } as const;
-    const object = draftWatch(env, subject);
+    const object = draftWatch(env, subject.id);
     const before = await runInDurableObject(
       object,
       async (_object, state) => await state.storage.getAlarm()
@@ -743,10 +740,10 @@ describe("a workflow's draft in its own object", () => {
     }).catch(() => {
       // Aborting fails the call that aborted: that is the restart.
     });
-    const fired = await runDurableObjectAlarm(draftWatch(env, subject));
+    const fired = await runDurableObjectAlarm(draftWatch(env, subject.id));
     const logged = await loggedEvents();
     const after = await runInDurableObject(
-      draftWatch(env, subject),
+      draftWatch(env, subject.id),
       async (_object, state) => ({
         alarm: await state.storage.getAlarm(),
         held: state.storage.sql.exec("SELECT id FROM audit_outbox").toArray()
@@ -788,13 +785,16 @@ describe("a workflow's draft in its own object", () => {
     );
     try {
       await saved(ada, workflow.id, greetingOf(undefined, "Mine"));
-      await runInDurableObject(draftWatch(env, subject), (_object, state) => {
-        state.abort("Gone before its delivery");
-      }).catch(() => {
+      await runInDurableObject(
+        draftWatch(env, subject.id),
+        (_object, state) => {
+          state.abort("Gone before its delivery");
+        }
+      ).catch(() => {
         // Aborting fails the call that aborted: that is the restart.
       });
       const reopened = await runInDurableObject(
-        draftWatch(env, subject),
+        draftWatch(env, subject.id),
         async (object, state) => {
           const cleared = vi.spyOn(state.storage, "deleteAlarm");
           await object.alarm();
@@ -808,14 +808,14 @@ describe("a workflow's draft in its own object", () => {
       expect(reopened).toStrictEqual({ cleared: 0, armed: true });
     } finally {
       Reflect.set(env, "AUDIT_LOG", reach);
-      await runDurableObjectAlarm(draftWatch(env, subject));
+      await runDurableObjectAlarm(draftWatch(env, subject.id));
     }
   });
 
   it("sets an object's one alarm for the soonest of its duties, and the next once that one is done", async () => {
     const ada = await person("builder");
     const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    const object = draftWatch(env, { kind: "workflow", id: workflow.id });
+    const object = draftWatch(env, workflow.id);
     const soon = Date.now() + 60_000;
     const later = soon + 60_000;
     const alarms = await runInDurableObject(object, async (_object, state) => {
@@ -934,9 +934,9 @@ describe("a workflow's draft in its own object", () => {
       .bind(fresh.id)
       .run();
     const now = await workflowDrafted(env, ada, fresh.id);
-    await draftWatch(env, subject).activated(now.live);
+    await draftWatch(env, subject.id).activated(now.live);
     const late = await outcome(
-      draftWatch(env, subject).write(
+      draftWatch(env, subject.id).write(
         live,
         { ...whoOf(ada), chat: null, detail: {} },
         {

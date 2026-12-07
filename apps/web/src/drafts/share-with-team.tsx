@@ -2,7 +2,7 @@ import { isGeneratedServerFile } from "@grasp-os/runtime/host";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App } from "@grasp-os/shared/apps";
 import type { Draft, DraftProblem, DraftRead } from "@grasp-os/shared/drafts";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import type { SubjectMember } from "@grasp-os/shared/subject-members";
 import {
   Alert,
@@ -117,7 +117,7 @@ interface Review {
  */
 const readReview = async (
   session: Session,
-  subject: Subject
+  subject: ChatSubject
 ): Promise<Review> => {
   const [check, changes] = await Promise.all([
     session.drafts.check(subject),
@@ -157,7 +157,7 @@ type ReviewRead =
  * revision than it was read at.
  */
 const useReview = (
-  subject: Subject,
+  subject: ChatSubject,
   revision: number,
   reading: boolean
 ): { read: ReviewRead | undefined; again: () => void } => {
@@ -427,7 +427,7 @@ const versionToPublish = (
 
 /** What is shared: the subject, its name, owner and live version. */
 interface Shared {
-  subject: Subject;
+  subject: ChatSubject;
   name: string;
   /** Its owner, who has it always: never offered. */
   owner: string;
@@ -513,7 +513,7 @@ const usePublishing = (
  * it publishes it (publish.ts).
  */
 const usePublishable = (
-  subject: Subject,
+  subject: ChatSubject,
   draft: Draft | undefined,
   running: boolean,
   looking: boolean
@@ -1027,11 +1027,14 @@ export const showsUnpublishedChanges = (
  * person confirms. Publishing them is the bar's (`ShareWithTeam`).
  */
 export const UnpublishedChanges = ({
+  subject,
   draft,
   running,
   onChanged,
   teamView,
 }: {
+  /** The App or workflow whose draft it is. */
+  subject: ChatSubject;
   draft: Draft;
   running: boolean;
   /** Told once the changes were shared or undone. */
@@ -1040,7 +1043,6 @@ export const UnpublishedChanges = ({
   teamView?: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { subject } = draft;
   // Read while the line shows, as it says what the check found.
   const publishable = usePublishable(subject, draft, running, true);
   const [asked, setAsked] = useState<Asked>();
