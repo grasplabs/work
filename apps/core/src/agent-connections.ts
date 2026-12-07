@@ -16,7 +16,6 @@ import { companyToolClasses, connectErrors } from "@grasp-os/shared/connect";
 import type {
   ActionShape,
   ConnectionOwner,
-  ConnectionPerson,
   ConnectionTool,
   ConnectResult,
   HeldCall,
@@ -896,30 +895,14 @@ export const heldReadOf = async (
 };
 
 /**
- * Declines the held action `id` in connect for `person`: whether this
- * declined it, rather than a decision made meanwhile, which connect keeps.
- */
-export const declineIn = async (
-  env: Env,
-  person: ConnectionPerson,
-  id: string
-): Promise<boolean> => {
-  try {
-    await env.CONNECT.declineAction({ person, id });
-    return true;
-  } catch (error) {
-    if (connectErrors.codeOf(error) !== "connect.pending_not_found") {
-      throw error;
-    }
-    return false;
-  }
-};
-
-/**
- * Declines the held action `id` in connect for `personId`, a member: its
- * action, or `undefined` when it no longer waited (decided, or being
- * carried out). Throws when connect can't be reached, or they are no
- * longer a member, for whom nothing is declined.
+ * Declines the held action `id` in connect for `personId`, a member, as
+ * nothing waits on it any more (its person stopped, or a permission it
+ * rests on went): its action, or `undefined` when it no longer waited
+ * (decided, or being carried out). Through `declineUnwaited`, never
+ * `declineAction`: one its person decided meanwhile stays as they decided
+ * it, and connect records no refusal nobody received. Throws when connect
+ * can't be reached, or they are no longer a member, for whom nothing is
+ * declined.
  */
 export const declineInConnect = async (
   env: Env,
@@ -931,7 +914,10 @@ export const declineInConnect = async (
     throw permissionErrors.create("permission.person_inactive");
   }
   const held = await env.CONNECT.pendingAction({ person: decider.person, id });
-  if (held === null || !(await declineIn(env, decider.person, id))) {
+  if (
+    held === null ||
+    !(await env.CONNECT.declineUnwaited({ person: decider.person, id }))
+  ) {
     return undefined;
   }
   return held.action;
@@ -940,8 +926,11 @@ export const declineInConnect = async (
 /**
  * Declines in connect each held call of `ids` still waiting for
  * `personId`: no step waits on them any more, so nothing stays held behind
- * it. Idempotent, and never throws: a failure is logged, and that call
- * waits in connect until its person decides it or its day ends.
+ * it. Through `declineUnwaited`, never `declineAction`: one its person
+ * decided meanwhile (in the Inbox, on a card) stays as they decided it,
+ * and nobody was refused anything, so connect records no refusal.
+ * Idempotent, and never throws: a failure is logged, and that call waits
+ * in connect until its person decides it or its day ends.
  */
 export const declineHeld = async (
   env: Env,
@@ -959,13 +948,7 @@ export const declineHeld = async (
     await Promise.all(
       ids.map(async (id) => {
         try {
-          const held = await env.CONNECT.pendingAction({
-            person: decider.person,
-            id,
-          });
-          if (held !== null) {
-            await declineIn(env, decider.person, id);
-          }
+          await env.CONNECT.declineUnwaited({ person: decider.person, id });
         } catch (error) {
           log.warn("chat.held_decline_failed", { id, ...errorFields(error) });
         }
