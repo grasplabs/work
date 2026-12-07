@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { browserApi } from "../src/rpc.ts";
 import { reopenJitter } from "../src/upstream.ts";
 import { definedWith, withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
@@ -1403,3 +1404,66 @@ describe("reading a live query again", { timeout: 120_000 }, () => {
     }
   });
 });
+
+describe(
+  "live queries on a connection that ended",
+  { timeout: 120_000 },
+  () => {
+    it("pushes a change to a query its ended connection still follows, under the session as it reads after the end, unchanged or changed", async () => {
+      const opened = await openedApp();
+      const api = apiOf(opened.release);
+      // A connection built as rpc.ts builds one for a browser, over a socket
+      // the page closes.
+      const { 0: page, 1: socket } = new WebSocketPair();
+      socket.accept();
+      page.accept();
+      const closed = Promise.withResolvers<true>();
+      socket.addEventListener("close", () => {
+        closed.resolve(true);
+      });
+      const connection = await browserApi(
+        env,
+        new Headers({ cookie: opened.cookie }),
+        socket
+      );
+      const session = connection.authenticate();
+      const { lease } = await session.pages.open(opened.app);
+      const frame = await session.pages.frame(opened.app, lease);
+      const follower = pageFollower();
+      await frame.watchQuery(
+        requestOf(api.list, { pagination: {} }),
+        follower.callback
+      );
+      await eventually(() => {
+        expect(follower.received).toHaveLength(1);
+      });
+      page.close(1000, "Gone");
+      await closed.promise;
+      const owner = clientFor(opened).client;
+
+      // Every reading of the session is made afresh once the connection
+      // ended; one that finds it as it was lets the push through.
+      await owner.mutation(api.create, { title: "Unchanged" });
+      await eventually(() => {
+        expect(titlesOf(follower.received.at(-1))).toStrictEqual(["Unchanged"]);
+      });
+      // The session changed after the end: the push passes under the
+      // reading that finds the change.
+      await opened.builder.api.setName("Renamed");
+      await owner.mutation(api.create, { title: "After the change" });
+      await eventually(() => {
+        expect(titlesOf(follower.received.at(-1))).toStrictEqual([
+          "After the change",
+          "Unchanged",
+        ]);
+      });
+      const { name } = await session.whoami();
+      await frame.close();
+
+      expect({ name, released: follower.state.released }).toStrictEqual({
+        name: "Renamed",
+        released: true,
+      });
+    });
+  }
+);
